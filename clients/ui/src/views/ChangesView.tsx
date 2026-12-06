@@ -11,7 +11,7 @@ import { useActiveSession, type ActiveSession } from "../session/activeSession.t
 import { diffOptions, type DiffStyle, type OverflowMode } from "../session/diff/pierreOptions.ts";
 import { useDiffsFit } from "../session/diff/useDiffsFit.ts";
 import { diffPaneSnapshot } from "../session/diff/pane-snapshot.ts";
-import { usePaneContextProvider } from "../workbench/pane-context.tsx";
+import { usePaneContextProvider, usePaneContextScope } from "../workbench/pane-context.tsx";
 import { resolveKeyedRange } from "../session/diff/commentRange.ts";
 import { ChangesTree, type ChangesTreeModel } from "../session/ChangesTree.tsx";
 import { firstNewSideLine, openFileInFiles } from "../session/fileOpen.ts";
@@ -20,12 +20,14 @@ import { ChangesFileHeader, ChangesFooter } from "../session/changes/ChangesFile
 import { ChangesHeader } from "../session/changes/ChangesHeader.tsx";
 import { useChangesComments } from "../session/changes/useChangesComments.tsx";
 import { useChangesData } from "../session/changes/useChangesData.ts";
+import { changesTabFolder, repoName } from "../session/overview.ts";
 import { COPY_PATH, FILTER_COLLAPSE, FILTER_EXPAND, FILTER_HIDE, OPEN_DEFAULT, OPEN_FILES, TOGGLE_FILE } from "../session/changes/commands.ts";
 import type { ChangesAnnotation } from "../session/changes/types.ts";
 import { childPath } from "./files.ts";
 import { clampFilesTree, filesSplitBounds } from "./files-split.ts";
 import { Sash } from "../workbench/Sash.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
+import { usePublishTabTitle } from "../workbench/tab-context.tsx";
 import type { ViewProps } from "./env.tsx";
 
 // The tree takes this width only when the diff keeps its minimum.
@@ -36,7 +38,14 @@ const TREE_MIN_WIDTH = 160;
 
 export function ChangesView({ visible }: ViewProps) {
     const session = useActiveSession();
+    const scope = usePaneContextScope();
+    const target = changesTabFolder(scope?.tab);
+    usePublishTabTitle(target === undefined || target === "" ? undefined : `Changes · ${repoName(target)}`);
     if (session === undefined) return <p className="view-empty">Open a session to see its changes.</p>;
+    if (target !== undefined) {
+        if (target === "") return <p className="view-empty">This tab has no folder to compare.</p>;
+        return <ChangesBody key={`${session.agentId}:${target}`} session={session} folder={target} visible={visible} />;
+    }
     if (session.chat) return <p className="view-empty">This chat has no folder to compare.</p>;
     const folder = session.folder;
     if (folder === undefined || folder === "") return <p className="view-empty">This session has no folder.</p>;

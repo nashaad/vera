@@ -1,12 +1,21 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import sharp from "sharp";
 
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
 import { startTrial } from "./trial.mjs";
 
 let providerRequests = 0;
+const flockPrompts = [];
 let promptTokens;
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+function messageText(message) {
+    if (typeof message?.content === "string") return message.content;
+    if (!Array.isArray(message?.content)) return "";
+    return message.content.map((part) => typeof part?.text === "string" ? part.text : "").join(" ");
+}
 const provider = createServer((request, response) => {
     if (request.method === "GET" && request.url.endsWith("/models")) {
         response.writeHead(200, { "content-type": "application/json" });
@@ -18,8 +27,22 @@ const provider = createServer((request, response) => {
     request.on("data", (part) => { raw += part; });
     request.on("end", () => {
         const body = JSON.parse(raw);
+        const messages = Array.isArray(body.messages) ? body.messages : [];
+        const lastUser = messages.findLastIndex((message) => message.role === "user");
+        const userText = lastUser < 0 ? "" : messageText(messages[lastUser]);
+        if (userText.startsWith("The crow brings flock")) {
+            flockPrompts.push(userText);
+        }
+        const toolReplies = lastUser < 0 ? 0 : messages.slice(lastUser + 1).filter((message) => message.role === "tool").length;
         response.writeHead(200, { "content-type": "text/event-stream" });
-        response.write(streamChunk(body.model, { role: "assistant", content: "The crow checked the context." }, "stop"));
+        if (userText.includes("EDIT THE NEST") && toolReplies === 0) {
+            response.write(streamChunk(body.model, {
+                role: "assistant",
+                tool_calls: [{ index: 0, id: `nest-${providerRequests}`, type: "function", function: { name: "write", arguments: JSON.stringify({ path: "nest.txt", content: "twigs\nmud\nfeathers\n" }) } }],
+            }, "tool_calls"));
+        } else {
+            response.write(streamChunk(body.model, { role: "assistant", content: "The crow checked the context." }, "stop"));
+        }
         if (promptTokens !== undefined) response.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: promptTokens, completion_tokens: 5, total_tokens: promptTokens + 5 } })}\n\n`);
         response.end("data: [DONE]\n\n");
     });
@@ -27,10 +50,39 @@ const provider = createServer((request, response) => {
 
 const trial = startTrial();
 let failed = false;
+const memorySamples = [];
+async function windowMemory(app, label) {
+    const sample = await app.evaluate(async ({ BrowserWindow, app: electronApp, webContents: allWebContents }) => {
+        const window = BrowserWindow.getAllWindows()[0];
+        if (window === undefined) throw new Error("No window to measure.");
+        const contents = window.webContents;
+        const pid = contents.getOSProcessId();
+        const gcAvailable = await contents.executeJavaScript("globalThis.gc?.(); typeof globalThis.gc === 'function'");
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        const metrics = electronApp.getAppMetrics();
+        const metric = metrics.find((entry) => entry.pid === pid);
+        if (metric === undefined) throw new Error(`No process metric for ${pid}.`);
+        return {
+            pid,
+            workingSetMiB: metric.memory.workingSetSize / 1024,
+            privateMiB: metric.memory.privateBytes === undefined ? null : metric.memory.privateBytes / 1024,
+            gcAvailable,
+            processes: metrics.length,
+            webContents: allWebContents.getAllWebContents().length,
+        };
+    });
+    const entry = { label, at: new Date().toISOString(), ...sample };
+    memorySamples.push(entry);
+    console.log(`Window memory ${label}: ${entry.workingSetMiB.toFixed(2)} MiB working set, ${entry.privateMiB === null ? "unknown private" : `${entry.privateMiB.toFixed(2)} MiB private`}, ${entry.processes} processes, ${entry.webContents} web contents`);
+    return entry;
+}
+function expectStableWindow(entry, baseline, label) {
+    if (entry.processes !== baseline.processes || entry.webContents !== baseline.webContents) throw new Error(`${label} changed the process or web contents count: ${JSON.stringify({ baseline, entry })}`);
+}
 try {
     await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
     configureFauxHome(trial.home, provider.address().port, "auto");
-    const app = await trial.launch();
+    const app = await trial.launch({ args: ["--js-flags=--expose-gc"] });
     const page = await app.firstWindow();
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: 45_000 });
     await trial.waitForHost();
@@ -79,25 +131,8 @@ try {
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById("theme.light").click());
     await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "light");
     await page.setViewportSize({ width: 900, height: 700 });
-    const themeColors = () => page.evaluate(() => {
-        const tab = document.querySelector('[data-location="rightPane"] .switcher-item[data-active="true"]');
-        const toggle = document.querySelector('[data-location="rightPane"] [data-header-toggle="rightPane"]');
-        if (tab === null || toggle === null) throw new Error("Pane controls not found");
-        return {
-            tabBackground: getComputedStyle(tab).backgroundColor,
-            tabColor: getComputedStyle(tab).color,
-            toggleBackground: getComputedStyle(toggle).backgroundColor,
-            toggleColor: getComputedStyle(toggle).color,
-            selected: getComputedStyle(document.documentElement).getPropertyValue("--vera-surface-selected").trim(),
-            tabAnimations: tab.getAnimations().map((animation) => animation.playState),
-            toggleAnimations: toggle.getAnimations().map((animation) => animation.playState),
-        };
-    });
-    const initialThemeColors = await themeColors();
     await screenshot("context-light-transition.png");
     await page.waitForTimeout(1000);
-    const settledThemeColors = await themeColors();
-    console.log(`Light pane colours: initial ${JSON.stringify(initialThemeColors)}, settled ${JSON.stringify(settledThemeColors)}`);
     await screenshot("context-light-narrow.png");
     await page.locator(".context-pill").click();
     await screenshot("context-popover.png");
@@ -327,8 +362,12 @@ try {
     await page.locator(".context-pill").click();
     await page.getByRole("button", { name: "New Chat", exact: true }).click();
     const workspace = join(trial.home, "crow-workspace");
-    mkdirSync(join(workspace, ".git"), { recursive: true });
-    writeFileSync(join(workspace, ".git", "HEAD"), "ref: refs/heads/crows\n");
+    execFileSync("git", ["init", "-b", "main", workspace], { stdio: "ignore" });
+    writeFileSync(join(workspace, "roost.txt"), "twigs\n");
+    const git = (...args) => execFileSync("git", ["-C", workspace, "-c", "user.name=Crow", "-c", "user.email=crow@example.com", "-c", "commit.gpgsign=false", ...args], { stdio: "ignore" });
+    git("add", "roost.txt");
+    git("commit", "-m", "roost");
+    git("checkout", "-b", "crows");
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, workspace);
     await page.locator(".folder-picker button:visible").first().click();
     await page.getByRole("menuitem", { name: "Open folder…" }).click();
@@ -340,6 +379,113 @@ try {
     const interactiveEnvironment = await pane.locator(".context-environment-row").evaluateAll((rows) => rows.some((row) => row.matches("button, a") || row.querySelector("button, a") !== null));
     if (interactiveEnvironment) throw new Error("Environment facts look interactive.");
     await screenshot("context-workspace.png");
+    await page.getByText("The crow checked the context.").last().waitFor();
+    const flock = [];
+    for (let index = 0; index < 80; index += 1) {
+        const path = join(trial.home, `flock-${String(index + 1).padStart(2, "0")}.png`);
+        writeFileSync(path, await sharp({ create: { width: 1, height: 1, channels: 4, background: { r: index + 1, g: (index * 7 + 3) % 256, b: (index * 13 + 5) % 256, alpha: 1 } } }).png().toBuffer());
+        flock.push(path);
+    }
+    for (let batch = 0; batch < 10; batch += 1) {
+        await until(`turn ${batch} to finish`, async () => (await page.locator('.composer-inner:visible button[aria-label="Send"]').count()) > 0, 30_000);
+        const picked = flock.slice(batch * 8, batch * 8 + 8);
+        const names = picked.map((path) => basename(path));
+        await app.evaluate(({ dialog }, paths) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: paths }); }, picked);
+        await page.getByRole("button", { name: "Attach files" }).click();
+        await until(`the image batch ${batch + 1}`, async () => {
+            const titles = await page.locator('.composer-inner:visible .chip-file[data-attaching="false"]').evaluateAll((chips) => chips.map((chip) => chip.getAttribute("title")));
+            return names.every((name) => titles.includes(name));
+        }, 30_000);
+        await page.locator(".composer-input:visible").first().fill(`The crow brings flock ${batch + 1}.`);
+        await page.locator(".composer-input:visible").first().press("Enter");
+        await until(`the image batch ${batch + 1} request`, async () => flockPrompts.some((text) => text.includes(`flock ${batch + 1}.`)), 30_000);
+        await until(`the image batch ${batch + 1} turn`, async () => (await page.locator('.composer-inner:visible button[aria-label="Send"]').count()) > 0, 45_000);
+    }
+    const image = join(trial.home, "crow.png");
+    writeFileSync(image, Buffer.from(PNG, "base64"));
+    await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, image);
+    await page.getByRole("button", { name: "Attach files" }).click();
+    await page.locator('.composer-inner:visible .chip-file[title="crow.png"][data-attaching="false"]').waitFor({ timeout: 15_000 });
+    await page.locator(".composer-input:visible").first().fill("The crow brings a photo.");
+    await page.locator(".composer-input:visible").first().press("Enter");
+    await until("the photo prompt", async () => (await page.locator(".composer-input:visible").first().inputValue()) === "", 10_000);
+    await until("the photo turn", async () => (await page.locator('.composer-inner:visible button[aria-label="Send"]').count()) > 0, 45_000);
+    await page.locator(".composer-input:visible").first().fill("EDIT THE NEST");
+    await page.locator(".composer-input:visible").first().press("Enter");
+    await page.getByText("nest.txt", { exact: true }).first().waitFor({ timeout: 15_000 });
+    await until("the edit turn", async () => (await page.locator('.composer-inner:visible button[aria-label="Send"]').count()) > 0, 45_000);
+    git("add", "nest.txt");
+    git("commit", "-m", "nest");
+    const overview = page.locator(".overview-pop");
+    await page.waitForTimeout(3000);
+    const memoryBaseline = await windowMemory(app, "closed before opening");
+    await page.locator('button[aria-label="Session overview"]:visible').last().click();
+    await overview.waitFor();
+    const changesRow = overview.locator(".overview-row", { hasText: "crow-workspace · crows" });
+    await changesRow.waitFor();
+    await overview.locator(".overview-source-name").getByText("crow.png", { exact: true }).waitFor();
+    const sourceTexts = await overview.locator(".overview-source-name").allTextContents();
+    const viewAll = await overview.getByRole("button", { name: "View all", exact: true }).count();
+    console.log(`Overview sources: ${JSON.stringify({ count: sourceTexts.length, sourceTexts, viewAll })}`);
+    await page.waitForTimeout(500);
+    const memoryAfterOpen = await windowMemory(app, "open after load");
+    expectStableWindow(memoryAfterOpen, memoryBaseline, "Opening the overview");
+    const sourcePages = Math.ceil((flock.length + 1) / 8);
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+        await overview.getByRole("button", { name: "View all", exact: true }).click();
+        for (let index = 1; index < sourcePages; index += 1) {
+            await overview.getByRole("button", { name: "Next sources" }).click();
+            await overview.locator(".overview-meta").getByText(`${index + 1} / ${sourcePages}`, { exact: true }).waitFor();
+        }
+        const expectedLastPage = flock.length + 1 - (sourcePages - 1) * 8;
+        const lastPageRows = await overview.locator(".overview-source").count();
+        if (lastPageRows !== expectedLastPage) throw new Error(`The last sources page showed ${lastPageRows} rows, expected ${expectedLastPage}.`);
+        if (await overview.getByRole("button", { name: "Next sources" }).isEnabled()) throw new Error("The last sources page still offered Next.");
+        const paged = await windowMemory(app, `after paging cycle ${cycle + 1}`);
+        expectStableWindow(paged, memoryBaseline, "Paging the sources");
+        await overview.getByRole("button", { name: "Show less", exact: true }).click();
+    }
+    const memoryAfterPaging = memorySamples.at(-1);
+    await page.locator('button[aria-label="Session overview"]:visible').last().click();
+    await overview.waitFor({ state: "detached" });
+    await page.waitForTimeout(10_000);
+    const memoryAfterClose = await windowMemory(app, "closed after paging");
+    expectStableWindow(memoryAfterClose, memoryBaseline, "Closing the overview");
+    const retainedMiB = memoryAfterClose.workingSetMiB - memoryBaseline.workingSetMiB;
+    const pagingGrowthMiB = memoryAfterPaging.workingSetMiB - memoryAfterOpen.workingSetMiB;
+    console.log(`Overview memory: open ${(memoryAfterOpen.workingSetMiB - memoryBaseline.workingSetMiB).toFixed(2)} MiB, paging ${pagingGrowthMiB.toFixed(2)} MiB, retained after close ${retainedMiB.toFixed(2)} MiB`);
+    if (pagingGrowthMiB > 8) throw new Error(`Paging grew the window by ${pagingGrowthMiB.toFixed(2)} MiB.`);
+    if (retainedMiB > 12) throw new Error(`Closing the overview retained ${retainedMiB.toFixed(2)} MiB.`);
+    if (evidence) writeFileSync(join(evidence, "context-overview-memory.json"), `${JSON.stringify(memorySamples, null, 2)}\n`);
+    await page.locator('button[aria-label="Session overview"]:visible').last().click();
+    await overview.waitFor();
+    const overviewHeadings = await overview.locator(".overview-heading").allTextContents();
+    if (!overviewHeadings.includes("Changes") || !overviewHeadings.includes("Sources") || overviewHeadings.includes("Subagents")) throw new Error(`Unexpected overview sections: ${JSON.stringify(overviewHeadings)}`);
+    const changesText = await changesRow.innerText();
+    if (!changesText.includes("+3") || !changesText.includes("-0")) throw new Error(`Unexpected change totals: ${changesText}`);
+    await overview.locator(".overview-source-name").getByText("crow.png", { exact: true }).waitFor();
+    await screenshot("context-session-overview.png");
+    await changesRow.click();
+    const rightChanges = page.locator(".changes-view:visible");
+    await rightChanges.waitFor({ timeout: 15_000 });
+    await page.locator('[data-location="rightPane"] .switcher-item[data-active="true"]').getByText("Changes · crow-workspace", { exact: true }).waitFor();
+    const changesTabs = (await page.locator('[data-location="rightPane"] .switcher-item').allTextContents()).map((label) => label.trim()).filter((label) => label.startsWith("Changes"));
+    if (changesTabs.length !== 1 || changesTabs[0] === "Changes") throw new Error(`Expected only the repository Changes tab, found ${JSON.stringify(changesTabs)}`);
+    await rightChanges.getByText("nest.txt", { exact: true }).first().waitFor({ timeout: 15_000 });
+    await page.locator(".composer-inner:visible").getByText("crow-workspace", { exact: true }).waitFor();
+    await page.locator('button[aria-label="Session overview"]:visible').last().click();
+    await overview.waitFor();
+    const secondImage = join(trial.home, "crow-two.png");
+    writeFileSync(secondImage, Buffer.from(PNG, "base64"));
+    await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, secondImage);
+    const chipsBefore = await page.locator(".composer-inner:visible .chip-file").count();
+    await overview.getByRole("button", { name: "Add a source" }).click();
+    await until("the picked source", async () => (await page.locator(".composer-inner:visible .chip-file").count()) > chipsBefore);
+    await page.locator('.composer-inner:visible .chip-file[title="crow-two.png"][data-attaching="false"]').waitFor({ timeout: 15_000 });
+    await page.locator('button[aria-label="Session overview"]:visible').last().click();
+    await screenshot("context-source-staged.png");
+    await page.locator('[data-location="rightPane"] .switcher-item').getByText("Context", { exact: true }).click();
+    await page.locator(".context-view").waitFor();
     await page.getByRole("button", { name: "New Chat", exact: true }).click();
     const plainFolder = join(trial.home, "crow-plain-folder");
     mkdirSync(plainFolder, { recursive: true });
@@ -355,7 +501,6 @@ try {
     if (await pane.locator(".context-environment-row").count() !== 2) throw new Error("A non-Git folder showed a branch.");
     if (await pane.locator(".context-environment-row button, .context-environment-row a").count() !== 0) throw new Error("Plain folder facts look interactive.");
     await screenshot("context-uat-plain-folder.png");
-    console.log("Context view and popover passed.");
 } catch (error) {
     failed = true;
     console.error(error);

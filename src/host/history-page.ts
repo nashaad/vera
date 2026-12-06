@@ -1,4 +1,5 @@
 import type {
+    AttachmentRef,
     HistoryPageInfo,
     TranscriptEntry,
 } from "../engine/protocol.ts";
@@ -9,6 +10,44 @@ export const HISTORY_PAGE_VERSION = 1;
 export const HISTORY_PAGE_MAX_ENTRIES = 240;
 export const HISTORY_PAGE_MAX_BYTES = 1_024 * 1_024;
 export const HISTORY_PAGE_MAX_ENTRY_BYTES = 8 * 1_024 * 1_024;
+export const HISTORY_SOURCES_MAX = 1_000;
+export const HISTORY_EDITED_PATHS_MAX = 1_000;
+
+/** Sent image refs across a full transcript, newest first, with the uncapped total. */
+export function historySources(
+    entries: readonly TranscriptEntry[],
+    limit = HISTORY_SOURCES_MAX,
+): { readonly sources: readonly AttachmentRef[]; readonly total: number } {
+    const sources: AttachmentRef[] = [];
+    let total = 0;
+    for (let index = entries.length - 1; index >= 0; index -= 1) {
+        const entry = entries[index]!;
+        if (entry.kind !== "user" || entry.attachments === undefined) continue;
+        for (let at = entry.attachments.length - 1; at >= 0; at -= 1) {
+            total += 1;
+            if (sources.length < limit) sources.push(entry.attachments[at]!);
+        }
+    }
+    return { sources, total };
+}
+
+/** Edited file paths across a full transcript, newest first, unique, with the uncapped total. */
+export function historyEditedPaths(
+    entries: readonly TranscriptEntry[],
+    limit = HISTORY_EDITED_PATHS_MAX,
+): { readonly paths: readonly string[]; readonly total: number } {
+    const paths: string[] = [];
+    const seen = new Set<string>();
+    for (let index = entries.length - 1; index >= 0; index -= 1) {
+        const entry = entries[index]!;
+        if (entry.kind !== "presentation" || entry.presentation.kind !== "unified_diff") continue;
+        const path = entry.presentation.path;
+        if (seen.has(path)) continue;
+        seen.add(path);
+        if (paths.length < limit) paths.push(path);
+    }
+    return { paths, total: seen.size };
+}
 
 export type HistoryPageResult =
     | {

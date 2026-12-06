@@ -24,16 +24,32 @@ test("context inventory follows the selected agent's tool and delegation scope",
             return { kind: "output", output: "done", isError: false };
         },
     };
+    const restrictedTool: RegisteredTool = {
+        definition: {
+            name: "restricted_probe",
+            description: "Probe offered only to one agent.",
+            inputSchema: { type: "object" },
+        },
+        agents: ["probe"],
+        async execute() {
+            return { kind: "output", output: "done", isError: false };
+        },
+    };
     const registry = new AgentRegistry({
         createAdapter: () => new FauxAdapter([textResponse("done")]),
         model: "faux/test",
         approvalMode: "auto",
-        extensionTools: [extensionTool],
+        extensionTools: [extensionTool, restrictedTool],
         registeredAgents: [{
             name: "restricted",
             description: "Read only",
             instructions: "Read only.",
             tools: ["read"],
+        }, {
+            name: "probe",
+            description: "Runs the restricted probe",
+            instructions: "Probe.",
+            tools: ["restricted_probe"],
         }],
     });
 
@@ -47,12 +63,15 @@ test("context inventory follows the selected agent's tool and delegation scope",
         const source = agent.contextReportSource;
         if (source?.inventory === undefined) throw new Error("missing inventory source");
         const before = await source.inventory();
-        expect(before?.extensionTools?.map((tool) => tool.name)).toContain("extension_probe");
+        expect(before?.extensionTools?.map((tool) => tool.name)).toEqual(["extension_probe"]);
         expect(before?.customAgents).toBeDefined();
         await registry.selectAgentFor("inventory-scoped", "restricted");
         const after = await source.inventory();
         expect(after?.extensionTools).toEqual([]);
         expect(after?.customAgents).toBeUndefined();
+        await registry.selectAgentFor("inventory-scoped", "probe");
+        const probe = await source.inventory();
+        expect(probe?.extensionTools?.map((tool) => tool.name)).toEqual(["restricted_probe"]);
     } finally {
         await registry.close();
         await rm(root, { recursive: true, force: true });

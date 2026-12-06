@@ -35,6 +35,7 @@ import type { SuggestedModel } from "../model/supported-models.ts";
 import { admittedEffortIds, availableModelsWithLevels, knownReasoningEfforts, type PooledModel } from "../model/catalog-view.ts";
 import { projectTranscript } from "../engine/protocol.ts";
 import type { AgentInboxEffect, AgentSendEffect, AppliedToolEffectOutput, ApplyCommittedToolEffect, ApplyToolEffect, CloseSubagentEffect, MessageSubagentEffect, NotifyParentEffect, RegisteredTool, SpawnAsyncSubagentEffect, ToolEffectContext, ToolOutput } from "../tools/types.ts";
+import { toolOpenToAgent } from "../tools/agent-scope.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
 import { SessionStore, defaultSessionPath, type SessionDeliveryEntry, type SessionSettingOrigin } from "../store/session-store.ts";
 import { findCatalogAgent, loadAgentCatalog, type AgentCatalog } from "../agents/catalog.ts";
@@ -1118,8 +1119,6 @@ export class AgentRegistry {
         };
         agent.setContextInventorySource(async () => {
             const selected = entry.selectedAgent;
-            const inScope = (name: string): boolean => agentAllowsTool(selected, name)
-                || (name === "process" && selected?.tools?.includes("bash") === true);
             let customAgents;
             if (agentAllowsTool(selected, "subagent")) {
                 try {
@@ -1135,7 +1134,7 @@ export class AgentRegistry {
             }
             return {
                 extensionTools: extensionTools
-                    .filter((tool) => inScope(tool.definition.name))
+                    .filter((tool) => agentAllowsTool(selected, tool.definition.name) && toolOpenToAgent(tool, selected?.name))
                     .map((tool) => ({
                         name: tool.definition.name,
                         ...(tool.definition.description === undefined ? {} : { description: tool.definition.description }),

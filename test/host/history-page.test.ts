@@ -4,7 +4,9 @@ import type { TranscriptEntry } from "../../src/engine/protocol.ts";
 import {
     HISTORY_PAGE_MAX_BYTES,
     HISTORY_PAGE_MAX_ENTRIES,
+    historyEditedPaths,
     historyPageFromEntries,
+    historySources,
 } from "../../src/host/history-page.ts";
 
 function assistant(id: string, text = id): TranscriptEntry {
@@ -224,4 +226,56 @@ test("a transcript with no entry ids is one unpaged group", () => {
     expect(page.page.hasMore).toBe(false);
     expect(page.page.headId).toBeUndefined();
     expect(page.page.tailId).toBeUndefined();
+});
+
+test("collects sent images newest first with the uncapped total", () => {
+    const entries: TranscriptEntry[] = [
+        { kind: "user", id: "one#0", text: "", attachments: [{ id: "a", name: "a.png" }, { id: "b" }] },
+        { kind: "assistant", id: "one#1", text: "ok" },
+        { kind: "user", id: "two#0", text: "", attachments: [{ id: "c" }] },
+    ];
+    const result = historySources(entries);
+    expect(result.sources.map((image) => image.id)).toEqual(["c", "b", "a"]);
+    expect(result.total).toBe(3);
+});
+
+test("caps the source list and keeps the total", () => {
+    const entries: TranscriptEntry[] = Array.from({ length: 4 }, (_, index) => ({
+        kind: "user" as const,
+        text: "",
+        attachments: [{ id: `${index}-a` }, { id: `${index}-b` }],
+    }));
+    const result = historySources(entries, 3);
+    expect(result.sources.map((image) => image.id)).toEqual(["3-b", "3-a", "2-b"]);
+    expect(result.total).toBe(8);
+});
+
+test("collects edited paths newest first, unique, with the uncapped total", () => {
+    const entries: TranscriptEntry[] = [
+        { kind: "presentation", presentation: { kind: "unified_diff", path: "src/a.ts", patch: "+a" } },
+        { kind: "presentation", presentation: { kind: "unified_diff", path: "src/b.ts", patch: "+b" } },
+        { kind: "presentation", presentation: { kind: "unified_diff", path: "src/a.ts", patch: "+a2" } },
+        { kind: "assistant", text: "done" },
+    ];
+    expect(historyEditedPaths(entries)).toEqual({ paths: ["src/a.ts", "src/b.ts"], total: 2 });
+    expect(historyEditedPaths(entries, 1)).toEqual({ paths: ["src/a.ts"], total: 2 });
+});
+
+test("scans a 50k-entry transcript within the host budget", () => {
+    const entries: TranscriptEntry[] = [];
+    for (let index = 0; index < 50_000; index += 1) {
+        entries.push(index % 2 === 0
+            ? {
+                kind: "presentation",
+                presentation: { kind: "unified_diff", path: `/work/repo/file-${index % 4_000}.txt`, patch: "+x" },
+            }
+            : { kind: "user", text: "", attachments: [{ id: `img-${index}` }] });
+    }
+    const started = performance.now();
+    const sources = historySources(entries);
+    const edits = historyEditedPaths(entries);
+    const elapsed = performance.now() - started;
+    expect(sources.total).toBe(25_000);
+    expect(edits.total).toBe(2_000);
+    expect(elapsed).toBeLessThan(50);
 });

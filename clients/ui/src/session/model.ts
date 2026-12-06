@@ -332,6 +332,14 @@ export interface SessionWatch {
     readonly history: readonly Block[];
     // Blocks from live updates since the last `history` event.
     readonly live: readonly Block[];
+    // Sent image refs across the whole transcript, newest first, from the host checkpoint.
+    readonly sources: readonly SentImage[];
+    // The full number of sent images, which can exceed `sources`.
+    readonly sourceTotal: number;
+    // Edited file paths across the whole transcript, newest first, from the host checkpoint.
+    readonly editedPaths: readonly string[];
+    // The full number of unique edited paths, which can exceed `editedPaths`.
+    readonly editedPathTotal: number;
     readonly status: AgentRunStatus;
     readonly hasOlder: boolean;
     // Exclusive cursor for the next older page.

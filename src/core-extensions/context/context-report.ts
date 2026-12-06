@@ -574,8 +574,6 @@ export function contextReportMarkdown(
 function scopeFromComponent(component: VeraClientContextComponent): string {
     if (component.id === "core.agent-instructions") return "agent";
     if (component.id === "core.memory") return "memory";
-    if (component.id.includes("skill") || component.id === "host.skills") {
-        return "skill";
-    }
+    if (component.id === "host.skills") return "skill";
     return "project";
 }

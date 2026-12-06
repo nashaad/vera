@@ -148,6 +148,12 @@ export interface HistoryMessage {
     readonly queue?: readonly QueuedPrompt[];
     readonly context?: ContextState;
     readonly usage?: readonly UsageRow[];
+    // Sent image refs across the whole transcript, newest first.
+    readonly sources?: readonly SentImage[];
+    readonly sourceTotal?: number;
+    // Edited paths across the whole transcript, newest first.
+    readonly editedPaths?: readonly string[];
+    readonly editedPathTotal?: number;
 }
 
 export interface HistoryPageMessage {
@@ -399,6 +405,11 @@ type Fields = Record<string, unknown>;
 
 const OTHER: OtherEntry = { kind: "other" };
 
+// The host caps a checkpoint's sent-image list at the same number.
+const SESSION_SOURCES_MAX = 1_000;
+// The host caps a checkpoint's edited-path list at the same number.
+const SESSION_EDITED_PATHS_MAX = 1_000;
+
 // The host's own check for a build id (isBuildIdText in src/host/protocol.ts), which this bundle cannot import.
 const BUILD_ID = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
 
@@ -582,6 +593,14 @@ function parseHistory(value: Fields): HistoryMessage | undefined {
     const queue = isRecord(value.promptQueue) ? queueOf(value.promptQueue.prompts) : undefined;
     const context = parseContext(value.context);
     const usage = parseUsage(value.usage);
+    const sources = sentImagesOf(value.sources, SESSION_SOURCES_MAX);
+    const sourceTotal = Number.isSafeInteger(value.sourceTotal) && (value.sourceTotal as number) >= 0
+        ? value.sourceTotal as number
+        : sources?.length;
+    const editedPaths = stringArrayOf(value.editedPaths)?.slice(0, SESSION_EDITED_PATHS_MAX);
+    const editedPathTotal = Number.isSafeInteger(value.editedPathTotal) && (value.editedPathTotal as number) >= 0
+        ? value.editedPathTotal as number
+        : editedPaths?.length;
     return {
         type: "history",
         entries,
@@ -590,6 +609,10 @@ function parseHistory(value: Fields): HistoryMessage | undefined {
         ...(queue === undefined ? {} : { queue }),
         ...(context === undefined ? {} : { context }),
         ...(usage === undefined ? {} : { usage }),
+        ...(sources === undefined ? {} : { sources }),
+        ...(sourceTotal === undefined ? {} : { sourceTotal }),
+        ...(editedPaths === undefined ? {} : { editedPaths }),
+        ...(editedPathTotal === undefined ? {} : { editedPathTotal }),
     };
 }
 
@@ -767,14 +790,14 @@ function refused(requestId: string | undefined, content: string | undefined, rea
     };
 }
 
-function sentImagesOf(value: unknown): SentImage[] | undefined {
+function sentImagesOf(value: unknown, limit = 8): SentImage[] | undefined {
     if (!Array.isArray(value)) return undefined;
     const images: SentImage[] = [];
     for (const item of value) {
         if (!isRecord(item) || typeof item.id !== "string" || item.id.length === 0) continue;
         const name = str(item.name);
         images.push({ id: item.id, ...(name === undefined ? {} : { name }) });
-        if (images.length === 8) break;
+        if (images.length === limit) break;
     }
     return images.length === 0 ? undefined : images;
 }

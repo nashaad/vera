@@ -1501,6 +1501,27 @@ the conversation. When the session is not running, the popover says
 `/compact`, and a stopped session keeps the `Start session` strip under its
 conversation.
 
+The list button after the context pill opens the session overview. It shows
+Changes, Subagents and Sources, and hides a section with nothing to show.
+Changes lists one row per repository the session's recorded edits touched in
+the conversation the running host has seen, including messages that
+compaction later removes from the model context, as `repository · branch`
+with the added and removed line totals of the same branch comparison the
+Changes tab shows. It finds a repository by checking the session folder and
+the folder containing each edited file, at most 24 folders each time the
+overview opens; a repository whose comparison branch has no merge base has no
+row. Up to four repositories show; `View all` opens the session's Changes tab.
+A repository row opens a `Changes · repository` tab for that repository when
+Changes is available in the content area, without changing the session folder;
+it does nothing while Changes is hidden or docked outside the content area.
+Subagents counts the direct children and opens the Subagents view. Sources
+lists the newest 1,000 images sent in the session as seen by the running
+host, newest first, with a note when more exist; `View all` pages the loaded
+list, and `+` stages images into the composer. Both lists keep entries from
+turns that a rewind later sets aside, and a restarted host begins them again
+from the resumed conversation, so items from a compacted-away part of the
+conversation can be missing.
+
 The Context tab shows the machine, session folder or Chat, and git branch as
 read-only environment information. Above the bar it shows `NN% used` and the
 used and window token counts. It shows context usage by category, with Skills
@@ -1513,9 +1534,10 @@ reserve, with the check mark at their boundary until usage passes it. Category
 percentages are shares of the model window. Collapse or expand the Context
 section, or open a category, Instruction files or Large messages and reads to
 see available details. Use Next page to read more. Below the measured rows,
-Extension tools and Custom agents show how many of each the session has. Open
-one to list the items; the lists are paged and their items carry no token
-estimates because they are not part of measured usage. Category and item counts
+Extension tools and Custom agents show how many extension tools the selected
+agent can use and how many custom agents it can delegate to. Open one to list
+the items; the lists are paged and their items carry no token estimates
+because they are not part of measured usage. Category and item counts
 are estimates even when the used total is measured. If the host cannot provide
 the full report, the tab and popover say the available breakdown is partial. A
 changed snapshot reloads the report rather than combining pages from different

@@ -9,6 +9,7 @@ import { useWorkbench } from "../workbench/context.tsx";
 import { useActiveSession, type ActiveSession } from "./activeSession.ts";
 import { requestCompaction } from "./compact.ts";
 import { ContextPill } from "./ContextPill.tsx";
+import { SessionOverviewButton } from "./SessionOverview.tsx";
 import { RenameSheet } from "./RenameSheet.tsx";
 import { RewindSheet } from "./RewindSheet.tsx";
 import { closeSessionSheet, openSessionSheet, useSessionSheet, type SessionSheet } from "./sessionSheets.ts";
@@ -23,7 +24,7 @@ const SESSION_MENU: readonly MenuEntry[] = [
     { kind: "item", label: "Subagents", command: SESSION_COMMANDS.subagents },
 ];
 
-// The title bar's tools for the open session: running subagents, context use and the session menu.
+// The title bar's tools for the open session: running subagents, context use, the overview and the session menu.
 export function SessionTitleTools() {
     const session = useActiveSession();
     const sheet = useSessionSheet();
@@ -38,6 +39,7 @@ export function SessionTitleTools() {
         <span className="title-tools">
             <SubagentsIndicator session={session} onOpen={() => openSessionSheet("subagents")} />
             {contextPill ? <ContextPill session={session} onCompact={() => requestCompaction(session)} /> : null}
+            <SessionOverviewButton session={session} />
             <button
                 type="button"
                 className="header-button"

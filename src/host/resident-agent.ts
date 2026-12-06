@@ -19,6 +19,7 @@ import type {
     OneshotResultUpdate,
     HistoryUpdate,
     ImageAttachedUpdate,
+    AttachmentRef,
     SessionNameReplyUpdate,
     TimelineReplyUpdate,
     TurnFinishedUpdate,
@@ -33,7 +34,11 @@ import {
 import type { UiRequest } from "../engine/events.ts";
 import type { MessageChannel } from "../engine/message-channel.ts";
 import {
+    HISTORY_EDITED_PATHS_MAX,
+    HISTORY_SOURCES_MAX,
+    historyEditedPaths,
     historyPageFromEntries,
+    historySources,
     type HistoryPageResult,
 } from "./history-page.ts";
 import type { EngineCommand } from "../engine/timeline-control.ts";
@@ -168,6 +173,8 @@ export class ResidentAgent {
         seq: 0,
     });
     private lastContext: ContextMeasurement | undefined;
+    private sourceCheckpoint: { sources: AttachmentRef[]; total: number } | undefined;
+    private editCheckpoint: { paths: string[]; total: number } | undefined;
     private contextInventorySource: (() => ContextInventory | undefined | Promise<ContextInventory | undefined>) | undefined;
     private updatesAfterCheckpoint: AgentUpdate[] = [];
     private currentStatus: AgentStatus = "idle";
@@ -731,6 +738,7 @@ export class ResidentAgent {
                 this.startedTurnActive = true;
             }
         } else if (snapshot.type === "user_prompt") {
+            this.mergePromptSources(snapshot.attachments);
             if (this.unstartedPrompts > 0) {
                 this.unstartedPrompts -= 1;
             }
@@ -871,7 +879,9 @@ export class ResidentAgent {
     }
 
     private latestPage(history: HistoryUpdate): HistoryUpdate {
-        const tail = pagedTail(history);
+        const sources = this.mergeSources(historySources(history.entries));
+        const edits = this.mergeEditedPaths(historyEditedPaths(history.entries));
+        const tail = { ...pagedTail(history), sources: sources.sources, sourceTotal: sources.total, editedPaths: edits.paths, editedPathTotal: edits.total };
         if (tail.page?.hasMore === true || tail.entries.length !== history.entries.length) {
             return tail;
         }
@@ -880,6 +890,45 @@ export class ResidentAgent {
             return tail;
         }
         return { ...tail, page: { ...tail.page!, hasMore: true, olderBefore: first } };
+    }
+
+    private mergeSources(next: ReturnType<typeof historySources>): { sources: AttachmentRef[]; total: number } {
+        if (this.sourceCheckpoint === undefined) {
+            this.sourceCheckpoint = { sources: [...next.sources], total: Math.max(next.total, next.sources.length) };
+            return this.sourceCheckpoint;
+        }
+        const known = new Set(this.sourceCheckpoint.sources.map((source) => source.id));
+        const additions = next.sources.filter((source) => !known.has(source.id));
+        if (additions.length > 0) {
+            this.sourceCheckpoint.sources = [...additions, ...this.sourceCheckpoint.sources].slice(0, HISTORY_SOURCES_MAX);
+            this.sourceCheckpoint.total += additions.length;
+        }
+        this.sourceCheckpoint.total = Math.max(this.sourceCheckpoint.total, next.total, this.sourceCheckpoint.sources.length);
+        return this.sourceCheckpoint;
+    }
+
+    private mergePromptSources(attachments: readonly AttachmentRef[] | undefined): void {
+        if (attachments === undefined || attachments.length === 0) return;
+        if (this.sourceCheckpoint === undefined) this.sourceCheckpoint = { sources: [], total: 0 };
+        const known = new Set(this.sourceCheckpoint.sources.map((source) => source.id));
+        const additions = attachments.filter((source) => !known.has(source.id)).reverse();
+        if (additions.length === 0) return;
+        this.sourceCheckpoint.sources = [...additions, ...this.sourceCheckpoint.sources].slice(0, HISTORY_SOURCES_MAX);
+        this.sourceCheckpoint.total += additions.length;
+    }
+
+    private mergeEditedPaths(next: ReturnType<typeof historyEditedPaths>): { paths: string[]; total: number } {
+        if (this.editCheckpoint === undefined) {
+            this.editCheckpoint = { paths: [...next.paths], total: next.total };
+            return this.editCheckpoint;
+        }
+        const known = new Set(this.editCheckpoint.paths);
+        const additions = next.paths.filter((path) => !known.has(path));
+        if (additions.length > 0) {
+            this.editCheckpoint.paths = [...additions, ...this.editCheckpoint.paths].slice(0, HISTORY_EDITED_PATHS_MAX);
+        }
+        this.editCheckpoint.total = Math.max(this.editCheckpoint.total, next.total, this.editCheckpoint.paths.length);
+        return this.editCheckpoint;
     }
 
     private notifyRunStateChanged(): void {
