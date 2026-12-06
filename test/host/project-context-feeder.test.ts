@@ -373,6 +373,7 @@ test("@core only a missing project drops the retry entry", async () => {
         new ProjectRefusal("project is not readable", 400),
         new ProjectRefusal("project is busy", 409),
         new Error("extension failed"),
+        Object.assign(new Error("gateway said missing"), { status: 404 }),
     ]) {
         failure = error;
         await feeder.syncOnce();
