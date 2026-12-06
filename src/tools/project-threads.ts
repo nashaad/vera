@@ -41,7 +41,7 @@ export const startThreadTool: RegisteredTool = {
     async execute(input) {
         const title = text(input.title, "title", 200);
         const brief = text(input.brief, "brief", MAX_TEXT_BYTES);
-        const forwarded = optionalText(input.forwarded, "forwarded", MAX_TEXT_BYTES);
+        const forwarded = forwardedText(input.forwarded, MAX_TEXT_BYTES);
         const folder = optionalText(input.folder, "folder", 4_096);
         return {
             kind: "effect",
@@ -90,7 +90,7 @@ export const messageThreadTool: RegisteredTool = {
     async execute(input) {
         const threadId = text(input.thread_id, "thread_id", 200);
         const message = optionalText(input.message, "message", MAX_TEXT_BYTES);
-        const forwarded = optionalText(input.forwarded, "forwarded", MAX_TEXT_BYTES);
+        const forwarded = forwardedText(input.forwarded, MAX_TEXT_BYTES);
         if (message === undefined && forwarded === undefined) {
             throw new Error("Give message or forwarded.");
         }
@@ -236,6 +236,19 @@ function text(value: unknown, field: string, maxBytes: number): string {
         );
     }
     return value;
+}
+
+function forwardedText(value: unknown, maxBytes: number): string | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== "string") throw new Error("forwarded must be a string.");
+    const trimmed = value.trim();
+    if (trimmed.length === 0) {
+        throw new Error("forwarded must be the person's exact words.");
+    }
+    if (Buffer.byteLength(trimmed, "utf8") > maxBytes) {
+        throw new Error(`forwarded must be at most ${maxBytes} bytes.`);
+    }
+    return trimmed;
 }
 
 function optionalText(

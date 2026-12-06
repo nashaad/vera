@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { decideToolPermission } from "../../src/engine/permissions.ts";
+import { canonicalPermissionPath } from "../../src/engine/workspace-scope.ts";
 import { applyProjectThreadEffect } from "../../src/host/agent-registry/project-threads.ts";
 import type { AgentRegistry } from "../../src/host/agent-registry.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
@@ -18,6 +20,7 @@ afterAll(() => {
 interface FakeSession {
     id: string;
     role: "coordinator" | "thread";
+    projectId?: string;
     values: Record<string, { value: unknown; by: string; at: number }>;
 }
 
@@ -51,9 +54,17 @@ function harness(coordinatorId = "coordinator-1") {
         session_path: string;
     }>();
     const order: string[] = [];
+    const requestSignals: { name: string; aborted: boolean }[] = [];
+    let beforeSend: (() => void) | undefined;
     let coordinatorStore: SessionStore;
 
-    const projectRequest = async (name: string, payload: unknown): Promise<unknown> => {
+    const projectRequest = async (
+        name: string,
+        payload: unknown,
+        signal?: AbortSignal,
+    ): Promise<unknown> => {
+        requestSignals.push({ name, aborted: signal?.aborted === true });
+        if (signal?.aborted === true) throw new Error("aborted");
         const input = payload as Record<string, unknown>;
         switch (name) {
             case "for-session": {
@@ -61,7 +72,7 @@ function harness(coordinatorId = "coordinator-1") {
                 const session = sessions.find((candidate) => candidate.id === id);
                 return {
                     project: session === undefined ? null : {
-                        id: coordinatorId,
+                        id: session.projectId ?? coordinatorId,
                         title: "Crow chart",
                         role: session.role,
                         folder: root,
@@ -121,10 +132,13 @@ function harness(coordinatorId = "coordinator-1") {
         agents.set(id, {
             store,
             agent: {
-                sendPrompt: (content, _release, forwarded) => prompts.push({
-                    content,
-                    ...(forwarded === undefined ? {} : { forwarded }),
-                }),
+                sendPrompt: (content, _release, forwarded) => {
+                    beforeSend?.();
+                    prompts.push({
+                        content,
+                        ...(forwarded === undefined ? {} : { forwarded }),
+                    });
+                },
                 failed: false,
                 status: "idle",
                 closed: false,
@@ -180,10 +194,13 @@ function harness(coordinatorId = "coordinator-1") {
                 agents.set(id, {
                     store,
                     agent: {
-                        sendPrompt: (content, _release, forwarded) => prompts.push({
-                            content,
-                            ...(forwarded === undefined ? {} : { forwarded }),
-                        }),
+                        sendPrompt: (content, _release, forwarded) => {
+                            beforeSend?.();
+                            prompts.push({
+                                content,
+                                ...(forwarded === undefined ? {} : { forwarded }),
+                            });
+                        },
                         failed: false,
                         status: "idle",
                         closed: false,
@@ -201,8 +218,10 @@ function harness(coordinatorId = "coordinator-1") {
         stored,
         sent,
         order,
+        requestSignals,
         registry: registry as unknown as AgentRegistry,
         projectRequest,
+        setBeforeSend: (hook: (() => void) | undefined) => { beforeSend = hook; },
         setCoordinatorStore: (store: SessionStore) => { coordinatorStore = store; },
         getCoordinatorStore: () => coordinatorStore,
     };
@@ -387,6 +406,45 @@ test("@core read_thread returns recent user and assistant text and one message p
     });
 });
 
+test("@core read_thread keeps the newest messages when recent text exceeds the cap", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const threadId = "over-cap-thread";
+    const threadStore = await SessionStore.create(join(h.root, "over-cap-thread.jsonl"), {
+        sessionId: threadId,
+        cwd: h.root,
+    });
+    for (let index = 0; index < 40; index += 1) {
+        await threadStore.appendMessage(user(`padded ${index} ${"x".repeat(2_000)}`));
+    }
+    h.sessions.push({ id: threadId, role: "thread", values: {} });
+    h.stored.set(threadId, {
+        id: threadId,
+        title: "Over cap",
+        name: "Over cap",
+        status: "completed",
+        updated_at: new Date().toISOString(),
+        session_path: threadStore.path,
+    });
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "read_thread",
+        threadId,
+        limit: 50,
+    }, new AbortController().signal));
+    const rows = JSON.parse(result.output) as {
+        messages: { text: string }[];
+        truncated: boolean;
+    };
+    expect(rows.messages.length).toBeLessThan(50);
+    expect(rows.messages.at(-1)?.text).toContain("padded 39 ");
+    expect(rows.messages.some((message) => message.text.includes("padded 0 "))).toBe(false);
+    expect(rows.truncated).toBe(true);
+    const order = rows.messages.map((message) =>
+        Number(/padded (\d+) /.exec(message.text)?.[1])
+    );
+    expect(order).toEqual([...order].sort((left, right) => left - right));
+});
+
 test("@core thread_status reads 250 threads within the host budget", async () => {
     const h = harness();
     await addCoordinator(h);
@@ -487,4 +545,245 @@ test("@core close_thread closes a live tree and records the closed value", async
         value: true,
         by: "coordinator",
     });
+});
+
+
+test("@core start_thread rolls back its record when the brief cannot be sent", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    h.setBeforeSend(() => { throw new Error("send failed"); });
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(true);
+    expect(result.output).toBe("The thread could not be started.");
+    expect(h.order).toEqual(["add-session", "create", "close"]);
+    expect(h.sessions.map((session) => session.id)).toEqual([h.coordinatorId]);
+    expect(h.requestSignals.filter((signal) => signal.name === "remove-session"))
+        .toEqual([{ name: "remove-session", aborted: false }]);
+});
+
+test("@core start_thread cleanup runs after the caller is cancelled", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const controller = new AbortController();
+    h.setBeforeSend(() => {
+        controller.abort();
+        throw new Error("cancelled");
+    });
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+    }, controller.signal));
+    expect(result.isError).toBe(true);
+    expect(result.output).toBe("The thread could not be started.");
+    expect(h.sessions.map((session) => session.id)).toEqual([h.coordinatorId]);
+    expect(h.requestSignals.filter((signal) => signal.name === "remove-session"))
+        .toEqual([{ name: "remove-session", aborted: false }]);
+});
+
+test("@core message_thread keeps a closed thread closed when the send fails", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const threadId = "thread-closed-send";
+    const threadStore = await SessionStore.create(join(h.root, "thread-closed-send.jsonl"), {
+        sessionId: threadId,
+        cwd: h.root,
+    });
+    h.sessions.push({
+        id: threadId,
+        role: "thread",
+        values: { closed: { value: true, by: "coordinator", at: 1 } },
+    });
+    h.stored.set(threadId, {
+        id: threadId,
+        title: "Crow fix",
+        name: "Crow fix",
+        status: "completed",
+        updated_at: new Date().toISOString(),
+        session_path: threadStore.path,
+    });
+    h.setBeforeSend(() => { throw new Error("send failed"); });
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "message_thread",
+        threadId,
+        message: "Carry on.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(true);
+    expect(result.output).toBe("The message could not be sent.");
+    expect(h.sessions.find((session) => session.id === threadId)?.values.closed)
+        .toMatchObject({ value: true });
+});
+
+test("@core message_thread refuses a thread in another project", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const threadId = "other-project-thread";
+    const threadStore = await SessionStore.create(join(h.root, "other-project-thread.jsonl"), {
+        sessionId: threadId,
+        cwd: h.root,
+    });
+    h.sessions.push({ id: threadId, role: "thread", projectId: "other-project", values: {} });
+    h.stored.set(threadId, {
+        id: threadId,
+        title: "Other work",
+        name: "Other work",
+        status: "completed",
+        updated_at: new Date().toISOString(),
+        session_path: threadStore.path,
+    });
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "message_thread",
+        threadId,
+        message: "Carry on.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(true);
+    expect(result.output).toBe(`No thread ${threadId} in this project.`);
+    expect(h.sent.get(threadId)).toBeUndefined();
+});
+
+test("@core thread effects refuse a non-coordinator caller", async () => {
+    const h = harness();
+    const threadId = "caller-thread";
+    h.sessions.push({ id: threadId, role: "thread", values: {} });
+    const result = output(await applyProjectThreadEffect(h.registry, threadId, {
+        type: "thread_status",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(true);
+    expect(result.output).toBe("This session is not a project coordinator.");
+});
+
+test("@core message_thread refuses forwarded words that paraphrase the person's prompt", async () => {
+    const h = harness();
+    const coordinator = await addCoordinator(h);
+    await coordinator.appendMessage(user("Please fix the crow."));
+    const threadId = "thread-paraphrase";
+    const threadStore = await SessionStore.create(join(h.root, "thread-paraphrase.jsonl"), {
+        sessionId: threadId,
+        cwd: h.root,
+    });
+    h.sessions.push({ id: threadId, role: "thread", values: {} });
+    h.stored.set(threadId, {
+        id: threadId,
+        title: "Crow fix",
+        name: "Crow fix",
+        status: "completed",
+        updated_at: new Date().toISOString(),
+        session_path: threadStore.path,
+    });
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "message_thread",
+        threadId,
+        message: "Carry on.",
+        forwarded: "Fix the crow.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(true);
+    expect(result.output).toBe("forwarded must be the person's exact words from this conversation.");
+    expect(h.sent.get(threadId)).toBeUndefined();
+});
+
+test("@core forwarded checks look only at the last 50 person prompts", async () => {
+    const h = harness();
+    const coordinator = await addCoordinator(h);
+    for (let index = 0; index < 51; index += 1) {
+        await coordinator.appendMessage(user(`prompt ${index}`));
+    }
+    const refused = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Old words",
+        brief: "Do the work.",
+        forwarded: "prompt 0",
+    }, new AbortController().signal));
+    expect(refused.isError).toBe(true);
+    expect(refused.output).toBe("forwarded must be the person's exact words from this conversation.");
+    expect(h.order).toEqual([]);
+    const accepted = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Recent words",
+        brief: "Do the work.",
+        forwarded: "prompt 50",
+    }, new AbortController().signal));
+    expect(accepted.isError).toBe(false);
+    const payload = JSON.parse(accepted.output) as { thread_id: string };
+    expect(h.sent.get(payload.thread_id)?.[0]).toEqual({
+        content: "Do the work.",
+        forwarded: { content: "prompt 50", from: "project_chat" },
+    });
+});
+
+test("@core thread_status reports closed, failed, working, missing and stored states", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    h.sessions.push({
+        id: "closed-row",
+        role: "thread",
+        values: { closed: { value: true, by: "coordinator", at: 10 } },
+    });
+    h.stored.set("closed-row", {
+        id: "closed-row",
+        title: "Closed row",
+        name: "Closed row",
+        status: "completed",
+        updated_at: new Date(5).toISOString(),
+        session_path: join(h.root, "closed-row.jsonl"),
+    });
+    h.sessions.push({ id: "failed-row", role: "thread", values: {} });
+    await h.registry.create({ id: "failed-row", workspace: h.root });
+    h.agents.get("failed-row")!.agent.failed = true;
+    h.sessions.push({ id: "working-row", role: "thread", values: {} });
+    await h.registry.create({ id: "working-row", workspace: h.root });
+    h.agents.get("working-row")!.agent.status = "working";
+    h.sessions.push({ id: "missing-row", role: "thread", values: {} });
+    h.sessions.push({ id: "stored-row", role: "thread", values: {} });
+    h.stored.set("stored-row", {
+        id: "stored-row",
+        title: "Stored row",
+        name: "Stored row",
+        status: "completed",
+        updated_at: new Date().toISOString(),
+        session_path: join(h.root, "stored-row.jsonl"),
+    });
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "thread_status",
+    }, new AbortController().signal));
+    const rows = (JSON.parse(result.output) as {
+        threads: { id: string; status: string; live: boolean }[];
+    }).threads;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    expect(byId.get("closed-row")).toMatchObject({ status: "closed", live: false });
+    expect(byId.get("failed-row")).toMatchObject({ status: "failed", live: true });
+    expect(byId.get("working-row")).toMatchObject({ status: "working", live: true });
+    expect(byId.get("missing-row")).toMatchObject({ status: "missing", live: false });
+    expect(byId.get("stored-row")).toMatchObject({ status: "completed", live: false });
+});
+
+test("@core the thread plan grant allows its plan and asks outside it in ask mode", async () => {
+    const h = harness();
+    const coordinator = await addCoordinator(h);
+    await coordinator.appendMessage(user("Please fix the crow."));
+    const workspace = join(h.root, "thread-workspace");
+    mkdirSync(workspace);
+    const started = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+        forwarded: "Please fix the crow.",
+        folder: workspace,
+    }, new AbortController().signal));
+    const payload = JSON.parse(started.output) as { thread_id: string; plan_path: string };
+    const grants = h.agents.get(payload.thread_id)!.store.permissionGrants();
+    const edit = (path: string) => ({
+        id: "call_1",
+        name: "edit",
+        input: { path: canonicalPermissionPath(path), old_string: "a", new_string: "b" },
+    });
+    expect(decideToolPermission("ask", edit(payload.plan_path), workspace, grants, {
+        homeDirectory: h.root,
+    }).behavior).toBe("allow");
+    expect(decideToolPermission("ask", edit(join(h.root, "notes.txt")), workspace, grants, {
+        homeDirectory: h.root,
+    }).behavior).toBe("ask");
 });

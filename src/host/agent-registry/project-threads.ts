@@ -3,6 +3,7 @@ import { isAbsolute, resolve } from "node:path";
 
 import type { ModelMessage } from "../../model/types.ts";
 import { SessionStore } from "../../store/session-store.ts";
+import { canonicalPermissionPath } from "../../engine/workspace-scope.ts";
 import type { ToolOutput } from "../../tools/types.ts";
 import type {
     CloseThreadEffect,
@@ -125,16 +126,18 @@ async function startThread(
         if (planPath === undefined) throw new Error("The thread plan is unavailable.");
         const entry = registry.agents.get(threadId);
         if (entry === undefined) throw new Error("The thread is unavailable.");
+        // The evaluator canonicalizes tool paths, so the grant must name the same form or a symlinked home never matches.
+        const grantPath = canonicalPermissionPath(planPath);
         await entry.store.appendPermissionGrants([
             {
                 kind: "action",
-                when: { tool: "edit", verb: "write", path: planPath },
+                when: { tool: "edit", verb: "write", path: grantPath },
                 scope: "session",
                 lifetime: "session",
             },
             {
                 kind: "action",
-                when: { tool: "write", verb: "write", path: planPath },
+                when: { tool: "write", verb: "write", path: grantPath },
                 scope: "session",
                 lifetime: "session",
             },
@@ -152,11 +155,13 @@ async function startThread(
             workspace: created.workspace,
         }));
     } catch (error) {
+        // The caller's turn may have been cancelled; cleanup still has to run.
+        const cleanup = new AbortController().signal;
         await registry.closeAgent(threadId).catch(() => undefined);
         await projectRequest(registry, "remove-session", {
             project_id: caller.id,
             session_id: threadId,
-        }, signal).catch(() => undefined);
+        }, cleanup).catch(() => undefined);
         return failure(
             error instanceof Error && error.message.startsWith("Session workspace is unavailable:")
                 ? error.message
@@ -183,21 +188,15 @@ async function messageThread(
     if (forwarded === false) {
         return failure("forwarded must be the person's exact words from this conversation.");
     }
+    if (effect.message === undefined && forwarded === undefined) {
+        return failure("Give message or forwarded.");
+    }
     let entry = registry.agents.get(effect.threadId);
     if (entry === undefined) {
         const resumed = await resumeThread(registry, effect.threadId);
         if (resumed === false) return failure("The thread could not be resumed.");
         entry = registry.agents.get(effect.threadId);
         if (entry === undefined) return failure("The thread could not be resumed.");
-    }
-    try {
-        await projectRequest(registry, "set-values", {
-            project_id: caller.id,
-            session_id: effect.threadId,
-            set: { closed: { value: null, by: "coordinator" } },
-        }, signal);
-    } catch {
-        return failure("The thread could not be resumed.");
     }
     try {
         entry.agent.sendPrompt(
@@ -210,6 +209,12 @@ async function messageThread(
     } catch {
         return failure("The message could not be sent.");
     }
+    // A closed value on a thread that just accepted a message is stale; clearing it is bookkeeping after the send.
+    await projectRequest(registry, "set-values", {
+        project_id: caller.id,
+        session_id: effect.threadId,
+        set: { closed: { value: null, by: "coordinator" } },
+    }, signal).catch(() => undefined);
     return success(JSON.stringify({ thread_id: effect.threadId, sent: true }));
 }
 
@@ -268,7 +273,13 @@ async function readOneMessage(store: SessionStore, effect: ReadThreadEffect): Pr
 }
 
 async function readRecentMessages(store: SessionStore, limit: number): Promise<ToolOutput> {
-    const entries = await store.readRecentSessionMessages(RECENT_PROMPT_LIMIT, RECENT_ENTRY_LIMIT);
+    const entries = await store.readRecentSessionMessages(
+        RECENT_PROMPT_LIMIT,
+        RECENT_ENTRY_LIMIT,
+        RECENT_TOTAL_BYTES,
+        ["user", "assistant"],
+        RECENT_TEXT_BYTES,
+    );
     const rows = entries.filter(
         (entry) => entry.role === "user" || entry.role === "assistant",
     );
@@ -276,7 +287,8 @@ async function readRecentMessages(store: SessionStore, limit: number): Promise<T
     const messages: { id: string; role: "user" | "assistant"; text: string; truncated: boolean }[] = [];
     let used = 0;
     let truncated = selected.length < rows.length;
-    for (const row of selected) {
+    for (let index = selected.length - 1; index >= 0; index -= 1) {
+        const row = selected[index]!;
         const remaining = RECENT_TOTAL_BYTES - used;
         if (remaining <= 0) {
             truncated = true;
@@ -288,7 +300,7 @@ async function readRecentMessages(store: SessionStore, limit: number): Promise<T
             truncated = true;
             break;
         }
-        const cut = capped.truncated || body.truncated;
+        const cut = row.truncated === true || capped.truncated || body.truncated;
         used += Buffer.byteLength(body.text, "utf8");
         messages.push({
             id: row.id,
@@ -298,6 +310,7 @@ async function readRecentMessages(store: SessionStore, limit: number): Promise<T
         });
         if (cut) truncated = true;
     }
+    messages.reverse();
     return success(JSON.stringify({ messages, truncated }));
 }
 
@@ -425,9 +438,9 @@ async function checkedForwarded(
         throw new Error(`forwarded must be at most ${MAX_FORWARDED_BYTES} bytes.`);
     }
     const trimmed = forwarded.trim();
-    if (trimmed.length === 0) return undefined;
+    if (trimmed.length === 0) return false;
     const prompts = await store.recentPersonPrompts(RECENT_PROMPT_LIMIT, RECENT_ENTRY_LIMIT);
-    return prompts.some((prompt) => prompt.includes(trimmed)) ? forwarded : false;
+    return prompts.some((prompt) => prompt.includes(trimmed)) ? trimmed : false;
 }
 
 async function readSummary(

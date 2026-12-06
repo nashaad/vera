@@ -89,3 +89,38 @@ test("@core start_project_coordinator closes a session when the record write fai
     });
     expect(closed).toEqual(["session-1"]);
 });
+
+test("@core two coordinator starts in one project are peers", async () => {
+    let count = 0;
+    const titles: string[] = [];
+    const added: unknown[] = [];
+    const reply = await startProjectCoordinator(request, services({
+        coordinatorCount: async () => count,
+        createAgent: async (options) => {
+            titles.push(options.title);
+            count += 1;
+            return { id: `session-${count}`, workspace: options.workspace };
+        },
+        addSession: async (projectId, sessionId) => {
+            added.push({ projectId, sessionId });
+        },
+    }));
+    const second = await startProjectCoordinator(request, services({
+        coordinatorCount: async () => count,
+        createAgent: async (options) => {
+            titles.push(options.title);
+            count += 1;
+            return { id: `session-${count}`, workspace: options.workspace };
+        },
+        addSession: async (projectId, sessionId) => {
+            added.push({ projectId, sessionId });
+        },
+    }));
+    expect(reply).toMatchObject({ type: "agent_ready", agent_id: "session-1" });
+    expect(second).toMatchObject({ type: "agent_ready", agent_id: "session-2" });
+    expect(titles).toEqual(["Crow chart", "Crow chart 2"]);
+    expect(added).toEqual([
+        { projectId: request.project_id, sessionId: "session-1" },
+        { projectId: request.project_id, sessionId: "session-2" },
+    ]);
+});
