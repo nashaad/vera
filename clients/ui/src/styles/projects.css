@@ -26,7 +26,14 @@
 }
 
 .project-thread .session-line {
-    padding-left: calc(var(--vera-space) * 5);
+    /* The project title starts after the fold column, icon and gap; add one session-tree step. */
+    padding-left: calc(var(--vera-space) * 11 + var(--vera-font-size));
+}
+
+/* Pinned and flat groups add two spaces to the project row; the thread row needs the same start. */
+.session-group[data-kind="pinned"] .project-thread .session-line,
+.session-group[data-kind="flat"] .project-thread .session-line {
+    padding-left: calc(var(--vera-space) * 13 + var(--vera-font-size));
 }
 
 .project-thread .session-row {
@@ -34,7 +41,12 @@
 }
 
 .project-threads-more {
-    padding-left: calc(var(--vera-space) * 5);
+    padding-left: calc(var(--vera-space) * 11 + var(--vera-font-size));
+}
+
+.session-group[data-kind="pinned"] .project-threads-more,
+.session-group[data-kind="flat"] .project-threads-more {
+    padding-left: calc(var(--vera-space) * 13 + var(--vera-font-size));
 }
 
 .project-threads-more .sessions-show-more {
