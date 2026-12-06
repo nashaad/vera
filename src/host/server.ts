@@ -2729,6 +2729,10 @@ function receiveConnection(
             try {
                 if (routeRequest !== undefined && !isShutdownFenced()) {
                     const destination = await routeRequest(request);
+                    if (isShutdownFenced()) {
+                        socket.destroy();
+                        return;
+                    }
                     if (destination !== undefined) {
                         forwarded = await forwardSessionConnection(socket, destination, line, identity.role !== "worker");
                         return;

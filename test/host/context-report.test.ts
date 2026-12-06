@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { requestContextReport } from "../../clients/desktop/src/context-report.ts";
 import { socketExchange } from "../../clients/desktop/src/message-sessions.ts";
 import { HOST_CAPABILITY_AGENT_CONTEXT_REPORT } from "../../src/host/capabilities.ts";
+import { HOST_PROTOCOL_VERSION, requestHostShutdownIfIdle } from "../../src/host/protocol.ts";
 import type { ResidentAgent } from "../../src/host/resident-agent.ts";
 import { startHostServer } from "../../src/host/server.ts";
 import { socketTest } from "../support/socket-probe.ts";
@@ -35,6 +36,48 @@ socketTest("context report routes to a resident without restoring sessions", asy
         expect(await exchange({ type: "get_context_report", agent_id: "crow", part: "Messages", snapshot: summary.snapshot })).toEqual({ type: "context_report_failed", reason: "stale" });
         expect(restores).toBe(0);
     } finally {
+        await host.close();
+        await worker.close();
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+socketTest("context report routing stops when shutdown is fenced during lookup", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "vera-context-fence-"));
+    const hostPath = join(directory, "host.sock");
+    const workerPath = join(directory, "worker.sock");
+    const routeStarted = Promise.withResolvers<void>();
+    const releaseRoute = Promise.withResolvers<void>();
+    let workerLookups = 0;
+    const worker = await startHostServer({
+        socketPath: workerPath,
+        lockPath: join(directory, "worker.lock"),
+        findResidentAgent: () => {
+            workerLookups += 1;
+            return undefined;
+        },
+    });
+    const host = await startHostServer({
+        socketPath: hostPath,
+        lockPath: join(directory, "host.lock"),
+        routeRequest: async () => {
+            routeStarted.resolve();
+            await releaseRoute.promise;
+            return workerPath;
+        },
+        canShutdown: () => true,
+    });
+    try {
+        const outcome = socketExchange(hostPath)({ type: "get_context_report", agent_id: "crow", part: "summary" })
+            .then(() => "reply", () => "closed");
+        await routeStarted.promise;
+        expect(await requestHostShutdownIfIdle(hostPath, host.identity, HOST_PROTOCOL_VERSION + 1))
+            .toMatchObject({ type: "shutdown_if_idle_accepted" });
+        releaseRoute.resolve();
+        expect(await outcome).toBe("closed");
+        expect(workerLookups).toBe(0);
+    } finally {
+        releaseRoute.resolve();
         await host.close();
         await worker.close();
         rmSync(directory, { recursive: true, force: true });
