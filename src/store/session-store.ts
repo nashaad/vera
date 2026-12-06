@@ -1638,7 +1638,7 @@ export class SessionStore {
                 ? -1
                 : active.findIndex((entry) => entry.id === previousCut.afterMessageId);
             const lastAssistantIndex = active.findLastIndex((entry) => entry.message.role === "assistant");
-            const unansweredPrompts: UnsentPrompt[] = [];
+            const unansweredPrompts: { prompt: UnsentPrompt; queuedPromptId?: string }[] = [];
             let forwarded: UnsentPrompt["forwarded"];
             let forwardedAtTurnStart = false;
             for (const entry of active.slice(Math.max(startIndex, previousCutIndex + 1, lastAssistantIndex + 1))) {
@@ -1649,7 +1649,10 @@ export class SessionStore {
                     const words = { content, from: message.forwardedFrom };
                     if (entry.queuedPromptId !== undefined) {
                         // A forwarded-only prompt was complete when it committed; the next prompt is someone else's.
-                        unansweredPrompts.push({ content: "", forwarded: words });
+                        unansweredPrompts.push({
+                            prompt: { content: "", forwarded: words },
+                            queuedPromptId: entry.queuedPromptId,
+                        });
                         forwarded = undefined;
                         forwardedAtTurnStart = false;
                     } else {
@@ -1661,36 +1664,42 @@ export class SessionStore {
                 if (forwarded !== undefined
                     && forwardedAtTurnStart
                     && message.arrivedDuringTurn === true) {
-                    unansweredPrompts.push({ content: "", forwarded });
+                    unansweredPrompts.push({ prompt: { content: "", forwarded } });
                     forwarded = undefined;
                 }
                 const attachmentIds = message.content.flatMap((part) =>
                     part.type === "image_attachment" ? [part.attachmentId] : []
                 );
                 unansweredPrompts.push({
-                    content,
-                    ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
-                    ...(forwarded === undefined ? {} : { forwarded }),
-                    ...(message.sourceAgentId === undefined
-                        ? {}
-                        : { sourceAgentId: message.sourceAgentId }),
+                    prompt: {
+                        content,
+                        ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
+                        ...(forwarded === undefined ? {} : { forwarded }),
+                        ...(message.sourceAgentId === undefined
+                            ? {}
+                            : { sourceAgentId: message.sourceAgentId }),
+                    },
                 });
                 forwarded = undefined;
                 forwardedAtTurnStart = false;
             }
-            if (forwarded !== undefined) unansweredPrompts.push({ content: "", forwarded });
+            if (forwarded !== undefined) unansweredPrompts.push({ prompt: { content: "", forwarded } });
             const nextQueued = queuedPrompts[0];
             const dangling = unansweredPrompts.at(-1);
             if (
-                dangling?.content === ""
-                && dangling.forwarded !== undefined
-                && nextQueued?.forwarded?.content === dangling.forwarded.content
-                && nextQueued.forwarded.from === dangling.forwarded.from
+                dangling !== undefined
+                && dangling.queuedPromptId === undefined
+                && dangling.prompt.content === ""
+                && dangling.prompt.forwarded !== undefined
+                && nextQueued !== undefined
+                && nextQueued.content.length > 0
+                && nextQueued.forwarded?.content === dangling.prompt.forwarded.content
+                && nextQueued.forwarded.from === dangling.prompt.forwarded.from
             ) {
                 unansweredPrompts.pop();
             }
             const unsentPrompts = [
-                ...unansweredPrompts,
+                ...unansweredPrompts.map((entry) => entry.prompt),
                 ...queuedPrompts,
             ];
             const unanswered = new Map<string, { readonly id: string; readonly name: string }>();
