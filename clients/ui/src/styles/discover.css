@@ -1,0 +1,10 @@
+.discover-frame { display: flex; flex-direction: column; height: 100%; min-height: 0; position: relative; }
+.discover-frame > iframe { flex: 1; min-height: 0; width: 100%; border: 0; }
+.discover-actions { display: flex; align-items: center; gap: calc(var(--vera-space) * 2); padding: calc(var(--vera-space) * 2); flex-wrap: wrap; }
+.discover-actions span { flex: 1; }
+.discover-card { position: absolute; inset: 12% calc(var(--vera-space) * 3) auto; max-height: 75%; overflow: auto; z-index: 2; padding: calc(var(--vera-space) * 4); background: var(--vera-surface-raised); border: thin solid var(--vera-border); border-radius: var(--vera-radius-xl); box-shadow: var(--vera-shadow); }
+.discover-card button { margin: var(--vera-space); }
+.discover-card ul { max-height: calc(var(--vera-space) * 40); overflow: auto; }
+.discover-confirm { padding: calc(var(--vera-space) * 3); margin-bottom: calc(var(--vera-space) * 2); background: var(--vera-surface-raised); border: thin solid var(--vera-border); border-radius: var(--vera-radius); }
+.discover-confirm button { margin-right: calc(var(--vera-space) * 2); }
+.discover-toast { padding: calc(var(--vera-space) * 2); }

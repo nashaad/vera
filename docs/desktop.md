@@ -1364,7 +1364,7 @@ has the full name and the provider. It opens a menu:
 - `Refresh models` refreshes all enabled providers that support catalog refresh
   in place. The menu reports catalogs that need a refresh or whose latest refresh
   failed; a saved list remains available after a failure.
-- The `All models` footer opens Settings > Models.
+- The `All models` footer opens Settings > Models. `Discover models` opens Discover.
 
 Picking a model in a session switches it and makes it the default for new
 sessions. A switch made while a turn runs applies when the turn ends, and the
@@ -1414,7 +1414,21 @@ Settings > Models has four tabs:
   change runs in a separate process that starts for the request and stops
   once it answers. If `config.json` stops loading, the tab keeps the last
   settings that loaded, says so, and refuses changes until the file is fixed.
-- `Help` explains the marks.
+- `Help` explains the marks. Model details link to Discover for comparisons.
+
+Discover compares models in posts with a cost or time chart. Its included feed
+is an example, not measured results; an extension feed URL can provide posts.
+The selected model's action strip says whether it is available from a connected
+provider. `Add to chat` asks for confirmation and changes only the open chat,
+not the default for new chats. `Undo` restores the previous model when it is
+still available. The model cannot be switched when no chat is open.
+
+Discover starts without the list of your models. `Personalize` asks whether to
+share model names and their providers and offers the exact list before you
+decide. It does not share credentials, plans, conversations, files, usage or
+spend. After sharing, `Only mine` filters the comparison. `Stop sharing` in
+Discover or Settings > Privacy revokes the choice and reloads the page without
+the list. Settings > Show controls its sidebar entry.
 
 Settings > Providers groups connected providers and providers you can add.
 Select a connected provider to manage its credential. `Turn off` keeps its
@@ -1978,9 +1992,9 @@ preview uses the saved theme.
 A saved built-in name that no longer exists falls back to Dark.
 The saved theme is applied before the stylesheet loads, so the first paint
 already uses it. Annex pages in the desktop, including Notes, Usage and
-Artifacts, follow the chosen or previewed theme and Appearance settings. An
-annex page opened in a browser, or in an older desktop, uses the system's
-light or dark color scheme instead.
+Artifacts, follow the chosen or previewed theme and Appearance settings. Discover
+uses the system's light or dark color scheme in its isolated page. An annex page
+opened in a browser, or in an older desktop, also uses the system's scheme.
 
 Built-in theme data files live in `clients/ui/src/theme/themes/`, and
 `clients/ui/src/theme/registry.ts` lists their names, labels, descriptions and

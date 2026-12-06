@@ -2,7 +2,7 @@
 // Core parts (new chat, the session list, the composer, Settings, Feedback) have no flag.
 export type FlagChoice = "auto" | "on" | "off";
 
-export type FlagGroup = "window" | "developer";
+export type FlagGroup = "window" | "developer" | "privacy";
 
 export interface FlagSpec {
     readonly key: FlagKey;
@@ -25,6 +25,7 @@ export const FLAG_KEYS = [
     "output",
     "browser",
     "discover",
+    "discoverShare",
     "contextPill",
     "showReasoning",
     "doctor",
@@ -64,6 +65,7 @@ export const FLAG_SPECS: readonly FlagSpec[] = [
     windowPart("output", true, "auto"),
     windowPart("browser", false, "on"),
     windowPart("discover", false, "off"),
+    { key: "discoverShare", group: "privacy", auto: false, packaged: "off", development: "off" },
     windowPart("contextPill", true, "auto"),
     windowPart("showReasoning", false, "off"),
     windowPart("doctor", true, "auto"),

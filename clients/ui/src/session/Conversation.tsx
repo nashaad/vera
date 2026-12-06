@@ -191,6 +191,7 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
                 {rail}
             </div>
             <div className="composer-wrap">
+                <div data-discover-agent={agentId} />
                 <Composer
                     key={agentId}
                     mode="session"

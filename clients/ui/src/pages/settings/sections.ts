@@ -57,6 +57,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
         terms: "permission approve deny allow mode grant always full access",
     },
     {
+        id: "privacy",
+        name: "Privacy",
+        group: "Settings",
+        Icon: ShieldIcon,
+        terms: "discover share model list providers consent stop sharing",
+    },
+    {
         id: "providers",
         name: "Providers",
         group: "Settings",

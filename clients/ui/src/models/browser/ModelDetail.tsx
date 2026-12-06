@@ -1,3 +1,4 @@
+import { useDiscover } from "../../pagepane/useDiscover.ts";
 import type { ProbeOutcome } from "../controls.ts";
 import type { ModelEntry } from "../settings.ts";
 import { modelFacts, probeLine } from "./rows.ts";
@@ -16,6 +17,7 @@ export interface ModelDetailProps {
 }
 
 export function ModelDetail(props: ModelDetailProps) {
+    const discover = useDiscover();
     const { entry } = props;
     if (entry === undefined) return <aside className="models-detail"><div className="models-empty">Select a model</div></aside>;
     const pinLabel = props.pinned ? "Remove from favorites" : "Add to favorites";
@@ -38,7 +40,7 @@ export function ModelDetail(props: ModelDetailProps) {
                         </div>
                     ))}
                 </div>
-                <p className="models-note">Scores and prices moved to Discover. Compare in Discover</p>
+                <p className="models-note">Scores and prices moved to Discover. <button type="button" disabled={!discover.available} onClick={discover.open}>Compare in Discover</button></p>
             </div>
             <div className="models-detail-foot">
                 <div className="models-actions">

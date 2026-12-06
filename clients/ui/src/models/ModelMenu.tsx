@@ -5,6 +5,7 @@ import type { ProviderStatus } from "../protocol/bridge.ts";
 import { beginCatalogRefresh, endCatalogRefresh, refreshCatalogs, refreshTargets } from "./catalog-refresh.ts";
 
 import { ChevronRightIcon } from "../components/Icons.tsx";
+import { useDiscover } from "../pagepane/useDiscover.ts";
 import { allModels, NUMBERED_ROWS, onShortlist, type ModelRef } from "./catalog.ts";
 import type { ModelControls } from "./controls.ts";
 import { buildMenuRows, allFavoritesUnavailable, moveFocus, numberKeySlot, pickOrder, providerLabel, rowTitle, shortlistSub, type MenuModelRow } from "./menuRows.ts";
@@ -24,6 +25,7 @@ export interface ModelMenuProps {
 }
 
 export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, style, initialQuery = "" }: ModelMenuProps) {
+    const discover = useDiscover();
     const [query, setQuery] = useState(initialQuery);
     const [page, setPage] = useState(0);
     const [recent, setRecent] = useState<readonly ModelRef[]>([]);
@@ -194,6 +196,10 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
             >
                 <span className="model-item-name">All models</span>
                 <span className="model-count">{allModels(settings).length}</span>
+                <ChevronRightIcon className="model-chevron" />
+            </button>
+            <button type="button" className="menu-item model-item model-menu-footer" disabled={!discover.available} onClick={() => { onClose(); discover.open(); }}>
+                <span className="model-item-name">Discover models</span>
                 <ChevronRightIcon className="model-chevron" />
             </button>
         </div>
