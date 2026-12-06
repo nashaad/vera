@@ -4,6 +4,9 @@ import {
     PROJECT_CONTEXT_KEEP_BYTES,
     PROJECT_CONTEXT_MESSAGE_BYTES,
     capProjectContextText,
+    projectContextMessageFits,
+    projectContextMessageLimit,
+    projectContextReplyHeader,
     projectContextSoftLine,
     projectContextTitle,
     projectContextTurnText,
@@ -40,6 +43,35 @@ test("@core a long project context message keeps its first and last 4096 bytes",
     );
     expect(Buffer.byteLength(text, "utf8") - 2 * PROJECT_CONTEXT_KEEP_BYTES).toBe(11_808);
     expect(capProjectContextText("short", "Long thread")).toBe("short");
+});
+
+test("@core project context fits accepts capped blocks and rejects oversized uncut blocks", () => {
+    const title = "Thread";
+    const replyHeader = `Thread "${title}" replied:\n`;
+    const personHeader = `Person in thread "${title}":\n`;
+
+    const cappedReply = projectContextTurnText(title, { person: null, reply: "z".repeat(20_000) });
+    const cappedPerson = projectContextTurnText(title, { person: "y".repeat(20_000), reply: null });
+    expect(Buffer.byteLength(cappedReply) - Buffer.byteLength(replyHeader)).toBe(8_270);
+    expect(Buffer.byteLength(cappedPerson) - Buffer.byteLength(personHeader)).toBe(8_270);
+    expect(projectContextMessageFits(cappedReply, title)).toBe(true);
+    expect(projectContextMessageFits(cappedPerson, title)).toBe(true);
+
+    const uncut = `${replyHeader}${"r".repeat(8_193)}`;
+    expect(Buffer.byteLength(uncut) - Buffer.byteLength(replyHeader)).toBe(8_193);
+    expect(Buffer.byteLength(uncut)).toBeLessThan(projectContextMessageLimit(title));
+    expect(projectContextMessageFits(uncut, title)).toBe(false);
+
+    const both = `${personHeader}${"p".repeat(8_000)}\n\n${replyHeader}${"r".repeat(8_500)}`;
+    expect(Buffer.byteLength(both)).toBeLessThan(projectContextMessageLimit(title));
+    expect(projectContextMessageFits(both, title)).toBe(false);
+
+    const marker = `\n\n${projectContextReplyHeader(title)}\n`;
+    const splitMatters = projectContextTurnText(title, {
+        person: `before${marker}after`,
+        reply: "z".repeat(20_000),
+    });
+    expect(projectContextMessageFits(splitMatters, title)).toBe(true);
 });
 
 test("a project context cut lands on code point boundaries", () => {
