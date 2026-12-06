@@ -176,7 +176,9 @@ its current completed head, so earlier history is not replayed. A thread added
 later has no cursor and is read from its first completed turn. If a cursor's
 message is no longer on the thread's active branch, its saved time restarts the
 read at the first turn after it. A turn is only read after its final assistant
-message; a turn still using tools is left for a later pass.
+message; a turn still using tools is left for a later pass. A coordinator that
+is working or unavailable is left alone; no cursor advances, and a later pass
+retries.
 
 A single message over 8 KiB keeps its first 4 KiB and last 4 KiB on UTF-8 code
 point boundaries, with `[Cut <n> bytes from the middle. The full message is in
