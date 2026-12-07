@@ -16,6 +16,7 @@ import type { FailedRequestCapture } from "./failed-request-capture.ts";
 import { providerEndpointUrl } from "./endpoint-url.ts";
 import type { ProviderCacheDefinition } from "./definitions.ts";
 import { providerHttpDiagnostics, providerHttpError } from "./http-error.ts";
+import { withoutTopLevelCombinators } from "./anthropic-tool-schema.ts";
 
 export interface CustomAnthropicAdapterOptions {
     readonly provider: string;
@@ -132,7 +133,9 @@ function encodeRequest(
                 ? [{
                     name: tool.function.name,
                     description: tool.function.description,
-                    input_schema: tool.function.parameters,
+                    input_schema: tool.function.parameters === undefined
+                        ? undefined
+                        : withoutTopLevelCombinators(tool.function.parameters),
                 }]
                 : []
         );
