@@ -45,6 +45,17 @@ and due timestamps require a time zone. Set `topic` to `null` in a session tool
 update to clear it. A task list's parent reference must identify a task, not a
 todo. Pass an epic number as a number, not a numeric name string.
 
+Resident sessions can use `arc_queue_list`, `arc_queue_add`, `arc_queue_remove`
+and `arc_queue_move` to manage the same queue as the desktop and CLI. List
+returns up to 20 tasks by default, or up to 25 when `limit` is set; continue
+with `next_cursor` and the same project. Omit `project` to list all projects or
+move in the whole queue. Pass a project name as a string or its key as a number.
+A move takes `direction: "up"` or `"down"`; a filtered move leaves other
+projects' positions unchanged. Adding an existing member preserves its position.
+Check the queue before retrying a write with an unknown outcome. If a session
+or CLI changes a task's membership while its desktop task page is already open,
+close and reopen that page to refresh its queue button.
+
 An asynchronous subagent uses its own session ID as author, linked session and
 creator, never its parent's. A synchronous subagent uses the host-known resident
 parent's session ID. If a session is not active or assigned to its worker, the
@@ -57,8 +68,8 @@ vera.arc` or the toggle in `/extensions` to turn it off for the home; use
 `/extension enable vera.arc` to turn it back on. Restart the host to apply the
 change. When disabled, its tools are not offered to sessions.
 
-Listing tasks, reading a task and reading its comments run without asking in
-ask, auto and readonly. The other Arc tools, including publishing a task and
+Listing tasks or the queue, reading a task and reading its comments run without
+asking in ask, auto and readonly. The other Arc tools, including publishing a task and
 recording a session, run without classifier review in auto, ask in ask and are
 refused in readonly by default. Approving one tool for the chat or always does
 not approve the others. A home deny or ask rule can still stop or ask about a
@@ -69,7 +80,9 @@ task before retrying the write.
 ## Desktop
 
 The desktop's Tasks, Projects, Todos, saved filters and task pages show the
-connected host's Arc store. Create tasks and projects from their pages. New task
+connected host's Arc store. Create tasks and projects from their pages. The Tasks
+header offers New task on every tab: All tasks, Queue, Saved searches and Recent.
+A task created from Queue is not added to the queue. New task
 focuses the title field; New project focuses the name field. Tasks and projects
 can be viewed as a list or board, with Back and Next controls for
 list pages. Filter tasks by epic, comment kind or for tasks created by the user;
@@ -159,6 +172,34 @@ The session is linked to the task before it opens. If linking fails, the task
 page shows the error with Retry link and Open session; Retry link uses the same
 session. If the creation response is lost, the outcome is unknown and the
 desktop does not automatically create another session.
+
+### Queue
+
+Open Queue in the Tasks navigation to see the single queue across all projects,
+including Personal. Add a task from its task page. In Queue, open a task, remove
+it, move it up or down, or drag it by its six-dot grip and drop it on the upper
+or lower half of another row. The whole row follows the pointer as the drag
+image. The grip is not a keyboard stop; use the move buttons from the keyboard.
+A line on the target row's edge shows where it will land. A
+drop that would leave the order unchanged, on the task itself or the adjacent
+slot that already gives the same order, shows no line and does nothing. A grip
+does not start a drag while a queue write or refresh is in flight; a drag already
+under way continues. Dropping on the lower half of the last row on a page places
+the task after that row, which is not necessarily the end of the queue. Choose a
+project to show only its queued tasks. A filtered up or down move swaps the
+adjacent tasks in that project and leaves other projects' positions unchanged.
+A filtered placement requires both the
+moved task and the target in that project and leaves other projects' positions
+unchanged. One placement touches at most 25 queued tasks; a larger span is
+refused with nothing changed. The page cannot reach that limit, and the CLI and
+sessions do not expose placement. The project picker and queue have Back and Next
+controls when there are more results.
+
+Queue membership is explicit and persists when Vera restarts. It is separate
+from task priority and status, and includes queued archived tasks. Adding a task
+already in the queue leaves its position unchanged; removing and adding it
+again puts it at the end. A queue change does not claim or schedule work. If a
+write reports an unknown outcome, check the queue before trying it again.
 
 ## Commands
 
@@ -259,6 +300,20 @@ full CLI, which starts the host when needed.
 
 Run `vera arc --help` or help after a command for its usage and manual page.
 `-h` is an alias for `--help`.
+
+## Queue commands
+
+```text
+vera arc queue add mbp-1
+vera arc queue list --project "Crow's voyage" --limit 20
+vera arc queue move mbp-1 up --project "Crow's voyage"
+vera arc queue remove mbp-1
+```
+
+Omit `--project` to list or move within the whole queue. A filtered move uses
+adjacent tasks in the named project. `queue list` accepts `--limit`, `--cursor`
+and `--json`, and returns one page. If a queue change reports an unknown
+outcome, list the queue and check it before retrying.
 
 ## Task work
 
@@ -429,7 +484,9 @@ task and todo gets a comment that names its source, such as
 `Imported 2026-12-04, was mbp-12.` Projects and epics with the same name as an
 existing one are joined. Saved filters and events that refer to a record missing
 from the file are skipped, as is a saved filter with the same name, filter and
-view as an existing one. A broken line anywhere in the file, or a file that is cut off,
+view as an existing one. The queue is restored with an empty store; into a
+populated store, imported queued tasks are appended in their original order.
+A broken line anywhere in the file, or a file that is cut off,
 refuses the whole import with no partial changes.
 
 Importing the same file twice adds the records twice. The added events get new

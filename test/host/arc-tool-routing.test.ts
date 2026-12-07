@@ -52,6 +52,12 @@ function tool(tools: readonly RegisteredTool[], name: string): RegisteredTool {
     return found;
 }
 
+function queueTool(tools: readonly RegisteredTool[], name: string): RegisteredTool {
+    const found = tools.find((entry) => entry.definition.name === `arc_queue_${name}`);
+    if (found === undefined) throw new Error(`Missing queue ${name}`);
+    return found;
+}
+
 describe("arc session tool routing", () => {
     test("host, pool worker and turn worker call the same home store with bound sessions", async () => {
         const dir = mkdtempSync(join(tmpdir(), "arc-tool-routing-"));
@@ -82,7 +88,7 @@ describe("arc session tool routing", () => {
         const missingContext = context("");
         try {
             expect(failures).toEqual([]);
-            expect(registry.tools()).toHaveLength(8);
+            expect(registry.tools()).toHaveLength(12);
             const signal = new AbortController().signal;
             const store = (await owner.get()).store;
             const project = store.createProject({ name: "Voyage" });
@@ -96,11 +102,15 @@ describe("arc session tool routing", () => {
                     serveWorkerExtensionRequest(registry, method, args, callSignal, (id) => id === "pool-session"),
             } as unknown as ControlChannel;
             const poolTools = remoteExtensions(peer, catalog).tools.map((entry) => entry.tool);
-            expect(poolTools).toHaveLength(8);
+            expect(poolTools).toHaveLength(12);
             for (const name of ["list", "get", "comments"]) {
                 expect(tool(inProcessRegistry.tools(), name).permissionOperation).toBe("data.read");
                 expect(tool(poolTools, name).permissionOperation).toBe("data.read");
             }
+            expect(queueTool(poolTools, "list").permissionOperation).toBe("data.read");
+            for (const name of ["add", "remove", "move"]) expect(queueTool(poolTools, name).permissionOperation).toBe("data.write");
+            expect(value(await queueTool(registry.tools(), "add").execute({ ref: created.id }, hostContext, signal))).toMatchObject({ id: created.id, session_linked: true });
+            expect(value(await queueTool(poolTools, "list").execute({}, poolContext, signal)).items[0].id).toBe(created.id);
             const updated = value(await tool(inProcessRegistry.tools(), "update").execute({ ref: created.id, title: "Revised chart" }, poolContext, signal));
             expect(updated.session_linked).toBe(true);
             expect(value(await tool(poolTools, "get").execute({ ref: created.id }, poolContext, signal)).title).toBe("Revised chart");
@@ -136,6 +146,8 @@ describe("arc session tool routing", () => {
                 extensionToolDefinitions: poolTools.map(workerToolDefinition),
                 onReplicaDiverged() {},
             } as unknown as RemoteHostBoundaryOptions).boundary.owned.extensionTools!;
+            expect(value(await queueTool(turn, "remove").execute({ ref: created.id }, forgedContext, signal))).toMatchObject({ id: created.id, session_linked: true });
+            expect(store.isQueued(created.id)).toBe(false);
             const comment = value(await tool(turn, "comment").execute({ ref: created.id, body: "Plot the reef" }, forgedContext, signal));
             expect(comment.author.session_id).toBe("pool-session");
             expect(store.getTask(created.id)).toMatchObject({ title: "Revised chart", epic: epic.key });
@@ -195,13 +207,19 @@ describe("arc session tool routing", () => {
             const direct = value(await tool(asyncTools, "comment").execute({ ref: created.id, body: "Direct" }, runtime, signal));
             expect(direct.author.session_id).toBe("async-child");
             expect(store.listTaskSessions(created.id).items.map((entry) => entry.sessionId).sort()).toEqual(["async-child", "parent"]);
+            expect(value(await queueTool(parentTools, "add").execute({ ref: created.id }, runtime, signal)).session_linked).toBe(true);
+            expect(value(await queueTool(asyncTools, "move").execute({ ref: created.id, direction: "up" }, runtime, signal)).session_linked).toBe(true);
+            expect(store.listTaskSessions(created.id).items.map((entry) => entry.sessionId).sort()).toEqual(["async-child", "parent"]);
 
             active = false;
             const ended = await tool(parentTools, "comment").execute({ ref: created.id, body: "Not written" }, runtime, signal);
             expect(ended).toMatchObject({ kind: "output", isError: true });
+            expect(await queueTool(parentTools, "remove").execute({ ref: created.id }, runtime, signal)).toMatchObject({ isError: true });
             owned.delete("async-child");
             const unowned = await tool(asyncTools, "comment").execute({ ref: created.id, body: "Not written" }, runtime, signal);
             expect(unowned).toMatchObject({ kind: "output", isError: true });
+            expect(await queueTool(asyncTools, "remove").execute({ ref: created.id }, runtime, signal)).toMatchObject({ isError: true });
+            expect(store.isQueued(created.id)).toBe(true);
             expect(store.listComments(created.id).items).toHaveLength(2);
         } finally {
             await runtime.close();

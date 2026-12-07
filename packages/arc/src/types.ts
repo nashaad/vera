@@ -159,6 +159,13 @@ export interface CursorPageOptions {
     cursor?: string | null;
 }
 
+export interface QueueListOptions extends CursorPageOptions {
+    project?: ProjectRef;
+}
+
+export type QueueDirection = "up" | "down";
+export type QueuePlacement = "before" | "after";
+
 export interface RecentTaskSession {
     source: "task" | "project";
     sessionId: string;
@@ -319,6 +326,12 @@ export interface ArcStore {
     updateTask(ref: string, patch: Partial<TaskInput>, options?: TaskUpdateOptions): Task;
     archiveTask(ref: string, options?: WriteOptions): Task;
     listTasks(options?: TaskListOptions): Page<ArcTaskSummary>;
+    listQueue(options?: QueueListOptions): Page<ArcTaskSummary>;
+    isQueued(ref: string): boolean;
+    enqueueTask(ref: string): void;
+    dequeueTask(ref: string): void;
+    moveQueuedTask(ref: string, direction: QueueDirection, project?: ProjectRef): void;
+    moveQueuedTaskTo(ref: string, target: string, placement: QueuePlacement, project?: ProjectRef): void;
     countTasks(options: TaskListOptions, groupBy: TaskGroupBy): TaskGroupPage;
     transitionTask(ref: string, transition: TaskTransition, options?: TransitionOptions): Task;
     listReady(options?: CursorPageOptions): Page<ArcTaskSummary>;

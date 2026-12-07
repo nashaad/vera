@@ -13,6 +13,7 @@ import * as identity from "./identity.ts";
 import { runStoreIdempotentOperation } from "./idempotent-operation.ts";
 import { contextOf, register, unregister } from "./internal.ts";
 import * as projects from "./projects.ts";
+import * as queue from "./queue.ts";
 import * as savedFilters from "./saved-filters.ts";
 import { migrate, validIncarnation, verifyArcIdentity } from "./schema.ts";
 import * as tasks from "./tasks.ts";
@@ -82,6 +83,12 @@ function openStore(options: OpenArcStoreOptions, expectedIncarnation?: string): 
         updateTask(ref, patch, options) { return tasks.updateTask(context, ref, patch, undefined, options); },
         archiveTask(ref, options) { return tasks.archiveTask(context, ref, undefined, options); },
         listTasks(options = {}) { return tasks.listTasks(context, { ...options, kind: options.kind === undefined ? "task" : options.kind }); },
+        listQueue(options) { return queue.listQueue(context, options); },
+        isQueued(ref) { return queue.isQueued(context, ref); },
+        enqueueTask(ref) { queue.enqueueTask(context, ref); },
+        dequeueTask(ref) { queue.dequeueTask(context, ref); },
+        moveQueuedTask(ref, direction, project) { queue.moveQueuedTask(context, ref, direction, project); },
+        moveQueuedTaskTo(ref, target, placement, project) { queue.moveQueuedTaskTo(context, ref, target, placement, project); },
         countTasks(options = {}, groupBy) { return aggregates.countTasks(context, { ...options, kind: options.kind === undefined ? "task" : options.kind }, groupBy); },
         transitionTask(ref, transition, options) { return transitions.transitionTask(context, ref, transition, options); },
         listReady(options) { return transitions.listReady(context, options); },

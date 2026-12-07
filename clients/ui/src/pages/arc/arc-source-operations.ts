@@ -49,7 +49,7 @@ export function createArcSourceRequest(bridge: Pick<DesktopBridge, "arc">) {
         options: { readonly signal?: AbortSignal; readonly write?: boolean } = {},
     ): Promise<HostArcOperationResults[N]> => {
         if (options.signal?.aborted) throw cancelled();
-        const subject = name.includes("todo") ? "todo" : name.includes("project") ? "project"
+        const subject = name.includes("queue") ? "queue" : name.includes("todo") ? "todo" : name.includes("project") ? "project"
             : name.includes("epic") ? "epic" : name.includes("filter") ? "filter" : "task";
         const checkWrite = `The outcome of this write is unknown. Check the ${subject}, then try again if the change is missing.`;
         let reply: DesktopArcResult<N>;
