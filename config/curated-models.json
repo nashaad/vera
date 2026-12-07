@@ -21,7 +21,8 @@
     {
       "make": "Z.ai",
       "model": "glm-5.3-flash",
-      "note": ""
+      "note": "",
+      "role": "Quick tasks"
     },
     {
       "make": "DeepSeek",
@@ -31,7 +32,8 @@
     {
       "make": "DeepSeek",
       "model": "deepseek-v4-pro",
-      "note": "Scores really well, but worth trying out the 4.1 flash model from DeepSeek also"
+      "note": "Scores really well, but worth trying out the 4.1 flash model from DeepSeek also",
+      "role": "Best for hard problems"
     },
     {
       "make": "Alibaba",
@@ -62,6 +64,11 @@
       "make": "OpenAI",
       "model": "gpt-5.6-luna",
       "note": "Run it at highest reasoning levels, where it packs above its weight"
+    },
+    {
+      "make": "OpenAI",
+      "model": "gpt-6.1-terra",
+      "role": "Everyday"
     }
   ]
 }

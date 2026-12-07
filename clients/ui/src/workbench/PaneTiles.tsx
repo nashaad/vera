@@ -7,7 +7,9 @@ import { typedAddress } from "../browser/url.ts";
 import type { ContentAreaId } from "../layout/model.ts";
 import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
-import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
+import { GENERIC_PAGE_KIND, pageKindId } from "../pagepane/kinds.ts";
+import { DISCOVER_PAGE_PATH } from "../../../../extensions/discover/placement.ts";
+import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { canOpenTab } from "../layout/resolve.ts";
 import { paneEntry } from "../registry/core.ts";
 import { ContainerIcon } from "./ContainerIcon.tsx";
@@ -20,6 +22,7 @@ export function PaneTiles({ area = "rightPane", platform: suppliedPlatform }: { 
     const { layout, run, dispatch } = workbench;
     const { annex } = usePageLinks();
     const recents = useRecents();
+    const flags = useDesktopFlags();
     const [query, setQuery] = useState("");
     const [focused, setFocused] = useState(false);
     const [selected, setSelected] = useState<string | undefined>(undefined);
@@ -90,7 +93,7 @@ export function PaneTiles({ area = "rightPane", platform: suppliedPlatform }: { 
                 </div>
                 <h3>New</h3>
                 <div className="pane-tiles-grid">
-                    {layout.locations.rightPane.containers.filter((container) => container.id !== GENERIC_PAGE_KIND && container.id !== ROUTE_PANE_KIND && container.id !== SETTINGS_PANE_KIND && paneEntry(container.id, container).title.toLowerCase().includes(needle)).map((container) => {
+                    {layout.locations.rightPane.containers.filter((container) => container.id !== GENERIC_PAGE_KIND && container.id !== ROUTE_PANE_KIND && container.id !== SETTINGS_PANE_KIND && (container.id !== pageKindId(DISCOVER_PAGE_PATH) || flags.discover === "on") && paneEntry(container.id, container).title.toLowerCase().includes(needle)).map((container) => {
                         const keys = containerShortcutKeys(container.id, platform);
                         const entry = paneEntry(container.id, container);
                         return (

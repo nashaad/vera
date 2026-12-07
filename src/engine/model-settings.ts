@@ -397,6 +397,7 @@ function isAvailableModel(value: unknown): boolean {
                 && (model.contextWindow as number) > 0))
         && (model.refreshable === undefined
             || typeof model.refreshable === "boolean")
+        && isOptionalRecommendation(model)
         && isOptionalModelPricing(model.pricing)
         && (model.imageSupport === undefined
             || typeof model.imageSupport === "boolean")
@@ -417,6 +418,7 @@ function isPooledModel(value: unknown): boolean {
             || typeof model.poolName === "string")
         && typeof model.available === "boolean"
         && typeof model.verified === "boolean"
+        && isOptionalRecommendation(model)
         && (model.description === undefined
             || typeof model.description === "string")
         && (model.contextWindow === undefined
@@ -428,6 +430,13 @@ function isPooledModel(value: unknown): boolean {
         && isLevelList(model.levels)
         && (model.defaultLevel === undefined
             || typeof model.defaultLevel === "string");
+}
+
+function isOptionalRecommendation(model: Record<string, unknown>): boolean {
+    return (model.recommended === undefined || typeof model.recommended === "boolean")
+        && (model.role === undefined || (typeof model.role === "string" && model.role.trim().length > 0))
+        && (model.recommendedOrder === undefined
+            || (Number.isSafeInteger(model.recommendedOrder) && (model.recommendedOrder as number) >= 0));
 }
 
 function isOptionalModelPricing(value: unknown): boolean {

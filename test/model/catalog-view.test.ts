@@ -259,7 +259,7 @@ test("a pooled model that cannot run right now stays in the list, flagged", () =
         {
             provider: "gone",
             model: "forgotten",
-            label: "forgotten",
+            label: "Forgotten",
             available: false,
             verified: false,
             levels: [],
@@ -267,12 +267,27 @@ test("a pooled model that cannot run right now stays in the list, flagged", () =
         {
             provider: "test",
             model: "with-levels",
-            label: "with-levels",
+            label: "With levels",
             available: false,
             verified: true,
             levels: [],
         },
     ]);
+});
+
+test("@core a pooled model the provider stopped offering keeps its last catalog name", () => {
+    const options = fixture();
+    addPoolModel("test/no-levels", {}, { path: options.userPath });
+
+    const rows = pooledModels([suggested("test", "with-levels")], options);
+    expect(rows.find((row) => row.model === "no-levels")).toEqual({
+        provider: "test",
+        model: "no-levels",
+        label: "No levels",
+        available: false,
+        verified: false,
+        levels: [],
+    });
 });
 
 test("a runnable model the catalog never heard of keeps the host's facts", () => {

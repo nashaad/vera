@@ -22,6 +22,36 @@
     box-shadow: var(--vera-shadow);
 }
 
+/* First run fills the window; the content column stays centered and readable. */
+.provider-wizard-page {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    background: var(--vera-surface);
+}
+
+.provider-wizard-sheet-page {
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    background: var(--vera-surface);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.provider-wizard-sheet-page .provider-wizard-body {
+    width: min(100%, calc(var(--vera-space) * 240));
+    margin: 0 auto;
+    padding: calc(var(--vera-space) * 12) calc(var(--vera-space) * 7) calc(var(--vera-space) * 10);
+}
+
+.provider-wizard-sheet-page .provider-wizard-head,
+.provider-wizard-sheet-page .provider-wizard-foot {
+    padding-inline: max(calc(var(--vera-space) * 7), calc((100% - var(--vera-space) * 240) / 2 + var(--vera-space) * 7));
+}
+
 .provider-wizard-head {
     display: flex;
     align-items: center;
@@ -66,11 +96,13 @@
 
 .provider-wizard-form {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     min-height: 0;
 }
 
 .provider-wizard-body {
+    flex: 1 1 auto;
     min-height: calc(var(--vera-space) * 22.5);
     padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 5) calc(var(--vera-space) * 4);
     overflow: auto;
@@ -149,6 +181,143 @@
     gap: calc(var(--vera-space) * 3);
 }
 
+.provider-wizard-starters {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 3);
+}
+
+.provider-wizard-starters h2,
+.provider-wizard-discover h2 {
+    margin: 0;
+    font-size: calc(var(--vera-font-size-body) * 1.7);
+    letter-spacing: calc(var(--vera-font-size) * -0.02 / 13);
+}
+
+.provider-wizard-starters > p,
+.provider-wizard-discover > p {
+    margin: 0;
+}
+
+.provider-wizard-overline {
+    font-size: var(--vera-font-size-label);
+    color: var(--vera-text-muted);
+}
+
+.provider-wizard-starter-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+    gap: calc(var(--vera-space) * 2);
+}
+
+.provider-wizard-starter {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 1);
+    min-height: calc(var(--vera-space) * 34);
+    padding: calc(var(--vera-space) * 3);
+    background: var(--vera-surface-raised);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius);
+    cursor: pointer;
+}
+
+.provider-wizard-starter:focus-within {
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) / 2);
+}
+
+.provider-wizard-starter[data-selected="true"] {
+    border-color: var(--vera-accent);
+    background: color-mix(in srgb, var(--vera-accent) 11%, var(--vera-surface-raised));
+}
+
+.provider-wizard-starter input {
+    position: absolute;
+    width: 0;
+    height: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* Two role lines keep every name at the same height when a role wraps. */
+.provider-wizard-starter-role {
+    display: block;
+    min-height: calc(var(--vera-space) * 7.5);
+    max-height: calc(var(--vera-space) * 7.5);
+    overflow: hidden;
+    font-size: var(--vera-font-size-label);
+    font-weight: 600;
+    letter-spacing: calc(var(--vera-font-size) * 0.07 / 13);
+    line-height: 1.25;
+    text-transform: uppercase;
+    color: var(--vera-text-muted);
+}
+
+.provider-wizard-starter-name {
+    display: block;
+    min-height: calc(var(--vera-font-size-body) * 2.5);
+    max-height: calc(var(--vera-font-size-body) * 2.5);
+    overflow: hidden;
+    font-size: var(--vera-font-size-body);
+    line-height: 1.25;
+}
+
+.provider-wizard-starter-blurb {
+    font-size: var(--vera-font-size-label);
+    color: var(--vera-text-muted);
+}
+
+.provider-wizard-footnote {
+    font-size: var(--vera-font-size-label);
+    color: var(--vera-text-muted);
+}
+
+.provider-wizard-link {
+    align-self: flex-start;
+    padding: 0;
+    font: inherit;
+    font-size: var(--vera-font-size-label);
+    color: var(--vera-link);
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.provider-wizard-discover {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 3);
+}
+
+.provider-wizard-discover-option {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+    padding: calc(var(--vera-space) * 3);
+    background: var(--vera-surface-raised);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius);
+    cursor: pointer;
+}
+
+.provider-wizard-discover-option input {
+    accent-color: var(--vera-accent);
+}
+
+.provider-wizard-discover-option strong,
+.provider-wizard-discover-option small {
+    display: block;
+}
+
+.provider-wizard-discover-option small {
+    margin-top: calc(var(--vera-space) * 0.5);
+    font-size: var(--vera-font-size-label);
+    color: var(--vera-text-muted);
+}
+
 .provider-wizard-model-step {
     display: grid;
     gap: calc(var(--vera-space) * 2);
@@ -182,10 +351,9 @@
     outline: none;
 }
 
+/* The wizard body is the only scroller; the list grows inside it. */
 .provider-wizard-model-list {
     display: grid;
-    max-height: calc(var(--vera-space) * 40);
-    overflow: auto;
 }
 
 .provider-wizard-model-row {
@@ -219,8 +387,16 @@
 
 .provider-wizard-foot {
     display: flex;
+    align-items: center;
     justify-content: flex-start;
     gap: calc(var(--vera-space) * 2);
     padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 5);
     border-top: thin solid var(--vera-border);
+}
+
+.provider-wizard-foot-note {
+    flex: 1;
+    margin: 0;
+    font-size: var(--vera-font-size-label);
+    color: var(--vera-text-muted);
 }

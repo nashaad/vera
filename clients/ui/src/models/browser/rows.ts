@@ -1,15 +1,15 @@
 import type { ProbeOutcome } from "../controls.ts";
-import { allModels, formatBlended, formatContext, formatListed, sameModel } from "../catalog.ts";
+import { allModels, formatContext, sameModel } from "../catalog.ts";
 import type { ModelChoice, ModelEntry, ModelSettings } from "../settings.ts";
 
 export type BrowserTab = "Favorites" | "All models" | "Defaults" | "Help";
 
-export const BROWSER_TABS: readonly BrowserTab[] = ["Favorites", "All models", "Defaults", "Help"];
+export const BROWSER_TABS: readonly BrowserTab[] = ["All models", "Favorites", "Defaults", "Help"];
 
 export const TAB_NOTES: Record<BrowserTab, string> = {
     Favorites: "The models the composer offers first",
     "All models": "Every model your connected providers list",
-    Defaults: "Models for background work. Your conversation model stays as it is.",
+    Defaults: "Models for background work. Your chat model stays as it is.",
     Help: "What the marks in these tabs mean",
 };
 
@@ -47,6 +47,12 @@ export function fromProvider(rows: readonly ModelEntry[], provider: string): rea
     return provider === ANY_PROVIDER ? rows : rows.filter((entry) => entry.provider === provider);
 }
 
+// The total the picker's offered models are a subset of, so the two counts agree.
+export function modelCountText(total: number, notOffered: number): string {
+    const models = `${total} ${total === 1 ? "model" : "models"}`;
+    return notOffered > 0 ? `${models}, ${notOffered} not offered now` : models;
+}
+
 export function isCurrent(entry: ModelEntry, choice: ModelChoice | undefined): boolean {
     return choice !== undefined && sameModel(entry, choice);
 }
@@ -62,21 +68,11 @@ export function pickSelection(
         ?? rows[0];
 }
 
-export function blendedText(entry: ModelEntry): string {
-    return formatBlended(entry.pricing) ?? "-";
-}
-
 export function modelFacts(entry: ModelEntry, pinned: boolean): readonly FactRow[] {
-    const blended = formatBlended(entry.pricing);
     return [
         { label: "Favorite", value: pinned ? "Yes" : "No", good: pinned },
         { label: "Verified", value: entry.verified ? "Yes" : (entry.verificationError ?? "No"), good: entry.verified },
         { label: "Images", value: yesNoUnknown(entry.imageSupport) },
-        { label: "Listed price", value: formatListed(entry.pricing) ?? NOT_LISTED },
-        {
-            label: "Blended price",
-            value: blended === undefined ? NOT_LISTED : `$${blended} per M, 3:1 in:out`,
-        },
         { label: "Context", value: formatContext(entry.contextWindow) ?? NOT_LISTED },
         { label: "Model ID", value: modelId(entry), mono: true },
     ];

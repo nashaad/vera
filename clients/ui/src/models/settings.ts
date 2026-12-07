@@ -1,6 +1,8 @@
 // A session's model, effort, shortlist and catalog, read from `model_settings` updates
 // and from the host's own `model_settings` answer.
 
+import { modelNameFromId } from "../../../../src/model/model-names.ts";
+
 export interface Pricing {
     // Dollars per million tokens.
     readonly input: number;
@@ -32,10 +34,14 @@ export interface ModelEntry {
     // Left out of the resting catalog list; a search still finds it.
     readonly hidden: boolean;
     readonly recommended: boolean;
+    readonly recommendedOrder?: number;
+    readonly role?: string;
     readonly levels: readonly EffortLevel[];
     readonly defaultLevel?: string;
     // False for a shortlisted model its provider no longer offers.
     readonly available: boolean;
+    // The provider publishes a faster service tier for this model.
+    readonly fast?: boolean;
 }
 
 export interface ModelChoice {
@@ -99,7 +105,8 @@ type Fields = Record<string, unknown>;
 
 export function parseModelSettings(value: unknown): ModelSettings | undefined {
     if (!isRecord(value)) return undefined;
-    const model = str(value.model);
+    // An empty model means the config has no model key yet; the catalog is still valid.
+    const model = value.model === "" ? "" : str(value.model);
     if (model === undefined) return undefined;
     const provider = str(value.provider);
     const effort = str(value.reasoningEffort);
@@ -182,7 +189,7 @@ function parseEntry(raw: unknown, pooled: boolean): ModelEntry | undefined {
     const model = str(raw.model);
     if (provider === undefined || model === undefined) return undefined;
     const named = pooled ? str(raw.displayName) : undefined;
-    const label = named ?? str(raw.label) ?? model;
+    const label = named ?? str(raw.label) ?? modelNameFromId(model);
     const shortLabel = named === undefined ? withoutVendor(label) : undefined;
     const maker = shortLabel === undefined ? undefined : label.slice(0, label.length - shortLabel.length).replace(/:\s+$/, "");
     const description = str(raw.description);
@@ -190,6 +197,9 @@ function parseEntry(raw: unknown, pooled: boolean): ModelEntry | undefined {
     const pricing = parsePricing(raw.pricing);
     const verificationError = str(raw.verificationError);
     const defaultLevel = str(raw.defaultLevel);
+    const role = str(raw.role);
+    const recommendedOrder = Number.isSafeInteger(raw.recommendedOrder) && (raw.recommendedOrder as number) >= 0
+        ? raw.recommendedOrder as number : undefined;
     return {
         provider,
         model,
@@ -204,9 +214,12 @@ function parseEntry(raw: unknown, pooled: boolean): ModelEntry | undefined {
         ...(verificationError === undefined ? {} : { verificationError }),
         hidden: !pooled && str(raw.hiddenByDefault) !== undefined,
         recommended: raw.recommended === true,
+        ...(role === undefined ? {} : { role }),
+        ...(recommendedOrder === undefined ? {} : { recommendedOrder }),
         levels: levels(raw.levels),
         ...(defaultLevel === undefined ? {} : { defaultLevel }),
         available: pooled ? raw.available !== false : true,
+        ...(raw.fast === true ? { fast: true } : {}),
     };
 }
 

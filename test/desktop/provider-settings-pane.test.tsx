@@ -1,6 +1,8 @@
+import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
+import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test } from "bun:test";
+import { Window } from "happy-dom";
 
 import {
     ConnectedProviderRowView,
@@ -22,65 +24,89 @@ const providers: readonly ProviderStatus[] = [
     { id: "paused", name: "PausedCo", methods: ["key"], connected: true, catalog_connected: true, enabled: false, connected_by: "key", custom: false },
 ];
 
-function renderCards(): string {
+function renderCards(list: readonly ProviderStatus[] = providers): string {
     return renderToStaticMarkup(createElement(ProviderCards, {
         bridge: {} as DesktopBridge,
-        providers,
+        providers: list,
         runningProvider: "anthropic",
+        modelCounts: new Map([["anthropic", 2]]),
         onConnect: () => undefined,
         onCustom: () => undefined,
         onReload: () => undefined,
     }));
 }
 
+function rowView(extra: Record<string, unknown> = {}): string {
+    return renderToStaticMarkup(createElement(ConnectedProviderRowView, {
+        provider: providers[0]!,
+        inUse: false,
+        busy: false,
+        confirming: false,
+        onOpen: () => undefined,
+        onToggle: () => undefined,
+        onRefresh: () => undefined,
+        onForget: () => undefined,
+        onConfirmForget: () => undefined,
+        onCancel: () => undefined,
+        ...extra,
+    }));
+}
+
+let cleanup: (() => Promise<void>) | undefined;
+
+afterEach(async () => {
+    await cleanup?.();
+    cleanup = undefined;
+});
+
 describe("Settings provider cards", () => {
-    test("shows connected rows and the host-reported method labels", () => {
+    test("shows connected rows with a logo, one detail line and the host-reported method labels", () => {
         const html = renderCards();
-        expect(html).toContain("Anthropic");
-        expect(html).toContain("Stored key");
-        expect(html).toContain("Signed in");
-        expect(html).toContain("Environment");
-        expect(html).toContain("Custom");
-        expect(html).toContain("UnknownCo</span><span class=\"provider-card-label\">Connected</span>");
-        expect(html).toContain('<span class="provider-card-label">Custom</span>');
-        expect(html).toContain("api.example.test");
-        expect(html).toContain('<span class="provider-card-label">In use</span>');
-        expect(html).toContain("PausedCo</span><span class=\"provider-card-label\">Stored key</span><span class=\"provider-card-label\">Off</span>");
-        expect(html).toContain(">Turn off</button>");
-        expect(html).toContain(">Turn on</button>");
-        expect(html).toContain("Turn a provider off to keep its setup and stop new use.");
-        expect(html).toContain("Sessions already running on its models finish.");
+        const text = html.replace(/<[^>]*>/g, "");
+        expect(text).toContain("Anthropic");
+        expect(text).toContain("Stored key · 2 models · in use by this chat");
+        expect(text).toContain("Signed in · 0 models");
+        expect(text).toContain("Environment · 0 models");
+        expect(text).toContain("Custom · 0 models · api.example.test");
+        expect(text).toContain("Connected · 0 models");
+        expect(html).toContain("provider-row-logo");
         expect(html).not.toContain("provider-card-icon");
         expect(html).toContain("role=\"group\" aria-label=\"Anthropic\"");
+        expect(html).toContain('role="switch" aria-checked="true"');
+        expect(html).toContain('aria-label="More actions for Anthropic"');
+        expect(html).toContain(">Show all →</button>");
+        // Five connected rows show first; the rest sit behind Show all.
+        expect(html).not.toContain("PausedCo");
+        expect(html).toContain("Turning a provider off keeps its setup and stops new use.");
+        expect(html).toContain("Sessions already on its models finish.");
     });
 
-    test("shows add-row method labels and custom provider copy", () => {
-        const html = renderCards();
-        expect(html).toContain("DeepSeek");
-        expect(html).toContain(">Key</span>");
-        expect(html).toContain("SignInCo</span><span class=\"provider-card-label\">Sign in</span>");
-        expect(html).toContain(">Local</span>");
-        expect(html).toContain("Custom provider");
-        expect(html).toContain("Any OpenAI-compatible endpoint by its base URL.");
-        expect(html).toContain("Connect");
+    test("shows add rows as full-width rows with + Connect and an and-more line", () => {
+        const many = [
+            ...providers,
+            ...Array.from({ length: 6 }, (_, index): ProviderStatus => ({
+                id: `extra-${index}`, name: `Extra ${index}`, methods: ["key"], connected: false,
+                catalog_connected: false, enabled: true, custom: false,
+            })),
+        ];
+        const html = renderCards(many);
+        const text = html.replace(/<[^>]*>/g, "");
+        expect(text).toContain("DeepSeek");
+        expect(text).toContain("Key · API key");
+        expect(text).toContain("Sign in · Sign in with your account");
+        expect(text).toContain("Local · Runs on this machine");
+        expect(text).toContain("Custom provider");
+        expect(text).toContain("Any OpenAI-compatible endpoint by its base URL.");
+        expect(html).toContain("<span aria-hidden=\"true\">+</span> Connect");
+        // Five of the nine available providers show, so four sit behind the line.
+        expect(html).not.toContain("Extra 5");
+        expect(html).toContain("and 4 more");
     });
 
     test("shows the host's refusal beside the provider control", () => {
         const refusal = "Anthropic is assigned to eco. Reassign that work before turning it off.";
-        const html = renderToStaticMarkup(createElement(ConnectedProviderRowView, {
-            provider: providers[0]!,
-            inUse: false,
-            busy: false,
-            confirming: false,
-            failure: refusal,
-            onOpen: () => undefined,
-            onToggle: () => undefined,
-            onForget: () => undefined,
-            onConfirmForget: () => undefined,
-            onCancel: () => undefined,
-        }));
+        const html = rowView({ failure: refusal });
         expect(html).toContain("role=\"group\" aria-label=\"Anthropic\"");
-        expect(html).toContain(">Turn off</button>");
         expect(html).toContain(`<p role="alert">${refusal}</p>`);
     });
 
@@ -90,33 +116,11 @@ describe("Settings provider cards", () => {
         expect(providerEnabledNotice(false, warning)).toBeUndefined();
         expect(providerEnabledNotice(true, undefined)).toBeUndefined();
 
-        const shown = renderToStaticMarkup(createElement(ConnectedProviderRowView, {
-            provider: providers[0]!,
-            inUse: false,
-            busy: false,
-            confirming: false,
-            notice: warning,
-            onOpen: () => undefined,
-            onToggle: () => undefined,
-            onForget: () => undefined,
-            onConfirmForget: () => undefined,
-            onCancel: () => undefined,
-        }));
+        const shown = rowView({ notice: warning });
         expect(shown).toContain(`<p role="status">${warning}</p>`);
         expect(shown).not.toContain("role=\"alert\"");
 
-        const cleared = renderToStaticMarkup(createElement(ConnectedProviderRowView, {
-            provider: providers[0]!,
-            inUse: false,
-            busy: false,
-            confirming: false,
-            onOpen: () => undefined,
-            onToggle: () => undefined,
-            onForget: () => undefined,
-            onConfirmForget: () => undefined,
-            onCancel: () => undefined,
-        }));
-        expect(cleared).not.toContain("role=\"status\"");
+        expect(rowView()).not.toContain("role=\"status\"");
     });
 
     test("renders the existing inline Forget confirmation actions", () => {
@@ -130,5 +134,77 @@ describe("Settings provider cards", () => {
         expect(html).toContain("saved connection and what it learned about its models");
         expect(html).toContain(">Forget</button>");
         expect(html).toContain(">Cancel</button>");
+    });
+
+    test("@core the provider menu refreshes and Show all reveals the rest", async () => {
+        const calls: string[] = [];
+        const many = [
+            ...providers,
+            ...Array.from({ length: 6 }, (_, index): ProviderStatus => ({
+                id: `extra-${index}`, name: `Extra ${index}`, methods: ["key"], connected: false,
+                catalog_connected: false, enabled: true, custom: false,
+            })),
+        ];
+        const window = new Window({ url: "https://example.test/" });
+        const previous = new Map<string, PropertyDescriptor | undefined>();
+        const globals: Record<string, unknown> = {
+            window, document: window.document, navigator: window.navigator, Node: window.Node,
+            HTMLElement: window.HTMLElement, HTMLInputElement: window.HTMLInputElement,
+            Event: window.Event, MouseEvent: window.MouseEvent,
+            KeyboardEvent: window.KeyboardEvent, getComputedStyle: window.getComputedStyle.bind(window),
+            IS_REACT_ACT_ENVIRONMENT: true,
+        };
+        for (const [key, value] of Object.entries(globals)) {
+            previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+            Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+        }
+        const container = window.document.createElement("div");
+        window.document.body.appendChild(container);
+        const { createRoot } = await import("react-dom/client");
+        const root = createRoot(container as unknown as HTMLElement);
+        cleanup = async () => {
+            await act(async () => { root.unmount(); });
+            await window.happyDOM.close();
+            for (const [key, descriptor] of previous) {
+                if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+                else Reflect.deleteProperty(globalThis, key);
+            }
+        };
+        await act(async () => {
+            root.render(createElement(ProviderCards, {
+                bridge: {
+                    refreshCatalog: async (provider: string) => { calls.push(`refresh ${provider}`); return { ok: true }; },
+                    forgetProvider: async (provider: string) => { calls.push(`forget ${provider}`); return { ok: true }; },
+                    setProviderEnabled: async (provider: string, enabled: boolean) => { calls.push(`toggle ${provider} ${enabled}`); return { ok: true }; },
+                } as unknown as DesktopBridge,
+                providers: many,
+                runningProvider: "anthropic",
+                modelCounts: new Map([["anthropic", 2]]),
+                onConnect: (provider) => calls.push(`edit ${provider.id}`),
+                onCustom: () => undefined,
+                onReload: () => calls.push("reload"),
+            }));
+        });
+        const dots = container.querySelector('button[aria-label="More actions for Anthropic"]') as HTMLButtonElement;
+        await act(async () => { dots.click(); });
+        const item = Array.from(window.document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((row) => row.textContent === "Refresh models");
+        expect(item).toBeDefined();
+        await act(async () => { item!.click(); });
+        expect(calls).toContain("refresh anthropic");
+        expect(calls).toContain("reload");
+
+        const switches = container.querySelectorAll<HTMLButtonElement>('button[role="switch"]');
+        await act(async () => { switches[0]!.click(); });
+        expect(calls).toContain("toggle anthropic false");
+        expect(calls).not.toContain("edit anthropic");
+
+        expect(container.textContent).not.toContain("PausedCo");
+        expect(container.textContent).not.toContain("Extra 5");
+        const showAll = () => Array.from(container.querySelectorAll<HTMLButtonElement>(".provider-show-all"));
+        await act(async () => { showAll()[0]!.click(); });
+        await act(async () => { showAll()[1]!.click(); });
+        expect(container.textContent).toContain("PausedCo");
+        expect(container.textContent).toContain("Extra 5");
+        expect(container.textContent).not.toContain("and 4 more");
     });
 });

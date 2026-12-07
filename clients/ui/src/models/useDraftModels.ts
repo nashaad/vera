@@ -2,6 +2,7 @@ import { useEffect, useMemo, useReducer, useRef } from "react";
 
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import type { ModelControls } from "./controls.ts";
+import { publishFavoriteEntries } from "./favorites.ts";
 import { INITIAL_DRAFT_MODEL_STATE, observeDraftModelSettings, reduceDraftModel } from "./draft-model-state.ts";
 import { parseModelSettings, type ModelChoice } from "./settings.ts";
 import { choiceOf, runOperation } from "./useSessionModels.ts";
@@ -42,6 +43,10 @@ export function useDraftModels(bridge: DesktopBridge, folder: string | undefined
         operationVersion.current += 1;
     }), [bridge, folder, attached]);
 
+    useEffect(() => {
+        if (settings !== undefined) publishFavoriteEntries(settings.shortlist);
+    }, [settings]);
+
     const actions = useMemo(() => {
         const adopt = (value: unknown): void => {
             const parsed = parseModelSettings(value);
@@ -64,7 +69,7 @@ export function useDraftModels(bridge: DesktopBridge, folder: string | undefined
         };
     }, [bridge, folder]);
 
-    const base = settings === undefined ? undefined : choiceOf(settings);
+    const base = settings === undefined || settings.model === "" ? undefined : choiceOf(settings);
     const model = picked ?? base;
     const shownEffort = effort === undefined ? model?.effort : effort ?? undefined;
     const choice = model === undefined

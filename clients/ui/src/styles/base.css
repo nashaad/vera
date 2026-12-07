@@ -99,8 +99,13 @@ button {
     transition: background var(--vera-motion), border-color var(--vera-motion);
 }
 
-.button:hover {
+.button:hover:not(:disabled) {
     background: var(--vera-surface-hover);
+}
+
+.button:disabled {
+    opacity: 0.5;
+    cursor: default;
 }
 
 .button:focus-visible,
@@ -115,7 +120,7 @@ button {
     border-color: var(--vera-accent);
 }
 
-.button-primary:hover {
+.button-primary:hover:not(:disabled) {
     background: var(--vera-accent);
     border-color: var(--vera-text);
 }

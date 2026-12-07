@@ -461,6 +461,8 @@ export interface AgentRegistryOptions {
     readonly subagentModel?: SpawnModelDefault;
     readonly readPolicy?: (projectRoot?: string) => SubagentPoolPolicy;
     readonly cacheDir?: string;
+    /** The catalog options in force now, so a setup draft is read before it is saved. */
+    readonly catalogOptions?: () => EffectiveCatalogOptions;
     readonly home?: string;
     readonly inboxDelivery?: InboxDeliveryCoordinator;
     readonly inboxActorForSession?: (agentId: string) => string | null;

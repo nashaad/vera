@@ -1,3 +1,4 @@
+import { modelNameFromId } from "../../../../src/model/model-names.ts";
 import type { ModelEntry, ModelSettings, Pricing } from "./settings.ts";
 
 export interface ModelRef {
@@ -30,20 +31,24 @@ export function currentModel(settings: ModelSettings): ModelEntry | undefined {
 }
 
 export function modelName(settings: ModelSettings, ref: ModelRef): string {
-    return findModel(settings, ref)?.label ?? ref.model;
+    return findModel(settings, ref)?.label ?? modelNameFromId(ref.model);
 }
 
 // The composer pill's name: the model without its vendor prefix.
 export function shortModelName(settings: ModelSettings, ref: ModelRef): string {
     const entry = findModel(settings, ref);
-    return entry?.shortLabel ?? entry?.label ?? ref.model;
+    return entry?.shortLabel ?? entry?.label ?? modelNameFromId(ref.model);
 }
 
 // Every model either list holds, shortlist first, one row per provider and model.
 export function allModels(settings: ModelSettings): readonly ModelEntry[] {
     const rows = [...settings.shortlist];
+    const seen = new Set(rows.map((entry) => `${entry.provider}/${entry.model}`));
     for (const entry of settings.catalog) {
-        if (!rows.some((row) => row.provider === entry.provider && row.model === entry.model)) rows.push(entry);
+        const key = `${entry.provider}/${entry.model}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        rows.push(entry);
     }
     return rows;
 }
@@ -72,11 +77,6 @@ export function formatRate(value: number): string {
     const rounded = Math.round(value * 100) / 100;
     if (Number.isInteger(rounded)) return String(rounded);
     return rounded.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
-}
-
-export function formatBlended(pricing: Pricing | undefined): string | undefined {
-    const blended = blendedRate(pricing);
-    return blended === undefined ? undefined : formatRate(blended);
 }
 
 export function formatListed(pricing: Pricing | undefined): string | undefined {

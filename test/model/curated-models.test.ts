@@ -19,6 +19,9 @@ import {
     writeCuratedCache,
 } from "../../src/model/curated-models.ts";
 import { effectiveCatalog } from "../../src/model/catalog.ts";
+import { availableModelsWithLevels } from "../../src/model/catalog-view.ts";
+import { isModelTurnSettings } from "../../src/engine/model-settings.ts";
+import { parseModelSettings } from "../../clients/ui/src/models/settings.ts";
 
 const LIST = {
     schema_version: 3,
@@ -216,6 +219,103 @@ test("a curated pick marks the provider row it matches", () => {
 
     const marked = catalog.models.filter((model) => model.recommended === true);
     expect(marked.map((model) => model.id)).toEqual(["qwen/qwen3.8-max-0902"]);
+});
+
+test("curated roles survive the real cache and invalid roles do not drop picks", () => {
+    const path = tempPath();
+    const list = parseCuratedList({
+        ...LIST,
+        models: [
+            { make: "DeepSeek", model: "deepseek-v4-pro", role: " Best for hard problems " },
+            { make: "OpenAI", model: "gpt-6.1-terra", role: "Everyday" },
+            { make: "Z.ai", model: "glm-5.3-flash", role: "Quick tasks" },
+            { make: "Alibaba", model: "qwen3.8-max", role: 42 },
+        ],
+    })!;
+    writeCuratedCache({ fetched_at: new Date(0).toISOString(), list }, path);
+
+    expect(readCuratedCache(path)?.list.models).toEqual([
+        { make: "DeepSeek", model: "deepseek-v4-pro", role: "Best for hard problems" },
+        { make: "OpenAI", model: "gpt-6.1-terra", role: "Everyday" },
+        { make: "Z.ai", model: "glm-5.3-flash", role: "Quick tasks" },
+        { make: "Alibaba", model: "qwen3.8-max" },
+    ]);
+});
+
+test("the shipped roles include the subscription model", () => {
+    const roles = curatedSeed().flatMap((pick) => pick.role === undefined ? [] : [{ model: pick.model, role: pick.role }]);
+    expect(roles).toEqual([
+        { model: "glm-5.3-flash", role: "Quick tasks" },
+        { model: "deepseek-v4-pro", role: "Best for hard problems" },
+        { model: "gpt-6.1-terra", role: "Everyday" },
+    ]);
+    expect(curatedKey("openai/gpt-6.1-terra")).toBe(curatedKey("gpt-6.1-terra"));
+});
+
+test("curated roles and list order reach catalog settings across providers", () => {
+    const cacheDir = mkdtempSync(join(tmpdir(), "vera-curated-roles-"));
+    for (const [provider, id, label] of [
+        ["openai-codex", "gpt-6.1-terra", "Terra"],
+        ["openrouter", "deepseek/deepseek-v4-pro", "DeepSeek"],
+    ] as const) {
+        writeFileSync(join(cacheDir, `${provider}.json`), JSON.stringify({
+            schema_version: 2, build_id: cacheBuildId(), provider,
+            models: [{ id, label, levels: [] }],
+        }));
+    }
+    const options = {
+        cacheDir,
+        userPath: join(cacheDir, "pool.json"),
+        projectPath: join(cacheDir, "project-pool.json"),
+        curated: [
+            { make: "DeepSeek", model: "deepseek-v4-pro", role: "Best for hard problems" },
+            { make: "OpenAI", model: "gpt-6.1-terra", role: "Everyday" },
+        ],
+    };
+    const available = availableModelsWithLevels([
+        { provider: "openai-codex", model: "gpt-6.1-terra", label: "Terra", description: "" },
+        { provider: "openrouter", model: "deepseek/deepseek-v4-pro", label: "DeepSeek", description: "" },
+    ], options);
+    expect(available.map(({ role, recommendedOrder }) => ({ role, recommendedOrder }))).toEqual([
+        { role: "Everyday", recommendedOrder: 1 },
+        { role: "Best for hard problems", recommendedOrder: 0 },
+    ]);
+    const wire = { model: "gpt-6.1-terra", availableModels: available };
+    expect(isModelTurnSettings(wire)).toBe(true);
+    expect(parseModelSettings(wire)?.catalog.map(({ role, recommendedOrder }) => ({ role, recommendedOrder })))
+        .toEqual(available.map(({ role, recommendedOrder }) => ({ role, recommendedOrder })));
+    expect(isModelTurnSettings({ ...wire, availableModels: [{ ...available[0], role: 4 }] })).toBe(false);
+    expect(isModelTurnSettings({ ...wire, availableModels: [{ ...available[0], recommendedOrder: -1 }] })).toBe(false);
+});
+
+test("a curated note fills in a missing provider description", () => {
+    const cacheDir = mkdtempSync(join(tmpdir(), "vera-curated-notes-"));
+    for (const [provider, id, label] of [
+        ["openai-codex", "gpt-6.1-terra", "Terra"],
+        ["openrouter", "deepseek/deepseek-v4-pro", "DeepSeek"],
+    ] as const) {
+        writeFileSync(join(cacheDir, `${provider}.json`), JSON.stringify({
+            schema_version: 2, build_id: cacheBuildId(), provider,
+            models: [{ id, label, levels: [] }],
+        }));
+    }
+    const options = {
+        cacheDir,
+        userPath: join(cacheDir, "pool.json"),
+        projectPath: join(cacheDir, "project-pool.json"),
+        curated: [
+            { make: "DeepSeek", model: "deepseek-v4-pro", note: "Best for hard problems" },
+            { make: "OpenAI", model: "gpt-6.1-terra", note: "Everyday work" },
+        ],
+    };
+    const available = availableModelsWithLevels([
+        { provider: "openai-codex", model: "gpt-6.1-terra", label: "Terra", description: "" },
+        { provider: "openrouter", model: "deepseek/deepseek-v4-pro", label: "DeepSeek", description: "Provider copy" },
+    ], options);
+    expect(available.map(({ description }) => description)).toEqual([
+        "Everyday work",
+        "Provider copy",
+    ]);
 });
 
 test("the cache file the writer leaves behind parses as JSON", () => {

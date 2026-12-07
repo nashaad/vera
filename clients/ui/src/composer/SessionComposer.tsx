@@ -628,7 +628,7 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
                 barStart={
                     <ApprovalPill approval={watch.approval} refused={watch.approvalRefused} send={send} enabled={attached} running={running} onDefaultSaved={refreshApprovalDefault} />
                 }
-                barEnd={<ModelPills controls={models} />}
+                barEnd={<ModelPills controls={models} originRoute={{ kind: "session", agentId, title: watch.title ?? "Chat", ...(folder === undefined ? {} : { workspace: folder }), ...(chat ? { chat: true } : {}) }} />}
             />
         </div>
     );

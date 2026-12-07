@@ -491,6 +491,8 @@ export interface DesktopBridge {
     cancelAnnexFileSave(ticket: string): Promise<void>;
     // Opens an annex path in the system browser; false when there is no annex to open it on.
     openAnnexPage(path: string): Promise<boolean>;
+    // Opens an http or https address in the system browser; false when it was refused.
+    openExternalUrl(url: string): Promise<boolean>;
     browser(command: string, value?: string | number | boolean | null | BrowserBounds | BrowserHandoffAnswer | BrowserToolsApproval): Promise<BrowserState>;
     searchBrowserFind(query: string): void;
     moveBrowserFind(forward: boolean): void;

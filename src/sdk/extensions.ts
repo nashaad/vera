@@ -690,6 +690,9 @@ export interface VeraClientAvailableModel {
     readonly model: string;
     readonly label: string;
     readonly description: string;
+    readonly recommended?: boolean;
+    readonly recommendedOrder?: number;
+    readonly role?: string;
     readonly contextWindow?: number;
     /** Empty means the model has no reasoning control at all. */
     readonly levels: readonly VeraClientReasoningLevel[];
@@ -720,6 +723,9 @@ export interface VeraClientPooledModel {
     /** True once probe or rejection evidence exists for this model. */
     readonly verified: boolean;
     readonly description?: string;
+    readonly recommended?: boolean;
+    readonly recommendedOrder?: number;
+    readonly role?: string;
     readonly contextWindow?: number;
     readonly levels: readonly VeraClientReasoningLevel[];
     readonly defaultLevel?: string;

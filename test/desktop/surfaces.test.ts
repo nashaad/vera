@@ -152,10 +152,11 @@ test("@core the shell takes only gated command ids from the window", () => {
     }
 });
 
-test("@core Settings lists every flag once, and offers auto only where a condition exists", () => {
-    expect(SHOW_ROWS.map((row) => row.key).sort()).toEqual([...FLAG_KEYS].sort());
+test("@core Settings Show lists every surface flag once, and offers auto only where a condition exists", () => {
+    const surfaceKeys = FLAG_SPECS.map((spec) => spec.key).sort();
+    expect(SHOW_ROWS.map((row) => row.key).sort()).toEqual(surfaceKeys);
     const listed = [...rowsIn("window"), ...rowsIn("developer")].map((row) => row.key);
-    expect(listed.sort()).toEqual([...FLAG_KEYS].sort());
+    expect(listed.sort()).toEqual(surfaceKeys);
     for (const row of [...rowsIn("window"), ...rowsIn("developer")]) {
         expect(choicesFor(row.spec)).toEqual(row.spec.auto ? ["auto", "on", "off"] : ["on", "off"]);
     }

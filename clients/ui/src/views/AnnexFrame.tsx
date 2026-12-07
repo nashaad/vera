@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
 
 import { NOTES_PAGE_PATH, NOTES_PLACEMENT_CHANNEL, type NotesPlacementMessage } from "../../../../extensions/notes/desktop-placement.ts";
+import { DISCOVER_PAGE_PATH } from "../../../../extensions/discover/placement.ts";
+import { DiscoverFrame } from "./DiscoverFrame.tsx";
 import type { AnnexPagesAnswer } from "../protocol/bridge.ts";
 import { recordRecent, RECENT_TITLE_LIMIT } from "../browser/recents.ts";
 import { useAnnexPaneContext } from "./useAnnexPaneContext.ts";
@@ -22,7 +24,11 @@ interface AnnexFrameProps {
     readonly center?: boolean;
 }
 
-export function AnnexFrame({ annex, entry, title, round, path, visible, eligible, suspended = false, center = false }: AnnexFrameProps) {
+export function AnnexFrame(props: AnnexFrameProps) {
+    return props.path === DISCOVER_PAGE_PATH ? <DiscoverFrame {...props} /> : <RegularAnnexFrame {...props} />;
+}
+
+function RegularAnnexFrame({ annex, entry, title, round, path, visible, eligible, suspended = false, center = false }: AnnexFrameProps) {
     const ref = useRef<HTMLIFrameElement>(null);
     const context = useAnnexPaneContext(ref, annex.url, path, entry, visible, eligible, round, annex, center);
     const save = useAnnexFileSave(ref, annex.url, path, entry, context.name, visible, round);

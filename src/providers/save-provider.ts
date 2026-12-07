@@ -1,6 +1,7 @@
 import { loadOptionalVeraConfig, updateVeraConfigDefaults, type VeraCustomProviderConfig } from "../config.ts";
 import { loadEffectiveVeraConfig } from "../config/effective.ts";
 import { writeProviderCatalogSnapshot } from "../model/catalog-cache.ts";
+import { withCuratedOverlay } from "../model/catalog.ts";
 import { deepSeekCatalogModels } from "../model/deepseek-catalog.ts";
 import { normalizeOpenAIModels } from "../model/openai-discovery.ts";
 import type { ProviderCatalog } from "../model/catalog-shape.ts";
@@ -75,7 +76,8 @@ export async function discoverProvider(
     const snapshot: ProviderCatalog = input.id === "deepseek"
         ? { schema_version: 2, provider: "deepseek", fetched_at: new Date().toISOString(), models: deepSeekCatalogModels() }
         : catalog;
-    return { label: provider?.label ?? input.id, modelCount: catalog.models.length, catalog: snapshot };
+    return { label: provider?.label ?? input.id, modelCount: catalog.models.length,
+        catalog: withCuratedOverlay(snapshot) };
 }
 
 export async function saveProvider(input: SaveProviderInput, authStorage: AuthStorage, options: SaveProviderOptions = {}): Promise<SaveProviderResult> {

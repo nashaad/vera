@@ -36,6 +36,7 @@
 .sheet-head {
     display: flex;
     flex: 0 0 auto;
+    flex-wrap: wrap;
     align-items: center;
     gap: calc(var(--vera-space) * 2);
     padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4);
@@ -44,8 +45,26 @@
 
 .sheet-head .models-title {
     flex: 1 1 auto;
+    min-width: 0;
     font-size: var(--vera-font-size-body);
     color: var(--vera-text);
+}
+
+/* The action sits at the end of the title row and keeps its size. */
+.models-head-actions {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 0;
+    gap: calc(var(--vera-space) * 2);
+    margin-left: auto;
+}
+
+.sheet-head .button {
+    flex: 0 0 auto;
+    white-space: nowrap;
 }
 
 .sheet-x {
@@ -84,10 +103,6 @@
     line-height: 1.5;
     color: var(--vera-text-dim);
     border-top: thin solid var(--vera-border);
-}
-
-.models-head-icon {
-    color: var(--vera-text-muted);
 }
 
 .models-tabs {
@@ -129,7 +144,13 @@
 }
 
 .models-tab-note {
+    flex: 1 1 auto;
+    min-width: 0;
     margin-left: auto;
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--vera-font-size-label);
     color: var(--vera-text-dim);
 }
@@ -138,37 +159,27 @@
     display: flex;
     flex: 0 0 auto;
     align-items: center;
-    gap: calc(var(--vera-space) * 3.5);
-    padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4);
+    flex-wrap: nowrap;
+    gap: calc(var(--vera-space) * 2.5);
+    padding: calc(var(--vera-space) * 2.5) calc(var(--vera-space) * 4);
 }
 
+/* The search borrows the Tasks page field so the two read as one control. */
 .models-search {
-    display: flex;
     flex: 1 1 auto;
-    align-items: center;
-    gap: calc(var(--vera-space) * 2);
-    height: calc(var(--vera-row-height) * 0.8);
-    padding: 0 calc(var(--vera-space) * 2.5);
-    color: var(--vera-text-dim);
-    background: var(--vera-surface-input);
-    border: thin solid var(--vera-border-input);
-    border-radius: var(--vera-radius);
+    min-width: calc(var(--vera-space) * 30);
 }
 
-.models-search input {
-    flex: 1 1 auto;
+.models-provider {
+    display: inline-flex;
+    flex: 0 1 auto;
     min-width: 0;
-    color: var(--vera-text);
-    background: transparent;
-    border: 0;
-    outline: none;
-    font: inherit;
 }
 
-.models-filter {
+.models-check {
     display: inline-flex;
     align-items: center;
-    gap: calc(var(--vera-space) * 1.75);
+    gap: calc(var(--vera-space) * 1.5);
     white-space: nowrap;
     font-size: var(--vera-font-size-label);
     color: var(--vera-text-dim);
@@ -178,23 +189,27 @@
 .models-select {
     position: relative;
     display: inline-flex;
+    min-width: 0;
     align-items: center;
 }
 
-.models-filter select {
-    height: calc(var(--vera-row-height) * 0.8);
-    padding: 0 calc(var(--vera-space) * 7) 0 calc(var(--vera-space) * 2.5);
+.models-select select {
+    min-width: 0;
+    max-width: calc(var(--vera-space) * 50);
+    height: calc(var(--vera-space) * 8);
+    padding: 0 calc(var(--vera-space) * 7) 0 calc(var(--vera-space) * 3);
     color: var(--vera-text);
     background: var(--vera-surface-input);
     border: thin solid var(--vera-border-input);
-    border-radius: var(--vera-radius);
+    border-radius: var(--vera-radius-xl);
     font: inherit;
+    text-overflow: ellipsis;
     appearance: none;
 }
 
 .models-select-chevron {
     position: absolute;
-    right: calc(var(--vera-space) * 2.25);
+    right: calc(var(--vera-space) * 2.5);
     width: calc(var(--vera-space) * 3);
     height: calc(var(--vera-space) * 3);
     color: var(--vera-text-dim);
@@ -208,15 +223,38 @@
     border-top: thin solid var(--vera-border);
 }
 
+.models-list-column {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    container-type: inline-size;
+    container-name: models-list-column;
+}
+
 .models-list {
     flex: 1 1 auto;
     min-width: 0;
+    min-height: 0;
     overflow-y: auto;
     padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2.5) 0 calc(var(--vera-space) * 3.5);
     outline: none;
 }
 
+.models-row:not(.models-row-head) {
+    height: calc(var(--vera-space) * 14);
+    box-sizing: border-box;
+}
+
+/* The column headings stay above the scrolling rows. */
+.models-list-head {
+    flex: 0 0 auto;
+    margin: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2.5) 0 calc(var(--vera-space) * 3.5);
+}
+
 .models-row {
+    position: relative;
     display: flex;
     align-items: center;
     gap: calc(var(--vera-space) * 2.5);
@@ -259,20 +297,35 @@
 
 .models-col-name {
     flex: 1 1 auto;
-    min-width: 0;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
+    min-width: calc(var(--vera-space) * 65);
+    align-items: center;
+    justify-content: flex-start;
     font-family: var(--vera-font-ui);
     font-size: var(--vera-font-size);
 }
 
-.models-col-price {
-    width: calc(var(--vera-space) * 14);
+.models-name-stack {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+}
+
+/* The action leaves the name row until the row is hovered or selected. */
+.models-row .models-row-use {
+    display: none;
+    flex: 0 0 auto;
+    margin-left: auto;
+    white-space: nowrap;
+}
+
+.models-col-context {
+    width: calc(var(--vera-space) * 18);
 }
 
 .models-col-image {
-    width: calc(var(--vera-space) * 5);
+    width: calc(var(--vera-space) * 14);
     justify-content: center;
     color: var(--vera-text-dim);
 }
@@ -287,6 +340,24 @@
     color: var(--vera-text-dim);
 }
 
+.models-name, .models-sub {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.models-list-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: calc(var(--vera-space) * 2);
+    padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 4);
+    border-top: thin solid var(--vera-border);
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+}
+
 .models-name {
     display: block;
     color: var(--vera-text);
@@ -298,12 +369,7 @@
     color: var(--vera-text-disabled);
 }
 
-.models-image {
-    width: calc(var(--vera-font-size) * 1);
-    height: calc(var(--vera-font-size) * 1);
-}
-
-.models-pin {
+.models-star {
     display: inline-flex;
     padding: calc(var(--vera-space) * 0.5);
     color: var(--vera-text-disabled);
@@ -313,19 +379,15 @@
     cursor: pointer;
 }
 
-.models-pin:hover:not(:disabled) {
+.models-star:hover:not(:disabled) {
     color: var(--vera-text);
 }
 
-.models-pin[data-on="true"] {
+.models-star[data-on="true"] {
     color: var(--vera-accent);
 }
 
-.models-pin[data-on="true"] .models-pin-icon {
-    fill: currentColor;
-}
-
-.models-pin:disabled {
+.models-star:disabled {
     cursor: default;
     opacity: 0.5;
 }
@@ -339,17 +401,67 @@
 
 .models-detail {
     display: flex;
-    flex: 0 0 calc(var(--vera-space) * 72);
+    flex: 0 0 calc(var(--vera-space) * 75);
+    min-width: 0;
     flex-direction: column;
     min-height: 0;
     border-left: thin solid var(--vera-border);
 }
 
-/* The info shrinks and scrolls only when the pane is too short, so the buttons under it never leave view. */
-.models-detail-info {
-    flex: 0 1 auto;
-    min-height: 0;
+/* The panel takes more of the row once there is room, leaving 300 pixels when there is not. */
+@container models-section (min-width: 34lh) {
+    .models-detail {
+        flex-basis: calc(var(--vera-space) * 80);
+    }
+}
+
+@container models-section (min-width: 40lh) {
+    .models-detail {
+        flex-basis: calc(var(--vera-space) * 90);
+    }
+}
+
+/* The title stays put; the info below it scrolls only when the pane is too short. */
+.models-detail-head {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: flex-start;
+    gap: calc(var(--vera-space) * 2);
     padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4) 0;
+}
+
+.models-detail-heading {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The close control exists for the narrow popover; beside the list there is nothing to close. */
+.models-detail-close {
+    display: none;
+    flex: 0 0 auto;
+    padding: calc(var(--vera-space) * 1);
+    color: var(--vera-text-dim);
+    background: transparent;
+    border: 0;
+    border-radius: var(--vera-radius);
+    cursor: pointer;
+}
+
+.models-detail-close:hover {
+    color: var(--vera-text);
+    background: var(--vera-surface-hover);
+}
+
+.models-detail-close svg {
+    display: block;
+    width: calc(var(--vera-space) * 4);
+    height: calc(var(--vera-space) * 4);
+}
+
+.models-detail-info {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0 calc(var(--vera-space) * 4);
     overflow-y: auto;
 }
 
@@ -367,6 +479,10 @@
     margin-bottom: calc(var(--vera-space) * 2);
     font-size: var(--vera-font-size-label);
     color: var(--vera-text-dim);
+}
+
+.models-detail-status {
+    color: var(--vera-text-muted);
 }
 
 .models-description {
@@ -402,7 +518,7 @@
 
 .models-fact-value {
     color: var(--vera-text-muted);
-    word-break: break-word;
+    overflow-wrap: anywhere;
 }
 
 .models-fact-value[data-good="true"] {
@@ -808,4 +924,149 @@
     font-size: var(--vera-font-size-label);
     line-height: 1.5;
     color: var(--vera-text-dim);
+}
+
+.models-text-link {
+    padding: 0;
+    font: inherit;
+    color: var(--vera-link);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+
+.models-text-link:disabled {
+    color: var(--vera-text-disabled);
+    cursor: default;
+}
+
+.models-discover-note {
+    border-top: thin solid var(--vera-border);
+    padding-top: calc(var(--vera-space) * 3);
+}
+
+.settings-col[data-models="true"] {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    box-sizing: border-box;
+}
+
+.models-settings-browser {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    container-type: inline-size;
+    container-name: models-section;
+}
+
+.models-settings-content {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.models-row:hover .models-row-use,
+.models-row[data-on="true"] .models-row-use,
+.models-row:focus-within .models-row-use {
+    display: inline-flex;
+}
+
+.models-settings-browser .models-split {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+/* Below about 820 pixels a side panel would squeeze the list, so the details become a popover over the full-width list. */
+@container models-section (max-width: 42lh) {
+    .models-toolbar {
+        flex-wrap: wrap;
+    }
+
+    /* The note cannot sit beside wrapped tabs without clipping. */
+    .models-tab-note {
+        display: none;
+    }
+
+    .models-split {
+        position: relative;
+    }
+
+    .models-detail {
+        display: none;
+        position: absolute;
+        z-index: 5;
+        top: calc(var(--vera-space) * 2);
+        right: calc(var(--vera-space) * 2);
+        bottom: calc(var(--vera-space) * 2);
+        left: auto;
+        width: min(calc(var(--vera-space) * 90), calc(100% - var(--vera-space) * 4));
+        flex-basis: auto;
+        background: var(--vera-surface-panel);
+        border: thin solid var(--vera-border);
+        border-radius: var(--vera-radius-lg);
+        box-shadow: var(--vera-shadow);
+        overflow: hidden;
+    }
+
+    .models-detail[data-open="true"] {
+        display: flex;
+    }
+
+    .models-detail-close {
+        display: inline-flex;
+    }
+}
+
+/* Columns leave before the name column starts to shrink. The list is the one that runs out. */
+@container models-list-column (max-width: 24lh) {
+    .models-col-image {
+        display: none;
+    }
+}
+
+@container models-list-column (max-width: 21lh) {
+    .models-col-context {
+        display: none;
+    }
+}
+
+/* Tight rows keep a 260-pixel name column in the 300-pixel list that sits beside the panel. */
+@container models-list-column (max-width: 18lh) {
+    .models-list {
+        padding-inline: calc(var(--vera-space) * 1);
+    }
+
+    .models-list-head {
+        margin-inline: calc(var(--vera-space) * 1);
+    }
+
+    .models-row {
+        gap: calc(var(--vera-space) * 1.5);
+        padding-inline: calc(var(--vera-space) * 1);
+    }
+
+    .models-col-pin {
+        width: calc(var(--vera-space) * 5);
+    }
+
+    /* The selected row keeps its whole name until the pointer or focus asks for the action. */
+    .models-row[data-on="true"] .models-row-use {
+        display: none;
+    }
+
+    .models-row[data-on="true"]:hover .models-row-use,
+    .models-row[data-on="true"]:focus-within .models-row-use {
+        display: inline-flex;
+    }
+}
+
+/* No row can hold its minimum at this width, so the name takes what is left. */
+@container models-list-column (max-width: 13lh) {
+    .models-col-name {
+        min-width: 0;
+    }
 }

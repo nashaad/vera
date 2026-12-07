@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { openModelDefaults } from "../models/open-defaults.ts";
+import { subscribeSetupConfigured, takeSetupConfigured } from "../models/browser/navigation.ts";
 import { ProviderWizard } from "../pages/settings/ProviderWizard.tsx";
 import { GearIcon } from "../components/Icons.tsx";
 import { setupResponse, type SetupRequest } from "./requests.ts";
@@ -18,7 +19,14 @@ export function SetupCard({ request, answered, onRespond }: SetupCardProps) {
     answeredRef.current = answered;
     useEffect(() => {
         live.current = true;
-        return () => { live.current = false; };
+        const configured = () => {
+            if (!live.current || sent.current || answeredRef.current || !takeSetupConfigured(request.requestId)) return;
+            sent.current = true;
+            onRespond(setupResponse(request.requestId, "configured"));
+        };
+        const unsubscribe = subscribeSetupConfigured(configured);
+        configured();
+        return () => { live.current = false; unsubscribe(); };
     }, []);
     return (
         <div className="request-card" data-kind="setup" data-request-id={request.requestId} data-answered={answered}>
@@ -36,11 +44,7 @@ export function SetupCard({ request, answered, onRespond }: SetupCardProps) {
             <div className="request-actions">
                 {request.destination === "provider" ? <button type="button" className="button" disabled={answered} onClick={() => setOpen(true)}>Connect provider</button> : null}
                 {request.destination === "model_assignment" && request.assignment === "subagents" ? (
-                    <button type="button" className="button" disabled={answered} onClick={(event) => openModelDefaults(event.currentTarget, () => {
-                        if (!live.current || sent.current || answeredRef.current) return;
-                        sent.current = true;
-                        onRespond(setupResponse(request.requestId, "configured"));
-                    })}>
+                    <button type="button" className="button" disabled={answered} onClick={(event) => openModelDefaults(event.currentTarget, request.requestId)}>
                         Open model defaults
                     </button>
                 ) : null}

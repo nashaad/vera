@@ -3,9 +3,11 @@ import { describe, expect, test } from "bun:test";
 import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
 import {
     ANY_PROVIDER,
+    BROWSER_TABS,
     entryKey,
     fromProvider,
     modelFacts,
+    modelCountText,
     pickSelection,
     probeLine,
     providerOrder,
@@ -42,15 +44,12 @@ function value(rows: ReturnType<typeof modelFacts>, label: string): string | und
 }
 
 describe("modelFacts", () => {
-    test("states the blended price with the 3 to 1 weighting", () => {
+    test("omits scores, prices and front while keeping context", () => {
         const rows = modelFacts(entry({ pricing: { input: 3, output: 15 } }), false);
-        expect(value(rows, "Blended price")).toBe("$6 per M, 3:1 in:out");
-        expect(value(rows, "Listed price")).toBe("$3 in, $15 out");
-    });
-
-    test("reports a missing price and context as not listed", () => {
-        const rows = modelFacts(entry(), false);
-        expect(value(rows, "Blended price")).toBe("Not listed");
+        expect(rows.map((row) => row.label)).not.toContain("Blended price");
+        expect(rows.map((row) => row.label)).not.toContain("Listed price");
+        expect(rows.map((row) => row.label)).not.toContain("WA score");
+        expect(rows.map((row) => row.label)).not.toContain("Front");
         expect(value(rows, "Context")).toBe("Not listed");
     });
 
@@ -78,6 +77,14 @@ describe("modelFacts", () => {
     test("context is shown in thousands or millions", () => {
         expect(value(modelFacts(entry({ contextWindow: 200_000 }), false), "Context")).toBe("200K");
         expect(value(modelFacts(entry({ contextWindow: 1_000_000 }), false), "Context")).toBe("1M");
+    });
+});
+
+describe("model counts", () => {
+    test("names the total and the not-offered part only when it exists", () => {
+        expect(modelCountText(404, 3)).toBe("404 models, 3 not offered now");
+        expect(modelCountText(1, 1)).toBe("1 model, 1 not offered now");
+        expect(modelCountText(9, 0)).toBe("9 models");
     });
 });
 
@@ -115,6 +122,12 @@ describe("provider filter", () => {
         expect(fromProvider(catalog, "openrouter").map((row) => row.model)).toEqual(["b", "c"]);
         expect(fromProvider(catalog, ANY_PROVIDER)).toBe(catalog);
         expect(fromProvider([pinned], "openrouter")).toEqual([]);
+    });
+});
+
+describe("browser tabs", () => {
+    test("lists every model first", () => {
+        expect(BROWSER_TABS).toEqual(["All models", "Favorites", "Defaults", "Help"]);
     });
 });
 

@@ -6,6 +6,7 @@ import {
 } from "./catalog-cache.ts";
 import type { CatalogModel, ProviderCatalog } from "./catalog-shape.ts";
 import { providerEndpointUrl } from "../providers/endpoint-url.ts";
+import { modelNameFromId } from "./model-names.ts";
 import { isOpenAIChatModelId, openAIReasoningLevels } from "./openai-models.ts";
 
 export interface OpenAIProviderDiscoveryOptions {
@@ -177,7 +178,7 @@ export function normalizeOpenAIModels(
         );
         return [{
             id: entry.id,
-            label: typeof entry.name === "string" ? entry.name : entry.id,
+            label: typeof entry.name === "string" ? entry.name : modelNameFromId(entry.id),
             ...(typeof entry.description === "string" ? { description: entry.description } : {}),
             ...(contextWindow === undefined ? {} : { context_window: contextWindow }),
             levels: filtered ? openAIReasoningLevels(entry.id) : [],

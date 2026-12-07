@@ -1,0 +1,32 @@
+{
+    "posts": [
+        {
+            "title": "Example comparison",
+            "date": "2026-12-05",
+            "index": "Agent Arena Index",
+            "url": "https://example.com/vera/discover/example-comparison",
+            "picks": [
+                { "role": "Example pick", "model": "example-model", "blurb": "Illustrative fixture, not a measured result." },
+                { "role": "Example everyday", "model": "example-everyday", "blurb": "Illustrative fixture, not a measured result." },
+                { "role": "Example quick", "model": "example-quick", "blurb": "Illustrative fixture, not a measured result." }
+            ],
+            "points": [
+                { "id": "example-model", "name": "Example model", "maker": "Example maker", "provider": "Example provider one", "score": 50, "costPerTask": 0.1, "timePerTask": 10, "note": "Illustrative fixture, not a measured result." },
+                { "id": "example-everyday", "name": "Example everyday", "maker": "Example maker", "provider": "Example provider two", "score": 40, "costPerTask": 0.05, "timePerTask": 5, "note": "Illustrative fixture, not a measured result." },
+                { "id": "example-quick", "name": "Example quick", "maker": "Example maker", "provider": "Example provider three", "score": 30, "costPerTask": 0.02, "timePerTask": 2, "note": "Illustrative fixture, not a measured result." }
+            ]
+        },
+        {
+            "title": "Example earlier comparison",
+            "date": "2026-11-18",
+            "index": "Agent Arena Index",
+            "url": "https://example.com/vera/discover/example-earlier-comparison",
+            "picks": [
+                { "role": "Example earlier pick", "model": "example-earlier", "blurb": "Illustrative fixture, not a measured result." }
+            ],
+            "points": [
+                { "id": "example-earlier", "name": "Example earlier", "maker": "Example maker", "provider": "Example provider one", "score": 45, "costPerTask": 0.08, "timePerTask": 7, "note": "Illustrative fixture, not a measured result." }
+            ]
+        }
+    ]
+}

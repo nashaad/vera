@@ -21,6 +21,8 @@ export interface ModelActions {
     readonly pick: (choice: ModelChoice) => void;
     // `null` returns to the model's own default effort.
     readonly setEffort: (effort: string | null) => void;
+    // Absent until the host carries a fast service tier.
+    readonly setFast?: (on: boolean) => void;
     // Resolve to a reason when the host refused.
     readonly shortlist: (model: ModelRef & { readonly provider: string }, on: boolean) => Promise<string | undefined>;
     readonly probe: (model: ModelRef & { readonly provider: string }) => Promise<ProbeOutcome>;
