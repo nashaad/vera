@@ -228,7 +228,7 @@ export function ProjectsGroup(props: ProjectsGroupProps) {
     const projects = props.state.projects.filter((project) => !props.pinned.includes(project.id));
     const more = canShowMoreProjects(props.state);
     const capped = projectListCapped(props.state);
-    if (projects.length === 0 && !more && !capped) return null;
+    if (projects.length === 0 && !more) return null;
     return (
         <section className="session-group" data-group="projects" data-kind="projects" data-open={!props.collapsed}>
             <div className="group-head" data-kind="projects">

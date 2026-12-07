@@ -281,12 +281,9 @@ export function canShowMoreProjects(state: ProjectsState): boolean {
     return state.status === "ready" && state.nextCursor !== null && state.projects.length < state.total;
 }
 
-// True only when the page size stopped the list before every project was read.
+// True when the loaded rows reached the 200 project cap and the host reports more.
 export function projectListCapped(state: ProjectsState): boolean {
-    return state.status === "ready"
-        && state.nextCursor === null
-        && state.projects.length >= MAX_PROJECTS
-        && state.total > state.projects.length;
+    return state.projects.length >= MAX_PROJECTS && state.total > state.projects.length;
 }
 
 function isMissingProjectReason(reason: string): boolean {
