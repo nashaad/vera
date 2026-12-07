@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { ProviderDeclarationProtocol } from "../providers/definitions.ts";
 import type { ProviderSignInStatus } from "../providers/provider-sign-in.ts";
 import type { SaveProviderInput } from "../providers/save-provider.ts";
 import { connectHost } from "./connection.ts";
@@ -100,14 +101,14 @@ export function parseProviderSignInStatus(value: unknown): ProviderSignInStatus 
         || typeof fields.enabled !== "boolean" || typeof fields.custom !== "boolean"
         || (fields.connected_by !== undefined && !["key", "browser", "environment", "none"].includes(String(fields.connected_by)))
         || (fields.endpoint !== undefined && (typeof fields.endpoint !== "string" || fields.endpoint.length > 4096))
-        || (fields.protocol !== undefined && fields.protocol !== "openai-chat" && fields.protocol !== "anthropic-messages")
+        || (fields.protocol !== undefined && fields.protocol !== "openai-chat" && fields.protocol !== "openai-responses" && fields.protocol !== "anthropic-messages")
         || (fields.models_discovered !== undefined && (!Number.isSafeInteger(fields.models_discovered) || (fields.models_discovered as number) < 0))) return undefined;
     return {
         id: fields.id, name: fields.name, methods: fields.methods as ("key" | "browser")[],
         connected: fields.connected, catalog_connected: fields.catalog_connected, enabled: fields.enabled, custom: fields.custom,
         ...(fields.connected_by === undefined ? {} : { connected_by: fields.connected_by as "key" | "browser" | "environment" | "none" }),
         ...(fields.endpoint === undefined ? {} : { endpoint: fields.endpoint as string }),
-        ...(fields.protocol === undefined ? {} : { protocol: fields.protocol as "openai-chat" | "anthropic-messages" }),
+        ...(fields.protocol === undefined ? {} : { protocol: fields.protocol as ProviderDeclarationProtocol }),
         ...(fields.models_discovered === undefined ? {} : { models_discovered: fields.models_discovered as number }),
     };
 }

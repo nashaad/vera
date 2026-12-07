@@ -99,17 +99,20 @@ export function createConfiguredModelAdapter(
             ),
         });
     }
-    return createCustomAnthropicAdapter({
-        provider: config.provider,
-        baseUrl: custom.base_url,
-        supportsImageInput: custom.images,
-        defaultMaxTokens: custom.max_tokens,
-        adaptiveThinking: custom.thinking === "adaptive",
-        ...(apiKey === undefined ? {} : { apiKey }),
-        ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-        ...capture(options),
-        ...imageLookup(config.provider, options, custom.images),
-    });
+    if (custom.protocol === "anthropic-messages") {
+        return createCustomAnthropicAdapter({
+            provider: config.provider,
+            baseUrl: custom.base_url,
+            supportsImageInput: custom.images,
+            defaultMaxTokens: custom.max_tokens,
+            adaptiveThinking: custom.thinking === "adaptive",
+            ...(apiKey === undefined ? {} : { apiKey }),
+            ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+            ...capture(options),
+            ...imageLookup(config.provider, options, custom.images),
+        });
+    }
+    throw new Error(`Declared provider ${config.provider} has unsupported protocol ${custom.protocol}`);
 }
 
 function customProviderApiKey(

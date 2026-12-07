@@ -1027,7 +1027,7 @@ ipcMain.handle(CHANNELS.providerSave, async (event, value: unknown) => {
     const input = value as Record<string, unknown>;
     const provider = providerArgument(input.provider);
     if (provider === undefined || typeof input.key !== "string" || typeof input.endpoint !== "string"
-        || (input.protocol !== "openai-chat" && input.protocol !== "anthropic-messages") || typeof input.custom !== "boolean") return { ok: false, reason: "Could not save provider." };
+        || (input.protocol !== "openai-chat" && input.protocol !== "openai-responses" && input.protocol !== "anthropic-messages") || typeof input.custom !== "boolean") return { ok: false, reason: "Could not save provider." };
     try {
         const result = await saveProviderThroughHost(hostSocketPath, { id: provider, apiKey: input.key, custom: input.custom,
             declaration: { protocol: input.protocol, credential: "api_key", base_url: input.endpoint },

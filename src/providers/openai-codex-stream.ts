@@ -38,6 +38,7 @@ interface ResponseItem {
 export class OpenAICodexStreamDecoder {
     private readonly source: ModelSource;
     private readonly output: ModelEventStream;
+    private readonly providerLabel: string;
     private readonly content: AssistantContent[] = [];
     private readonly textBlocks = new Map<number, number>();
     private readonly thinkingBlocks = new Map<number, number>();
@@ -48,9 +49,14 @@ export class OpenAICodexStreamDecoder {
     private responseModel?: string;
     private usage: ModelUsage = emptyUsage();
 
-    constructor(source: ModelSource, output: ModelEventStream) {
+    constructor(
+        source: ModelSource,
+        output: ModelEventStream,
+        providerLabel = "OpenAI Codex",
+    ) {
         this.source = source;
         this.output = output;
+        this.providerLabel = providerLabel;
     }
 
     accept(event: OpenAICodexStreamEvent): void {
@@ -134,14 +140,14 @@ export class OpenAICodexStreamDecoder {
             return;
         }
         if (event.type === "response.failed" || event.type === "error") {
-            const failure = classifyOpenAICodexStreamError(event);
+            const failure = classifyOpenAICodexStreamError(event, this.providerLabel);
             throw new ProviderFailureError(failure, new Error(failure.message));
         }
     }
 
     finish(): AssistantMessage {
         if (!this.completed || this.finishReason === undefined) {
-            const message = "OpenAI Codex stream ended without response.completed";
+            const message = `${this.providerLabel} stream ended without response.completed`;
             throw new ProviderFailureError(
                 { kind: "connection", resolution: "retry", message },
                 new Error(message),
@@ -162,7 +168,7 @@ export class OpenAICodexStreamDecoder {
         const contentIndex = this.ensureText(outputIndex);
         const block = this.content[contentIndex];
         if (block?.type !== "text") {
-            throw new Error("OpenAI Codex text stream has an invalid content index");
+            throw new Error(`${this.providerLabel} text stream has an invalid content index`);
         }
         this.content[contentIndex] = { ...block, text: block.text + text };
         this.output.push({ type: "text_delta", contentIndex, text });
@@ -184,7 +190,7 @@ export class OpenAICodexStreamDecoder {
         const contentIndex = this.ensureText(outputIndex);
         const block = this.content[contentIndex];
         if (block?.type !== "text") {
-            throw new Error("OpenAI Codex text item has an invalid content index");
+            throw new Error(`${this.providerLabel} text item has an invalid content index`);
         }
         const finalText = item === undefined ? "" : textFromMessage(item);
         if (!block.text && finalText) {
@@ -202,7 +208,7 @@ export class OpenAICodexStreamDecoder {
         const contentIndex = this.ensureThinking(outputIndex);
         const block = this.content[contentIndex];
         if (block?.type !== "thinking") {
-            throw new Error("OpenAI Codex thinking stream has an invalid content index");
+            throw new Error(`${this.providerLabel} thinking stream has an invalid content index`);
         }
         this.content[contentIndex] = { ...block, text: block.text + text };
         this.output.push({ type: "thinking_delta", contentIndex, text });
@@ -241,7 +247,7 @@ export class OpenAICodexStreamDecoder {
         const contentIndex = this.ensureThinking(outputIndex);
         const block = this.content[contentIndex];
         if (block?.type !== "thinking") {
-            throw new Error("OpenAI Codex reasoning item has an invalid content index");
+            throw new Error(`${this.providerLabel} reasoning item has an invalid content index`);
         }
         const finalText = reasoningText(item);
         const text = block.text || finalText;
@@ -287,7 +293,7 @@ export class OpenAICodexStreamDecoder {
         const argumentsValue = item.arguments ?? pending.arguments;
         if (!id || !name) {
             throw malformedOpenAICodexToolCall(
-                `OpenAI Codex returned incomplete tool call at index ${outputIndex}`,
+                `${this.providerLabel} returned incomplete tool call at index ${outputIndex}`,
                 undefined,
             );
         }
@@ -295,7 +301,11 @@ export class OpenAICodexStreamDecoder {
             type: "tool_call" as const,
             id,
             name,
-            input: parseOpenAICodexToolInput(argumentsValue || "{}", outputIndex),
+            input: parseOpenAICodexToolInput(
+                argumentsValue || "{}",
+                outputIndex,
+                this.providerLabel,
+            ),
         };
         this.content[pending.contentIndex] = toolCall;
         this.output.push({
@@ -355,7 +365,7 @@ export class OpenAICodexStreamDecoder {
         if (this.toolCalls.size > 0) {
             const outputIndex = this.toolCalls.keys().next().value;
             throw malformedOpenAICodexToolCall(
-                `OpenAI Codex returned incomplete tool call at index ${outputIndex}`,
+                `${this.providerLabel} returned incomplete tool call at index ${outputIndex}`,
                 undefined,
             );
         }

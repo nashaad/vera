@@ -12,7 +12,9 @@ import { join } from "node:path";
 import {
     apiKey,
     createAuthStorage,
+    hasMatchingCredential,
     oauthToken,
+    storedCredentialSecret,
     unreadableAuthStoragePath,
 } from "../../src/providers/auth-storage.ts";
 
@@ -304,4 +306,28 @@ test("an unreadable store is reported by path, and a missing one is not", () => 
     expect(unreadableAuthStoragePath({ path })).toBeUndefined();
     writeFileSync(path, "{ not json");
     expect(unreadableAuthStoragePath({ path })).toBe(path);
+});
+
+test("a credential counts only for the kind its provider accepts", () => {
+    const oauth = {
+        getCredential: () => ({ type: "oauth" as const, token: "oauth-token" }),
+    };
+    const key = {
+        getCredential: () => ({ type: "api_key" as const, key: "sk-stored" }),
+    };
+    const empty = {
+        getCredential: () => ({ type: "api_key" as const, key: "" }),
+    };
+
+    expect(hasMatchingCredential(oauth, "openai-codex", "oauth")).toBe(true);
+    expect(hasMatchingCredential(key, "openai-codex", "oauth")).toBe(false);
+    expect(hasMatchingCredential(key, "openai", "api_key")).toBe(true);
+    expect(hasMatchingCredential(oauth, "openai", "api_key")).toBe(false);
+    expect(hasMatchingCredential(empty, "openai", "api_key")).toBe(false);
+    expect(hasMatchingCredential(undefined, "openai", "api_key")).toBe(false);
+    expect(hasMatchingCredential(key, "omlx", "api_key_optional")).toBe(true);
+    expect(hasMatchingCredential(oauth, "omlx", "api_key_optional")).toBe(false);
+    expect(storedCredentialSecret(key, "openai", "api_key")).toBe("sk-stored");
+    expect(storedCredentialSecret(oauth, "openai", "api_key")).toBeUndefined();
+    expect(storedCredentialSecret(undefined, "openai", "api_key")).toBeUndefined();
 });

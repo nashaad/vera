@@ -14,6 +14,7 @@ import {
     veraMachineDirectoryIn,
 } from "../profile-paths.ts";
 import { readRegularFileTextSync } from "../store/regular-file.ts";
+import type { ProviderCredential } from "./definitions.ts";
 
 export const AUTH_STORAGE_SCHEMA_VERSION = 2;
 
@@ -78,6 +79,35 @@ export function apiKey(
 ): string | undefined {
     const credential = storage.getCredential(provider);
     return credential?.type === "api_key" ? credential.key : undefined;
+}
+
+// A stored credential counts only when its kind matches what the provider
+// accepts; an old oauth token must not stand in for an API key.
+export function hasMatchingCredential(
+    storage: Pick<AuthStorage, "getCredential"> | undefined,
+    provider: string,
+    credential: ProviderCredential,
+): boolean {
+    if (credential === "none" || storage === undefined) return false;
+    const stored = storage.getCredential(provider);
+    if (stored === undefined) return false;
+    if (credential === "oauth") {
+        return stored.type === "oauth" && stored.token.length > 0;
+    }
+    return stored.type === "api_key" && stored.key.length > 0;
+}
+
+export function storedCredentialSecret(
+    storage: Pick<AuthStorage, "getCredential"> | undefined,
+    provider: string,
+    credential: ProviderCredential,
+): string | undefined {
+    if (!hasMatchingCredential(storage, provider, credential)) {
+        return undefined;
+    }
+    const stored = storage?.getCredential(provider);
+    if (stored?.type === "api_key") return stored.key;
+    return stored?.type === "oauth" ? stored.token : undefined;
 }
 
 export interface AuthStorageOptions {

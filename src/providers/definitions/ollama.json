@@ -1,6 +1,6 @@
 {
     "schema_version": 1,
-    "order": 7,
+    "order": 8,
     "id": "ollama",
     "label": "Ollama",
     "short_label": "ollama",

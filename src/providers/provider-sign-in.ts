@@ -2,7 +2,8 @@ import { connectedProviderCatalogs } from "./catalog-state.ts";
 import { defaultVeraConfigPath, type VeraConfig } from "../config.ts";
 import { loadEffectiveVeraConfig, loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../config/effective.ts";
 import { fileReadStamp } from "../store/read-cache.ts";
-import { createAuthStorage, type AuthStorage } from "./auth-storage.ts";
+import { createAuthStorage, hasMatchingCredential, type AuthStorage } from "./auth-storage.ts";
+import { declarationProtocolFor, type ProviderDeclarationProtocol } from "./definitions.ts";
 import { writeProviderCatalogSnapshot } from "../model/catalog-cache.ts";
 import type { ProviderCatalog } from "../model/catalog-shape.ts";
 import { loginOpenAICodex } from "./openai-codex-oauth.ts";
@@ -21,7 +22,7 @@ export interface ProviderSignInStatus {
     readonly enabled: boolean;
     readonly connected_by?: "key" | "browser" | "environment" | "none";
     readonly endpoint?: string;
-    readonly protocol?: "openai-chat" | "anthropic-messages";
+    readonly protocol?: ProviderDeclarationProtocol;
     readonly custom: boolean;
     readonly models_discovered?: number;
 }
@@ -96,11 +97,10 @@ export function createProviderSignInService(options: ProviderSignInOptions = {})
         const credentials = setupAuthStorage();
         const connected = new Set(connectedProviderCatalogs(config, { authStorage: credentials, cacheDir: options.cacheDir, env: options.env, snapshot: candidate?.catalog }).map((entry) => entry.id));
         return configuredProviders(config).map((provider) => {
-            const credential = credentials.getCredential(provider.id);
-            const connectedBy = credential?.type === "api_key" ? "key" as const
-                : credential?.type === "oauth" ? "browser" as const
-                    : provider.envVar !== undefined && Boolean((options.env ?? process.env)[provider.envVar]) ? "environment" as const
-                        : provider.credential === "none" || provider.credential === "api_key_optional" ? "none" as const : undefined;
+            const connectedBy = hasMatchingCredential(credentials, provider.id, provider.credential)
+                ? provider.credential === "oauth" ? "browser" as const : "key" as const
+                : provider.envVar !== undefined && Boolean((options.env ?? process.env)[provider.envVar]) ? "environment" as const
+                    : provider.credential === "none" || provider.credential === "api_key_optional" ? "none" as const : undefined;
             const methods: ("key" | "browser")[] = provider.credential === "oauth" ? ["browser"]
                 : provider.credential === "api_key" || provider.credential === "api_key_optional" ? ["key"] : [];
             return {
@@ -110,7 +110,7 @@ export function createProviderSignInService(options: ProviderSignInOptions = {})
                 enabled: providerEnabled(config, provider.id),
                 ...(connectedBy === undefined || (connectedBy === "none" && !connected.has(provider.id)) ? {} : { connected_by: connectedBy }),
                 ...(safeEndpoint(provider.baseUrl) === undefined ? {} : { endpoint: safeEndpoint(provider.baseUrl) }),
-                ...(provider.credential === "oauth" ? {} : { protocol: provider.protocol === "anthropic-messages" ? "anthropic-messages" as const : "openai-chat" as const }),
+                ...(provider.credential === "oauth" ? {} : { protocol: declarationProtocolFor(provider.protocol) }),
                 custom: provider.custom === true,
             };
         });
@@ -158,7 +158,7 @@ export function createProviderSignInService(options: ProviderSignInOptions = {})
             if (input.declaration.credential === "api_key" && (input.apiKey === undefined || input.apiKey.trim().length === 0 || input.apiKey.length > 16_384) && !hasExistingKey) throw new Error("Missing API key");
             if (provider !== undefined && provider.credential !== "none" && provider.credential !== "api_key_optional" && input.declaration.credential === "none") throw new Error("This provider requires a key");
             if (provider !== undefined && !provider.custom && (provider.credential === "oauth"
-                || (provider.protocol === "anthropic-messages" ? "anthropic-messages" : "openai-chat") !== input.declaration.protocol)) throw new Error("Invalid provider protocol");
+                || declarationProtocolFor(provider.protocol) !== input.declaration.protocol)) throw new Error("Invalid provider protocol");
             if (input.replaces !== undefined && (input.editing !== input.replaces || !findConfiguredProvider(input.replaces, loadOptionalVeraConfig({ path: options.configPath }))?.custom)) throw new Error("Invalid provider replacement");
             const endpointError = providerEndpointError(input.declaration.base_url);
             if (endpointError !== undefined) throw new Error(endpointError);

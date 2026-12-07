@@ -15,6 +15,13 @@ import {
     type SendOpenAICodexResponse,
 } from "./openai-codex-wire.ts";
 import {
+    hasErrorCode,
+    isReasoningOnlyStop,
+    snapshotImageInputs,
+    throwIfAborted,
+    toError,
+} from "./openai-responses-shared.ts";
+import {
     ProviderFailureError,
     type ProviderFailure,
 } from "../model/provider-failure.ts";
@@ -23,7 +30,6 @@ import { promptCacheKey } from "../model/prompt-cache.ts";
 import { transformMessages } from "../model/transform.ts";
 import { buildModelRequest } from "../model/request-build.ts";
 import type {
-    AssistantMessage,
     ModelAdapter,
     ModelRequest,
     ModelSource,
@@ -171,39 +177,6 @@ export class OpenAICodexAdapter implements ModelAdapter {
             });
         }
     }
-}
-
-function isReasoningOnlyStop(message: AssistantMessage): boolean {
-    return message.stopReason === "stop"
-        && message.content.every((block) =>
-            block.type === "thinking"
-            || (block.type === "text" && block.text.trim().length === 0)
-        )
-        && message.content.some((block) =>
-            block.type === "thinking"
-            && (
-                block.text.trim().length > 0
-                || (block.signature?.length ?? 0) > 0
-            )
-        );
-}
-
-function snapshotImageInputs(request: ModelRequest): ModelRequest {
-    return {
-        ...request,
-        messages: request.messages.map((message) => message.role !== "user"
-            ? message
-            : {
-                ...message,
-                content: message.content.map((block) => {
-                    if (block.type === "text") return block;
-                    if (block.type === "image_attachment") {
-                        throw new Error("Image attachment was not hydrated");
-                    }
-                    return { ...block, data: new Uint8Array(block.data) };
-                }),
-            }),
-    };
 }
 
 export function createOpenAICodexAdapter(
@@ -434,21 +407,6 @@ function httpFailure(error: OpenAICodexHttpError): ProviderFailure {
         message: error.message,
         statusCode,
     };
-}
-
-function hasErrorCode(value: unknown): boolean {
-    return value instanceof Error
-        && typeof (value as { code?: unknown }).code === "string";
-}
-
-function throwIfAborted(signal: AbortSignal | undefined): void {
-    if (signal?.aborted) {
-        throw signal.reason ?? new Error("Model request aborted");
-    }
-}
-
-function toError(value: unknown): Error {
-    return value instanceof Error ? value : new Error(String(value));
 }
 
 function codexReasoningLevels(

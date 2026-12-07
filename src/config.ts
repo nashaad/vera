@@ -143,7 +143,10 @@ export type VeraBuiltInProviderId = typeof VERA_PROVIDER_IDS[number];
 export type VeraProviderId = string;
 
 
-export type VeraProviderProtocol = "openai-chat" | "anthropic-messages";
+export type VeraProviderProtocol =
+    | "openai-chat"
+    | "openai-responses"
+    | "anthropic-messages";
 export type VeraProviderCredential = "api_key" | "none";
 export type VeraAnthropicThinkingMode = "adaptive";
 
@@ -758,7 +761,18 @@ export function checkVeraConfigValue(path: string, value: unknown): VeraConfig {
 }
 
 /**
- * Moves a shipped provider's equivalent custom declaration into the shipped
+ * Every shipped id that a config may still declare as a custom provider, with
+ * the protocols that declaration could have used when it was written.
+ */
+const MIGRATABLE_PROVIDER_PROTOCOLS: Readonly<
+    Record<string, readonly ("openai-chat" | "openai-responses")[]>
+> = {
+    digitalocean: ["openai-chat"],
+    openai: ["openai-chat", "openai-responses"],
+};
+
+/**
+ * Moves each shipped provider's equivalent custom declaration into the shipped
  * definition layer. This runs before parsing so an old profile can cross the
  * id-reservation boundary without a transient invalid config.
  */
@@ -770,89 +784,97 @@ export function migrateShippedProviderDeclarations(
     if (!isPlainRecord(value) || !isPlainRecord(value.providers)) {
         return value;
     }
-    const declarations = Object.entries(value.providers).filter(([id]) =>
-        id.trim() === "digitalocean"
-    );
-    if (declarations.length === 0) return value;
-    if (declarations.length > 1) {
-        throw new VeraConfigError(
-            path,
-            'provider "digitalocean" cannot migrate: more than one declaration normalizes to that id',
-            `providers.${declarations[1]![0]}`,
-        );
-    }
-    const [rawProviderId, candidate] = declarations[0]!;
-    const providerField = `providers.${rawProviderId}`;
-    if (!isPlainRecord(candidate)) return value;
-    const declaration = candidate;
-    const definition = providerDefinition("digitalocean");
-    if (definition === undefined) return value;
-    const protocol = declaration.protocol;
-    const credential = declaration.credential ?? "api_key";
-    if (protocol !== definition.protocol || credential !== "api_key") {
-        throw new VeraConfigError(
-            path,
-            'provider "digitalocean" cannot migrate: only an openai-chat API-key declaration is representable',
-            providerField,
-        );
-    }
-    const unsupported = Object.keys(declaration).filter((key) =>
-        !["protocol", "base_url", "credential", "api_key_env"].includes(key)
-    );
-    if (unsupported.length > 0) {
-        throw new VeraConfigError(
-            path,
-            `provider "digitalocean" cannot migrate without losing custom field(s): ${unsupported.join(", ")}`,
-            providerField,
-        );
-    }
-    if (
-        declaration.api_key_env !== undefined
-        && declaration.api_key_env !== definition.env_var
-    ) {
-        throw new VeraConfigError(
-            path,
-            'provider "digitalocean" cannot migrate: api_key_env differs from the shipped definition',
-            providerField,
-        );
-    }
-    if (typeof declaration.base_url !== "string" || !isUserProviderUrl(declaration.base_url)) {
-        throw new VeraConfigError(
-            path,
-            'provider "digitalocean" cannot migrate: base_url is invalid',
-            providerField,
-        );
-    }
-    const customBaseUrl = declaration.base_url.replace(/\/+$/, "");
+    const providers = { ...value.providers };
     const existingEndpoints = value.provider_endpoints;
     const endpoints = existingEndpoints === undefined
         ? {}
         : isPlainRecord(existingEndpoints)
             ? { ...existingEndpoints }
             : undefined;
-    if (endpoints === undefined) {
-        throw new VeraConfigError(
-            path,
-            'provider "digitalocean" cannot migrate: provider_endpoints is not an object',
-            "provider_endpoints",
+    let changed = false;
+    for (const [id, protocols] of Object.entries(MIGRATABLE_PROVIDER_PROTOCOLS)) {
+        const declarations = Object.entries(providers).filter(([providerId]) =>
+            providerId.trim() === id
         );
-    }
-    const existing = endpoints.digitalocean;
-    if (existing !== undefined && existing !== customBaseUrl) {
-        throw new VeraConfigError(
-            path,
-            'provider "digitalocean" cannot migrate: custom base_url conflicts with provider_endpoints.digitalocean',
-            "provider_endpoints.digitalocean",
+        if (declarations.length === 0) continue;
+        if (declarations.length > 1) {
+            throw new VeraConfigError(
+                path,
+                `provider "${id}" cannot migrate: more than one declaration normalizes to that id`,
+                `providers.${declarations[1]![0]}`,
+            );
+        }
+        const definition = providerDefinition(id);
+        if (definition === undefined) continue;
+        const [rawProviderId, candidate] = declarations[0]!;
+        const providerField = `providers.${rawProviderId}`;
+        if (!isPlainRecord(candidate)) continue;
+        const declaration = candidate;
+        const credential = declaration.credential ?? "api_key";
+        if (!protocols.includes(declaration.protocol) || credential !== "api_key") {
+            throw new VeraConfigError(
+                path,
+                `provider "${id}" cannot migrate: only an ${protocols.join(" or ")} API-key declaration is representable`,
+                providerField,
+            );
+        }
+        const unsupported = Object.keys(declaration).filter((key) =>
+            !["protocol", "base_url", "credential", "api_key_env"].includes(key)
         );
+        if (unsupported.length > 0) {
+            throw new VeraConfigError(
+                path,
+                `provider "${id}" cannot migrate without losing custom field(s): ${unsupported.join(", ")}`,
+                providerField,
+            );
+        }
+        if (
+            declaration.api_key_env !== undefined
+            && declaration.api_key_env !== definition.env_var
+        ) {
+            throw new VeraConfigError(
+                path,
+                `provider "${id}" cannot migrate: api_key_env differs from the shipped definition`,
+                providerField,
+            );
+        }
+        if (typeof declaration.base_url !== "string" || !isUserProviderUrl(declaration.base_url)) {
+            throw new VeraConfigError(
+                path,
+                `provider "${id}" cannot migrate: base_url is invalid`,
+                providerField,
+            );
+        }
+        if (endpoints === undefined) {
+            throw new VeraConfigError(
+                path,
+                `provider "${id}" cannot migrate: provider_endpoints is not an object`,
+                "provider_endpoints",
+            );
+        }
+        const customBaseUrl = declaration.base_url.replace(/\/+$/, "");
+        const existing = endpoints[id];
+        if (existing !== undefined && existing !== customBaseUrl) {
+            throw new VeraConfigError(
+                path,
+                `provider "${id}" cannot migrate: custom base_url conflicts with provider_endpoints.${id}`,
+                `provider_endpoints.${id}`,
+            );
+        }
+        delete providers[rawProviderId];
+        if (customBaseUrl !== definition.default_base_url) {
+            endpoints[id] = customBaseUrl;
+        }
+        changed = true;
     }
-    const providers = { ...value.providers };
-    delete providers[rawProviderId];
+    if (!changed) return value;
     const migrated = {
         ...value,
         providers: Object.keys(providers).length === 0 ? undefined : providers,
-        ...(customBaseUrl === definition.default_base_url
+        ...(endpoints === undefined
+            || (existingEndpoints === undefined && Object.keys(endpoints).length === 0)
             ? {}
-            : { provider_endpoints: { ...endpoints, digitalocean: customBaseUrl } }),
+            : { provider_endpoints: endpoints }),
     };
     if (options.persist !== false) writeMigratedConfig(path, migrated);
     return migrated;

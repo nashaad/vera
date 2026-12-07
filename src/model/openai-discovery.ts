@@ -6,6 +6,7 @@ import {
 } from "./catalog-cache.ts";
 import type { CatalogModel, ProviderCatalog } from "./catalog-shape.ts";
 import { providerEndpointUrl } from "../providers/endpoint-url.ts";
+import { isOpenAIChatModelId, openAIReasoningLevels } from "./openai-models.ts";
 
 export interface OpenAIProviderDiscoveryOptions {
     readonly provider: string;
@@ -162,6 +163,10 @@ export function normalizeOpenAIModels(
         if (!isRecord(entry) || typeof entry.id !== "string" || entry.id.length === 0) {
             return [];
         }
+        const filtered = layers.includes("openai-models");
+        if (filtered && !isOpenAIChatModelId(entry.id)) {
+            return [];
+        }
         const contextWindow = positiveNumber(
             entry.context_window
             ?? entry.max_model_len
@@ -175,7 +180,7 @@ export function normalizeOpenAIModels(
             label: typeof entry.name === "string" ? entry.name : entry.id,
             ...(typeof entry.description === "string" ? { description: entry.description } : {}),
             ...(contextWindow === undefined ? {} : { context_window: contextWindow }),
-            levels: [],
+            levels: filtered ? openAIReasoningLevels(entry.id) : [],
         }];
     });
     return {
