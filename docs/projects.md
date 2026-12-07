@@ -368,6 +368,34 @@ stays visible under Pinned. A project has at most 100 sessions, with or
 without a coordinator, which bounds its expanded thread list. There is no
 polling and no count-based eviction.
 
+The Projects group header has a `+` button that opens New project, including
+when the group lists no projects. The dialog has a Title, an optional Ask that
+becomes the coordinator's first instructions, and a Folder with a Browse
+button. The folder starts filled with the folder remembered for New Chat,
+otherwise the newest folder choice in the session list, otherwise nothing.
+Create stays disabled while the folder is empty or does not exist; an empty
+title is refused on Create. A title is at most 200 bytes and an ask at most
+2 KiB.
+
+Create makes the project first with `vera.projects` `create`, then starts its
+coordinator in the chosen folder with `start_project_coordinator`. A double
+click makes one project because Create is disabled while the request runs. The
+new project joins the Projects group at once, and its coordinator opens the
+same way a project row click does: Artifacts in the center with
+`?session=<coordinator session id>` and Chat in the right pane. Escape and a
+click outside the dialog close it without creating anything.
+
+A failed request keeps everything typed and shows one message. An empty title,
+a title over 200 bytes, an ask over 2 KiB and a folder that does not exist are
+refused before any create request. At the 1,000 project limit the create
+request is refused and the dialog says `You have reached the 1000 project
+limit.` Any other create failure shows the host's message. When create succeeds
+but the coordinator does not start, the project is kept, the Projects group
+reloads, and the dialog says `The project was created, but its coordinator did
+not start: <host message>.` The primary button becomes `Start coordinator` and
+retries the start with the same project id and folder; it never creates a
+second project.
+
 Clicking a project opens its first coordinator; clicking a thread opens that
 session. Either opens Artifacts in the center with `?session=<session id>` and
 the session's Chat tab in the right pane, which opens if hidden. A tab already

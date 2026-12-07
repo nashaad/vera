@@ -597,7 +597,11 @@ Eight views ship with the app:
 
   Above the session groups, a Projects group lists the most recently updated
   projects with their titles, project icons, status, time and Pin or Unpin
-  buttons. A project without a chosen icon shows a generated glyph from its
+  buttons. Its header's `+` button opens New project, which asks for a title, an
+  optional ask and a folder, creates the project and starts its coordinator in
+  that folder. A failed start keeps the project and the dialog offers Start
+  coordinator with the same project id and folder. A project without a chosen
+  icon shows a generated glyph from its
   project id, as a subagent does. Hovering a project row reveals its `…`
   button; its menu holds Change icon…, which opens the same picker as a session
   row, and the chosen emoji or glyph color is kept in
