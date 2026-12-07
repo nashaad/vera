@@ -215,16 +215,15 @@ test("@core double submit while in flight runs create once", async () => {
 test("@core limits check empty title, byte-length title and ask, and unusable folder", async () => {
     let creates = 0;
     const existing = new Set(["/tmp/exists"]);
-    const runner = createProjectRunner({
-        client: {
-            existingFolders: async (folders) => folders.filter((folder) => existing.has(folder)),
-            projects: async () => {
-                creates += 1;
-                return { ok: true, value: { id: "proj_01J00000000000000000000004" } };
-            },
-            startProjectCoordinator: async (_id, workspace) => ({ ok: true, agentId: "coord-4", workspace }),
+    const client = {
+        existingFolders: async (folders: string[]) => folders.filter((folder) => existing.has(folder)),
+        projects: async () => {
+            creates += 1;
+            return { ok: true as const, value: { id: "proj_01J00000000000000000000004" } };
         },
-    });
+        startProjectCoordinator: async (_id: string, workspace: string) => ({ ok: true as const, agentId: "coord-4", workspace }),
+    };
+    const runner = createProjectRunner({ client });
 
     expect(await runner.submit({ title: "   \n\t ", ask: "", folder: "/tmp/exists" })).toEqual({
         ok: false,
@@ -242,8 +241,9 @@ test("@core limits check empty title, byte-length title and ask, and unusable fo
         message: TITLE_LIMIT_ERROR,
     });
 
+    // "é" is 2 bytes: 1024 of them are at the byte limit, 1025 are over it while still under 2048 characters.
     const exactAsk = "x".repeat(MAX_ASK_BYTES);
-    const overAsk = `${exactAsk}é`;
+    const overAsk = "é".repeat(MAX_ASK_BYTES / 2 + 1);
     expect(await runner.submit({ title: "Crow", ask: overAsk, folder: "/tmp/exists" })).toEqual({
         ok: false,
         stage: "validate",
@@ -263,9 +263,15 @@ test("@core limits check empty title, byte-length title and ask, and unusable fo
     });
 
     expect(creates).toBe(0);
-    const ok = await runner.submit({ title: exactTitle, ask: exactAsk, folder: "/tmp/exists" });
-    expect(ok.ok).toBe(true);
+    const byteLimitAsk = "é".repeat(MAX_ASK_BYTES / 2);
+    expect(utf8ByteLength(byteLimitAsk)).toBe(MAX_ASK_BYTES);
+    const accepted = await runner.submit({ title: "Crow", ask: byteLimitAsk, folder: "/tmp/exists" });
+    expect(accepted.ok).toBe(true);
     expect(creates).toBe(1);
+    // A runner keeps the project it created, so the last check uses a fresh runner to create one more.
+    const ok = await createProjectRunner({ client }).submit({ title: exactTitle, ask: exactAsk, folder: "/tmp/exists" });
+    expect(ok.ok).toBe(true);
+    expect(creates).toBe(2);
 });
 
 test("@core defaultProjectFolder prefers remembered New Chat folder, then newest existing choice, then empty", () => {
