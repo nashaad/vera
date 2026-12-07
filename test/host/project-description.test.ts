@@ -107,7 +107,7 @@ test("@core a coordinator reads, writes and rereads the project description", as
     expect(readFileSync(h.pathA, "utf8")).toBe("## Goals\n\nship it\n");
 });
 
-test("@core a stale write keeps the text and uses the approved message", async () => {
+test("@core a stale write keeps the text and uses the stale message", async () => {
     const h = harness();
     const first = await read(h.registry, "coordinator-a");
     await write(h.registry, "coordinator-a", "## Goals\n\nfirst\n", first.version);
@@ -125,7 +125,7 @@ test("@core a hand edit between read and write is refused and left in place", as
     expect(readFileSync(h.pathA, "utf8")).toBe("## Goals\n\nhand edit\n");
 });
 
-test("@core an over-cap write uses the approved message", async () => {
+test("@core an over-cap write uses the over-cap message", async () => {
     const h = harness();
     const initial = await read(h.registry, "coordinator-a");
     const text = "é".repeat(32_769);

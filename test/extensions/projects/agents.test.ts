@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import { COORDINATOR_AGENT } from "../../../extensions/projects/agents.ts";
 
-test("@core the coordinator agent gets both tools and the approved instruction", () => {
+test("@core the coordinator agent gets both tools and the instruction about the description", () => {
     expect(COORDINATOR_AGENT.tools).toContain("read_description");
     expect(COORDINATOR_AGENT.tools).toContain("write_description");
     expect(COORDINATOR_AGENT.instructions).toBe(

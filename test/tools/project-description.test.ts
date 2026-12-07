@@ -14,7 +14,7 @@ const signal = new AbortController().signal;
 const READ_DESCRIPTION = "Read this project's description: its goals, scope, budget and decisions. It returns the text and a version. Pass that version back as base_version when you write.";
 const WRITE_DESCRIPTION = "Replace this project's description. Give the whole new text and the version you read it at. If the description changed since then, nothing is written: read it again and redo your change on the new text. Keep the sections Goals, Scope, Budget and Decisions.";
 
-test("@core description tools match the approved definitions and are coordinator-only", () => {
+test("@core description tools match the exact definitions and are coordinator-only", () => {
     const coordinator = toolDefinitionsForCapabilities(
         ["read_description", "write_description"],
         false,
