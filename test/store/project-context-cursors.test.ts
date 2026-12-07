@@ -54,7 +54,7 @@ test("a cursor file that cannot be read rejects", async () => {
     const directory = join(root, "project-context");
     const store = new ProjectContextCursorStore(directory);
     await mkdir(join(directory, "coordinator.json"), { recursive: true });
-    await expect(store.read("coordinator")).rejects.toThrow();
+    await expect(store.read("coordinator")).rejects.toMatchObject({ code: "EISDIR" });
 });
 
 test("a project seed marker survives later cursor writes", async () => {
