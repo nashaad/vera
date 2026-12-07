@@ -158,6 +158,40 @@ async function mount(options: FakeHostOptions = {}): Promise<Mounted> {
     };
 }
 
+interface HarnessOutcome {
+    readonly created: { readonly project: ProjectSummary; readonly agentId: string; readonly workspace: string }[];
+    readonly closed: number;
+}
+
+let setHarnessShown: ((shown: boolean) => void) | undefined;
+
+function DialogHarness({ outcome }: { readonly outcome: HarnessOutcome }) {
+    const [shown, setShown] = useState(true);
+    setHarnessShown = setShown;
+    if (!shown) return null;
+    const bridge = (window as unknown as { veraDesktop?: DesktopBridge }).veraDesktop;
+    return (
+        <NewProjectDialog
+            bridge={bridge}
+            rows={HARNESS_ROWS}
+            draftRoute={undefined}
+            onCreated={(project, agentId, workspace) => outcome.created.push({ project, agentId, workspace })}
+            onClose={() => { outcome.closed += 1; setShown(false); }}
+            onProjectsChanged={() => {}}
+        />
+    );
+}
+
+const HARNESS_ROWS: readonly SessionRow[] = [{
+    id: "s-1",
+    name: "Existing",
+    workspace: "/tmp/work",
+    status: "idle",
+    live: true,
+    chat: false,
+    updatedAt: 10,
+}];
+
 const mounted: Mounted[] = [];
 
 function keep(value: Mounted): Mounted {
@@ -543,4 +577,98 @@ test("@core a failed folder check shows its own message and sends no create requ
     await waitFor(() => view.window.document.querySelector('[role="alert"]')?.textContent === "Vera could not check the folder. Try again.");
     expect(creates).toBe(0);
     expect((view.window.document.querySelector("#project-dialog-folder") as unknown as HTMLInputElement).value).toBe("/tmp/work");
+});
+
+async function openHarnessDialog(view: Mounted): Promise<void> {
+    await waitFor(() => view.window.document.querySelector('input[placeholder="Project title"]') !== null);
+    await waitFor(() => (view.window.document.querySelector("#project-dialog-folder") as unknown as HTMLInputElement).value === "/tmp/work");
+    await setInput(view.window, 'input[placeholder="Project title"]', "Chart the shoals");
+    await setInput(view.window, 'textarea', "Map the tide");
+    await waitFor(() => !buttonNamed(view.window, "Create").disabled);
+}
+
+test("@core dialog reports the created project once when it unmounts mid-create", async () => {
+    const outcome: HarnessOutcome = { created: [], closed: 0 };
+    const calls: string[] = [];
+    let releaseCreate: (() => void) | undefined;
+    const errors: unknown[][] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => { errors.push(args); };
+    try {
+        const view = keep(await mount({
+            existing: ["/tmp/work"],
+            projects: async (name, payload) => {
+                if (name === "list") return { ok: true, value: { projects: [], total: 0, next_cursor: null } };
+                if (name === "create") {
+                    calls.push(`create:${String(payload.title)}`);
+                    await new Promise<void>((resolve) => { releaseCreate = resolve; });
+                    return { ok: true, value: { id: "proj_01J00000000000000000000020" } };
+                }
+                return { ok: false, reason: "unsupported" };
+            },
+            startProjectCoordinator: async (projectId, workspace) => {
+                calls.push(`start:${projectId}`);
+                return { ok: true, agentId: "coord-20", workspace };
+            },
+            view: <DialogHarness outcome={outcome} />,
+        }));
+        await openHarnessDialog(view);
+        await act(async () => {
+            buttonNamed(view.window, "Create").click();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        await waitFor(() => releaseCreate !== undefined);
+
+        await act(async () => { setHarnessShown?.(false); });
+        expect(view.window.document.querySelector('[role="dialog"]') === null).toBe(true);
+
+        await act(async () => {
+            releaseCreate?.();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        await waitFor(() => outcome.created.length === 1);
+
+        expect(calls).toEqual(["create:Chart the shoals", "start:proj_01J00000000000000000000020"]);
+        expect(outcome.created).toHaveLength(1);
+        expect(outcome.created[0]!.project.id).toBe("proj_01J00000000000000000000020");
+        expect(outcome.created[0]!.project.title).toBe("Chart the shoals");
+        expect(outcome.created[0]!.agentId).toBe("coord-20");
+        expect(outcome.created[0]!.workspace).toBe("/tmp/work");
+        expect(outcome.closed).toBe(0);
+        expect(errors).toEqual([]);
+    } finally {
+        console.error = originalError;
+    }
+});
+
+test("@core dialog closes and reports the created project once when it is still mounted", async () => {
+    const outcome: HarnessOutcome = { created: [], closed: 0 };
+    let releaseCreate: (() => void) | undefined;
+    const view = keep(await mount({
+        existing: ["/tmp/work"],
+        projects: async (name) => {
+            if (name === "list") return { ok: true, value: { projects: [], total: 0, next_cursor: null } };
+            if (name === "create") {
+                await new Promise<void>((resolve) => { releaseCreate = resolve; });
+                return { ok: true, value: { id: "proj_01J00000000000000000000021" } };
+            }
+            return { ok: false, reason: "unsupported" };
+        },
+        startProjectCoordinator: async (_id, workspace) => ({ ok: true, agentId: "coord-21", workspace }),
+        view: <DialogHarness outcome={outcome} />,
+    }));
+    await openHarnessDialog(view);
+    await act(async () => {
+        buttonNamed(view.window, "Create").click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => releaseCreate !== undefined);
+    await act(async () => {
+        releaseCreate?.();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => outcome.created.length === 1);
+    expect(outcome.closed).toBe(1);
+    expect(outcome.created[0]!.project.id).toBe("proj_01J00000000000000000000021");
+    expect(view.window.document.querySelector('[role="dialog"]') === null).toBe(true);
 });

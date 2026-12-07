@@ -101,13 +101,13 @@ export function NewProjectDialog({
         setProblem(undefined);
         try {
             const outcome = await runner.submit({ title, ask, folder });
-            if (!mounted.current) return;
             if (outcome.ok) {
                 busyRef.current = false;
-                onClose();
+                if (mounted.current) onClose();
                 onCreated(outcome.project, outcome.agentId, outcome.workspace);
                 return;
             }
+            if (!mounted.current) return;
             if (outcome.created !== undefined) setCreatedProject(outcome.created);
             if (outcome.stage !== "busy") setProblem(outcome.message);
         } finally {
