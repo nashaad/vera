@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 
 import { ProviderWizard } from "../../pages/settings/ProviderWizard.tsx";
 import { ChevronDownIcon, LayersIcon, SearchIcon, XIcon } from "../../components/Icons.tsx";
-import { INTELLIGENCE_CUTOFFS, allModels, browseRows, type IntelligenceCutoff } from "../catalog.ts";
+import { allModels, browseRows } from "../catalog.ts";
 import type { ModelControls, ProbeOutcome } from "../controls.ts";
 import type { ModelEntry } from "../settings.ts";
 import { DefaultsTab } from "./DefaultsTab.tsx";
@@ -16,7 +16,6 @@ import {
     BROWSER_TABS,
     TAB_NOTES,
     type BrowserTab,
-    cutoffLabel,
     entryKey,
     fromProvider,
     pickSelection,
@@ -43,7 +42,6 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
     const [connecting, setConnecting] = useState(false);
     const [tab, setTab] = useState<BrowserTab>(initialTab);
     const [query, setQuery] = useState("");
-    const [cutoff, setCutoff] = useState<IntelligenceCutoff>("any");
     const [provider, setProvider] = useState<string>(ANY_PROVIDER);
     const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
     const [probing, setProbing] = useState<string | undefined>(undefined);
@@ -63,8 +61,8 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
     // A provider that left the catalog falls back to Any rather than emptying the list.
     const shownProvider = providers.includes(provider) ? provider : ANY_PROVIDER;
     const rows = useMemo(
-        () => browseRows(fromProvider(pool, shownProvider), query, cutoff),
-        [pool, shownProvider, query, cutoff],
+        () => browseRows(fromProvider(pool, shownProvider), query),
+        [pool, shownProvider, query],
     );
     const selected = pickSelection(rows, selectedKey, choice);
     const selectedId = selected === undefined ? undefined : entryKey(selected);
@@ -152,7 +150,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
                                         onChange={(event) => setQuery(event.target.value)}
                                     />
                                 </label>
-                                <label className="models-cutoff">
+                                <label className="models-filter">
                                     Provider
                                     <span className="models-select">
                                         <select value={shownProvider} onChange={(event) => setProvider(event.target.value)}>
@@ -160,22 +158,6 @@ export function ModelsBrowser({ controls, initialTab = "All models", onSubagents
                                             {providers.map((name) => (
                                                 <option key={name} value={name}>
                                                     {`${providerName(name)} (${fromProvider(pool, name).length})`}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        <ChevronDownIcon className="models-select-chevron" />
-                                    </span>
-                                </label>
-                                <label className="models-cutoff">
-                                    Intelligence
-                                    <span className="models-select">
-                                        <select
-                                            value={cutoff}
-                                            onChange={(event) => setCutoff(event.target.value as IntelligenceCutoff)}
-                                        >
-                                            {INTELLIGENCE_CUTOFFS.map((value) => (
-                                                <option key={value} value={value}>
-                                                    {cutoffLabel(value)}
                                                 </option>
                                             ))}
                                         </select>

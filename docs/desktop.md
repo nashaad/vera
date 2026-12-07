@@ -1390,17 +1390,16 @@ composer widens.
 
 The Models browser has four tabs:
 
-- `Favorites` and `All models` list models with their WA score, blended price
-  per million tokens, a `P` for models on the score and price front, an image
-  mark, and a pin that adds or removes the model from favorites. Under each
-  name is its maker, when the provider names one, and its provider. A search
-  box, a `Provider` filter and an `Intelligence` filter narrow the list. The
+- `Favorites` and `All models` list models with their blended price per
+  million tokens, an image mark, and a pin that adds or removes the model
+  from favorites. Under each name is its maker, when the provider names one,
+  and its provider. A search box and a `Provider` filter narrow the list. The
   `Provider` menu lists each connected provider with how many of the tab's
   models it offers, the provider with the most models first. Models the catalog
   hides appear only in a search. Selecting a row shows its details: provider,
-  favorite, verified, images, WA score, listed and blended price, context
-  window and model id, with `Run this model`, the favorites button and
-  `Probe it`, which sends one short request and says whether the model passed.
+  favorite, verified, images, listed and blended price, context window and
+  model id, with `Run this model`, the favorites button and `Probe it`, which
+  sends one short request and says whether the model passed.
 - `Defaults` assigns the models background work runs on; the conversation
   model stays as it is. Each row opens a picker with your favorites first,
   then other connected models, and the effort levels of the highlighted model

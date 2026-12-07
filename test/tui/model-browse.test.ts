@@ -6,11 +6,11 @@ import { modelDetailFacts } from "../../clients/tui/settings-picker-model.ts";
 import { createTestRenderer } from "@opentui/core/testing";
 import { TUI_ACCENT, TUI_ELEMENT } from "../../clients/tui/palette.ts";
 import { shortlistFactsText, shortlistLegendText } from "../../clients/tui/settings-picker-model.ts";
-import { type BrowseDisplayRow, handleModelBrowseKey, modelBrowse, browseHeader, browseFooter, browseScopeCaption, browseScopeIndicator, browseScopeOptions, browseModels, browseMatches, browseMoreText, browseWindow, emptyModelBrowse, modelBrowseScope, modelBrowseSort, browseSort, browseSections, MODEL_BROWSE_TIPS, modelBrowseTip } from "../../clients/tui/model-browse.ts";
+import { type BrowseDisplayRow, handleModelBrowseKey, modelBrowse, browseHeader, browseFooter, browseScopeCaption, browseScopeIndicator, browseScopeOptions, browseMatches, browseMoreText, browseWindow, emptyModelBrowse, modelBrowseScope, modelBrowseSort, browseSort, browseSections, MODEL_BROWSE_TIPS, modelBrowseTip } from "../../clients/tui/model-browse.ts";
 import { createTuiSettingsPickerView, handleTuiSettingsPickerKey, startTuiProviderPicker, withTuiPickerParent, syncTuiModelPicker, updateTuiSettingsPickerSearch, type TuiSettingsPickerState } from "../../clients/tui/settings-picker.ts";
 
 const rows = [
-    { value: "p/a", provider: "p", model: "a", label: "Alpha", description: "", waScore: 1550, recommended: true },
+    { value: "p/a", provider: "p", model: "a", label: "Alpha", description: "", recommended: true },
     { value: "p/b", provider: "p", model: "b", label: "Beta", description: "", pooledRank: 0, unverified: true },
     { value: "q/c", provider: "q", model: "c", label: "Gamma", description: "", pooledRank: 1 },
 ];
@@ -216,10 +216,9 @@ function chooseScope(
     return { ...result.state!, modelFocus: "list" };
 }
 
-test("Ctrl+G cycles the three scopes from every Switch section without changing cutoff or favorites", () => {
-    const options = rows.map((row) => ({ ...row, waScore: 1550 }));
+test("Ctrl+G cycles the three scopes from every Switch section without changing the view or favorites", () => {
     for (const browseView of ["standard", "detailed"] as const) {
-        const start = modelBrowse({ ...base, allOptions: options, browseView, intelligenceCutoff: "1500" }, "browse");
+        const start = modelBrowse({ ...base, allOptions: rows, browseView }, "browse");
         for (const modelFocus of browseSections(start)) {
             const favorites = { ...start, modelFocus };
             const recommended = handleTuiSettingsPickerKey(favorites, { name: "g", ctrl: true });
@@ -231,7 +230,6 @@ test("Ctrl+G cycles the three scopes from every Switch section without changing 
             expect(all.state?.options.map((row) => row.model)).toEqual(["a", "b", "c"]);
             expect(all.poolToggle).toBeUndefined();
             expect(all.state?.modelFocus).toBe(modelFocus);
-            expect(all.state?.intelligenceCutoff).toBe("1500");
             expect(all.state?.browseView).toBe(browseView);
             const back = handleTuiSettingsPickerKey(all.state!, { name: "g", ctrl: true }).state!;
             expect(back).toEqual(favorites);
@@ -274,8 +272,8 @@ test("the recommended scope names itself, lists the shipped picks and says so wh
     expect(emptyModelBrowse(bare)).toContain("No recommended models");
 });
 
-test("scope counts ignore query and cutoff", () => {
-    const state = { ...modelBrowse(base, "browse"), query: "missing", intelligenceCutoff: "1600" as const };
+test("scope counts ignore the query", () => {
+    const state = { ...modelBrowse(base, "browse"), query: "missing" };
     expect(modelBrowseScope(state).options.map((row) => row.label))
         .toEqual(["Favorites (2)", "Recommended (1)", "All connected (3)"]);
 });
@@ -284,7 +282,6 @@ test("scope counts ignore query and cutoff", () => {
 test("Enter favorites in either scope and never switches the model", () => {
     let state = modelBrowse(base, "browse");
     expect(state.options.filter((row) => row.model !== undefined).map((row) => row.model)).toEqual(["b", "c"]);
-    expect(browseHeader(state)).not.toContain("Cutoff");
     expect(handleModelBrowseKey(state, { name: "enter" }).selection).toBeUndefined();
     expect(handleModelBrowseKey(state, { name: "enter" }).poolToggle).toEqual({ action: "remove", provider: "p", model: "b" });
     state = chooseScope(state);
@@ -302,42 +299,6 @@ test("library Enter only keeps or unkeeps and row verbs are chords", () => {
     expect(handleModelBrowseKey(state, { name: "y", ctrl: true }).poolVerify?.model).toBe("b");
     expect(handleModelBrowseKey(state, { name: "r" }).handled).toBe(false);
     expect(browseHeader(state)).toBe("");
-});
-
-test("cutoff excludes unscored models only in all scope; search selects one model", () => {
-    let state = { ...modelBrowse(base, "browse"), tab: "all" as const, intelligenceCutoff: "1500" as const };
-    expect(browseModels(state).filter((row) => row.model !== undefined).map((row) => row.model)).toEqual(["a"]);
-    expect(browseHeader(state)).toContain("2 hidden below the cutoff, including 2 unscored");
-    const manage = updateTuiSettingsPickerSearch(modelBrowse(base, "favorites"), "beta").state!;
-    expect(handleModelBrowseKey(manage, { name: "enter" }).poolToggle?.model).toBe("b");
-});
-
-test("an emptied cutoff counts below-cutoff and unscored models separately", () => {
-    const state = { ...modelBrowse(base, "browse"), tab: "all" as const, intelligenceCutoff: "1600" as const };
-    expect(browseModels(state)).toHaveLength(0);
-    expect(emptyModelBrowse(state))
-        .toBe("No models pass this cutoff: 1 below it, 2 without a WA Score. Open Filter and sort to change it.");
-});
-
-test("an emptied cutoff drops the unscored count when every hidden model has a score", () => {
-    const scored = rows.map((row) => ({ ...row, waScore: row.value === "q/c" ? 1800 : 1200 }));
-    const belowOnly = scored.filter((row) => row.value !== "q/c");
-    const state = { ...modelBrowse({ ...base, allOptions: belowOnly, options: belowOnly }, "browse"), tab: "all" as const, intelligenceCutoff: "1500" as const };
-    expect(browseModels(state)).toHaveLength(0);
-    expect(emptyModelBrowse(state)).toBe("No models pass this cutoff: 2 below it. Open Filter and sort to change it.");
-});
-
-test("a cutoff over an entirely unscored set says so instead of reading as a dead end", () => {
-    const state = { ...modelBrowse(base, "browse"), tab: "all" as const, intelligenceCutoff: "1400" as const, browseProvider: "q" };
-    expect(browseModels(state)).toHaveLength(0);
-    expect(emptyModelBrowse(state))
-        .toBe("None of these models has a WA Score yet, so the cutoff hides them all. Open Filter and sort to change it.");
-});
-
-test("a cutoff combined with a filter that already matches nothing keeps the plain filter message", () => {
-    const state = { ...modelBrowse(base, "browse"), tab: "all" as const, intelligenceCutoff: "1400" as const, browseProvider: "nonexistent" };
-    expect(browseModels(state)).toHaveLength(0);
-    expect(emptyModelBrowse(state)).toBe("No models match these filters. Open Filter and sort to clear them.");
 });
 
 test("verification does not require a favorite", () => {
@@ -626,28 +587,19 @@ test("narrow Switch cards draw nothing outside the card and keep one gap above s
         try {
             const library = modelBrowse({ ...base, allOptions }, "browse");
             for (const state of [library, chooseScope(library)]) {
-                let geometry: number[] | undefined;
-                for (const intelligenceCutoff of ["any", "1600"] as const) {
-                    view.update({ ...state, intelligenceCutoff, selectedIndex: 2 }); await setup.renderOnce();
-                    const lines = setup.captureCharFrame().split("\n");
-                    const { screenX, screenY, width } = view.box;
-                    for (const line of lines) {
-                        expect(line.slice(0, screenX).trim()).toBe("");
-                        expect(line.slice(screenX + width).trim()).toBe("");
-                    }
-                    const frame = lines.join("\n");
-                    expect(frame).toContain("Tab sections");
-                    expect(frame).toContain("Manage models");
-                    const current = [screenY, view.box.height];
-                    if (geometry) {
-                        expect(Math.abs(current[0]! - geometry[0]!)).toBeLessThanOrEqual(1);
-                        expect(current[1]! - geometry[1]!).toBe(1);
-                    } else geometry = current;
-                    expect(screenY + view.box.height).toBeLessThanOrEqual(height);
-                    expect(lines.find((line) => line.includes("More models"))).toContain("esc");
-                    expect(lines.findIndex((line) => line.includes("Search models"))).toBeLessThan(lines.findIndex((line) => line.includes("Filter and sort")));
-
+                view.update({ ...state, selectedIndex: 2 }); await setup.renderOnce();
+                const lines = setup.captureCharFrame().split("\n");
+                const { screenX, screenY, width } = view.box;
+                for (const line of lines) {
+                    expect(line.slice(0, screenX).trim()).toBe("");
+                    expect(line.slice(screenX + width).trim()).toBe("");
                 }
+                const frame = lines.join("\n");
+                expect(frame).toContain("Tab sections");
+                expect(frame).toContain("Manage models");
+                expect(screenY + view.box.height).toBeLessThanOrEqual(height);
+                expect(lines.find((line) => line.includes("More models"))).toContain("esc");
+                expect(lines.findIndex((line) => line.includes("Search models"))).toBeLessThan(lines.findIndex((line) => line.includes("Filter and sort")));
             }
         } finally { setup.renderer.destroy(); }
     }
@@ -671,19 +623,6 @@ test("provider headings sit directly under the previous group inside the card", 
     } finally { setup.renderer.destroy(); }
 });
 
-test("cutoff is reached through the vertical filter menu", () => {
-    const state = { ...chooseScope(modelBrowse(base, "browse")), modelFocus: "filters" as const };
-    const menu = handleTuiSettingsPickerKey(state, { name: "enter" }).state!;
-    expect(menu.title).toBe("Filter and sort");
-    const cutoff = { ...menu, selectedIndex: menu.options.findIndex((row) => row.value === "cutoff") };
-    const adjusted = handleTuiSettingsPickerKey(cutoff, { name: "right" }).state!;
-    expect(adjusted.parent?.intelligenceCutoff).toBe("1400");
-    const result = handleTuiSettingsPickerKey(adjusted, { name: "escape" }).state!;
-    expect(result.intelligenceCutoff).toBe("1400");
-    expect(result.options.map((row) => row.model)).toEqual(["a"]);
-    expect(result.collapsed).toEqual([]);
-});
-
 
 test("highlighted model details follow the row and distinguish verified, failed, and unknown facts", async () => {
     const setup = await createTestRenderer({ width: 140, height: 40 });
@@ -701,7 +640,6 @@ test("highlighted model details follow the row and distinguish verified, failed,
         expect(frame).toContain("answered a live probe");
         expect(frame).toContain("Images");
         expect(frame).toContain("Model ID");
-        expect(frame).toContain("WA Score");
         expect(frame.split("\n").some((line) => line.includes("│") && line.includes("Alpha"))).toBe(true);
         state = { ...state, selectedIndex: state.options.findIndex((row) => row.model === "b") };
         view.update(state);
@@ -741,7 +679,7 @@ test("Detailed separates long names from compact prices and retains exact detail
         const state = { ...chooseScope(modelBrowse({ ...base, allOptions: [option] }, "browse")), browseView: "detailed" as const };
         view.update(state); await setup.renderOnce();
         const row = setup.captureCharFrame().split("\n").find((line) => line.includes("$0.09"))!;
-        expect(row).toMatch(/DeepSeek V4 Flash 0423 with a long name\s+1550  \$0\.09   \$0\.18   -│/);
+        expect(row).toMatch(/DeepSeek V4 Flash 0423 with a long name\s+\$0\.09\s+\$0\.18\s+-│/);
         expect(modelDetailFacts(state, option)).toContainEqual(["Full price", "0.088606/0.177212"]);
         const tiny = { ...option, pricing: { input: 0.00000001234, output: 0 } };
         expect(modelPriceColumns(tiny, modelColumnWidths([tiny]))).toContain("$1.2e-8");
@@ -750,14 +688,14 @@ test("Detailed separates long names from compact prices and retains exact detail
     } finally { setup.renderer.destroy(); }
 });
 
-test.each([90, 100, 120, 170])("Detailed aligns WA scores and prices at %s columns", async (width) => {
+test.each([90, 100, 120, 170])("Detailed aligns prices at %s columns", async (width) => {
     const setup = await createTestRenderer({ width, height: 44 });
     const view = createTuiSettingsPickerView(setup.renderer);
     setup.renderer.root.add(view.surface); view.surface.visible = true;
     try {
         const options = [
             { ...rows[0]!, label: "Preferred", pricing: { input: 0.07, output: 0.13 } },
-            { ...rows[1]!, label: "Steady", waScore: 980, pricing: { input: 2, output: 6 }, unavailable: true },
+            { ...rows[1]!, label: "Steady", pricing: { input: 2, output: 6 }, unavailable: true },
             { ...rows[2]!, label: "Unknown" },
         ];
         const state = { ...chooseScope(modelBrowse({ ...base, allOptions: options }, "browse")), browseView: "detailed" as const, initialModel: "p/a" };
@@ -771,12 +709,7 @@ test.each([90, 100, 120, 170])("Detailed aligns WA scores and prices at %s colum
         expect(lines.some((line) => line.includes("\u2713 verified") && line.includes("\u2717 probe failed"))).toBe(true);
         expect(lines.some((line) => line.includes("C current") && line.includes("H hidden"))).toBe(true);
         const header = lines.find((line) => line.includes("Input") && line.includes("Output"))!;
-        const scoreEnd = header.indexOf("WA Score") + "WA Score".length;
-        expect(header).toContain("WA Score");
-        expect(preferred.indexOf("1550") + 4).toBe(scoreEnd);
-        expect(steady.indexOf("980") + 3).toBe(scoreEnd);
-        const unknown = lines.find((line) => line.includes("* Unknown"))!;
-        expect(unknown.slice(scoreEnd - 8, scoreEnd).trim()).toBe("-");
+        expect(header).toContain("Vf");
         expect(preferred.indexOf("$0.07") + 5).toBe(steady.indexOf("$2") + 2);
         expect(preferred.indexOf("$0.13") + 5).toBe(steady.indexOf("$6") + 2);
         expect(lines.some((line) => line.includes("Input") && line.includes("Output"))).toBe(true);
@@ -791,14 +724,14 @@ test.each([90, 100, 120, 170])("Detailed aligns WA scores and prices at %s colum
 });
 
 
-test("All keeps its price band and footer inside a short terminal with cutoff and refresh notice", async () => {
+test("All keeps its price band and footer inside a short terminal with a refresh notice", async () => {
     const setup = await createTestRenderer({ width: 110, height: 24 });
     const view = createTuiSettingsPickerView(setup.renderer);
     setup.renderer.root.add(view.surface);
     view.surface.visible = true;
     try {
         const state = chooseScope(modelBrowse(base, "browse"));
-        view.update({ ...state, intelligenceCutoff: "1400", browseNotice: "Catalog refreshed." });
+        view.update({ ...state, browseNotice: "Catalog refreshed." });
         await setup.renderOnce();
         expect(view.box.screenY + view.box.height).toBeLessThanOrEqual(23);
         expect(setup.captureCharFrame()).toContain("⏎ unfavorite");
@@ -929,7 +862,6 @@ test("Switch sizes each scope consistently and Tab preserves the model", async (
         expect(view.handleEditorKey(all, { name: "left" }).handled).toBe(true);
         all = handleTuiSettingsPickerKey(all, { name: "tab" }).state!;
         expect(all.modelFocus).toBe("list");
-        expect(all.intelligenceCutoff ?? "any").toBe("any");
         all = handleTuiSettingsPickerKey(all, { name: "tab" }).state!;
         expect(all.modelFocus).toBe("filters");
         expect(all.options[all.selectedIndex]?.model).toBe(model);
@@ -1001,7 +933,6 @@ test("Manage offers one model action and explains catalog visibility on its own 
 test("filtered results size the card consistently without losing controls", async () => {
     const options = Array.from({ length: 40 }, (_, index) => ({
         ...rows[0]!, value: `p/${index}`, model: `${index}`, label: `Model ${index}`,
-        waScore: index > 35 ? 1550 : undefined,
         pricing: index > 35 ? { input: 1, output: 3 } : undefined,
         pooledRank: index === 0 ? 0 : undefined,
     }));
@@ -1039,7 +970,7 @@ test("typing and paste from every Switch control focuses search at its preserved
     const view = createTuiSettingsPickerView(setup.renderer);
     setup.renderer.root.add(view.surface); view.surface.visible = true;
     try {
-        for (const modelFocus of ["scope", "sort", "search", "intelligence", "list", "more"] as const) {
+        for (const modelFocus of ["scope", "sort", "search", "list", "more"] as const) {
             const state = { ...chooseScope(modelBrowse(base, "browse")), modelFocus, query: "bta", queryCursor: 1 };
             view.update(state);
             const typed = view.handleEditorKey(state, { name: "e", sequence: "e" }).state!;
@@ -1066,7 +997,6 @@ test("confirming scope focuses models while cancelling restores Show", () => {
         expect(selected.modelFocus).toBe("list");
         expect(selected.tab).toBe(tab);
         expect(selected.query).toBe(parent.query);
-        expect(selected.intelligenceCutoff).toBe(parent.intelligenceCutoff);
     }
 });
 
@@ -1226,7 +1156,7 @@ test("Space types only in Search; elsewhere it stays out of the query", async ()
     setup.renderer.root.add(view.surface); view.surface.visible = true;
     try {
         const state = { ...modelBrowse(base, "browse"), query: "a", queryCursor: 1 };
-        for (const modelFocus of ["scope", "sort", "intelligence", "list", "more"] as const) {
+        for (const modelFocus of ["scope", "sort", "list", "more"] as const) {
             const focused = { ...state, modelFocus };
             view.update(focused);
             expect(view.handleEditorKey(focused, { name: "space", sequence: " " }).handled).toBe(false);
@@ -1237,25 +1167,6 @@ test("Space types only in Search; elsewhere it stays out of the query", async ()
     } finally { setup.renderer.destroy(); }
 });
 
-
-test.each([24, 36])("filter dialog explains the score beside its slider at %s rows", async (height) => {
-    const setup = await createTestRenderer({ width: 80, height });
-    const view = createTuiSettingsPickerView(setup.renderer);
-    setup.renderer.root.add(view.surface); view.surface.visible = true;
-    const state = modelBrowse(base, "browse");
-    const menu = handleTuiSettingsPickerKey({ ...state, modelFocus: "filters" }, { name: "enter" }).state!;
-    try {
-        view.update({ ...menu, selectedIndex: menu.options.findIndex((row) => row.value === "cutoff") });
-        await setup.renderOnce();
-        const frame = setup.captureCharFrame();
-        expect(frame).toContain("WA Score: WebDev Arena (LMArena)");
-        expect(frame).toContain("Elo rating");
-        expect(frame).toContain("Higher is better");
-        expect(frame).toContain("unscored models");
-        expect(frame).toContain("esc back");
-        expect(view.box.screenY + view.box.height).toBeLessThanOrEqual(height);
-    } finally { setup.renderer.destroy(); }
-});
 
 test("the header carries the scope toggle next to the scope it changes", async () => {
     const setup = await createTestRenderer({ width: 120, height: 30 });

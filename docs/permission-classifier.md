@@ -59,9 +59,8 @@ conversations. No host restart is needed.
 
 > [!WARNING]
 > A weak classifier can approve an action it should have blocked. Use a model
-> at the level of Claude Haiku 4.5 or better. To find one, set the
-> **Intelligence cutoff** in the model picker's Filter and sort (see
-> [Models](models.md)) so that only well-ranked models are listed.
+> at the level of Claude Haiku 4.5 or better, from a provider you trust with
+> review decisions.
 
 ### Set a failsafe
 

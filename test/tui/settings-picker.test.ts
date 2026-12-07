@@ -71,7 +71,6 @@ import {
     tuiModelAssignmentOptions,
 } from "../../clients/tui/settings-picker.ts";
 import {
-    LISTED_FACTS_FOOTNOTE,
     MODEL_ARROW_HINT,
     pickerIsSearchable,
 } from "../../clients/tui/settings-picker-model.ts";
@@ -2234,9 +2233,7 @@ function listedFactsModels() {
                 description: "runnable",
                 refreshable: true,
                 recommended: true,
-                waScore: 1629,
                 pricing: { input: 3, output: 15 },
-                onPareto: true,
                 imageSupport: true,
             },
             {
@@ -2245,7 +2242,6 @@ function listedFactsModels() {
                 label: "Steady",
                 description: "runnable",
                 refreshable: true,
-                waScore: 1400,
                 pricing: { input: 1, output: 4 },
             },
             {
@@ -2263,9 +2259,7 @@ function listedFactsModels() {
             available: true,
             verified: true,
             levels: [],
-            waScore: 1629,
             pricing: { input: 3, output: 15 },
-            onPareto: true,
             imageSupport: true,
         }],
     } as const;
@@ -2286,16 +2280,12 @@ function listedFactsPicker() {
     );
 }
 
-test("Catalog shows listed facts, glyphs, and a blank unmatched score", async () => {
+test("Catalog shows listed facts, glyphs, and a blank unmatched price", async () => {
     const all = switchedModelTab(listedFactsPicker(), "all");
     const frame = await pickerFrame(all, 100, 55);
 
-    expect(frame).toContain("WA Score");
-    expect(frame).toContain("1629");
-    expect(frame).toMatch(/1629\s+6\s/);
-    expect(frame).toMatch(/\bP\b/);
     expect(frame).toContain("★");
-    expect(frame).toMatch(/P i ★/);
+    expect(frame).toMatch(/6\s+i ★/);
     expect(frame).not.toContain("🖼");
     expect(frame).toContain("Unknown Blank");
     expect(frame).not.toMatch(/Unknown Blank[^\n]*\b0\b/);
@@ -2307,37 +2297,27 @@ test("Catalog shows listed facts, glyphs, and a blank unmatched score", async ()
     const stripAt = frame.indexOf("full 3/15");
     expect(frame.indexOf("Unknown Blank")).toBeLessThan(stripAt);
     expect(frame).toContain("3:1");
-    expect(frame).toContain("Any");
-    expect(frame).toContain("Smarter");
-    expect(frame).toMatch(/any\s+1400\s+1450\s+1500\s+1550\s+1600/);
     expect(frame).not.toMatch(/│ +full /);
     expect(frame).not.toContain("┌");
     expect(frame).not.toContain("└");
-    const headerLine = frame.split("\n").find((line) =>
-        line.includes("WA Score*")
-    )!;
-    expect(headerLine).toContain("3:1");
+    const headerLine = frame.split("\n").find((line) => line.includes("3:1"))!;
     expect(headerLine).not.toContain("3/15");
     const grokPick = frame.split("\n").find((line) =>
         line.includes("Grok 4.6") && line.includes("top pick")
-    );
-    const steadyLine = frame.split("\n").find((line) =>
-        line.includes("Steady") && line.includes("1400")
     )!;
-    expect(grokPick).toBeDefined();
-    expect(grokPick).toMatch(/1629\s+6\s/);
+    const steadyLine = frame.split("\n").find((line) =>
+        line.includes("Steady") && line.includes("1.75")
+    )!;
     expect(grokPick).not.toContain("3/15");
-    expect(steadyLine).toContain("1.75");
     expect(steadyLine).not.toContain("1/4");
-    expect(grokPick!.indexOf("1629")).toBe(steadyLine.indexOf("1400"));
+    // Every price ends at the same column as the header's ratio, whatever the row carries.
+    expect(grokPick.indexOf("6  i") + 1).toBe(headerLine.indexOf("3:1") + 3);
+    expect(steadyLine.indexOf("1.75") + 4).toBe(headerLine.indexOf("3:1") + 3);
 });
 
 test("Library keeps names on the list and listed facts in the inspector", async () => {
     const frame = await pickerFrame(listedFactsPicker(), 160);
 
-    expect(frame).not.toMatch(/WA Score\*/);
-    expect(frame).toContain("WA Score");
-    expect(frame).toContain("1629");
     expect(frame).toContain("Full price");
     expect(frame).toContain("3/15");
     expect(frame).toContain("Blended price");
@@ -4647,27 +4627,6 @@ test("the list cursor stays visible, and quiet, while the inspector has the keys
     expect(await pickerFrame(inspector)).toContain(label);
 });
 
-test("the star on the WA Score column is answered under the list", async () => {
-    const all = switchedModelTab(listedFactsPicker(), "all");
-    const frame = await pickerFrame(all, 100, 55);
-    const lines = frame.split("\n");
-
-    const footnote = lines.findIndex((line) =>
-        line.includes(LISTED_FACTS_FOOTNOTE)
-    );
-    const header = lines.findIndex((line) => line.includes("WA Score*"));
-    expect(header).toBeGreaterThanOrEqual(0);
-    expect(footnote).toBeGreaterThan(header);
-    expect(LISTED_FACTS_FOOTNOTE.startsWith("*")).toBe(true);
-
-    const shortlist = await pickerFrame(
-        switchedModelTab(listedFactsPicker(), "pool"),
-        100,
-        55,
-    );
-    expect(shortlist).not.toContain(LISTED_FACTS_FOOTNOTE);
-});
-
 test("named provider connection prefills its endpoint and protocol without hiding the name", () => {
     let form = startTuiProviderForm();
     form = handleTuiProviderFormPaste(form, "anthropic");
@@ -4740,22 +4699,21 @@ test("Refresh providers is a visible action that preserves the provider list", a
 });
 
 
-test("Narrow catalog keeps the fact columns and spends the badges instead", async () => {
+test("Narrow catalog keeps the fact columns aligned", async () => {
     const all = switchedModelTab(listedFactsPicker(), "all");
     const frame = await pickerFrame(all, 64, 55);
     const lines = frame.split("\n");
-    const header = lines.find((line) => line.includes("WA Score*"))!;
+    const header = lines.find((line) => line.includes("3:1"))!;
     const grok = lines.find((line) =>
-        line.includes("Grok 4.6") && line.includes("1629")
+        line.includes("Grok 4.6") && /6\s+i ★/.test(line)
     )!;
     const steady = lines.find((line) => line.includes("Steady"))!;
 
     // The columns are fixed width, so they survive whole and stay aligned.
     expect(header).toContain("3:1");
-    expect(grok).toMatch(/P i ★/);
-    expect(grok.indexOf("1629")).toBe(steady.indexOf("1400"));
-    // The badge column is the one that gives up room.
-    expect(grok).not.toContain("openrouter");
+    expect(grok).toMatch(/6\s+i ★/);
+    expect(grok.indexOf("6  i") + 1).toBe(header.indexOf("3:1") + 3);
+    expect(steady.indexOf("1.75") + 4).toBe(header.indexOf("3:1") + 3);
     // Nothing ends on an ellipsis that hides only padding.
     for (const line of [header, grok, steady]) {
         expect(line.trimEnd().endsWith("…")).toBe(false);

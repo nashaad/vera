@@ -30,8 +30,6 @@ export interface ModelTurnSettings {
     readonly availableModels?: readonly AvailableModel[];
     readonly refreshableProviders?: readonly string[];
     readonly pooled?: readonly PooledModel[];
-    /** WebDev Arena snapshot date the TUI prints in Help (`YYYY-MM-DD`). The client must not read the cache itself. */
-    readonly webdevArenaSnapshot?: string;
     readonly contextWindow?: number;
     readonly modelContextWindow?: number;
     readonly contextLimit?: number;
@@ -179,8 +177,6 @@ export function isModelTurnSettings(value: unknown): value is ModelTurnSettings 
         && (settings.pooled === undefined
             || (Array.isArray(settings.pooled)
                 && settings.pooled.every(isPooledModel)))
-        && (settings.webdevArenaSnapshot === undefined
-            || typeof settings.webdevArenaSnapshot === "string")
         && (settings.contextWindow === undefined
             || (Number.isSafeInteger(settings.contextWindow)
                 && (settings.contextWindow as number) > 0))
@@ -402,8 +398,6 @@ function isAvailableModel(value: unknown): boolean {
         && (model.refreshable === undefined
             || typeof model.refreshable === "boolean")
         && isOptionalModelPricing(model.pricing)
-        && isOptionalWaScore(model.waScore)
-        && (model.onPareto === undefined || typeof model.onPareto === "boolean")
         && (model.imageSupport === undefined
             || typeof model.imageSupport === "boolean")
         && isLevelList(model.levels)
@@ -429,8 +423,6 @@ function isPooledModel(value: unknown): boolean {
             || (Number.isSafeInteger(model.contextWindow)
                 && (model.contextWindow as number) > 0))
         && isOptionalModelPricing(model.pricing)
-        && isOptionalWaScore(model.waScore)
-        && (model.onPareto === undefined || typeof model.onPareto === "boolean")
         && (model.imageSupport === undefined
             || typeof model.imageSupport === "boolean")
         && isLevelList(model.levels)
@@ -449,11 +441,6 @@ function isOptionalModelPricing(value: unknown): boolean {
         && (pricing.cache === undefined || isNonNegativeFinite(pricing.cache))
         && (pricing.cacheWrite === undefined
             || isNonNegativeFinite(pricing.cacheWrite));
-}
-
-function isOptionalWaScore(value: unknown): boolean {
-    return value === undefined
-        || (typeof value === "number" && Number.isFinite(value));
 }
 
 function isNonNegativeFinite(value: unknown): boolean {

@@ -120,8 +120,6 @@ import {
     availableModelsWithLevels,
     type PooledModel,
 } from "../../model/catalog-view.ts";
-import { withListedFacts } from "../../model/listed-facts.ts";
-import { readWebDevArenaSnapshot } from "../../model/webdev-arena.ts";
 import { projectTranscript } from "../../engine/protocol.ts";
 import type {
     AgentInboxEffect,

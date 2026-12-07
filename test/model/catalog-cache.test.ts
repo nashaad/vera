@@ -20,6 +20,7 @@ import {
     listDiscoveredProviders,
     readFreshProviderCatalogSnapshot,
     readProviderCatalogSnapshot,
+    removeStaleArenaSnapshot,
     writeProviderCatalogSnapshot,
 } from "../../src/model/catalog-cache.ts";
 import type { ProviderCatalog } from "../../src/model/catalog-shape.ts";
@@ -148,7 +149,7 @@ describe("provider catalog cache", () => {
             .toEqual(catalog);
     });
 
-    test("does not treat the WebDev Arena cache as a provider catalog", () => {
+    test("a catalog refresh clears the stale arena snapshot", () => {
         const cacheDir = temporaryDirectory();
         writeFileSync(join(cacheDir, "webdev-arena.json"), "{}");
         writeProviderCatalogSnapshot({
@@ -157,6 +158,11 @@ describe("provider catalog cache", () => {
             models: [],
         }, { cacheDir });
 
+        expect(listDiscoveredProviders({ cacheDir })).toContain("webdev-arena");
+
+        removeStaleArenaSnapshot({ cacheDir });
+
+        expect(readdirSync(cacheDir)).toEqual(["openrouter.json"]);
         expect(listDiscoveredProviders({ cacheDir })).toEqual(["openrouter"]);
     });
 

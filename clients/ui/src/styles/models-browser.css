@@ -165,7 +165,7 @@
     font: inherit;
 }
 
-.models-cutoff {
+.models-filter {
     display: inline-flex;
     align-items: center;
     gap: calc(var(--vera-space) * 1.75);
@@ -181,7 +181,7 @@
     align-items: center;
 }
 
-.models-cutoff select {
+.models-filter select {
     height: calc(var(--vera-row-height) * 0.8);
     padding: 0 calc(var(--vera-space) * 7) 0 calc(var(--vera-space) * 2.5);
     color: var(--vera-text);
@@ -267,24 +267,8 @@
     font-size: var(--vera-font-size);
 }
 
-.models-col-wa {
-    width: calc(var(--vera-space) * 12);
-}
-
 .models-col-price {
     width: calc(var(--vera-space) * 14);
-}
-
-.models-col-front {
-    width: calc(var(--vera-space) * 4);
-    justify-content: center;
-    font-family: var(--vera-font-ui);
-    color: var(--vera-text-dim);
-}
-
-.models-col-front[data-yes="true"] {
-    color: var(--vera-success);
-    font-weight: 600;
 }
 
 .models-col-image {

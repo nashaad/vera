@@ -28,11 +28,11 @@ function modelVerifiedMark(option: TuiSettingsPickerOption): string {
     return "-";
 }
 
-/** One cell per column: WA Score, Input, Output, verified glyph, status letter. */
+/** One cell per column: Input, Output, verified glyph, status letter. */
 function modelColumnCells(option: TuiSettingsPickerOption | undefined, initialModel: string | undefined): string[] {
-    if (option === undefined) return ["WA Score", "Input", "Output", "Vf", "St"];
+    if (option === undefined) return ["Input", "Output", "Vf", "St"];
     // One letter: U unavailable, C current, H hidden.
-    return [String(option.waScore ?? "-"), listedRate(option.pricing?.input), listedRate(option.pricing?.output),
+    return [listedRate(option.pricing?.input), listedRate(option.pricing?.output),
         modelVerifiedMark(option), modelStatus(option, initialModel).slice(0, 1).toUpperCase()];
 }
 
@@ -42,15 +42,15 @@ export function modelColumnWidths(options: readonly TuiSettingsPickerOption[], i
     const widths = modelColumnCells(undefined, initialModel).map((header, column) =>
         Math.max(Bun.stringWidth(header), ...rows.map((cells) => Bun.stringWidth(cells[column]!))));
     // No row has a status, so the column and its header go.
-    if (rows.every((cells) => cells[4] === "")) widths[4] = 0;
+    if (rows.every((cells) => cells[3] === "")) widths[3] = 0;
     return widths;
 }
 
 export function modelPriceColumns(option: TuiSettingsPickerOption | undefined, widths: readonly number[], initialModel?: string): string {
     const cells = modelColumnCells(option, initialModel);
-    const numbers = cells.slice(0, 3).map((cell, column) => cell.padStart(widths[column]!)).join("  ");
-    const verified = `${numbers}  ${cells[3]!.padStart(widths[3]!)}`;
-    return widths[4] === 0 ? `  ${verified}` : `  ${verified}  ${cells[4]!.padEnd(widths[4]!)}`;
+    const numbers = cells.slice(0, 2).map((cell, column) => cell.padStart(widths[column]!)).join("  ");
+    const verified = `${numbers}  ${cells[2]!.padStart(widths[2]!)}`;
+    return widths[3] === 0 ? `  ${verified}` : `  ${verified}  ${cells[3]!.padEnd(widths[3]!)}`;
 }
 
 const MODEL_COLUMN_LEGENDS = [
@@ -163,8 +163,7 @@ export function renderModelBrowse(
         box.add(search.box);
     }
     const filters = [state.browseProvider, state.browseAvailableOnly ? "available" : undefined,
-        state.browsePricedOnly ? "known price" : undefined, state.browseImagesOnly ? "images" : undefined,
-        state.intelligenceCutoff && state.intelligenceCutoff !== "any" ? `score >= ${state.intelligenceCutoff}` : undefined].filter(Boolean);
+        state.browsePricedOnly ? "known price" : undefined, state.browseImagesOnly ? "images" : undefined].filter(Boolean);
     if (filters.length > 0) add(text(filters.join(" · ")));
     const body = new BoxRenderable(renderer, { width: "100%", height: room, flexDirection: "row", flexShrink: 0 });
     const list = new BoxRenderable(renderer, { width: listWidth, height: room, flexDirection: "column", flexShrink: 0 });

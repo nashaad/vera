@@ -2,7 +2,7 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 
 import { ImageIcon, PinIcon } from "../../components/Icons.tsx";
 import type { ModelChoice, ModelEntry } from "../settings.ts";
-import { blendedText, entryKey, isCurrent, waText } from "./rows.ts";
+import { blendedText, entryKey, isCurrent } from "./rows.ts";
 
 export interface ModelListProps {
     readonly rows: readonly ModelEntry[];
@@ -37,9 +37,7 @@ export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, p
         <div className="models-list" ref={listRef} tabIndex={0} onKeyDown={onKeyDown}>
             <div className="models-row models-row-head">
                 <span className="models-cell models-col-name">Model</span>
-                <span className="models-cell models-col-wa">WA</span>
                 <span className="models-cell models-col-price">$/M</span>
-                <span className="models-cell models-col-front">P</span>
                 <span className="models-cell models-col-image" />
                 <span className="models-cell models-col-pin" />
             </div>
@@ -62,11 +60,7 @@ export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, p
                                 {entry.available ? "" : " · not offered now"}
                             </span>
                         </span>
-                        <span className="models-cell models-col-wa">{waText(entry)}</span>
                         <span className="models-cell models-col-price">{blendedText(entry)}</span>
-                        <span className="models-cell models-col-front" data-yes={entry.onPareto}>
-                            {entry.onPareto ? "P" : ""}
-                        </span>
                         <span className="models-cell models-col-image">
                             {entry.imageSupport === true && <ImageIcon className="models-image" />}
                         </span>
