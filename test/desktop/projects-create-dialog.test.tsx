@@ -377,7 +377,7 @@ test("errors keep typed text and partial start failure switches primary action t
     const createBtn = buttonNamed(view.window, "Create");
     expect(createBtn.disabled).toBe(true);
     await setInput(view.window, "#project-dialog-folder", "/tmp/missing");
-    await flush(20);
+    await waitFor(() => view.window.document.querySelector('[data-folder-problem="true"]')?.textContent === "Choose an existing folder.");
     expect(createBtn.disabled).toBe(true);
 
     // Pick valid folder, submit with empty title: shows error and keeps typed ask & folder.
@@ -440,6 +440,7 @@ test("Escape and outside click close without creating and release the Escape lis
         const bridge = {
             existingFolders: async (folders: readonly string[]) => folders,
             chooseFolder: async () => undefined,
+            onEvent: () => () => {},
             projects: async () => {
                 creates += 1;
                 return { ok: true, value: { id: "proj_01J00000000000000000000012" } };

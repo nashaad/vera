@@ -2,17 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 
 import { PlusIcon } from "../components/Icons.tsx";
 import { rememberedNewChatFolder } from "../composer/newChatFolder.ts";
-import { FOLDER_MENU_LIMIT, folderChoices } from "../composer/rules.ts";
+import { folderChoices } from "../composer/rules.ts";
 import { useExistingFolders } from "../composer/useExistingFolders.ts";
+import { useFolderMissing } from "../composer/useFolderMissing.ts";
 import { OverlaySheet } from "../overlays/OverlaySheet.tsx";
 import type { HomeRoute } from "../pages/routes.ts";
 import { MAX_FOLDER_CHECKS, type DesktopBridge } from "../protocol/bridge.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
-import { createProjectRunner, type CreatedProjectRef, type ProjectCreationRunner } from "./create.ts";
+import { createProjectRunner, defaultProjectFolder, MISSING_FOLDER_ERROR, type CreatedProjectRef, type ProjectCreationRunner } from "./create.ts";
 import { reloadProjects } from "./store.ts";
 
-const NO_FOLDER_BRIDGE = { existingFolders: async () => [] } as unknown as DesktopBridge;
+const NO_FOLDER_BRIDGE = { existingFolders: async () => [], onEvent: () => () => {} } as unknown as DesktopBridge;
 
 export interface NewProjectDialogProps {
     readonly bridge: DesktopBridge | undefined;
@@ -79,8 +80,8 @@ export function NewProjectDialog({
 
     const existing = useExistingFolders(bridge ?? NO_FOLDER_BRIDGE, candidates);
     const fallbackFolder = useMemo(
-        () => folderChoices(rows, FOLDER_MENU_LIMIT, existing)[0]?.folder ?? "",
-        [rows, existing],
+        () => defaultProjectFolder({ draftRoute, startFolder, rows, existing }),
+        [draftRoute, startFolder, rows, existing],
     );
 
     useEffect(() => {
@@ -89,6 +90,7 @@ export function NewProjectDialog({
     }, [remembered, folderTouched, fallbackFolder]);
 
     const folderReady = folder.length > 0 && existing.has(folder);
+    const folderMissing = useFolderMissing(bridge ?? NO_FOLDER_BRIDGE, folder, false);
 
     const closeIfIdle = useCallback(() => {
         if (!busyRef.current) onClose();
@@ -221,9 +223,11 @@ export function NewProjectDialog({
                         </button>
                     </div>
                 </div>
-                {problem === undefined ? null : (
+                {problem !== undefined ? (
                     <p className="session-notice session-notice-error" role="alert">{problem}</p>
-                )}
+                ) : folderMissing ? (
+                    <p className="session-notice session-notice-error" role="status" data-folder-problem="true">{MISSING_FOLDER_ERROR}</p>
+                ) : null}
             </div>
         </OverlaySheet>
     );
