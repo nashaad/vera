@@ -9,8 +9,11 @@ import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
 import type { WorkRowFacts } from "../../clients/ui/src/protocol/client.ts";
 import type { ProjectRequestName, ProjectsResult, ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
+import { NO_SESSION_TAGS, setTagIcon, type SessionIcon } from "../../clients/ui/src/protocol/session-tags.ts";
 import { PinnedProjectsSection, ProjectRow, ProjectsGroup, sameProjectRow } from "../../clients/ui/src/projects/ProjectsGroup.tsx";
 import { requestProjectsReload, resetProjects, type ProjectsState } from "../../clients/ui/src/projects/store.ts";
+import { generatedSessionGlyph } from "../../clients/ui/src/session/session-glyphs.ts";
+import { setSessionTagIcon, useSessionTags } from "../../clients/ui/src/state/useSessionTags.ts";
 import { SessionsView } from "../../clients/ui/src/views/SessionsView.tsx";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
@@ -120,14 +123,20 @@ async function waitFor(check: () => boolean, ms = 2_000): Promise<void> {
     }
 }
 
+interface MountOptions {
+    readonly pins?: readonly string[];
+    readonly rows?: readonly SessionRow[];
+    readonly getWorkRows?: ShellProps["getWorkRows"];
+    readonly view?: ReactNode;
+    readonly sessionTags?: {
+        readonly load: () => Promise<unknown>;
+        readonly update: (id: string, field: "color" | "icon", value: unknown) => Promise<unknown>;
+    };
+}
+
 async function mount(
     bridge: Bridge,
-    options: {
-        readonly pins?: readonly string[];
-        readonly rows?: readonly SessionRow[];
-        readonly getWorkRows?: ShellProps["getWorkRows"];
-        readonly view?: ReactNode;
-    } = {},
+    options: MountOptions = {},
 ): Promise<Mounted> {
     const window = new Window({ url: "https://example.test/" });
     const globals: Record<string, unknown> = {
@@ -156,8 +165,9 @@ async function mount(
             savePins: async () => {},
             loadSidebarSettings: async () => undefined,
             saveSidebarSettings: async () => {},
-            loadSessionTags: async () => undefined,
+            loadSessionTags: options.sessionTags?.load ?? (async () => undefined),
             saveSessionTags: async () => {},
+            updateSessionTag: options.sessionTags?.update ?? (async () => NO_SESSION_TAGS),
             onEvent: () => () => {},
             projects: bridge,
         },
@@ -216,6 +226,7 @@ function projectsView(projects: readonly ProjectSummary[], pinned: readonly stri
         now: 1,
         pinned,
         pinnedProjects,
+        tags: NO_SESSION_TAGS,
         expanded: new Set<string>(),
         threadLimits: new Map<string, number>(),
         onToggleProject: () => {},
@@ -223,6 +234,7 @@ function projectsView(projects: readonly ProjectSummary[], pinned: readonly stri
         onOpenProject: () => {},
         onOpenThread: () => {},
         onTogglePin: () => {},
+        onOpenIconPicker: () => {},
     };
 }
 
@@ -235,7 +247,7 @@ test("memo comparison skips an untouched project when another session row change
         ["coordinator-1", { ...row(0), id: "coordinator-1" }],
         ["thread-1", { ...row(1), id: "thread-1" }],
     ]);
-    const base = { ...projectsView([project], [], []), project, rows, expanded: new Set(["project-1"]) };
+    const base = { ...projectsView([project], [], []), project, icon: generatedSessionGlyph(project.id), rows, expanded: new Set(["project-1"]) };
     const untouched = new Map(rows);
     untouched.set("other-session", { ...row(2), id: "other-session" });
     expect(sameProjectRow(base, { ...base, rows: untouched })).toBe(true);
@@ -250,7 +262,7 @@ test("project rows are memoized", () => {
 
 test("memo comparison notices a pinned or expanded change", () => {
     const project = summary(1);
-    const base = { ...projectsView([project], [], []), project };
+    const base = { ...projectsView([project], [], []), project, icon: generatedSessionGlyph(project.id) };
     expect(sameProjectRow(base, { ...base, pinned: ["project-1"] })).toBe(false);
     expect(sameProjectRow(base, { ...base, expanded: new Set(["project-1"]) })).toBe(false);
 });
@@ -834,4 +846,149 @@ test("a thread outside the loaded session rows takes its name and Chat title fro
     });
     const entry = [...chatTabs.snapshot().values()].find((candidate) => candidate.agentId === "thread-old");
     expect(entry?.title).toBe("Lookout watch");
+});
+
+const PEREGRINE: SessionIcon = { kind: "emoji", emoji: "🦜" };
+const PINK_GLYPH: SessionIcon = { kind: "glyph", glyph: 4, color: "pink" };
+
+function projectGroupView(projects: readonly ProjectSummary[], tags = NO_SESSION_TAGS) {
+    return {
+        ...projectsView(projects, [], []),
+        tags,
+        state: listState(projects, projects.length, null),
+        collapsed: false,
+        onToggleCollapsed: () => {},
+    };
+}
+
+test("a project without a chosen icon shows a generated glyph that is stable and distinct", async () => {
+    const loaded = [summary(1), summary(2, [{ id: "thread-1", role: "thread" }])];
+    const view = keep(await mount(async () => page([], 0, null), {
+        view: <ProjectsGroup {...projectGroupView(loaded)} />,
+    }));
+    await waitFor(() => view.window.document.querySelector('[data-project="project-2"] [data-session-icon]') !== null);
+    const first = view.window.document.querySelector('[data-project="project-1"] [data-session-icon="glyph"]') as HTMLElement;
+    const second = view.window.document.querySelector('[data-project="project-2"] [data-session-icon="glyph"]') as HTMLElement;
+    const expected = generatedSessionGlyph("project-1");
+    expect(first.dataset.glyph).toBe(String(expected.glyph));
+    expect(first.dataset.color).toBe(expected.color);
+    expect(first.dataset.glyph).not.toBe(second.dataset.glyph);
+    expect(generatedSessionGlyph("project-1")).toEqual(expected);
+    expect(generatedSessionGlyph("project-2").kind).toBe("glyph");
+    expect(generatedSessionGlyph("project-2")).not.toEqual(expected);
+});
+
+test("a project row shows its chosen glyph colour or emoji", async () => {
+    const tags = setTagIcon(setTagIcon(NO_SESSION_TAGS, "project-1", PINK_GLYPH), "project-2", PEREGRINE);
+    const loaded = [summary(1), summary(2)];
+    const view = keep(await mount(async () => page([], 0, null), {
+        view: <ProjectsGroup {...projectGroupView(loaded, tags)} />,
+    }));
+    await waitFor(() => view.window.document.querySelector('[data-project="project-2"] [data-session-icon]') !== null);
+    const glyph = view.window.document.querySelector('[data-project="project-1"] [data-session-icon="glyph"]') as HTMLElement;
+    const emoji = view.window.document.querySelector('[data-project="project-2"] [data-session-icon="emoji"]') as HTMLElement;
+    expect(glyph.dataset.glyph).toBe("4");
+    expect(glyph.dataset.color).toBe("pink");
+    expect(emoji.dataset.emoji).toBe("🦜");
+});
+
+test("a pinned project row shows its chosen icon", async () => {
+    const tags = setTagIcon(NO_SESSION_TAGS, "project-1", PEREGRINE);
+    const view = keep(await mount(async () => page([], 0, null), {
+        view: <PinnedProjectsSection {...projectsView([], ["project-1"], [summary(1)])} tags={tags} />,
+    }));
+    await waitFor(() => view.window.document.querySelector('[data-group="pinned"] [data-project="project-1"]') !== null);
+    const icon = view.window.document.querySelector('[data-group="pinned"] [data-project="project-1"] [data-session-icon="emoji"]') as HTMLElement;
+    expect(icon.dataset.emoji).toBe("🦜");
+});
+
+test("a tag change for one project re-renders only its row", async () => {
+    const reads = new Map<string, number>();
+    function counted(index: number): ProjectSummary {
+        const base = summary(index);
+        return Object.defineProperty({ ...base }, "title", {
+            configurable: true,
+            enumerable: true,
+            get() {
+                reads.set(base.id, (reads.get(base.id) ?? 0) + 1);
+                return base.title;
+            },
+        });
+    }
+    const loaded = [counted(1), counted(2)];
+    const base = projectsView(loaded, [], []);
+    const state = listState(loaded, loaded.length, null);
+    function TaggedView() {
+        const tags = useSessionTags();
+        return <ProjectsGroup {...base} tags={tags} state={state} collapsed={false} onToggleCollapsed={() => {}} />;
+    }
+    const view = keep(await mount(async () => page([], 0, null), {
+        view: <TaggedView />,
+        sessionTags: { load: async () => NO_SESSION_TAGS, update: async () => NO_SESSION_TAGS },
+    }));
+    await waitFor(() => view.window.document.querySelector('[data-project="project-2"]') !== null);
+    await flush(10);
+    reads.clear();
+    await act(async () => {
+        setSessionTagIcon("project-1", PEREGRINE);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(reads.get("project-1") ?? 0).toBeGreaterThan(0);
+    expect(reads.get("project-2") ?? 0).toBe(0);
+});
+
+test("a project row menu opens the picker and saves the chosen icon", async () => {
+    const writes: Array<{ readonly id: string; readonly field: string; readonly value: unknown }> = [];
+    let disk = NO_SESSION_TAGS;
+    const project = summary(9);
+    const loaded = [project];
+    const base = projectsView(loaded, [], []);
+    function TaggedProjects() {
+        const tags = useSessionTags();
+        return <ProjectsGroup {...base} tags={tags} state={listState(loaded, loaded.length, null)} collapsed={false} onToggleCollapsed={() => {}} />;
+    }
+    const view = keep(await mount(async () => page([], 0, null), {
+        view: <TaggedProjects />,
+        sessionTags: {
+            load: async () => disk,
+            update: async (id, field, value) => {
+                writes.push({ id, field, value });
+                if (field === "icon") disk = setTagIcon(disk, id, value as SessionIcon | undefined);
+                return disk;
+            },
+        },
+    }));
+    await waitFor(() => view.window.document.querySelector('[data-project="project-9"]') !== null);
+    const more = view.window.document.querySelector('[data-project="project-9"]')!.closest(".session-item")!.querySelector(".project-more") as HTMLElement;
+    await act(async () => {
+        more.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const menuItem = [...view.window.document.querySelectorAll('[role="menuitem"]')]
+        .find((item) => item.textContent?.includes("Change icon")) as HTMLElement | undefined;
+    expect(menuItem).toBeDefined();
+    await act(async () => {
+        menuItem?.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => view.window.document.querySelector('[role="dialog"][aria-label="Change icon"]') !== null);
+    const iconsTab = [...view.window.document.querySelectorAll('[role="tab"]')]
+        .find((tab) => tab.textContent === "Icons") as HTMLElement;
+    await act(async () => {
+        iconsTab.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => view.window.document.querySelector('[data-icon][aria-label="Crossing"]') !== null);
+    const glyph = view.window.document.querySelector('[data-icon][aria-label="Crossing"]') as HTMLElement;
+    await act(async () => {
+        glyph.click();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await waitFor(() => writes.length > 0);
+    expect(writes[0]).toEqual({ id: "project-9", field: "icon", value: { kind: "glyph", glyph: 0, color: "blue" } });
+    await waitFor(() => {
+        const icon = view.window.document.querySelector('[data-project="project-9"] [data-session-icon="glyph"]') as HTMLElement | null;
+        return icon?.dataset.glyph === "0" && icon.dataset.color === "blue";
+    });
+    expect(view.window.document.querySelector('[role="dialog"][aria-label="Change icon"]')).toBeNull();
 });
