@@ -650,6 +650,130 @@ test("@core a later thread starts at its added time", async () => {
         .toBe("thread-b-next");
 });
 
+const unusedTransport: ProjectContextTransport = {
+    async projectContextPage(): Promise<BranchSyncPrepared> {
+        throw new Error("unexpected project context page");
+    },
+    async applyProjectContext(): Promise<BranchSyncOutcome> {
+        throw new Error("unexpected project context append");
+    },
+};
+
+async function settle(): Promise<void> {
+    for (let turn = 0; turn < 10; turn += 1) await new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+test("@core start registers one listener and schedules one run", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    let subscriptions = 0;
+    const scheduled: (() => void)[] = [];
+    const feeder = new ProjectContextFeeder({
+        list: () => [],
+        onChanged: () => {
+            subscriptions += 1;
+            return () => {};
+        },
+        membership: new ProjectMembershipReader(async () => null),
+        transport: unusedTransport,
+        cursors: new ProjectContextCursorStore(join(root, "cursors")),
+        schedule: (run) => scheduled.push(run),
+    });
+
+    feeder.start();
+    feeder.start();
+    expect(subscriptions).toBe(1);
+    expect(scheduled).toHaveLength(1);
+});
+
+test("@core notifications during a run coalesce into exactly one rerun", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const scheduled: (() => void)[] = [];
+    let listener: (() => void) | undefined;
+    let listCalls = 0;
+    const feeder = new ProjectContextFeeder({
+        list: () => {
+            listCalls += 1;
+            if (listCalls === 1) {
+                listener?.();
+                listener?.();
+            }
+            return [];
+        },
+        onChanged: (next) => {
+            listener = next;
+            return () => {};
+        },
+        membership: new ProjectMembershipReader(async () => null),
+        transport: unusedTransport,
+        cursors: new ProjectContextCursorStore(join(root, "cursors")),
+        schedule: (run) => scheduled.push(run),
+    });
+
+    feeder.start();
+    scheduled[0]?.();
+    await settle();
+    expect(listCalls).toBe(2);
+});
+
+test("@core close unsubscribes and a later notification schedules nothing", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const scheduled: (() => void)[] = [];
+    let listener: (() => void) | undefined;
+    let unsubscribed = 0;
+    const feeder = new ProjectContextFeeder({
+        list: () => [],
+        onChanged: (next) => {
+            listener = next;
+            return () => {
+                unsubscribed += 1;
+            };
+        },
+        membership: new ProjectMembershipReader(async () => null),
+        transport: unusedTransport,
+        cursors: new ProjectContextCursorStore(join(root, "cursors")),
+        schedule: (run) => scheduled.push(run),
+    });
+
+    feeder.start();
+    const before = scheduled.length;
+    feeder.close();
+    expect(unsubscribed).toBe(1);
+    listener?.();
+    expect(scheduled).toHaveLength(before);
+});
+
+test("@core removeCursor deletes the stored cursor and swallows a failing store", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const cursors = new ProjectContextCursorStore(join(root, "cursors"));
+    await cursors.update("coordinator", "project-1", "thread-1", {
+        messageId: "message-1",
+        timestamp: "2026-01-01T00:00:01.000Z",
+    });
+    const feeder = new ProjectContextFeeder({
+        list: () => [],
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async () => null),
+        transport: unusedTransport,
+        cursors,
+    });
+
+    await feeder.removeCursor("coordinator");
+    expect(await cursors.read("coordinator")).toEqual({ version: 1, projects: {} });
+
+    const failing = new ProjectContextFeeder({
+        list: () => [],
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async () => null),
+        transport: unusedTransport,
+        cursors: {
+            remove: async () => {
+                throw new Error("store unavailable");
+            },
+        } as unknown as ProjectContextCursorStore,
+    });
+    await expect(failing.removeCursor("coordinator")).resolves.toBeUndefined();
+});
+
 function turnPage(cursor: string, nextCursor: string, text: string): Extract<BranchSyncPrepared, { status: "ready" }> {
     return {
         status: "ready",
