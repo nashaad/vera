@@ -189,7 +189,7 @@ function buttonNamed(win: Window, label: string): HTMLButtonElement {
     return found as unknown as HTMLButtonElement;
 }
 
-test("dialog opens from empty Projects header, prefills folder, disables while running, and opens coordinator", async () => {
+test("@core dialog opens from empty Projects header, prefills folder, disables while running, and opens coordinator", async () => {
     const listProjects: ProjectSummary[] = [];
     const calls: string[] = [];
     let releaseCreate: (() => void) | undefined;
@@ -282,7 +282,7 @@ test("dialog opens from empty Projects header, prefills folder, disables while r
     expect(chatTabs.snapshot().size).toBe(chatCount);
 });
 
-test("dialog shows too-long title, too-long ask, and 1000 project cap errors while keeping typed text", async () => {
+test("@core dialog shows too-long title, too-long ask, and 1000 project cap errors while keeping typed text", async () => {
     const view = keep(await mount({
         existing: ["/tmp/work"],
         projects: async (name) => {
@@ -331,7 +331,7 @@ test("dialog shows too-long title, too-long ask, and 1000 project cap errors whi
     expect((view.window.document.querySelector("textarea") as unknown as HTMLTextAreaElement).value).toBe("Valid ask");
 });
 
-test("errors keep typed text and partial start failure switches primary action to Start coordinator", async () => {
+test("@core errors keep typed text and partial start failure switches primary action to Start coordinator", async () => {
     const listProjects: ProjectSummary[] = [];
     let creates = 0;
     const starts: Array<{ readonly projectId: string; readonly workspace: string }> = [];
@@ -439,7 +439,7 @@ test("errors keep typed text and partial start failure switches primary action t
     ]);
 });
 
-test("Escape and outside click close without creating and release the Escape listener", async () => {
+test("@core Escape and outside click close without creating and release the Escape listener", async () => {
     let creates = 0;
     let closes = 0;
     const draftRoute: HomeRoute = { kind: "home" };
@@ -511,7 +511,7 @@ test("Escape and outside click close without creating and release the Escape lis
     expect(creates).toBe(0);
 });
 
-test("a failed folder check shows its own message and sends no create request", async () => {
+test("@core a failed folder check shows its own message and sends no create request", async () => {
     let failChecks = false;
     let creates = 0;
     const view = keep(await mount({
