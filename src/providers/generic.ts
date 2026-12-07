@@ -12,6 +12,7 @@ import {
     createCustomOpenAIAdapter,
     type CustomOpenAIAdapterOptions,
 } from "./custom-openai.ts";
+import { createOpenAIResponsesAdapter } from "./openai-responses.ts";
 import type { ProviderDescriptor } from "./registry.ts";
 
 export interface GenericProviderOptions {
@@ -31,7 +32,11 @@ export function createGenericProviderAdapter(
     options: GenericProviderOptions,
 ): ModelAdapter {
     const protocol = options.provider.protocol;
-    if (protocol !== "openai-chat" && protocol !== "anthropic-messages") {
+    if (
+        protocol !== "openai-chat"
+        && protocol !== "openai-responses"
+        && protocol !== "anthropic-messages"
+    ) {
         throw new Error(
             `Provider ${options.provider.id} needs contributed behavior ${options.provider.behaviorId ?? "unknown"}`,
         );
@@ -53,6 +58,17 @@ export function createGenericProviderAdapter(
             ? {}
             : { cache: options.provider.cache }),
     };
+    if (protocol === "openai-responses") {
+        if (apiKey === undefined) {
+            throw new Error(`Provider ${options.provider.id} needs an API key`);
+        }
+        return createOpenAIResponsesAdapter({
+            provider: options.provider.id,
+            baseUrl: shared.baseUrl,
+            apiKey,
+            ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+        });
+    }
     if (protocol === "openai-chat") {
         const openai: CustomOpenAIAdapterOptions = {
             ...shared,

@@ -36,16 +36,21 @@ auto and asks in ask. A `cd` that some bash would not run, such as the second
 background, is treated the same way: later relative paths are not resolved.
 
 A checkout of the same git repository other than the session's counts as
-outside the workspace. With a session in `~/proj`, a write into
-`~/proj/.worktrees/fix` is a write outside the workspace, and so is a write into
-`~/proj` or into a sibling `~/proj/.worktrees/other` from a session in
-`~/proj/.worktrees/fix`. Submodules, nested clones and the worktrees of other
-repositories stay inside.
+outside the workspace, except one nested under the workspace root. With a
+session in `~/proj`, a write into `~/proj/.worktrees/fix` is a workspace write.
+A write into `~/proj`, or into a sibling `~/proj/.worktrees/other` from a
+session in `~/proj/.worktrees/fix`, is outside. So is a worktree elsewhere on
+disk, including one whose root is reached through a symlink under the
+workspace. Submodules, nested clones and the worktrees of other repositories
+stay inside.
 
-In auto, a write or delete in another worktree of the session's repository
+In auto, a write or delete in a worktree that is not under the workspace root
 asks you instead of going to the classifier. That covers the file tools and
-shell targets such as `printf x > ~/proj/out.txt` or `rm ~/proj/old.txt`. Other writes outside the workspace
-still go to the classifier, ask asks for all of them, `full_access` allows and
+shell targets such as `printf x > ~/proj/out.txt` or `rm ~/proj/old.txt`. A
+write or delete in a worktree under the workspace root is an ordinary
+workspace action: a write is allowed, and a delete follows the mode, which
+means review in auto and ask in ask. Other writes outside the workspace still
+go to the classifier, ask asks for all of them, `full_access` allows and
 readonly refuses. A run with nobody to answer, such as `vera -p` or an SDK
 agent, refuses a write that asks, so in auto the write does not happen.
 
@@ -151,7 +156,8 @@ A root changes the file tools only. `write` and `edit` under it run as if it
 were inside the workspace; `bash` commands that write there still follow the
 mode and the [sandbox](sandbox.md), and reads, deletes, and other tools are
 unchanged. A custom mode keeps its own rules, so a root adds no allow there.
-A different worktree of the same repository still asks.
+A worktree of the same repository that is not under the workspace root still
+asks.
 
 A rooted write still counts as outside the workspace for every rule. A deny
 or ask in `permission_rules` that names the path wins, and so does anything
@@ -199,7 +205,7 @@ inside it.
 
 A read under a root counts as inside the workspace for every rule, so a rule
 with `path_scope: outside_workspace` does not match it. That covers the file
-tools. A root inside another worktree of the session's repository counts as
+tools. A root in any other checkout of the session's repository counts as
 inside for reads too.
 
 A shell read such as `cat ~/rum/cellar.md` carries no path, so at the
@@ -258,7 +264,8 @@ from a variable, a command substitution, or a relative path after `cd` is not
 seen.
 
 An allow here does not override Vera's built-in deny for secret files such as
-`.env` and `id_rsa`, or its ask for a write or delete in another worktree.
+`.env` and `id_rsa`, or its ask for a write or delete in a worktree that is not
+under the workspace root.
 
 A mistake in any entry stops the whole config from loading. Each `then` must
 be `allow`, `ask` or `deny`, and a `path` must be absolute or start with `~/`.

@@ -10,7 +10,7 @@ type PlacedStyle = CSSProperties & { readonly "--popover-room": string };
 // The popover is the root's direct child marked data-popover="<above|below>-<start|end>". It is
 // position: fixed, so a narrow pane cannot clip it; the returned style keeps it inside the nearest
 // sheet or dialog, else the window, and flips it to the other side when that side has more room.
-export function usePopoverPlacement(open: boolean, root: RefObject<HTMLElement | null>, contentVersion?: string | number): PlacedStyle | undefined {
+export function usePopoverPlacement(open: boolean, root: RefObject<HTMLElement | null>, contentVersion?: string | number, maxRoom?: number, preferMoreRoom = false): PlacedStyle | undefined {
     const [style, setStyle] = useState<PlacedStyle | undefined>(undefined);
     useLayoutEffect(() => {
         if (!open) return undefined;
@@ -31,14 +31,23 @@ export function usePopoverPlacement(open: boolean, root: RefObject<HTMLElement |
                 height: uncappedHeight(popover),
                 gap: parseFloat(side === "below" ? margins.marginTop : margins.marginBottom),
                 edge: EDGE,
+                maxRoom,
+                preferMoreRoom,
             });
             const { room, ...inset } = placed;
             setStyle({ ...inset, [ROOM]: `${room}px` });
         };
         place();
         window.addEventListener("resize", place);
-        return () => window.removeEventListener("resize", place);
-    }, [open, root, contentVersion]);
+        // Sections load or expand after opening; keep the popover inside its bound as its size changes.
+        const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(place);
+        const popover = root.current?.querySelector<HTMLElement>(":scope > [data-popover]");
+        if (popover !== null && popover !== undefined) observer?.observe(popover);
+        return () => {
+            observer?.disconnect();
+            window.removeEventListener("resize", place);
+        };
+    }, [open, root, contentVersion, maxRoom, preferMoreRoom]);
     return style;
 }
 

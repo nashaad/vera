@@ -6,14 +6,18 @@ description: "Connect an API, subscription, or local server and make its models 
 # Connect and manage providers
 
 In the window, choose a provider on first run, enter its key or sign in in the
-browser, then search for a model and choose **Check and use**. New Chat shows
-the selected model and effort when the host's settings are available. The back
+browser, then choose a recommended model or search for another and choose
+**Check and use**. The Everyday pick is preselected when the set has one,
+otherwise the first card. With no recommendations the full model list shows,
+nothing is preselected, and **Check and use** waits for a pick. On first run setup fills the window; opened later it is a
+dialog over the app. Optionally turn on Discover before choosing **Start chatting**.
+New Chat shows the selected model and effort when the host's settings are available. The back
 arrow and Escape return to the previous screen, or close setup from the provider
 list.
 Open the same window later from Settings > Providers or the Models browser. A
 provider setup request can open it from the conversation. Settings > Providers
-lists connected providers and connections to add. Select a connected provider to
-manage its credential, or choose **Forget** to remove the connection. Settings >
+lists connected providers and connections to add. Each connected row has a
+switch and a `⋯` menu with **Refresh models**, **Edit key** and **Forget**. Settings >
 Models searches and refreshes connected catalogs and controls which models appear
 in the model picker.
 
@@ -36,8 +40,14 @@ on Home.
 DeepSeek checks the key against its models endpoint and lists the models bundled
 with Vera rather than the endpoint's list. The desktop shows the confirmation on
 its model step; the terminal shows it in the wizard or key prompt. With Vera's
-shipped recommendations and no existing selection, the model step starts on
-DeepSeek V4.1 Flash 1017 with High effort. You can choose DeepSeek V4 Pro instead.
+shipped recommendations and no existing selection, the model step offers the
+curated picks available from DeepSeek. You can also search its catalog.
+
+OpenAI connects with an API key from platform.openai.com. Vera reads its models
+endpoint and keeps the chat models, so speech, transcription, image, video,
+embedding, moderation, realtime, legacy completion, and search models do not
+appear. Requests use the Responses API, which carries
+tools and reasoning together.
 
 Endpoints can use HTTP or HTTPS. Connecting a provider makes its catalog
 available; it does not select, favorite, verify, or assign a default model.
@@ -133,7 +143,7 @@ not appear in the picker. Sessions already running on its models finish. Turn
 it on again to read its catalog and use it again. If that read fails, Vera
 says so and keeps the saved list.
 
-In the window, choose **Turn off** beside **Forget** on the provider's card.
+In the window, switch the provider off on its row in Settings > Providers.
 In the terminal, press Enter on the provider and choose **Turn off**, or press
 Ctrl+Shift+O on its row. The row shows `Off` while it is off.
 

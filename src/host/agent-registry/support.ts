@@ -120,8 +120,6 @@ import {
     availableModelsWithLevels,
     type PooledModel,
 } from "../../model/catalog-view.ts";
-import { withListedFacts } from "../../model/listed-facts.ts";
-import { readWebDevArenaSnapshot } from "../../model/webdev-arena.ts";
 import { projectTranscript } from "../../engine/protocol.ts";
 import type {
     AgentInboxEffect,
@@ -469,6 +467,8 @@ export interface AgentRegistryOptions {
     readonly subagentModel?: SpawnModelDefault;
     readonly readPolicy?: (repoRoot?: string) => SubagentPoolPolicy;
     readonly cacheDir?: string;
+    /** The catalog options in force now, so a setup draft is read before it is saved. */
+    readonly catalogOptions?: () => EffectiveCatalogOptions;
     readonly home?: string;
     readonly inboxDelivery?: InboxDeliveryCoordinator;
     readonly inboxActorForSession?: (agentId: string) => string | null;

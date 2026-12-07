@@ -1,5 +1,6 @@
 export const arcOperationNames = [
     "list_tasks", "get_task", "create_task", "update_task", "archive_task",
+    "list_queue", "is_queued", "enqueue_task", "dequeue_task", "move_queue_task", "move_queue_task_to",
     "list_todos", "get_todo", "create_todo", "update_todo", "archive_todo",
     "list_projects", "get_project", "create_project", "update_project", "archive_project",
     "list_epics", "get_epic", "create_epic", "update_epic", "archive_epic", "unarchive_epic", "epic_progress",

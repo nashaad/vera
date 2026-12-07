@@ -8,6 +8,7 @@
 }
 
 .composer-wrap {
+    position: relative;
     flex: 0 0 auto;
     padding: 0 calc(var(--vera-space) * 4) calc(var(--vera-space) * 3.5);
 }
@@ -694,4 +695,13 @@
 
 .approval-refused {
     color: var(--vera-danger);
+}
+
+.composer-discover-note {
+    max-width: calc(var(--vera-space) * 180);
+    margin: calc(var(--vera-space) * 1) auto 0;
+    padding: 0 calc(var(--vera-space) * 2);
+    font-size: var(--vera-font-size-label);
+    color: var(--vera-text-dim);
+    text-align: center;
 }

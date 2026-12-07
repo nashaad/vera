@@ -1,4 +1,5 @@
-import { beforeAll, expect, test } from "bun:test";
+import { afterEach, beforeAll, expect, test } from "bun:test";
+import { dirname, join } from "node:path";
 
 import { MEMORY_ENABLED } from "../../src/engine/memory.ts";
 import { initBashParser } from "../../src/tools/bash-parser.ts";
@@ -18,6 +19,12 @@ import {
 import type { HookToolCall, JsonObject } from "../../src/sdk/hooks.ts";
 import { skillScriptTool } from "../../src/skills/script.ts";
 import type { RegisteredTool } from "../../src/tools/types.ts";
+import {
+    addWorktree,
+    addWorktreeAt,
+    removeGitRepositories,
+    repository,
+} from "../support/git-repositories.ts";
 
 const workspace = "/Users/nash/Projects/vera";
 const homeDirectory = "/Users/nash";
@@ -27,6 +34,8 @@ const homeDirectory = "/Users/nash";
 beforeAll(async () => {
     await initBashParser();
 });
+
+afterEach(removeGitRepositories);
 
 test("built-in profiles have the accepted defaults", () => {
     expect(BUILT_IN_PERMISSION_MODES.full_access).toEqual({
@@ -3121,6 +3130,29 @@ test("a custom mode can deny a host and allow its subdomains", () => {
         [],
         options,
     ).behavior).toBe("deny");
+});
+
+test("@core auto allows a write in a worktree nested under the workspace and still asks for a sibling", () => {
+    const repo = repository();
+    const nested = addWorktree(repo, "nested");
+    const session = addWorktree(repo, "session");
+    const outside = addWorktreeAt(
+        repo,
+        "outside",
+        join(dirname(repo), "outside-worktree"),
+    );
+    const write = (workspacePath: string, path: string) =>
+        decideToolPermission(
+            "auto",
+            toolCall("write", { path, content: "x" }),
+            workspacePath,
+            [],
+            { homeDirectory },
+        );
+
+    expect(write(repo, join(nested, "src", "new.ts")).behavior).toBe("allow");
+    expect(write(session, join(nested, "src", "new.ts")).behavior).toBe("ask");
+    expect(write(repo, join(outside, "src", "new.ts")).behavior).toBe("ask");
 });
 
 test("web fetch is allowed in ask and auto and refused in readonly", () => {

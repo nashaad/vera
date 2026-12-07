@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 import type { LayoutState } from "../../ui/src/layout/model.ts";
 import type { MessageSessionsOrigin, MessageSessionsResult } from "../../ui/src/protocol/message-sessions.ts";
+import type { ContextReportRequest, ContextReportResult } from "../../ui/src/protocol/context-report.ts";
 import type { AssignAllResult, AssignmentChange, AssignmentsResult, AssignmentWriteResult } from "../../ui/src/protocol/assignments.ts";
 import type { IncludedExtensionsResult } from "../../ui/src/protocol/included-extensions.ts";
 import type { SavedPins } from "../../ui/src/protocol/pins.ts";
@@ -172,6 +173,8 @@ const bridge: DesktopBridge = {
     },
     messageSessions: async (sessionIds: readonly string[], text: string, origin: MessageSessionsOrigin) =>
         (await ipcRenderer.invoke(CHANNELS.messageSessions, sessionIds, text, origin)) as MessageSessionsResult,
+    contextReport: async (agentId: string, request: ContextReportRequest) =>
+        (await ipcRenderer.invoke(CHANNELS.contextReport, agentId, request)) as ContextReportResult,
     branchSession: async (agentId: string, boundaryId: string) =>
         (await ipcRenderer.invoke(CHANNELS.sessionBranch, agentId, boundaryId)) as BranchSessionResult,
     cloneSession: async (agentId: string) =>
@@ -298,6 +301,7 @@ const bridge: DesktopBridge = {
         return { identity: result.identity, generation: result.generation, documentGeneration: result.documentGeneration };
     },
     openAnnexPage: async (path: string) => (await ipcRenderer.invoke(CHANNELS.annexOpen, path)) === true,
+    openExternalUrl: async (url: string) => (await ipcRenderer.invoke(CHANNELS.externalOpen, url)) === true,
     browser: async (command: string, value?: string | number | boolean | null | BrowserBounds | BrowserHandoffAnswer | BrowserToolsApproval) =>
         (await ipcRenderer.invoke(CHANNELS.browser, command, value)) as BrowserState,
     searchBrowserFind: (query: string) => ipcRenderer.send(CHANNELS.browserFindSearch, query),

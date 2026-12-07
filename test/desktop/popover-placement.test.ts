@@ -100,4 +100,36 @@ describe("placePopover", () => {
         const placed = placePopover(input({ anchor: { top: 790, bottom: 799, left: 600, right: 900 }, height: 100 }));
         expect(placed.room).toBeGreaterThanOrEqual(0);
     });
+
+    test("@core a picker room cap shortens a tall menu but never covers its trigger", () => {
+        const high = { top: 700, bottom: 730, left: 600, right: 900 };
+        const tall = placePopover(input({ side: "above", anchor: high, height: 900, maxRoom: 560 }));
+        expect(tall.room).toBe(560);
+        expect(tall.bottom).toBe(800 - 700);
+        const short = placePopover(input({ side: "above", anchor: high, height: 200, maxRoom: 560 }));
+        expect(short.room).toBe(700 - GAP - EDGE);
+        expect(short.bottom).toBe(800 - 700);
+    });
+
+    test("@core a capped picker takes the roomier side rather than spilling over its trigger", () => {
+        const anchor = { top: 300, bottom: 330, left: 600, right: 900 };
+        const placed = placePopover(input({ side: "above", anchor, height: 900, maxRoom: 560 }));
+        expect(placed.top).toBe(330 + GAP);
+        expect(placed.room).toBe(800 - 330 - GAP - EDGE);
+        expect(placed.top).toBeGreaterThanOrEqual(anchor.bottom);
+    });
+
+    test("@core a picker opens on the side with more room even when it fits where it was asked", () => {
+        const anchor = { top: 300, bottom: 330, left: 600, right: 900 };
+        const preferred = placePopover(input({ anchor, height: 100 }));
+        expect(preferred.top).toBe(330);
+        const roomier = placePopover(input({ anchor, height: 100, preferMoreRoom: true }));
+        expect(roomier.top).toBe(330);
+        const high = { top: 600, bottom: 630, left: 600, right: 900 };
+        expect(placePopover(input({ anchor: high, height: 100 })).top).toBe(630);
+        const up = placePopover(input({ anchor: high, height: 100, preferMoreRoom: true }));
+        expect(up.top).toBeUndefined();
+        expect(up.bottom).toBe(800 - 600 + GAP);
+        expect(up.room).toBe(600 - GAP - EDGE);
+    });
 });

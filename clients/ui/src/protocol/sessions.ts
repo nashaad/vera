@@ -54,7 +54,7 @@ export function canShowMoreSessions(total: number | undefined, shown: number, ne
     return total !== undefined && shown < total && nextCursor !== undefined;
 }
 
-export type SessionStatus = "idle" | "working" | "waiting" | "completed" | "other";
+export type SessionStatus = "idle" | "working" | "waiting" | "completed" | "failed" | "closed" | "other";
 
 export interface SessionRow {
     readonly id: string;
@@ -74,7 +74,7 @@ export interface SessionRow {
     readonly backgroundCommands?: number;
 }
 
-const KNOWN_STATUSES: readonly SessionStatus[] = ["idle", "working", "waiting", "completed"];
+const KNOWN_STATUSES: readonly SessionStatus[] = ["idle", "working", "waiting", "completed", "failed", "closed"];
 
 function statusOf(value: unknown): SessionStatus {
     return KNOWN_STATUSES.find((status) => status === value) ?? "other";

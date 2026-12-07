@@ -1,4 +1,3 @@
-import { stepIntelligenceCutoff } from "../../src/model/intelligence-cutoff.ts";
 import { stopAndSwitchDescription } from "./background-command-count.ts";
 import { isTuiDialTabKey, tuiBindingId } from "./keymap.ts";
 import {
@@ -393,34 +392,6 @@ function modelFocusKey(
         }
         if (key.name === "up" || key.name === "down" || key.name === "left") {
             // The More button is a section of its own; tab is what leaves it.
-            return unchanged(state, true);
-        }
-        return undefined;
-    }
-    if (state.modelFocus === "intelligence") {
-        if (key.name === "left" || key.name === "right") {
-            const intelligenceCutoff = stepIntelligenceCutoff(
-                state.intelligenceCutoff ?? "any",
-                key.name === "right" ? 1 : -1,
-            );
-            const options = modelListFor(state, { intelligenceCutoff });
-            return {
-                state: {
-                    ...state,
-                    intelligenceCutoff,
-                    options,
-                    selectedIndex: restoredCursor(
-                        options,
-                        state.options[state.selectedIndex]?.value,
-                        state.initialModel,
-                    ),
-                },
-                handled: true,
-            };
-        }
-        if (key.name === "up" || key.name === "down") {
-            // Left and right are the cutoff's own keys; up and down would be
-            // leaving the section, which is tab's job.
             return unchanged(state, true);
         }
         return undefined;

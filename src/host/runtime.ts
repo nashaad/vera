@@ -8,6 +8,7 @@ import { configuredModelAssignments as modelOperationAssignments } from "../conf
 import { derivedModelName } from "../config/model-catalog.ts";
 import { effectiveCatalog } from "../model/catalog.ts";
 import { applyModelOperation } from "../model/model-operations.ts";
+import { modelNameFromId } from "../model/model-names.ts";
 import { admitModel } from "../model/admission.ts";
 import { connectedProviderCatalogs, modelsFromConnectedCatalogs, type ProviderCatalogStateOptions } from "../providers/catalog-state.ts";
 import { forgetProviderConnection } from "../providers/forget-provider.ts";
@@ -40,6 +41,7 @@ import {
     readFreshProviderCatalogSnapshot,
     readProviderCatalogSnapshot,
     readSavedProviderCatalogSnapshot,
+    removeStaleArenaSnapshot,
     writeProviderCatalogSnapshot,
 } from "../model/catalog-cache.ts";
 import {
@@ -57,7 +59,6 @@ import { pooledModels } from "../model/catalog-view.ts";
 import { isRefreshableProvider } from "../model/refreshable-providers.ts";
 import type { SuggestedModel } from "../model/supported-models.ts";
 import type { ModelAdapter } from "../model/types.ts";
-import { readWebDevArenaSnapshot, refreshWebDevArena } from "../model/webdev-arena.ts";
 import {
     modelAvailabilityRecordPath,
     selectedVeraHome,
@@ -644,31 +645,6 @@ async function startHostRuntime(
             : configuredCatalog(options.config, cacheDirectory)
     );
     let catalogRefreshes: Promise<void> = Promise.resolve();
-    let webDevArenaRefresh: Promise<void> | undefined;
-    // Arena scores are a nicety: the download runs on its own and tells sessions once it lands.
-    const refreshWebDevArenaInBackground = (maxAgeMs: number): void => {
-        if (webDevArenaRefresh !== undefined) return;
-        const before = readWebDevArenaSnapshot(cacheDirectory)?.fetched_at;
-        webDevArenaRefresh = refreshWebDevArena({
-            maxAgeMs,
-            cacheDir: cacheDirectory,
-            ...(options.catalogFetch === undefined
-                ? {}
-                : { fetch: options.catalogFetch }),
-        })
-            .then((snapshot) => {
-                if (snapshot === undefined || snapshot.fetched_at === before) {
-                    return;
-                }
-                registry.notifyModelCatalogChanged();
-                inProcessWorker?.notifyModelCatalogChanged();
-                announceGlobalChange("catalog");
-            })
-            .catch(() => undefined)
-            .finally(() => {
-                webDevArenaRefresh = undefined;
-            });
-    };
     const startupFindings = options.startupFindings ?? new StartupFindings();
     // The record and the timer belong to the host that owns the catalogs.
     const modelAvailability = workerReservations === undefined
@@ -869,7 +845,8 @@ async function startHostRuntime(
         }
     };
     let setupCatalogConfig = (): VeraConfig => currentConfig();
-    let setupCatalogOptions = (): ProviderCatalogStateOptions => ({ authStorage, cacheDir: cacheDirectory });
+    const idleCatalogOptions: ProviderCatalogStateOptions = { authStorage, cacheDir: cacheDirectory };
+    let setupCatalogOptions = (): ProviderCatalogStateOptions => idleCatalogOptions;
     let sharedServices: SessionHostServices | undefined;
     const restoringSessions: RestoringSessions = workerReservations ?? new Map();
     let annexUrl: string | undefined;
@@ -1085,7 +1062,6 @@ async function startHostRuntime(
                     return models;
                 } finally {
                     if (attempted) recordCatalogAttempt(provider, config, succeeded ? "success" : "failure", succeeded ? undefined : previousModels);
-                    refreshWebDevArenaInBackground(0);
                     announceGlobalChange("catalog");
                 }
             };
@@ -1101,6 +1077,8 @@ async function startHostRuntime(
                         }
                         : undefined,
                     providerCatalogs: () => connectedProviderCatalogs(setupCatalogConfig(), setupCatalogOptions()),
+                    // The draft read as an in-memory listing: the model step asks before the snapshot is saved.
+                    catalogOptions: () => setupCatalogOptions(),
                     refreshableProviders: () => {
                         const config = setupCatalogConfig();
                         return connectedProviderCatalogs(config, setupCatalogOptions())
@@ -1336,11 +1314,6 @@ async function startHostRuntime(
             },
         };
     }
-    // Scores fill in after startup; discovery never waits for the arena download.
-    if (discoversModelsAtStartup) {
-        refreshWebDevArenaInBackground(catalogMaxAgeMs(options.config));
-    }
-
     // A cache from another build reads as empty, so the picker would lose every
     // Codex model until the daily scan. Fetch once here, after the host serves.
     const fetchCodexModelsAtStart = (): void => {
@@ -1905,7 +1878,6 @@ async function startHostRuntime(
                     const refreshed = catalogRefreshes.then(async () => {
                         const config = currentConfig();
                         if (config.model === "") throw new Error("Repair the home config or complete provider setup first.");
-                        refreshWebDevArenaInBackground(0);
                         const listings = await refreshProviderCatalogListings(config, {
                             authStorage,
                             cacheDir: cacheDirectory,
@@ -2219,6 +2191,7 @@ export async function refreshProviderCatalogListings(
     const cacheOptions = options.cacheDir === undefined
         ? {}
         : { cacheDir: options.cacheDir };
+    removeStaleArenaSnapshot(cacheOptions);
     const authStorage = options.authStorage ?? createAuthStorage();
     const descriptors = standardProviderDescriptors(config);
     const anthropicDescriptors = anthropicProviderDescriptors(config);
@@ -2437,7 +2410,8 @@ function standardProviderDescriptors(
 ): readonly ProviderDescriptor[] {
     return configuredProviders(config).filter((provider) =>
         providerEnabled(config, provider.id) &&
-        provider.protocol === "openai-chat"
+        (provider.protocol === "openai-chat"
+            || provider.protocol === "openai-responses")
         && provider.behaviorId === undefined
         && provider.discovery?.mode === "models"
     );
@@ -2994,7 +2968,7 @@ export async function discoverOllamaModelCatalog(
         });
         entries.push({
             id,
-            label: id,
+            label: modelNameFromId(id),
             description: "installed locally",
             ...(contextWindow === undefined
                 ? {}
@@ -3143,7 +3117,7 @@ export async function discoverOmlxModelCatalog(
         return [{
             provider: "omlx",
             model: entry.id,
-            label: entry.id,
+            label: modelNameFromId(entry.id),
             description: "served locally",
             ...(contextWindow === undefined ? {} : { contextWindow }),
         }];

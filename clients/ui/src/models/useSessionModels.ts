@@ -5,6 +5,7 @@ import type { DesktopBridge, ModelOperationKind } from "../protocol/bridge.ts";
 import type { SessionWatch } from "../session/model.ts";
 import { effortCommand, getModelSettingsCommand, switchModelCommand } from "./commands.ts";
 import type { ModelControls, ProbeOutcome } from "./controls.ts";
+import { publishFavoriteEntries } from "./favorites.ts";
 import type { ModelChoice } from "./settings.ts";
 import { reloadSessionCatalog } from "./session-catalog-reload.ts";
 
@@ -30,6 +31,9 @@ export function useSessionModels(
         };
     }, [bridge, watch.agentId, watch.phase]);
     const settings = watch.models?.settings;
+    useEffect(() => {
+        if (settings !== undefined) publishFavoriteEntries(settings.shortlist);
+    }, [settings]);
     const running = watch.status !== "idle";
     const refused = sentId !== undefined && watch.modelRefused?.requestId === sentId;
     const waiting = running && watch.models?.pending === true && watch.models.requestId === sentId;
@@ -59,7 +63,7 @@ export function useSessionModels(
 
     return {
         settings,
-        choice: settings === undefined ? undefined : choiceOf(settings),
+        choice: settings === undefined || settings.model === "" ? undefined : choiceOf(settings),
         enabled: watch.phase === "attached" && settings !== undefined,
         ...(refused ? { note: REFUSED } : waiting ? { note: WAITING } : {}),
         ...(folder === undefined ? {} : { workspace: folder }),

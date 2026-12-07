@@ -30,8 +30,8 @@ const wireSettings = {
         { provider: "gone", model: "old", label: "Old", available: false, levels: [] },
     ],
     availableModels: [
-        { provider: "deepseek", model: "flash", label: "Flash", levels: [], pricing: { input: 1, output: 4 }, waScore: 1460, onPareto: true },
-        { provider: "glm", model: "big", label: "Big", levels: [], waScore: 1510, imageSupport: true, verified: true },
+        { provider: "deepseek", model: "flash", label: "Flash", levels: [], pricing: { input: 1, output: 4 } },
+        { provider: "glm", model: "big", label: "Big", levels: [], imageSupport: true, verified: true },
         { provider: "glm", model: "tiny", label: "Tiny", levels: [], hiddenByDefault: "deprecated" },
         { provider: "glm", label: "No model id" },
     ],
@@ -55,6 +55,12 @@ describe("model settings", () => {
         expect(settings.subagentDefault).toEqual({ mode: "fixed", choice: { provider: "glm", model: "big" } });
         expect(settings.providers).toEqual([{ id: "deepseek", label: "DeepSeek", refreshedAt: "2026-11-12T00:00:00Z" }]);
         expect(parseModelSettings({ provider: "x" })).toBeUndefined();
+    });
+
+    test("@core an empty current model keeps the provider's rows", () => {
+        const settings = parseModelSettings({ model: "", availableModels: [{ provider: "deepseek", model: "flash", label: "Flash" }] });
+        expect(settings?.model).toBe("");
+        expect(settings?.catalog.map((entry) => entry.label)).toEqual(["Flash"]);
     });
 
     test("decodes valid refresh attempts and rejects malformed attempts", () => {
@@ -96,7 +102,7 @@ describe("model settings", () => {
         expect(shortModelName(settings, { provider: "openrouter", model: "z-ai/glm-4.6" })).toBe("Crow: night shift");
         expect(shortModelName(settings, { provider: "deepseek", model: "flash" })).toBe("Flash");
         expect(shortModelName(settings, { provider: "openrouter", model: "odd" })).toBe("Odd:");
-        expect(shortModelName(settings, { provider: "openrouter", model: "unlisted" })).toBe("unlisted");
+        expect(shortModelName(settings, { provider: "openrouter", model: "unlisted" })).toBe("Unlisted");
     });
 
     test("finds the shortlist copy first and merges both lists", () => {
@@ -110,12 +116,11 @@ describe("model settings", () => {
         expect(effortLabel(settings, undefined)).toBe("Default");
     });
 
-    test("hides marked rows until a search and filters by score", () => {
+    test("hides marked rows until a search", () => {
         const settings = parseModelSettings(wireSettings)!;
-        expect(browseRows(settings.catalog, "", "any").map((entry) => entry.model)).toEqual(["flash", "big"]);
-        expect(browseRows(settings.catalog, "tiny", "any").map((entry) => entry.model)).toEqual(["tiny"]);
-        expect(browseRows(settings.catalog, "", "1500").map((entry) => entry.model)).toEqual(["big"]);
-        expect(browseRows(settings.catalog, "glm big", "any").map((entry) => entry.model)).toEqual(["big"]);
+        expect(browseRows(settings.catalog, "").map((entry) => entry.model)).toEqual(["flash", "big"]);
+        expect(browseRows(settings.catalog, "tiny").map((entry) => entry.model)).toEqual(["tiny"]);
+        expect(browseRows(settings.catalog, "glm big").map((entry) => entry.model)).toEqual(["big"]);
     });
 
     test("@core blends prices the way Vera does", () => {

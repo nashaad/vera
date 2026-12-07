@@ -35,6 +35,8 @@ export interface CatalogModel {
     readonly pricing?: ModelPricing;
     readonly default_level?: ReasoningLevelId;
     readonly recommended?: boolean;
+    readonly recommendedOrder?: number;
+    readonly role?: string;
     readonly levels_known?: boolean;
     readonly levels: readonly ReasoningLevel[];
 }

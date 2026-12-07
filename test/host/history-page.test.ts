@@ -5,6 +5,7 @@ import {
     HISTORY_PAGE_MAX_BYTES,
     HISTORY_PAGE_MAX_ENTRIES,
     historyPageFromEntries,
+    overviewFromEntries,
 } from "../../src/host/history-page.ts";
 
 function assistant(id: string, text = id): TranscriptEntry {
@@ -224,4 +225,72 @@ test("a transcript with no entry ids is one unpaged group", () => {
     expect(page.page.hasMore).toBe(false);
     expect(page.page.headId).toBeUndefined();
     expect(page.page.tailId).toBeUndefined();
+});
+
+const EMPTY_REQUEST = { sourceOffset: 0, sourceLimit: 8, editLimit: 1_000 } as const;
+
+test("collects sent images newest first with the uncapped total", () => {
+    const entries: TranscriptEntry[] = [
+        { kind: "user", id: "one#0", text: "", attachments: [{ id: "a", name: "a.png" }, { id: "b" }] },
+        { kind: "assistant", id: "one#1", text: "ok" },
+        { kind: "user", id: "two#0", text: "", attachments: [{ id: "c" }] },
+    ];
+    const result = overviewFromEntries(entries, EMPTY_REQUEST);
+    expect(result.sources.map((image) => image.id)).toEqual(["c", "b", "a"]);
+    expect(result.sourceTotal).toBe(3);
+});
+
+test("pages sources by offset and keeps the total", () => {
+    const entries: TranscriptEntry[] = Array.from({ length: 4 }, (_, index) => ({
+        kind: "user" as const,
+        text: "",
+        attachments: [{ id: `${index}-a` }, { id: `${index}-b` }],
+    }));
+    expect(overviewFromEntries(entries, { sourceOffset: 0, sourceLimit: 3, editLimit: 0 }).sources.map((image) => image.id))
+        .toEqual(["3-b", "3-a", "2-b"]);
+    expect(overviewFromEntries(entries, { sourceOffset: 3, sourceLimit: 3, editLimit: 0 }).sources.map((image) => image.id))
+        .toEqual(["2-a", "1-b", "1-a"]);
+    expect(overviewFromEntries(entries, EMPTY_REQUEST).sourceTotal).toBe(8);
+});
+
+test("collects edited paths newest first, unique, with the uncapped total", () => {
+    const entries: TranscriptEntry[] = [
+        { kind: "presentation", presentation: { kind: "unified_diff", path: "src/a.ts", patch: "+a" } },
+        { kind: "presentation", presentation: { kind: "unified_diff", path: "src/b.ts", patch: "+b" } },
+        { kind: "presentation", presentation: { kind: "unified_diff", path: "src/a.ts", patch: "+a2" } },
+        { kind: "assistant", text: "done" },
+    ];
+    const all = overviewFromEntries(entries, EMPTY_REQUEST);
+    expect(all.editedPaths).toEqual(["src/a.ts", "src/b.ts"]);
+    expect(all.editedPathTotal).toBe(2);
+    const capped = overviewFromEntries(entries, { sourceOffset: 0, sourceLimit: 0, editLimit: 1 });
+    expect(capped.editedPaths).toEqual(["src/a.ts"]);
+    expect(capped.editedPathTotal).toBe(2);
+});
+
+test("reads 50k entries with no, few, and many matches within the host's 50 ms target", () => {
+    const noMatches: TranscriptEntry[] = Array.from({ length: 50_000 }, (_, index) => ({ kind: "assistant", text: `ok ${index}` }));
+    const fewMatches: TranscriptEntry[] = Array.from({ length: 50_000 }, (_, index) => index % 10_000 === 0
+        ? { kind: "user" as const, text: "", attachments: [{ id: `img-${index}` }] }
+        : { kind: "assistant" as const, text: `ok ${index}` });
+    const manyMatches: TranscriptEntry[] = Array.from({ length: 50_000 }, (_, index) => index % 2 === 0
+        ? {
+            kind: "presentation" as const,
+            presentation: { kind: "unified_diff" as const, path: `/work/repo/file-${index % 8_000}.txt`, patch: "+x" },
+        }
+        : { kind: "user" as const, text: "", attachments: [{ id: `img-${index}` }] });
+    const timings: number[] = [];
+    for (const entries of [noMatches, fewMatches, manyMatches]) {
+        const started = performance.now();
+        const result = overviewFromEntries(entries, EMPTY_REQUEST);
+        timings.push(performance.now() - started);
+        expect(result.editedPathTotal).toBeGreaterThanOrEqual(0);
+    }
+    expect(overviewFromEntries(noMatches, EMPTY_REQUEST).sourceTotal).toBe(0);
+    expect(overviewFromEntries(fewMatches, EMPTY_REQUEST).sourceTotal).toBe(5);
+    const many = overviewFromEntries(manyMatches, EMPTY_REQUEST);
+    expect(many.sourceTotal).toBe(25_000);
+    expect(many.editedPathTotal).toBe(4_000);
+    // The collector is linear; the store path adds the message copies and still stays under 50 ms.
+    expect(Math.max(...timings)).toBeLessThan(50);
 });

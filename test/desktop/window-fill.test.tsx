@@ -342,6 +342,59 @@ test("@core Changes body keeps its flex layout in every placement", async () => 
     }
 });
 
+test("@core Review body keeps its flex layout in every placement", async () => {
+    const viewsCss = await Bun.file(new URL("../../clients/ui/src/styles/views.css", import.meta.url)).text();
+    const rightViewsCss = await Bun.file(new URL("../../clients/ui/src/styles/right-views.css", import.meta.url)).text();
+    const installStyles = (window: Window) => {
+        const style = window.document.createElement("style");
+        style.textContent = `:root { --vera-space: 4px; }\n${viewsCss}\n${rightViewsCss}`;
+        window.document.head.appendChild(style);
+    };
+    const checkBody = (window: Window, placement: string) => {
+        const body = window.document.querySelector(`${placement} [data-view="core.review"] > .view-body`);
+        if (body === null) throw new Error(`Missing Review body in ${placement}`);
+        expect(body.querySelector(":scope > .review")).not.toBeNull();
+        const style = window.getComputedStyle(body);
+        expect([style.display, style.flexDirection, style.overflow, style.paddingTop, style.paddingBottom])
+            .toEqual(["flex", "column", "hidden", "0px", "0px"]);
+    };
+
+    await withWorkbench(async ({ window, controller, router }) => {
+        installStyles(window);
+        await act(async () => controller().dispatch({ type: "openTab", container: "core.review", tab: "review" }));
+        checkBody(window, '[data-placement="rightPane"]');
+        await act(async () => controller().dispatch({ type: "moveView", view: "core.plan", to: { container: "core.review" } }));
+        await act(async () => controller().dispatch({ type: "setViewCollapsed", view: "core.review", collapsed: true }));
+        const collapsed = window.document.querySelector('[data-placement="rightPane"] [data-view="core.review"] > .view-body');
+        if (collapsed === null) throw new Error("Missing collapsed Review body");
+        expect(collapsed.hasAttribute("hidden")).toBe(true);
+        expect(window.getComputedStyle(collapsed).display).toBe("none");
+        await act(async () => controller().dispatch({ type: "setViewCollapsed", view: "core.review", collapsed: false }));
+        checkBody(window, '[data-placement="rightPane"]');
+        await act(async () => router().moveContent({
+            type: "moveContent", from: "rightPane", tab: "review",
+            expectedCenter: controller().workbench.layout.panes.center.active, expectedRoute: router().route,
+        }));
+        checkBody(window, '[data-placement="center"]');
+        await act(async () => clearActiveSession("crow-fill"));
+        const empty = window.document.querySelector('[data-placement="center"] [data-view="core.review"] > .view-body');
+        if (empty === null) throw new Error("Missing empty Review body");
+        expect(empty.querySelector(":scope > .view-empty")).not.toBeNull();
+        expect(window.getComputedStyle(empty).overflow).toBe("auto");
+    });
+
+    for (const location of ["sidebar", "panel"] as const) {
+        await withWorkbench(async ({ window, controller }) => {
+            installStyles(window);
+            await act(async () => controller().dispatch({ type: "moveContainer", container: "core.review", location }));
+            checkBody(window, `[data-location="${location}"]`);
+            const review = window.document.querySelector(`[data-location="${location}"] [data-view="core.review"] > .view-body > .review`);
+            if (review === null) throw new Error(`Missing ${location} Review`);
+            expect(window.getComputedStyle(review).paddingTop).toBe(location === "sidebar" ? "calc(4px * 2.5)" : "4px");
+        });
+    }
+});
+
 test("@core resetting or moving a filled Changes view restores the window", async () => {
     await withWorkbench(async ({ window, controller, click }) => {
         await act(async () => controller().dispatch({ type: "openTab", container: "core.changes", tab: "changes" }));

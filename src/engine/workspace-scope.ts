@@ -49,16 +49,19 @@ export function linkedWorktreeSharedDirectory(
 }
 
 // Every other checkout of the workspace's repository, read from the shared
-// git directory, so a sandbox can deny writes to a worktree nested under the
-// workspace root that the workspace allow list would otherwise cover.
+// git directory.
 export function otherCheckoutRoots(workspace: string): readonly string[] {
     const here = checkoutOf(resolve(workspace));
     if (here === undefined) {
         return [];
     }
     const roots = new Set<string>();
-    const main = dirname(here.repository);
-    if (main !== here.root) roots.add(main);
+    const add = (root: string) => {
+        const canonical = canonicalPermissionPath(root);
+        if (canonical === here.root) return;
+        roots.add(canonical);
+    };
+    add(dirname(here.repository));
     let names: string[];
     try {
         names = readdirSync(join(here.repository, "worktrees"));
@@ -71,8 +74,7 @@ export function otherCheckoutRoots(workspace: string): readonly string[] {
                 join(here.repository, "worktrees", name, "gitdir"),
             ).trim();
             if (gitdir === "") continue;
-            const root = dirname(resolve(gitdir));
-            if (root !== here.root) roots.add(root);
+            add(dirname(resolve(gitdir)));
         } catch {
             // A worktree pruned between readdir and read is already gone.
         }
@@ -81,21 +83,25 @@ export function otherCheckoutRoots(workspace: string): readonly string[] {
 }
 
 // A checkout of the same repository other than the workspace's is outside it,
-// even nested under the root. A nested clone or submodule stays inside.
-// Roots are compared in canonical form, so a symlink under a root that
-// points elsewhere does not take the root's authority. A read root counts as
-// inside, including one under another checkout of the repository.
+// except one whose root is under the workspace root: a worktree nested in the
+// workspace, such as `.worktrees/fix`, is a workspace write. The main checkout
+// seen from a worktree session, a sibling worktree and a worktree elsewhere on
+// disk stay outside. A nested clone or submodule stays inside. Roots are
+// compared in canonical form, so a symlink under the root that points to a
+// worktree elsewhere does not become inside. A read root counts as inside,
+// including one under another checkout of the repository.
 export function placeInWorkspace(
     path: string,
     workspace: string,
     roots: PlacementRoots = {},
 ): WorkspacePlacement {
-    if (underRoots(path, roots.readRoots)) {
+    const root = resolve(workspace);
+    const requested = resolve(root, path);
+    if (underRoots(requested, roots.readRoots)) {
         return { scope: "workspace", otherWorktree: false, writeRoot: false };
     }
-    const root = resolve(workspace);
-    const otherWorktree = inOtherWorktree(path, root);
-    const inside = path === root || path.startsWith(`${root}${sep}`);
+    const otherWorktree = inOtherWorktree(requested, root);
+    const inside = requested === root || requested.startsWith(`${root}${sep}`);
     const scope: WorkspaceScope = inside && !otherWorktree
         ? "workspace"
         : "outside_workspace";
@@ -104,8 +110,21 @@ export function placeInWorkspace(
         otherWorktree,
         writeRoot: scope === "outside_workspace"
             && !otherWorktree
-            && underRoots(path, roots.writeRoots),
+            && underRoots(requested, roots.writeRoots),
     };
+}
+
+// Whether a checkout root lies under the workspace root. Both sides are
+// canonicalized, so a symlink under the root that points to a checkout
+// elsewhere stays outside.
+export function checkoutIsNested(
+    checkoutRoot: string,
+    workspace: string,
+): boolean {
+    return checkoutBelow(
+        canonicalPermissionPath(checkoutRoot),
+        canonicalPermissionPath(workspace),
+    );
 }
 
 // The path the kernel opens: the realpath of the longest existing prefix, with
@@ -138,15 +157,37 @@ function underRoots(
     );
 }
 
+// Both roots are canonical.
+function checkoutBelow(checkout: string, workspace: string): boolean {
+    return checkout !== workspace && checkout.startsWith(`${workspace}${sep}`);
+}
+
+// The workspace root in canonical form. An exact match is already canonical,
+// so the common case costs no filesystem call.
+function canonicalWorkspaceRoot(
+    workspace: string,
+    checkoutRoot: string,
+): string {
+    return workspace === checkoutRoot
+        ? checkoutRoot
+        : canonicalPermissionPath(workspace);
+}
+
 function inOtherWorktree(path: string, workspace: string): boolean {
     const here = checkoutOf(workspace);
     if (here === undefined) {
         return false;
     }
     const there = checkoutOf(path);
-    return there !== undefined
-        && there.root !== here.root
-        && there.repository === here.repository;
+    if (
+        there === undefined
+        || there.root === here.root
+        || there.repository !== here.repository
+    ) {
+        return false;
+    }
+    const workspaceRoot = canonicalWorkspaceRoot(workspace, here.root);
+    return !checkoutBelow(there.root, workspaceRoot);
 }
 
 // The nearest enclosing checkout, and the git directory all its worktrees share.

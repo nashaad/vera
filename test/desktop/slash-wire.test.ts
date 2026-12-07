@@ -150,7 +150,6 @@ function model(provider: string, id: string, overrides: Partial<ModelEntry> = {}
         provider,
         model: id,
         label: id,
-        onPareto: false,
         verified: true,
         hidden: false,
         recommended: false,

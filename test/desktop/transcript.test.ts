@@ -8,6 +8,7 @@ import {
     parseSessionLine,
     promptCommand,
     releaseQueuedCommand,
+    sessionOverviewRequest,
     withdrawQueuedCommand,
     type SessionMessage,
 } from "../../clients/ui/src/session/wire.ts";
@@ -59,6 +60,44 @@ describe("parsing the watch connection", () => {
 
     test("a history page request is one JSON line", () => {
         expect(historyPageRequest("r1", "abc")).toBe('{"type":"history_page","request_id":"r1","before":"abc"}\n');
+    });
+
+    test("a session overview request is one bounded JSON line", () => {
+        expect(sessionOverviewRequest("overview-1", { sourceOffset: 8, sourceLimit: 8, editLimit: 1_000 }))
+            .toBe('{"type":"session_overview","request_id":"overview-1","source_offset":8,"source_limit":8,"edit_limit":1000}\n');
+    });
+
+    test("a session overview reply keeps its request id, counts and rows", () => {
+        expect(line({
+            type: "session_overview",
+            request_id: "overview-1",
+            sources: [{ id: "image-1", name: "crow.png" }],
+            source_total: 9,
+            edited_paths: ["src/a.ts"],
+            edited_path_total: 2,
+        })).toEqual({
+            type: "session_overview",
+            requestId: "overview-1",
+            sources: [{ id: "image-1", name: "crow.png" }],
+            sourceTotal: 9,
+            editedPaths: ["src/a.ts"],
+            editedPathTotal: 2,
+        });
+        expect(line({
+            type: "session_overview_failed",
+            request_id: "overview-2",
+            reason: "busy",
+        })).toEqual({ type: "session_overview_failed", requestId: "overview-2", reason: "busy" });
+    });
+
+    test("an overview reply without a count does not parse", () => {
+        for (const reply of [
+            { type: "session_overview", request_id: "overview-1", sources: [], edited_paths: [], edited_path_total: 0 },
+            { type: "session_overview", request_id: "overview-1", sources: [], source_total: -1, edited_paths: [], edited_path_total: 0 },
+            { type: "session_overview", request_id: "overview-1", sources: [], source_total: 0, edited_paths: [] },
+        ]) {
+            expect(parseSessionLine(JSON.stringify(reply))).toBeUndefined();
+        }
     });
 });
 
@@ -218,6 +257,48 @@ describe("history and pages", () => {
         const failed = reduceWatch(state, line({ type: "history_page_failed", request_id: "r1", reason: "busy" }));
         expect(failed.loadingOlder).toBe(false);
         expect(failed.history).toBe(state.history);
+    });
+});
+
+describe("session overview", () => {
+    test("an overview reply replaces the last read", () => {
+        const attached = reduceWatch(initialWatch("a1"), line({ type: "attached" }));
+        const watch = reduceWatch(attached, line({
+            type: "session_overview",
+            request_id: "overview-1",
+            sources: [{ id: "image-1" }],
+            source_total: 1,
+            edited_paths: ["src/a.ts"],
+            edited_path_total: 1,
+        }));
+        expect(watch.overview).toEqual({
+            requestId: "overview-1",
+            sources: [{ id: "image-1" }],
+            sourceTotal: 1,
+            editedPaths: ["src/a.ts"],
+            editedPathTotal: 1,
+            failed: false,
+        });
+    });
+
+    test("a failed overview reply holds no rows from an earlier read", () => {
+        const read = reduceWatch(initialWatch("a1"), line({
+            type: "session_overview",
+            request_id: "overview-1",
+            sources: [{ id: "image-1" }],
+            source_total: 1,
+            edited_paths: [],
+            edited_path_total: 0,
+        }));
+        const failed = reduceWatch(read, line({ type: "session_overview_failed", request_id: "overview-2", reason: "unavailable" }));
+        expect(failed.overview).toEqual({
+            requestId: "overview-2",
+            sources: [],
+            sourceTotal: 0,
+            editedPaths: [],
+            editedPathTotal: 0,
+            failed: true,
+        });
     });
 });
 

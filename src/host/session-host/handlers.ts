@@ -62,6 +62,7 @@ import {
 
 export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     "findAgent"
+    | "findResidentAgent"
     | "readAgentTree"
     | "readBackgroundCommandCount"
     | "handleExtensionRequest"
@@ -305,6 +306,7 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             registry.notifyRosterChanged();
         },
         findAgent: (agentId) => findSession(agentId, resumeSession),
+        findResidentAgent: (agentId) => registry.find(agentId),
         findAgentReserved: (agentId) => findSession(agentId, resumeSessionReserved),
         storedSessionPath: async (agentId) =>
             storedSessionPath(agentId, sessionDirectory, await storedSessions),

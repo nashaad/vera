@@ -1,6 +1,5 @@
 import { DIALOG_SEARCH_HEIGHT, dialogSearchHeight } from "./dialog-search.ts";
 import { dialogChipNode } from "./dialog-chrome.ts";
-import { setModelFilterCutoff } from "./model-browse.ts";
 import { renderModelBrowse, modelBrowseRows } from "./model-browse-view.ts";
 import { extensionPickerButtons, renderExtensionPicker } from "./extension-picker-view.ts";
 import { handleVerificationKey } from "./model-verification.ts";
@@ -31,7 +30,6 @@ import type {
     ReasoningLevelId,
 } from "../../src/model/catalog-shape.ts";
 import { formatBlendedRate, formatListedPrice, formatListedRates } from "../../src/model/listed-rates.ts";
-import { INTELLIGENCE_CUTOFFS, type IntelligenceCutoff } from "../../src/model/intelligence-cutoff.ts";
 import {
     isVeraProviderId,
     type VeraCustomProviderConfig,
@@ -98,9 +96,7 @@ import {
 } from "./settings-picker-types.ts";
 
 import {
-    ALL_MODELS_SECTION_GAP_LINES,
     ALL_MODELS_TREE_PAD_LINES,
-    INTELLIGENCE_SCALE_LINES,
     MODEL_ALL_MAX_ROWS,
     modelArrowHintChunks,
     MODEL_LIST_RULE_GAP,
@@ -108,9 +104,7 @@ import {
     allModelsPriceChromeLines,
     allModelsPriceNode,
     enclosingSection,
-    intelligenceScaleNodes,
     isPooled,
-    listedFactsFootnoteNode,
     shortlistFactsText,
     shortlistLegendNode,
     LISTED_FACTS_WIDTH,
@@ -141,7 +135,6 @@ import {
     searched,
     selectableSettingsPickerIndex,
     showsAllModelsPrices,
-    showsIntelligenceCutoff,
     showsListedFactsHeader,
     stackedBelowListLines,
     stackedDetailLines,
@@ -504,16 +497,6 @@ export function updateTuiSettingsPickerSearch(
     return { ...result, state: { ...result.state, modelFocus: "search", selectedIndex: Math.max(0, index) } };
 }
 
-export function setTuiSettingsPickerCutoff(state: TuiSettingsPickerState, cutoff?: IntelligenceCutoff): TuiSettingsPickerState {
-    if (state.kind === "model_menu") return setModelFilterCutoff(state, cutoff ?? state.parent?.intelligenceCutoff);
-    if (state.kind !== "model" || (state.tab ?? "all") !== "all") return state;
-    const next: TuiSettingsPickerState = { ...state, modelFocus: "intelligence",
-        intelligenceCutoff: cutoff ?? state.intelligenceCutoff ?? "any" };
-    const options = modelListFor(next);
-    const selectedIndex = options.findIndex((row) => row.value === state.options[state.selectedIndex]?.value);
-    return { ...next, options, selectedIndex: selectedIndex >= 0 ? selectedIndex : 0 };
-}
-
 function extensionSearch(state: TuiExtensionPickerState, query: string, queryCursor: number): TuiExtensionPickerTransition {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
     const options = state.allOptions.filter((row) => terms.every((term) => `${row.label} ${row.description}`.toLowerCase().includes(term)));
@@ -709,7 +692,6 @@ export function createTuiSettingsPickerView(
                 view.verification,
                 search,
                 railInset,
-                view.onCutoff,
                 view.onMore,
                 view.onScope,
                 view.onSection,
@@ -767,9 +749,6 @@ export function tuiPickerViewportRows(
     const modelTreePadLines = listedHeaderLines > 0
         ? ALL_MODELS_TREE_PAD_LINES
         : 0;
-    const intelligenceLines = showsIntelligenceCutoff(state)
-        ? INTELLIGENCE_SCALE_LINES + ALL_MODELS_SECTION_GAP_LINES
-        : 0;
     const allModelsInfoLines = showsAllModelsPrices(state)
         ? allModelsPriceChromeLines()
         : 0;
@@ -778,7 +757,6 @@ export function tuiPickerViewportRows(
         (state.kind === "extension" && state.subtitle !== undefined ? 1 : 0)
             + listedHeaderLines
             + modelTreePadLines
-            + intelligenceLines
             + allModelsInfoLines
             + extraChrome,
     );
@@ -805,17 +783,11 @@ const MORE_LINES_MIN_ROWS = 2;
 function browseScopeLayout(renderer: RenderContext, state: TuiSettingsPickerState, railInset = 0) {
     const width = pickerContentWidth(renderer, state, railInset);
     const linesFor = (candidate: TuiSettingsPickerState) => {
-        const text = [browseHeader(candidate, width), candidate.browseNotice].filter(Boolean).join("\n");
+        const text = [browseHeader(candidate), candidate.browseNotice].filter(Boolean).join("\n");
         return text ? text.split("\n").flatMap((line) => wrappedTo(line, width)) : [];
     };
     const headerLines = linesFor(state);
-    if (state.modelBrowse === "browse" && state.tab === "all") {
-        // Reserve wrapped cutoff counts before the slider changes them.
-        const height = Math.max(headerLines.length, ...INTELLIGENCE_CUTOFFS.map((intelligenceCutoff) =>
-            linesFor({ ...state, intelligenceCutoff }).length));
-        while (headerLines.length < height) headerLines.push("");
-    }
-    const unfiltered = { ...state, query: "", revealAll: true, intelligenceCutoff: "any" as const };
+    const unfiltered = { ...state, query: "", revealAll: true };
     const geometry = state.modelBrowse === "browse"
         ? { ...unfiltered, options: browseModels(unfiltered) } : state;
     const scope = state.modelBrowse === "browse";
@@ -828,16 +800,16 @@ function browseScopeLayout(renderer: RenderContext, state: TuiSettingsPickerStat
     // Switch sets the header flush under the filter and the search box flush under the header.
     const headerHeight = (scope ? scopeRows + summaryMargin : 0)
         + (headerLines.length ? headerLines.length + (scope ? -1 : summaryMargin) : 0);
-    const cutoff = state.modelBrowse === "browse" && state.tab === "all";
+    const allTab = state.modelBrowse === "browse" && state.tab === "all";
     const split = geometry.options.length === 0 ? undefined : modelPaneSplit(renderer, geometry, railInset);
-    const priceLines = cutoff && split === undefined ? (renderer.height < 30 ? 1 : 3) : 0;
+    const priceLines = allTab && split === undefined ? (renderer.height < 30 ? 1 : 3) : 0;
     const feedbackHeight = state.modelBrowse === "favorites" ? 3 : 2;
     const footerHeight = scope && renderer.height < 30 ? 3 : 4;
     const titleExtraRows = renderer.height <= 10 ? 0 : DIALOG_HEADER_HEIGHT - 1;
     const room = Math.max(1, renderer.height - 18 + DIALOG_SEARCH_HEIGHT - dialogSearchHeight(renderer) - titleExtraRows + (4 - footerHeight)
-        - headerHeight - (cutoff ? 4 : 0) - priceLines - feedbackHeight);
+        - headerHeight - priceLines - feedbackHeight);
     const rowWidth = split === undefined ? pickerContentWidth(renderer, state, railInset) : split.listWidth - MODEL_LIST_RULE_GAP;
-    const listed = cutoff && rowWidth >= 48 && room >= 4;
+    const listed = allTab && rowWidth >= 48 && room >= 4;
     const rows = Math.max(1, room - (listed ? 2 : 0));
     const headings = geometry.options.filter((row, index) => row.section === undefined
         && (index === 0 || row.group !== geometry.options[index - 1]?.group)).length;
@@ -845,7 +817,7 @@ function browseScopeLayout(renderer: RenderContext, state: TuiSettingsPickerStat
     const detailHeight = split === undefined ? 0 : Math.max(0, ...geometry.options.map((_, selectedIndex) =>
         modelDetailHeight({ ...geometry, selectedIndex }, split.detailWidth)));
     const bodyHeight = Math.max(1, Math.min(room - (listed ? 1 : 0), Math.max(listHeight + (listed ? 1 : 0), detailHeight)));
-    return { split, priceLines, listed, rows, bodyHeight, headerLines, summaryMargin, scopeWidth, scopeRows, sortWidth, sortGap, footerHeight, chromeHeight: headerHeight + (cutoff ? 4 : 0) + priceLines + (listed ? 1 : 0) };
+    return { split, priceLines, listed, rows, bodyHeight, headerLines, summaryMargin, scopeWidth, scopeRows, sortWidth, sortGap, footerHeight, chromeHeight: headerHeight + priceLines + (listed ? 1 : 0) };
 
 }
 
@@ -941,7 +913,6 @@ function renderModelMenu(
     state: TuiSettingsPickerState,
     nodes: Renderable[],
     pointer?: DialogRowPointer,
-    onCutoff?: (cutoff?: IntelligenceCutoff) => void,
 ): void {
     const add = (node: Renderable) => { box.add(node); nodes.push(node); };
     const menuWidth = Math.min(64, Math.max(1, renderer.width - 4));
@@ -958,14 +929,9 @@ function renderModelMenu(
     const helper = state.manageTarget !== undefined ? state.options[state.selectedIndex]?.description : undefined;
     const helperRows = helper ? 2 : 0;
     const rowHeight = renderer.width < 64 ? 2 : 1;
-    const hasSlider = state.options.some((option) => option.value === "cutoff");
     const hasClear = state.options.some((option) => option.value === "clear_filters");
-    const scoreHelp = hasSlider ? wrappedTo(
-        "WA Score: WebDev Arena (LMArena) Elo rating from blind votes on generated web apps. Higher is better. A cutoff hides lower and unscored models.",
-        contentWidth,
-    ) : [];
-    const menuRows = Math.max(1, Math.floor((renderer.height - 13 - (hasSlider ? 3 : 0) - (hasClear ? 1 : 0)
-        - (subtitleRows ? subtitleRows + 1 : 0) - helperRows - scoreHelp.length - (hasSlider ? 1 : 0)) / rowHeight));
+    const menuRows = Math.max(1, Math.floor((renderer.height - 13 - (hasClear ? 1 : 0)
+        - (subtitleRows ? subtitleRows + 1 : 0) - helperRows) / rowHeight));
     const visible = listWindowSlice(state.options.map((option, index) => ({ option, index })), state.selectedIndex, menuRows);
     visible.forEach(({ option, index }, position) => {
         const active = state.selectedIndex === index;
@@ -982,21 +948,12 @@ function renderModelMenu(
         });
         attachDialogRowPointer(row, pointer, index);
         add(row);
-        if (option.value === "cutoff") {
-            for (const node of intelligenceScaleNodes(renderer, Math.max(1, menuWidth - DIALOG_CARD_PADDING * 2),
-                state.parent?.intelligenceCutoff ?? "any", active, onCutoff)) add(node);
-            add(new TextRenderable(renderer, {
-                content: scoreHelp.join("\n"), width: "100%", height: scoreHelp.length,
-                selectable: true, fg: TUI_MUTED, marginTop: 1,
-            }));
-        }
     });
     if (helper) add(new TextRenderable(renderer, {
         content: clippedToWidth(helper, contentWidth), width: "100%", height: 1,
         selectable: false, fg: TUI_MUTED, marginTop: 1,
     }));
-    add(dialogFooterNode(renderer, state.options[state.selectedIndex]?.value === "cutoff"
-        ? "←→ cutoff · ↑↓ choose · esc back" : "↑↓ choose · ⏎ select · esc back"));
+    add(dialogFooterNode(renderer, "↑↓ choose · ⏎ select · esc back"));
 }
 
 export function renderListPickerRows(
@@ -1009,7 +966,6 @@ export function renderListPickerRows(
     verification?: { readonly subject: string },
     search?: ReturnType<typeof createDialogSearchNode>,
     railInset = 0,
-    onCutoff?: (cutoff?: IntelligenceCutoff) => void,
     onMore?: () => void,
     onScope?: () => void,
     onSection?: (section: ModelBrowseSection) => void,
@@ -1030,7 +986,7 @@ export function renderListPickerRows(
         return;
     }
     if (state.kind === "model_menu") {
-        renderModelMenu(renderer, box, state, nodes, pointer, onCutoff);
+        renderModelMenu(renderer, box, state, nodes, pointer);
         return;
     }
     if (state.kind === "model" && state.modelBrowse !== undefined) {
@@ -1085,10 +1041,6 @@ export function renderListPickerRows(
             search.box.marginTop = state.modelBrowse === "browse" && layout.headerLines.length ? 0 : 1;
             box.add(search.box);
         }
-        const cutoff = state.modelBrowse === "browse" && state.tab === "all";
-        if (cutoff) for (const node of intelligenceScaleNodes(renderer, width,
-            state.intelligenceCutoff ?? "any", state.modelFocus === "intelligence", onCutoff)) add(node);
-        if (cutoff) add(new TextRenderable(renderer, { content: "", height: 1 }));
         const { priceLines, listed, rows: maxRows, bodyHeight } = layout;
         const split = layout.split;
         const rowWidth = split === undefined ? width : split.listWidth - MODEL_LIST_RULE_GAP;
@@ -1169,7 +1121,6 @@ export function renderListPickerRows(
             }
             add(prices);
         }
-        if (listed) add(listedFactsFootnoteNode(renderer, width));
         if (state.modelBrowse === "favorites") add(shortlistLegendNode(renderer, width));
         if (state.modelBrowse === "favorites") {
             const feedback = state.browseFeedback;
@@ -1292,8 +1243,7 @@ export function renderListPickerRows(
     }
     const split = modelPaneSplit(renderer, state, railInset);
     const detailed = split !== undefined;
-    // The More page stands in for the list, so the cutoff slider, the facts
-    // header and the price card stay off while it is open.
+    // The More page stands in for the list, so the facts header and the price card stay off while it is open.
     const stackedPage = split === undefined && state.kind === "model"
         && state.modelFocus === "page";
     let body: BoxRenderable | undefined;
@@ -1330,9 +1280,6 @@ export function renderListPickerRows(
     const modelTreePadLines = listedHeaderLines > 0
         ? ALL_MODELS_TREE_PAD_LINES
         : 0;
-    const intelligenceLines = showsIntelligenceCutoff(state) && !stackedPage
-        ? INTELLIGENCE_SCALE_LINES + ALL_MODELS_SECTION_GAP_LINES
-        : 0;
     const allModelsInfoLines = showsAllModelsPrices(state) && !stackedPage
         ? allModelsPriceChromeLines()
         : 0;
@@ -1351,7 +1298,6 @@ export function renderListPickerRows(
             + pageEntryLines
             + listedHeaderLines
             + modelTreePadLines
-            + intelligenceLines
             + allModelsInfoLines
             + stackedLines,
     );
@@ -1540,28 +1486,6 @@ export function renderListPickerRows(
             lines += 1;
         });
     }
-    if (intelligenceLines > 0) {
-        const focused = sectionHasKeys(state, "cutoff");
-        const intelligence = new BoxRenderable(renderer, {
-            width: rowWidth,
-            height: INTELLIGENCE_SCALE_LINES,
-            flexShrink: 0,
-            flexDirection: "column",
-            backgroundColor: TUI_INPUT,
-            paddingLeft: 3,
-            paddingRight: 1,
-            paddingTop: 1,
-            paddingBottom: 1,
-            marginBottom: ALL_MODELS_SECTION_GAP_LINES,
-        });
-        for (const node of intelligenceScaleNodes(renderer, Math.max(1, rowWidth - 4),
-            state.kind === "model" ? state.intelligenceCutoff ?? "any" : "any", focused, onCutoff, TUI_INPUT)) {
-            intelligence.add(node);
-        }
-        listColumn.add(intelligence);
-        nodes.push(intelligence);
-        lines += intelligenceLines;
-    }
     if (rows.length === 0 && !stackedPage) {
         const empty = new TextRenderable(renderer, {
             content: `${DIALOG_GUTTER}${emptyPickerMessage(state)}`,
@@ -1646,9 +1570,6 @@ export function renderListPickerRows(
         );
         listColumn.add(prices);
         nodes.push(prices);
-        const footnote = listedFactsFootnoteNode(renderer, rowWidth);
-        listColumn.add(footnote);
-        nodes.push(footnote);
         lines += allModelsPriceChromeLines();
     }
     if (listAction !== undefined && !stackedPage) {
@@ -2073,13 +1994,6 @@ export function pickerFooterText(
                 { text: "⏎ run", drop: 0 },
                 { text: "← list", drop: 0 },
                 { text: "⇥ section", drop: 2 },
-                { text: "esc tabs", drop: 0 },
-            ], width);
-        }
-        if (state.modelFocus === "intelligence") {
-            return fittedHints([
-                { text: "←→ cutoff", drop: 0 },
-                { text: "⇥ section", drop: 1 },
                 { text: "esc tabs", drop: 0 },
             ], width);
         }

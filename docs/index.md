@@ -31,8 +31,8 @@ your first conversation.
 > **Privacy**
 > Vera does not collect your data and never will. It has no telemetry. Your
 > conversations go only to the model providers and tools you set up. Vera
-> downloads a few public files, such as the recommended model list and model
-> scores, and sends nothing about you with them.
+> downloads a few public files, such as the recommended model list, and sends
+> nothing about you with them.
 
 ## Core concepts
 

@@ -11,7 +11,6 @@ interface ModelStepProps {
 
 function modelDetail(entry: ModelEntry): string {
     if (entry.contextWindow !== undefined) return `${entry.contextWindow.toLocaleString()} context`;
-    if (entry.pricing !== undefined) return `$${entry.pricing.input} / $${entry.pricing.output}`;
     return "";
 }
 

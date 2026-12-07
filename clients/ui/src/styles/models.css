@@ -33,10 +33,21 @@
 /* model menu */
 
 .model-picker .model-menu {
-    width: calc(var(--vera-space) * 69);
-    max-height: min(calc(var(--vera-space) * 110), var(--popover-room));
-    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    width: calc(var(--vera-space) * 85);
+    max-height: var(--popover-room);
+    overflow: hidden;
     user-select: text;
+}
+
+/* Only the middle scrolls; the search and the fixed rows stay in view. */
+.model-menu-list {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
 }
 
 /* The search runs edge to edge, so it cancels the menu's padding. */
@@ -65,21 +76,22 @@
 
 .model-label {
     padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 2) calc(var(--vera-space) * 0.75);
-    color: var(--vera-text-disabled);
+    color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
 }
 
-.model-empty,
-.model-note {
+/* Separates Recent, Recommended and Providers without changing a row's height. */
+.model-section-rule {
+    height: calc(var(--vera-space) * 3);
+    border-bottom: thin solid var(--vera-border);
+}
+
+.model-empty {
     margin: 0;
     padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2);
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
     white-space: normal;
-}
-
-.model-note {
-    color: var(--vera-warning);
 }
 
 .model-row {
@@ -100,8 +112,19 @@
     font: inherit;
     text-align: left;
     background: transparent;
-    border: 0;
+    border: thin solid transparent;
     white-space: normal;
+}
+
+/* The selected fill alone is faint on the menu; the line and a lifted fill make hover and keyboard focus unmistakable. */
+.model-menu .model-item:not([aria-disabled="true"]):hover {
+    background: color-mix(in srgb, var(--vera-surface-selected) 92%, var(--vera-text));
+    border-color: var(--vera-border-input);
+}
+
+.model-menu .model-item[data-focused="true"]:not([aria-disabled="true"]) {
+    background: var(--vera-surface-selected);
+    border-color: var(--vera-focus);
 }
 
 .model-row .model-item {
@@ -111,16 +134,180 @@
 
 .model-row .model-item-text {
     flex-direction: row;
-    gap: calc(var(--vera-space) * 1.5);
+    gap: calc(var(--vera-space) * 1);
     align-items: baseline;
 }
 
-.model-row .model-item-name {
-    flex: 0 1 auto;
+/* The catalog list grows inside the menu's scrolling middle. */
+
+/* Height matches ROW_SPAN in ModelMenu.tsx. */
+.model-window-row {
+    height: calc(var(--vera-space) * 9);
+    overflow: hidden;
 }
 
-.model-row .model-item-sub {
-    flex: 0 2 auto;
+.model-window-row .model-row,
+.model-window-row .model-item {
+    height: 100%;
+}
+
+.model-group {
+    display: flex;
+    align-items: center;
+    height: calc(var(--vera-space) * 8);
+    padding: 0 calc(var(--vera-space) * 2);
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+    cursor: pointer;
+    border-right: thin solid transparent;
+}
+
+.model-group-toggle {
+    display: flex;
+    flex: 0 1 auto;
+    max-width: 100%;
+    gap: 0;
+    align-items: center;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    background: transparent;
+    border: thin solid transparent;
+    border-radius: var(--vera-radius-sm);
+}
+
+.model-group:hover {
+    background: var(--vera-surface-selected);
+}
+
+.model-group-toggle:focus-visible {
+    border-color: var(--vera-focus);
+    outline: none;
+}
+
+.model-group-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.provider-logo {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--vera-space) * 4);
+    height: calc(var(--vera-space) * 4);
+    color: currentColor;
+}
+
+.provider-logo svg {
+    width: 100%;
+    height: 100%;
+}
+
+.provider-logo[data-letter="true"] {
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+    background: var(--vera-surface-selected);
+    border-radius: 50%;
+}
+
+.model-group-count {
+    flex: 0 0 auto;
+    margin-left: calc(var(--vera-space) * 1);
+    color: var(--vera-text-disabled);
+}
+
+.model-group-chevron {
+    flex: 0 0 auto;
+    margin-left: auto;
+    width: calc(var(--vera-space) * 3);
+    height: calc(var(--vera-space) * 3);
+    color: var(--vera-text-disabled);
+    transition: transform var(--vera-motion);
+}
+
+.model-group[data-open="true"] .model-group-chevron {
+    transform: rotate(90deg);
+}
+
+.model-more {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: calc(var(--vera-space) * 7);
+    padding: 0 calc(var(--vera-space) * 2);
+    color: var(--vera-text-dim);
+    font: inherit;
+    font-size: var(--vera-font-size-label);
+    text-align: left;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+
+.model-more:hover {
+    color: var(--vera-text);
+    background: var(--vera-surface-selected);
+}
+
+.model-menu-tools {
+    display: flex;
+    flex: 0 0 auto;
+    gap: calc(var(--vera-space) * 2);
+    align-items: center;
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2) calc(var(--vera-space) * 2);
+    border-top: thin solid var(--vera-border);
+}
+
+.model-menu-tools .model-search {
+    flex: 1 1 auto;
+    height: calc(var(--vera-space) * 9);
+    margin: 0;
+    padding: 0 calc(var(--vera-space) * 2.5);
+    background: var(--vera-surface-input);
+    border: thin solid var(--vera-border-input);
+    border-radius: var(--vera-radius);
+}
+
+.model-menu-tools .model-search:focus-within {
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) / 2);
+}
+
+.model-tabs {
+    display: flex;
+    flex: 0 0 auto;
+    gap: calc(var(--vera-space) * 0.5);
+    width: fit-content;
+    padding: calc(var(--vera-space) * 0.5);
+    background: var(--vera-surface-selected);
+    border-radius: var(--vera-radius-sm);
+}
+
+.model-tab {
+    padding: calc(var(--vera-space) * 0.75) calc(var(--vera-space) * 2);
+    color: var(--vera-text-dim);
+    font: inherit;
+    font-size: var(--vera-font-size-label);
+    background: transparent;
+    border: 0;
+    border-radius: var(--vera-radius-sm);
+    cursor: pointer;
+}
+
+.model-tab[data-active="true"] {
+    color: var(--vera-text);
+    background: var(--vera-surface-menu);
+}
+
+.model-tab:focus-visible {
+    outline: thin solid var(--vera-focus);
 }
 
 .model-item-text {
@@ -131,15 +318,26 @@
 }
 
 .model-item-name {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     color: var(--vera-text);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
+.model-item-meta {
+    flex: 0 0 auto;
+    overflow: hidden;
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .model-item-sub {
     overflow: hidden;
-    color: var(--vera-text-disabled);
+    color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -150,17 +348,36 @@
     cursor: default;
 }
 
-.model-menu .model-item[aria-disabled="true"] .model-item-name {
+.model-menu .model-item[aria-disabled="true"] .model-item-name,
+.model-menu .model-item[aria-disabled="true"] .model-item-meta,
+.model-menu .model-item[aria-disabled="true"] .model-item-sub {
     color: var(--vera-text-disabled);
+}
+
+.model-menu .model-menu-footers {
+    flex: 0 0 auto;
+    z-index: 1;
+    padding-right: var(--model-list-gutter);
+    background: var(--vera-surface-menu);
+    border-top: thin solid var(--vera-border);
 }
 
 .model-check {
     color: var(--vera-menu-check);
 }
 
+/* Every row keeps both slots, so the number hints and stars stay in one column. */
+.model-check-slot {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--vera-space) * 3);
+}
+
 .model-hint {
     flex: none;
-    min-width: calc(var(--vera-space) * 3);
+    width: calc(var(--vera-space) * 3);
     color: var(--vera-text-disabled);
     font-size: var(--vera-font-size-label);
     text-align: right;
@@ -183,7 +400,12 @@
     color: var(--vera-text-disabled);
 }
 
-.model-pin {
+/* Group headers carry the same edge border as footer rows so both carets share one x. */
+.model-menu .model-menu-footer .model-chevron {
+    margin-left: auto;
+}
+
+.model-star {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
@@ -196,39 +418,31 @@
     border: 0;
     border-radius: var(--vera-radius-sm);
     cursor: pointer;
+    opacity: 0;
 }
 
-.model-pin:hover {
+.model-row:hover .model-star,
+.model-star:focus-visible,
+.model-star[data-on="true"] {
+    opacity: 1;
+}
+
+.model-star[data-on="true"] {
+    color: var(--vera-warning);
+}
+
+.model-star:hover {
     color: var(--vera-text);
-    background: var(--vera-surface-hover);
+    background: var(--vera-surface-selected);
 }
 
-.model-pin:focus-visible {
+.model-star:focus-visible {
     outline: thin solid var(--vera-focus);
 }
 
-.model-pin-icon {
+.model-star-icon {
     width: calc(var(--vera-space) * 3.25);
     height: calc(var(--vera-space) * 3.25);
-}
-
-.model-switch {
-    position: relative;
-    flex: 0 0 auto;
-    width: calc(var(--vera-space) * 8);
-    height: calc(var(--vera-space) * 4.5);
-    background: var(--vera-border-input);
-    border-radius: calc(var(--vera-space) * 2.25);
-}
-
-.model-switch i {
-    position: absolute;
-    top: calc(var(--vera-space) * 0.5);
-    left: calc(var(--vera-space) * 0.5);
-    width: calc(var(--vera-space) * 3.5);
-    height: calc(var(--vera-space) * 3.5);
-    background: var(--vera-text-dim);
-    border-radius: 50%;
 }
 
 /* effort popover */
@@ -239,18 +453,43 @@
     padding: calc(var(--vera-space) * 4.25) calc(var(--vera-space) * 4.5) calc(var(--vera-space) * 4.75);
 }
 
+.effort-options {
+    padding-bottom: calc(var(--vera-space) * 2);
+    margin-bottom: calc(var(--vera-space) * 2);
+    border-bottom: thin solid var(--vera-border);
+}
+
+.effort-options .model-label {
+    padding: 0 0 calc(var(--vera-space) * 1.5);
+}
+
+.effort-option-row {
+    display: flex;
+    gap: calc(var(--vera-space) * 2);
+    align-items: center;
+}
+
+.effort-option-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.effort-option-name {
+    color: var(--vera-text);
+}
+
+.effort-option-description {
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+}
+
 .effort-head {
     display: flex;
     align-items: center;
     gap: calc(var(--vera-space) * 2.5);
     margin-bottom: calc(var(--vera-space) * 0.5);
-}
-
-.effort-bolt {
-    flex: none;
-    width: calc(var(--vera-space) * 3.75);
-    height: calc(var(--vera-space) * 3.75);
-    color: var(--vera-text-dim);
 }
 
 .effort-level {

@@ -8,6 +8,8 @@ import { useNoticePage } from "../pagepane/useNoticePage.ts";
 import type { DesktopBridge, SessionPane } from "../protocol/bridge.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
+import { DISCOVER_PAGE_PATH } from "../../../../extensions/discover/placement.ts";
+import { pageKindId } from "../pagepane/kinds.ts";
 import { CompactionStatus } from "./LiveStatus.tsx";
 import { canStart, watchEnded } from "./liveSession.ts";
 import { MAX_HISTORY_BLOCKS, type SessionWatch } from "./model.ts";
@@ -35,6 +37,7 @@ export interface ConversationState {
     readonly watch: SessionWatch;
     readonly send: (line: string) => void;
     readonly start: () => void;
+    readonly attachEnabled: boolean;
 }
 
 export interface ConversationProps {
@@ -59,7 +62,9 @@ export interface ConversationProps {
 export function Conversation({ bridge, agentId, contentId, pane, primary = pane === "main", center = pane === "main", visible = true, title: fallbackTitle, workspace, chat: fallbackChat, rail, onState, onHelpSelected }: ConversationProps) {
     const { connection, refreshSessions } = useViewEnvironment();
     const connected = connection.phase === "attached";
-    const { run } = useWorkbench();
+    const { run, layout } = useWorkbench();
+    const discoverShown = layout.locations.rightPane.visible
+        && layout.locations.rightPane.activeTab?.container.id === pageKindId(DISCOVER_PAGE_PATH);
     // The host asks the window to open a screen; an id it does not know is ignored.
     const onShow = useCallback((target: string) => {
         showTarget(target, run);
@@ -115,8 +120,8 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
         if (visible && watch.agentId === agentId && watch.phase === "attached") bridge.reportCutShortOpened?.(agentId);
     }, [agentId, bridge, visible, watch.agentId, watch.phase]);
     useEffect(() => {
-        onState?.({ title, folder, chat, watch, send, start });
-    }, [onState, title, folder, chat, watch, send, start]);
+        onState?.({ title, folder, chat, watch, send, start, attachEnabled });
+    }, [onState, title, folder, chat, watch, send, start, attachEnabled]);
     useEffect(() => {
         if (agentStart.name === HELP_AGENT && agentStart.selected) onHelpSelected?.();
     }, [agentStart, onHelpSelected]);
@@ -191,6 +196,7 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
                 {rail}
             </div>
             <div className="composer-wrap">
+                <div data-discover-agent={agentId} />
                 <Composer
                     key={agentId}
                     mode="session"
@@ -208,6 +214,7 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
                     agentStart={agentStart}
                     onAttachEnabled={setAttachEnabled}
                 />
+                {discoverShown ? <p className="composer-discover-note">No scores or prices in the chat. Compare models in Discover.</p> : null}
             </div>
         </div>
     );

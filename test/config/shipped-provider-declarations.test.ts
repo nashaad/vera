@@ -48,3 +48,12 @@ test("a custom provider beside the shipped ones still loads", () => {
     const config = loadVeraConfig({ path: configWithProviders({ "crow-lab": declaration }) });
     expect(Object.keys(config.providers ?? {})).toEqual(["crow-lab"]);
 });
+
+test("a declared provider cannot use the shipped Responses protocol", () => {
+    const error = loadError(configWithProviders({
+        "crow-lab": { ...declaration, protocol: "openai-responses" },
+    }));
+
+    expect(error.message).toContain("providers.crow-lab.protocol");
+    expect(error.message).toContain("openai-chat or anthropic-messages");
+});

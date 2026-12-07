@@ -57,6 +57,17 @@ These paths are inside `~/.vera`:
 Use a validating settings screen when one is available. The file editor is
 useful for settings without a dedicated control.
 
+A custom provider declaration in `config.json` names a `protocol`:
+`openai-chat` or `anthropic-messages`. See
+[Models and favorites](models.md#prompt-caching) for the cache block each
+protocol allows.
+
+An older declaration for a provider Vera now ships, `digitalocean` or
+`openai`, is migrated when the config loads: an equivalent declaration is
+removed, and a changed `base_url` becomes `provider_endpoints.<id>`. A
+declaration with a field or value the shipped definition cannot represent
+stops the load with an error naming that field.
+
 The `host.workers` setting chooses the number of session processes. Omit it
 for the default, set it to a positive integer for a specific number, or set
 it to `0` for a single-process host. Changes apply the next time the host

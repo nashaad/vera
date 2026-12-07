@@ -192,8 +192,23 @@ export const writeTool: RegisteredTool = {
             const safePath = target.path;
             const previousFile = Bun.file(safePath);
             const existedBefore = await previousFile.exists();
-            const previousContent = existedBefore ? await previousFile.text() : "";
+            let previousContent = "";
             if (existedBefore) {
+                if (!context.hasFileSnapshot(safePath)) {
+                    context.assertFreshFileSnapshot(
+                        safePath,
+                        "",
+                        path,
+                        "replacing",
+                    );
+                }
+                previousContent = await previousFile.text();
+                context.assertFreshFileSnapshot(
+                    safePath,
+                    previousContent,
+                    path,
+                    "replacing",
+                );
                 await context.stashPreimage(safePath, previousContent);
             }
             if (target.missingFolders.length > 0) {

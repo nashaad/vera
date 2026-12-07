@@ -15,8 +15,23 @@ export type ProviderCredential =
     | "none";
 export type ProviderProtocol =
     | "openai-chat"
+    | "openai-responses"
     | "anthropic-messages"
     | "contributed";
+
+/** The protocol a save form may send for a shipped provider. */
+export type ProviderDeclarationProtocol =
+    | "openai-chat"
+    | "openai-responses"
+    | "anthropic-messages";
+
+export function declarationProtocolFor(
+    protocol: ProviderProtocol | undefined,
+): ProviderDeclarationProtocol {
+    if (protocol === "openai-responses") return "openai-responses";
+    if (protocol === "anthropic-messages") return "anthropic-messages";
+    return "openai-chat";
+}
 export type ProviderDiscoveryMode = "models" | "cache" | "none";
 export type DiscoveryCredential = "required" | "optional" | "none";
 
@@ -118,7 +133,7 @@ export interface ProviderDefinition {
 }
 
 export interface ProviderDeclaration {
-    readonly protocol: "openai-chat" | "anthropic-messages";
+    readonly protocol: ProviderDeclarationProtocol;
     readonly base_url: string;
     readonly credential: "api_key" | "none";
     readonly api_key_env?: string;
@@ -162,6 +177,7 @@ const ALLOWED_LAYERS = new Set([
     "deepseek-effort",
     "reasoning-content",
     "cerebras-models",
+    "openai-models",
     "capability-gated-thinking",
     "codex-wire",
     "codex-stream",
@@ -569,6 +585,7 @@ function parseLayers(value: unknown, context: string): ProviderCompatibilityLaye
 
 const CACHE_MODES_BY_PROTOCOL: Readonly<Record<ProviderProtocol, readonly ProviderCacheMode[]>> = {
     "openai-chat": ["key", "automatic", "none"],
+    "openai-responses": ["automatic", "none"],
     "anthropic-messages": ["breakpoints", "none"],
     contributed: ["key", "breakpoints", "automatic", "none"],
 };
@@ -630,7 +647,10 @@ function isProviderCredential(value: unknown): value is ProviderCredential {
     return value === "oauth" || value === "api_key" || value === "api_key_optional" || value === "none";
 }
 function isProviderProtocol(value: unknown): value is ProviderProtocol {
-    return value === "openai-chat" || value === "anthropic-messages" || value === "contributed";
+    return value === "openai-chat"
+        || value === "openai-responses"
+        || value === "anthropic-messages"
+        || value === "contributed";
 }
 function isCacheMode(value: unknown): value is ProviderCacheMode {
     return value === "key" || value === "breakpoints" || value === "automatic" || value === "none";

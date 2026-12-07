@@ -1,9 +1,14 @@
+import { XIcon } from "../../components/Icons.tsx";
+import { useDiscover } from "../../pagepane/useDiscover.ts";
 import type { ProbeOutcome } from "../controls.ts";
 import type { ModelEntry } from "../settings.ts";
 import { modelFacts, probeLine } from "./rows.ts";
 
 export interface ModelDetailProps {
     readonly entry: ModelEntry | undefined;
+    /** True while the details are open as a popover in a narrow section. */
+    readonly open?: boolean;
+    readonly onClose?: () => void;
     readonly pinned: boolean;
     readonly enabled: boolean;
     readonly providerName: (provider: string) => string;
@@ -16,17 +21,26 @@ export interface ModelDetailProps {
 }
 
 export function ModelDetail(props: ModelDetailProps) {
+    const discover = useDiscover();
     const { entry } = props;
-    if (entry === undefined) return <aside className="models-detail"><div className="models-empty">Select a model</div></aside>;
+    if (entry === undefined) return <aside className="models-detail" data-open={props.open ? "true" : undefined}><div className="models-empty">Select a model</div></aside>;
     const pinLabel = props.pinned ? "Remove from favorites" : "Add to favorites";
     return (
-        <aside className="models-detail">
-            <div className="models-detail-info">
-                <div className="models-detail-name">{entry.shortLabel ?? entry.label}</div>
-                <div className="models-detail-provider">
-                    {entry.maker === undefined ? "" : `${entry.maker} · `}
-                    {props.providerName(entry.provider)}
+        <aside className="models-detail" data-open={props.open ? "true" : undefined}>
+            <div className="models-detail-head">
+                <div className="models-detail-heading">
+                    <div className="models-detail-name">{entry.shortLabel ?? entry.label}</div>
+                    <div className="models-detail-provider">
+                        {entry.maker === undefined ? "" : `${entry.maker} · `}
+                        {props.providerName(entry.provider)}
+                        {!entry.available ? <span className="models-detail-status"> · not offered now</span> : null}
+                    </div>
                 </div>
+                <button type="button" className="models-detail-close" aria-label="Close details" title="Close details" onClick={props.onClose}>
+                    <XIcon />
+                </button>
+            </div>
+            <div className="models-detail-info">
                 {entry.description !== undefined && <p className="models-description">{entry.description}</p>}
                 <div className="models-facts">
                     {modelFacts(entry, props.pinned).map((fact) => (
@@ -44,10 +58,10 @@ export function ModelDetail(props: ModelDetailProps) {
                     <button
                         type="button"
                         className="button button-primary models-button"
-                        disabled={!props.enabled}
+                        disabled={!props.enabled || !entry.available}
                         onClick={() => props.onPick(entry)}
                     >
-                        Run this model
+                        Use in chat
                     </button>
                     <div className="models-actions-row">
                         <button
@@ -70,6 +84,7 @@ export function ModelDetail(props: ModelDetailProps) {
                 </div>
                 {props.probeResult !== undefined && <div className="models-probe">{probeLine(props.probeResult)}</div>}
                 <div className="models-note">Sends one short request to check that the model answers.</div>
+                <p className="models-note models-discover-note">Scores and prices moved to Discover. <button type="button" className="models-text-link" disabled={!discover.available} onClick={discover.open}>Compare in Discover</button></p>
             </div>
         </aside>
     );

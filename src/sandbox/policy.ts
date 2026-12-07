@@ -3,6 +3,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import type { SandboxConfig } from "../config/sandbox.ts";
 import type { PermissionRule } from "../engine/permissions.ts";
 import { normalizePermissionRulePath } from "../engine/permission-rules.ts";
+import { checkoutIsNested } from "../engine/workspace-scope.ts";
 import {
     repoRulesDirectory,
     repoVeraConfigPath,
@@ -121,17 +122,19 @@ export function compileSandboxPolicy(input: SandboxPolicyInput): SandboxPolicy {
 
     // The repo's own Vera settings: the config both readers open and the
     // rules the loader reads. Everything else under `.vera` stays writable.
-    const repoRoot = resolve(input.repoRoot ?? workspace);
-    addRepoProtected(
-        denyWrite,
-        repoVeraConfigPath(repoRoot),
-        input.platform,
-    );
-    addRepoProtected(
-        denyWrite,
-        repoRulesDirectory(repoRoot),
-        input.platform,
-    );
+    const protectRepo = (root: string) => {
+        addRepoProtected(
+            denyWrite,
+            repoVeraConfigPath(root),
+            input.platform,
+        );
+        addRepoProtected(
+            denyWrite,
+            repoRulesDirectory(root),
+            input.platform,
+        );
+    };
+    protectRepo(resolve(input.repoRoot ?? workspace));
 
     for (const scanned of input.scannedWriteDenies ?? []) {
         denyWrite.add(resolve(scanned));
@@ -161,6 +164,13 @@ export function compileSandboxPolicy(input: SandboxPolicyInput): SandboxPolicy {
         // Linux denying it also covers its git directory, which a linked
         // worktree must write.
         if (isUnder(workspace, [checkout])) continue;
+        // A worktree nested in the workspace is part of it. Linux denies it
+        // whole, as before; on macOS only its own repo settings are denied,
+        // and the rest stays writable for tests and commits there.
+        if (input.platform !== "linux" && checkoutIsNested(checkout, workspace)) {
+            protectRepo(checkout);
+            continue;
+        }
         if (isUnder(checkout, [...allowWrite])) denyWrite.add(checkout);
     }
 

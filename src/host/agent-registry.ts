@@ -35,11 +35,12 @@ import type { SuggestedModel } from "../model/supported-models.ts";
 import { admittedEffortIds, availableModelsWithLevels, knownReasoningEfforts, type PooledModel } from "../model/catalog-view.ts";
 import { projectTranscript } from "../engine/protocol.ts";
 import type { AgentInboxEffect, AgentSendEffect, AppliedToolEffectOutput, ApplyCommittedToolEffect, ApplyToolEffect, CloseSubagentEffect, MessageSubagentEffect, NotifyParentEffect, RegisteredTool, SpawnAsyncSubagentEffect, ToolEffectContext, ToolOutput } from "../tools/types.ts";
+import { toolOpenToAgent } from "../tools/agent-scope.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
 import { SessionStore, defaultSessionPath, type SessionDeliveryEntry, type SessionSettingOrigin } from "../store/session-store.ts";
 import { findCatalogAgent, loadAgentCatalog, type AgentCatalog } from "../agents/catalog.ts";
 import { type AgentDefinition } from "../agents/definition.ts";
-import { agentSnapshotDrift, resolveAgentSnapshot, type AgentSnapshot } from "../agents/snapshot.ts";
+import { agentAllowsTool, agentSnapshotDrift, resolveAgentSnapshot, type AgentSnapshot } from "../agents/snapshot.ts";
 import type { InboxEntry, InboxEntryInput } from "../store/inbox.ts";
 import type { EmittedScheduleRun } from "../scheduler/types.ts";
 import { copySessionMessageAttachments, createSessionBranch } from "../store/session-branch.ts";
@@ -71,7 +72,7 @@ import type { WorkerAdapterSpec } from "./worker/start.ts";
 import { createFailedRequestCapture } from "../providers/failed-request-capture.ts";
 import { type AgentAttachment, ResidentAgent } from "./resident-agent.ts";
 import { type StopWaitTarget, TURNS_HELD_REFUSAL } from "./stop-when-idle.ts";
-import { historyPageFromStore } from "./history-page.ts";
+import { historyPageFromStore, overviewFromStore } from "./history-page.ts";
 import { trashSessionArtifacts, type SessionArtifacts } from "./session-trash.ts";
 import { PEER_MESSAGE_KIND, VERA_INBOX_SOURCE, parsePeerMessage, type PeerMessagePayload } from "./local-participation.ts";
 
@@ -137,7 +138,12 @@ export class AgentRegistry {
         string,
         PendingSubagentConfigurationBatch[]
     >();
-    readonly catalog: EffectiveCatalogOptions;
+    /** The catalog options in force now: the registry's own when no setup draft is open, else the draft. */
+    get catalog(): EffectiveCatalogOptions {
+        return this.options.catalogOptions?.() ?? this.baseCatalog;
+    }
+
+    private readonly baseCatalog: EffectiveCatalogOptions;
     private readonly readAvailableModels: () => readonly SuggestedModel[];
     readonly rosterListeners = new Set<() => void>();
     readonly processRegistry: ManagedProcessRegistry;
@@ -172,7 +178,7 @@ export class AgentRegistry {
         );
         this.trashArtifacts = options.trashSessionArtifacts
             ?? trashSessionArtifacts;
-        this.catalog = options.cacheDir === undefined
+        this.baseCatalog = options.cacheDir === undefined
             ? {}
             : { cacheDir: options.cacheDir };
     }
@@ -943,6 +949,7 @@ export class AgentRegistry {
         let transferring = ownershipTransfer;
         const agent = new ResidentAgent(store.header.id, store.header.cwd, {
             historyPageSource: (before) => historyPageFromStore(store, before),
+            overviewSource: (request) => overviewFromStore(store, request),
             olderHistoryOnDisk: () => (store.activeEntries()[0]?.parentId ?? null) !== null,
             ...(this.options.prepareModelCatalog === undefined ? {} : {
                 prepareModelCatalog: this.options.prepareModelCatalog,
@@ -1133,6 +1140,32 @@ export class AgentRegistry {
             return catalog.agents.map((item) => item.definition)
                 .filter((definition) => definition.nudges === undefined);
         };
+        agent.setContextInventorySource(async () => {
+            const selected = entry.selectedAgent;
+            let customAgents;
+            if (agentAllowsTool(selected, "subagent")) {
+                try {
+                    customAgents = [...(await loadAgents())]
+                        .sort((left, right) => left.name.localeCompare(right.name))
+                        .map((definition) => ({
+                            name: definition.name,
+                            ...(definition.description === undefined ? {} : { description: definition.description }),
+                        }));
+                } catch {
+                    customAgents = undefined;
+                }
+            }
+            return {
+                extensionTools: extensionTools
+                    .filter((tool) => agentAllowsTool(selected, tool.definition.name) && toolOpenToAgent(tool, selected?.name))
+                    .map((tool) => ({
+                        name: tool.definition.name,
+                        ...(tool.definition.description === undefined ? {} : { description: tool.definition.description }),
+                        owner: "extension",
+                    })),
+                ...(customAgents === undefined ? {} : { customAgents }),
+            };
+        });
         const readModelSettings = (): ModelTurnSettings =>
             settingsForClient(
                 entry.modelSettings,

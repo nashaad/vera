@@ -35,12 +35,15 @@ import type { MessageChannel } from "../engine/message-channel.ts";
 import {
     historyPageFromEntries,
     type HistoryPageResult,
+    type OverviewData,
+    type OverviewRequest,
 } from "./history-page.ts";
 import type { EngineCommand } from "../engine/timeline-control.ts";
 import {
     scaleProjectionTo,
     type ContextMeasurement,
 } from "../engine/context-measurement.ts";
+import type { ContextInventory } from "../core-extensions/context/context-data.ts";
 
 export class AgentDetachedError extends Error {
     constructor() {
@@ -83,6 +86,10 @@ export interface ResidentAgentOptions {
     readonly historyPageSource?: (
         before: string,
     ) => HistoryPageResult | Promise<HistoryPageResult>;
+    /** Reads the active branch for the session overview at request time. */
+    readonly overviewSource?: (
+        request: OverviewRequest,
+    ) => OverviewData | Promise<OverviewData>;
     /** True when the session file holds messages older than the engine's first live entry. */
     readonly olderHistoryOnDisk?: () => boolean;
     readonly modelCatalogFacts?: () => Pick<HostModelCatalogSettings, "providerCatalogs" | "selectionCleared">;
@@ -167,6 +174,7 @@ export class ResidentAgent {
         seq: 0,
     });
     private lastContext: ContextMeasurement | undefined;
+    private contextInventorySource: (() => ContextInventory | undefined | Promise<ContextInventory | undefined>) | undefined;
     private updatesAfterCheckpoint: AgentUpdate[] = [];
     private currentStatus: AgentStatus = "idle";
     private openRequests = new Map<string, UiRequest>();
@@ -864,6 +872,10 @@ export class ResidentAgent {
         }
     }
 
+    async sessionOverview(request: OverviewRequest): Promise<OverviewData | undefined> {
+        return this.options.overviewSource?.(request);
+    }
+
     async historyPage(before: string): Promise<HistoryPageResult> {
         const fromCheckpoint = historyPageFromEntries(
             this.checkpoint.entries,
@@ -931,6 +943,18 @@ export class ResidentAgent {
 
     get context(): ContextMeasurement | undefined {
         return this.lastContext;
+    }
+
+    /** The session's current tool and delegation catalogs, read only when the context report asks. */
+    setContextInventorySource(source: () => ContextInventory | undefined | Promise<ContextInventory | undefined>): void {
+        this.contextInventorySource = source;
+    }
+
+    get contextReportSource(): { readonly measurement: ContextMeasurement; readonly sequence: number; readonly inventory?: () => ContextInventory | undefined | Promise<ContextInventory | undefined> } | undefined {
+        return this.lastContext === undefined ? undefined : {
+            measurement: this.lastContext, sequence: this.lastSequence,
+            ...(this.contextInventorySource === undefined ? {} : { inventory: this.contextInventorySource }),
+        };
     }
 
     get workRowFacts(): WorkRowFacts {

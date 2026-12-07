@@ -23,7 +23,10 @@ export function repository(): string {
 }
 
 export function addWorktree(repo: string, name: string): string {
-    const path = join(repo, ".worktrees", name);
+    return addWorktreeAt(repo, name, join(repo, ".worktrees", name));
+}
+
+export function addWorktreeAt(repo: string, name: string, path: string): string {
     git(repo, ["worktree", "add", "-q", "-b", name, path]);
     return path;
 }

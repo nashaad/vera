@@ -6,7 +6,7 @@ import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/sett
 const NOW = Date.parse("2026-11-12T12:00:00Z");
 
 function entry(provider: string, model: string): ModelEntry {
-    return { provider, model, label: model, onPareto: false, verified: false, hidden: false, recommended: false, levels: [], available: true };
+    return { provider, model, label: model, verified: false, hidden: false, recommended: false, levels: [], available: true };
 }
 
 function settingsWith(catalog: readonly ModelEntry[]): ModelSettings {

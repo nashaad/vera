@@ -4,12 +4,11 @@ import { createTestRenderer } from "@opentui/core/testing";
 import { modelBrowse, browseModels } from "../../clients/tui/model-browse.ts";
 import { createTuiSettingsPickerView, handleTuiSettingsPickerKey, type TuiSettingsPickerState } from "../../clients/tui/settings-picker.ts";
 import { TUI_ACCENT, TUI_ELEMENT, TUI_MUTED, TUI_TEXT } from "../../clients/tui/palette.ts";
-import { setTuiSettingsPickerCutoff } from "../../clients/tui/settings-picker.ts";
 
 const rows = [
-    { value: "p/a", provider: "p", model: "a", label: "Alpha", description: "", waScore: 1550, pooledRank: 0 },
-    { value: "p/b", provider: "p", model: "b", label: "Beta", description: "", waScore: 1600 },
-    { value: "p/c", provider: "p", model: "c", label: "Gamma", description: "", waScore: 1550, hiddenByDefault: "old" as const },
+    { value: "p/a", provider: "p", model: "a", label: "Alpha", description: "", pooledRank: 0 },
+    { value: "p/b", provider: "p", model: "b", label: "Beta", description: "" },
+    { value: "p/c", provider: "p", model: "c", label: "Gamma", description: "", hiddenByDefault: "old" as const },
 ];
 const base = modelBrowse({ kind: "model", options: rows, allOptions: rows, query: "", selectedIndex: 0 }, "browse");
 const more = { name: "k", ctrl: true };
@@ -51,26 +50,6 @@ test("Clear filters has one blank row above it without adding a keyboard stop", 
     } finally { setup.renderer.destroy(); }
 });
 
-test.each([40, 100])("filter slider uses the existing scale and accepts mouse input at width %i", async (width) => {
-    const setup = await createTestRenderer({ width, height: 30 });
-    const view = createTuiSettingsPickerView(setup.renderer);
-    setup.renderer.root.add(view.surface); view.surface.visible = true;
-    let state = handleTuiSettingsPickerKey({ ...base, modelFocus: "filters" }, { name: "enter" }).state!;
-    state = { ...state, selectedIndex: state.options.findIndex((row) => row.value === "cutoff") };
-    view.onCutoff = (cutoff) => { state = setTuiSettingsPickerCutoff(state, cutoff); view.update(state); };
-    try {
-        view.update(state); await setup.renderOnce();
-        const lines = setup.captureCharFrame().split("\n");
-        const y = lines.findIndex((line) => line.includes("1400") && line.includes("1600"));
-        expect(y).toBeGreaterThan(0);
-        expect(lines.some((line) => line.includes("Any") && line.includes("Smarter"))).toBe(true);
-        await setup.mockMouse.click(lines[y]!.indexOf("1550") + 1, y);
-        expect(state.parent?.intelligenceCutoff).toBe("1550");
-        expect(state.title).toBe("Filter and sort");
-        expect(view.box.screenY + view.box.height).toBeLessThanOrEqual(30);
-    } finally { setup.renderer.destroy(); }
-});
-
 test("the filter menu scrolls to its last action on a small terminal", async () => {
     const setup = await createTestRenderer({ width: 40, height: 20 });
     const view = createTuiSettingsPickerView(setup.renderer);
@@ -86,19 +65,17 @@ test("the filter menu scrolls to its last action on a small terminal", async () 
 });
 
 test("Ctrl+K opens only the highlighted model's actions and returns to the exact picker", () => {
-    for (const modelFocus of ["list", "intelligence"] as const) {
-        const filtered = { ...base, tab: "all" as const, intelligenceCutoff: "1500" as const,
-            query: "p", queryCursor: 0, selectedIndex: 1, modelFocus };
-        const parent = { ...filtered, options: browseModels(filtered) };
-        const menu = handleTuiSettingsPickerKey(parent, more).state!;
-        expect(menu.kind).toBe("model_menu");
-        expect(menu.manageTarget).toBe("model");
-        expect(menu.options.map((row) => row.label)).toEqual(["Add to favorites", "Verify this model"]);
-        expect(handleTuiSettingsPickerKey(menu, { name: "escape" }).state).toBe(parent);
-        expect(handleTuiSettingsPickerKey(menu, more).state).toBe(parent);
-        for (const key of [{ name: "s", ctrl: true }, { name: "y", ctrl: true }, { name: "tab" }, { name: "a" }]) {
-            expect(handleTuiSettingsPickerKey(menu, key)).toEqual({ state: menu, handled: true });
-        }
+    const filtered = { ...base, tab: "all" as const,
+        query: "p", queryCursor: 0, selectedIndex: 1, modelFocus: "list" as const };
+    const parent = { ...filtered, options: browseModels(filtered) };
+    const menu = handleTuiSettingsPickerKey(parent, more).state!;
+    expect(menu.kind).toBe("model_menu");
+    expect(menu.manageTarget).toBe("model");
+    expect(menu.options.map((row) => row.label)).toEqual(["Add to favorites", "Verify this model"]);
+    expect(handleTuiSettingsPickerKey(menu, { name: "escape" }).state).toBe(parent);
+    expect(handleTuiSettingsPickerKey(menu, more).state).toBe(parent);
+    for (const key of [{ name: "s", ctrl: true }, { name: "y", ctrl: true }, { name: "tab" }, { name: "a" }]) {
+        expect(handleTuiSettingsPickerKey(menu, key)).toEqual({ state: menu, handled: true });
     }
     const libraryMenu = handleTuiSettingsPickerKey(base, more).state!;
     expect(libraryMenu.title).toBe("Alpha · p");
@@ -107,7 +84,7 @@ test("Ctrl+K opens only the highlighted model's actions and returns to the exact
 });
 
 test("the Manage models row opens only whole-list actions", () => {
-    const filtered = { ...base, tab: "all" as const, intelligenceCutoff: "1500" as const,
+    const filtered = { ...base, tab: "all" as const,
         query: "p", queryCursor: 0, selectedIndex: 1 };
     const parent = { ...filtered, options: browseModels(filtered), modelFocus: "more" as const };
     let menu = handleTuiSettingsPickerKey(parent, { name: "enter" }).state!;
@@ -119,7 +96,6 @@ test("the Manage models row opens only whole-list actions", () => {
     const revealed = handleTuiSettingsPickerKey(menu, { name: "enter" }).state!;
     expect(revealed.revealAll).toBe(true);
     expect(revealed.query).toBe(parent.query);
-    expect(revealed.intelligenceCutoff).toBe("1500");
     expect(revealed.options[revealed.selectedIndex]?.value).toBe("p/b");
     expect(handleTuiSettingsPickerKey(revealed, { name: "enter" }).state?.options
         .find((row) => row.value === "variants")?.label).toBe("Hide extra variants and older models");
@@ -230,14 +206,4 @@ test("Show, Sort and Provider lists opened from Filter and sort return to it", (
         expect(next.title).toBe("Filter and sort");
         expect(next.options[next.selectedIndex]?.label).toBe(label);
     }
-});
-
-test("Enter on the cutoff row keeps the cutoff and returns to the model list", () => {
-    let state = handleTuiSettingsPickerKey({ ...base, tab: "all", modelFocus: "filters" }, { name: "enter" }).state!;
-    state = { ...state, selectedIndex: state.options.findIndex((row) => row.value === "cutoff") };
-    state = handleTuiSettingsPickerKey(state, { name: "right" }).state!;
-    const home = handleTuiSettingsPickerKey(state, { name: "enter" }).state!;
-    expect(home.kind).toBe("model");
-    expect(home.modelFocus).toBe("list");
-    expect(home.intelligenceCutoff).toBe("1400");
 });

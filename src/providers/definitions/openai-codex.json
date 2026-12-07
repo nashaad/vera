@@ -1,6 +1,6 @@
 {
     "schema_version": 1,
-    "order": 4,
+    "order": 5,
     "id": "openai-codex",
     "label": "OpenAI Codex",
     "short_label": "codex",

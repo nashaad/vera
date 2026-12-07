@@ -67,6 +67,32 @@ test("picker preferences survive other writes", () => {
     expect(loadModelPickerPreferences(path)).toEqual({ view: "standard", scope: "pool", sort: "library" });
 });
 
+test("model picker keys that are no longer read load without error and stay ignored", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "vera-picker-stale-")), "tui.json");
+    writeFileSync(path, JSON.stringify({
+        model_picker: {
+            view: "detailed",
+            scope: "pool",
+            sort: "price",
+            cutoff: "1600",
+            intelligence_cutoff: "1600",
+            intelligenceCutoff: "1600",
+        },
+    }));
+
+    expect(loadModelPickerPreferences(path)).toEqual({
+        view: "detailed",
+        scope: "pool",
+        sort: "price",
+    });
+    saveModelPickerPreferences({ view: "detailed", scope: "pool", sort: "library" }, path);
+    expect(loadModelPickerPreferences(path)).toEqual({
+        view: "detailed",
+        scope: "pool",
+        sort: "library",
+    });
+});
+
 test("a durable agent pane persists with its owner and mention", () => {
     const directory = mkdtempSync(join(tmpdir(), "vera-tui-pane-"));
     const path = join(directory, "tui.json");

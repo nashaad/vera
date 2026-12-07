@@ -119,6 +119,10 @@ export class ToolRuntime {
         };
     }
 
+    hasFileSnapshot(path: string): boolean {
+        return this.fileSnapshots.has(path);
+    }
+
     recordFileSnapshot(path: string, content: string): void {
         this.fileSnapshots.set(path, content);
     }
@@ -138,11 +142,12 @@ export class ToolRuntime {
         path: string,
         content: string,
         requestedPath: string,
+        action: "editing" | "replacing" = "editing",
     ): void {
         const snapshot = this.fileSnapshots.get(path);
         if (snapshot === undefined) {
             throw new Error(
-                `Read ${requestedPath} with the read tool through its last line before editing it.`,
+                `Read ${requestedPath} with the read tool through its last line before ${action} it.`,
             );
         }
         if (snapshot !== content) {

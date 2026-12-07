@@ -1,39 +1,90 @@
-import { browseRows, findModel, matchesQuery, NUMBERED_ROWS, onShortlist, sameModel } from "./catalog.ts";
+import { brandName } from "../../../../src/model/model-names.ts";
+import { allModels, matchesQuery, NUMBERED_ROWS, sameModel, type ModelRef } from "./catalog.ts";
+import { recommendedModels } from "./recommendations.ts";
 import type { EffortLevel, ModelChoice, ModelEntry, ModelSettings } from "./settings.ts";
 
-export const BROWSE_LIMIT = 8;
+export const RECENT_LIMIT = 4;
+export const PROVIDER_ROW_LIMIT = 5;
 
-export interface ShortlistRow {
+export type ModelMenuTab = "all" | "favorites";
+
+export interface MenuModelRow {
     readonly entry: ModelEntry;
     readonly current: boolean;
 }
 
-export interface ModelMenuRows {
-    readonly searching: boolean;
-    // The running model, when it is not on the shortlist and matches the search.
-    readonly running: ModelEntry | undefined;
-    readonly shortlist: readonly ShortlistRow[];
-    // Catalog matches for a search, leaving out the shortlist and the running model.
-    readonly browse: readonly ModelEntry[];
+export interface MenuModelGroup {
+    readonly provider: string;
+    readonly total: number;
+    /** Every model the provider lists, which is the number Settings shows behind its provider filter. */
+    readonly listed: number;
+    readonly rows: readonly MenuModelRow[];
 }
 
-export function buildMenuRows(settings: ModelSettings, choice: ModelChoice | undefined, query: string): ModelMenuRows {
+export interface ModelMenuRows {
+    readonly searching: boolean;
+    readonly search: readonly MenuModelRow[];
+    readonly recommended: readonly MenuModelRow[];
+    readonly shortlist: readonly MenuModelRow[];
+    readonly recent: readonly MenuModelRow[];
+    readonly groups: readonly MenuModelGroup[];
+    readonly catalogTotal: number;
+}
+
+export interface ModelMenuOptions {
+    readonly recent?: readonly ModelRef[];
+    readonly connectedProviders?: ReadonlySet<string>;
+}
+
+export function buildMenuRows(
+    settings: ModelSettings,
+    choice: ModelChoice | undefined,
+    query: string,
+    options: ModelMenuOptions = {},
+): ModelMenuRows {
     const searching = query.trim().length > 0;
-    const found = choice === undefined || onShortlist(settings, choice) ? undefined : findModel(settings, choice);
-    const running = found !== undefined && (!searching || matchesQuery(found, query)) ? found : undefined;
-    const shortlist = browseRows(settings.shortlist, query, "any")
-        // A dropped favorite is not a choice; the one that is running keeps its row.
-        .filter((entry) => entry.available || (choice !== undefined && sameModel(entry, choice)))
-        .map((entry) => ({
-            entry,
-            current: choice !== undefined && sameModel(entry, choice),
-        }));
-    const browse = searching
-        ? browseRows(settings.catalog, query, "any")
-              .filter((entry) => !onShortlist(settings, entry) && (choice === undefined || !sameModel(entry, choice)))
-              .slice(0, BROWSE_LIMIT)
+    const connected = (provider: string): boolean => options.connectedProviders === undefined || options.connectedProviders.has(provider);
+    const row = (entry: ModelEntry): MenuModelRow => ({ entry, current: choice !== undefined && sameModel(entry, choice) });
+    const shown = (entry: ModelEntry): boolean => entry.available && !entry.hidden && connected(entry.provider);
+    const search = searching
+        ? allModels(settings).filter((entry) => entry.available && matchesQuery(entry, query))
+            .filter((entry, index, list) => list.findIndex((candidate) => sameModel(candidate, entry)) === index)
+            .map(row)
         : [];
-    return { searching, running, shortlist, browse };
+    const shortlist = searching ? [] : settings.shortlist
+        .filter((entry) => entry.available || (choice !== undefined && sameModel(entry, choice)))
+        .map(row);
+    const recent: MenuModelRow[] = [];
+    if (!searching) {
+        // History first, then the current model and favorites, so keys 1 to 4
+        // address whichever rows exist.
+        const offer = (entry: ModelEntry | undefined): void => {
+            if (entry === undefined || recent.length >= RECENT_LIMIT) return;
+            if (!shown(entry) || recent.some((candidate) => sameModel(candidate.entry, entry))) return;
+            recent.push(row(entry));
+        };
+        for (const ref of options.recent ?? []) offer(settings.catalog.find((candidate) => sameModel(candidate, ref)));
+        if (choice !== undefined) offer(allModels(settings).find((candidate) => sameModel(candidate, choice)));
+        for (const favorite of settings.shortlist) offer(favorite);
+    }
+    // A recommended pick already in Recent is left out, so the two blocks never show a model twice.
+    const recommended = searching ? [] : recommendedModels(settings.catalog, options.connectedProviders)
+        .filter((entry) => !recent.some((candidate) => sameModel(candidate.entry, entry)))
+        .map(row);
+    const catalog = searching ? [] : allModels(settings).filter(shown);
+    const listed = new Map<string, number>();
+    for (const entry of allModels(settings)) listed.set(entry.provider, (listed.get(entry.provider) ?? 0) + 1);
+    const groups = new Map<string, MenuModelRow[]>();
+    for (const entry of catalog) {
+        const rows = groups.get(entry.provider) ?? [];
+        rows.push(row(entry));
+        groups.set(entry.provider, rows);
+    }
+    return {
+        searching, search, recommended, shortlist, recent,
+        groups: [...groups].map(([provider, rows]) => ({ provider, total: rows.length, listed: listed.get(provider) ?? rows.length, rows })),
+        catalogTotal: searching ? search.length : catalog.length,
+    };
 }
 
 // True when favorites exist and none of them can run, so a bare "no favorites" would lie.
@@ -41,18 +92,24 @@ export function allFavoritesUnavailable(settings: ModelSettings): boolean {
     return settings.shortlist.length > 0 && settings.shortlist.every((entry) => !entry.available);
 }
 
-// The rows the arrow keys step through, top to bottom. Unavailable shortlist rows are skipped.
-export function pickOrder(rows: ModelMenuRows): readonly ModelEntry[] {
-    const picks: ModelEntry[] = [];
-    if (rows.running !== undefined) picks.push(rows.running);
-    for (const row of rows.shortlist) {
-        if (row.entry.available) picks.push(row.entry);
-    }
-    picks.push(...rows.browse);
-    return picks;
+export function pickOrder(
+    rows: ModelMenuRows,
+    tab: ModelMenuTab = "all",
+    openGroups?: ReadonlySet<string>,
+    recommendedOpen = true,
+): readonly MenuModelRow[] {
+    if (rows.searching) return rows.search.filter((row) => row.entry.available);
+    if (tab === "favorites") return rows.shortlist.filter((row) => row.entry.available);
+    const groups = rows.groups
+        .filter((group) => openGroups === undefined || openGroups.has(group.provider))
+        .flatMap((group) => group.rows.slice(0, PROVIDER_ROW_LIMIT));
+    // Recent is filled from the same models the later sections list, so each model is walked once.
+    return [...rows.recent, ...(recommendedOpen ? rows.recommended : []), ...groups]
+        .filter((row, index, list) => row.entry.available
+            && list.findIndex((candidate) => sameModel(candidate.entry, row.entry)) === index);
 }
 
-// Keys 1 to NUMBERED_ROWS address the shortlist only while the search is empty.
+// Keys 1 to NUMBERED_ROWS address the recent rows only while the search is empty.
 export function numberKeySlot(key: string, searching: boolean): number | undefined {
     if (searching) return undefined;
     const value = Number(key);
@@ -67,13 +124,7 @@ export function moveFocus(count: number, current: number | undefined, step: 1 | 
 }
 
 export function providerLabel(settings: ModelSettings, provider: string): string {
-    return settings.providers?.find((entry) => entry.id === provider)?.label ?? provider;
-}
-
-// A shortlist row shows the model's default effort; rows from outside the shortlist show the provider.
-export function shortlistSub(settings: ModelSettings, entry: ModelEntry): string {
-    if (entry.defaultLevel === undefined) return providerLabel(settings, entry.provider);
-    return levelLabel(entry.levels, entry.defaultLevel);
+    return settings.providers?.find((entry) => entry.id === provider)?.label ?? brandName(provider) ?? provider;
 }
 
 export function rowTitle(settings: ModelSettings, entry: ModelEntry): string {

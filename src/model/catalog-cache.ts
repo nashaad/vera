@@ -3,6 +3,7 @@ import {
     mkdirSync,
     readdirSync,
     renameSync,
+    unlinkSync,
     writeFileSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -144,11 +145,22 @@ export function listDiscoveredProviders(
             .filter((name) =>
                 name.endsWith(".json")
                 && !name.startsWith(".")
-                && name !== "webdev-arena.json"
             )
             .map((name) => name.slice(0, -".json".length));
     } catch {
         return [];
+    }
+}
+
+/** The arena snapshot older builds wrote here. A catalog refresh clears it. */
+export function removeStaleArenaSnapshot(
+    options: ProviderCatalogCacheOptions = {},
+): void {
+    const directory = options.cacheDir ?? providerCatalogCacheDir();
+    try {
+        unlinkSync(join(directory, "webdev-arena.json"));
+    } catch {
+        // Nothing there to remove.
     }
 }
 

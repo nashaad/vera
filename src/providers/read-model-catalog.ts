@@ -1,5 +1,6 @@
 import type { ProviderCatalog } from "../model/catalog-shape.ts";
 import { providerHttpReason } from "./http-error.ts";
+import { modelNameFromId } from "../model/model-names.ts";
 
 export function providerEndpointError(value: string): string | undefined {
     let url: URL;
@@ -47,7 +48,7 @@ export async function readModelCatalog(options: ReadModelCatalogOptions): Promis
         } else for (const row of body.data) {
             if (typeof row?.id !== "string" || row.id.length === 0) continue;
             models.set(row.id, { id: row.id, label: typeof row.display_name === "string" ? row.display_name
-                : typeof row.name === "string" ? row.name : row.id, levels: [] });
+                : typeof row.name === "string" ? row.name : modelNameFromId(row.id), levels: [] });
         }
         const following: string | undefined = options.protocol === "anthropic-messages" && body.has_more && body.last_id
             ? `${endpoint}?after_id=${encodeURIComponent(body.last_id)}` : undefined;

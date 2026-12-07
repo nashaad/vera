@@ -41,7 +41,7 @@ describe("Arc schema migration", () => {
         `);
         const indexes = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE tbl_name = 'tasks' AND type IN ('index', 'trigger') ORDER BY name").all();
         migrate(db, "crow", "ship");
-        expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 8 });
+        expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 9 });
         expect(db.query("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
         expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
         expect(db.query("SELECT number, brief, status, target_date, archived_at FROM projects WHERE name = 'Personal'").get()).toEqual({ number: 12, brief: 'keep', status: 'in_progress', target_date: '2030-01-01', archived_at: null });
@@ -64,7 +64,7 @@ describe("Arc schema migration", () => {
         ]);
         const after = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE tbl_name = 'tasks' AND type IN ('index', 'trigger') ORDER BY name").all();
         expect(after.filter(row => ![
-            'tasks_epic', 'tasks_epic_progress', 'tasks_project_progress', 'tasks_kind_filter', 'tasks_status_filter',
+            'task_queue_project_update', 'tasks_epic', 'tasks_epic_progress', 'tasks_project_progress', 'tasks_kind_filter', 'tasks_status_filter',
             'tasks_topic_filter', 'tasks_assignee_filter',
         ].includes(row.name))).toEqual(indexes);
         db.exec("UPDATE tasks SET status = 'needs_breakdown' WHERE id = 1");

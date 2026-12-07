@@ -36,7 +36,7 @@ function writeFlags(home: string, text: string): string {
 
 test("@core every optional part has one flag, and core parts have none", () => {
     expect([...FLAG_KEYS].sort()).toEqual([
-        "arc", "browser", "buildLine", "changes", "configure", "contextPill", "coverage", "customize", "devices", "diagnostics",
+        "arc", "browser", "buildLine", "changes", "configure", "contextPill", "coverage", "customize", "devices", "diagnostics", "discover",
         "doctor", "extensions", "failures", "files", "nudges", "output", "plan", "review", "search", "searchAll",
         "showReasoning", "tour", "work",
     ]);
@@ -49,6 +49,7 @@ test("@core packaged defaults hide the developer group and keep shipped behavior
     for (const spec of FLAG_SPECS.filter((entry) => entry.group === "developer")) expect(packaged[spec.key]).toBe("off");
     expect(packaged.showReasoning).toBe("off");
     expect(packaged.browser).toBe("on");
+    expect(packaged.discover).toBe("off");
     for (const key of ["search", "work", "customize", "arc", "review", "changes", "plan", "files", "output", "contextPill", "doctor"] as const) {
         expect(packaged[key]).toBe("auto");
     }
@@ -63,7 +64,7 @@ test("@core development defaults turn the developer group on and leave the windo
 test("@core only parts with an auto condition offer auto", () => {
     const withoutAuto = FLAG_SPECS.filter((spec) => !spec.auto).map((spec) => spec.key).sort();
     expect(withoutAuto).toEqual([
-        "browser", "buildLine", "configure", "coverage", "devices", "diagnostics", "extensions", "failures", "nudges",
+        "browser", "buildLine", "configure", "coverage", "devices", "diagnostics", "discover", "extensions", "failures", "nudges",
         "searchAll", "showReasoning", "tour",
     ]);
 });
@@ -165,7 +166,8 @@ test("@core saving writes only what was chosen, keeps keys it does not know, and
 test("a saved choice survives a new store on the same file, in either build", () => {
     const home = trialHome();
     const path = flagsPath(home);
-    new FlagsStore(path, false).update({ tour: "off", arc: "on" });
+    new FlagsStore(path, false).update({ tour: "off", arc: "on", discover: "on" });
+    expect(new FlagsStore(path, true).read().discover).toBe("on");
     expect(new FlagsStore(path, true).read().arc).toBe("on");
     expect(new FlagsStore(path, false).read().tour).toBe("off");
     expect(new FlagsStore(path, true).read().tour).toBe("off");

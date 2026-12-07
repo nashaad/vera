@@ -30,8 +30,6 @@ export interface ModelTurnSettings {
     readonly availableModels?: readonly AvailableModel[];
     readonly refreshableProviders?: readonly string[];
     readonly pooled?: readonly PooledModel[];
-    /** WebDev Arena snapshot date the TUI prints in Help (`YYYY-MM-DD`). The client must not read the cache itself. */
-    readonly webdevArenaSnapshot?: string;
     readonly contextWindow?: number;
     readonly modelContextWindow?: number;
     readonly contextLimit?: number;
@@ -179,8 +177,6 @@ export function isModelTurnSettings(value: unknown): value is ModelTurnSettings 
         && (settings.pooled === undefined
             || (Array.isArray(settings.pooled)
                 && settings.pooled.every(isPooledModel)))
-        && (settings.webdevArenaSnapshot === undefined
-            || typeof settings.webdevArenaSnapshot === "string")
         && (settings.contextWindow === undefined
             || (Number.isSafeInteger(settings.contextWindow)
                 && (settings.contextWindow as number) > 0))
@@ -401,9 +397,8 @@ function isAvailableModel(value: unknown): boolean {
                 && (model.contextWindow as number) > 0))
         && (model.refreshable === undefined
             || typeof model.refreshable === "boolean")
+        && isOptionalRecommendation(model)
         && isOptionalModelPricing(model.pricing)
-        && isOptionalWaScore(model.waScore)
-        && (model.onPareto === undefined || typeof model.onPareto === "boolean")
         && (model.imageSupport === undefined
             || typeof model.imageSupport === "boolean")
         && isLevelList(model.levels)
@@ -423,19 +418,25 @@ function isPooledModel(value: unknown): boolean {
             || typeof model.poolName === "string")
         && typeof model.available === "boolean"
         && typeof model.verified === "boolean"
+        && isOptionalRecommendation(model)
         && (model.description === undefined
             || typeof model.description === "string")
         && (model.contextWindow === undefined
             || (Number.isSafeInteger(model.contextWindow)
                 && (model.contextWindow as number) > 0))
         && isOptionalModelPricing(model.pricing)
-        && isOptionalWaScore(model.waScore)
-        && (model.onPareto === undefined || typeof model.onPareto === "boolean")
         && (model.imageSupport === undefined
             || typeof model.imageSupport === "boolean")
         && isLevelList(model.levels)
         && (model.defaultLevel === undefined
             || typeof model.defaultLevel === "string");
+}
+
+function isOptionalRecommendation(model: Record<string, unknown>): boolean {
+    return (model.recommended === undefined || typeof model.recommended === "boolean")
+        && (model.role === undefined || (typeof model.role === "string" && model.role.trim().length > 0))
+        && (model.recommendedOrder === undefined
+            || (Number.isSafeInteger(model.recommendedOrder) && (model.recommendedOrder as number) >= 0));
 }
 
 function isOptionalModelPricing(value: unknown): boolean {
@@ -449,11 +450,6 @@ function isOptionalModelPricing(value: unknown): boolean {
         && (pricing.cache === undefined || isNonNegativeFinite(pricing.cache))
         && (pricing.cacheWrite === undefined
             || isNonNegativeFinite(pricing.cacheWrite));
-}
-
-function isOptionalWaScore(value: unknown): boolean {
-    return value === undefined
-        || (typeof value === "number" && Number.isFinite(value));
 }
 
 function isNonNegativeFinite(value: unknown): boolean {

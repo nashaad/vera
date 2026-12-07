@@ -11,7 +11,6 @@ import type {
     ReasoningLevelId,
 } from "../../src/model/catalog-shape.ts";
 import { formatBlendedRate, formatListedRates } from "../../src/model/listed-rates.ts";
-import { type IntelligenceCutoff } from "../../src/model/intelligence-cutoff.ts";
 import type { ApprovalMode } from "../../src/engine/permissions.ts";
 import type { ProviderAnswerState } from "../../src/providers/onboarding.ts";
 import type { ProviderAccessKind } from "../../src/providers/registry.ts";
@@ -185,9 +184,7 @@ export interface TuiSettingsPickerOption {
     readonly poolName?: string;
     readonly unavailable?: boolean;
     readonly images?: boolean;
-    readonly waScore?: number;
     readonly pricing?: ModelPricing;
-    readonly onPareto?: boolean;
     readonly unverified?: boolean;
     readonly verificationError?: string;
     readonly hiddenByDefault?: ReductionReason;
@@ -321,7 +318,7 @@ export interface TuiExtensionPickerAction {
     readonly button?: boolean;
 }
 
-export type ModelBrowseSection = "scope" | "sort" | "search" | "intelligence" | "list" | "more" | "view" | "providers" | "filters";
+export type ModelBrowseSection = "scope" | "sort" | "search" | "list" | "more" | "view" | "providers" | "filters";
 
 /** How Switch model orders the models inside each provider group. */
 export type ModelBrowseSort = "library" | "az" | "price";
@@ -366,8 +363,7 @@ export interface TuiSettingsPickerState {
         | "list_action"
         | "detail"
         | "page_entry"
-        | "page"
-        | "intelligence";
+        | "page";
     readonly modelPageIndex?: number;
     readonly modelCatalogUnavailable?: boolean;
     readonly modelActionIndex?: number;
@@ -378,7 +374,6 @@ export interface TuiSettingsPickerState {
     readonly configuredRequestOptions?: readonly string[];
     readonly assignmentOptions?: readonly TuiSettingsPickerOption[];
     readonly actionOptions?: readonly TuiSettingsPickerOption[];
-    readonly webdevArenaSnapshot?: string;
     readonly canUndoPoolChange?: boolean;
     readonly enterDisposition?: TuiSessionLeaveDisposition;
     readonly ignoreEnter?: boolean;
@@ -397,7 +392,6 @@ export interface TuiSettingsPickerState {
     readonly assignedModels?: readonly string[];
     readonly assignmentAllowsSelf?: boolean;
     readonly revealAll?: boolean;
-    readonly intelligenceCutoff?: IntelligenceCutoff;
     readonly browseSort?: ModelBrowseSort;
     readonly browseView?: "standard" | "detailed";
     readonly browseProvider?: string;
@@ -631,7 +625,6 @@ export interface TuiSettingsPickerView {
             readonly status: "running" | "passed" | "failed" | "skipped";
         }[];
     };
-    onCutoff?: (cutoff?: IntelligenceCutoff) => void;
     onMore?: () => void;
     onBrowseAction?: (section: ModelBrowseSection) => void;
     onScope?: () => void;

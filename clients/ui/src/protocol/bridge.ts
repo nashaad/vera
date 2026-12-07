@@ -11,8 +11,10 @@ import type {
     ScheduleListResult,
 } from "./palette-sources.ts";
 import type { HostArcOperationResults } from "../../../../src/host/arc-result-types.ts";
+import type { ProviderDeclarationProtocol } from "../../../../src/providers/definitions.ts";
 import type { LayoutState } from "../layout/model.ts";
 import type { MessageSessionsOrigin, MessageSessionsResult } from "./message-sessions.ts";
+import type { ContextReportRequest, ContextReportResult } from "./context-report.ts";
 import type { PluginInstallPreview, PluginInstallResult as InstalledPluginResult } from "./plugin-install.ts";
 import type { AssignAllResult, AssignmentChange, AssignmentsResult, AssignmentWriteResult } from "./assignments.ts";
 import type { IncludedExtensionsResult } from "./included-extensions.ts";
@@ -354,14 +356,14 @@ export interface ProviderStatus {
     readonly enabled: boolean;
     readonly connected_by?: "key" | "browser" | "environment" | "none";
     readonly endpoint?: string;
-    readonly protocol?: "openai-chat" | "anthropic-messages";
+    readonly protocol?: ProviderDeclarationProtocol;
     readonly custom: boolean;
 }
 export interface ProviderSave {
     readonly provider: string;
     readonly key: string;
     readonly endpoint: string;
-    readonly protocol: "openai-chat" | "anthropic-messages";
+    readonly protocol: ProviderDeclarationProtocol;
     readonly custom: boolean;
     readonly editing?: string;
 }
@@ -440,6 +442,7 @@ export interface DesktopBridge {
     // With notesOffer true the session may offer to keep notes; the host fixes that when it creates the session.
     createSession(workspace: string | undefined, approvalMode?: string, notesOffer?: boolean): Promise<CreateSessionResult>;
     messageSessions(sessionIds: readonly string[], text: string, origin: MessageSessionsOrigin): Promise<MessageSessionsResult>;
+    contextReport(agentId: string, request: ContextReportRequest): Promise<ContextReportResult>;
     // The host's models, shortlist and connected providers for a folder, or the host's own folder.
     readModelSettings(workspace?: string): Promise<HostModelsResult>;
     listProviders(): Promise<ProviderListResult>;
@@ -493,6 +496,8 @@ export interface DesktopBridge {
     cancelAnnexFileSave(ticket: string): Promise<void>;
     // Opens an annex path in the system browser; false when there is no annex to open it on.
     openAnnexPage(path: string): Promise<boolean>;
+    // Opens an http or https address in the system browser; false when it was refused.
+    openExternalUrl(url: string): Promise<boolean>;
     browser(command: string, value?: string | number | boolean | null | BrowserBounds | BrowserHandoffAnswer | BrowserToolsApproval): Promise<BrowserState>;
     searchBrowserFind(query: string): void;
     moveBrowserFind(forward: boolean): void;

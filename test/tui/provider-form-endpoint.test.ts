@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import { createTestRenderer } from "@opentui/core/testing";
 
 import { endpointFormDeclaration } from "../../clients/tui/main/provider-forms.ts";
-import { createTuiProviderFormView } from "../../clients/tui/settings-picker-provider-form.ts";
+import {
+    createTuiProviderFormView,
+    startTuiProviderForm,
+} from "../../clients/tui/settings-picker-provider-form.ts";
 import { findConfiguredProvider, type ProviderDescriptor } from "../../src/providers/registry.ts";
 
 function shipped(id: string): ProviderDescriptor {
@@ -29,11 +32,42 @@ test("a provider whose catalog is OpenAI-shaped stays on openai-chat", () => {
     expect(declaration.credential).toBe("api_key");
 });
 
+test("the OpenAI provider carries the Responses protocol into its form", () => {
+    const declaration = endpointFormDeclaration("openai", shipped("openai"), "sk-openai-key");
+
+    expect(declaration.protocol).toBe("openai-responses");
+    expect(declaration.shipped).toBe(true);
+});
+
 test("a credentialless provider is edited without a key field", () => {
     const declaration = endpointFormDeclaration("ollama", shipped("ollama"), undefined);
 
     expect(declaration.credential).toBe("none");
     expect(declaration.apiKey).toBeUndefined();
+});
+
+test("a shipped provider's fixed protocol row shows the protocol", async () => {
+    const setup = await createTestRenderer({ width: 120, height: 34 });
+    const view = createTuiProviderFormView(setup.renderer);
+    setup.renderer.root.add(view.surface);
+    view.surface.visible = true;
+    try {
+        view.update(startTuiProviderForm(undefined, {
+            id: "openai",
+            baseUrl: "https://api.openai.com/v1",
+            protocol: "openai-responses",
+            credential: "api_key",
+            shipped: true,
+        }));
+        await setup.flush();
+        const frame = setup.captureCharFrame();
+
+        expect(frame).toContain("Protocol");
+        expect(frame).toContain("OpenAI responses");
+        expect(frame).not.toContain("Anthropic");
+    } finally {
+        setup.renderer.destroy();
+    }
 });
 
 test("the card keeps its rows when a long provider error appears", async () => {

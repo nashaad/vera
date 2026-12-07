@@ -27,6 +27,7 @@ export const SHOW_ROWS: readonly ShowRow[] = [
     { key: "files", name: "Files", description: `The Files pane and its menu entry. ${AUTO} them on New Chat and in a session that has a folder.` },
     { key: "output", name: "Output", description: `The Output panel and its toggle. ${AUTO} them once the connection log holds a warning or an error.` },
     { key: "browser", name: "Browser", description: "The Browser pane and its commands." },
+    { key: "discover", name: "Discover", description: "The Discover pane and its sidebar entry." },
     { key: "contextPill", name: "Context use", description: `Context use in the title bar. ${AUTO} it once the open session has reported it.` },
     { key: "showReasoning", name: "Reasoning", description: "The model's reasoning text in the transcript." },
     { key: "doctor", name: OVERLAY_COMMANDS.doctor.title, description: `The health check in the Help menu and the palette. ${AUTO} it once the connection to the host has failed.` },

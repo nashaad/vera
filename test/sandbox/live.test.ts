@@ -392,6 +392,143 @@ test("@core git add and commit work in a linked worktree while its shared hooks 
     await sandbox.dispose();
 });
 
+test("@core a worktree nested under the workspace is writable and can commit", async () => {
+    if (!mac) return;
+    const root = mkdtempSync(join(homedir(), ".vera-sandbox-git-"));
+    directories.push(root);
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    writeFileSync(join(root, "a.txt"), "a\n");
+    execFileSync("git", ["add", "a.txt"], { cwd: root });
+    execFileSync(
+        "git",
+        ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "base"],
+        { cwd: root },
+    );
+    const worktree = join(root, ".worktrees", "nested");
+    execFileSync(
+        "git",
+        ["worktree", "add", "-q", "-b", "nested", worktree],
+        { cwd: root },
+    );
+    const sandbox = new SandboxManager({
+        config: () => ({
+            enabled: true,
+            network: "open",
+            allowed_domains: [],
+        }),
+        permissionRules: () => [],
+        log: () => {},
+    });
+    const registry = new ManagedProcessRegistry({ sandbox });
+    const scope = registry.scope("live");
+    const committed = await scope.run({
+        command: `printf 'x\\n' > ${shellPath(join(worktree, "f.txt"))}`
+            + ` && git -C ${shellPath(worktree)} add f.txt`
+            + ` && git -C ${shellPath(worktree)}`
+            + " -c user.email=a@b -c user.name=a commit -qm two",
+        cwd: root,
+        env: { ...process.env },
+        interactive: false,
+        sandbox: { sessionId: "live", toolCallId: "call-1" },
+    });
+    expect(committed.kind).toBe("exited");
+    if (committed.kind !== "exited") return;
+    expect(committed.snapshot.output).not.toContain("Blocked by sandbox:");
+    expect(committed.snapshot.exitCode).toBe(0);
+    expect(
+        execFileSync("git", ["log", "--oneline", "-1"], {
+            cwd: worktree,
+            encoding: "utf8",
+        }),
+    ).toContain("two");
+
+    const vera = join(worktree, ".vera");
+    mkdirSync(join(vera, "rules"), { recursive: true });
+    const config = join(vera, "config.json");
+    const rules = join(vera, "rules");
+    writeFileSync(config, "keep-config\n");
+    writeFileSync(join(rules, "keep.md"), "keep-rule\n");
+    const blocked = await scope.run({
+        command: `printf 'changed\\n' > ${shellPath(config)}`
+            + `; rm -f ${shellPath(config)}`
+            + `; mv ${shellPath(rules)} ${shellPath(join(vera, "rules-old"))}`
+            + `; printf 'ok\\n' > ${shellPath(join(vera, "other.txt"))}`,
+        cwd: root,
+        env: { ...process.env },
+        interactive: false,
+        sandbox: { sessionId: "live", toolCallId: "call-2" },
+    });
+    expect(blocked.kind).toBe("exited");
+    if (blocked.kind !== "exited") return;
+    expect(blocked.snapshot.output).toContain("Blocked by sandbox:");
+    expect(readFileSync(config, "utf8")).toBe("keep-config\n");
+    expect(readFileSync(join(rules, "keep.md"), "utf8")).toBe("keep-rule\n");
+    expect(existsSync(join(vera, "rules-old"))).toBe(false);
+    expect(readFileSync(join(vera, "other.txt"), "utf8")).toBe("ok\n");
+
+    const renamed = await scope.run({
+        command: `mv ${shellPath(vera)} ${shellPath(join(worktree, ".vera-old"))}`,
+        cwd: root,
+        env: { ...process.env },
+        interactive: false,
+        sandbox: { sessionId: "live", toolCallId: "call-3" },
+    });
+    expect(renamed.kind).toBe("exited");
+    if (renamed.kind !== "exited") return;
+    expect(renamed.snapshot.output).toContain("Blocked by sandbox:");
+    expect(existsSync(join(worktree, ".vera-old"))).toBe(false);
+    await sandbox.dispose();
+});
+
+test("@core a worktree not nested under the workspace stays blocked", async () => {
+    if (!mac) return;
+    const root = mkdtempSync(join(homedir(), ".vera-sandbox-git-"));
+    directories.push(root);
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    writeFileSync(join(root, "a.txt"), "a\n");
+    execFileSync("git", ["add", "a.txt"], { cwd: root });
+    execFileSync(
+        "git",
+        ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "base"],
+        { cwd: root },
+    );
+    const workspace = join(root, "src");
+    mkdirSync(workspace);
+    const worktree = join(root, "wt");
+    execFileSync(
+        "git",
+        ["worktree", "add", "-q", "-b", "outside", worktree],
+        { cwd: root },
+    );
+    const sandbox = new SandboxManager({
+        config: () => ({
+            enabled: true,
+            network: "open",
+            allowed_domains: [],
+        }),
+        permissionRules: () => [{
+            name: "allow the checkout",
+            when: { path: root },
+            then: "allow",
+        }],
+        log: () => {},
+    });
+    const registry = new ManagedProcessRegistry({ sandbox });
+    const blocked = await registry.scope("live").run({
+        command: `printf 'x\\n' > ${shellPath(join(worktree, "f.txt"))}`,
+        cwd: workspace,
+        env: { ...process.env },
+        interactive: false,
+        sandbox: { sessionId: "live", toolCallId: "call-1" },
+    });
+    expect(blocked.kind).toBe("exited");
+    if (blocked.kind !== "exited") return;
+    expect(blocked.snapshot.exitCode).not.toBe(0);
+    expect(blocked.snapshot.output).toContain("Blocked by sandbox:");
+    expect(existsSync(join(worktree, "f.txt"))).toBe(false);
+    await sandbox.dispose();
+});
+
 test("@core a fenced sandbox reads the workspace and read roots and denies the rest of the disk", async () => {
     if (!mac) return;
     // /private/tmp is not on the fixed readable list, unlike the system temp folder.

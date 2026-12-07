@@ -126,7 +126,7 @@
     color: var(--vera-diff-removed);
 }
 
-.location .view-body:has(> .review) {
+.view > .view-body:not([hidden]):has(> .review) {
     display: flex;
     flex-direction: column;
     overflow: hidden;

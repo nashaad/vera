@@ -37,7 +37,7 @@ export function pickerRows(settings: ModelSettings, query: string, exclude: Read
     const favorites = settings.shortlist.filter((entry) =>
         entry.available && !exclude.has(entryKey(entry)) && matchesQuery(entry, query));
     const favorite = new Set(settings.shortlist.map(entryKey));
-    const matches = browseRows(settings.catalog, query, "any")
+    const matches = browseRows(settings.catalog, query)
         .filter((entry) => !favorite.has(entryKey(entry)) && !exclude.has(entryKey(entry)));
     return { favorites, others: matches.slice(0, OTHER_LIMIT), more: Math.max(0, matches.length - OTHER_LIMIT) };
 }

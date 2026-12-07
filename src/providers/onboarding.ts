@@ -8,7 +8,7 @@ import {
     type PoolFile,
 } from "../model/pool-file.ts";
 import { isSelectable } from "../model/pool-policy.ts";
-import type { AuthStorage } from "./auth-storage.ts";
+import { hasMatchingCredential, type AuthStorage } from "./auth-storage.ts";
 import type { ProviderDescriptor } from "./registry.ts";
 
 /** Which gate is still open. `ready` means a model has answered and no onboarding surface belongs anywhere. */
@@ -51,7 +51,11 @@ export function holdsCredential(
         // OLLAMA_HOST is an address, not a key.
         return false;
     }
-    if (input.authStorage?.getCredential(provider.id) !== undefined) {
+    if (hasMatchingCredential(
+        input.authStorage,
+        provider.id,
+        provider.credential,
+    )) {
         return true;
     }
     const env = input.env ?? process.env;

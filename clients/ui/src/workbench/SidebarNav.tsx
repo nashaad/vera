@@ -5,6 +5,8 @@ import type { SavedFilter } from "../../../../packages/arc/src/types.ts";
 import { NAVIGATION_COMMANDS } from "../commands/navigation-commands.ts";
 import { BellIcon, BlocksIcon, ChevronRightIcon, ComposeIcon, FolderIcon, ListIcon, PageIcon, SearchIcon, SquareIcon, type IconProps } from "../components/Icons.tsx";
 import { extensionPages } from "../pagepane/kinds.ts";
+import { DISCOVER_PAGE_PATH } from "../../../../extensions/discover/placement.ts";
+import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { useRouter } from "../pages/router.tsx";
 import type { PageKind } from "../pages/routes.ts";
@@ -43,6 +45,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
     const { annex, open } = usePageLinks();
     const { connection } = useViewEnvironment();
     const visible = useVisibility();
+    const flags = useDesktopFlags();
     const waiting = waitingCount(connection.sessionRows ?? []);
     const [pendingFilterFocus, setPendingFilterFocus] = useState<PendingFilterFocus | null>(null);
 
@@ -82,7 +85,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                     ) : null}
                 </button>
             ))}
-            {extensionPages(annex?.pages ?? []).map((page) => {
+            {extensionPages(annex?.pages ?? []).filter((page) => page.path !== DISCOVER_PAGE_PATH || flags.discover === "on").map((page) => {
                 const active = route.kind === "extension" && route.path === page.path;
                 return (
                     <button

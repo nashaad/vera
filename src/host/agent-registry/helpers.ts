@@ -115,8 +115,6 @@ import {
     availableModelsWithLevels,
     type PooledModel,
 } from "../../model/catalog-view.ts";
-import { withListedFacts } from "../../model/listed-facts.ts";
-import { readWebDevArenaSnapshot } from "../../model/webdev-arena.ts";
 import { projectTranscript } from "../../engine/protocol.ts";
 import type {
     AgentInboxEffect,
@@ -343,14 +341,10 @@ export function settingsForClient(
     const admitted = admittedAsked.filter((level) => efforts.includes(level));
     const served = admitted.length > 0 && reasoningEffort !== undefined
         && admittedAsked.includes(reasoningEffort);
-    const listed = withListedFacts(
-        availableModelsWithLevels(models, {
-            ...catalog,
-            ...(repoRoot === undefined ? {} : { repoRoot }),
-        }),
-        pooled,
-        { snapshot: readWebDevArenaSnapshot(catalog.cacheDir) },
-    );
+    const available = availableModelsWithLevels(models, {
+        ...catalog,
+        ...(repoRoot === undefined ? {} : { repoRoot }),
+    });
     return {
         ...rest,
         ...(settings.model === "" ? { selectionCleared: true } : {}),
@@ -361,18 +355,15 @@ export function settingsForClient(
             ? { requestedReasoningEffort }
             : {}),
         availableReasoningEfforts: admitted,
-        availableModels: listed.available,
+        availableModels: available,
         ...(providerCatalogs === undefined ? {} : { providerCatalogs }),
         refreshableProviders: refreshableProviders
             ?? [...new Set(models.flatMap((model) =>
                 model.refreshable === true ? [model.provider] : []
             ))],
-        pooled: listed.pooled,
+        pooled,
         ...(subagentDefault === undefined ? {} : { subagentDefault }),
         ...(reviewerDefault === undefined ? {} : { reviewerDefault }),
-        ...(listed.webdevArenaSnapshot === undefined
-            ? {}
-            : { webdevArenaSnapshot: listed.webdevArenaSnapshot }),
         ...(contextWindow === undefined ? {} : { contextWindow }),
         ...(modelContextWindow === undefined
             ? {}

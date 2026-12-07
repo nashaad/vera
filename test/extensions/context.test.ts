@@ -13,6 +13,7 @@ import {
     instructionBudgetNotice,
     snapshotInstructionBudget,
 } from "../../src/core-extensions/context/context-report.ts";
+import { categoryLabel } from "../../src/core-extensions/context/context-data.ts";
 import {
     configuredInstructionBudget,
     DEFAULT_INSTRUCTION_BUDGET_TOKENS,
@@ -180,6 +181,19 @@ test("a large tool result is named even without an instructions section", () => 
     const markdown = contextReportMarkdown(snapshot, false, 72);
     expect(markdown).toContain("read Vera 2 - In flight.md is 17k (100% of used).");
     expect(markdown).not.toContain("## INSTRUCTIONS");
+});
+
+test("only the host skills contribution is Skills", () => {
+    const contribution = {
+        kind: "prompt_contribution" as const,
+        owner: "host",
+        source: "stable" as const,
+        displayName: "catalog",
+        count: 1,
+        estimatedTokens: 10,
+    };
+    expect(categoryLabel({ ...contribution, id: "host.skills" })).toBe("Skills");
+    expect(categoryLabel({ ...contribution, id: "plugin.skill-pack" })).toBe("System prompt");
 });
 
 test("agent instructions are Instructions, not Custom agents", () => {
@@ -560,7 +574,8 @@ test("/context shows one red budget line with the biggest file and drops the per
     expect(lines[warning - 1]).toContain("8.1k");
     expect(lines[warning + 1]).toBe("");
     expect(lines[warning + 2]).toContain("house-style.md");
-    expect(lines.find((line) => line.startsWith("Instructions"))).toContain("8.1k");
+    expect(lines.find((line) => line.startsWith("Instructions"))).toContain("7.4k");
+    expect(lines.find((line) => line.startsWith("Skills"))).toContain("700");
     expect(markdown).not.toContain("rides every turn");
 });
 

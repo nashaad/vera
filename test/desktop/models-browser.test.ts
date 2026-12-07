@@ -3,10 +3,11 @@ import { describe, expect, test } from "bun:test";
 import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
 import {
     ANY_PROVIDER,
-    cutoffLabel,
+    BROWSER_TABS,
     entryKey,
     fromProvider,
     modelFacts,
+    modelCountText,
     pickSelection,
     probeLine,
     providerOrder,
@@ -17,7 +18,6 @@ function entry(overrides: Partial<ModelEntry> = {}): ModelEntry {
         provider: "vera-test",
         model: "fast-one",
         label: "Fast One",
-        onPareto: false,
         verified: true,
         hidden: false,
         recommended: false,
@@ -44,16 +44,12 @@ function value(rows: ReturnType<typeof modelFacts>, label: string): string | und
 }
 
 describe("modelFacts", () => {
-    test("states the blended price with the 3 to 1 weighting", () => {
+    test("omits scores, prices and front while keeping context", () => {
         const rows = modelFacts(entry({ pricing: { input: 3, output: 15 } }), false);
-        expect(value(rows, "Blended price")).toBe("$6 per M, 3:1 in:out");
-        expect(value(rows, "Listed price")).toBe("$3 in, $15 out");
-    });
-
-    test("reports a missing price, score and context as not listed", () => {
-        const rows = modelFacts(entry(), false);
-        expect(value(rows, "Blended price")).toBe("Not listed");
-        expect(value(rows, "WA score")).toBe("Not listed");
+        expect(rows.map((row) => row.label)).not.toContain("Blended price");
+        expect(rows.map((row) => row.label)).not.toContain("Listed price");
+        expect(rows.map((row) => row.label)).not.toContain("WA score");
+        expect(rows.map((row) => row.label)).not.toContain("Front");
         expect(value(rows, "Context")).toBe("Not listed");
     });
 
@@ -72,11 +68,6 @@ describe("modelFacts", () => {
         expect(value(modelFacts(entry(), false), "Images")).toBe("Unknown");
     });
 
-    test("front names the score and price reason only when on the front", () => {
-        expect(value(modelFacts(entry({ onPareto: true }), false), "Front")).toBe("Yes, best score for its price");
-        expect(value(modelFacts(entry(), false), "Front")).toBe("No");
-    });
-
     test("shortlist follows the pinned flag and the model id is provider/model", () => {
         const rows = modelFacts(entry(), true);
         expect(value(rows, "Favorite")).toBe("Yes");
@@ -86,6 +77,14 @@ describe("modelFacts", () => {
     test("context is shown in thousands or millions", () => {
         expect(value(modelFacts(entry({ contextWindow: 200_000 }), false), "Context")).toBe("200K");
         expect(value(modelFacts(entry({ contextWindow: 1_000_000 }), false), "Context")).toBe("1M");
+    });
+});
+
+describe("model counts", () => {
+    test("names the total and the not-offered part only when it exists", () => {
+        expect(modelCountText(404, 3)).toBe("404 models, 3 not offered now");
+        expect(modelCountText(1, 1)).toBe("1 model, 1 not offered now");
+        expect(modelCountText(9, 0)).toBe("9 models");
     });
 });
 
@@ -126,12 +125,13 @@ describe("provider filter", () => {
     });
 });
 
-describe("browser labels", () => {
-    test("cutoffs read Any or a plus floor", () => {
-        expect(cutoffLabel("any")).toBe("Any");
-        expect(cutoffLabel("1400")).toBe("1400+");
+describe("browser tabs", () => {
+    test("lists every model first", () => {
+        expect(BROWSER_TABS).toEqual(["All models", "Favorites", "Defaults", "Help"]);
     });
+});
 
+describe("browser labels", () => {
     test("probe results name the pass or the reason", () => {
         expect(probeLine({ ok: true })).toBe("Probe passed.");
         expect(probeLine({ ok: false, reason: "timeout" })).toBe("Probe failed: timeout");

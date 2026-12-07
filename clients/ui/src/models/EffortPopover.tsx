@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 
-import { BoltIcon, ChevronRightIcon, RefreshIcon } from "../components/Icons.tsx";
+import { ChevronRightIcon, RefreshIcon } from "../components/Icons.tsx";
 import type { ModelControls } from "./controls.ts";
 import { effortIndex, levelLabel, sliderLevels } from "./menuRows.ts";
 import type { ModelEntry } from "./settings.ts";
@@ -19,6 +19,7 @@ type StopStyle = CSSProperties & { readonly "--stop-at": number };
 export function EffortPopover({ controls, entry, name, style }: EffortPopoverProps) {
     const effort = controls.choice?.effort;
     const [dragged, setDragged] = useState<number | undefined>(undefined);
+    const [fast, setFast] = useState(false);
     const echoed = effortIndex(entry, effort);
     // A drag sends every step, and the echoes of earlier steps arrive after the knob has moved on.
     // Only the echo of the last step lets go of the dragged position, or the knob jumps back.
@@ -36,13 +37,35 @@ export function EffortPopover({ controls, entry, name, style }: EffortPopoverPro
 
     return (
         <div className="menu effort-pop" role="dialog" data-popover="above-end" style={style} aria-label="Effort">
+            {entry.fast === true && controls.actions.setFast !== undefined ? (
+                <div className="effort-options">
+                    <div className="model-label">Options</div>
+                    <div className="effort-option-row">
+                        <span className="effort-option-text">
+                            <span className="effort-option-name">Fast</span>
+                            <span className="effort-option-description">Answer sooner; think less between tool calls</span>
+                        </span>
+                        <button
+                            type="button"
+                            className="appearance-switch"
+                            role="switch"
+                            aria-checked={fast}
+                            aria-label="Fast"
+                            onClick={() => {
+                                const next = !fast;
+                                setFast(next);
+                                controls.actions.setFast?.(next);
+                            }}
+                        ><span className="appearance-switch-knob" /></button>
+                    </div>
+                </div>
+            ) : null}
             <div className="effort-head">
-                <BoltIcon className="effort-bolt" />
                 <span className="effort-level">
                     {level?.label}
                     <ChevronRightIcon className="effort-chevron" />
                 </span>
-                {/* Hidden rather than removed, so the level stays centered between the two icons. */}
+                {/* Hidden rather than removed, so the header keeps its height. */}
                 <button
                     type="button"
                     className="effort-reset"

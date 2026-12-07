@@ -21,6 +21,7 @@ import {
     providerOf,
 } from "./pool-file.ts";
 import { resolveImageSupportFromSources } from "./image-support.ts";
+import { modelNameFromId } from "./model-names.ts";
 import { poolNameOf } from "./pool-names.ts";
 import { isSelectable, supportedEfforts } from "./pool-policy.ts";
 import { verifiedReasoningEfforts, type SuggestedModel } from "./supported-models.ts";
@@ -35,8 +36,6 @@ export interface AvailableModel {
     readonly description: string;
     readonly contextWindow?: number;
     readonly pricing?: ModelPricing;
-    readonly waScore?: number;
-    readonly onPareto?: boolean;
     readonly imageSupport?: boolean;
     readonly refreshable?: boolean;
     readonly verified?: boolean;
@@ -45,6 +44,8 @@ export interface AvailableModel {
     readonly levels: readonly ReasoningLevel[];
     readonly defaultLevel?: ReasoningLevelId;
     readonly recommended?: boolean;
+    readonly recommendedOrder?: number;
+    readonly role?: string;
 }
 
 export interface PooledModel {
@@ -58,18 +59,23 @@ export interface PooledModel {
     readonly description?: string;
     readonly contextWindow?: number;
     readonly pricing?: ModelPricing;
-    readonly waScore?: number;
-    readonly onPareto?: boolean;
     readonly imageSupport?: boolean;
     readonly levels: readonly ReasoningLevel[];
     readonly defaultLevel?: ReasoningLevelId;
     readonly recommended?: boolean;
+    readonly recommendedOrder?: number;
+    readonly role?: string;
 }
 
 function recommendation(
     model: CatalogModel | undefined,
-): Pick<AvailableModel, "recommended"> {
-    return model?.recommended === true ? { recommended: true } : {};
+): Pick<AvailableModel, "recommended" | "recommendedOrder" | "role"> {
+    if (model?.recommended !== true) return {};
+    return {
+        recommended: true,
+        ...(model.recommendedOrder === undefined ? {} : { recommendedOrder: model.recommendedOrder }),
+        ...(model.role === undefined ? {} : { role: model.role }),
+    };
 }
 
 export interface CatalogViewOptions
@@ -117,7 +123,7 @@ function buildAvailableModelsWithLevels(
             label: entry?.displayName ?? model.label,
             ...(entry?.learned?.probe === undefined ? {} : { verified: isVerifiedPoolEntry(entry) }),
             ...(entry?.learned?.probe?.error === undefined ? {} : { verificationError: entry.learned.probe.error }),
-            description: model.description,
+            description: (model.description ?? "") === "" ? catalogModel?.description ?? "" : model.description ?? "",
             ...(model.contextWindow === undefined
                 ? {}
                 : { contextWindow: model.contextWindow }),
@@ -209,10 +215,12 @@ function buildPooledModels(
         const verified = isVerifiedPoolEntry(entry);
         const model = knownModels.get(id);
         if (model === undefined) {
+            // The name a catalog gave it outlives the catalog: the saved list still knows the label.
+            const known = lookup(provider, name);
             return [{
                 provider,
                 model: name,
-                label: entry.displayName ?? name,
+                label: entry.displayName ?? known?.label ?? modelNameFromId(name),
                 ...named,
                 available: false,
                 verified,

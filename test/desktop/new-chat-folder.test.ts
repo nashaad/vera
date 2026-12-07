@@ -34,6 +34,19 @@ test("@core the active composer's folder publishes, switches and clears without 
     expect(changes).toEqual(["/nest", "/shore", undefined]);
 });
 
+test("@core a New Chat folder stays published when a newer composer withdraws", () => {
+    const first = publishNewChatFolder({ bridge, folder: "/nest", route: home });
+    const second = publishNewChatFolder({ bridge, folder: "/shore", route: home });
+    const third = publishNewChatFolder({ bridge, folder: "/creek", route: home });
+    expect(currentNewChatFolder()?.folder).toBe("/creek");
+    third();
+    expect(currentNewChatFolder()?.folder).toBe("/shore");
+    second();
+    expect(currentNewChatFolder()?.folder).toBe("/nest");
+    first();
+    expect(currentNewChatFolder()).toBeUndefined();
+});
+
 test("@core each New Chat history entry retains its own selected folder", () => {
     const first = { kind: "home" } as const;
     const second = { kind: "home" } as const;

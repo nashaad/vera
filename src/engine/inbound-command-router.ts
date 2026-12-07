@@ -2746,9 +2746,6 @@ function copyModelSettings(settings: ModelTurnSettings): ModelTurnSettings {
                     levels: model.levels.map((level) => ({ ...level })),
                 })),
             }),
-        ...(settings.webdevArenaSnapshot === undefined
-            ? {}
-            : { webdevArenaSnapshot: settings.webdevArenaSnapshot }),
         ...(settings.overrides === undefined ? {} : {
             overrides: {
                 rows: settings.overrides.rows.map((row) => ({ ...row })),

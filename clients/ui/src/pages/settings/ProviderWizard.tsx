@@ -6,14 +6,18 @@ import { useSheetLayer } from "../../overlays/sheetStack.ts";
 import type { DesktopBridge, ProviderStatus } from "../../protocol/bridge.ts";
 import { KeyStep } from "./provider-wizard/KeyStep.tsx";
 import { loadProviderModels } from "./provider-wizard/load-models.ts";
-import { ModelStep } from "./provider-wizard/ModelStep.tsx";
+import { StarterStep } from "./provider-wizard/StarterStep.tsx";
+import { DiscoverStep } from "./provider-wizard/DiscoverStep.tsx";
+import { starterSelection } from "../../models/recommendations.ts";
+import { assignOnboardingBackground } from "../../models/onboarding-background.ts";
+import { chooseDesktopFlag } from "../../state/useDesktopFlags.ts";
 import { ProviderStep } from "./provider-wizard/ProviderStep.tsx";
 import { ProviderWizardFooter } from "./provider-wizard/ProviderWizardFooter.tsx";
 import { selectProviderModel } from "./provider-wizard/select-model.ts";
 import "../../styles/provider-cards.css";
 import "../../styles/provider-setup.css";
 
-type ProviderWizardStep = "provider" | "key" | "model";
+type ProviderWizardStep = "provider" | "key" | "model" | "extras";
 
 export function keySaveConfirmation(providerName: string, submittedKey: string, saved: boolean): string | undefined {
     return saved && submittedKey.trim().length > 0 ? `${providerName} key works` : undefined;
@@ -25,6 +29,8 @@ export function KeySaveConfirmation({ message }: { readonly message: string }) {
 
 interface ProviderWizardProps {
     readonly onClose: () => void;
+    readonly firstRun?: boolean;
+    readonly mode?: "page" | "modal";
     readonly onComplete?: () => void;
     readonly initialProvider?: string;
     readonly initialProviderStatus?: ProviderStatus;
@@ -32,7 +38,7 @@ interface ProviderWizardProps {
     readonly initialReplace?: boolean;
 }
 
-export function ProviderWizard({ onClose, onComplete, initialProvider, initialProviderStatus, initialCustom = false, initialReplace = false }: ProviderWizardProps) {
+export function ProviderWizard({ onClose, onComplete, firstRun = false, mode = firstRun ? "page" : "modal", initialProvider, initialProviderStatus, initialCustom = false, initialReplace = false }: ProviderWizardProps) {
     const bridge = window.veraDesktop as DesktopBridge | undefined;
     const [providers, setProviders] = useState<readonly ProviderStatus[]>([]);
     const [providersLoaded, setProvidersLoaded] = useState(initialProviderStatus !== undefined);
@@ -49,6 +55,7 @@ export function ProviderWizard({ onClose, onComplete, initialProvider, initialPr
     const [query, setQuery] = useState("");
     const [providerQuery, setProviderQuery] = useState("");
     const [busy, setBusy] = useState(false);
+    const [showDiscover, setShowDiscover] = useState(false);
     const [error, setError] = useState<string | undefined>();
     const [keyConfirmation, setKeyConfirmation] = useState<string | undefined>();
     const requestVersion = useRef(0);
@@ -80,7 +87,7 @@ export function ProviderWizard({ onClose, onComplete, initialProvider, initialPr
                 setBusy(false);
             }
             if (step === "provider") onClose();
-            else { setError(undefined); setStep(step === "model" ? "key" : "provider"); }
+            else { setError(undefined); setStep(step === "extras" ? "model" : step === "model" ? "key" : "provider"); }
         },
     });
 
@@ -162,7 +169,7 @@ export function ProviderWizard({ onClose, onComplete, initialProvider, initialPr
         if (requestVersion.current !== version) return;
         setModels(rows);
         const current = settings?.provider === provider ? settings.model : "";
-        setModel(rows.some((entry) => entry.model === current) ? current : rows.find((entry) => entry.recommended)?.model ?? rows[0]?.model ?? "");
+        setModel(starterSelection(rows, provider, current));
         setQuery("");
         setStep("model");
         setError(failure ?? (rows.length === 0 ? "No models were found. Try refreshing the provider." : undefined));
@@ -234,8 +241,11 @@ export function ProviderWizard({ onClose, onComplete, initialProvider, initialPr
             const result = await selectProviderModel(bridge, selected?.id ?? id, model, () => requestVersion.current === version);
             if (requestVersion.current !== version) return;
             if (!result.ok) { setError(result.reason); return; }
-            onComplete?.();
-            onClose();
+            if (firstRun) {
+                await assignOnboardingBackground(bridge, models, selected?.id ?? id);
+                if (requestVersion.current !== version) return;
+                setStep("extras");
+            } else { onComplete?.(); onClose(); }
         } catch { if (requestVersion.current === version) setError("The model did not answer."); }
         finally { if (requestVersion.current === version) setBusy(false); }
     }
@@ -268,26 +278,27 @@ export function ProviderWizard({ onClose, onComplete, initialProvider, initialPr
     if (!providersLoaded) return null;
 
     return (
-        <div className="provider-wizard-scrim" data-prompt="true">
-            <div ref={sheet} className="provider-wizard-sheet" role="dialog" aria-modal="true" aria-label={step === "provider" ? "Connect a provider" : step === "model" ? "Choose a model" : `Connect ${selected?.name ?? (id.trim() || "Custom provider")}`} onKeyDown={onSheetKeyDown}>
+        <div className={mode === "page" ? "provider-wizard-page" : "provider-wizard-scrim"} data-prompt="true">
+            <div ref={sheet} className={mode === "page" ? "provider-wizard-sheet provider-wizard-sheet-page" : "provider-wizard-sheet"} role="dialog" aria-modal="true" aria-label={step === "provider" ? "Connect a provider" : step === "model" ? "Choose a model" : step === "extras" ? "Discover" : `Connect ${selected?.name ?? (id.trim() || "Custom provider")}`} onKeyDown={onSheetKeyDown}>
                 <header className="provider-wizard-head">
-                    <button type="button" aria-label="Back" onClick={() => { if (step === "provider") onClose(); else goTo(step === "model" ? "key" : "provider"); }}><ArrowLeftIcon /></button>
+                    <button type="button" aria-label="Back" onClick={() => { if (step === "provider") onClose(); else goTo(step === "extras" ? "model" : step === "model" ? "key" : "provider"); }}><ArrowLeftIcon /></button>
                     <LayersIcon className="provider-wizard-head-icon" />
-                    <h2>{step === "provider" ? "Connect a provider" : step === "model" ? "Choose a model" : `Connect ${selected?.name ?? (id.trim() || "Custom provider")}`}</h2>
+                    <h2>{step === "provider" ? "Connect a provider" : step === "model" ? "Choose a model" : step === "extras" ? "Discover" : `Connect ${selected?.name ?? (id.trim() || "Custom provider")}`}</h2>
                     <button type="button" aria-label="Close" onClick={onClose}><XIcon /></button>
                 </header>
-                <form className="provider-wizard-form" onSubmit={(event) => { event.preventDefault(); if (step === "key") submitKeyStep(); else if (step === "model") void finish(); }}>
+                <form className="provider-wizard-form" onSubmit={(event) => { event.preventDefault(); if (step === "key") submitKeyStep(); else if (step === "model") void finish(); else if (step === "extras") { void chooseDesktopFlag("discover", showDiscover ? "on" : "off"); onComplete?.(); onClose(); } }}>
                     <div className="provider-wizard-body">
                         {step === "provider" ? <div onKeyDown={onProviderListKeyDown}>
                             <div className="provider-wizard-model-search"><SearchIcon /><input autoFocus aria-label="Search providers" placeholder="Search providers" value={providerQuery} onChange={(event) => setProviderQuery(event.target.value)} /></div>
                             <ProviderStep providers={providers} runningProvider={runningProvider} query={providerQuery} onChoose={choose} onCustom={chooseCustom} />
                         </div> : null}
                         {step === "key" ? <KeyStep provider={selected} custom={custom} id={id} endpoint={endpoint} apiKey={key} replacing={replacing} busy={busy} onIdChange={setId} onEndpointChange={setEndpoint} onKeyChange={setKey} onReplace={() => { setReplacing(true); setKey(""); }} /> : null}
-                        {step === "model" ? <ModelStep models={models} model={model} query={query} onModelChange={setModel} onQueryChange={setQuery} /> : null}
+                        {step === "model" ? <StarterStep models={models} provider={selected?.id ?? id} providerName={selected?.name ?? id} model={model} query={query} onModelChange={setModel} onQueryChange={setQuery} /> : null}
+                        {step === "extras" ? <DiscoverStep chosenModel={models.find((entry) => entry.model === model)?.label ?? model} showDiscover={showDiscover} onShowDiscoverChange={setShowDiscover} /> : null}
                         {step === "model" && keyConfirmation !== undefined ? <KeySaveConfirmation message={keyConfirmation} /> : null}
                         {error === undefined ? null : <p className="provider-wizard-error" role="alert">{error}</p>}
                     </div>
-                    <ProviderWizardFooter step={step} provider={selected} replacing={replacing} busy={busy} id={id} apiKey={key} model={model} />
+                    <ProviderWizardFooter step={step} provider={selected} replacing={replacing} busy={busy} id={id} apiKey={key} model={model} note={step === "model" ? "No scores or prices here. Just what each one is good at." : step === "extras" ? "Discover lives in its own pane and can only suggest a model." : undefined} />
                 </form>
             </div>
         </div>

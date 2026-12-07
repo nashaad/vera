@@ -87,6 +87,7 @@ import { GIT_TASK_FILE, GIT_TASK_SERVICE, parseGitTask, parseGitTaskReply } from
 import type { GitTaskReply } from "../../shared/git-wire.ts";
 import { HostPipe } from "./host-pipe.ts";
 import { messageSessions, messageSessionsArguments, messageSessionsOrigin, socketExchange } from "./message-sessions.ts";
+import { requestContextReport } from "./context-report.ts";
 import { LayoutStore, layoutPath } from "./layout-store.ts";
 import { ASSIGNMENT_TASK_FILE, ASSIGNMENT_TASK_SERVICE, changeArgument, parseAssignmentTaskReply, type AssignmentTask } from "./model-assignments/task-protocol.ts";
 import { modelArgument, providerArgument } from "./model-arguments.ts";
@@ -894,6 +895,10 @@ ipcMain.handle(
         }
     },
 );
+ipcMain.handle(CHANNELS.contextReport, async (event, agentId: unknown, request: unknown) => {
+    if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || hostSocketPath === undefined) return { ok: false, kind: "unavailable" };
+    return requestContextReport(socketExchange(hostSocketPath), agentId, request);
+});
 ipcMain.handle(CHANNELS.messageSessions, async (event, ids: unknown, text: unknown, origin: unknown) => {
     if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || !messageSessionsArguments(ids, text) || typeof text !== "string" || !messageSessionsOrigin(origin) || hostSocketPath === undefined) {
         return { ok: false, kind: "unconfirmed", reason: "The host could not confirm the message request." };
@@ -1027,7 +1032,7 @@ ipcMain.handle(CHANNELS.providerSave, async (event, value: unknown) => {
     const input = value as Record<string, unknown>;
     const provider = providerArgument(input.provider);
     if (provider === undefined || typeof input.key !== "string" || typeof input.endpoint !== "string"
-        || (input.protocol !== "openai-chat" && input.protocol !== "anthropic-messages") || typeof input.custom !== "boolean") return { ok: false, reason: "Could not save provider." };
+        || (input.protocol !== "openai-chat" && input.protocol !== "openai-responses" && input.protocol !== "anthropic-messages") || typeof input.custom !== "boolean") return { ok: false, reason: "Could not save provider." };
     try {
         const result = await saveProviderThroughHost(hostSocketPath, { id: provider, apiKey: input.key, custom: input.custom,
             declaration: { protocol: input.protocol, credential: "api_key", base_url: input.endpoint },
@@ -1244,6 +1249,14 @@ ipcMain.handle(CHANNELS.annexOpen, async (event, path: unknown): Promise<boolean
     const address = annexUrl === undefined ? undefined : annexAddress(annexUrl, path);
     if (!fromWindow(event) || address === undefined) return false;
     await shell.openExternal(address);
+    return true;
+});
+ipcMain.handle(CHANNELS.externalOpen, async (event, value: unknown): Promise<boolean> => {
+    if (!fromWindow(event) || typeof value !== "string" || value.length > 2048) return false;
+    let parsed: URL;
+    try { parsed = new URL(value); } catch { return false; }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    await shell.openExternal(parsed.toString());
     return true;
 });
 ipcMain.handle(CHANNELS.browser, async (event, command: unknown, value: unknown) => {

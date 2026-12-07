@@ -519,7 +519,7 @@ collapses it. The right pane works differently, described below. The main area
 is not a location for views.
 
 The center and right pane hold tabs. A tab is one open copy of a kind of pane: Review,
-Changes, Plan, Files, Browser, Chat or Subagents, or a page supplied by Vera or an extension. The kinds come from one list, and the tiles, the
+Changes, Plan, Files, Context, Browser, Chat or Subagents, or a page supplied by Vera or an extension. The kinds come from one list, and the tiles, the
 launcher, the tab strip and the saved layout all follow it. The top row holds the
 tabs, a `+` button, and at the right the button that closes the pane. A tab shows
 its kind's icon and title, or the page's title for a Browser tab, and has a close
@@ -580,7 +580,7 @@ dots are not saved. Only notices that arrive while the window watches the sessio
 count, not the history it opens with. When the pane already holds 16 tabs, or the
 page its limit, a notice opens nothing and shows no dot.
 
-Eight views ship with the app:
+Nine views ship with the app:
 
 - Sessions, in the sidebar, lists the latest 50 sessions of the home, most recent
   first. When more sessions exist, `Show more` at the end of the list adds 50 older
@@ -748,6 +748,8 @@ Eight views ship with the app:
   tabs, follow the open session. Files follows the open session or the folder
   picked on New Chat; see Session tools. Each can be shown or hidden in
   Settings > Show.
+- Context, in its own right pane tab, shows the open session's environment and
+  context usage; see Session tools.
 - Browser, in its own container that opens as right pane tabs, holds websites;
   see Browser.
 - Chat, in its own container that opens as right pane tabs, shows one session's
@@ -1407,21 +1409,48 @@ provider puts on a model's name, so OpenRouter's "OpenAI: GPT-5.6 Luna" reads
 "GPT-5.6 Luna"; a name you gave the model shows as you wrote it. The tooltip
 has the full name and the provider. It opens a menu:
 
-- A search box at the top. Typing filters your favorites and adds the matching
-  models that are not among them, each with their provider and a pin button
-  that adds it to favorites.
-- `Auto` and `Fast` are shown but disabled, since the host does not serve them.
-- Your favorites, each with its default effort. The current model has a check;
-  the others show the number key that picks them. Keys 1 to 4 pick the first
-  four while the search box is empty, and Up, Down and Enter move through the
-  rows. A favorite its provider no longer offers is left out; a running
-  model the provider dropped stays, marked current.
-- When the session runs a model that is not a favorite, it shows first under
-  `Running, not in favorites`.
-- `Refresh models` refreshes all enabled providers that support catalog refresh
-  in place. The menu reports catalogs that need a refresh or whose latest refresh
-  failed; a saved list remains available after a failure.
-- `All models…` opens the Models browser.
+- `Recent` comes first, holding up to four models: those used in recent
+  sessions in this home, then the current model, then your favorites,
+  deduplicated. Keys 1 to 4 pick whichever rows it holds.
+- `Recommended` shows curated picks offered by connected providers, leaving
+  out any pick Recent already shows, so no model appears in both. Its count
+  is the number it lists, and the group is hidden when every pick is already
+  in Recent. A pick can carry a role such as `Everyday`, which appears in the
+  row's tooltip. Its heading has no logo or tile. The group starts open and
+  folds when its heading is clicked.
+- `Providers` lists connected providers as collapsible groups. Each heading has
+  the provider's name, then its model count as muted text right after the name.
+  A chevron sits at the right edge, pointing right when the group is closed and
+  down when it is open, at the same x as the footer rows' chevrons. The count is
+  never set in the rows' number-hint column. The current model's provider
+  starts open and the others start closed. A group shows its first five models,
+  then `Show all N in Settings ›`, where N is the number Settings shows for
+  that provider, which opens Settings > Models filtered to that provider. A
+  heading has no refresh control; refresh a provider from its row menu in
+  Settings > Providers.
+- A divider line separates Recent from Recommended and Recommended from
+  Providers, so the three blocks read as separate.
+- Every row is one 36-pixel line and ends with the same slots: the
+  current-model check, the number hint, and a star. Recent, Recommended,
+  `Favorites` and search results show the provider as muted text after the
+  model name; a provider group's rows leave it out because the heading names
+  the provider. The name gives way first when the row is tight. A favorite shows
+  a filled star, and every other row shows the outline star on hover. Select
+  the star to add or remove the favorite without leaving the picker. The
+  current model has a check, shown once at the model's first appearance in the
+  menu, so a model that is also in Recent is not checked again below.
+- The search box sits at the bottom with `All` and `Favorites` tabs. It
+  searches the whole catalog, including models the catalog normally hides, and
+  shows flat results under a `Search results` label with no fold control. Each
+  result shows its provider after the name. `Favorites` lists your saved
+  models; a favorite its provider no longer offers is left out unless it is the
+  running model.
+- Above the search box are two footer rows, `More models ›`, which opens
+  Settings > Models, and `Discover models ›`, which opens the Discover pane.
+  Each row's tooltip names its destination.
+
+Up and Down move through the list, and Enter picks a model. Keys 1 to 4 pick a
+Recent row while the search is empty.
 
 Picking a model in a session switches it and makes it the default for new
 sessions. A switch made while a turn runs applies when the turn ends, and the
@@ -1435,34 +1464,53 @@ top, the model's name under it, and a track with a stop for each level the model
 offers, running from least to most effort. The knob sits on the current level
 and the track is filled up to it. Click a stop or drag the knob to change the
 effort, or use Left and Right, Home and End; the pill follows as it moves.
-Escape closes the popover. Hovering the track shows the level's description.
+Escape closes the popover. Hovering the track shows the level's description. A
+model that supports a fast mode shows an `Options` area above the track with a
+`Fast` switch that asks for a quicker answer.
 The reset button at the top right goes back to the model's default level; it is
 dimmed while the model already runs that level and left out when the model
-lists no default.
+lists no default. The picker opens above the pill using the
+room there up to about 70% of the window height, or below when there is more
+room below, and never covers the pill; the list scrolls above the search and
+the footer.
 
 When the composer is too narrow for every pill, the approval pill shows only its
 hand icon, and if that is not enough the effort pill hides, so the model's name
 keeps its room. Hover the approval pill to see its mode. Both come back when the
 composer widens.
 
-The Models browser has four tabs:
+Settings > Models has four tabs, in this order: `All models`, `Favorites`,
+`Defaults` and `Help`.
 
-- `Favorites` and `All models` list models with their WA score, blended price
-  per million tokens, a `P` for models on the score and price front, an image
-  mark, and a pin that adds or removes the model from favorites. Under each
-  name is its maker, when the provider names one, and its provider. A search
-  box, a `Provider` filter and an `Intelligence` filter narrow the list. The
-  `Provider` menu lists each connected provider with how many of the tab's
-  models it offers, the provider with the most models first. Models the catalog
-  hides appear only in a search. Selecting a row shows its details: provider,
-  favorite, verified, images, WA score, listed and blended price, context
-  window and model id, with `Run this model`, the favorites button and
-  `Probe it`, which sends one short request and says whether the model passed.
+- `All models` and `Favorites` list models with their context size, image support and a star.
+  A star changed here updates any model picker already open, and a star changed
+  in a picker updates this list. The title row has `Models` on the left and
+  `+ Add provider` on the right. Under the tabs, one controls row holds the
+  search box, a compact provider select that reads `Any provider` until one is
+  picked, and a `Hide not offered` checkbox; it wraps only when the section is
+  narrow. Search, the provider select and `Hide not offered` narrow the list.
+  Select a row to see its details, add or remove it from favorites, or use
+  `Probe it` to send a short test request. `Use in chat`, double-clicking a row
+  or pressing Enter returns to the current chat and switches its model.
+  Without a current chat, `Use in chat` opens New Chat with that model
+  selected. `Use in chat` also sits at the end of the name row, so it never
+  covers the name. The footer counts every listed model and names the ones no
+  connected provider offers, such as `404 models, 3 not offered now`; the model
+  pickers still leave those out. A section at least about 820 pixels wide keeps
+  the details beside the list in a 300-pixel panel, 320 or 360 when there is
+  room, and the list fills the height. Below that the details hide and the list
+  keeps the full width; selecting a row opens the details as a popover over the
+  list, closed with its close control. Columns drop by the list's own width,
+  Images first and then Context. A model no provider offers shows a known name
+  from the curated list, your favorites or the last catalog that listed it.
+  When only the id is known, Vera names known makes in their own casing, such
+  as `MiMo V2.5 Pro`, and otherwise uses the id. `+ Add provider` stays whole,
+  with no horizontal scrolling.
 - `Defaults` assigns the models background work runs on; the conversation
   model stays as it is. Each row opens a picker with your favorites first,
   then other connected models, and the effort levels of the highlighted model
   on a line under its name (Left and Right change the effort). The picker
-  stays inside the sheet and opens above its button when there is more room
+  stays inside Settings and opens above its button when there is more room
   there. Tiers are snappy, eco and extra; under
   each, a line names what uses it, including a job that is not set. The
   classifier has a failsafe row once it is set, and compaction says which
@@ -1476,28 +1524,68 @@ The Models browser has four tabs:
   change runs in a separate process that starts for the request and stops
   once it answers. If `config.json` stops loading, the tab keeps the last
   settings that loaded, says so, and refuses changes until the file is fixed.
-- `Help` explains the marks.
+- `Help` explains the marks. Model details link to Discover for comparisons.
 
-Settings > Providers groups connected providers and providers you can add.
-Select a connected provider to manage its credential. `Turn off` keeps its
-connection and settings but stops using it; the card shows `Off` and the button
-becomes `Turn on`. A session already running on its models finishes. `Forget`
-asks first, then removes the provider's saved connection and what Vera learned
-about its models.
+A section at least about 820 pixels wide fills the available height with the
+list beside the details. Below that the list fills the height and the details
+open as a popover over it.
+
+Discover compares models in posts with a cost or time chart. Its included feed
+is an example, not measured results; an extension feed URL can provide posts.
+The page shows its post title, three picks of equal height, and a chart with
+labelled axes and points. A point with a ring is the selected pick, a hollow
+point is not on your providers. The
+`Cost` and `Time` segments switch the x axis, the price axis is logarithmic,
+and the caption names the index. The selected pick's detail shows the score,
+cost and time, a note, and a link that opens the post externally. `Earlier
+posts` switches to another post in the feed. The page selects the first pick
+when it loads and keeps that selection when Vera sends its model list.
+
+The strip under the page starts as a slim bar with the selected model's name,
+its availability and `Add to chat`. The availability follows the page you are
+on: `In this chat`, `In New Chat`, `Via <provider>`, or `No chat open`. Selecting a model expands it to the full
+strip; `Hide` or `Not now` collapses it again, and the bar returns to the slim
+form when another post loads. At a window 800 pixels tall the collapsed bar
+leaves the post's detail and `Earlier posts` readable. The full strip says
+whether the selected model is available from a connected provider. `Add to chat` names the
+provider, offers a provider choice when the model is on more than one connected
+provider, asks for confirmation and changes only the open chat, not the default
+for new chats. On New Chat it sets that page's model, which the new session
+starts with, and writes no config; on Settings or any page without a chat it is
+disabled and says `Open a chat to add this model.` The toast names the model now
+in use and `Undo` restores the previous model when it is still available. A
+model that is not on your providers offers `Connect`, which opens setup for its
+provider.
+
+Vera gives the page the models available on this device and their providers.
+The page marks which of them you have and offers `Only models I have`, which
+filters the pick cards and the comparison, and moves the selection to a model
+you have. Each pick card says `You have this via <provider>` when a provider
+offers it and `Not on your providers yet` otherwise. Nothing is sent to the
+Vera server. The page's content security policy allows no outbound
+request of its own; the server loads the feed before it serves the page.
+Settings > Show controls its sidebar entry.
+
+Settings > Providers lists connected providers under `Connected` and the rest
+under `Add a provider`, with `Show all →` on each section. A row has the
+provider's logo in a 36-pixel tile, its name and a muted line with its kind, model count, whether
+this chat uses it, and `Off` when it is switched off. A switch on the right
+turns the provider off or on; turning it off keeps its setup but stops new use,
+and a session already running on its models finishes. The `⋯` menu offers
+`Refresh models`, `Edit key` and `Forget`; `Forget` asks first, then removes
+the provider's saved connection and what Vera learned about its models. The
+add list uses full-width rows with `+ Connect`, then `and N more` when some
+are hidden.
 Select an available provider or `Custom provider` to connect with a key or
 browser sign-in. Choose a model and select `Check and use` to check it and make
 it the default. Escape and the back arrow return to the previous setup screen,
 or close setup from the provider list. The same window opens on first run when
-no provider is connected, and from the Models browser. Outrider guided setup
+no provider is connected, and from the Models browser. On first run, when the
+picks offer Quick tasks and Best for hard problems roles, a successful check
+also sets snappy and eco to the Quick tasks pick and extra to the Best for hard
+problems pick, leaving tiers that are already set alone. Outrider guided setup
 remains in the terminal. Fallback after failures is not available from the
 window.
-
-Settings > Models lists the kept models first and the connected providers'
-other catalog models below. Search filters both groups. A switch keeps a model
-or removes it from the model picker; it does not change the running model.
-Refresh lists models again from connected providers that support it; individual
-provider refresh controls remain here. When no
-provider is connected, `Connect a provider` opens Settings > Providers.
 
 ## Session tools
 
@@ -1546,15 +1634,65 @@ measurement it shows a dash, except while a session is opening, when the label
 is blank. Under Auto the pill is not drawn until the session has reported its
 context use, or while the session is stopped; Context use On draws it always
 and Off never. It opens a popover with the total, whether it was
-measured or estimated, a bar split into the system prompt parts, tool
-definitions, the conversation, anything else the total holds (`Other`) and free
-space, a mark where automatic compaction starts, and the token count it starts
-at. `List every message` lists each message with its size. `Compact` compacts
-the conversation. When the session is not running, the popover says
-`This session is not running.` and offers `Start session` in place of
-`Compact`. With the pill hidden, `Compact` stays in the session menu and as
-`/compact`, and a stopped session keeps the `Start session` strip under its
-conversation.
+measured or estimated, a bar split by context category, a legend with each
+category's token count, anything else the total holds (`Other`), free space and
+compaction reserve, a mark for the automatic compaction check, and the token
+count at that mark. The window says when an older host can provide only a
+partial breakdown. A full-width `Open context view` row closes the popover and
+opens the detailed Context tab. The popover has no compact action and no
+lists; `Compact` stays in the Context tab, the session menu and as `/compact`,
+and a stopped session keeps the `Start session` strip under its conversation.
+Before the first measurement the popover says `No measurement yet.` and keeps
+the `Open context view` row.
+
+The list button after the context pill opens the session overview. It shows
+Changes, Subagents and Sources, and hides a section with nothing to show.
+Changes lists one row per repository the session's recorded edits touched, as
+`repository · branch` with the added and removed line totals of the same branch
+comparison the Changes tab shows. The rows are read from the session's current
+transcript when the overview opens. It finds a repository by checking the
+session folder and the folder containing each edited file, at most 24
+repositories and 96 folders each time the overview opens; a repository whose
+comparison branch has no merge base has no row. Up to four repositories show;
+`View all` opens the session's Changes tab. A repository row opens a
+`Changes · repository` tab for that repository without changing the session
+folder. A hidden Changes view is shown first; while Changes is docked outside
+the content area the row does nothing, and when its pane is full it says to
+close a tab. Subagents counts the direct children and opens the Subagents view.
+Sources lists the images sent in the session, newest first, three at a time,
+with a note when more exist; `View all` pages the host's list eight at a time,
+and `+` opens the composer's image picker so the files join its draft, and is
+disabled when the composer is not ready. Both lists are read from the current
+transcript when the overview opens or a page is requested. A rewind or
+compaction is reflected the next time they are read, and a restarted host
+returns the same lists.
+
+The Context tab shows the machine, session folder or Chat, and git branch as
+read-only environment information. Above the bar it shows `NN% used` and the
+used and window token counts. It shows context usage by category, with Skills
+as its own category after Instructions, free space until the
+automatic-compaction check, and the unused reserve beyond that point. Without a
+check point, free space is the unused window and there is no reserve. The check
+does not guarantee compaction. The tab and popover use the same category
+colours and occupancy rows. The bar and rows place free space before compaction
+reserve, with the check mark at their boundary until usage passes it. Category
+percentages are shares of the model window. Collapse or expand the Context
+section, or open a category, Instruction files or Large messages and reads to
+see available details. Use Next page to read more. Below the measured rows,
+Extension tools and Custom agents show how many extension tools the selected
+agent can use and how many custom agents it can delegate to. Open one to list
+the items; the lists are paged and their items carry no token estimates
+because they are not part of measured usage. Category and item counts
+are estimates even when the used total is measured. If the host cannot provide
+the full report, the tab and popover say the available breakdown is partial. A
+changed snapshot reloads page-one sections rather than combining pages from
+different measurements. While the newer measurement is read, the tab keeps the
+current summary and the open page's rows, then replaces each when that
+snapshot's answer lands, so an expanded section does not blank while a turn
+runs. A section you have paged past the first page keeps showing that page
+through these refreshes. Paging changes it as you ask, collapsing releases it,
+and the turn ending returns it to the first page. Context changes during a turn
+are read about once a second, with one more read when the turn ends.
 
 The session menu (the `…` button) has:
 
@@ -2047,9 +2185,10 @@ preview uses the saved theme.
 A saved built-in name that no longer exists falls back to Dark.
 The saved theme is applied before the stylesheet loads, so the first paint
 already uses it. Annex pages in the desktop, including Notes, Usage and
-Artifacts, follow the chosen or previewed theme and Appearance settings. An
-annex page opened in a browser, or in an older desktop, uses the system's
-light or dark color scheme instead.
+Artifacts, follow the chosen or previewed theme and Appearance settings. Discover
+also follows the chosen or previewed theme; the page receives the theme's
+colors and light or dark scheme in its frame URL. An annex page
+opened in a browser, or in an older desktop, also uses the system's scheme.
 
 Built-in theme data files live in `clients/ui/src/theme/themes/`, and
 `clients/ui/src/theme/registry.ts` lists their names, labels, descriptions and

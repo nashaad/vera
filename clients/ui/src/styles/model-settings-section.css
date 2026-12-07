@@ -36,13 +36,11 @@
 }
 
 .model-settings-search:focus-within {
-    border-color: var(--vera-accent);
     outline: thin solid var(--vera-focus);
     outline-offset: calc(var(--vera-space) / 2);
 }
 
-.model-settings-search svg,
-.model-settings-refresh svg {
+.model-settings-search svg {
     flex: 0 0 auto;
     width: calc(var(--vera-space) * 4);
     height: calc(var(--vera-space) * 4);
@@ -57,22 +55,6 @@
     background: transparent;
     border: 0;
     outline: none;
-}
-
-.model-settings-refresh {
-    display: grid;
-    flex: 0 0 auto;
-    width: calc(var(--vera-space) * 9);
-    height: calc(var(--vera-space) * 9);
-    place-items: center;
-    color: var(--vera-text-muted);
-    background: transparent;
-    border: thin solid var(--vera-border);
-    border-radius: var(--vera-radius);
-}
-
-.model-settings-refresh:disabled {
-    opacity: 0.45;
 }
 
 .model-settings-row {

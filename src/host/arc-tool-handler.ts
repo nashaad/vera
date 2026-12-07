@@ -17,6 +17,10 @@ const fields: Record<string, string[]> = {
     arc_task_transition: ["ref", "transition", "reason"],
     arc_task_comment: ["ref", "body", "comment_kind"],
     arc_task_record_session: ["ref"],
+    arc_queue_list: ["project", "limit", "cursor"],
+    arc_queue_add: ["ref"],
+    arc_queue_remove: ["ref"],
+    arc_queue_move: ["ref", "direction", "project"],
 };
 
 function invalid(message: string): never {
@@ -49,7 +53,8 @@ function validate(name: string, input: Readonly<Record<string, unknown>>): void 
         if (value === null && name === "arc_task_update" && ["topic", "assignee", "due_at"].includes(key)) continue;
         if (typeof value !== "string") invalid(stringRequirement(key));
     }
-    if (name.startsWith("arc_task_") && !["arc_task_list", "arc_task_create"].includes(name)) {
+    if ((name.startsWith("arc_task_") && !["arc_task_list", "arc_task_create"].includes(name))
+        || (name.startsWith("arc_queue_") && name !== "arc_queue_list")) {
         if (typeof input.ref !== "string" || !input.ref.trim()) invalid("ref must be a nonblank task ID or alias");
     }
     if (name === "arc_task_create" && (typeof input.title !== "string" || !input.title.trim())) invalid(stringRequirement("title"));
@@ -78,6 +83,7 @@ function validate(name: string, input: Readonly<Record<string, unknown>>): void 
     }
     if (input.status !== undefined && !statuses.includes(input.status as string)) invalid(stringRequirement("status"));
     if (name === "arc_task_transition" && !transitions.includes(input.transition as string)) invalid(stringRequirement("transition"));
+    if (name === "arc_queue_move" && input.direction !== "up" && input.direction !== "down") invalid("direction must be up or down");
     if (input.reason !== undefined && !["block", "unblock", "fail"].includes(input.transition as string)) invalid("Transition does not accept a reason");
     if (input.comment_kind !== undefined && !kinds.includes(input.comment_kind as string)) invalid(stringRequirement("comment_kind"));
     if (name === "arc_task_get" && (input.body_offset as number ?? 0) > 0 && input.body_version === undefined) invalid("body_version is required with body_offset");
@@ -110,14 +116,17 @@ export async function executeArcTool(owner: HostArcOwner, name: string, input: R
         if (!input || typeof input !== "object" || Array.isArray(input)) invalid("Invalid input");
         validate(name, input);
         if (typeof input.cursor === "string" && input.cursor.trim() === "") input = { ...input, cursor: undefined };
-        const write = !["arc_task_list", "arc_task_get", "arc_task_comments"].includes(name);
+        const write = !["arc_task_list", "arc_task_get", "arc_task_comments", "arc_queue_list"].includes(name);
         if (write && (typeof sessionId !== "string" || !sessionId.trim() || Array.from(sessionId).length > 200)) invalid("A valid host session is required for writes");
         ensureActive(signal);
         const store = (await owner.get()).store;
         ensureActive(signal);
         const author = { kind: "session" as const, sessionId: sessionId! };
         let result: unknown;
-        if (name === "arc_task_list") {
+        if (name === "arc_queue_list") {
+            const page = store.listQueue({ project: input.project as string | number | undefined, limit: (input.limit as number | undefined) ?? 20, cursor: input.cursor as string | undefined });
+            result = { items: page.items.map(taskListSummary), next_cursor: page.nextCursor };
+        } else if (name === "arc_task_list") {
             if (typeof input.parent === "string") taskFor(store, input.parent, "Parent task");
             const options = { kind: "task", q: input.query, status: input.status, project: input.project, epic: input.epic, parent: input.parent, includeArchived: input.include_archived, limit: input.limit ?? 20, cursor: input.cursor } as TaskListOptions;
             const page = store.listTasks(options);
@@ -141,6 +150,12 @@ export async function executeArcTool(owner: HostArcOwner, name: string, input: R
                 ensureActive(signal);
                 store.recordSession(task.id, sessionId!);
                 result = { id: task.id, session_linked: true };
+            } else if (name === "arc_queue_add" || name === "arc_queue_remove" || name === "arc_queue_move") {
+                ensureActive(signal);
+                if (name === "arc_queue_add") store.enqueueTask(task.id);
+                else if (name === "arc_queue_remove") store.dequeueTask(task.id);
+                else store.moveQueuedTask(task.id, input.direction as "up" | "down", input.project as string | number | undefined);
+                result = linked(store, task.id, sessionId!, { id: task.id });
             } else if (name === "arc_task_update") {
                 if (typeof input.parent === "string") taskFor(store, input.parent, "Parent task");
                 ensureActive(signal);

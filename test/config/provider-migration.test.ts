@@ -32,6 +32,17 @@ function baseConfig(provider: Record<string, unknown>, extra: Record<string, unk
     };
 }
 
+function openaiConfig(provider: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+    return {
+        schema_version: 1,
+        provider: "openai",
+        model: "gpt-5.4-nano",
+        approval_mode: "ask",
+        providers: { openai: provider },
+        ...extra,
+    };
+}
+
 test("@core recovery keeps a migratable config unchanged until an explicit repair", () => {
     const { directory, path } = fixture(baseConfig({
         protocol: "openai-chat",
@@ -175,6 +186,127 @@ test("migration accepts the environment key already shipped for DigitalOcean", (
         const config = loadVeraConfig({ path });
         expect(config.provider).toBe("digitalocean");
         expect(JSON.parse(readFileSync(path, "utf8")).providers).toBeUndefined();
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("@core an equivalent OpenAI declaration migrates only on an explicit load", () => {
+    const { directory, path } = fixture(openaiConfig({
+        protocol: "openai-chat",
+        base_url: "https://api.openai.com/v1",
+        credential: "api_key",
+    }));
+    const before = readFileSync(path, "utf8");
+    try {
+        expect(loadOptionalEffectiveVeraConfig({ path })?.provider).toBe("openai");
+        expect(readFileSync(path, "utf8")).toBe(before);
+
+        const config = loadVeraConfig({ path });
+        expect(config.provider).toBe("openai");
+        expect(config.providers?.openai).toBeUndefined();
+        expect(JSON.parse(readFileSync(path, "utf8")).providers).toBeUndefined();
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("an OpenAI declaration from the Responses shape migrates too", () => {
+    const { directory, path } = fixture(openaiConfig({
+        protocol: "openai-responses",
+        base_url: "https://api.openai.com/v1",
+        credential: "api_key",
+        api_key_env: "OPENAI_API_KEY",
+    }));
+    try {
+        const config = loadVeraConfig({ path });
+        expect(config.provider).toBe("openai");
+        expect(JSON.parse(readFileSync(path, "utf8")).providers).toBeUndefined();
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("a changed OpenAI endpoint becomes a shipped endpoint override", () => {
+    const { directory, path } = fixture(openaiConfig({
+        protocol: "openai-chat",
+        base_url: "https://proxy.example/v1",
+        credential: "api_key",
+    }, {
+        providers: {
+            openai: {
+                protocol: "openai-chat",
+                base_url: "https://proxy.example/v1",
+                credential: "api_key",
+            },
+            gateway: {
+                protocol: "openai-chat",
+                base_url: "https://gateway.example/v1",
+                credential: "none",
+            },
+        },
+    }));
+    try {
+        const config = loadVeraConfig({ path });
+        expect(config.provider_endpoints?.openai).toBe("https://proxy.example/v1");
+        expect(config.providers?.openai).toBeUndefined();
+        expect(config.providers?.gateway).toBeDefined();
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("an OpenAI migration refuses a conflicting endpoint", () => {
+    const { directory, path } = fixture(openaiConfig({
+        protocol: "openai-chat",
+        base_url: "https://api.openai.com/v1",
+        credential: "api_key",
+    }, { provider_endpoints: { openai: "https://other.example/v1" } }));
+    const before = readFileSync(path, "utf8");
+    try {
+        expect(() => loadVeraConfig({ path })).toThrow(/openai.*conflicts with provider_endpoints\.openai/);
+        expect(readFileSync(path, "utf8")).toBe(before);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("an OpenAI migration refuses fields it cannot preserve", () => {
+    const { directory, path } = fixture(openaiConfig({
+        protocol: "openai-chat",
+        base_url: "https://api.openai.com/v1",
+        credential: "api_key",
+        images: true,
+    }));
+    try {
+        expect(() => loadVeraConfig({ path })).toThrow(/openai.*images/);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("an OpenAI migration refuses a different environment variable", () => {
+    const { directory, path } = fixture(openaiConfig({
+        protocol: "openai-chat",
+        base_url: "https://api.openai.com/v1",
+        credential: "api_key",
+        api_key_env: "OTHER_OPENAI_KEY",
+    }));
+    try {
+        expect(() => loadVeraConfig({ path })).toThrow(/openai.*api_key_env/);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("an OpenAI migration refuses a protocol the shipped definition does not use", () => {
+    const { directory, path } = fixture(openaiConfig({
+        protocol: "anthropic-messages",
+        base_url: "https://api.openai.com/v1",
+        credential: "api_key",
+    }));
+    try {
+        expect(() => loadVeraConfig({ path })).toThrow(/openai.*openai-chat or openai-responses/);
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }

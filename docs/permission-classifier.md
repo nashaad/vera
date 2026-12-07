@@ -59,9 +59,8 @@ conversations. No host restart is needed.
 
 > [!WARNING]
 > A weak classifier can approve an action it should have blocked. Use a model
-> at the level of Claude Haiku 4.5 or better. To find one, set the
-> **Intelligence cutoff** in the model picker's Filter and sort (see
-> [Models](models.md)) so that only well-ranked models are listed.
+> at the level of Claude Haiku 4.5 or better, from a provider you trust with
+> review decisions.
 
 ### Set a failsafe
 
@@ -125,8 +124,9 @@ Fix: open /settings, then Classifier, and pick another model, or set a failsafe 
 $ mkdir -p build && bun test
 ```
 
-A spent subscription usage limit shows when it resets. A rate limit with no
-reset time says to wait a minute and send again, or pick a model on another
+A dropped connection or a provider server error is retried once before Vera
+asks. A spent subscription usage limit shows when it resets. A rate limit with
+no reset time says to wait a minute and send again, or pick a model on another
 provider. A timeout shows how long Vera waited. When no classifier model is
 set, the prompt says so. Whatever you choose applies to that action; Allow for
 this chat and Always allow also stop later matching actions from being

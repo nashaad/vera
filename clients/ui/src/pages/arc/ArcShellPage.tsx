@@ -8,6 +8,7 @@ import { TaskViewNavigation, TaskViewNavigationContext } from "./TaskViewNavigat
 import { ArcDesktopProvider } from "./ArcDesktop.tsx";
 import { LiveProjects } from "./LiveProjects.tsx";
 import { LiveTasks } from "./LiveTasks.tsx";
+import { QueuePage } from "./QueuePage.tsx";
 import { ArcProjectsPage } from "./ProjectsPage.tsx";
 import { ArcTaskPage } from "./TaskPage.tsx";
 import { ArcTasksPage } from "./TasksPage.tsx";
@@ -155,6 +156,9 @@ export function ArcShellPage({ route, onOpenTask, onOpenTasks }: { readonly rout
     const availability = sources.availability;
     const starting = useContext(ViewEnvContext)?.connection.phase === "starting";
     const [readySource, setReadySource] = useState<ArcSource>();
+    const [queue, setQueue] = useState(false);
+    const queueRoute = route.kind === "arcTasks" ? JSON.stringify(route) : route.kind;
+    useEffect(() => { setQueue(false); }, [queueRoute]);
     const pendingFocus = useRef<{ id: string; active: Element | null } | null>(null);
     const destination = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
@@ -199,8 +203,12 @@ export function ArcShellPage({ route, onOpenTask, onOpenTasks }: { readonly rout
         {retainRoute ? <div hidden={waiting} style={waiting ? undefined : { display: "contents" }}>
             <div ref={destination} style={{ display: "contents" }}>
                 <TaskViewNavigationContext.Provider value={route.kind === "arcTasks" && onOpenTasks
-                    ? { recent: route.recent ?? (route.savedFilterId === undefined && !route.scope && !route.criteria && !route.showSaved), savedId: route.savedFilterId, showSaved: !route.recent && (route.criteria !== undefined || route.showSaved), scope: route.scope, open: onOpenTasks } : undefined}>
-                    <ArcRoutes route={route} sources={sources} onOpenTask={onOpenTask} />
+                    ? { recent: route.recent ?? (route.savedFilterId === undefined && !route.scope && !route.criteria && !route.showSaved), savedId: route.savedFilterId, showSaved: !route.recent && (route.criteria !== undefined || route.showSaved), scope: route.scope, queue,
+                        openQueue: sources.arc ? () => setQueue(true) : undefined,
+                        open: (...args) => { setQueue(false); onOpenTasks(...args); } } : undefined}>
+                    {queue && route.kind === "arcTasks" && sources.arc
+                        ? <QueuePage source={sources.arc} onOpenTask={onOpenTask} />
+                        : <ArcRoutes route={route} sources={sources} onOpenTask={onOpenTask} />}
                 </TaskViewNavigationContext.Provider>
             </div>
         </div> : null}

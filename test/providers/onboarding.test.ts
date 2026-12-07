@@ -344,3 +344,52 @@ test("a failure that is not about the key still shows the sentence, not the body
         .toBe('unknown model "qwen35b-mtp"');
     expect(providerMessage("the provider is down")).toBe("the provider is down");
 });
+
+test("a stored credential of the wrong kind does not clear the key step", () => {
+    const openai = findProvider("openai")!;
+    const input = {
+        providers: PROVIDERS,
+        pool: EMPTY_POOL,
+        env: NO_ENV,
+    };
+
+    expect(holdsCredential(openai, {
+        ...input,
+        authStorage: {
+            getCredential: () => ({ type: "oauth", token: "stale-oauth-token" }),
+        },
+    })).toBe(false);
+    expect(holdsCredential(openai, {
+        ...input,
+        authStorage: storage({ openai: "stored-openai-key" }),
+    })).toBe(true);
+    expect(holdsCredential(openai, {
+        ...input,
+        authStorage: storage({}),
+        env: { OPENAI_API_KEY: "environment-openai-key" },
+    })).toBe(true);
+});
+
+test("an optional-key provider holds a key only when one is stored", () => {
+    const omlx = findProvider("omlx")!;
+    const input = {
+        providers: PROVIDERS,
+        pool: EMPTY_POOL,
+        env: NO_ENV,
+    };
+
+    expect(holdsCredential(omlx, {
+        ...input,
+        authStorage: storage({}),
+    })).toBe(false);
+    expect(holdsCredential(omlx, {
+        ...input,
+        authStorage: storage({ omlx: "local-key" }),
+    })).toBe(true);
+    expect(holdsCredential(omlx, {
+        ...input,
+        authStorage: {
+            getCredential: () => ({ type: "oauth", token: "stale-oauth-token" }),
+        },
+    })).toBe(false);
+});

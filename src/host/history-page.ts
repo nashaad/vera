@@ -1,7 +1,9 @@
 import type {
+    AttachmentRef,
     HistoryPageInfo,
     TranscriptEntry,
 } from "../engine/protocol.ts";
+import type { ModelMessage } from "../model/types.ts";
 import type { SessionStore } from "../store/session-store.ts";
 import { projectIndexedMessage } from "../session-transcript.ts";
 
@@ -9,6 +11,108 @@ export const HISTORY_PAGE_VERSION = 1;
 export const HISTORY_PAGE_MAX_ENTRIES = 240;
 export const HISTORY_PAGE_MAX_BYTES = 1_024 * 1_024;
 export const HISTORY_PAGE_MAX_ENTRY_BYTES = 8 * 1_024 * 1_024;
+export interface OverviewRequest {
+    readonly sourceOffset: number;
+    readonly sourceLimit: number;
+    readonly editLimit: number;
+}
+
+export interface OverviewData {
+    readonly sources: readonly AttachmentRef[];
+    readonly sourceTotal: number;
+    readonly editedPaths: readonly string[];
+    readonly editedPathTotal: number;
+}
+
+class OverviewCollector {
+    private readonly sources: AttachmentRef[] = [];
+    private readonly editedPaths: string[] = [];
+    private readonly seenPaths = new Set<string>();
+    private sourceTotal = 0;
+
+    constructor(private readonly request: OverviewRequest) {}
+
+    add(entry: TranscriptEntry): void {
+        if (entry.kind === "presentation" && entry.presentation.kind === "unified_diff") {
+            this.addPath(entry.presentation.path);
+        }
+        if (entry.kind !== "user" || entry.attachments === undefined) return;
+        for (let at = entry.attachments.length - 1; at >= 0; at -= 1) {
+            this.addSource(entry.attachments[at]!);
+        }
+    }
+
+    addMessage(message: ModelMessage, names: ReadonlyMap<string, string>): void {
+        if (message.internal === true) return;
+        if (message.role === "user") {
+            for (let index = message.content.length - 1; index >= 0; index -= 1) {
+                const part = message.content[index];
+                if (part?.type !== "image_attachment") continue;
+                const name = names.get(part.attachmentId);
+                this.addSource(name === undefined
+                    ? { id: part.attachmentId }
+                    : { id: part.attachmentId, name });
+            }
+            return;
+        }
+        if (message.role === "tool_result" && message.presentation?.kind === "unified_diff") {
+            this.addPath(message.presentation.path);
+        }
+    }
+
+    private addSource(source: AttachmentRef): void {
+        const offset = this.sourceTotal;
+        this.sourceTotal += 1;
+        if (offset < this.request.sourceOffset) return;
+        if (this.sources.length < this.request.sourceLimit) this.sources.push(source);
+    }
+
+    private addPath(path: string): void {
+        if (this.seenPaths.has(path)) return;
+        this.seenPaths.add(path);
+        if (this.editedPaths.length < this.request.editLimit) this.editedPaths.push(path);
+    }
+
+    result(): OverviewData {
+        return {
+            sources: this.sources,
+            sourceTotal: this.sourceTotal,
+            editedPaths: this.editedPaths,
+            editedPathTotal: this.seenPaths.size,
+        };
+    }
+}
+
+/** Reads the newest-first page of images and edited paths from already-projected entries. */
+export function overviewFromEntries(
+    entries: readonly TranscriptEntry[],
+    request: OverviewRequest,
+): OverviewData {
+    const collector = new OverviewCollector(request);
+    for (let index = entries.length - 1; index >= 0; index -= 1) collector.add(entries[index]!);
+    return collector.result();
+}
+
+/**
+ * Reads the active branch at request time, so a rewind or restart cannot return stale items.
+ * The branch is already in memory; walking the message records again made the read scale with
+ * the session file instead of the page. Attachment names come from the projection in one pass.
+ */
+export async function overviewFromStore(
+    store: SessionStore,
+    request: OverviewRequest,
+): Promise<OverviewData> {
+    return store.exclusively(async () => {
+        const collector = new OverviewCollector(request);
+        const names = new Map<string, string>();
+        for (const attachment of store.attachmentRecords()) names.set(attachment.id, attachment.name);
+        const messages = store.messages();
+        for (let index = messages.length - 1; index >= 0; index -= 1) {
+            collector.addMessage(messages[index]!, names);
+        }
+        return collector.result();
+    });
+}
 
 export type HistoryPageResult =
     | {

@@ -15,6 +15,14 @@ export function switchModelCommand(requestId: string, provider: string | undefin
     return line({ type: "update_model_settings", requestId, patch });
 }
 
+export function switchSessionModelCommand(requestId: string, provider: string, model: string, effort?: string | null): string {
+    return line({
+        type: "update_session_model_settings",
+        requestId,
+        patch: { provider, model, ...(effort === undefined ? {} : { reasoningEffort: effort }) },
+    });
+}
+
 export function effortCommand(requestId: string, effort: string | null): string {
     return line({ type: "update_model_settings", requestId, patch: { reasoningEffort: effort } });
 }

@@ -673,3 +673,80 @@ test("the default ladder is the summary rung followed by drop-oldest", () => {
         DROP_OLDEST_STRATEGY_ID,
     ]);
 });
+
+test("@core a failing assignment or route falls back to the session's current model", async () => {
+    const calls: string[] = [];
+    const fallbackAdapter: ModelAdapter = {
+        stream(request) {
+            calls.push(`${request.provider ?? ""}/${request.model}`);
+            if (request.model === "assigned-model") {
+                throw new Error("OpenAI Codex usage limit reached");
+            }
+            return new FauxAdapter([{
+                role: "assistant",
+                content: [{ type: "text", text: "# Task\nKeep going on fallback." }],
+                source: { provider: "deepseek", api: "scripted", model: "deepseek-flash" },
+                usage: emptyUsage(),
+                stopReason: "stop",
+            }]).stream(request);
+        },
+    };
+    const bound = bindCompaction(
+        undefined,
+        fallbackAdapter,
+        { provider: "deepseek", model: "deepseek-flash" },
+        BUNDLED_COMPACTION_STRATEGIES,
+        [{ name: "assigned", provider: "openai-codex", model: "assigned-model" }],
+    );
+    const summarizer = bound?.rungs[0]?.models.summarizer;
+    if (summarizer === undefined) throw new Error("summarizer is not bound");
+    const result = await summarizer(
+        { systemPrompt: "", messages: [], maxTokens: 32 },
+        new AbortController().signal,
+    );
+
+    expect(calls).toEqual(["openai-codex/assigned-model", "deepseek/deepseek-flash"]);
+    expect(result.model).toBe("deepseek-flash");
+    expect(result.provider).toBe("deepseek");
+});
+
+test("@core a route whose smaller model lacks room and whose session fallback hits an outage preserves history", async () => {
+    const { ProviderFailureError } = await import("../../src/model/provider-failure.ts");
+    const { CompletionUnavailableError } = await import("../../src/engine/completion-service.ts");
+    const failingAdapter: ModelAdapter = {
+        stream() {
+            throw new ProviderFailureError({
+                kind: "connection",
+                resolution: "none",
+                message: "getaddrinfo ENOTFOUND api.deepseek.com",
+            }, undefined);
+        },
+    };
+    const bound = bindCompaction(
+        undefined,
+        failingAdapter,
+        { provider: "deepseek", model: "large-session" },
+        BUNDLED_COMPACTION_STRATEGIES,
+        [{ name: "tiny", provider: "openrouter", model: "tiny-assigned" }],
+        undefined,
+        [
+            { provider: "openrouter", model: "tiny-assigned", contextWindow: 1_000 },
+            { provider: "deepseek", model: "large-session", contextWindow: 128_000 },
+        ],
+    );
+    const summarizer = bound?.rungs[0]?.models.summarizer;
+    if (summarizer === undefined) throw new Error("summarizer is not bound");
+
+    let caught: unknown;
+    try {
+        await summarizer({
+            systemPrompt: "summarize",
+            messages: [{ role: "user", content: [{ type: "text", text: "x".repeat(40_000) }] }],
+        }, new AbortController().signal);
+    } catch (error) {
+        caught = error;
+    }
+    expect(caught).toBeInstanceOf(CompletionUnavailableError);
+    expect((caught as InstanceType<typeof CompletionUnavailableError>).roomRelated).toBe(false);
+    expect((caught as InstanceType<typeof CompletionUnavailableError>).preserveHistory).toBe(true);
+});

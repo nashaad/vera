@@ -146,7 +146,7 @@ function fakeCodex(
 }
 
 // Catalog fetches other than the Codex request fail loudly instead of reaching
-// a provider; the arena download treats that as nothing new.
+// a provider.
 function codexCatalogFetch(
     baseUrl: string | undefined,
     respond: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,

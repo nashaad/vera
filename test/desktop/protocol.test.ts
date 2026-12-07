@@ -60,6 +60,14 @@ test("@core list_agents sends the optional query without changing default pollin
     await list;
 });
 
+test("list_agents requests one recent page with model facts", async () => {
+    const { client, frames } = connected();
+    const list = client.listAgents({ limit: 10, order: "recent", include: ["model"] });
+    expect(JSON.parse(frames[0]!)).toEqual({ type: "list_agents", limit: 10, order: "recent", include: ["model"] });
+    client.feed('{"type":"agent_list","agents":[{"facts":{"model":{"provider":"acme","model":"one"}}}]}\n');
+    expect((await list).agents).toEqual([{ facts: { model: { provider: "acme", model: "one" } } }]);
+});
+
 test("@core list_agents sends the optional live filter with each page", async () => {
     const { client, frames } = connected();
     const first = client.listAgents({ live: true, limit: 50, order: "recent" });

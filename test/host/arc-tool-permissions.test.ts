@@ -32,9 +32,12 @@ describe("structured data tool permissions", () => {
         try {
             const tools = registry.tools();
             const names = ["list", "get", "comments", "create", "update", "transition", "comment", "record_session"];
-            expect(tools.map((entry) => entry.definition.name).sort()).toEqual(names.map((name) => `arc_task_${name}`).sort());
+            expect(tools.map((entry) => entry.definition.name).sort()).toEqual([
+                ...names.map((name) => `arc_task_${name}`),
+                "arc_queue_list", "arc_queue_add", "arc_queue_remove", "arc_queue_move",
+            ].sort());
             for (const registered of tools) {
-                if (["arc_task_list", "arc_task_get", "arc_task_comments"].includes(registered.definition.name)) {
+                if (["arc_task_list", "arc_task_get", "arc_task_comments", "arc_queue_list"].includes(registered.definition.name)) {
                     expect(registered.permissionOperation).toBe("data.read");
                     expect(decide("ask", registered).behavior).toBe("allow");
                     expect(decide("readonly", registered).behavior).toBe("allow");

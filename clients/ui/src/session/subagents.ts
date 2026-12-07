@@ -6,6 +6,8 @@ const STATUS_WORDS: Readonly<Record<SessionStatus, string>> = {
     waiting: "Waiting",
     idle: "Idle",
     completed: "Done",
+    failed: "Failed",
+    closed: "Stopped",
     other: "Ended",
 };
 
