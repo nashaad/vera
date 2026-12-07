@@ -54,3 +54,38 @@
     margin: 0;
     padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2);
 }
+
+.project-new-button {
+    margin-left: auto;
+}
+
+.project-dialog-form {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 3);
+}
+
+.project-dialog-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vera-space);
+}
+
+.project-dialog-field .request-label {
+    margin-bottom: 0;
+}
+
+.project-dialog-ask {
+    min-height: calc(var(--vera-space) * 18);
+}
+
+.project-dialog-folder-row {
+    display: flex;
+    gap: calc(var(--vera-space) * 2);
+    align-items: center;
+}
+
+.project-dialog-folder-row .request-input {
+    flex: 1 1 auto;
+    min-width: 0;
+}

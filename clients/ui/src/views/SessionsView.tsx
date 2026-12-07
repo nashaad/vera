@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+
+import { useNewChatFolder } from "../composer/newChatFolder.ts";
 
 import {
     SESSION_ROW_COLOR,
@@ -17,8 +20,11 @@ import {
 import { useRouter } from "../pages/router.tsx";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { ProjectsGroup, PinnedProjects, PinnedProjectsSection, type ProjectsViewProps } from "../projects/ProjectsGroup.tsx";
-import { artifactsPageFrom, openProject, openProjectThread } from "../projects/open.ts";
+import { NewProjectDialog } from "../projects/NewProjectDialog.tsx";
+import { latestHomeRoute } from "../projects/create.ts";
+import { artifactsPageFrom, openProject, openProjectSession, openProjectThread } from "../projects/open.ts";
 import { useProjectNames } from "../projects/names.ts";
+import type { ProjectSummary } from "../protocol/projects.ts";
 import { collapseProjects, ensurePinnedProjects, pinnedProjectList, reloadProjectsOnExpand, requestFocusProjectsReload, requestProjectsReload, useProjects } from "../projects/store.ts";
 import { newestProjectId, projectCoordinator, projectRowFor, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
@@ -393,7 +399,11 @@ export function SessionsView({ visible }: ViewProps) {
     }, []);
     const pins = usePinnedSessions();
     const projectPins = usePinnedProjects();
-    const projects = useProjects(state.phase === "attached" && window.veraDesktop?.projects !== undefined);
+    const hasProjectsBridge = window.veraDesktop?.projects !== undefined;
+    const projects = useProjects(state.phase === "attached" && hasProjectsBridge);
+    const router = useRouter();
+    const newChat = useNewChatFolder();
+    const draftRoute = newChat?.route ?? latestHomeRoute(router.workbench.router);
     const tags = useSessionTags();
     const grouping = useSidebarGrouping();
     const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -402,6 +412,7 @@ export function SessionsView({ visible }: ViewProps) {
     const [projectThreadLimits, setProjectThreadLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
     const [projectSeed, setProjectSeed] = useState(false);
     const [projectsCollapsed, setProjectsCollapsed] = useState(false);
+    const [createOpen, setCreateOpen] = useState(false);
     const listRef = useRef<HTMLDivElement>(null);
     const seenSessions = useRef<{ readonly ids: ReadonlySet<string>; readonly newest: number } | undefined>(undefined);
     const rows = state.sessionRows;
@@ -442,6 +453,22 @@ export function SessionsView({ visible }: ViewProps) {
     }, [workbench]);
     const openThreadRow = useCallback((project: Parameters<typeof openProjectThread>[1], thread: Parameters<typeof openProjectThread>[2]) => {
         openProjectThread(workbench, project, thread, openContext.current.rows, openContext.current.artifactsPage);
+    }, [workbench]);
+    const openCreatedProject = useCallback((project: ProjectSummary, agentId: string, workspace: string) => {
+        openProjectSession(
+            workbench,
+            project,
+            { id: agentId, role: "coordinator" },
+            openContext.current.rows.get(agentId) ?? {
+                id: agentId,
+                name: project.title,
+                workspace,
+                status: "idle",
+                live: true,
+                chat: false,
+            },
+            openContext.current.artifactsPage,
+        );
     }, [workbench]);
     const toggleProject = useCallback((id: string) => {
         setExpandedProjects((current) => {
@@ -538,7 +565,8 @@ export function SessionsView({ visible }: ViewProps) {
     if (state.phase !== "attached" || rows === undefined) {
         return <p className="view-empty">{state.phase === "attached" ? "Loading sessions." : "Not connected to the host."}</p>;
     }
-    if (rows.length === 0 && projects.projects.length === 0) return <p className="view-empty">No sessions in this home yet.</p>;
+    if (!hasProjectsBridge && rows.length === 0 && projects.projects.length === 0) return <p className="view-empty">No sessions in this home yet.</p>;
+    const emptyHome = rows.length === 0 && projects.projects.length === 0;
     const now = Date.now();
     const projectView: ProjectsViewProps = {
         projects: projects.projects,
@@ -642,7 +670,9 @@ export function SessionsView({ visible }: ViewProps) {
                 state={projects}
                 collapsed={projectsCollapsed}
                 onToggleCollapsed={toggleProjects}
+                onNewProject={hasProjectsBridge ? () => setCreateOpen(true) : undefined}
             />
+            {emptyHome ? <p className="view-empty">No sessions in this home yet.</p> : null}
             {shown.map(({ section, open, rows: sectionRows }) => (
                 <Section
                     key={section.key}
@@ -665,6 +695,16 @@ export function SessionsView({ visible }: ViewProps) {
                     <p className="view-note">Showing the latest {rows.length} of {total}.</p>
                     <button type="button" className="sessions-show-more" onClick={showMoreSessions}>Show more</button>
                 </>
+            ) : null}
+            {createOpen ? createPortal(
+                <NewProjectDialog
+                    bridge={window.veraDesktop}
+                    rows={rows}
+                    draftRoute={draftRoute}
+                    onCreated={openCreatedProject}
+                    onClose={() => setCreateOpen(false)}
+                />,
+                document.body,
             ) : null}
         </div>
     );

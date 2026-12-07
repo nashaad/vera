@@ -1,7 +1,7 @@
 import { memo, useCallback, useMemo, useRef, useState, type MouseEvent } from "react";
 
 import { PROJECT_ROW_ICON, projectRowMenu } from "../commands/project-row-menu.ts";
-import { ChevronRightIcon, MoreIcon, PinIcon, PinOffIcon } from "../components/Icons.tsx";
+import { ChevronRightIcon, MoreIcon, PinIcon, PinOffIcon, PlusIcon } from "../components/Icons.tsx";
 import { useRouter } from "../pages/router.tsx";
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
 import { relativeTime, type SessionRow, type SessionStatus } from "../protocol/sessions.ts";
@@ -306,13 +306,14 @@ export interface ProjectsGroupProps extends ProjectsViewProps {
     readonly state: ProjectsState;
     readonly collapsed: boolean;
     readonly onToggleCollapsed: () => void;
+    readonly onNewProject?: () => void;
 }
 
 export function ProjectsGroup(props: ProjectsGroupProps) {
     const projects = props.state.projects.filter((project) => !props.pinned.includes(project.id));
     const more = canShowMoreProjects(props.state);
     const capped = projectListCapped(props.state);
-    if (projects.length === 0 && !more) return null;
+    if (projects.length === 0 && !more && props.onNewProject === undefined) return null;
     return (
         <section className="session-group" data-group="projects" data-kind="projects" data-open={!props.collapsed}>
             <div className="group-head" data-kind="projects">
@@ -326,6 +327,17 @@ export function ProjectsGroup(props: ProjectsGroupProps) {
                     <ChevronRightIcon className="group-chevron" />
                 </button>
                 <button type="button" className="group-title" data-kind="projects" onClick={props.onToggleCollapsed}>Projects</button>
+                {props.onNewProject === undefined ? null : (
+                    <button
+                        type="button"
+                        className="icon-button project-new-button"
+                        aria-label="New project"
+                        title="New project"
+                        onClick={props.onNewProject}
+                    >
+                        <PlusIcon />
+                    </button>
+                )}
             </div>
             {props.collapsed ? null : (
                 <>
