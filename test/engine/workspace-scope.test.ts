@@ -14,12 +14,18 @@ import {
     type PermissionRule,
 } from "../../src/engine/permissions.ts";
 import { collectReviewerPathFacts } from "../../src/engine/reviewer-path-facts.ts";
-import { linkedWorktreeSharedDirectory, workspaceScope } from "../../src/engine/workspace-scope.ts";
+import {
+    linkedWorktreeSharedDirectory,
+    otherCheckoutRoots,
+    placeInWorkspace,
+    workspaceScope,
+} from "../../src/engine/workspace-scope.ts";
 import type { HookToolCall } from "../../src/sdk/hooks.ts";
 import { initBashParser } from "../../src/tools/bash-parser.ts";
 import {
     addSubmodule,
     addWorktree,
+    addWorktreeAt,
     git,
     removeGitRepositories,
     repository,
@@ -37,12 +43,19 @@ test("@core auto asks, not the reviewer, for a write from a worktree session int
     const repo = repository();
     const session = addWorktree(repo, "a");
     const sibling = addWorktree(repo, "b");
+    const outside = addWorktreeAt(
+        repo,
+        "outside",
+        join(dirname(repo), "outside-worktree"),
+    );
 
     expect(write("auto", session, join(session, "src", "new.ts"))).toBe("allow");
     expect(write("auto", session, join(repo, "src", "new.ts"))).toBe("ask");
     expect(write("auto", session, join(sibling, "src", "new.ts"))).toBe("ask");
     expect(write("auto", repo, join(repo, "src", "new.ts"))).toBe("allow");
-    expect(write("auto", repo, join(sibling, "src", "new.ts"))).toBe("ask");
+    expect(write("auto", repo, join(sibling, "src", "new.ts"))).toBe("allow");
+    expect(write("auto", repo, join(outside, "src", "new.ts"))).toBe("ask");
+    expect(write("auto", session, join(outside, "src", "new.ts"))).toBe("ask");
     expect(write("auto", session, join(repo, "src", "a.ts"), "edit")).toBe("ask");
 });
 
@@ -67,35 +80,44 @@ test("auto still sends other outside-workspace writes to the reviewer", () => {
     expect(write("auto", repo, join(elsewhere, "new.ts"))).toBe("review");
 });
 
-test("a write into another worktree nested under the workspace follows the same rule", () => {
+test("@core a write into a worktree nested under the workspace is a workspace write", () => {
     const repo = repository();
     const nested = addWorktree(repo, "nested");
     const target = join(nested, "src", "new.ts");
 
-    expect(write("auto", repo, target)).toBe("ask");
-    expect(write("ask", repo, target)).toBe("ask");
+    expect(write("auto", repo, target)).toBe("allow");
+    expect(write("ask", repo, target)).toBe("allow");
     expect(write("full_access", repo, target)).toBe("allow");
     expect(write("readonly", repo, target)).toBe("deny");
+    expect(write("auto", nested, target)).toBe("allow");
+    expect(write("auto", nested, join(repo, "src", "a.ts"))).toBe("ask");
 });
 
-test("a shell write into another worktree follows the same rule as a file write", () => {
+test("@core a shell write into another worktree follows the same rule as a file write", () => {
     const repo = repository();
     const session = addWorktree(repo, "a");
     const sibling = addWorktree(repo, "b");
     const nested = join(repo, ".worktrees", "b");
+    const outside = addWorktreeAt(
+        repo,
+        "outside",
+        join(dirname(repo), "outside-worktree"),
+    );
     const redirect = (mode: Mode, workspace: string, target: string) =>
         shell(mode, workspace, `printf x > ${target}`);
 
     expect(redirect("auto", session, join(repo, "out.txt"))).toBe("ask");
     expect(redirect("auto", session, join(sibling, "out.txt"))).toBe("ask");
-    expect(redirect("auto", repo, join(nested, "out.txt"))).toBe("ask");
+    expect(redirect("auto", repo, join(nested, "out.txt"))).toBe("allow");
+    expect(redirect("auto", repo, join(outside, "out.txt"))).toBe("ask");
     expect(redirect("auto", session, join(session, "out.txt"))).toBe("allow");
     expect(redirect("auto", session, join(repo, "..", "elsewhere", "out.txt"))).toBe("review");
     expect(redirect("ask", session, join(repo, "out.txt"))).toBe("ask");
     expect(redirect("full_access", session, join(repo, "out.txt"))).toBe("allow");
     expect(shell("auto", session, "printf x > out.txt")).toBe("allow");
     expect(shell("auto", session, `rm ${join(repo, "src", "a.ts")}`)).toBe("ask");
-    expect(shell("auto", repo, `rm ${join(nested, "src", "a.ts")}`)).toBe("ask");
+    expect(shell("auto", repo, `rm ${join(nested, "src", "a.ts")}`)).toBe("review");
+    expect(shell("auto", repo, `rm ${join(outside, "src", "a.ts")}`)).toBe("ask");
     expect(shell("auto", session, `rm ${join(repo, "..", "elsewhere", "a.ts")}`)).toBe("review");
     expect(shell("auto", session, `cat ${join(repo, "src", "a.ts")}`)).toBe("allow");
 });
@@ -124,9 +146,14 @@ test("a worktree of a different repository is not another worktree of this one",
     expect(workspaceScope(join(foreign, "src", "a.ts"), repo)).toBe("outside_workspace");
 });
 
-test("workspaceScope marks a nested checkout of the same repository outside and other nested repositories inside", () => {
+test("@core workspaceScope marks a worktree nested under the workspace inside", () => {
     const repo = repository();
     const nested = addWorktree(repo, "nested");
+    const outside = addWorktreeAt(
+        repo,
+        "outside",
+        join(dirname(repo), "outside-worktree"),
+    );
     const submodule = addSubmodule(repo, "vendor");
     const clone = join(repo, "clone");
     git(repo, ["init", "-q", clone]);
@@ -134,16 +161,109 @@ test("workspaceScope marks a nested checkout of the same repository outside and 
     const foreignNested = join(repo, "foreign");
     git(unrelated, ["worktree", "add", "-q", "-b", "foreign", foreignNested]);
 
-    expect(workspaceScope(join(nested, "src", "a.ts"), repo)).toBe("outside_workspace");
-    expect(workspaceScope(nested, repo)).toBe("outside_workspace");
-    expect(workspaceScope(join(nested, "missing", "dir", "a.ts"), repo)).toBe("outside_workspace");
+    expect(workspaceScope(join(nested, "src", "a.ts"), repo)).toBe("workspace");
+    expect(workspaceScope(nested, repo)).toBe("workspace");
+    expect(workspaceScope(join(nested, "missing", "dir", "a.ts"), repo)).toBe("workspace");
     expect(workspaceScope(join(repo, "src", "a.ts"), repo)).toBe("workspace");
     expect(workspaceScope(repo, repo)).toBe("workspace");
     expect(workspaceScope(join(submodule, "a.txt"), repo)).toBe("workspace");
     expect(workspaceScope(join(clone, "a.txt"), repo)).toBe("workspace");
     expect(workspaceScope(join(foreignNested, "a.ts"), repo)).toBe("workspace");
     expect(workspaceScope(join(nested, "src", "a.ts"), nested)).toBe("workspace");
+    expect(workspaceScope(join(outside, "src", "a.ts"), repo)).toBe("outside_workspace");
+    expect(workspaceScope(join(outside, "src", "a.ts"), outside)).toBe("workspace");
+    expect(workspaceScope(join(repo, "src", "a.ts"), outside)).toBe("outside_workspace");
     expect(workspaceScope(join(repo, "..", "elsewhere.txt"), repo)).toBe("outside_workspace");
+});
+
+test("@core a symlink under the workspace that points to a worktree elsewhere stays outside", () => {
+    const repo = repository();
+    const outside = addWorktreeAt(
+        repo,
+        "outside",
+        join(dirname(repo), "outside-worktree"),
+    );
+    mkdirSync(join(repo, ".worktrees"), { recursive: true });
+    symlinkSync(outside, join(repo, ".worktrees", "escape"));
+    const target = join(repo, ".worktrees", "escape", "src", "a.ts");
+
+    expect(workspaceScope(target, repo)).toBe("outside_workspace");
+    expect(write("auto", repo, join(dirname(target), "new.ts"))).toBe("ask");
+});
+
+test("@core a path in a nested worktree through .. follows its resolved location", () => {
+    const repo = repository();
+    const nested = addWorktree(repo, "nested");
+    const inside = `${join(nested, "src")}/../a.ts`;
+    const escaped = `${join(nested, "src")}/../../../../outside/a.ts`;
+
+    expect(workspaceScope(inside, repo)).toBe("workspace");
+    expect(workspaceScope(escaped, repo)).toBe("outside_workspace");
+});
+
+test("@core otherCheckoutRoots holds every other checkout of the repository", () => {
+    const repo = repository();
+    const nested = addWorktree(repo, "nested");
+    const outside = addWorktreeAt(
+        repo,
+        "outside",
+        join(dirname(repo), "outside-worktree"),
+    );
+
+    expect(otherCheckoutRoots(repo)).toContain(nested);
+    expect(otherCheckoutRoots(repo)).toContain(outside);
+    expect(otherCheckoutRoots(nested)).toContain(repo);
+    expect(otherCheckoutRoots(nested)).toContain(outside);
+    expect(otherCheckoutRoots(nested)).not.toContain(nested);
+});
+
+test("@core worktree names that share a prefix are separate checkouts", () => {
+    const repo = repository();
+    const fix = addWorktreeAt(repo, "fix", join(repo, ".worktrees", "fix"));
+    const fix2 = addWorktreeAt(repo, "fix2", join(repo, ".worktrees", "fix2"));
+
+    expect(workspaceScope(fix2, fix)).toBe("outside_workspace");
+    expect(write("auto", fix, join(fix2, "src", "new.ts"))).toBe("ask");
+    expect(write("auto", repo, join(fix, "src", "new.ts"))).toBe("allow");
+    expect(write("auto", repo, join(fix2, "src", "new.ts"))).toBe("allow");
+});
+
+test("@core a worktree nested inside a linked worktree is inside from that worktree and above", () => {
+    const repo = repository();
+    const outer = addWorktree(repo, "outer");
+    const inner = addWorktreeAt(repo, "inner", join(outer, "inner-wt"));
+    const sibling = addWorktree(repo, "sibling");
+    const target = join(inner, "src", "new.ts");
+
+    expect(workspaceScope(inner, repo)).toBe("workspace");
+    expect(workspaceScope(inner, outer)).toBe("workspace");
+    expect(workspaceScope(inner, sibling)).toBe("outside_workspace");
+    expect(write("auto", repo, target)).toBe("allow");
+    expect(write("auto", outer, target)).toBe("allow");
+    expect(write("auto", sibling, target)).toBe("ask");
+});
+
+test("@core a relative path resolves against the workspace root", () => {
+    const repo = repository();
+    const nested = addWorktree(repo, "nested");
+    addWorktreeAt(
+        repo,
+        "outside",
+        join(dirname(repo), "outside-worktree"),
+    );
+
+    expect(placeInWorkspace(".worktrees/nested/src/a.ts", repo)).toEqual({
+        scope: "workspace",
+        otherWorktree: false,
+        writeRoot: false,
+    });
+    expect(placeInWorkspace("../outside-worktree/src/a.ts", repo)).toEqual({
+        scope: "outside_workspace",
+        otherWorktree: true,
+        writeRoot: false,
+    });
+    expect(placeInWorkspace("../../src/a.ts", nested).scope)
+        .toBe("outside_workspace");
 });
 
 test("linkedWorktreeSharedDirectory finds the shared git folder only for a linked worktree", () => {
@@ -160,18 +280,32 @@ test("linkedWorktreeSharedDirectory finds the shared git folder only for a linke
     );
 });
 
-test("a workspace subfolder keeps its own checkout inside and the others outside", () => {
+test("@core a workspace subfolder keeps its own checkout inside and the others outside", () => {
     const repo = repository();
     const session = addWorktree(repo, "a");
     const folder = join(session, "src");
+    const nested = addWorktreeAt(
+        repo,
+        "nested-sub",
+        join(folder, ".worktrees", "nested-sub"),
+    );
+    const checkoutOnly = addWorktreeAt(
+        repo,
+        "checkout-only",
+        join(session, ".worktrees", "checkout-only"),
+    );
 
     expect(workspaceScope(join(folder, "a.ts"), folder)).toBe("workspace");
     expect(workspaceScope(join(session, "other.ts"), folder)).toBe("outside_workspace");
     expect(write("auto", folder, join(session, "other.ts"))).toBe("review");
     expect(write("auto", folder, join(repo, "src", "new.ts"))).toBe("ask");
+    expect(workspaceScope(nested, folder)).toBe("workspace");
+    expect(write("auto", folder, join(nested, "src", "new.ts"))).toBe("allow");
+    expect(workspaceScope(checkoutOnly, folder)).toBe("outside_workspace");
+    expect(write("auto", folder, join(checkoutOnly, "src", "new.ts"))).toBe("ask");
 });
 
-test("reviewer path facts report outside_workspace for another worktree", async () => {
+test("@core reviewer path facts keep a worktree nested in the workspace inside", async () => {
     const repo = repository();
     const nested = addWorktree(repo, "nested");
     const path = join(nested, "src", "a.ts");
@@ -180,13 +314,13 @@ test("reviewer path facts report outside_workspace for another worktree", async 
         repo,
         { id: "call_1", name: "write", input: { path } },
         [{
-            action: { tool: "write", verb: "write", path, scope: "workspace" },
+            action: { tool: "write", verb: "write", path, scope: "outside_workspace" },
             outcome: "ask",
             rule: "default",
         }],
     );
 
-    expect(facts[0]?.scope).toBe("outside_workspace");
+    expect(facts[0]?.scope).toBe("workspace");
 });
 
 test("the auto rule travels in the permission inspection", () => {

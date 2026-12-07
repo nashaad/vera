@@ -153,7 +153,9 @@ test("@core sandbox policy applies a deny rule with an executable to every cover
     expect(compiled.filesystem.denyWrite).toContain("/data/tool");
 });
 
-test("@core sandbox policy denies writes to another worktree nested in the workspace", () => {
+test("@core sandbox policy denies a worktree nested in the workspace on Linux", () => {
+    const nested = join(workspace, ".worktrees", "other");
+    const sibling = join(temp, "sibling-worktree");
     const compiled = compileSandboxPolicy({
         workspace,
         platform: "linux",
@@ -161,13 +163,98 @@ test("@core sandbox policy denies writes to another worktree nested in the works
         protectedDirectories: [],
         tempDir: temp,
         home,
-        otherCheckouts: [join(workspace, ".worktrees", "other"), "/elsewhere/repo"],
+        otherCheckouts: [nested, sibling, "/elsewhere/repo"],
         config: { enabled: true, network: "open", allowed_domains: [] },
         permissionRules: [],
     });
-    expect(compiled.filesystem.denyWrite).toContain(
-        join(workspace, ".worktrees", "other"),
-    );
+    const denyWrite = new Set(compiled.filesystem.denyWrite);
+    expect(compiled.filesystem.allowWrite).toContain(workspace);
+    expect(denyWrite).toContain(nested);
+    expect(denyWrite).toContain(sibling);
+    expect(denyWrite).not.toContain(join(workspace, "src"));
+    expect(denyWrite).not.toContain("/elsewhere/repo");
+});
+
+test("@core sandbox policy keeps a worktree nested in the workspace writable on macOS", () => {
+    const nested = join(workspace, ".worktrees", "other");
+    const sibling = join(temp, "sibling-worktree");
+    const compiled = compileSandboxPolicy({
+        workspace,
+        platform: "darwin",
+        protectedFiles: [],
+        protectedDirectories: [],
+        tempDir: temp,
+        home,
+        otherCheckouts: [nested, sibling, "/elsewhere/repo"],
+        config: { enabled: true, network: "open", allowed_domains: [] },
+        permissionRules: [],
+    });
+    const denyWrite = new Set(compiled.filesystem.denyWrite);
+    expect(denyWrite).not.toContain(nested);
+    expect(denyWrite).not.toContain(join(nested, "src"));
+    expect(denyWrite).toContain(sibling);
+    expect(denyWrite).not.toContain("/elsewhere/repo");
+    for (const path of [
+        join(nested, ".vera", "config.json"),
+        join(nested, ".vera", "rules"),
+    ]) {
+        expect(denyWrite).toContain(`${path}*`);
+    }
+});
+
+test("@core a linked worktree workspace keeps a nested worktree's settings protected", () => {
+    const linked = "/work/linked";
+    const nested = join(linked, "inner");
+    const shared = "/work/repo/.git";
+    const compiled = compileSandboxPolicy({
+        workspace: linked,
+        platform: "darwin",
+        protectedFiles: [],
+        protectedDirectories: [],
+        tempDir: temp,
+        home,
+        otherCheckouts: [nested],
+        sharedGitDir: shared,
+        config: { enabled: true, network: "open", allowed_domains: [] },
+        permissionRules: [],
+    });
+    const denyWrite = new Set(compiled.filesystem.denyWrite);
+    expect(compiled.filesystem.allowWrite).toContain(shared);
+    expect(denyWrite).not.toContain(nested);
+    expect(denyWrite).not.toContain(join(nested, "src"));
+    for (const path of [
+        join(nested, ".vera", "config.json"),
+        join(nested, ".vera", "rules"),
+    ]) {
+        expect(denyWrite).toContain(`${path}*`);
+    }
+    expect(denyWrite).toContain(join(linked, ".git", "hooks"));
+    expect(denyWrite).toContain(join(shared, "hooks"));
+});
+
+test("@core a non-canonical /tmp workspace keeps a nested worktree's settings protected", () => {
+    if (process.platform !== "darwin") return;
+    const linked = "/tmp/vera-policy-nested";
+    const nested = "/private/tmp/vera-policy-nested/.worktrees/n";
+    const compiled = compileSandboxPolicy({
+        workspace: linked,
+        platform: "darwin",
+        protectedFiles: [],
+        protectedDirectories: [],
+        tempDir: temp,
+        home,
+        otherCheckouts: [nested],
+        config: { enabled: true, network: "open", allowed_domains: [] },
+        permissionRules: [],
+    });
+    const denyWrite = new Set(compiled.filesystem.denyWrite);
+    expect(denyWrite).not.toContain(nested);
+    for (const path of [
+        join(nested, ".vera", "config.json"),
+        join(nested, ".vera", "rules"),
+    ]) {
+        expect(denyWrite).toContain(`${path}*`);
+    }
 });
 
 test("@core sandbox policy keeps a main checkout's git hooks and config denied at the workspace", () => {

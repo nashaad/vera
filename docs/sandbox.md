@@ -61,14 +61,19 @@ mode `700`, created before the command starts. If it cannot be created, or it
 belongs to another user, the sandbox is unavailable instead.
 
 Inside those folders it still cannot write a path a deny or ask rule names, or
-another git worktree of the same repository nested in the folder. It cannot
-write the project's `.vera/config.json` or `.vera/rules/`, even when they do
-not exist yet. The rest of `.vera/` stays writable for a command, and the
-`write` and `edit` tools are not affected. Renaming `.vera` to replace them
-is refused too. A folder that has neither `.git` nor `.vera` cannot gain
-either from a sandboxed command, because the sandbox refuses the folder that
-would hold the protected paths. Run `git init` or create `.vera` from your own
-terminal, or in a `full_access` session.
+a git worktree of the same repository that is not nested under the workspace.
+On macOS, a command can write a worktree nested under the workspace, such as
+`~/proj/.worktrees/fix`, like any other folder in it, except that worktree's
+`.vera/config.json` and `.vera/rules/`, even when they do not exist yet. On
+Linux, a sandboxed command still cannot write a worktree nested under the
+workspace, as before; the `write` and `edit` tools still write there without
+asking. The project's own `.vera/config.json` and `.vera/rules/` are protected
+too. The rest of `.vera/` stays writable for a command, and the `write` and
+`edit` tools are not affected. Renaming `.vera` to replace them is refused
+too. A folder that has neither `.git` nor `.vera` cannot gain either from a
+sandboxed command, because the sandbox refuses the folder that would hold the
+protected paths. Run `git init` or create `.vera` from your own terminal, or
+in a `full_access` session.
 
 The sandbox also protects the names `srt` treats as protected: git hooks and
 config, editor and agent configuration folders, shell startup files, and
