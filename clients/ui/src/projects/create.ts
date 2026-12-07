@@ -3,6 +3,7 @@ import { rememberedNewChatFolder } from "../composer/newChatFolder.ts";
 import { folderChoices, FOLDER_MENU_LIMIT } from "../composer/rules.ts";
 import type { HomeRoute, RouterState } from "../pages/routes.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
+import { MAX_FOLDER_CHECKS } from "../protocol/bridge.ts";
 import { parseProjectCreate, type ProjectSummary } from "../protocol/projects.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
 
@@ -86,6 +87,29 @@ export function defaultProjectFolder({ draftRoute, startFolder, rows, existing }
     const remembered = rememberedNewChatFolder(draftRoute, startFolder);
     if (remembered !== undefined) return remembered;
     return folderChoices(rows, FOLDER_MENU_LIMIT, existing)[0]?.folder ?? "";
+}
+
+export function projectFolderCandidates(folder: string, remembered: string | undefined, rows: readonly SessionRow[]): string[] {
+    const next: string[] = [];
+    const add = (path: string | undefined): void => {
+        if (path === undefined || path.length === 0 || next.includes(path)) return;
+        if (next.length < MAX_FOLDER_CHECKS) next.push(path);
+    };
+    add(folder);
+    add(remembered);
+    for (const choice of folderChoices(rows, MAX_FOLDER_CHECKS)) add(choice.folder);
+    return next;
+}
+
+export function fallbackProjectSessionRow(title: string, agentId: string, workspace: string): SessionRow {
+    return {
+        id: agentId,
+        name: title,
+        workspace,
+        status: "idle",
+        live: true,
+        chat: false,
+    };
 }
 
 export function validateProjectFields(fields: ProjectCreateFields):

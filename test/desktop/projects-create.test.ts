@@ -4,6 +4,7 @@ import { MAX_ASK_BYTES, MAX_TITLE_BYTES } from "../../extensions/projects/limits
 import { rememberNewChatFolder } from "../../clients/ui/src/composer/newChatFolder.ts";
 import type { HomeRoute, RouterState } from "../../clients/ui/src/pages/routes.ts";
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
+import { MAX_FOLDER_CHECKS } from "../../clients/ui/src/protocol/bridge.ts";
 import {
     ASK_LIMIT_ERROR,
     coordinatorStartErrorMessage,
@@ -11,10 +12,12 @@ import {
     defaultProjectFolder,
     EMPTY_FOLDER_ERROR,
     EMPTY_TITLE_ERROR,
+    fallbackProjectSessionRow,
     FOLDER_CHECK_ERROR,
     latestHomeRoute,
     MISSING_FOLDER_ERROR,
     PROJECT_CAP_ERROR,
+    projectFolderCandidates,
     TITLE_LIMIT_ERROR,
     utf8ByteLength,
     type ProjectCreateClient,
@@ -307,7 +310,6 @@ test("@core defaultProjectFolder prefers remembered New Chat folder, then newest
     })).toBe("");
 });
 
-
 test("@core folder check failure gets its own message and sends no create request", async () => {
     let creates = 0;
     const runner = createProjectRunner({
@@ -330,3 +332,36 @@ test("@core folder check failure gets its own message and sends no create reques
     });
     expect(creates).toBe(0);
 });
+
+test("@core project folder candidates keep the current folder, the remembered one, then newest choices once", () => {
+    const rows = [
+        sessionRow("/tmp/current", 30),
+        sessionRow("/tmp/remembered", 20),
+        sessionRow("/tmp/third", 10),
+    ];
+    expect(projectFolderCandidates("/tmp/current", "/tmp/remembered", rows)).toEqual([
+        "/tmp/current",
+        "/tmp/remembered",
+        "/tmp/third",
+    ]);
+    expect(projectFolderCandidates("", undefined, rows)).toEqual(["/tmp/current", "/tmp/remembered", "/tmp/third"]);
+
+    const many = Array.from({ length: MAX_FOLDER_CHECKS + 10 }, (_, index) =>
+        sessionRow(`/tmp/folder-${index}`, MAX_FOLDER_CHECKS + 10 - index));
+    const capped = projectFolderCandidates("/tmp/current", "/tmp/remembered", many);
+    expect(capped).toHaveLength(MAX_FOLDER_CHECKS);
+    expect(capped.slice(0, 2)).toEqual(["/tmp/current", "/tmp/remembered"]);
+    expect(new Set(capped).size).toBe(MAX_FOLDER_CHECKS);
+});
+
+test("@core fallback project session row names the coordinator after the project", () => {
+    expect(fallbackProjectSessionRow("Crow chart", "coord-1", "/tmp/crow")).toEqual({
+        id: "coord-1",
+        name: "Crow chart",
+        workspace: "/tmp/crow",
+        status: "idle",
+        live: true,
+        chat: false,
+    });
+});
+

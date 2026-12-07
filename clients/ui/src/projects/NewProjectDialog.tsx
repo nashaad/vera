@@ -2,18 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 
 import { PlusIcon } from "../components/Icons.tsx";
 import { rememberedNewChatFolder } from "../composer/newChatFolder.ts";
-import { folderChoices } from "../composer/rules.ts";
 import { useExistingFolders } from "../composer/useExistingFolders.ts";
 import { useFolderMissing } from "../composer/useFolderMissing.ts";
 import { OverlaySheet } from "../overlays/OverlaySheet.tsx";
 import type { HomeRoute } from "../pages/routes.ts";
-import { MAX_FOLDER_CHECKS, type DesktopBridge } from "../protocol/bridge.ts";
+import type { DesktopBridge } from "../protocol/bridge.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
-import { createProjectRunner, defaultProjectFolder, MISSING_FOLDER_ERROR, type CreatedProjectRef, type ProjectCreationRunner } from "./create.ts";
+import { createProjectRunner, defaultProjectFolder, MISSING_FOLDER_ERROR, projectFolderCandidates, type CreatedProjectRef, type ProjectCreationRunner } from "./create.ts";
 import { reloadProjects } from "./store.ts";
 
-const NO_FOLDER_BRIDGE = { existingFolders: async () => [], onEvent: () => () => {} } as unknown as DesktopBridge;
+const NO_FOLDER_BRIDGE = { existingFolders: async () => [], onEvent: () => () => {} };
 
 export interface NewProjectDialogProps {
     readonly bridge: DesktopBridge | undefined;
@@ -62,21 +61,10 @@ export function NewProjectDialog({
         return () => { mounted.current = false; };
     }, []);
 
-    const rowCandidates = useMemo(
-        () => folderChoices(rows, MAX_FOLDER_CHECKS).map((choice) => choice.folder),
-        [rows],
+    const candidates = useMemo(
+        () => projectFolderCandidates(folder, remembered, rows),
+        [folder, remembered, rows],
     );
-    const candidates = useMemo(() => {
-        const next: string[] = [];
-        const add = (path: string | undefined): void => {
-            if (path === undefined || path.length === 0 || next.includes(path)) return;
-            if (next.length < MAX_FOLDER_CHECKS) next.push(path);
-        };
-        add(folder);
-        add(remembered);
-        for (const path of rowCandidates) add(path);
-        return next;
-    }, [folder, remembered, rowCandidates]);
 
     const existing = useExistingFolders(bridge ?? NO_FOLDER_BRIDGE, candidates);
     const fallbackFolder = useMemo(

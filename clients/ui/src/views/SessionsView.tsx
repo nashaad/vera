@@ -21,7 +21,7 @@ import { useRouter } from "../pages/router.tsx";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { ProjectsGroup, PinnedProjects, PinnedProjectsSection, type ProjectsViewProps } from "../projects/ProjectsGroup.tsx";
 import { NewProjectDialog } from "../projects/NewProjectDialog.tsx";
-import { latestHomeRoute } from "../projects/create.ts";
+import { fallbackProjectSessionRow, latestHomeRoute } from "../projects/create.ts";
 import { artifactsPageFrom, openProject, openProjectSession, openProjectThread } from "../projects/open.ts";
 import { useProjectNames } from "../projects/names.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
@@ -459,14 +459,7 @@ export function SessionsView({ visible }: ViewProps) {
             workbench,
             project,
             { id: agentId, role: "coordinator" },
-            openContext.current.rows.get(agentId) ?? {
-                id: agentId,
-                name: project.title,
-                workspace,
-                status: "idle",
-                live: true,
-                chat: false,
-            },
+            openContext.current.rows.get(agentId) ?? fallbackProjectSessionRow(project.title, agentId, workspace),
             openContext.current.artifactsPage,
         );
     }, [workbench]);
