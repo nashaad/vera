@@ -153,6 +153,14 @@ test("@core queue operations validate wire input and replay an idempotent move",
     expect(runIdempotentArcOperation(ports, "move_queue_task", params, options)).toBeNull();
     expect(runIdempotentArcOperation(ports, "move_queue_task", params, options)).toBeNull();
     expect(store.listQueue().items.map(item => item.id)).toEqual([a.id, c.id, b.id]);
+    expect(runArcOperation(ports, "move_queue_task_to", { ref: b.id, target: a.id, placement: "sideways" })).toMatchObject({ code: "invalid_request" });
+    expect(runArcOperation(ports, "move_queue_task_to", { ref: b.id, placement: "before" })).toMatchObject({ code: "invalid_request" });
+    expect(runArcOperation(ports, "move_queue_task_to", { ref: b.id, target: 1, placement: "before" })).toMatchObject({ code: "invalid_request" });
+    const placeParams = { ref: b.id, target: a.id, placement: "before" as const };
+    const placeOptions = { key: Bun.randomUUIDv7(), subject: "desktop" };
+    expect(runIdempotentArcOperation(ports, "move_queue_task_to", placeParams, placeOptions)).toBeNull();
+    expect(runIdempotentArcOperation(ports, "move_queue_task_to", placeParams, placeOptions)).toBeNull();
+    expect(store.listQueue().items.map(item => item.id)).toEqual([b.id, a.id, c.id]);
     store.close();
 });
 
@@ -204,4 +212,213 @@ test("@core exports restore and append the queue in its persisted order", () => 
     source.close();
     empty.close();
     populated.close();
+});
+
+function queuePositions(file: string): Map<number, number> {
+    const db = new Database(file);
+    try {
+        return new Map(db.query<{ id: number; position: number }, []>(
+            "SELECT tasks.id AS id, task_queue.position AS position FROM task_queue JOIN tasks ON tasks.id = task_queue.task_id",
+        ).all().map(row => [row.id, row.position]));
+    } finally {
+        db.close();
+    }
+}
+
+function errorCode(run: () => void): string {
+    try {
+        run();
+        return "none";
+    } catch (error) {
+        return (error as { code?: string }).code ?? "unknown";
+    }
+}
+
+test("@core queue placement moves a task before and after targets, including first and last", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const tasks = ["a", "b", "c", "d", "e"].map(title => store.createTask({ title }));
+    const [a, b, c, d, e] = tasks as [typeof tasks[0], typeof tasks[0], typeof tasks[0], typeof tasks[0], typeof tasks[0]];
+    for (const task of tasks) store.enqueueTask(task.id);
+    const order = () => store.listQueue().items.map(task => task.title).join("");
+    expect(order()).toBe("abcde");
+    store.moveQueuedTaskTo(e.id, b.id, "before");
+    expect(order()).toBe("aebcd");
+    store.moveQueuedTaskTo(a.id, d.id, "after");
+    expect(order()).toBe("ebcda");
+    store.moveQueuedTaskTo(a.id, b.id, "before");
+    expect(order()).toBe("eabcd");
+    store.moveQueuedTaskTo(e.id, d.id, "after");
+    expect(order()).toBe("abcde");
+    store.moveQueuedTaskTo(b.id, a.id, "before");
+    expect(order()).toBe("bacde");
+    store.moveQueuedTaskTo(b.id, a.id, "after");
+    expect(order()).toBe("abcde");
+    store.moveQueuedTaskTo(a.id, c.id, "after");
+    expect(order()).toBe("bcade");
+    store.moveQueuedTaskTo(a.id, c.id, "before");
+    expect(order()).toBe("bacde");
+    store.close();
+});
+
+test("@core queue placement moves across a gap in both directions", () => {
+    const file = path();
+    const store = openArcStore({ path: file, ...identity });
+    const tasks = ["a", "b", "c", "d", "e"].map(title => store.createTask({ title }));
+    const [a, d] = [tasks[0]!, tasks[3]!];
+    for (const task of tasks) store.enqueueTask(task.id);
+    const order = () => store.listQueue().items.map(task => task.title).join("");
+    const positions = queuePositions(file);
+    store.moveQueuedTaskTo(a.id, d.id, "before");
+    expect(order()).toBe("bcade");
+    expect(new Set(queuePositions(file).values())).toEqual(new Set(positions.values()));
+    store.moveQueuedTaskTo(a.id, tasks[1]!.id, "before");
+    expect(order()).toBe("abcde");
+    store.moveQueuedTaskTo(d.id, a.id, "after");
+    expect(order()).toBe("adbce");
+    expect(new Set(queuePositions(file).values())).toEqual(new Set(positions.values()));
+    store.close();
+});
+
+test("@core queue placement keeps every position outside the rotation", () => {
+    const file = path();
+    const store = openArcStore({ path: file, ...identity });
+    const tasks = ["a", "b", "c", "d", "e", "f"].map(title => store.createTask({ title }));
+    for (const task of tasks) store.enqueueTask(task.id);
+    const before = queuePositions(file);
+    const [a, b, d, f] = [tasks[0]!, tasks[1]!, tasks[3]!, tasks[5]!];
+    store.moveQueuedTaskTo(f.id, b.id, "before");
+    const after = queuePositions(file);
+    expect(store.listQueue().items.map(task => task.title).join("")).toBe("afbcde");
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    expect(new Set(after.values())).toEqual(new Set(before.values()));
+    expect(after.get(f.number)).toBe(before.get(b.number));
+    expect(after.get(b.number)).toBe(before.get(tasks[2]!.number));
+    expect(after.get(d.number)).toBe(before.get(tasks[4]!.number));
+    expect(after.get(a.number)).toBe(before.get(a.number));
+    store.close();
+});
+
+test("@core filtered queue placement reorders only that project's tasks", () => {
+    const file = path();
+    const store = openArcStore({ path: file, ...identity });
+    const alpha = store.createProject({ name: "Alpha" });
+    const beta = store.createProject({ name: "Beta" });
+    const names = ["a1", "b1", "a2", "b2", "a3", "b3"];
+    const pairs = names.map((title, index) => store.createTask({ title, project: index % 2 === 0 ? alpha.key : beta.key }));
+    for (const task of pairs) store.enqueueTask(task.id);
+    const [a1, b1, a2, b2, a3, b3] = pairs as [typeof pairs[0], typeof pairs[0], typeof pairs[0], typeof pairs[0], typeof pairs[0], typeof pairs[0]];
+    const order = () => store.listQueue().items.map(task => task.title).join(" ");
+    expect(order()).toBe("a1 b1 a2 b2 a3 b3");
+    const before = queuePositions(file);
+    store.moveQueuedTaskTo(a3.id, a1.id, "before", alpha.key);
+    expect(order()).toBe("a3 b1 a1 b2 a2 b3");
+    expect(store.listQueue({ project: alpha.key }).items.map(task => task.title)).toEqual(["a3", "a1", "a2"]);
+    const after = queuePositions(file);
+    for (const task of [b1, b2, b3]) expect(after.get(task.number)).toBe(before.get(task.number));
+    expect(after.get(a3.number)).toBe(before.get(a1.number));
+    expect(after.get(a1.number)).toBe(before.get(a2.number));
+    expect(after.get(a2.number)).toBe(before.get(a3.number));
+    store.moveQueuedTaskTo(a2.id, a3.id, "after", alpha.key);
+    expect(order()).toBe("a3 b1 a2 b2 a1 b3");
+    store.moveQueuedTaskTo(a3.id, a2.id, "before", alpha.key);
+    expect(order()).toBe("a3 b1 a2 b2 a1 b3");
+    expect(store.listQueue({ project: alpha.key }).items.map(task => task.title)).toEqual(["a3", "a2", "a1"]);
+    store.moveQueuedTaskTo(a3.id, a1.id, "after", alpha.key);
+    expect(order()).toBe("a2 b1 a1 b2 a3 b3");
+    expect(store.listQueue({ project: alpha.key }).items.map(task => task.title)).toEqual(["a2", "a1", "a3"]);
+    store.close();
+});
+
+test("@core queue placement succeeds without moving when the task already holds the place", () => {
+    const file = path();
+    const store = openArcStore({ path: file, ...identity });
+    const alpha = store.createProject({ name: "Alpha" });
+    const beta = store.createProject({ name: "Beta" });
+    const first = store.createTask({ title: "First", project: alpha.key });
+    const before = store.createTask({ title: "Before", project: beta.key });
+    const second = store.createTask({ title: "Second", project: alpha.key });
+    for (const task of [first, before, second]) store.enqueueTask(task.id);
+    const positions = queuePositions(file);
+    store.moveQueuedTaskTo(first.id, second.id, "before");
+    store.moveQueuedTaskTo(first.id, second.id, "before", alpha.key);
+    store.moveQueuedTaskTo(first.id, before.id, "before");
+    expect(store.listQueue().items.map(task => task.title)).toEqual(["First", "Before", "Second"]);
+    expect(queuePositions(file)).toEqual(positions);
+    store.close();
+});
+
+test("@core queue placement refuses more than 25 touched tasks without changing the queue", () => {
+    const file = path();
+    const store = openArcStore({ path: file, ...identity });
+    const tasks = Array.from({ length: 26 }, (_, index) => store.createTask({ title: `T${index}` }));
+    for (const task of tasks) store.enqueueTask(task.id);
+    const before = queuePositions(file);
+    expect(errorCode(() => store.moveQueuedTaskTo(tasks[0]!.id, tasks[25]!.id, "after"))).toBe("invalid_request");
+    expect(store.listQueue().items.map(task => task.title)).toEqual(tasks.map(task => task.title));
+    expect(queuePositions(file)).toEqual(before);
+    expect(errorCode(() => store.moveQueuedTaskTo(tasks[25]!.id, tasks[0]!.id, "before"))).toBe("invalid_request");
+    expect(store.listQueue().items.map(task => task.title)).toEqual(tasks.map(task => task.title));
+    expect(queuePositions(file)).toEqual(before);
+    store.moveQueuedTaskTo(tasks[24]!.id, tasks[0]!.id, "before");
+    expect(store.listQueue().items[0]!.title).toBe("T24");
+    expect(store.listQueue().items).toHaveLength(26);
+    store.close();
+
+    const filteredFile = path();
+    const filtered = openArcStore({ path: filteredFile, ...identity });
+    const alpha = filtered.createProject({ name: "Alpha" });
+    const beta = filtered.createProject({ name: "Beta" });
+    const alphaTasks = Array.from({ length: 26 }, (_, index) => filtered.createTask({ title: `A${index}`, project: alpha.key }));
+    const betaTasks = Array.from({ length: 26 }, (_, index) => filtered.createTask({ title: `B${index}`, project: beta.key }));
+    alphaTasks.forEach((task, index) => {
+        filtered.enqueueTask(task.id);
+        filtered.enqueueTask(betaTasks[index]!.id);
+    });
+    const filteredBefore = queuePositions(filteredFile);
+    expect(errorCode(() => filtered.moveQueuedTaskTo(alphaTasks[25]!.id, alphaTasks[0]!.id, "before", alpha.key))).toBe("invalid_request");
+    expect(queuePositions(filteredFile)).toEqual(filteredBefore);
+    expect(filtered.listQueue({ project: alpha.key }).items.map(task => task.title)).toEqual(alphaTasks.map(task => task.title));
+    filtered.moveQueuedTaskTo(alphaTasks[0]!.id, alphaTasks[24]!.id, "after", alpha.key);
+    expect(filtered.listQueue({ project: alpha.key }).items.map(task => task.title)).toEqual([
+        ...alphaTasks.slice(1, 25).map(task => task.title), alphaTasks[0]!.title, alphaTasks[25]!.title,
+    ]);
+    expect(filtered.listQueue({ project: beta.key }).items.map(task => task.title)).toEqual(betaTasks.map(task => task.title));
+    filtered.close();
+});
+
+test("@core queue placement reports the move error classes for invalid targets", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const alpha = store.createProject({ name: "Alpha" });
+    const beta = store.createProject({ name: "Beta" });
+    const first = store.createTask({ title: "First", project: alpha.key });
+    const second = store.createTask({ title: "Second", project: alpha.key });
+    const other = store.createTask({ title: "Other", project: beta.key });
+    const loose = store.createTask({ title: "Loose" });
+    const todo = store.createTodo({ title: "Todo" });
+    for (const task of [first, second, other]) store.enqueueTask(task.id);
+    expect(errorCode(() => store.moveQueuedTaskTo(loose.id, first.id, "before"))).toBe("not_found");
+    expect(errorCode(() => store.moveQueuedTaskTo(first.id, loose.id, "before"))).toBe("not_found");
+    expect(errorCode(() => store.moveQueuedTaskTo(first.id, todo.id, "before"))).toBe("invalid_request");
+    expect(errorCode(() => store.moveQueuedTaskTo(first.id, first.id, "before"))).toBe("invalid_request");
+    expect(errorCode(() => store.moveQueuedTaskTo(first.id, other.id, "before", alpha.key))).toBe("invalid_request");
+    expect(errorCode(() => store.moveQueuedTaskTo(other.id, first.id, "before", alpha.key))).toBe("invalid_request");
+    expect(errorCode(() => store.moveQueuedTaskTo(first.id, second.id, "before", "Missing"))).toBe("not_found");
+    expect(errorCode(() => store.moveQueuedTaskTo(first.id, second.id, "sideways" as "before"))).toBe("invalid_request");
+    expect(store.listQueue().items.map(task => task.title)).toEqual(["First", "Second", "Other"]);
+    store.close();
+});
+
+test("@core queue placement persists through close and reopen", () => {
+    const file = path();
+    let store = openArcStore({ path: file, ...identity });
+    const tasks = ["a", "b", "c", "d"].map(title => store.createTask({ title }));
+    for (const task of tasks) store.enqueueTask(task.id);
+    store.moveQueuedTaskTo(tasks[3]!.id, tasks[0]!.id, "before");
+    store.moveQueuedTaskTo(tasks[1]!.id, tasks[2]!.id, "after");
+    const order = store.listQueue().items.map(task => task.title);
+    store.close();
+    store = openArcStore({ path: file, ...identity });
+    expect(store.listQueue().items.map(task => task.title)).toEqual(order);
+    expect(order).toEqual(["d", "a", "c", "b"]);
+    store.close();
 });

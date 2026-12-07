@@ -4,7 +4,7 @@ import { TaskBoardCard } from "./TaskBoardCard.tsx";
 import { InspectorSplit } from "./InspectorSplit.tsx";
 import { useArcSources } from "./sources.tsx";
 import { ArcRecordSheet } from "./ArcRecordSheet.tsx";
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ArcBoard, type ArcBoardBinding } from "./ArcBoard.tsx";
 import { useArcDesktop } from "./ArcDesktop.tsx";
@@ -191,7 +191,7 @@ export function ArcTasksPage<Key, Query>({
     const [creating, setCreating] = useState(false);
     const newTaskButton = useRef<HTMLButtonElement>(null);
     const restoreNewTask = useRef(false);
-    useLayoutEffect(() => {
+    useEffect(() => {
         if (!creating && restoreNewTask.current) {
             restoreNewTask.current = false;
             newTaskButton.current?.focus();

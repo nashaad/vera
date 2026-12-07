@@ -271,6 +271,11 @@ export function parseParams(name: ArcOperationName, params: unknown): Record<str
         p = envelope(params, ["ref", "direction", "project"], ["ref", "direction"]);
         if (p.direction !== "up" && p.direction !== "down") invalid("Invalid queue direction");
         if (p.project !== undefined) ref(p.project, true);
+    } else if (name === "move_queue_task_to") {
+        p = envelope(params, ["ref", "target", "placement", "project"], ["ref", "target", "placement"]);
+        ref(p.target);
+        if (p.placement !== "before" && p.placement !== "after") invalid("Invalid queue placement");
+        if (p.project !== undefined) ref(p.project, true);
     } else if (name === "add_dependency" || name === "remove_dependency") {
         p = envelope(params, ["ref", "dependency"]);
         ref(p.dependency);

@@ -88,6 +88,7 @@ function openStore(options: OpenArcStoreOptions, expectedIncarnation?: string): 
         enqueueTask(ref) { queue.enqueueTask(context, ref); },
         dequeueTask(ref) { queue.dequeueTask(context, ref); },
         moveQueuedTask(ref, direction, project) { queue.moveQueuedTask(context, ref, direction, project); },
+        moveQueuedTaskTo(ref, target, placement, project) { queue.moveQueuedTaskTo(context, ref, target, placement, project); },
         countTasks(options = {}, groupBy) { return aggregates.countTasks(context, { ...options, kind: options.kind === undefined ? "task" : options.kind }, groupBy); },
         transitionTask(ref, transition, options) { return transitions.transitionTask(context, ref, transition, options); },
         listReady(options) { return transitions.listReady(context, options); },

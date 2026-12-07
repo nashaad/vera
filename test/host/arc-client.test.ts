@@ -365,6 +365,20 @@ socketTest("@core arc client forwards task update options only when supplied", a
     });
 });
 
+socketTest("@core arc client forwards queue placement and validates its reply", async () => {
+    await withHost(["arc.v1"], (request) => ({ type: "arc_result", request_id: request.request_id, operation: request.type, result: null }), async (path, requests) => {
+        const client = createArcHostClient(path);
+        await client.moveQueuedTaskTo("mbp-2", "mbp-1", "before", 4);
+        await client.moveQueuedTaskTo("mbp-2", "mbp-1", "after");
+        expect(requests[0]).toMatchObject({ type: "arc_move_queue_task_to", ref: "mbp-2", target: "mbp-1", placement: "before", project: 4 });
+        expect(requests[1]).toMatchObject({ type: "arc_move_queue_task_to", ref: "mbp-2", target: "mbp-1", placement: "after" });
+        expect(requests[1]).not.toHaveProperty("project");
+    });
+    await withHost(["arc.v1"], (request) => ({ type: "arc_result", request_id: request.request_id, operation: request.type, result: true }), async (path) => {
+        await expect(createArcHostClient(path).moveQueuedTaskTo("mbp-2", "mbp-1", "before")).rejects.toBeInstanceOf(ArcProtocolError);
+    });
+});
+
 socketTest("@core arc client rejects mismatched and malformed replies", async () => {
     for (const reply of [
         { type: "arc_result", operation: "arc_status", request_id: "wrong", result: { state: "ready", account: "crow", place: "mbp" } },

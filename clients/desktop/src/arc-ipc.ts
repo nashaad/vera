@@ -88,7 +88,7 @@ export function parseArcReply<N extends DesktopArcOperation>(name: N, value: unk
             || !(result.nextCursor === null || typeof result.nextCursor === "string")) return invalid;
     } else if (name === "is_queued") {
         if (typeof result !== "boolean") return invalid;
-    } else if (name === "enqueue_task" || name === "dequeue_task" || name === "move_queue_task"
+    } else if (name === "enqueue_task" || name === "dequeue_task" || name === "move_queue_task" || name === "move_queue_task_to"
         || name === "add_dependency" || name === "remove_dependency" || name === "delete_saved_filter" || name === "record_session") {
         if (result !== null) return invalid;
     } else if (name === "count_tasks" || name === "count_todos" || name === "count_projects") {

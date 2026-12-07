@@ -123,7 +123,7 @@ test("@core arc bridge rejects malformed arguments and replies", () => {
 });
 
 test("@core arc bridge validates queue results", () => {
-    for (const name of ["enqueue_task", "dequeue_task", "move_queue_task"] as const) {
+    for (const name of ["enqueue_task", "dequeue_task", "move_queue_task", "move_queue_task_to"] as const) {
         expect(parseArcReply(name, { ok: true, result: null }).ok).toBe(true);
         expect(parseArcReply(name, { ok: true, result: {} }).ok).toBe(false);
     }

@@ -5,7 +5,7 @@ import type { Context } from "./internal.ts";
 import { paging } from "./paging.ts";
 import { requireProject } from "./projects.ts";
 import { fromSummaryRow, PROJECT_JOIN, SUMMARY_COLUMNS, type TaskSummaryRow } from "./tasks.ts";
-import type { ArcTaskSummary, Page, ProjectRef, QueueDirection, QueueListOptions } from "./types.ts";
+import type { ArcTaskSummary, Page, ProjectRef, QueueDirection, QueueListOptions, QueuePlacement } from "./types.ts";
 
 interface QueueRow {
     task_id: number;
@@ -66,6 +66,86 @@ export function moveQueuedTask(context: Context, ref: string, direction: QueueDi
         update.run(temporary, key);
         update.run(row.position, neighbor.task_id);
         update.run(neighbor.position, key);
+    }).immediate();
+}
+
+const QUEUE_MOVE_LIMIT = 25;
+
+function queuedRow(context: Context, key: number, projectKey: number | undefined, target = false): QueueRow {
+    const row = context.db.query<QueueRow, [number]>("SELECT task_id, project_id, position FROM task_queue WHERE task_id = ?").get(key);
+    const label = target ? "Target task is not in the queue" : "Task is not in the queue";
+    if (!row) throw new ArcStoreError("not_found", label);
+    if (projectKey !== undefined && row.project_id !== projectKey) {
+        throw new ArcStoreError("invalid_request", target ? "Target task is not in the selected project" : "Task is not in the selected project");
+    }
+    return row;
+}
+
+interface QueueRotation {
+    // Rows between the moved task and its destination, in ascending position order.
+    rows: QueueRow[];
+    // Each row takes the next-higher position, and the moved task takes the lowest.
+    upward: boolean;
+    // The position the moved task takes; every row in the rotation held a position before it.
+    destination: number;
+}
+
+export function moveQueuedTaskTo(context: Context, ref: string, targetRef: string, placement: QueuePlacement, project?: ProjectRef): void {
+    if (placement !== "before" && placement !== "after") throw new ArcStoreError("invalid_request", "Invalid queue placement");
+    context.db.transaction(() => {
+        const key = taskKey(context, ref);
+        const targetKey = taskKey(context, targetRef);
+        if (key === targetKey) throw new ArcStoreError("invalid_request", "A task cannot be placed relative to itself");
+        const projectKey = project === undefined ? undefined : requireProject(context, project).key;
+        const row = queuedRow(context, key, projectKey);
+        const target = queuedRow(context, targetKey, projectKey, true);
+        const scope = projectKey === undefined ? "" : "project_id = ? AND ";
+        const scopeArgs: SQLQueryBindings[] = projectKey === undefined ? [] : [projectKey];
+        const nearest = (operator: "<" | ">", order: "ASC" | "DESC", position: number): QueueRow | undefined =>
+            context.db.query<QueueRow, SQLQueryBindings[]>(
+                `SELECT task_id, project_id, position FROM task_queue WHERE ${scope}position ${operator} ? ORDER BY position ${order} LIMIT 1`,
+            ).get(...scopeArgs, position) ?? undefined;
+        let rotation: QueueRotation;
+        if (placement === "before" && row.position > target.position) {
+            rotation = { rows: [], upward: true, destination: target.position };
+        } else if (placement === "before") {
+            const previous = nearest("<", "DESC", target.position);
+            if (!previous || previous.position === row.position) return;
+            rotation = { rows: [], upward: false, destination: previous.position };
+        } else if (row.position < target.position) {
+            rotation = { rows: [], upward: false, destination: target.position };
+        } else {
+            const next = nearest(">", "ASC", target.position);
+            if (!next || next.position === row.position) return;
+            rotation = { rows: [], upward: true, destination: next.position };
+        }
+        const lower = rotation.upward ? rotation.destination : row.position;
+        const upper = rotation.upward ? row.position : rotation.destination;
+        const range = rotation.upward ? "position >= ? AND position < ?" : "position > ? AND position <= ?";
+        rotation.rows = context.db.query<QueueRow, SQLQueryBindings[]>(
+            `SELECT task_id, project_id, position FROM task_queue WHERE ${scope}${range} ORDER BY position LIMIT ${QUEUE_MOVE_LIMIT}`,
+        ).all(...scopeArgs, lower, upper);
+        if (rotation.rows.length >= QUEUE_MOVE_LIMIT) {
+            throw new ArcStoreError("invalid_request", `A queue move touches at most ${QUEUE_MOVE_LIMIT} tasks`);
+        }
+        const last = context.db.query<{ position: number }, []>("SELECT position FROM task_queue ORDER BY position DESC LIMIT 1").get();
+        const temporary = (last?.position ?? 0) + 1;
+        if (!Number.isSafeInteger(temporary)) throw new ArcStoreError("conflict", "Queue order is exhausted");
+        const update = context.db.query("UPDATE task_queue SET position = ? WHERE task_id = ?");
+        update.run(temporary, key);
+        if (rotation.upward) {
+            for (let index = rotation.rows.length - 1; index >= 0; index--) {
+                const next = index === rotation.rows.length - 1 ? row.position : rotation.rows[index + 1]!.position;
+                update.run(next, rotation.rows[index]!.task_id);
+            }
+            update.run(rotation.destination, key);
+        } else {
+            for (let index = 0; index < rotation.rows.length; index++) {
+                const previous = index === 0 ? row.position : rotation.rows[index - 1]!.position;
+                update.run(previous, rotation.rows[index]!.task_id);
+            }
+            update.run(rotation.destination, key);
+        }
     }).immediate();
 }
 

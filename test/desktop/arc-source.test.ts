@@ -296,12 +296,14 @@ test("@core Arc queue operations forward filters and surface unknown writes", as
     expect(await source.isQueued(task.id)).toBe(true);
     await source.enqueueTask(task.id);
     await source.moveQueuedTask(task.id, "up", 4);
+    await source.moveQueuedTaskTo(task.id, "mbp-2", "before", 4);
     await source.dequeueTask(task.id);
     expect(calls).toEqual([
         { name: "list_queue", params: { options: { project: 4, cursor: "old", limit: 2 } } },
         { name: "is_queued", params: { ref: task.id } },
         { name: "enqueue_task", params: { ref: task.id } },
         { name: "move_queue_task", params: { ref: task.id, direction: "up", project: 4 } },
+        { name: "move_queue_task_to", params: { ref: task.id, target: "mbp-2", placement: "before", project: 4 } },
         { name: "dequeue_task", params: { ref: task.id } },
     ]);
     const failed = fakeBridge(() => ({ ok: false, code: "transport", message: "Connection lost." }));

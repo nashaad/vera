@@ -121,7 +121,7 @@ Giving a task a parent moves it to the parent's project and removes its own epic
 To change a sub-task's project, move its parent or first make the sub-task top-level.
 Use `vera arc task breakdown` to mark a task as needing breakdown and `vera arc task publish` to make it ready again.
 The desktop's Arc pages show tasks, projects, todos and saved filters from the connected host's store.
-On desktop, use Queue under Tasks to order selected tasks across projects, filter by project and remove or move tasks; add tasks from their task pages.
+On desktop, use Queue under Tasks to order selected tasks across projects by dragging a row's grip or with the move buttons, filter by project and remove tasks; add tasks from their task pages.
 Use `vera arc queue` or the resident session's queue tools to list, add, remove or move queued tasks; see `docs/arc.md`.
 Saved filter names are required and limited to 256 UTF-8 bytes; deleting the open filter returns to Tasks.
 When an add has an unknown outcome, keep its draft, refresh the list and check it before retrying. On desktop, comments, todos and epics require a successful refresh before another add. Enter during a todo quick-add save requests one further submission using the field text when the save succeeds; repeated Enter presses do not queue more. On failure it drops that request and preserves the field or restores the failed title if empty. An epic rename, complete, reopen, archive or unarchive with an unknown outcome also requires a refresh before retrying.

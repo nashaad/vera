@@ -18,6 +18,7 @@ import type {
     ProjectRef,
     QueueDirection,
     QueueListOptions,
+    QueuePlacement,
     SavedFilter,
     SavedFilterInput,
     Task,
@@ -63,6 +64,7 @@ export interface ArcSource extends ArcTaskPageSource {
     enqueueTask(ref: string): Promise<void>;
     dequeueTask(ref: string): Promise<void>;
     moveQueuedTask(ref: string, direction: QueueDirection, project?: ProjectRef): Promise<void>;
+    moveQueuedTaskTo(ref: string, target: string, placement: QueuePlacement, project?: ProjectRef): Promise<void>;
     loadProjects(request: ArcPageRequest<ProjectListOptions>): Promise<ArcPage<ArcProjectCard>>;
     countTasks(request: ArcPageRequest<ArcTaskCountQuery>): Promise<TaskGroupPage>;
     countTodos(request: ArcPageRequest<ArcTodoCountQuery>): Promise<TaskGroupPage>;
@@ -139,6 +141,9 @@ export function createArcSource(bridge: Pick<DesktopBridge, "arc">): ArcSource {
         dequeueTask: async (ref) => { await request("dequeue_task", { ref }, { write: true }); },
         moveQueuedTask: async (ref, direction, project) => {
             await request("move_queue_task", { ref, direction, ...(project === undefined ? {} : { project }) }, { write: true });
+        },
+        moveQueuedTaskTo: async (ref, target, placement, project) => {
+            await request("move_queue_task_to", { ref, target, placement, ...(project === undefined ? {} : { project }) }, { write: true });
         },
         loadProjects: async ({ query, cursor, limit, signal }) => {
             const page = await request("list_projects", { options: { ...query, cursor, limit } }, { signal });

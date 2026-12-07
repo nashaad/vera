@@ -80,7 +80,9 @@ task before retrying the write.
 ## Desktop
 
 The desktop's Tasks, Projects, Todos, saved filters and task pages show the
-connected host's Arc store. Create tasks and projects from their pages. New task
+connected host's Arc store. Create tasks and projects from their pages. The Tasks
+header offers New task on every tab: All tasks, Queue, Saved searches and Recent.
+A task created from Queue is not added to the queue. New task
 focuses the title field; New project focuses the name field. Tasks and projects
 can be viewed as a list or board, with Back and Next controls for
 list pages. Filter tasks by epic, comment kind or for tasks created by the user;
@@ -175,9 +177,22 @@ desktop does not automatically create another session.
 
 Open Queue in the Tasks navigation to see the single queue across all projects,
 including Personal. Add a task from its task page. In Queue, open a task, remove
-it, or move it up or down. Choose a project to show only its queued tasks. A
-filtered move swaps the adjacent tasks in that project and leaves other
-projects' positions unchanged. The project picker and queue have Back and Next
+it, move it up or down, or drag it by its six-dot grip and drop it on the upper
+or lower half of another row. The whole row follows the pointer as the drag
+image. The grip is not a keyboard stop; use the move buttons from the keyboard.
+A line on the target row's edge shows where it will land. A
+drop that would leave the order unchanged, on the task itself or the adjacent
+slot that already gives the same order, shows no line and does nothing. A grip
+does not start a drag while a queue write or refresh is in flight; a drag already
+under way continues. Dropping on the lower half of the last row on a page places
+the task after that row, which is not necessarily the end of the queue. Choose a
+project to show only its queued tasks. A filtered up or down move swaps the
+adjacent tasks in that project and leaves other projects' positions unchanged.
+A filtered placement requires both the
+moved task and the target in that project and leaves other projects' positions
+unchanged. One placement touches at most 25 queued tasks; a larger span is
+refused with nothing changed. The page cannot reach that limit, and the CLI and
+sessions do not expose placement. The project picker and queue have Back and Next
 controls when there are more results.
 
 Queue membership is explicit and persists when Vera restarts. It is separate

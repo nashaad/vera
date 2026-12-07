@@ -97,6 +97,59 @@ try {
         filteredUp = !filteredUp;
     }, 100);
 
+    const first = queued[1000]!;
+    const second = queued[1001]!;
+    let secondBefore = false;
+    measure("move queue task to, near target, no filter", () => {
+        store.moveQueuedTaskTo(second.id, first.id, secondBefore ? "after" : "before");
+        secondBefore = !secondBefore;
+    }, 100);
+    let nearManyBefore = false;
+    measure("move queue task to, near target, many project matches", () => {
+        store.moveQueuedTaskTo(second.id, first.id, nearManyBefore ? "after" : "before", many.key);
+        nearManyBefore = !nearManyBefore;
+    }, 100);
+    const fewFirst = queued[0]!;
+    const fewSecond = queued[1]!;
+    let nearFewBefore = false;
+    measure("move queue task to, near target, few project matches", () => {
+        store.moveQueuedTaskTo(fewSecond.id, fewFirst.id, nearFewBefore ? "after" : "before", few.key);
+        nearFewBefore = !nearFewBefore;
+    }, 100);
+
+    const spanFirst = queued[1200]!;
+    const spanLast = queued[1224]!;
+    const spanSecond = queued[1201]!;
+    let spanForward = true;
+    measure("move queue task to, 25-task span, no filter", () => {
+        store.moveQueuedTaskTo(spanFirst.id, spanForward ? spanLast.id : spanSecond.id, spanForward ? "after" : "before");
+        spanForward = !spanForward;
+    }, 100);
+    const manySpanFirst = queued[1300]!;
+    const manySpanLast = queued[1324]!;
+    const manySpanSecond = queued[1301]!;
+    let manySpanForward = true;
+    measure("move queue task to, 25-task span, many project matches", () => {
+        store.moveQueuedTaskTo(manySpanFirst.id, manySpanForward ? manySpanLast.id : manySpanSecond.id, manySpanForward ? "after" : "before", many.key);
+        manySpanForward = !manySpanForward;
+    }, 100);
+    const fewSpanLast = queued[4]!;
+    let fewSpanForward = true;
+    measure("move queue task to, full 5-task span, few project matches", () => {
+        store.moveQueuedTaskTo(fewFirst.id, fewSpanForward ? fewSpanLast.id : fewSecond.id, fewSpanForward ? "after" : "before", few.key);
+        fewSpanForward = !fewSpanForward;
+    }, 100);
+
+    const beyond = measure("move queue task to, over the limit", () => {
+        try {
+            store.moveQueuedTaskTo(spanLast.id, fewFirst.id, "before");
+            return "moved";
+        } catch (error) {
+            return (error as { code?: string }).code ?? "unknown";
+        }
+    }, 20);
+    assert.equal(beyond, "invalid_request");
+
     plan("list queue, no filter", "SELECT task_id, project_id, position FROM task_queue WHERE position > ? ORDER BY position LIMIT ?", [0, 26]);
     plan("list queue, project", "SELECT task_id, project_id, position FROM task_queue WHERE project_id = ? AND position > ? ORDER BY position LIMIT ?", [many.key, 0, 26]);
     plan("list queue summaries", "SELECT id FROM tasks WHERE id IN (SELECT value FROM json_each(?))", [JSON.stringify(queued.slice(0, 25).map(task => task.id))]);
@@ -107,6 +160,8 @@ try {
     plan("move queue, neighbor", "SELECT task_id, project_id, position FROM task_queue WHERE position < ? ORDER BY position DESC LIMIT 1", [1000]);
     plan("move queue, neighbor in project", "SELECT task_id, project_id, position FROM task_queue WHERE project_id = ? AND position < ? ORDER BY position DESC LIMIT 1", [many.key, 1000]);
     plan("move queue, update", "UPDATE task_queue SET position = ? WHERE task_id = ?", [1, queued[1000]!.id]);
+    plan("move queue to, span", "SELECT task_id, project_id, position FROM task_queue WHERE position >= ? AND position < ? ORDER BY position LIMIT 25", [1200, 1225]);
+    plan("move queue to, span in project", "SELECT task_id, project_id, position FROM task_queue WHERE project_id = ? AND position >= ? AND position < ? ORDER BY position LIMIT 25", [many.key, 1200, 1225]);
     if (overLimit.length > 0) {
         console.log(`Over 50 ms: ${overLimit.join(", ")}`);
         process.exitCode = 1;

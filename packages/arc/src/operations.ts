@@ -10,7 +10,7 @@ import type {
     ArcEpicSummary, ArcEvent, BodyVersion, BodyVersionSummary, Comment, CommentInput, CommentListOptions, CursorPageOptions,
     Epic, EpicInput, EpicListOptions, EpicProgress, EpicRef,
     EventListOptions, PageOptions, ProjectGroupBy, ProjectProgress, SavedFilter, SavedFilterInput, Task, TaskGroupBy, TaskGroupPage,
-    QueueDirection, QueueListOptions, RecentTaskSession, TaskInput, TaskListOptions, TaskListOrder, TaskSession, TaskTransition, TodoGroupBy, TodoInput,
+    QueueDirection, QueueListOptions, QueuePlacement, RecentTaskSession, TaskInput, TaskListOptions, TaskListOrder, TaskSession, TaskTransition, TodoGroupBy, TodoInput,
 } from "./types.ts";
 
 export type ArcOperationErrorCode = ArcStoreErrorCode | "unavailable";
@@ -50,6 +50,7 @@ export interface ArcOperationParams {
     enqueue_task: { ref: string };
     dequeue_task: { ref: string };
     move_queue_task: { ref: string; direction: QueueDirection; project?: ProjectRef };
+    move_queue_task_to: { ref: string; target: string; placement: QueuePlacement; project?: ProjectRef };
     get_task: { ref: string };
     create_task: { input: TaskInput };
     update_task: { ref: string; patch: Partial<TaskInput>; options?: ArcTaskUpdateOptions };
@@ -108,6 +109,7 @@ export interface ArcOperationResults {
     enqueue_task: null;
     dequeue_task: null;
     move_queue_task: null;
+    move_queue_task_to: null;
     get_task: Task | null;
     create_task: Task;
     update_task: Task;
@@ -210,6 +212,9 @@ export function runArcOperation(ports: ArcOperationPorts, name: string, params: 
                 return null;
             case "move_queue_task":
                 store.moveQueuedTask(r, p.direction as QueueDirection, p.project as ProjectRef | undefined);
+                return null;
+            case "move_queue_task_to":
+                store.moveQueuedTaskTo(r, p.target as string, p.placement as QueuePlacement, p.project as ProjectRef | undefined);
                 return null;
             case "list_todos":
                 return store.listTodos((p.options ?? {}) as TaskListOptions);

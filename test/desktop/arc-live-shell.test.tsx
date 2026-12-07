@@ -8,7 +8,7 @@ import type { Root } from "react-dom/client";
 
 import { TaskScopeContext } from "../../clients/ui/src/pages/arc/ScopedTaskLink.tsx";
 import { ArcShellPage } from "../../clients/ui/src/pages/arc/ArcShellPage.tsx";
-import { createArcSource } from "../../clients/ui/src/pages/arc/arc-source.ts";
+import { ArcSourceError, createArcSource } from "../../clients/ui/src/pages/arc/arc-source.ts";
 import { ArcBoardController } from "../../clients/ui/src/pages/arc/board-controller.ts";
 import { useArcPageVisibility } from "../../clients/ui/src/pages/arc/live-controls.tsx";
 import { ArcSourcesProvider } from "../../clients/ui/src/pages/arc/sources.tsx";
@@ -1183,4 +1183,627 @@ test("Recent reads ten matching tasks in update order and opens a row", async ()
     await act(async () => { rows()[0]!.click(); });
     expect(ctx.opened).toEqual([older.id]);
     expect(ctx.container.querySelector('[aria-label="Tasks pages"]')).toBeNull();
+});
+
+const QUEUE_DRAG_TYPE = "application/x-vera-arc-queue";
+
+function queueTransfer() {
+    const data = new Map<string, string>();
+    const dragImages: Element[] = [];
+    return {
+        types: [QUEUE_DRAG_TYPE], effectAllowed: "", dropEffect: "", dragImages,
+        setData: (type: string, value: string) => { data.set(type, value); },
+        getData: (type: string) => data.get(type) ?? "",
+        setDragImage: (node: Element) => { dragImages.push(node); },
+    };
+}
+
+async function queueDrag(ctx: Awaited<ReturnType<typeof setup>>, element: Element, type: string,
+    dataTransfer: ReturnType<typeof queueTransfer>, clientY = 0, clientX = 0) {
+    const event = new ctx.window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperties(event, {
+        dataTransfer: { value: dataTransfer },
+        clientY: { value: clientY },
+        clientX: { value: clientX },
+    });
+    await act(async () => { element.dispatchEvent(event); });
+    return event;
+}
+
+async function queueWindowEvent(ctx: Awaited<ReturnType<typeof setup>>, type: string) {
+    await act(async () => {
+        ctx.window.dispatchEvent(new ctx.window.Event(type, { bubbles: true, cancelable: true }));
+    });
+}
+
+function setRowRects(ctx: Awaited<ReturnType<typeof setup>>) {
+    const rows = Array.from(ctx.container.querySelectorAll<HTMLElement>(".arc-queue-row"));
+    rows.forEach((row, index) => {
+        row.getBoundingClientRect = () => ({
+            x: 0, y: index * 40, top: index * 40, bottom: index * 40 + 40, left: 0, right: 1000,
+            width: 1000, height: 40, toJSON: () => ({}),
+        }) as DOMRect;
+    });
+    return rows;
+}
+
+test("@core desktop queue reorders by dragging a grip to either half of another row", async () => {
+    const ctx = await setup();
+    const first = ctx.store.createTask({ title: "Chart" });
+    const second = ctx.store.createTask({ title: "Sail" });
+    const third = ctx.store.createTask({ title: "Compass" });
+    for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
+    await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+    </ArcSourcesProvider>);
+    await ctx.settle();
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    await act(async () => button("Queue").click());
+    await ctx.settle();
+    const chartGrip = ctx.container.querySelector<HTMLButtonElement>('button[aria-label="Drag Chart to reorder"]')!;
+    expect(chartGrip).not.toBeNull();
+    expect(chartGrip.tabIndex).toBe(-1);
+    ctx.calls.length = 0;
+
+    let rows = setRowRects(ctx);
+    const transfer = queueTransfer();
+    await queueDrag(ctx, rows[1]!.querySelector(".arc-queue-grip")!, "dragstart", transfer);
+    expect(transfer.dragImages).toEqual([rows[1]]);
+    await queueDrag(ctx, rows[0]!, "dragover", transfer, 10);
+    expect(rows[0]!.getAttribute("data-drop")).toBe("before");
+    await queueDrag(ctx, rows[0]!, "drop", transfer, 10);
+    await ctx.settle();
+    expect(ctx.store.listQueue().items.map(task => task.id)).toEqual([second.id, first.id, third.id]);
+    expect(ctx.calls.filter(call => call.name === "move_queue_task_to").map(call => call.params)).toEqual([
+        { ref: second.id, target: first.id, placement: "before" },
+    ]);
+
+    const lower = setRowRects(ctx);
+    const nextTransfer = queueTransfer();
+    await queueDrag(ctx, lower[1]!.querySelector(".arc-queue-grip")!, "dragstart", nextTransfer);
+    await queueDrag(ctx, lower[2]!, "dragover", nextTransfer, 110);
+    expect(lower[2]!.getAttribute("data-drop")).toBe("after");
+    await queueDrag(ctx, lower[2]!, "drop", nextTransfer, 110);
+    await ctx.settle();
+    expect(ctx.store.listQueue().items.map(task => task.id)).toEqual([second.id, third.id, first.id]);
+    expect(ctx.calls.filter(call => call.name === "move_queue_task_to").at(-1)?.params).toEqual({
+        ref: first.id, target: third.id, placement: "after",
+    });
+
+    ctx.calls.length = 0;
+    rows = setRowRects(ctx);
+    const selfTransfer = queueTransfer();
+    await queueDrag(ctx, rows[0]!.querySelector(".arc-queue-grip")!, "dragstart", selfTransfer);
+    await queueDrag(ctx, rows[0]!, "dragover", selfTransfer, 10);
+    await queueDrag(ctx, rows[0]!, "drop", selfTransfer, 10);
+    await ctx.settle();
+    expect(ctx.store.listQueue().items.map(task => task.id)).toEqual([second.id, third.id, first.id]);
+    const placeTransfer = queueTransfer();
+    await queueDrag(ctx, rows[0]!.querySelector(".arc-queue-grip")!, "dragstart", placeTransfer);
+    await queueDrag(ctx, rows[1]!, "dragover", placeTransfer, 50);
+    await queueDrag(ctx, rows[1]!, "drop", placeTransfer, 50);
+    await ctx.settle();
+    expect(ctx.store.listQueue().items.map(task => task.id)).toEqual([second.id, third.id, first.id]);
+    expect(ctx.calls.filter(call => call.name === "move_queue_task_to")).toEqual([]);
+    expect(rows[1]!.getAttribute("data-drop")).toBeNull();
+
+    ctx.calls.length = 0;
+    rows = setRowRects(ctx);
+    const startTransfer = queueTransfer();
+    await queueDrag(ctx, rows[1]!.querySelector(".arc-queue-grip")!, "dragstart", startTransfer);
+    const foreignTransfer = queueTransfer();
+    foreignTransfer.types = ["application/x-vera-task"];
+    await queueDrag(ctx, rows[0]!, "dragover", foreignTransfer, 10);
+    await queueDrag(ctx, rows[0]!, "drop", foreignTransfer, 10);
+    await queueDrag(ctx, rows[1]!.querySelector(".arc-queue-grip")!, "dragend", startTransfer);
+    await ctx.settle();
+    expect(ctx.store.listQueue().items.map(task => task.id)).toEqual([second.id, third.id, first.id]);
+    expect(ctx.calls.filter(call => call.name === "move_queue_task_to")).toEqual([]);
+    expect(rows[0]!.getAttribute("data-drop")).toBeNull();
+});
+
+test("@core desktop queue drag ending outside rows clears its state", async () => {
+    const ctx = await setup();
+    const first = ctx.store.createTask({ title: "Chart" });
+    const second = ctx.store.createTask({ title: "Sail" });
+    const third = ctx.store.createTask({ title: "Compass" });
+    for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
+    await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+    </ArcSourcesProvider>);
+    await ctx.settle();
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    await act(async () => button("Queue").click());
+    await ctx.settle();
+    ctx.calls.length = 0;
+    const rows = setRowRects(ctx);
+
+    const transfer = queueTransfer();
+    await queueDrag(ctx, rows[1]!.querySelector(".arc-queue-grip")!, "dragstart", transfer);
+    await ctx.settle();
+    expect(rows[1]!.getAttribute("data-dragging")).not.toBeNull();
+    await queueDrag(ctx, rows[0]!, "dragover", transfer, 10);
+    expect(rows[0]!.getAttribute("data-drop")).toBe("before");
+    await queueWindowEvent(ctx, "dragend");
+    await ctx.settle();
+    expect(ctx.container.querySelector("[data-dragging]")).toBeNull();
+    expect(ctx.container.querySelector(".arc-queue-row[data-drop]")).toBeNull();
+
+    const dropped = queueTransfer();
+    await queueDrag(ctx, rows[1]!.querySelector(".arc-queue-grip")!, "dragstart", dropped);
+    await ctx.settle();
+    await queueDrag(ctx, rows[0]!, "dragover", dropped, 10);
+    expect(rows[0]!.getAttribute("data-drop")).toBe("before");
+    await queueWindowEvent(ctx, "drop");
+    await ctx.settle();
+    expect(ctx.container.querySelector("[data-dragging]")).toBeNull();
+    expect(ctx.container.querySelector(".arc-queue-row[data-drop]")).toBeNull();
+    expect(ctx.store.listQueue().items.map(task => task.id)).toEqual([first.id, second.id, third.id]);
+    expect(ctx.calls.filter(call => call.name === "move_queue_task_to")).toEqual([]);
+});
+
+test("@core desktop queue failed drag write shows the error without refreshing", async () => {
+    const ctx = await setup();
+    const first = ctx.store.createTask({ title: "Chart" });
+    const second = ctx.store.createTask({ title: "Sail" });
+    const third = ctx.store.createTask({ title: "Compass" });
+    for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
+    await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+    </ArcSourcesProvider>);
+    await ctx.settle();
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    await act(async () => button("Queue").click());
+    await ctx.settle();
+    ctx.calls.length = 0;
+    let writes = 0;
+    ctx.source.moveQueuedTaskTo = async () => {
+        writes += 1;
+        throw new ArcSourceError("transport", "Could not reorder the queue.");
+    };
+    const rows = setRowRects(ctx);
+    const transfer = queueTransfer();
+    await queueDrag(ctx, rows[1]!.querySelector(".arc-queue-grip")!, "dragstart", transfer);
+    await queueDrag(ctx, rows[0]!, "dragover", transfer, 10);
+    await queueDrag(ctx, rows[0]!, "drop", transfer, 10);
+    await ctx.settle();
+    expect(writes).toBe(1);
+    expect(ctx.container.querySelector('[role="alert"]')?.textContent).toContain("Could not reorder the queue.");
+    expect(ctx.calls.filter(call => call.name === "list_queue")).toEqual([]);
+    expect(ctx.store.listQueue().items.map(task => task.id)).toEqual([first.id, second.id, third.id]);
+});
+
+test("@core desktop queue unknown drag write refreshes without retrying", async () => {
+    const ctx = await setup();
+    const first = ctx.store.createTask({ title: "Chart" });
+    const second = ctx.store.createTask({ title: "Sail" });
+    const third = ctx.store.createTask({ title: "Compass" });
+    for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
+    await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+    </ArcSourcesProvider>);
+    await ctx.settle();
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    await act(async () => button("Queue").click());
+    await ctx.settle();
+    ctx.calls.length = 0;
+    let writes = 0;
+    ctx.source.moveQueuedTaskTo = async (ref, target, placement) => {
+        writes += 1;
+        ctx.store.moveQueuedTaskTo(ref, target, placement);
+        throw new ArcSourceError("transport", "The outcome is unknown. Check the queue.", true);
+    };
+    const rows = setRowRects(ctx);
+    const transfer = queueTransfer();
+    await queueDrag(ctx, rows[1]!.querySelector(".arc-queue-grip")!, "dragstart", transfer);
+    await queueDrag(ctx, rows[0]!, "dragover", transfer, 10);
+    await queueDrag(ctx, rows[0]!, "drop", transfer, 10);
+    await ctx.settle();
+    expect(writes).toBe(1);
+    expect(ctx.container.querySelector('[role="alert"]')?.textContent).toContain("outcome is unknown");
+    expect(ctx.calls.filter(call => call.name === "list_queue").length).toBeGreaterThan(0);
+    expect(ctx.store.listQueue().items.map(task => task.id)).toEqual([second.id, first.id, third.id]);
+    expect(Array.from(ctx.container.querySelectorAll(".arc-queue-task > span:first-child")).map(node => node.textContent)).toEqual(["Sail", "Chart", "Compass"]);
+    await ctx.settle();
+    expect(writes).toBe(1);
+});
+
+test("@core desktop queue filtered drag passes the project", async () => {
+    const ctx = await setup();
+    const project = ctx.store.createProject({ name: "Crow voyage" });
+    const first = ctx.store.createTask({ title: "Chart", project: project.key });
+    const second = ctx.store.createTask({ title: "Sail", project: project.key });
+    const third = ctx.store.createTask({ title: "Compass" });
+    for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
+    await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+    </ArcSourcesProvider>);
+    await ctx.settle();
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    await act(async () => button("Queue").click());
+    await ctx.settle();
+    await act(async () => ctx.container.querySelector<HTMLButtonElement>('button[aria-label="Project: All projects"]')!.click());
+    await ctx.settle();
+    await act(async () => button("Crow voyage").click());
+    await ctx.settle();
+    ctx.calls.length = 0;
+    const rows = setRowRects(ctx);
+    expect(rows).toHaveLength(2);
+    const transfer = queueTransfer();
+    await queueDrag(ctx, rows[1]!.querySelector(".arc-queue-grip")!, "dragstart", transfer);
+    await queueDrag(ctx, rows[0]!, "dragover", transfer, 10);
+    await queueDrag(ctx, rows[0]!, "drop", transfer, 10);
+    await ctx.settle();
+    expect(ctx.calls.filter(call => call.name === "move_queue_task_to").map(call => call.params)).toEqual([
+        { ref: second.id, target: first.id, placement: "before", project: project.key },
+    ]);
+});
+
+test("@core desktop queue no-op drag shows no line and sends nothing", async () => {
+    const ctx = await setup();
+    const first = ctx.store.createTask({ title: "Chart" });
+    const second = ctx.store.createTask({ title: "Sail" });
+    const third = ctx.store.createTask({ title: "Compass" });
+    for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
+    await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+    </ArcSourcesProvider>);
+    await ctx.settle();
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    await act(async () => button("Queue").click());
+    await ctx.settle();
+    ctx.calls.length = 0;
+    const rows = setRowRects(ctx);
+    const transfer = queueTransfer();
+    await queueDrag(ctx, rows[0]!.querySelector(".arc-queue-grip")!, "dragstart", transfer);
+    const changing = await queueDrag(ctx, rows[2]!, "dragover", transfer, 10);
+    expect(changing.defaultPrevented).toBe(true);
+    expect(rows[2]!.getAttribute("data-drop")).toBe("before");
+    const noop = await queueDrag(ctx, rows[1]!, "dragover", transfer, 10);
+    expect(noop.defaultPrevented).toBe(false);
+    expect(ctx.container.querySelector(".arc-queue-row[data-drop]")).toBeNull();
+    await queueDrag(ctx, rows[1]!, "drop", transfer, 10);
+    await ctx.settle();
+    expect(ctx.calls.filter(call => call.name === "move_queue_task_to")).toEqual([]);
+    expect(ctx.store.listQueue().items.map(task => task.id)).toEqual([first.id, second.id, third.id]);
+
+    const self = queueTransfer();
+    await queueDrag(ctx, rows[0]!.querySelector(".arc-queue-grip")!, "dragstart", self);
+    const onSelf = await queueDrag(ctx, rows[0]!, "dragover", self, 60);
+    expect(onSelf.defaultPrevented).toBe(false);
+    expect(ctx.container.querySelector(".arc-queue-row[data-drop]")).toBeNull();
+    await queueDrag(ctx, rows[0]!, "drop", self, 60);
+    await ctx.settle();
+    expect(ctx.calls.filter(call => call.name === "move_queue_task_to")).toEqual([]);
+    expect(ctx.store.listQueue().items.map(task => task.id)).toEqual([first.id, second.id, third.id]);
+});
+
+test("@core desktop queue keeps an active drag through a refresh", async () => {
+    const ctx = await setup();
+    const first = ctx.store.createTask({ title: "Chart" });
+    const second = ctx.store.createTask({ title: "Sail" });
+    const third = ctx.store.createTask({ title: "Compass" });
+    for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
+    await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+    </ArcSourcesProvider>);
+    await ctx.settle();
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    await act(async () => button("Queue").click());
+    await ctx.settle();
+    const rows = setRowRects(ctx);
+    const grip = rows[1]!.querySelector<HTMLButtonElement>(".arc-queue-grip")!;
+    const transfer = queueTransfer();
+    await queueDrag(ctx, grip, "dragstart", transfer);
+    await ctx.settle();
+    expect(rows[1]!.getAttribute("data-dragging")).not.toBeNull();
+
+    const original = ctx.source.loadQueue.bind(ctx.source);
+    let release!: () => void;
+    let loads = 0;
+    ctx.source.loadQueue = async (request) => {
+        loads += 1;
+        await new Promise<void>((resolve) => { release = resolve; });
+        return original(request);
+    };
+    await act(async () => { ctx.window.document.dispatchEvent(new ctx.window.Event("arc-record-closed")); });
+    await ctx.settle();
+    expect(loads).toBe(1);
+    expect(grip.disabled).toBe(false);
+    expect(grip.getAttribute("draggable")).toBe("true");
+
+    await queueDrag(ctx, rows[0]!, "dragover", transfer, 10);
+    expect(rows[0]!.getAttribute("data-drop")).toBe("before");
+    await queueWindowEvent(ctx, "dragend");
+    await ctx.settle();
+    expect(ctx.container.querySelector("[data-dragging]")).toBeNull();
+    expect(ctx.container.querySelector(".arc-queue-row[data-drop]")).toBeNull();
+    await act(async () => release());
+    await ctx.settle();
+    expect(ctx.store.listQueue().items.map(task => task.id)).toEqual([first.id, second.id, third.id]);
+});
+
+test("@core desktop queue grips are disabled while a reorder write is in flight", async () => {
+    const ctx = await setup();
+    const first = ctx.store.createTask({ title: "Chart" });
+    const second = ctx.store.createTask({ title: "Sail" });
+    ctx.store.enqueueTask(first.id);
+    ctx.store.enqueueTask(second.id);
+    let finish!: () => void;
+    let writes = 0;
+    ctx.source.moveQueuedTaskTo = async () => {
+        writes++;
+        await new Promise<void>(resolve => { finish = resolve; });
+    };
+    await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+    </ArcSourcesProvider>);
+    await ctx.settle();
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    await act(async () => button("Queue").click());
+    await ctx.settle();
+    const rows = setRowRects(ctx);
+    const transfer = queueTransfer();
+    await queueDrag(ctx, rows[1]!.querySelector(".arc-queue-grip")!, "dragstart", transfer);
+    await queueDrag(ctx, rows[0]!, "dragover", transfer, 10);
+    await queueDrag(ctx, rows[0]!, "drop", transfer, 10);
+    expect(writes).toBe(1);
+    const grips = Array.from(ctx.container.querySelectorAll<HTMLButtonElement>(".arc-queue-grip"));
+    expect(grips.every(grip => grip.disabled)).toBe(true);
+    const refused = await queueDrag(ctx, grips[0]!, "dragstart", queueTransfer());
+    expect(refused.defaultPrevented).toBe(true);
+    await queueDrag(ctx, rows[1]!, "dragover", queueTransfer(), 10);
+    expect(ctx.container.querySelector("[data-dragging], .arc-queue-row[data-drop]")).toBeNull();
+    await act(async () => finish());
+    await ctx.settle();
+    expect(Array.from(ctx.container.querySelectorAll<HTMLButtonElement>(".arc-queue-grip")).every(grip => !grip.disabled)).toBe(true);
+});
+
+async function openQueueRows(ctx: Awaited<ReturnType<typeof setup>>, titles: string[], onOpenTask: (id: string) => void = () => {}) {
+    const tasks = titles.map(title => ctx.store.createTask({ title }));
+    for (const task of tasks) ctx.store.enqueueTask(task.id);
+    await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={onOpenTask} onOpenTasks={() => {}} />
+    </ArcSourcesProvider>);
+    await ctx.settle();
+    const queue = Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === "Queue")!;
+    await act(async () => queue.click());
+    await ctx.settle();
+    return { tasks, rows: setRowRects(ctx) };
+}
+
+function watchWindowDragListeners(ctx: Awaited<ReturnType<typeof setup>>) {
+    const log = { added: [] as string[], removed: [] as string[] };
+    const add = ctx.window.addEventListener.bind(ctx.window);
+    const remove = ctx.window.removeEventListener.bind(ctx.window);
+    ctx.window.addEventListener = ((type: string, ...rest: unknown[]) => {
+        if (type === "dragend" || type === "drop") log.added.push(type);
+        return (add as (...args: unknown[]) => void)(type, ...rest);
+    }) as never;
+    ctx.window.removeEventListener = ((type: string, ...rest: unknown[]) => {
+        if (type === "dragend" || type === "drop") log.removed.push(type);
+        return (remove as (...args: unknown[]) => void)(type, ...rest);
+    }) as never;
+    return log;
+}
+
+test("@core desktop queue keeps the line while the pointer stays inside the list", async () => {
+    const ctx = await setup();
+    const { rows } = await openQueueRows(ctx, ["Chart", "Sail", "Compass"]);
+    const list = ctx.container.querySelector<HTMLElement>(".arc-queue-list")!;
+    list.getBoundingClientRect = () => ({
+        x: 0, y: 0, top: 0, bottom: 120, left: 0, right: 1000, width: 1000, height: 120, toJSON: () => ({}),
+    }) as DOMRect;
+    const transfer = queueTransfer();
+    await queueDrag(ctx, rows[1]!.querySelector(".arc-queue-grip")!, "dragstart", transfer);
+    await queueDrag(ctx, rows[0]!, "dragover", transfer, 10);
+    expect(rows[0]!.getAttribute("data-drop")).toBe("before");
+    await queueDrag(ctx, rows[0]!, "dragleave", transfer, 60, 500);
+    expect(rows[0]!.getAttribute("data-drop")).toBe("before");
+    await queueDrag(ctx, rows[0]!, "dragleave", transfer, 500, 500);
+    expect(ctx.container.querySelector(".arc-queue-row[data-drop]")).toBeNull();
+    await queueWindowEvent(ctx, "dragend");
+});
+
+test("@core desktop queue removes its window listeners when a drag ends or the page unmounts", async () => {
+    const ctx = await setup();
+    const { rows } = await openQueueRows(ctx, ["Chart", "Sail", "Compass"]);
+    const log = watchWindowDragListeners(ctx);
+    const grip = rows[1]!.querySelector(".arc-queue-grip")!;
+    await queueDrag(ctx, grip, "dragstart", queueTransfer());
+    expect(log.added.sort()).toEqual(["dragend", "drop"]);
+    await queueWindowEvent(ctx, "dragend");
+    expect(log.removed.sort()).toEqual(["dragend", "drop"]);
+    await queueWindowEvent(ctx, "dragend");
+    expect(log.removed).toHaveLength(2);
+    expect(ctx.container.querySelector("[data-dragging]")).toBeNull();
+
+    await queueDrag(ctx, grip, "dragstart", queueTransfer());
+    expect(log.added).toHaveLength(4);
+    await ctx.clear();
+    expect(log.removed).toHaveLength(4);
+});
+
+test("@core desktop queue refuses a new drag while the list is loading", async () => {
+    const ctx = await setup();
+    const { rows } = await openQueueRows(ctx, ["Chart", "Sail", "Compass"]);
+    const original = ctx.source.loadQueue.bind(ctx.source);
+    let release!: () => void;
+    ctx.source.loadQueue = async (request) => {
+        await new Promise<void>((resolve) => { release = resolve; });
+        return original(request);
+    };
+    await act(async () => { ctx.window.document.dispatchEvent(new ctx.window.Event("arc-record-closed")); });
+    await ctx.settle();
+    const grip = rows[1]!.querySelector<HTMLButtonElement>(".arc-queue-grip")!;
+    expect(grip.disabled).toBe(true);
+    const refused = await queueDrag(ctx, grip, "dragstart", queueTransfer());
+    expect(refused.defaultPrevented).toBe(true);
+    await ctx.settle();
+    await queueDrag(ctx, rows[0]!, "dragover", queueTransfer(), 10);
+    expect(ctx.container.querySelector("[data-dragging], .arc-queue-row[data-drop]")).toBeNull();
+    await act(async () => release());
+    await ctx.settle();
+});
+
+test("@core desktop queue dims the dragged row on the frame after dragstart", async () => {
+    const ctx = await setup();
+    const { rows } = await openQueueRows(ctx, ["Chart", "Sail", "Compass"]);
+    const frames = new Map<number, () => void>();
+    let next = 0;
+    Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, writable: true, value: (callback: () => void) => {
+        frames.set(++next, callback);
+        return next;
+    } });
+    Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, writable: true, value: (handle: number) => { frames.delete(handle); } });
+    const grip = rows[1]!.querySelector(".arc-queue-grip")!;
+    await queueDrag(ctx, grip, "dragstart", queueTransfer());
+    expect(rows[1]!.getAttribute("data-dragging")).toBeNull();
+    expect(frames.size).toBe(1);
+    await act(async () => { for (const frame of [...frames.values()]) frame(); frames.clear(); });
+    expect(rows[1]!.getAttribute("data-dragging")).not.toBeNull();
+    await queueWindowEvent(ctx, "dragend");
+    expect(ctx.container.querySelector("[data-dragging]")).toBeNull();
+
+    await queueDrag(ctx, grip, "dragstart", queueTransfer());
+    expect(frames.size).toBe(1);
+    await queueWindowEvent(ctx, "dragend");
+    expect(frames.size).toBe(0);
+    expect(ctx.container.querySelector("[data-dragging]")).toBeNull();
+});
+
+test("@core desktop queue ends the drag when the dragged row leaves the list", async () => {
+    const ctx = await setup();
+    const { tasks, rows } = await openQueueRows(ctx, ["Chart", "Sail", "Compass"]);
+    const { notifyQueueChanged } = await import("../../clients/ui/src/pages/arc/queue-events.ts");
+    const log = watchWindowDragListeners(ctx);
+    await queueDrag(ctx, rows[1]!.querySelector(".arc-queue-grip")!, "dragstart", queueTransfer());
+    await ctx.settle();
+    expect(rows[1]!.getAttribute("data-dragging")).not.toBeNull();
+    ctx.store.dequeueTask(tasks[1]!.id);
+    await act(async () => notifyQueueChanged());
+    await ctx.settle();
+    expect(ctx.container.querySelectorAll(".arc-queue-row")).toHaveLength(2);
+    expect(ctx.container.querySelector("[data-dragging]")).toBeNull();
+    expect(log.removed.sort()).toEqual(["dragend", "drop"]);
+});
+
+test("@core desktop queue tab offers New task and opens the created task without queueing it", async () => {
+    const ctx = await setup();
+    await openQueueRows(ctx, ["Chart", "Sail"], (id) => ctx.opened.push(id));
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    expect(ctx.container.querySelector("h1")?.textContent).toBe("Tasks");
+    await act(async () => button("New task").click());
+    const input = ctx.container.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!;
+    expect(input).not.toBeNull();
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")!.set!.call(input, "Raise the anchor");
+        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
+        input.closest("form")!.dispatchEvent(new ctx.window.Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await ctx.settle();
+    const created = ctx.store.listTasks({}).items.find(task => task.title === "Raise the anchor");
+    expect(created).toBeDefined();
+    expect(ctx.opened).toEqual([created!.id]);
+    expect(ctx.store.listQueue().items.map(task => task.title)).toEqual(["Chart", "Sail"]);
+    expect(ctx.container.querySelector('input[aria-label="Task title"]')).toBeNull();
+});
+
+test("@core desktop Tasks offers New task in the same header spot on every tab", async () => {
+    const ctx = await setup();
+    ctx.store.createTask({ title: "Chart the shoals", status: "ready" });
+    ctx.store.createSavedFilter({ name: "Ready to sail", filter: { status: "ready" },
+        view: { layout: "list", groupBy: "status", order: "priority", properties: [] } });
+    function Tasks() {
+        const [route, setRoute] = useState<Route>({ kind: "arcTasks" });
+        return <ArcSourcesProvider sources={{ arc: ctx.source, savedFilters: ctx.source }}>
+            <ArcShellPage route={route} onOpenTasks={(savedFilterId) => setRoute({ kind: "arcTasks", savedFilterId })} onOpenTask={() => {}} />
+        </ArcSourcesProvider>;
+    }
+    await ctx.renderNodes(<Tasks />);
+    await ctx.settle();
+    const button = (name: string) => Array.from(ctx.container.querySelectorAll("button")).find((item) => item.textContent?.trim() === name)!;
+    const newTasks = () => Array.from(ctx.container.querySelectorAll<HTMLButtonElement>("header.arc-heading > .actions > button.solid-btn"))
+        .filter((item) => item.textContent?.trim() === "New task");
+    const expectOne = (tab: string) => {
+        const found = newTasks();
+        expect(found.length, tab).toBe(1);
+        expect(found[0]!.disabled, tab).toBe(false);
+        expect(found[0]!.querySelector("svg"), tab).not.toBeNull();
+    };
+    expectOne("All tasks");
+    await act(async () => button("Queue").click());
+    await ctx.settle();
+    expect(ctx.container.querySelector("ol.arc-queue-list, .arc-queue-content")).not.toBeNull();
+    expectOne("Queue");
+    await act(async () => button("Recent").click());
+    await ctx.settle();
+    expectOne("Recent");
+    await act(async () => button("Saved searches").click());
+    await act(async () => button("Ready to sail").click());
+    await ctx.settle();
+    expectOne("Saved searches");
+});
+
+test("@core desktop queue grip is the only draggable element in a row", async () => {
+    const ctx = await setup();
+    await openQueueRows(ctx, ["Chart", "Sail"]);
+    const draggable = Array.from(ctx.container.querySelectorAll(".arc-queue-content *"))
+        .filter((element) => element.getAttribute("draggable") === "true");
+    expect(draggable.length).toBe(2);
+    for (const element of draggable) expect(element.classList.contains("arc-queue-grip")).toBe(true);
+    const grip = ctx.container.querySelector(".arc-queue-grip")!;
+    expect(grip.classList.contains("ghost-btn")).toBe(false);
+});
+
+test("@core desktop queue New task is disabled while its form is open and returns focus on cancel", async () => {
+    const ctx = await setup();
+    await openQueueRows(ctx, ["Chart", "Sail"]);
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    const newTask = button("New task");
+    await act(async () => newTask.click());
+    expect(newTask.disabled).toBe(true);
+    await act(async () => { button("Cancel").focus(); button("Cancel").click(); });
+    expect(newTask.disabled).toBe(false);
+    expect(ctx.window.document.activeElement).toBe(newTask);
+});
+
+test("@core desktop queue uncertain create refresh points to All tasks, not the queue", async () => {
+    const ctx = await setup();
+    await openQueueRows(ctx, ["Chart", "Sail"]);
+    ctx.source.taskCreate.createTask = async (input) => {
+        ctx.store.createTask(input);
+        return { ok: false, code: "transport", message: "Disconnected" };
+    };
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    await act(async () => button("New task").click());
+    const input = ctx.container.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")!.set!.call(input, "Maybe created");
+        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
+        input.closest("form")!.dispatchEvent(new ctx.window.Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await ctx.settle();
+    expect(ctx.container.textContent).toContain("may have been created");
+    await act(async () => button("Refresh").click());
+    await ctx.settle();
+    expect(ctx.container.textContent).toContain("A new task is not queued");
+    expect(ctx.container.textContent).toContain("All tasks");
+    expect(input.value).toBe("Maybe created");
+    expect(ctx.store.listQueue().items.map(task => task.title)).toEqual(["Chart", "Sail"]);
+});
+
+test("@core desktop All tasks returns focus to New task when the sheet is cancelled", async () => {
+    const ctx = await setup();
+    ctx.store.createTask({ title: "Chart" });
+    await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
+        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+    </ArcSourcesProvider>);
+    await ctx.settle();
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    const newTask = button("New task");
+    await act(async () => newTask.click());
+    expect(ctx.container.querySelector(".arc-create-form")).not.toBeNull();
+    await act(async () => { button("Cancel").focus(); button("Cancel").click(); });
+    expect(ctx.window.document.activeElement).toBe(newTask);
 });
