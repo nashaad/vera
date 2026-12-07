@@ -7,7 +7,7 @@ export const UNAVAILABLE = "Its provider no longer offers this model";
 
 export interface ModelMenuRowProps {
     readonly entry: ModelEntry;
-    readonly sub: string;
+    readonly meta: string;
     readonly title: string;
     readonly current: boolean;
     readonly focused: boolean;
@@ -18,7 +18,7 @@ export interface ModelMenuRowProps {
     readonly onPin: (on: boolean) => void;
 }
 
-export function ModelMenuRow({ entry, sub, title, current, focused, hint, favorite, onPick, onPin }: ModelMenuRowProps) {
+export function ModelMenuRow({ entry, meta, title, current, focused, hint, favorite, onPick, onPin }: ModelMenuRowProps) {
     const ref = useRef<HTMLButtonElement>(null);
     useEffect(() => {
         if (focused) ref.current?.scrollIntoView({ block: "nearest" });
@@ -40,7 +40,7 @@ export function ModelMenuRow({ entry, sub, title, current, focused, hint, favori
             >
                 <span className="model-item-text">
                     <span className="model-item-name">{name}</span>
-                    {sub === "" ? null : <span className="model-item-sub">{sub}</span>}
+                    {meta === "" ? null : <span className="model-item-meta">{meta}</span>}
                 </span>
                 {current ? <span className="model-check-slot"><CheckIcon className="menu-check model-check" /></span> : <span className="model-check-slot" />}
                 <span className="model-hint">{hint ?? ""}</span>

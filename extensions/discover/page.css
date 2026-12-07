@@ -162,9 +162,24 @@ summary {
 .chart-head {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
+}
+
+.legend {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--discover-muted);
+}
+
+.legend i {
+    display: inline-block;
+    width: 14px;
+    height: 2px;
+    background: var(--discover-accent);
 }
 
 .segmented {
@@ -212,11 +227,22 @@ summary {
     stroke-width: 1;
 }
 
+.chart .frontier {
+    fill: none;
+    stroke: var(--discover-accent);
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+
 .chart .point {
     fill: var(--discover-accent);
     stroke: var(--discover-bg);
     stroke-width: 2;
     cursor: pointer;
+}
+
+.chart .point.off-frontier {
+    fill: var(--discover-dim);
 }
 
 .chart .point.hollow {

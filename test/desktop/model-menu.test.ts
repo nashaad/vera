@@ -106,7 +106,7 @@ describe("allFavoritesUnavailable", () => {
 describe("pickOrder", () => {
     test("runs recent, recommended and the visible provider rows", () => {
         const rows = buildMenuRows(settings([alpha, gamma], [outside]), { provider: "acme", model: "outside-one" }, "");
-        expect(pickOrder(rows).map((row) => row.entry.model)).toEqual(["alpha", "outside-one"]);
+        expect(pickOrder(rows).map((row) => row.entry.model)).toEqual(["outside-one", "alpha"]);
         expect(pickOrder(rows, "favorites").map((row) => row.entry.model)).toEqual(["alpha"]);
     });
 });

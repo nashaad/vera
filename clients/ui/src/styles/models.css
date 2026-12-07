@@ -47,6 +47,7 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+    scrollbar-gutter: stable;
 }
 
 /* The search runs edge to edge, so it cancels the menu's padding. */
@@ -77,6 +78,12 @@
     padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 2) calc(var(--vera-space) * 0.75);
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
+}
+
+/* Separates Recent, Recommended and Providers without changing a row's height. */
+.model-section-rule {
+    height: calc(var(--vera-space) * 3);
+    border-bottom: thin solid var(--vera-border);
 }
 
 .model-empty {
@@ -126,15 +133,16 @@
 }
 
 .model-row .model-item-text {
-    flex-direction: column;
-    gap: calc(var(--vera-space) * 0.5);
+    flex-direction: row;
+    gap: calc(var(--vera-space) * 1);
+    align-items: baseline;
 }
 
 /* The catalog list grows inside the menu's scrolling middle. */
 
-/* Heights match ROW_SPAN in ModelMenu.tsx. A provider or role line needs both lines to fit. */
+/* Height matches ROW_SPAN in ModelMenu.tsx. */
 .model-window-row {
-    height: calc(var(--vera-space) * 12);
+    height: calc(var(--vera-space) * 9);
     overflow: hidden;
 }
 
@@ -147,7 +155,7 @@
     display: flex;
     align-items: center;
     height: calc(var(--vera-space) * 8);
-    padding: 0 var(--vera-space);
+    padding: 0 calc(var(--vera-space) * 2);
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
     cursor: pointer;
@@ -157,11 +165,11 @@
     display: flex;
     flex: 0 1 auto;
     max-width: 100%;
-    gap: calc(var(--vera-space) * 1.5);
+    gap: 0;
     align-items: center;
     min-width: 0;
     height: 100%;
-    padding: 0 var(--vera-space);
+    padding: 0;
     color: inherit;
     font: inherit;
     text-align: left;
@@ -184,15 +192,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.model-group-sparkle {
-    width: calc(var(--vera-space) * 4);
-    height: calc(var(--vera-space) * 4);
-    color: var(--vera-accent);
-    font-size: var(--vera-font-size-label);
-    background: var(--vera-surface-selected);
-    border-radius: 50%;
 }
 
 .provider-logo {
@@ -219,12 +218,13 @@
 
 .model-group-count {
     flex: 0 0 auto;
-    margin-left: auto;
+    margin-left: calc(var(--vera-space) * 1);
     color: var(--vera-text-disabled);
 }
 
 .model-group-chevron {
     flex: 0 0 auto;
+    margin-left: auto;
     width: calc(var(--vera-space) * 3);
     height: calc(var(--vera-space) * 3);
     color: var(--vera-text-disabled);
@@ -233,51 +233,6 @@
 
 .model-group[data-open="true"] .model-group-chevron {
     transform: rotate(90deg);
-}
-
-/* Beside the name, not at the far edge of the row. */
-.model-group-refresh {
-    display: inline-flex;
-    flex: 0 0 auto;
-    gap: calc(var(--vera-space) * 0.75);
-    align-items: center;
-    height: calc(var(--vera-space) * 6);
-    padding: 0 calc(var(--vera-space) * 1.5);
-    color: var(--vera-text-dim);
-    font: inherit;
-    font-size: var(--vera-font-size-label);
-    background: transparent;
-    border: 0;
-    border-radius: var(--vera-radius-sm);
-    cursor: pointer;
-    opacity: 0;
-}
-
-.model-group-refresh-icon {
-    width: calc(var(--vera-space) * 3);
-    height: calc(var(--vera-space) * 3);
-}
-
-.model-group:hover .model-group-refresh,
-.model-group-refresh:focus-visible {
-    opacity: 1;
-}
-
-.model-group-refresh:hover {
-    color: var(--vera-text);
-    background: var(--vera-surface-selected);
-}
-
-.model-group-refresh:focus-visible {
-    outline: thin solid var(--vera-focus);
-}
-
-.model-group-refresh[data-spinning="true"] svg {
-    animation: model-refresh-spin var(--vera-motion-loop) infinite;
-}
-
-@keyframes model-refresh-spin {
-    to { transform: rotate(360deg); }
 }
 
 .model-more {
@@ -362,8 +317,19 @@
 }
 
 .model-item-name {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     color: var(--vera-text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.model-item-meta {
+    flex: 0 0 auto;
+    overflow: hidden;
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -382,6 +348,7 @@
 }
 
 .model-menu .model-item[aria-disabled="true"] .model-item-name,
+.model-menu .model-item[aria-disabled="true"] .model-item-meta,
 .model-menu .model-item[aria-disabled="true"] .model-item-sub {
     color: var(--vera-text-disabled);
 }
@@ -389,6 +356,7 @@
 .model-menu .model-menu-footers {
     flex: 0 0 auto;
     z-index: 1;
+    padding-right: var(--model-list-gutter, 0px);
     background: var(--vera-surface-menu);
     border-top: thin solid var(--vera-border);
 }
@@ -429,6 +397,12 @@
     width: calc(var(--vera-space) * 3);
     height: calc(var(--vera-space) * 3);
     color: var(--vera-text-disabled);
+}
+
+/* Footer rows carry a 1px border that group headers lack; this keeps both carets on one x. */
+.model-menu .model-menu-footer .model-chevron {
+    margin-left: auto;
+    margin-right: -1px;
 }
 
 .model-star {

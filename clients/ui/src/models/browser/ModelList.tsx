@@ -15,11 +15,12 @@ export interface ModelListProps {
     readonly enabled: boolean;
     readonly providerName: (provider: string) => string;
     readonly onSelect: (entry: ModelEntry) => void;
+    readonly onOpen?: (entry: ModelEntry) => void;
     readonly onPick: (entry: ModelEntry) => void;
     readonly onPin: (entry: ModelEntry, on: boolean) => void;
 }
 
-export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, providerName, onSelect, onPick, onPin }: ModelListProps) {
+export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, providerName, onSelect, onOpen, onPick, onPin }: ModelListProps) {
     const windowed = useWindowedRows(rows.length, 56);
 
     useEffect(() => {
@@ -62,7 +63,7 @@ export function ModelList({ rows, empty, selectedKey, choice, pinned, enabled, p
                             className="models-row"
                             data-on={key === selectedKey}
                             data-current={isCurrent(entry, choice)}
-                            onClick={() => onSelect(entry)}
+                            onClick={() => (onOpen ?? onSelect)(entry)}
                             onDoubleClick={() => { if (entry.available && enabled) onPick(entry); }}
                         >
                             <span className="models-cell models-col-name">

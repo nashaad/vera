@@ -36,6 +36,8 @@ test("the page opens on the first pick and sends it", () => {
     expect(picks).toHaveLength(3);
     expect(picks[0]?.getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector("svg.chart")).not.toBeNull();
+    expect(document.querySelector("polyline.frontier")).not.toBeNull();
+    expect(document.querySelector("span.legend")?.textContent).toBe("Pareto frontier");
     expect(document.querySelector(".detail h3")?.textContent).toBe("Example model");
     expect(document.querySelectorAll(".earlier button")).toHaveLength(1);
     expect(document.documentElement.style.getPropertyValue("--discover-bg")).toBe("#101010");
@@ -69,6 +71,29 @@ test("the chart draws every point and label at finite coordinates", () => {
         expect(Number.isFinite(Number(label.getAttribute("x")))).toBe(true);
         expect(Number.isFinite(Number(label.getAttribute("y")))).toBe(true);
     }
+    const frontier = document.querySelector("polyline.frontier")?.getAttribute("points") ?? "";
+    expect(frontier.length).toBeGreaterThan(0);
+    for (const pair of frontier.split(" ")) {
+        const [x, y] = pair.split(",");
+        expect(Number.isFinite(Number(x))).toBe(true);
+        expect(Number.isFinite(Number(y))).toBe(true);
+    }
+    window.close();
+});
+
+test("the frontier joins the best score at every price and ends on the highest score", () => {
+    const { window, document } = loadPage();
+    const pairs = (document.querySelector("polyline.frontier")?.getAttribute("points") ?? "")
+        .split(" ").filter(Boolean).map((pair) => pair.split(",").map(Number));
+    expect(pairs.length).toBeGreaterThan(1);
+    for (let index = 1; index < pairs.length; index += 1) {
+        expect(pairs[index]![0]!).toBeGreaterThan(pairs[index - 1]![0]!);
+        expect(pairs[index]![1]!).toBeLessThan(pairs[index - 1]![1]!);
+    }
+    const circles = [...document.querySelectorAll("circle.point")];
+    const scores = circles.map((circle) => Number(/score (\d+)/.exec(circle.getAttribute("aria-label") ?? "")?.[1]));
+    const best = circles[scores.indexOf(Math.max(...scores))];
+    expect(Math.abs(pairs[pairs.length - 1]![1]! - Number(best?.getAttribute("cy")))).toBeLessThan(0.11);
     window.close();
 });
 
@@ -91,6 +116,7 @@ test("a model list marks the models this device has and hides the filter until i
     expect(document.querySelector(".only-mine")?.textContent).toContain("Only models I have");
     expect(document.querySelectorAll("circle.point.hollow")).toHaveLength(2);
     expect(document.querySelectorAll("circle.point")).toHaveLength(3);
+    expect(document.querySelector("polyline.frontier")).not.toBeNull();
     window.close();
 });
 

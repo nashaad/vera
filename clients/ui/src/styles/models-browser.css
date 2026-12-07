@@ -50,7 +50,7 @@
     color: var(--vera-text);
 }
 
-/* When the title and these cannot share a line, the pair wraps below it and takes the row. */
+/* The action sits at the end of the title row and keeps its size. */
 .models-head-actions {
     display: flex;
     flex: 1 1 auto;
@@ -159,45 +159,27 @@
     display: flex;
     flex: 0 0 auto;
     align-items: center;
-    flex-wrap: wrap;
-    gap: calc(var(--vera-space) * 3.5);
-    padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4);
+    flex-wrap: nowrap;
+    gap: calc(var(--vera-space) * 2.5);
+    padding: calc(var(--vera-space) * 2.5) calc(var(--vera-space) * 4);
 }
 
+/* The search borrows the Tasks page field so the two read as one control. */
 .models-search {
-    display: flex;
-    flex: 1 1 calc(var(--vera-space) * 65);
-    min-width: calc(var(--vera-space) * 30);
-    align-items: center;
-    gap: calc(var(--vera-space) * 2);
-    height: calc(var(--vera-row-height) * 0.8);
-    padding: 0 calc(var(--vera-space) * 2.5);
-    color: var(--vera-text-dim);
-    background: var(--vera-surface-input);
-    border: thin solid var(--vera-border-input);
-    border-radius: var(--vera-radius);
-}
-
-.models-search input {
     flex: 1 1 auto;
+    min-width: calc(var(--vera-space) * 30);
+}
+
+.models-provider {
+    display: inline-flex;
+    flex: 0 1 auto;
     min-width: 0;
-    color: var(--vera-text);
-    background: transparent;
-    border: 0;
-    outline: none;
-    font: inherit;
 }
 
-.models-search:focus-within {
-    outline: thin solid var(--vera-focus);
-    outline-offset: calc(var(--vera-space) / 2);
-}
-
-.models-filter {
+.models-check {
     display: inline-flex;
     align-items: center;
-    min-width: 0;
-    gap: calc(var(--vera-space) * 1.75);
+    gap: calc(var(--vera-space) * 1.5);
     white-space: nowrap;
     font-size: var(--vera-font-size-label);
     color: var(--vera-text-dim);
@@ -207,18 +189,19 @@
 .models-select {
     position: relative;
     display: inline-flex;
+    min-width: 0;
     align-items: center;
 }
 
-.models-filter select {
+.models-select select {
     min-width: 0;
-    max-width: calc(var(--vera-space) * 55);
-    height: calc(var(--vera-row-height) * 0.8);
-    padding: 0 calc(var(--vera-space) * 7) 0 calc(var(--vera-space) * 2.5);
+    max-width: calc(var(--vera-space) * 50);
+    height: calc(var(--vera-space) * 8);
+    padding: 0 calc(var(--vera-space) * 7) 0 calc(var(--vera-space) * 3);
     color: var(--vera-text);
     background: var(--vera-surface-input);
     border: thin solid var(--vera-border-input);
-    border-radius: var(--vera-radius);
+    border-radius: var(--vera-radius-xl);
     font: inherit;
     text-overflow: ellipsis;
     appearance: none;
@@ -226,7 +209,7 @@
 
 .models-select-chevron {
     position: absolute;
-    right: calc(var(--vera-space) * 2.25);
+    right: calc(var(--vera-space) * 2.5);
     width: calc(var(--vera-space) * 3);
     height: calc(var(--vera-space) * 3);
     color: var(--vera-text-dim);
@@ -440,8 +423,39 @@
 
 /* The title stays put; the info below it scrolls only when the pane is too short. */
 .models-detail-head {
+    display: flex;
     flex: 0 0 auto;
+    align-items: flex-start;
+    gap: calc(var(--vera-space) * 2);
     padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4) 0;
+}
+
+.models-detail-heading {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The close control exists for the narrow popover; beside the list there is nothing to close. */
+.models-detail-close {
+    display: none;
+    flex: 0 0 auto;
+    padding: calc(var(--vera-space) * 1);
+    color: var(--vera-text-dim);
+    background: transparent;
+    border: 0;
+    border-radius: var(--vera-radius);
+    cursor: pointer;
+}
+
+.models-detail-close:hover {
+    color: var(--vera-text);
+    background: var(--vera-surface-hover);
+}
+
+.models-detail-close svg {
+    display: block;
+    width: calc(var(--vera-space) * 4);
+    height: calc(var(--vera-space) * 4);
 }
 
 .models-detail-info {
@@ -912,65 +926,6 @@
     color: var(--vera-text-dim);
 }
 
-/* Beside the title when the two fit; the model part moves whole to its own line when they do not. */
-.models-target {
-    display: flex;
-    flex: 1 1 calc(var(--vera-space) * 40);
-    flex-wrap: wrap;
-    align-items: baseline;
-    min-width: min(100%, calc(var(--vera-space) * 64));
-    margin: 0;
-    color: var(--vera-text-dim);
-    font-size: var(--vera-font-size-label);
-}
-
-.models-target strong {
-    color: var(--vera-text-muted);
-    font-weight: 500;
-}
-
-.models-target-lead {
-    flex: 0 0 auto;
-    white-space: pre;
-}
-
-.models-target-plain {
-    flex: 0 1 auto;
-    white-space: normal;
-}
-
-/* `pre` keeps the space before the dot when the span starts a wrapped line. */
-.models-target-now {
-    flex: 0 0 auto;
-    white-space: pre;
-}
-
-/* A long chat title gives up its end, but never below about eight characters of
-   its own font, and the model part moves whole to its own line when the pair no
-   longer fits. Four times the label size is eight average characters. */
-.models-target-chat {
-    flex: 1 1 calc(var(--vera-font-size-label) * 4);
-    min-width: calc(var(--vera-font-size-label) * 4);
-    max-width: max-content;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.models-head-main {
-    display: flex;
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-    min-width: 0;
-    align-items: baseline;
-    gap: var(--vera-space) calc(var(--vera-space) * 2);
-}
-
-.models-head-main .models-title {
-    flex: 0 0 auto;
-}
-
-
 .models-text-link {
     padding: 0;
     font: inherit;
@@ -1025,43 +980,10 @@
     min-height: 0;
 }
 
-/* The info panel stacks under the list once the section cannot hold the panel beside a usable list. */
-@container models-section (max-width: 31.5lh) {
-    /* The section scrolls as a whole; the capped list keeps the panel top in view in a short window. */
-    .sheet-body {
-        overflow-y: auto;
-    }
-
-    .models-split {
-        flex: 1 0 auto;
-        flex-direction: column;
-    }
-
-    /* The provider filter gets its own row and shrinks inside it. */
-    .models-filter {
-        flex: 1 1 100%;
-        min-width: 0;
-    }
-
-    .models-select {
-        flex: 1 1 auto;
-        min-width: 0;
-    }
-
-    .models-filter select {
-        flex: 1 1 auto;
-        width: 100%;
-        max-width: none;
-    }
-
-    .models-list-column {
-        flex: 0 0 auto;
-    }
-
-    /* Six rows stay visible; the page scrolls to the panel below. */
-    .models-list {
-        flex: 0 0 auto;
-        height: calc(var(--vera-space) * 84);
+/* Below about 820 pixels a side panel would squeeze the list, so the details become a popover over the full-width list. */
+@container models-section (max-width: 42lh) {
+    .models-toolbar {
+        flex-wrap: wrap;
     }
 
     /* The note cannot sit beside wrapped tabs without clipping. */
@@ -1069,35 +991,33 @@
         display: none;
     }
 
-    /* Too narrow for one line with a truncated chat title: the model part wraps whole. */
-    @container models-section (max-width: 15lh) {
-        .models-target {
-            flex-wrap: wrap;
-        }
+    .models-split {
+        position: relative;
     }
 
     .models-detail {
-        flex: 0 0 auto;
-        border-top: thin solid var(--vera-border);
-        border-left: 0;
+        display: none;
+        position: absolute;
+        z-index: 5;
+        top: calc(var(--vera-space) * 2);
+        right: calc(var(--vera-space) * 2);
+        bottom: calc(var(--vera-space) * 2);
+        left: auto;
+        width: min(calc(var(--vera-space) * 90), calc(100% - var(--vera-space) * 4));
+        flex-basis: auto;
+        background: var(--vera-surface-panel);
+        border: thin solid var(--vera-border);
+        border-radius: var(--vera-radius-lg);
+        box-shadow: var(--vera-shadow);
+        overflow: hidden;
     }
 
-    /* The actions sit under the title; the page scrolls the description and facts. */
-    .models-detail-foot {
-        order: 1;
+    .models-detail[data-open="true"] {
+        display: flex;
     }
 
-    .models-detail-info {
-        order: 2;
-        overflow: visible;
-    }
-
-    .models-description {
-        -webkit-line-clamp: 3;
-    }
-
-    .models-fact {
-        padding-block: calc(var(--vera-space) * 0.5) 0;
+    .models-detail-close {
+        display: inline-flex;
     }
 }
 

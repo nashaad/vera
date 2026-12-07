@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { ProviderWizard } from "../../pages/settings/ProviderWizard.tsx";
 import { ChevronDownIcon, SearchIcon } from "../../components/Icons.tsx";
-import { allModels, matchesQuery, shortModelName } from "../catalog.ts";
+import { allModels, matchesQuery } from "../catalog.ts";
 import type { ModelControls, ProbeOutcome } from "../controls.ts";
 import { setFavoriteEntry, useFavoriteEntries } from "../favorites.ts";
 import type { ModelEntry } from "../settings.ts";
@@ -27,8 +27,6 @@ import {
 export interface ModelsBrowserProps {
     readonly controls: ModelControls;
     readonly initialTab?: BrowserTab;
-    readonly hasTargetChat?: boolean;
-    readonly chatTitle?: string;
     readonly initialProvider?: string;
     readonly onSubagentsChanged?: () => void;
 }
@@ -41,18 +39,17 @@ interface ProbeResult {
     readonly outcome: ProbeOutcome;
 }
 
-export function ModelsBrowser({ controls, initialTab = "All models", initialProvider, hasTargetChat = false, chatTitle, onSubagentsChanged }: ModelsBrowserProps) {
+export function ModelsBrowser({ controls, initialTab = "All models", initialProvider, onSubagentsChanged }: ModelsBrowserProps) {
     const [connecting, setConnecting] = useState(false);
     const [tab, setTab] = useState<BrowserTab>(initialTab);
     const [query, setQuery] = useState("");
     const [hideNotOffered, setHideNotOffered] = useState(false);
     const [provider, setProvider] = useState<string>(initialProvider ?? ANY_PROVIDER);
     const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
+    const [detailsOpen, setDetailsOpen] = useState(false);
     const [probing, setProbing] = useState<string | undefined>(undefined);
     const [probed, setProbed] = useState<ProbeResult | undefined>(undefined);
     const [problem, setProblem] = useState<string | undefined>(undefined);
-    const splitRef = useRef<HTMLDivElement>(null);
-    const detailRef = useRef<HTMLElement>(null);
     const { settings, enabled, choice, actions } = controls;
     const favorites = useFavoriteEntries(settings);
     const liveSettings = settings === undefined || favorites === settings.shortlist ? settings : { ...settings, shortlist: favorites };
@@ -100,23 +97,17 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
         actions.pick({ provider: entry.provider, model: entry.model });
     };
 
-    // Stacked, the panel sits below the list; selecting a row brings it into view. Side by side it is already there.
+    // A click selects and, when the panel is hidden by a narrow section, opens the details popover.
     const select = (entry: ModelEntry) => {
         setSelectedKey(entryKey(entry));
-        if (splitRef.current === null || typeof getComputedStyle !== "function" || getComputedStyle(splitRef.current).flexDirection !== "column") return;
-        requestAnimationFrame(() => {
-            if (typeof detailRef.current?.scrollIntoView === "function") detailRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        });
+        setDetailsOpen(true);
+    };
+    // Arrow keys move the selection without opening the popover over the list.
+    const selectOnly = (entry: ModelEntry) => {
+        setSelectedKey(entryKey(entry));
     };
 
     const providerName = (provider: string): string => (liveSettings === undefined ? provider : providerLabel(liveSettings, provider));
-    // With no chat of its own the header names the default the composer runs on.
-    const defaultName = liveSettings === undefined || liveSettings.model === ""
-        ? "no model yet"
-        : shortModelName(liveSettings, { provider: liveSettings.provider, model: liveSettings.model });
-    const chatName = choice === undefined
-        ? defaultName
-        : liveSettings === undefined ? choice.model : shortModelName(liveSettings, choice);
     const showsList = tab === "Favorites" || tab === "All models";
     const notes = [problem, controls.note].filter((text): text is string => text !== undefined);
 
@@ -124,18 +115,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
         <section className="models-settings-browser" aria-label="Models">
             <div className="models-settings-content">
                 <div className="sheet-head">
-                    <div className="models-head-main">
-                        <h2 className="models-title">Models</h2>
-                        <p className="models-target">
-                            {hasTargetChat && chatTitle !== undefined
-                                ? <>
-                                    <span className="models-target-lead">Changes apply to chat </span>
-                                    <strong className="models-target-chat" title={chatTitle}>{chatTitle}</strong>
-                                    <span className="models-target-now"> · now on <strong>{chatName}</strong></span>
-                                </>
-                                : <span className="models-target-plain">Changes apply to new chats · now on <strong>{chatName}</strong></span>}
-                        </p>
-                    </div>
+                    <h2 className="models-title">Models</h2>
                     <div className="models-head-actions">
                         <button type="button" className="button" onClick={() => setConnecting(true)}>+ Add provider</button>
                     </div>
@@ -173,7 +153,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
                     {showsList && liveSettings !== undefined && (
                         <>
                             <div className="models-toolbar">
-                                <label className="models-search">
+                                <label className="search-field models-search">
                                     <SearchIcon />
                                     <input
                                         type="search"
@@ -182,10 +162,9 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
                                         onChange={(event) => setQuery(event.target.value)}
                                     />
                                 </label>
-                                <label className="models-filter">
-                                    Provider
+                                <label className="models-provider">
                                     <span className="models-select">
-                                        <select value={shownProvider} onChange={(event) => setProvider(event.target.value)}>
+                                        <select aria-label="Provider" value={shownProvider} onChange={(event) => setProvider(event.target.value)}>
                                             <option value={ANY_PROVIDER}>Any provider</option>
                                             {providers.map((name) => (
                                                 <option key={name} value={name}>
@@ -196,12 +175,12 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
                                         <ChevronDownIcon className="models-select-chevron" />
                                     </span>
                                 </label>
-                                <label className="models-filter">
+                                <label className="models-check">
                                     <input type="checkbox" checked={hideNotOffered} onChange={(event) => setHideNotOffered(event.currentTarget.checked)} />
                                     Hide not offered
                                 </label>
                             </div>
-                            <div className="models-split" ref={splitRef}>
+                            <div className="models-split">
                                 <div className="models-list-column">
                                     <ModelList
                                         rows={rows}
@@ -211,7 +190,8 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
                                         pinned={pinned}
                                         enabled={enabled}
                                         providerName={providerName}
-                                        onSelect={select}
+                                        onSelect={selectOnly}
+                                        onOpen={select}
                                         onPick={pick}
                                         onPin={(entry, on) => void pin(entry, on)}
                                     />
@@ -221,8 +201,9 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
                                     </div>
                                 </div>
                                 <ModelDetail
-                                    detailRef={detailRef}
                                     entry={selected}
+                                    open={detailsOpen}
+                                    onClose={() => setDetailsOpen(false)}
                                     pinned={selected !== undefined && pinned.has(entryKey(selected))}
                                     enabled={enabled}
                                     providerName={providerName}

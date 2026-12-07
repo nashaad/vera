@@ -20,15 +20,16 @@ function entry(model: string, extra: Partial<ModelEntry> = {}): ModelEntry {
     };
 }
 
-function fixtureSettings(plainRecommended = false): ModelSettings {
+function fixtureSettings(plainRecommended = false, choiceModel = "Favorite", favoriteModels = ["Favorite"]): ModelSettings {
     const hard = entry("Hard", { recommended: true, recommendedOrder: 2, role: "Best for hard problems" });
     const everyday = entry("Everyday", { recommended: true, recommendedOrder: 1, role: "Everyday" });
     const quick = entry("Quick", { recommended: true, recommendedOrder: 0, ...(plainRecommended ? {} : { role: "Quick tasks" }) });
     const favorite = entry("Favorite");
     const recent = entry("Recent model");
+    const byName = new Map([hard, everyday, quick, favorite, recent].map((item) => [item.model, item]));
     const extra = Array.from({ length: 45 }, (_, index) => entry(`Item ${String(index).padStart(2, "0")}`));
     return {
-        provider: "one", model: "Favorite", efforts: [], shortlist: [favorite],
+        provider: "one", model: choiceModel, efforts: [], shortlist: favoriteModels.map((name) => byName.get(name) ?? entry(name)),
         catalog: [quick, favorite, everyday, recent, hard, ...extra],
         refreshableProviders: ["one"], providers: [{ id: "one", label: "Provider One" }],
     };
@@ -41,7 +42,7 @@ afterEach(async () => {
     cleanup = undefined;
 });
 
-async function setup(deferProviders = false, usePill = false, plainRecommended = false) {
+async function setup(deferProviders = false, usePill = false, plainRecommended = false, choiceModel = "Favorite", favoriteModels = ["Favorite"]) {
     const window = new Window({ url: "https://example.test/" });
     const previous = new Map<string, PropertyDescriptor | undefined>();
     const globals: Record<string, unknown> = {
@@ -56,7 +57,7 @@ async function setup(deferProviders = false, usePill = false, plainRecommended =
         Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     }
     const state = { loads: 0, closes: 0, browses: 0, refreshes: 0, reloads: 0, picks: [] as ModelChoice[], shortlist: [] as { model: ModelChoice; on: boolean }[] };
-    const settings = fixtureSettings(plainRecommended);
+    const settings = fixtureSettings(plainRecommended, choiceModel, favoriteModels);
     resetFavoriteEntries();
     publishFavoriteEntries(settings.shortlist);
     const providerResult = { ok: true, providers: [{ id: "one", name: "Provider One", connected: true, enabled: true }] };
@@ -65,7 +66,7 @@ async function setup(deferProviders = false, usePill = false, plainRecommended =
         connectProviders = () => resolve(providerResult);
     });
     const controls = {
-        settings, choice: { provider: "one", model: "Favorite" }, enabled: true,
+        settings, choice: { provider: "one", model: choiceModel }, enabled: true,
         catalogBridge: {
             listProviders: async () => deferProviders ? deferredProviders : providerResult,
             refreshCatalog: async () => { state.refreshes += 1; return { ok: true }; },
@@ -128,20 +129,96 @@ test("the picker renders recent, a collapsible Recommended group and provider gr
     expect(labels.map((node) => node.textContent)).toEqual(["Recent", "Providers"]);
     expect(Array.from(container.querySelectorAll(".model-group-name")).map((node) => node.textContent)).toEqual(["Recommended", "Provider One"]);
     expect(Array.from(container.querySelectorAll(".model-group-count")).map((node) => node.textContent)).toEqual(["3", "50"]);
+    for (const header of container.querySelectorAll(".model-group-toggle")) {
+        expect(Array.from(header.children).map((child) => child.getAttribute("class"))).toEqual(["model-group-name", "model-group-count"]);
+        expect(header.querySelector(".provider-logo, .model-group-logo, .model-group-sparkle")).toBeNull();
+    }
     expect(container.querySelectorAll(".model-group")[1]?.getAttribute("data-open")).toBe("true");
     expect(Array.from(container.querySelectorAll(".model-item-name")).map((node) => node.textContent))
         .toContain("Recent model");
     const quick = Array.from(container.querySelectorAll("button.model-item")).find((row) => row.querySelector(".model-item-name")?.textContent === "Quick");
-    expect(quick?.querySelector(".model-item-sub")?.textContent).toBe("Quick tasks");
-    expect(container.querySelector(".model-menu-footer .model-item-name")?.textContent).toBe("More models · Settings");
+    expect(quick?.querySelector(".model-item-meta")?.textContent).toBe("Provider One");
+    expect(quick?.getAttribute("title")).toContain("Quick tasks");
+    const recent = Array.from(container.querySelectorAll("button.model-item")).find((row) => row.querySelector(".model-item-name")?.textContent === "Recent model");
+    expect(recent?.querySelector(".model-item-meta")?.textContent).toBe("Provider One");
+    const grouped = Array.from(container.querySelectorAll("button.model-item")).filter((row) => row.querySelector(".model-item-name")?.textContent === "Quick").at(-1);
+    expect(grouped?.querySelector(".model-item-meta")).toBeNull();
+    expect(container.querySelector(".model-group-refresh")).toBeNull();
+    expect(container.querySelector(".model-menu-footer .model-item-name")?.textContent).toBe("More models");
     expect(Array.from(container.querySelectorAll(".model-menu-footer .model-item-name")).map((node) => node.textContent))
-        .toEqual(["More models · Settings", "Discover models · Open pane"]);
+        .toEqual(["More models", "Discover models"]);
+    expect(Array.from(container.querySelectorAll(".model-menu-footer")).map((node) => node.getAttribute("title")))
+        .toEqual(["Settings > Models", "Discover pane"]);
     expect(state.loads).toBe(1);
     await key("ArrowDown");
     await key("ArrowDown");
     await key("Enter");
-    expect(state.picks).toEqual([{ provider: "one", model: "Hard" }]);
+    expect(state.picks).toEqual([{ provider: "one", model: "Favorite" }]);
     expect(state.closes).toBe(1);
+});
+
+test("Recommended leaves out a model Recent already shows and counts the rest", async () => {
+    const { container } = await setup(false, false, false, "Quick");
+    const recommendedCount = Array.from(container.querySelectorAll(".model-group"))
+        .find((group) => group.querySelector(".model-group-name")?.textContent === "Recommended")
+        ?.querySelector(".model-group-count");
+    expect(recommendedCount?.textContent).toBe("2");
+    const names = Array.from(container.querySelectorAll("button.model-item .model-item-name")).map((node) => node.textContent);
+    // The Recent Quick row and its provider group row; Recommended no longer repeats it.
+    expect(names.filter((name) => name === "Quick")).toHaveLength(2);
+});
+
+test("the Recommended header is hidden when Recent already shows every pick", async () => {
+    const { container } = await setup(false, false, false, "Quick", ["Hard", "Everyday", "Quick"]);
+    const names = Array.from(container.querySelectorAll(".model-group .model-group-name")).map((node) => node.textContent);
+    expect(names).not.toContain("Recommended");
+    expect(names).toContain("Provider One");
+});
+
+test("the current model's check shows once, where it first appears", async () => {
+    const { container } = await setup();
+    const checks = Array.from(container.querySelectorAll(".model-check"));
+    expect(checks).toHaveLength(1);
+    const checked = checks[0]!.closest("button.model-item");
+    expect(checked?.querySelector(".model-item-name")?.textContent).toBe("Favorite");
+    expect(checked?.querySelector(".model-hint")?.textContent).toBe("2");
+    const duplicates = Array.from(container.querySelectorAll("button.model-item"))
+        .filter((row) => row.querySelector(".model-item-name")?.textContent === "Favorite");
+    expect(duplicates.length).toBeGreaterThan(1);
+    for (const row of duplicates.slice(1)) {
+        expect(row.querySelector(".model-check")).toBeNull();
+        expect(row.getAttribute("aria-checked")).toBe("false");
+    }
+});
+
+test("a rule separates Recommended and Providers from the block above", async () => {
+    const { container } = await setup();
+    const rules = Array.from(container.querySelectorAll(".model-section-rule"));
+    expect(rules).toHaveLength(2);
+    const after = rules.map((rule) => rule.parentElement?.nextElementSibling);
+    expect(after[0]?.querySelector(".model-group-name")?.textContent).toBe("Recommended");
+    expect(after[1]?.querySelector(".model-label")?.textContent).toBe("Providers");
+    const css = readFileSync(join(import.meta.dir, "../../clients/ui/src/styles/models.css"), "utf8");
+    expect(css).toContain(".model-section-rule {\n    height: calc(var(--vera-space) * 3);\n    border-bottom: thin solid var(--vera-border);\n}");
+});
+
+test("a group header shows its muted count right after the name, and its caret at the right edge", async () => {
+    const { container } = await setup();
+    for (const group of container.querySelectorAll(".model-group")) {
+        const name = group.querySelector(".model-group-name");
+        const count = group.querySelector(".model-group-count");
+        expect(name?.nextElementSibling).toBe(count);
+        expect(group.lastElementChild?.classList.contains("model-group-chevron")).toBe(true);
+    }
+    const css = readFileSync(join(import.meta.dir, "../../clients/ui/src/styles/models.css"), "utf8");
+    expect(css).toContain(".model-group-count {\n    flex: 0 0 auto;\n    margin-left: calc(var(--vera-space) * 1);\n    color: var(--vera-text-disabled);\n}");
+    expect(css).toContain(".model-group-chevron {\n    flex: 0 0 auto;\n    margin-left: auto;");
+    // Group and footer rows share one right inset, so their carets end at the same x.
+    expect(css).toContain(".model-group {\n    display: flex;\n    align-items: center;\n    height: calc(var(--vera-space) * 8);\n    padding: 0 calc(var(--vera-space) * 2);");
+    expect(css).toContain(".model-menu .model-item {\n    display: flex;\n    flex: 1 1 auto;\n    gap: calc(var(--vera-space) * 2);\n    align-items: center;\n    min-width: 0;\n    width: 100%;\n    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2);");
+    expect(css).toContain(".model-menu .model-menu-footer .model-chevron {\n    margin-left: auto;");
+    expect(css).toContain(".model-menu-list {\n    position: relative;\n    flex: 1 1 auto;\n    min-height: 0;\n    overflow-y: auto;\n    scrollbar-gutter: stable;\n}");
+    expect(css).toContain("padding-right: var(--model-list-gutter, 0px);");
 });
 
 test("the search and the fixed rows stay put while the list scrolls", async () => {
@@ -155,8 +232,9 @@ test("the search and the fixed rows stay put while the list scrolls", async () =
     expect(list.querySelector(".model-group")).not.toBeNull();
     expect(footers.textContent).not.toContain("Fast");
     expect(footers.textContent).not.toContain("Refresh models");
-    expect(footers.textContent).toContain("More models · Settings");
-    expect(footers.textContent).toContain("Discover models · Open pane");
+    expect(footers.textContent).toContain("More models");
+    expect(footers.textContent).toContain("Discover models");
+    expect(footers.textContent).not.toContain("·");
     expect(Array.from(menu.children).indexOf(footers)).toBeLessThan(Array.from(menu.children).indexOf(tools));
     const css = readFileSync(join(import.meta.dir, "../../clients/ui/src/styles/models.css"), "utf8");
     expect(css).toContain("    border: thin solid transparent;\n");
@@ -164,16 +242,30 @@ test("the search and the fixed rows stay put while the list scrolls", async () =
     expect(css).toContain(".model-menu .model-item[data-focused=\"true\"]:not([aria-disabled=\"true\"]) {\n    background: var(--vera-surface-selected);\n    border-color: var(--vera-focus);\n}");
 });
 
-test("a recommended row without a curated role has no role line or raw provider id", async () => {
+test("a recommended row without a curated role still names its provider on one line", async () => {
     const { container } = await setup(false, false, true);
     const plain = Array.from(container.querySelectorAll("button.model-item")).find((row) => row.querySelector(".model-item-name")?.textContent === "Quick");
     expect(plain).toBeDefined();
     expect(plain?.querySelector(".model-item-sub")).toBeNull();
-    expect(plain?.textContent).not.toContain("one");
+    expect(plain?.querySelector(".model-item-meta")?.textContent).toBe("Provider One");
+    expect(plain?.getAttribute("title")).not.toContain("Quick tasks");
 });
 
-test("search, windowed keyboard navigation, provider refresh and the settings footer operate in the rendered menu", async () => {
-    const { state, container, key, fill, click } = await setup();
+test("every picker row uses the same single-line span", async () => {
+    const { container } = await setup();
+    const wrappers = Array.from(container.querySelectorAll(".model-window-row"));
+    expect(wrappers.length).toBeGreaterThan(0);
+    for (const wrapper of wrappers) {
+        expect(wrapper.classList.contains("model-window-row-single")).toBe(false);
+        expect(wrapper.querySelector(".model-item-sub")).toBeNull();
+    }
+    const css = readFileSync(join(import.meta.dir, "../../clients/ui/src/styles/models.css"), "utf8");
+    expect(css).toContain(".model-window-row {\n    height: calc(var(--vera-space) * 9);\n    overflow: hidden;\n}");
+    expect(css).not.toContain(".model-window-row-single");
+});
+
+test("search, windowed keyboard navigation and the settings footer operate in the rendered menu", async () => {
+    const { state, container, key, fill } = await setup();
     await fill("Item");
     expect(container.textContent).toContain("Item 00");
     expect(container.textContent).not.toContain("Item 20");
@@ -184,9 +276,8 @@ test("search, windowed keyboard navigation, provider refresh and the settings fo
     expect(state.picks).toEqual([{ provider: "one", model: "Item 20" }]);
     expect(state.loads).toBe(1);
     await fill("");
-    await click('button[aria-label="Refresh Provider One models"]');
-    expect(state.refreshes).toBe(1);
-    expect(state.reloads).toBe(1);
+    expect(container.querySelector(".model-group-refresh")).toBeNull();
+    expect(container.querySelector('button[aria-label*="Refresh"]')).toBeNull();
     const footer = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.startsWith("More models"));
     expect(footer).toBeDefined();
     await act(async () => { footer!.click(); });
@@ -201,7 +292,7 @@ test("search results are flat, named by provider, and have no fold control", asy
     expect(container.querySelector(".model-group")).toBeNull();
     expect(container.querySelector(".model-group-chevron")).toBeNull();
     const row = Array.from(container.querySelectorAll("button.model-item")).find((item) => item.querySelector(".model-item-name")?.textContent === "Item 00");
-    expect(row?.querySelector(".model-item-sub")?.textContent).toBe("Provider One");
+    expect(row?.querySelector(".model-item-meta")?.textContent).toBe("Provider One");
     expect(row?.parentElement?.querySelector(".model-star")).not.toBeNull();
 });
 
@@ -273,7 +364,7 @@ test("every picker row keeps a check slot before its number and star", async () 
     expect(recent?.parentElement?.querySelector(".model-star")).not.toBeNull();
     const current = rows.find((row) => row.querySelector(".model-item-name")?.textContent === "Favorite");
     expect(current?.querySelector(".model-check-slot .model-check")).not.toBeNull();
-    expect(current?.querySelector(".model-hint")?.textContent).toBe("");
+    expect(current?.querySelector(".model-hint")?.textContent).toBe("2");
 });
 
 test("a provider group collapses and its show-all row opens Settings on that provider", async () => {

@@ -1350,34 +1350,45 @@ provider puts on a model's name, so OpenRouter's "OpenAI: GPT-5.6 Luna" reads
 "GPT-5.6 Luna"; a name you gave the model shows as you wrote it. The tooltip
 has the full name and the provider. It opens a menu:
 
-- `Recent` comes first, with up to four models used in recent sessions in this
-  home; keys 1 to 4 pick them. The section is omitted when empty.
-- `Recommended` shows curated picks offered by connected providers. A pick can
-  carry a role such as `Everyday`; otherwise its provider appears below its
-  name. Its heading has a sparkle tile in place of a provider logo. The group
-  starts open and folds when its heading is clicked.
+- `Recent` comes first, holding up to four models: those used in recent
+  sessions in this home, then the current model, then your favorites,
+  deduplicated. Keys 1 to 4 pick whichever rows it holds.
+- `Recommended` shows curated picks offered by connected providers, leaving
+  out any pick Recent already shows, so no model appears in both. Its count
+  is the number it lists, and the group is hidden when every pick is already
+  in Recent. A pick can carry a role such as `Everyday`, which appears in the
+  row's tooltip. Its heading has no logo or tile. The group starts open and
+  folds when its heading is clicked.
 - `Providers` lists connected providers as collapsible groups. Each heading has
-  a leading chevron that turns down when the group is open, the provider's
-  logo, its name, and its model count at the right. The current model's
-  provider starts open and the others start closed. A group shows its first
-  eight models, then `Show all N in Settings ›`, where N is the number
-  Settings shows for that provider, which opens Settings > Models filtered to
-  that provider. Hovering a refreshable provider's heading shows a
-  `↻ Refresh` text button beside the name, which reads that provider's models
-  again.
-- Every row ends with the same slots: the current-model check, the number hint,
-  and a star. A favorite shows a filled star, and every other row shows the
-  outline star on hover. Select the star to add or remove the favorite without
-  leaving the picker. The current model has a check.
+  the provider's name, then its model count as muted text right after the name.
+  A chevron sits at the right edge, pointing right when the group is closed and
+  down when it is open, at the same x as the footer rows' chevrons. The count is
+  never set in the rows' number-hint column. The current model's provider
+  starts open and the others start closed. A group shows its first five models,
+  then `Show all N in Settings ›`, where N is the number Settings shows for
+  that provider, which opens Settings > Models filtered to that provider. A
+  heading has no refresh control; refresh a provider from its row menu in
+  Settings > Providers.
+- A divider line separates Recent from Recommended and Recommended from
+  Providers, so the three blocks read as separate.
+- Every row is one 36-pixel line and ends with the same slots: the
+  current-model check, the number hint, and a star. Recent, Recommended,
+  `Favorites` and search results show the provider as muted text after the
+  model name; a provider group's rows leave it out because the heading names
+  the provider. The name gives way first when the row is tight. A favorite shows
+  a filled star, and every other row shows the outline star on hover. Select
+  the star to add or remove the favorite without leaving the picker. The
+  current model has a check, shown once at the model's first appearance in the
+  menu, so a model that is also in Recent is not checked again below.
 - The search box sits at the bottom with `All` and `Favorites` tabs. It
   searches the whole catalog, including models the catalog normally hides, and
   shows flat results under a `Search results` label with no fold control. Each
-  result shows its provider below the name. `Favorites` lists your saved
+  result shows its provider after the name. `Favorites` lists your saved
   models; a favorite its provider no longer offers is left out unless it is the
   running model.
-- Above the search box are two footer rows, `More models · Settings ›`, which
-  opens Settings > Models, and `Discover models · Open pane ›`, which opens
-  Discover.
+- Above the search box are two footer rows, `More models ›`, which opens
+  Settings > Models, and `Discover models ›`, which opens the Discover pane.
+  Each row's tooltip names its destination.
 
 Up and Down move through the list, and Enter picks a model. Keys 1 to 4 pick a
 Recent row while the search is empty.
@@ -1414,36 +1425,28 @@ Settings > Models has four tabs, in this order: `All models`, `Favorites`,
 
 - `All models` and `Favorites` list models with their context size, image support and a star.
   A star changed here updates any model picker already open, and a star changed
-  in a picker updates this list. Search, the provider filter and
-  `Hide not offered` narrow the list. Select a
-  row to see its details, add or remove it from favorites, or use `Probe it` to
-  send a short test request. `Use in chat`, double-clicking a row or pressing
-  Enter returns to the current chat and switches its model. The header reads
-  `Changes apply to chat <title> · now on <model>`, or `Changes apply to new
-  chats · now on <model>` without a current chat, where `<model>` is the
-  default new chats start on. The title and that target share one line when
-  they fit; when they do not, the `now on <model>` part takes its own line. A
-  long chat title keeps about eight characters before it truncates; the
-  `now on <model>` part never does.
+  in a picker updates this list. The title row has `Models` on the left and
+  `+ Add provider` on the right. Under the tabs, one controls row holds the
+  search box, a compact provider select that reads `Any provider` until one is
+  picked, and a `Hide not offered` checkbox; it wraps only when the section is
+  narrow. Search, the provider select and `Hide not offered` narrow the list.
+  Select a row to see its details, add or remove it from favorites, or use
+  `Probe it` to send a short test request. `Use in chat`, double-clicking a row
+  or pressing Enter returns to the current chat and switches its model.
   Without a current chat, `Use in chat` opens New Chat with that model
-  selected. `Use in chat` also sits
-  at the end of the name row, so it never covers the name. The footer counts
-  every listed model and names the ones no connected provider offers, such as
-  `404 models, 3 not offered now`; the model pickers still leave those out. A
-  section at least about 580 pixels wide keeps the details beside the list in a
-  300-pixel panel, 320 or 360 when there is room, and the list fills the height.
-  Below that the details stack under a list capped to show about six rows, and
-  the page scrolls; at a very narrow section the details scroll and selecting a
-  row scrolls them into view. Columns drop by
-  the list's own width, Images first and then Context. The header wraps when it
-  is narrow, so the target line drops under the title and takes the full row; a
-  long chat title or model name is ellipsized instead of covering it. A model
-  no provider offers shows a known name from the curated list, your favorites
-  or the last catalog that listed it. When only the id is known, Vera names
-  known makes in their own casing, such as `MiMo V2.5 Pro`, and otherwise uses
-  the id.
-  A narrow toolbar moves the provider filter onto its own row, and
-  `+ Add provider` stays whole, with no horizontal scrolling.
+  selected. `Use in chat` also sits at the end of the name row, so it never
+  covers the name. The footer counts every listed model and names the ones no
+  connected provider offers, such as `404 models, 3 not offered now`; the model
+  pickers still leave those out. A section at least about 820 pixels wide keeps
+  the details beside the list in a 300-pixel panel, 320 or 360 when there is
+  room, and the list fills the height. Below that the details hide and the list
+  keeps the full width; selecting a row opens the details as a popover over the
+  list, closed with its close control. Columns drop by the list's own width,
+  Images first and then Context. A model no provider offers shows a known name
+  from the curated list, your favorites or the last catalog that listed it.
+  When only the id is known, Vera names known makes in their own casing, such
+  as `MiMo V2.5 Pro`, and otherwise uses the id. `+ Add provider` stays whole,
+  with no horizontal scrolling.
 - `Defaults` assigns the models background work runs on; the conversation
   model stays as it is. Each row opens a picker with your favorites first,
   then other connected models, and the effort levels of the highlighted model
@@ -1464,9 +1467,9 @@ Settings > Models has four tabs, in this order: `All models`, `Favorites`,
   settings that loaded, says so, and refuses changes until the file is fixed.
 - `Help` explains the marks. Model details link to Discover for comparisons.
 
-When the section is too narrow for both columns, the list keeps about eight
-rows, the details stack under it and the section scrolls as a whole; a wide
-section fills the available height with the list beside the details.
+A section at least about 820 pixels wide fills the available height with the
+list beside the details. Below that the list fills the height and the details
+open as a popover over it.
 
 Discover compares models in posts with a cost or time chart. Its included feed
 is an example, not measured results; an extension feed URL can provide posts.

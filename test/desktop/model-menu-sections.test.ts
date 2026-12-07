@@ -47,6 +47,67 @@ describe("model menu sections", () => {
         expect(rows.recent.map((row) => row.entry.model)).toEqual(["hard", "favorite", "recent-a", "recent-b"]);
     });
 
+    test("an empty history fills Recent with the current model and favorites only", () => {
+        const current = entry("current");
+        const favorite = entry("favorite");
+        const first = entry("first", { recommended: true, recommendedOrder: 0 });
+        const second = entry("second", { recommended: true, recommendedOrder: 1 });
+        const rows = buildMenuRows(settings([favorite], [current, favorite, first, second]),
+            { provider: "one", model: "current" }, "", { connectedProviders: providers, recent: [] });
+        expect(rows.recent.map((row) => row.entry.model)).toEqual(["current", "favorite"]);
+        expect(rows.recent).toHaveLength(2);
+        expect(rows.recommended.map((row) => row.entry.model)).toEqual(["first", "second"]);
+    });
+
+    test("Recommended leaves out picks that Recent already shows and counts the rest", () => {
+        const current = entry("current");
+        const rows = buildMenuRows(settings([], [current, hard, everyday, quick]),
+            { provider: "one", model: "current" }, "", {
+                connectedProviders: providers,
+                recent: [{ provider: "one", model: "quick" }],
+            });
+        expect(rows.recent.map((row) => row.entry.model)).toEqual(["quick", "current"]);
+        expect(rows.recommended.map((row) => row.entry.model)).toEqual(["hard", "everyday"]);
+        expect(rows.groups.flatMap((group) => group.rows).map((row) => row.entry.model)).toContain("quick");
+    });
+
+    test("Recommended is empty when every pick is already in Recent", () => {
+        const first = entry("first", { recommended: true, recommendedOrder: 0 });
+        const second = entry("second", { recommended: true, recommendedOrder: 1 });
+        const rows = buildMenuRows(settings([], [first, second]), undefined, "", {
+            connectedProviders: providers,
+            recent: [{ provider: "one", model: "first" }, { provider: "one", model: "second" }],
+        });
+        expect(rows.recent.map((row) => row.entry.model)).toEqual(["first", "second"]);
+        expect(rows.recommended).toEqual([]);
+    });
+
+    test("a partial history keeps its chats first and fills the rest without repeats", () => {
+        const current = entry("current");
+        const favorite = entry("favorite");
+        const first = entry("first", { recommended: true, recommendedOrder: 0 });
+        const chatA = entry("chat-a");
+        const chatB = entry("chat-b");
+        const rows = buildMenuRows(settings([favorite], [current, favorite, first, chatA, chatB]),
+            { provider: "one", model: "current" }, "", {
+                connectedProviders: providers,
+                recent: [{ provider: "one", model: "chat-a" }, { provider: "one", model: "chat-b" }],
+            });
+        expect(rows.recent.map((row) => row.entry.model)).toEqual(["chat-a", "chat-b", "current", "favorite"]);
+    });
+
+    test("a full history keeps its four chats and adds nothing", () => {
+        const current = entry("current");
+        const favorite = entry("favorite");
+        const chats = ["chat-a", "chat-b", "chat-c", "chat-d"].map((model) => entry(model));
+        const rows = buildMenuRows(settings([favorite], [current, favorite, ...chats]),
+            { provider: "one", model: "current" }, "", {
+                connectedProviders: providers,
+                recent: chats.map((chat) => ({ provider: chat.provider, model: chat.model })),
+            });
+        expect(rows.recent.map((row) => row.entry.model)).toEqual(["chat-a", "chat-b", "chat-c", "chat-d"]);
+    });
+
     test("search reaches hidden and later catalog entries", () => {
         const catalog = Array.from({ length: 61 }, (_, i) => entry(`match-${i}`, { hidden: i === 40 }));
         const rows = buildMenuRows(settings([], catalog), undefined, "match", { connectedProviders: providers });
@@ -62,18 +123,18 @@ describe("model menu sections", () => {
         const b = entry("b", { provider: "two" });
         const rows = buildMenuRows(settings([favorite], [a, b]), { provider: "one", model: "a" }, "", { connectedProviders: providers });
         expect(rows.groups.map((group) => [group.provider, group.total])).toEqual([["one", 2], ["two", 1]]);
-        expect(pickOrder(rows).map((row) => row.entry.model)).toEqual(["favorite", "a", "b"]);
+        expect(pickOrder(rows).map((row) => row.entry.model)).toEqual(["a", "favorite", "b"]);
         expect(pickOrder(rows, "favorites").map((row) => row.entry.model)).toEqual(["favorite"]);
-        expect(pickOrder(rows, "all", new Set(["two"])).map((row) => row.entry.model)).toEqual(["b"]);
+        expect(pickOrder(rows, "all", new Set(["two"])).map((row) => row.entry.model)).toEqual(["a", "favorite", "b"]);
         expect(rows.groups[0]?.rows.find((row) => row.entry.model === "a")?.current).toBe(true);
     });
 
-    test("a provider group keeps the first eight rows and reports its whole count", () => {
+    test("a provider group keeps the first five rows and reports its whole count", () => {
         const catalog = Array.from({ length: 11 }, (_, index) => entry(`m-${index}`));
         const rows = buildMenuRows(settings([], catalog), undefined, "", { connectedProviders: providers });
         expect(rows.groups[0]?.total).toBe(11);
         expect(rows.groups[0]?.rows).toHaveLength(11);
-        expect(pickOrder(rows, "all", new Set(["one"])).map((row) => row.entry.model)).toEqual(catalog.slice(0, 8).map((item) => item.model));
+        expect(pickOrder(rows, "all", new Set(["one"])).map((row) => row.entry.model)).toEqual(catalog.slice(0, 5).map((item) => item.model));
     });
 });
 

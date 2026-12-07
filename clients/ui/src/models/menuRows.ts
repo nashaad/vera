@@ -4,7 +4,7 @@ import { recommendedModels } from "./recommendations.ts";
 import type { EffortLevel, ModelChoice, ModelEntry, ModelSettings } from "./settings.ts";
 
 export const RECENT_LIMIT = 4;
-export const PROVIDER_ROW_LIMIT = 8;
+export const PROVIDER_ROW_LIMIT = 5;
 
 export type ModelMenuTab = "all" | "favorites";
 
@@ -51,19 +51,26 @@ export function buildMenuRows(
             .filter((entry, index, list) => list.findIndex((candidate) => sameModel(candidate, entry)) === index)
             .map(row)
         : [];
-    const recommended = searching ? [] : recommendedModels(settings.catalog, options.connectedProviders).map(row);
     const shortlist = searching ? [] : settings.shortlist
         .filter((entry) => entry.available || (choice !== undefined && sameModel(entry, choice)))
         .map(row);
     const recent: MenuModelRow[] = [];
     if (!searching) {
-        for (const ref of options.recent ?? []) {
-            const entry = settings.catalog.find((candidate) => sameModel(candidate, ref));
-            if (entry === undefined || !shown(entry) || recent.some((candidate) => sameModel(candidate.entry, entry))) continue;
+        // History first, then the current model and favorites, so keys 1 to 4
+        // address whichever rows exist.
+        const offer = (entry: ModelEntry | undefined): void => {
+            if (entry === undefined || recent.length >= RECENT_LIMIT) return;
+            if (!shown(entry) || recent.some((candidate) => sameModel(candidate.entry, entry))) return;
             recent.push(row(entry));
-            if (recent.length === RECENT_LIMIT) break;
-        }
+        };
+        for (const ref of options.recent ?? []) offer(settings.catalog.find((candidate) => sameModel(candidate, ref)));
+        if (choice !== undefined) offer(allModels(settings).find((candidate) => sameModel(candidate, choice)));
+        for (const favorite of settings.shortlist) offer(favorite);
     }
+    // A recommended pick already in Recent is left out, so the two blocks never show a model twice.
+    const recommended = searching ? [] : recommendedModels(settings.catalog, options.connectedProviders)
+        .filter((entry) => !recent.some((candidate) => sameModel(candidate.entry, entry)))
+        .map(row);
     const catalog = searching ? [] : allModels(settings).filter(shown);
     const listed = new Map<string, number>();
     for (const entry of allModels(settings)) listed.set(entry.provider, (listed.get(entry.provider) ?? 0) + 1);
@@ -96,8 +103,10 @@ export function pickOrder(
     const groups = rows.groups
         .filter((group) => openGroups === undefined || openGroups.has(group.provider))
         .flatMap((group) => group.rows.slice(0, PROVIDER_ROW_LIMIT));
+    // Recent is filled from the same models the later sections list, so each model is walked once.
     return [...rows.recent, ...(recommendedOpen ? rows.recommended : []), ...groups]
-        .filter((row) => row.entry.available);
+        .filter((row, index, list) => row.entry.available
+            && list.findIndex((candidate) => sameModel(candidate.entry, row.entry)) === index);
 }
 
 // Keys 1 to NUMBERED_ROWS address the recent rows only while the search is empty.

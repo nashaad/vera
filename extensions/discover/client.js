@@ -186,6 +186,8 @@
 
         const points = visiblePoints(post);
         const chartHead = node("div", "chart-head");
+        const legend = node("span", "legend");
+        legend.append(node("i"), "Pareto frontier");
         const segmented = node("div", "segmented");
         segmented.setAttribute("role", "group");
         segmented.setAttribute("aria-label", "X axis");
@@ -196,7 +198,7 @@
             button.addEventListener("click", () => { axis = value; draw(); });
             segmented.append(button);
         }
-        chartHead.append(segmented);
+        chartHead.append(legend, segmented);
         page.append(chartHead);
 
         if (points.length === 0) {
@@ -291,9 +293,28 @@
         axisY.setAttribute("y2", String(top + plotHeight));
         svg.append(axisX, axisY);
 
+        const sorted = points.slice().sort((a, b) => {
+            const leftValue = cost ? a.costPerTask : a.timePerTask;
+            const rightValue = cost ? b.costPerTask : b.timePerTask;
+            return leftValue - rightValue || b.score - a.score;
+        });
+        let best = -Infinity;
+        const frontier = [];
+        for (const point of sorted) {
+            if (point.score > best) {
+                best = point.score;
+                frontier.push(point);
+            }
+        }
+        const line = svgNode("polyline", "frontier");
+        line.setAttribute("points", frontier.map((point) => `${xAt(point).toFixed(1)},${yAt(point.score).toFixed(1)}`).join(" "));
+        svg.append(line);
+
+        const onFrontier = new Set(frontier.map((point) => point.id));
         for (const point of points) {
             const x = xAt(point);
             const y = yAt(point.score);
+            const off = onFrontier.has(point.id) ? "" : " off-frontier";
             const hollow = connected && !hasModel(point.id) ? " hollow" : "";
             const current = selected === point.id ? " selected" : "";
             if (current !== "") {
@@ -307,7 +328,7 @@
                 ring.setAttribute("pointer-events", "none");
                 svg.append(ring);
             }
-            const circle = svgNode("circle", `point${hollow}${current}`);
+            const circle = svgNode("circle", `point${off}${hollow}${current}`);
             circle.setAttribute("cx", String(x));
             circle.setAttribute("cy", String(y));
             circle.setAttribute("r", "5");

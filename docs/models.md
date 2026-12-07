@@ -60,7 +60,7 @@ and press M. Escape cancels that shortcut without changing your draft.
 
 In the desktop app, the model pill opens a menu of recommended, favorite,
 recent and other models. Search reaches the catalog, and the
-`More models · Settings` footer opens Settings > Models. See [Desktop app](desktop.md).
+`More models` footer opens Settings > Models. See [Desktop app](desktop.md).
 
 ## Browse every model
 
