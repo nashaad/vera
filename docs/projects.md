@@ -387,7 +387,9 @@ click outside the dialog close it without creating anything.
 
 A failed request keeps everything typed and shows one message. An empty title,
 a title over 200 bytes, an ask over 2 KiB and a folder that does not exist are
-refused before any create request. At the 1,000 project limit the create
+refused before any create request. If the folder check itself fails, the
+dialog says `Vera could not check the folder. Try again.` and sends no
+request. At the 1,000 project limit the create
 request is refused and the dialog says `You have reached the 1000 project
 limit.` Any other create failure shows the host's message. When create succeeds
 but the coordinator does not start, the project is kept, the Projects group

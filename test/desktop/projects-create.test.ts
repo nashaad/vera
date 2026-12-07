@@ -11,6 +11,7 @@ import {
     defaultProjectFolder,
     EMPTY_FOLDER_ERROR,
     EMPTY_TITLE_ERROR,
+    FOLDER_CHECK_ERROR,
     latestHomeRoute,
     MISSING_FOLDER_ERROR,
     PROJECT_CAP_ERROR,
@@ -304,4 +305,28 @@ test("@core defaultProjectFolder prefers remembered New Chat folder, then newest
         rows: [sessionRow("/tmp/gone", 30)],
         existing,
     })).toBe("");
+});
+
+
+test("@core folder check failure gets its own message and sends no create request", async () => {
+    let creates = 0;
+    const runner = createProjectRunner({
+        client: {
+            existingFolders: async () => {
+                throw new Error("The folder check failed.");
+            },
+            projects: async () => {
+                creates += 1;
+                return { ok: true, value: { id: "proj_01J00000000000000000000010" } };
+            },
+            startProjectCoordinator: async (_id, workspace) => ({ ok: true, agentId: "coord-10", workspace }),
+        },
+    });
+
+    expect(await runner.submit({ title: "Crow", ask: "", folder: "/tmp/crow" })).toEqual({
+        ok: false,
+        stage: "folder",
+        message: FOLDER_CHECK_ERROR,
+    });
+    expect(creates).toBe(0);
 });

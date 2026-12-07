@@ -27,6 +27,7 @@ const pageKinds: readonly PaneKind[] = [{ id: GENERIC_PAGE_KIND, title: "Page", 
 
 interface FakeHostOptions {
     readonly existing?: readonly string[];
+    readonly existingFolders?: (folders: readonly string[]) => Promise<readonly string[]>;
     readonly chosenFolder?: string;
     readonly projects?: (name: ProjectRequestName, payload: Record<string, unknown>) => Promise<ProjectsResult<unknown>>;
     readonly startProjectCoordinator?: (projectId: string, workspace: string) => Promise<StartProjectCoordinatorResult>;
@@ -124,7 +125,8 @@ async function mount(options: FakeHostOptions = {}): Promise<Mounted> {
         saveSessionTags: async () => {},
         updateSessionTag: async () => NO_SESSION_TAGS,
         onEvent: () => () => {},
-        existingFolders: async (folders: readonly string[]) => folders.filter((folder) => existingSet.has(folder)),
+        existingFolders: options.existingFolders
+            ?? (async (folders: readonly string[]) => folders.filter((folder) => existingSet.has(folder))),
         chooseFolder: async () => options.chosenFolder,
         projects: options.projects ?? (async () => ({ ok: true, value: { projects: [], total: 0, next_cursor: null } })),
         startProjectCoordinator: options.startProjectCoordinator ?? (async (_id, workspace) => ({ ok: true, agentId: "coord-1", workspace })),
@@ -499,4 +501,38 @@ test("Escape and outside click close without creating and release the Escape lis
     });
     expect(second.window.document.querySelector('[role="dialog"]')).toBeNull();
     expect(creates).toBe(0);
+});
+
+test("a failed folder check shows its own message and sends no create request", async () => {
+    let failChecks = false;
+    let creates = 0;
+    const view = keep(await mount({
+        existingFolders: async (folders) => {
+            if (failChecks) throw new Error("The folder check failed.");
+            return folders;
+        },
+        projects: async (name) => {
+            if (name === "list") return { ok: true, value: { projects: [], total: 0, next_cursor: null } };
+            creates += 1;
+            return { ok: true, value: { id: "proj_01J00000000000000000000013" } };
+        },
+    }));
+
+    await act(async () => {
+        (view.window.document.querySelector('[aria-label="New project"]') as unknown as HTMLElement).click();
+    });
+    await waitFor(() => view.window.document.querySelector('[role="dialog"]') !== null);
+    await setInput(view.window, 'input[placeholder="Project title"]', "Crow");
+    await setInput(view.window, "#project-dialog-folder", "/tmp/work");
+    const createBtn = buttonNamed(view.window, "Create");
+    await waitFor(() => !createBtn.disabled);
+
+    failChecks = true;
+    await act(async () => {
+        createBtn.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => view.window.document.querySelector('[role="alert"]')?.textContent === "Vera could not check the folder. Try again.");
+    expect(creates).toBe(0);
+    expect((view.window.document.querySelector("#project-dialog-folder") as unknown as HTMLInputElement).value).toBe("/tmp/work");
 });

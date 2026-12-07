@@ -13,6 +13,7 @@ export const TITLE_LIMIT_ERROR = `Project title must be ${MAX_TITLE_BYTES} bytes
 export const ASK_LIMIT_ERROR = `Project ask must be ${MAX_ASK_BYTES} bytes or less.`;
 export const EMPTY_FOLDER_ERROR = "Choose a folder first.";
 export const MISSING_FOLDER_ERROR = "Choose an existing folder.";
+export const FOLDER_CHECK_ERROR = "Vera could not check the folder. Try again.";
 export const PROJECT_CAP_ERROR = `You have reached the ${MAX_PROJECTS} project limit.`;
 export const CREATE_FAILED_ERROR = "Vera could not create the project.";
 export const INVALID_CREATE_REPLY_ERROR = "Vera could not read the created project.";
@@ -51,7 +52,7 @@ export type CreateAndStartOutcome =
     }
     | {
         readonly ok: false;
-        readonly stage: "busy" | "validate" | "create" | "start";
+        readonly stage: "busy" | "validate" | "folder" | "create" | "start";
         readonly message: string;
         readonly created?: CreatedProjectRef;
     };
@@ -111,13 +112,15 @@ export function coordinatorStartErrorMessage(reason: string): string {
     return `The project was created, but its coordinator did not start: ${detail}.`;
 }
 
-async function checkFolderExists(client: ProjectCreateClient, folder: string): Promise<boolean> {
-    if (client.existingFolders === undefined) return true;
+type FolderCheck = "exists" | "missing" | "failed";
+
+async function checkFolderExists(client: ProjectCreateClient, folder: string): Promise<FolderCheck> {
+    if (client.existingFolders === undefined) return "exists";
     try {
         const found = await client.existingFolders([folder]);
-        return found.includes(folder);
+        return found.includes(folder) ? "exists" : "missing";
     } catch {
-        return false;
+        return "failed";
     }
 }
 
@@ -145,7 +148,11 @@ export function createProjectRunner({
                     const checked = validateProjectFields(fields);
                     if (!checked.ok) return { ok: false, stage: "validate", message: checked.message };
                     folder = checked.folder;
-                    if (!(await checkFolderExists(client, folder))) {
+                    const folderCheck = await checkFolderExists(client, folder);
+                    if (folderCheck === "failed") {
+                        return { ok: false, stage: "folder", message: FOLDER_CHECK_ERROR };
+                    }
+                    if (folderCheck === "missing") {
                         return { ok: false, stage: "validate", message: MISSING_FOLDER_ERROR };
                     }
                     let createResult;
@@ -171,7 +178,11 @@ export function createProjectRunner({
                     if (folder.trim().length === 0) {
                         return { ok: false, stage: "validate", message: EMPTY_FOLDER_ERROR, created: target };
                     }
-                    if (!(await checkFolderExists(client, folder))) {
+                    const folderCheck = await checkFolderExists(client, folder);
+                    if (folderCheck === "failed") {
+                        return { ok: false, stage: "folder", message: FOLDER_CHECK_ERROR, created: target };
+                    }
+                    if (folderCheck === "missing") {
                         return { ok: false, stage: "validate", message: MISSING_FOLDER_ERROR, created: target };
                     }
                 }
