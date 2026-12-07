@@ -90,10 +90,10 @@ test("@core description tools produce the host effects and reject missing fields
             baseVersion: "a".repeat(64),
         },
     });
-    expect(writeDescriptionTool.execute({
+    await expect(writeDescriptionTool.execute({
         text: "## Goals\n\nship\n",
     }, runtime, signal)).rejects.toThrow("base_version must be a string.");
-    expect(writeDescriptionTool.execute({
+    await expect(writeDescriptionTool.execute({
         base_version: "a".repeat(64),
     }, runtime, signal)).rejects.toThrow("text must be a string.");
 });
