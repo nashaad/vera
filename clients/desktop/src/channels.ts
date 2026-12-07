@@ -85,6 +85,7 @@ export const CHANNELS = {
     cutShortOpened: "vera:cut-short-opened",
     arc: "vera:arc",
     projects: "vera:projects",
+    projectStartCoordinator: "vera:project-start-coordinator",
     folderReveal: "vera:folder-reveal",
     skillsFolderOpen: "vera:skills-folder-open",
     fileOpen: "vera:file-open",

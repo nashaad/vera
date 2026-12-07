@@ -3,7 +3,7 @@ export const PROJECTS_EXTENSION_ID = "vera.projects";
 export const MAX_PROJECT_SESSIONS = 100;
 export const MAX_PROJECT_VALUES = 64;
 
-export type ProjectRequestName = "list" | "get";
+export type ProjectRequestName = "list" | "get" | "create";
 export type ProjectRole = "coordinator" | "thread";
 
 export interface ProjectSessionRef {
@@ -66,6 +66,19 @@ export interface ProjectListRequest {
 export interface ProjectGetRequest {
     readonly id: string;
 }
+
+export interface ProjectCreateRequest {
+    readonly title: string;
+    readonly ask?: string;
+}
+
+export interface ProjectCreateResult {
+    readonly id: string;
+}
+
+export type StartProjectCoordinatorResult =
+    | { readonly ok: true; readonly agentId: string; readonly workspace: string }
+    | { readonly ok: false; readonly reason: string };
 
 export type ProjectsResult<T> =
     | { readonly ok: true; readonly value: T }
@@ -162,6 +175,11 @@ export function parseProjectList(value: unknown): ProjectListPage | undefined {
         next = { updated_at: value.next_cursor.updated_at, id: value.next_cursor.id };
     }
     return { projects, total: value.total, next_cursor: next };
+}
+
+export function parseProjectCreate(value: unknown): ProjectCreateResult | undefined {
+    if (!plain(value) || !id(value.id)) return undefined;
+    return { id: value.id };
 }
 
 export function parseProjectRecord(value: unknown): ProjectRecord | undefined {
