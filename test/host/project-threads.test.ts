@@ -340,6 +340,31 @@ test("@core start_thread adds the thread, grants its plan, and sends forwarded w
     ]);
 });
 
+test("@core start_thread keeps the description path directly below the brief", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const start = async (title: string, brief: string) => {
+        const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+            type: "start_thread",
+            title,
+            brief,
+        }, new AbortController().signal));
+        expect(result.isError).toBe(false);
+        return (JSON.parse(result.output) as { thread_id: string }).thread_id;
+    };
+    const endingWithNewline = await start("Crow fix", "Do the work.\n");
+    const endingWithout = await start("Heron fix", "Do the work.");
+    const expected = `Do the work.\nProject description: ${join(h.root, "description.md")}`;
+    expect(h.sent.get(endingWithNewline)).toEqual([{
+        content: expected,
+        sourceAgentId: h.coordinatorId,
+    }]);
+    expect(h.sent.get(endingWithout)).toEqual([{
+        content: expected,
+        sourceAgentId: h.coordinatorId,
+    }]);
+});
+
 test("@core message_thread resumes a stored thread and clears its closed value", async () => {
     const h = harness();
     const coordinator = await addCoordinator(h);
