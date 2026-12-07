@@ -23,7 +23,7 @@ export const HOST_UNAVAILABLE_ERROR = "Vera is not connected to the host. Restar
 export interface ProjectCreateClient {
     readonly projects: DesktopBridge["projects"];
     readonly startProjectCoordinator: DesktopBridge["startProjectCoordinator"];
-    readonly existingFolders?: DesktopBridge["existingFolders"];
+    readonly existingFolders: DesktopBridge["existingFolders"];
 }
 
 export interface DefaultProjectFolderInput {
@@ -146,7 +146,6 @@ export function coordinatorStartErrorMessage(reason: string): string {
 type FolderCheck = "exists" | "missing" | "failed";
 
 async function checkFolderExists(client: ProjectCreateClient, folder: string): Promise<FolderCheck> {
-    if (client.existingFolders === undefined) return "exists";
     try {
         const found = await client.existingFolders([folder]);
         return found.includes(folder) ? "exists" : "missing";

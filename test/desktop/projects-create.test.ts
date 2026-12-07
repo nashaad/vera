@@ -390,14 +390,6 @@ test("@core invalid reply, rejected requests, and no client map to their message
         message: HOST_UNAVAILABLE_ERROR,
     });
 
-    const noCheck = createProjectRunner({
-        client: {
-            projects: async () => ({ ok: true, value: { id: "proj_01J00000000000000000000011" } }),
-            startProjectCoordinator: async (_id, workspace) => ({ ok: true, agentId: "coord-11", workspace }),
-        },
-    });
-    expect((await noCheck.submit({ title: "Crow", ask: "", folder: "/tmp/crow" })).ok).toBe(true);
-
     const rejectedStart = createProjectRunner({
         client: {
             existingFolders: async (folders) => folders,
