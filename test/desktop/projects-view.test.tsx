@@ -460,6 +460,96 @@ test("the cap line's numbers follow the host total", async () => {
     expect(view.window.document.querySelector("[data-project-cap]")?.textContent).toContain("of 1250 projects");
 });
 
+test("the cap line is hidden while Projects is collapsed and returns on expand", async () => {
+    const loaded = Array.from({ length: 200 }, (_, index) => summary(index + 1));
+    const state = listState(loaded, 1_000, null);
+    function CollapsibleView() {
+        const [collapsed, setCollapsed] = useState(true);
+        return (
+            <ProjectsGroup
+                {...projectsView(loaded, [], [])}
+                state={state}
+                collapsed={collapsed}
+                onToggleCollapsed={() => setCollapsed((value) => !value)}
+            />
+        );
+    }
+    const view = keep(await mount(async () => page([], 0, null), { view: <CollapsibleView /> }));
+    await waitFor(() => view.window.document.querySelector('[data-group="projects"]') !== null);
+    expect(view.window.document.querySelector("[data-project-cap]")).toBeNull();
+    expect(view.window.document.querySelectorAll('[data-group="projects"] [data-project]').length).toBe(0);
+    await act(async () => {
+        (view.window.document.querySelector('[aria-label="Expand Projects"]') as HTMLElement).click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => view.window.document.querySelector("[data-project-cap]") !== null);
+    expect(view.window.document.querySelector("[data-project-cap]")?.textContent).toBe("Showing the 200 most recently updated of 1000 projects");
+});
+
+test("the cap line does nothing when clicked or activated", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const bridge: Bridge = async (_name, payload) => {
+        calls.push(payload);
+        const start = payload.cursor === undefined
+            ? 0
+            : Number((payload.cursor as { readonly id: string }).id.slice("project-".length));
+        const projects = Array.from({ length: 50 }, (_, index) => summary(start + index + 1));
+        return page(projects, 1_000, { updated_at: start + 50, id: `project-${start + 50}` });
+    };
+    const view = keep(await mount(bridge));
+    const rows = (): number => view.window.document.querySelectorAll('[data-group="projects"] [data-project]').length;
+    await waitFor(() => rows() === 50);
+    for (let click = 0; click < 3; click += 1) {
+        const before = rows();
+        const more = view.window.document.querySelector('[data-group="projects"] .sessions-show-more') as HTMLElement;
+        await act(async () => {
+            more.click();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        await waitFor(() => rows() === before + 50);
+    }
+    await waitFor(() => view.window.document.querySelector("[data-project-cap]") !== null);
+    const note = view.window.document.querySelector("[data-project-cap]") as HTMLElement;
+    const before = {
+        calls: calls.length,
+        rows: rows(),
+        text: note.textContent,
+        href: view.window.location.href,
+        pages: pageTabs.snapshot().size,
+        chats: chatTabs.snapshot().size,
+        layout: JSON.stringify(view.controller().layout),
+    };
+
+    await act(async () => {
+        note.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    note.focus();
+    if (view.window.document.activeElement === note) {
+        for (const key of ["Enter", " "]) {
+            await act(async () => {
+                note.dispatchEvent(new view.window.KeyboardEvent("keydown", { key, bubbles: true }));
+                await new Promise((resolve) => setTimeout(resolve, 0));
+            });
+        }
+    }
+
+    expect(calls.length).toBe(before.calls);
+    expect(rows()).toBe(before.rows);
+    expect(note.textContent).toBe(before.text);
+    expect(view.window.location.href).toBe(before.href);
+    expect(pageTabs.snapshot().size).toBe(before.pages);
+    expect(chatTabs.snapshot().size).toBe(before.chats);
+    expect(JSON.stringify(view.controller().layout)).toBe(before.layout);
+    // A wired showMoreProjects no-ops at the cap, so check the React props for a handler.
+    const propsKey = Object.keys(note).find((key) => key.startsWith("__reactProps$"));
+    const reactProps = propsKey === undefined
+        ? undefined
+        : (note as unknown as Record<string, unknown>)[propsKey] as { readonly onClick?: unknown } | undefined;
+    expect(propsKey).toBeDefined();
+    expect(reactProps?.onClick).toBeUndefined();
+});
+
 test("a missing pinned project renders no pinned group", async () => {
     const view = keep(await mount(async () => page([], 0, null), {
         view: <PinnedProjectsSection {...projectsView([], ["project-gone"], [])} />,
