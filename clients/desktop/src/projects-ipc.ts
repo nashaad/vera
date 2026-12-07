@@ -22,6 +22,7 @@ const NO_ANSWER = "The host did not answer the project request.";
 const NO_ANSWER_IN_TIME = "The host did not answer in time.";
 const COORDINATOR_FAILED = "The coordinator could not be started.";
 const COORDINATOR_TIMEOUT_MS = 20_000;
+const OVERSIZED_LINE_MESSAGE = /^host connection line exceeds maximum size/;
 
 function plain(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
@@ -60,6 +61,10 @@ function rawMessage(error: unknown): string {
     return error instanceof Error && error.message !== "" ? error.message : NO_ANSWER;
 }
 
+function oversizedLine(error: unknown): boolean {
+    return error instanceof Error && OVERSIZED_LINE_MESSAGE.test(error.message);
+}
+
 async function throughHost(socketPath: string, name: string, payload: Record<string, unknown>): Promise<ProjectsResult<unknown>> {
     try {
         const value = await requestExtensionThroughHost(
@@ -68,11 +73,12 @@ async function throughHost(socketPath: string, name: string, payload: Record<str
             name,
             JSON.parse(JSON.stringify(payload)) as JsonValue,
             AbortSignal.timeout(15_000),
+            { maxLineBytes: MAX_REPLY_BYTES },
         );
         if (!bounded(value, MAX_REPLY_BYTES)) return { ok: false, reason: TOO_LARGE };
         return { ok: true, value };
     } catch (error) {
-        const reason = timedOut(error) ? NO_ANSWER_IN_TIME : rawMessage(error);
+        const reason = timedOut(error) ? NO_ANSWER_IN_TIME : oversizedLine(error) ? TOO_LARGE : rawMessage(error);
         console.warn(`Project ${name} failed: ${rawMessage(error)}`);
         return { ok: false, reason };
     }

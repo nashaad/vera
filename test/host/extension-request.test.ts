@@ -195,3 +195,22 @@ test("extension requests return the answer, the refusal, or cancel", async () =>
         await abortedPromise;
     } finally { await server.close(); await rm(root, { recursive: true, force: true }); }
 });
+
+test("extension requests honour a reply line limit when one is given", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-ext-req-limit-"));
+    const socketPath = join(root, "host.sock");
+    const server = await startHostServer({ socketPath, lockPath: join(root, "host.json"),
+        handleExtensionRequest: async (_extensionId, name) => {
+            if (name === "big") return "x".repeat(20_000);
+            return "y".repeat(100);
+        } });
+    try {
+        const limited = await requestExtensionThroughHost(socketPath, "example.a", "big", null, new AbortController().signal, { maxLineBytes: 4_096 })
+            .then(() => "answered", (error: Error) => error.message);
+        expect(limited).toContain("line exceeds maximum size");
+        expect(await requestExtensionThroughHost(socketPath, "example.a", "big", null, new AbortController().signal))
+            .toBe("x".repeat(20_000));
+        expect(await requestExtensionThroughHost(socketPath, "example.a", "small", null, new AbortController().signal, { maxLineBytes: 4_096 }))
+            .toBe("y".repeat(100));
+    } finally { await server.close(); await rm(root, { recursive: true, force: true }); }
+});

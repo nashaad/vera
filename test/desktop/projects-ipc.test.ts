@@ -485,3 +485,37 @@ test("@core coordinator socket read stops at the reply cap with a plain failure"
         await harness.close();
     }
 });
+
+test("@core registered project handlers refuse a reply line over the cap and keep one just under it", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    warn.mockClear();
+    const cap = 4 * 1024 * 1024;
+    let replyBytes = cap + 1024;
+    const harness = await hostSocket((request) => {
+        if (request.type !== "extension_request") return undefined;
+        return { type: "extension_response", value: { data: "a".repeat(replyBytes) } };
+    });
+    try {
+        handlers.clear();
+        const frame = {};
+        registerProjectHandlers({ socketPath: () => harness.socketPath, fromWindow: () => true });
+        const projectsHandler = handlers.get(CHANNELS.projects)!;
+        const event = { sender: { ok: true, mainFrame: frame }, senderFrame: frame };
+
+        expect(await projectsHandler(event, "list", {})).toEqual({
+            ok: false,
+            reason: "The project reply is too large.",
+        });
+        const warnings = warn.mock.calls.map((call) => String(call[0]));
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain("line exceeds maximum size");
+
+        replyBytes = cap - 1024;
+        const under = await projectsHandler(event, "list", {}) as { ok: boolean; value: { data: string } };
+        expect(under.ok).toBe(true);
+        expect(under.value.data.length).toBe(cap - 1024);
+    } finally {
+        warn.mockRestore();
+        await harness.close();
+    }
+}, 20_000);
