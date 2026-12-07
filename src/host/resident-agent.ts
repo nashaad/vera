@@ -770,9 +770,12 @@ export class ResidentAgent {
         } else if (snapshot.type === "turn_finished") {
             this.currentStatus = "idle";
             this.currentTool = undefined;
-            // A finished turn cannot still be waiting on an answer. Cleared here as well as on `ui_request_closed` because a turn that ends without closing its request would otherwise leave.
-            this.openRequests.clear();
-            this.outOfBandRequests.clear();
+            // A finished turn cannot still be waiting on a turn request. Out-of-band questions are not tied to a turn and stay open until closed.
+            for (const requestId of [...this.openRequests.keys()]) {
+                if (!this.outOfBandRequests.has(requestId)) {
+                    this.openRequests.delete(requestId);
+                }
+            }
             // A turn that ends without announcing its start is a prompt, or a wake whose images failed to load. With both outstanding the prompt is assumed.
             if (this.startedTurnActive) {
                 this.startedTurnActive = false;

@@ -1586,6 +1586,38 @@ test("work row facts track live turn, waiting, and tool events", () => {
     }
 });
 
+test("an out-of-band question that outlives a turn does not mark the agent working", () => {
+    const agent = new ResidentAgent("agent-1", "/work/one");
+    try {
+        agent.engine.send({ type: "ui_request", requestId: "oob", request: { type: "user_question", question: "Admit?", choices: [], outOfBand: true }, seq: 1 });
+        expect(agent.status).toBe("idle");
+        agent.engine.send({ type: "user_prompt", content: "hello", seq: 2 });
+        agent.engine.send({ type: "status", state: "working", seq: 3 });
+        agent.engine.send({ type: "turn_finished", seq: 4 });
+        expect(agent.status).toBe("idle");
+        agent.engine.send({ type: "ui_request_closed", requestId: "oob", seq: 5 });
+        expect(agent.status).toBe("idle");
+    } finally {
+        agent.close();
+    }
+});
+
+test("an out-of-band question stays pending after a turn finishes and a turn question does not", () => {
+    const agent = new ResidentAgent("agent-1", "/work/one");
+    try {
+        agent.engine.send({ type: "ui_request", requestId: "oob", request: { type: "user_question", question: "Admit?", choices: [], outOfBand: true }, seq: 1 });
+        agent.engine.send({ type: "user_prompt", content: "hello", seq: 2 });
+        agent.engine.send({ type: "status", state: "working", seq: 3 });
+        agent.engine.send({ type: "ui_request", requestId: "plain", request: { type: "user_question", question: "Continue?", choices: [] }, seq: 4 });
+        agent.engine.send({ type: "turn_finished", seq: 5 });
+        expect(agent.pendingRequests).toEqual([{ type: "user_question", question: "Admit?", choices: [], outOfBand: true }]);
+        agent.engine.send({ type: "ui_request_closed", requestId: "oob", seq: 6 });
+        expect(agent.pendingRequests).toEqual([]);
+    } finally {
+        agent.close();
+    }
+});
+
 test("work row turn start is absent while idle and resets for the next turn", () => {
     const agent = new ResidentAgent("agent-1", "/work/one");
     const originalNow = Date.now;
