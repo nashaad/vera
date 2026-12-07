@@ -20,6 +20,7 @@ import {
     latestHomeRoute,
     mapCreateProjectError,
     MISSING_FOLDER_ERROR,
+    problemAfterFolderEdit,
     PROJECT_CAP_ERROR,
     projectFolderCandidates,
     TITLE_LIMIT_ERROR,
@@ -470,4 +471,13 @@ test("@core retry with an empty folder keeps the created project and does not st
         created: { id: "proj_01J00000000000000000000014", title: "Crow" },
     });
     expect(starts).toBe(1);
+});
+
+
+test("@core editing the folder clears a problem only before the project exists", () => {
+    expect(problemAfterFolderEdit(undefined, "Enter a project title.")).toBeUndefined();
+    const created = { id: "proj_01J00000000000000000000031", title: "Crow" };
+    const notice = "The project was created, but its coordinator did not start: no host.";
+    expect(problemAfterFolderEdit(created, notice)).toBe(notice);
+    expect(problemAfterFolderEdit(created, undefined)).toBeUndefined();
 });

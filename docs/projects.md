@@ -395,7 +395,8 @@ limit.` Any other create failure shows the host's message. When create succeeds
 but the coordinator does not start, the project is kept, the Projects group
 reloads, and the dialog says `The project was created, but its coordinator did
 not start: <host message>.` If the start request times out after 20 seconds,
-the dialog says `The host did not answer in time.` The primary button becomes
+the dialog says `The host did not answer in time.` Editing or browsing the
+folder keeps this notice until the next start. The primary button becomes
 `Start coordinator` and
 retries the start with the same project id and the folder shown; it never
 creates a second project.

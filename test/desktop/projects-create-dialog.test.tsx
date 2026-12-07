@@ -409,14 +409,22 @@ test("errors keep typed text and partial start failure switches primary action t
     expect((view.window.document.querySelector('input[placeholder="Project title"]') as unknown as HTMLInputElement).value).toBe("Rookery");
     expect((view.window.document.querySelector("textarea") as unknown as HTMLTextAreaElement).value).toBe("Keep this ask");
     await waitFor(() => view.window.document.querySelector('[data-project="proj_01J00000000000000000000011"]') !== null);
+    const failureNotice = view.window.document.querySelector('[role="alert"]')?.textContent;
 
-    // Browse for a good folder, then click Start coordinator without calling create again.
+    // Typing in the folder keeps the created notice.
+    await setInput(view.window, "#project-dialog-folder", "/tmp/bad-typo");
+    expect(view.window.document.querySelector('[role="alert"]')?.textContent).toBe(failureNotice);
+
+    // Browsing for a good folder keeps the created notice.
     failStart = false;
     await act(async () => {
         buttonNamed(view.window, "Browse…").click();
         await new Promise((resolve) => setTimeout(resolve, 0));
     });
     await waitFor(() => (view.window.document.querySelector("#project-dialog-folder") as unknown as HTMLInputElement).value === "/tmp/good");
+    expect(view.window.document.querySelector('[role="alert"]')?.textContent).toBe(failureNotice);
+
+    // Retry with the good folder without calling create again.
     const retryBtn = buttonNamed(view.window, "Start coordinator");
     await waitFor(() => !retryBtn.disabled);
     await act(async () => {

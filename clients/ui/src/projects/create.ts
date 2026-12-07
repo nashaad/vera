@@ -112,6 +112,13 @@ export function fallbackProjectSessionRow(title: string, agentId: string, worksp
     };
 }
 
+export function problemAfterFolderEdit(
+    createdProject: CreatedProjectRef | undefined,
+    problem: string | undefined,
+): string | undefined {
+    return createdProject === undefined ? undefined : problem;
+}
+
 export function validateProjectFields(fields: ProjectCreateFields):
     | { readonly ok: true; readonly title: string; readonly ask: string; readonly folder: string }
     | { readonly ok: false; readonly message: string } {
