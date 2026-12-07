@@ -13,6 +13,7 @@ export const CORE_VIEWS = {
     browser: "core.browser",
     chat: "core.chat",
     subagents: "core.subagents",
+    context: "core.context",
 } as const;
 
 export const CORE_CONTAINERS = {
@@ -25,6 +26,7 @@ export const CORE_CONTAINERS = {
     browser: "core.browser",
     chat: "core.chat",
     subagents: "core.subagents",
+    context: "core.context",
 } as const;
 
 // A content-pane tab kind. Its container and its one view share the id.
@@ -48,6 +50,7 @@ export interface PaneKind {
 export const PANE_KINDS: readonly PaneKind[] = [
     { id: ROUTE_PANE_KIND, title: "Page", icon: "files" },
     { id: SETTINGS_PANE_KIND, title: "Settings", icon: "settings", maxTabs: 1 },
+    { id: CORE_CONTAINERS.context, title: "Context", icon: "context", maxTabs: 1 },
     { id: CORE_CONTAINERS.review, title: "Review", icon: "review" },
     { id: CORE_CONTAINERS.changes, title: "Changes", icon: "changes" },
     { id: CORE_CONTAINERS.plan, title: "Plan", icon: "plan" },

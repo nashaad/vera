@@ -34,12 +34,6 @@ import type {
 } from "../../src/model/catalog-shape.ts";
 import { effortDescription } from "../../src/model/effort-descriptions.ts";
 import { formatBlendedRate, formatListedRates } from "../../src/model/listed-rates.ts";
-import {
-    INTELLIGENCE_CUTOFFS,
-    stepIntelligenceCutoff,
-    passesIntelligenceCutoff,
-    type IntelligenceCutoff,
-} from "../../src/model/intelligence-cutoff.ts";
 import { inferReasoningSelection } from "../../src/model/reasoning-effort.ts";
 import type { ApprovalMode } from "../../src/engine/permissions.ts";
 import {
@@ -290,7 +284,6 @@ export function syncTuiModelPicker(
         readonly availableModels?: readonly SuggestedModel[];
         readonly pooled?: readonly PooledModel[];
         readonly actionOptions?: readonly TuiSettingsPickerOption[];
-        readonly webdevArenaSnapshot?: string;
     } | undefined,
 ): TuiSettingsPickerState {
     if (state.kind !== "model") {
@@ -348,10 +341,6 @@ export function syncTuiModelPicker(
             ? {}
             : { configuredRequestOptions: state.configuredRequestOptions }),
         ...(state.revealAll === true ? { revealAll: true } : {}),
-        ...(state.intelligenceCutoff === undefined
-                || state.intelligenceCutoff === "any"
-            ? {}
-            : { intelligenceCutoff: state.intelligenceCutoff }),
         ...(state.browseSort === undefined ? {} : { browseSort: state.browseSort }),
         ...(state.subtitle === undefined ? {} : { subtitle: state.subtitle }),
         // A browse page folds its own groups, so it keeps its own set even when
@@ -360,9 +349,6 @@ export function syncTuiModelPicker(
         ...(collapsed.length === 0 && state.modelBrowse === undefined
             ? {}
             : { collapsed }),
-        ...(settings?.webdevArenaSnapshot === undefined
-            ? {}
-            : { webdevArenaSnapshot: settings.webdevArenaSnapshot }),
         ...(state.assignmentOptions === undefined
             ? {}
             : { assignmentOptions: state.assignmentOptions }),
@@ -375,8 +361,6 @@ export function syncTuiModelPicker(
             state.revealAll === true,
             state.assignmentOptions ?? [],
             actionOptions,
-            state.intelligenceCutoff ?? "any",
-            state.initialModel,
         ),
     };
     const options = state.modelBrowse !== undefined

@@ -38,7 +38,7 @@ test("@core a New Chat left on another page cannot receive Discover's pick", () 
 });
 
 test("@core Discover's status follows the page after a New Chat add", () => {
-    const entry: ModelEntry = { provider: "deepseek", model: "flash", label: "Flash", onPareto: false, verified: false, hidden: false, recommended: true, levels: [], available: true };
+    const entry: ModelEntry = { provider: "deepseek", model: "flash", label: "Flash", verified: false, hidden: false, recommended: true, levels: [], available: true };
     const providerName = (provider: string) => provider === "deepseek" ? "DeepSeek" : provider;
     const chosen = { ...newChat, choice: { provider: "deepseek", model: "flash" } };
     const status = (route: typeof home | typeof settings | typeof sessionRoute, shown: ActiveSession | undefined) =>

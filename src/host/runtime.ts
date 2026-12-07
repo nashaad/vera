@@ -41,6 +41,7 @@ import {
     readFreshProviderCatalogSnapshot,
     readProviderCatalogSnapshot,
     readSavedProviderCatalogSnapshot,
+    removeStaleArenaSnapshot,
     writeProviderCatalogSnapshot,
 } from "../model/catalog-cache.ts";
 import {
@@ -58,7 +59,6 @@ import { pooledModels } from "../model/catalog-view.ts";
 import { isRefreshableProvider } from "../model/refreshable-providers.ts";
 import type { SuggestedModel } from "../model/supported-models.ts";
 import type { ModelAdapter } from "../model/types.ts";
-import { readWebDevArenaSnapshot, refreshWebDevArena } from "../model/webdev-arena.ts";
 import {
     modelAvailabilityRecordPath,
     selectedVeraHome,
@@ -645,31 +645,6 @@ async function startHostRuntime(
             : configuredCatalog(options.config, cacheDirectory)
     );
     let catalogRefreshes: Promise<void> = Promise.resolve();
-    let webDevArenaRefresh: Promise<void> | undefined;
-    // Arena scores are a nicety: the download runs on its own and tells sessions once it lands.
-    const refreshWebDevArenaInBackground = (maxAgeMs: number): void => {
-        if (webDevArenaRefresh !== undefined) return;
-        const before = readWebDevArenaSnapshot(cacheDirectory)?.fetched_at;
-        webDevArenaRefresh = refreshWebDevArena({
-            maxAgeMs,
-            cacheDir: cacheDirectory,
-            ...(options.catalogFetch === undefined
-                ? {}
-                : { fetch: options.catalogFetch }),
-        })
-            .then((snapshot) => {
-                if (snapshot === undefined || snapshot.fetched_at === before) {
-                    return;
-                }
-                registry.notifyModelCatalogChanged();
-                inProcessWorker?.notifyModelCatalogChanged();
-                announceGlobalChange("catalog");
-            })
-            .catch(() => undefined)
-            .finally(() => {
-                webDevArenaRefresh = undefined;
-            });
-    };
     const startupFindings = options.startupFindings ?? new StartupFindings();
     // The record and the timer belong to the host that owns the catalogs.
     const modelAvailability = workerReservations === undefined
@@ -1087,7 +1062,6 @@ async function startHostRuntime(
                     return models;
                 } finally {
                     if (attempted) recordCatalogAttempt(provider, config, succeeded ? "success" : "failure", succeeded ? undefined : previousModels);
-                    refreshWebDevArenaInBackground(0);
                     announceGlobalChange("catalog");
                 }
             };
@@ -1340,11 +1314,6 @@ async function startHostRuntime(
             },
         };
     }
-    // Scores fill in after startup; discovery never waits for the arena download.
-    if (discoversModelsAtStartup) {
-        refreshWebDevArenaInBackground(catalogMaxAgeMs(options.config));
-    }
-
     // A cache from another build reads as empty, so the picker would lose every
     // Codex model until the daily scan. Fetch once here, after the host serves.
     const fetchCodexModelsAtStart = (): void => {
@@ -1856,7 +1825,6 @@ async function startHostRuntime(
                     const refreshed = catalogRefreshes.then(async () => {
                         const config = currentConfig();
                         if (config.model === "") throw new Error("Repair the home config or complete provider setup first.");
-                        refreshWebDevArenaInBackground(0);
                         const listings = await refreshProviderCatalogListings(config, {
                             authStorage,
                             cacheDir: cacheDirectory,
@@ -2170,6 +2138,7 @@ export async function refreshProviderCatalogListings(
     const cacheOptions = options.cacheDir === undefined
         ? {}
         : { cacheDir: options.cacheDir };
+    removeStaleArenaSnapshot(cacheOptions);
     const authStorage = options.authStorage ?? createAuthStorage();
     const descriptors = standardProviderDescriptors(config);
     const anthropicDescriptors = anthropicProviderDescriptors(config);

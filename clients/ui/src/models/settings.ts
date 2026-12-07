@@ -28,8 +28,6 @@ export interface ModelEntry {
     readonly description?: string;
     readonly contextWindow?: number;
     readonly pricing?: Pricing;
-    readonly waScore?: number;
-    readonly onPareto: boolean;
     readonly imageSupport?: boolean;
     readonly verified: boolean;
     readonly verificationError?: string;
@@ -197,7 +195,6 @@ function parseEntry(raw: unknown, pooled: boolean): ModelEntry | undefined {
     const description = str(raw.description);
     const contextWindow = num(raw.contextWindow);
     const pricing = parsePricing(raw.pricing);
-    const waScore = num(raw.waScore);
     const verificationError = str(raw.verificationError);
     const defaultLevel = str(raw.defaultLevel);
     const role = str(raw.role);
@@ -212,8 +209,6 @@ function parseEntry(raw: unknown, pooled: boolean): ModelEntry | undefined {
         ...(description === undefined ? {} : { description }),
         ...(contextWindow === undefined ? {} : { contextWindow }),
         ...(pricing === undefined ? {} : { pricing }),
-        ...(waScore === undefined ? {} : { waScore }),
-        onPareto: raw.onPareto === true,
         ...(typeof raw.imageSupport === "boolean" ? { imageSupport: raw.imageSupport } : {}),
         verified: raw.verified === true,
         ...(verificationError === undefined ? {} : { verificationError }),

@@ -247,7 +247,8 @@ test("settings validation accepts the pool and per-model levels", () => {
         }],
         webdevArenaSnapshot: "2026-08-21",
     })).toBe(true);
-    // Listed facts are optional: a snapshot without them is still valid.
+    // Keys the settings no longer read are ignored rather than rejected, so an
+    // older persisted blob still loads.
     expect(isModelTurnSettings({
         model: "with-levels",
         availableModels: [available],

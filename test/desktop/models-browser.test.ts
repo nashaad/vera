@@ -4,7 +4,6 @@ import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/sett
 import {
     ANY_PROVIDER,
     BROWSER_TABS,
-    cutoffLabel,
     entryKey,
     fromProvider,
     modelFacts,
@@ -19,7 +18,6 @@ function entry(overrides: Partial<ModelEntry> = {}): ModelEntry {
         provider: "vera-test",
         model: "fast-one",
         label: "Fast One",
-        onPareto: false,
         verified: true,
         hidden: false,
         recommended: false,
@@ -47,7 +45,7 @@ function value(rows: ReturnType<typeof modelFacts>, label: string): string | und
 
 describe("modelFacts", () => {
     test("omits scores, prices and front while keeping context", () => {
-        const rows = modelFacts(entry({ pricing: { input: 3, output: 15 }, waScore: 1400, onPareto: true }), false);
+        const rows = modelFacts(entry({ pricing: { input: 3, output: 15 } }), false);
         expect(rows.map((row) => row.label)).not.toContain("Blended price");
         expect(rows.map((row) => row.label)).not.toContain("Listed price");
         expect(rows.map((row) => row.label)).not.toContain("WA score");
@@ -134,11 +132,6 @@ describe("browser tabs", () => {
 });
 
 describe("browser labels", () => {
-    test("cutoffs read Any or a plus floor", () => {
-        expect(cutoffLabel("any")).toBe("Any");
-        expect(cutoffLabel("1400")).toBe("1400+");
-    });
-
     test("probe results name the pass or the reason", () => {
         expect(probeLine({ ok: true })).toBe("Probe passed.");
         expect(probeLine({ ok: false, reason: "timeout" })).toBe("Probe failed: timeout");

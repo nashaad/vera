@@ -58,6 +58,11 @@ export function importArcExport(context: Context, sourcePath: string): ImportRes
             } else {
                 add(db, context, header, state, result);
             }
+            if (db.query(`SELECT 1 FROM task_queue q JOIN tasks t ON t.id = q.task_id
+                WHERE t.kind != 'task' OR t.project_id IS NOT q.project_id OR typeof(q.position) != 'integer'
+                    OR q.position < 1 OR q.position > 9007199254740991 LIMIT 1`).get()) {
+                throw new ArcStoreError("invalid_request", "Invalid queue in Arc export");
+            }
             if (trigger) db.exec(trigger.sql);
         }).immediate();
     } finally {
@@ -238,6 +243,17 @@ function add(db: Database, context: Context, header: ExportHeader, state: LoadSt
         });
     }
     for (const [id, parent] of parents) db.query("UPDATE tasks SET parent_id = ? WHERE id = ?").run(lookup(tasks, parent, "parent task"), id);
+    let position = db.query<{ position: number }, []>("SELECT position FROM task_queue ORDER BY position DESC LIMIT 1").get()?.position ?? 0;
+    for (const source of db.query<Row, []>("SELECT * FROM in_task_queue ORDER BY position").iterate()) {
+        const id = lookup(tasks, source.task_id, "queue task");
+        const project = lookup(projects, source.project_id, "queue project");
+        const task = db.query<{ kind: string; project_id: number | null }, [number]>("SELECT kind, project_id FROM tasks WHERE id = ?").get(id);
+        if (!Number.isSafeInteger(source.position) || Number(source.position) < 1 || task?.kind !== "task" || task.project_id !== project) {
+            throw new ArcStoreError("invalid_request", "Invalid queue in Arc export");
+        }
+        if (!Number.isSafeInteger(++position)) throw new ArcStoreError("conflict", "Queue order is exhausted");
+        insert(db, "task_queue", { task_id: id, project_id: project, position });
+    }
     for (const row of rows(db, "task_sessions", state)) {
         remap(row, "task_id", tasks, "session task");
         insert(db, "task_sessions", row);

@@ -87,6 +87,7 @@ import { GIT_TASK_FILE, GIT_TASK_SERVICE, parseGitTask, parseGitTaskReply } from
 import type { GitTaskReply } from "../../shared/git-wire.ts";
 import { HostPipe } from "./host-pipe.ts";
 import { messageSessions, messageSessionsArguments, messageSessionsOrigin, socketExchange } from "./message-sessions.ts";
+import { requestContextReport } from "./context-report.ts";
 import { LayoutStore, layoutPath } from "./layout-store.ts";
 import { ASSIGNMENT_TASK_FILE, ASSIGNMENT_TASK_SERVICE, changeArgument, parseAssignmentTaskReply, type AssignmentTask } from "./model-assignments/task-protocol.ts";
 import { modelArgument, providerArgument } from "./model-arguments.ts";
@@ -889,6 +890,10 @@ ipcMain.handle(
         }
     },
 );
+ipcMain.handle(CHANNELS.contextReport, async (event, agentId: unknown, request: unknown) => {
+    if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || hostSocketPath === undefined) return { ok: false, kind: "unavailable" };
+    return requestContextReport(socketExchange(hostSocketPath), agentId, request);
+});
 ipcMain.handle(CHANNELS.messageSessions, async (event, ids: unknown, text: unknown, origin: unknown) => {
     if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || !messageSessionsArguments(ids, text) || typeof text !== "string" || !messageSessionsOrigin(origin) || hostSocketPath === undefined) {
         return { ok: false, kind: "unconfirmed", reason: "The host could not confirm the message request." };

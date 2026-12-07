@@ -132,7 +132,6 @@ import {
 } from "../../src/model/pool-admission.ts";
 import { createConfiguredModelAdapter } from "../../src/providers/configured.ts";
 import { createAuthStorage } from "../../src/providers/auth-storage.ts";
-import { refreshWebDevArena } from "../../src/model/webdev-arena.ts";
 import {
     refreshProviderCatalogs,
     type CatalogRefreshOutcome,
@@ -259,12 +258,7 @@ async function refreshDiscoveredCatalogs(
         return dependencies.refreshLocalCatalogs();
     }
     const config = loadOptionalVeraConfig() ?? startingVeraConfig();
-    // A one-shot fallback has nothing waiting on it, so the score download is awaited too.
-    const [outcomes] = await Promise.all([
-        refreshProviderCatalogs(config, { authStorage: createAuthStorage() }),
-        refreshWebDevArena({ maxAgeMs: 0 }),
-    ]);
-    return outcomes;
+    return await refreshProviderCatalogs(config, { authStorage: createAuthStorage() });
 }
 
 async function readAnsweringHost(): Promise<

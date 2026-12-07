@@ -6,9 +6,6 @@ export interface ModelRef {
     readonly model: string;
 }
 
-export const INTELLIGENCE_CUTOFFS = ["any", "1400", "1450", "1500", "1550", "1600"] as const;
-export type IntelligenceCutoff = (typeof INTELLIGENCE_CUTOFFS)[number];
-
 // The composer's quick menu numbers this many shortlist rows.
 export const NUMBERED_ROWS = 4;
 
@@ -62,19 +59,13 @@ export function matchesQuery(entry: ModelEntry, query: string): boolean {
     return terms.every((term) => haystack.includes(term));
 }
 
-export function passesCutoff(entry: ModelEntry, cutoff: IntelligenceCutoff): boolean {
-    if (cutoff === "any") return true;
-    return entry.waScore !== undefined && entry.waScore >= Number(cutoff);
-}
-
 // The resting list hides what the catalog marks hidden; a search reaches every model.
 export function browseRows(
     rows: readonly ModelEntry[],
     query: string,
-    cutoff: IntelligenceCutoff,
 ): readonly ModelEntry[] {
     const searching = query.trim().length > 0;
-    return rows.filter((entry) => (searching || !entry.hidden) && matchesQuery(entry, query) && passesCutoff(entry, cutoff));
+    return rows.filter((entry) => (searching || !entry.hidden) && matchesQuery(entry, query));
 }
 
 // Vera weighs input three to one against output.
@@ -86,11 +77,6 @@ export function formatRate(value: number): string {
     const rounded = Math.round(value * 100) / 100;
     if (Number.isInteger(rounded)) return String(rounded);
     return rounded.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
-}
-
-export function formatBlended(pricing: Pricing | undefined): string | undefined {
-    const blended = blendedRate(pricing);
-    return blended === undefined ? undefined : formatRate(blended);
 }
 
 export function formatListed(pricing: Pricing | undefined): string | undefined {

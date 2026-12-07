@@ -17,6 +17,13 @@ In a resident-host session, prefer `arc_task_list`, `arc_task_get`,
 for projects, epics, todos and dependencies, or when the session tools are not
 available. Run `vera arc --help` for the manual path and read it for CLI usage.
 
+For queue work in a resident session, use `arc_queue_list`, `arc_queue_add`,
+`arc_queue_remove` and `arc_queue_move`. A list covers all projects unless a
+project is selected; follow `next_cursor` with the same project. A filtered move
+reorders only the selected project's tasks. Change queue membership or order
+only when asked. If a queue write has an unknown outcome, list the queue and
+check before retrying.
+
 ## File a task
 
 1. Search for an existing task first with `arc_task_list` and its `query` field,

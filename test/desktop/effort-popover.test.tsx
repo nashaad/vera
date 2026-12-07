@@ -8,7 +8,7 @@ import type { ModelEntry } from "../../clients/ui/src/models/settings.ts";
 
 const entry: ModelEntry = {
     provider: "one", model: "fast-model", label: "Fast model", available: true, verified: true,
-    hidden: false, onPareto: false, recommended: false,
+    hidden: false, recommended: false,
     levels: [{ id: "low", label: "Low" }, { id: "high", label: "High" }], defaultLevel: "low",
 };
 

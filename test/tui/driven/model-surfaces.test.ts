@@ -425,30 +425,6 @@ test("/models opened on its own still closes to where you were", async () => {
     } finally { await session.close(); }
 }, 15_000);
 
-test("clicking a cutoff tick filters browse without switching models", async () => {
-    const commands: string[] = [];
-    const session = await startTuiTestSession({ home: mkdtempSync(join(tmpdir(), "vera-cutoff-mouse-")), width: 130, height: 44,
-        dependencies: () => createTuiCatalogRefreshDependencies({ pooled: [], onCommand: (command) => commands.push(command.type) }) });
-    try {
-        await session.waitForVisiblePane("Start a conversation");
-        session.sendText("/models"); session.sendKey("Enter");
-        await session.waitForVisiblePane("More models");
-        session.sendKey("Tab"); session.sendKey("Tab"); session.sendKey("Enter");
-        const before = await session.waitForVisiblePane("Intelligence cutoff: any");
-        const lines = before.split("\n");
-        const tickRow = lines.findIndex((line) => line.includes("1400") && line.includes("1600"));
-        await session.sendMouseClick(lines[tickRow]!.indexOf("1600") + 3, tickRow);
-        const filtered = await session.waitForVisiblePane("Intelligence cutoff: 1600");
-        const filteredLines = filtered.split("\n");
-        const nextRow = filteredLines.findIndex((line) => line.includes("1400") && line.includes("1600"));
-        expect(nextRow).toBe(tickRow);
-        await session.sendMouseClick(filteredLines[nextRow]!.indexOf("any"), nextRow);
-        await session.waitForVisiblePane("Intelligence cutoff: any");
-        session.sendKey("Escape"); await session.waitForVisiblePane("More models");
-        expect(commands).not.toContain("update_model_settings");
-    } finally { await session.close(); }
-}, 15_000);
-
 test("Ctrl+K opens the manage menu and Escape restores the browse page untouched", async () => {
     const session = await startTuiTestSession({ home: mkdtempSync(join(tmpdir(), "vera-model-more-")), width: 130, height: 44,
         dependencies: () => createTuiCatalogRefreshDependencies({ pooled: [] }) });

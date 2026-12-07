@@ -135,9 +135,9 @@ test("@core a new kind is one entry: it registers, takes tabs, answers its short
 
 test("the core kinds declare no shortcut and Chat has no tab limit", () => {
     expect(PANE_SHORTCUTS).toEqual([]);
-    expect(PANE_KINDS.map((kind) => kind.id)).toEqual(["core.route", "core.settings", CORE_CONTAINERS.review, CORE_CONTAINERS.changes, CORE_CONTAINERS.plan, CORE_CONTAINERS.files, CORE_CONTAINERS.browser, CORE_CONTAINERS.chat, CORE_CONTAINERS.subagents]);
+    expect(PANE_KINDS.map((kind) => kind.id)).toEqual(["core.route", "core.settings", CORE_CONTAINERS.context, CORE_CONTAINERS.review, CORE_CONTAINERS.changes, CORE_CONTAINERS.plan, CORE_CONTAINERS.files, CORE_CONTAINERS.browser, CORE_CONTAINERS.chat, CORE_CONTAINERS.subagents]);
     const limited = PANE_KINDS.filter((kind) => kind.maxTabs !== undefined);
-    expect(limited.map((kind) => kind.id)).toEqual(["core.settings", CORE_CONTAINERS.browser, CORE_CONTAINERS.subagents]);
+    expect(limited.map((kind) => kind.id)).toEqual(["core.settings", CORE_CONTAINERS.context, CORE_CONTAINERS.browser, CORE_CONTAINERS.subagents]);
 });
 
 test("@core Browser is disabled at its limit and every kind at the pane's, but the others stay open below it", () => {
@@ -158,4 +158,15 @@ test("@core Browser is disabled at its limit and every kind at the pane's, but t
     for (let index = 0; index < 16; index++) layout = reduceLayout(layout, { type: "openTab", container: CORE_CONTAINERS.files, area: "center" }, snapshot);
     expect(layout.panes.center.tabs).toHaveLength(16);
     expect(canOpenTab(resolveLayout(layout, snapshot), CORE_CONTAINERS.files, "center")).toBe(false);
+});
+
+test("allowHidden checks the tab limits of a container that is about to be unhidden", () => {
+    const contributions = new ContributionRegistry();
+    registerCoreContributions(contributions);
+    const snapshot = contributions.snapshot();
+    let layout = reduceLayout(defaultLayout(), { type: "setContainerHidden", container: CORE_CONTAINERS.changes, hidden: true }, snapshot);
+    expect(canOpenTab(resolveLayout(layout, snapshot), CORE_CONTAINERS.changes)).toBe(false);
+    expect(canOpenTab(resolveLayout(layout, snapshot), CORE_CONTAINERS.changes, "rightPane", { allowHidden: true })).toBe(true);
+    for (let index = 0; index < 16; index++) layout = reduceLayout(layout, { type: "openTab", container: CORE_CONTAINERS.plan }, snapshot);
+    expect(canOpenTab(resolveLayout(layout, snapshot), CORE_CONTAINERS.changes, "rightPane", { allowHidden: true })).toBe(false);
 });

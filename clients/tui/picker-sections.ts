@@ -3,19 +3,17 @@
 import {
     modelDetailActions,
     modelPageEntry,
-    showsIntelligenceCutoff,
 } from "./settings-picker-model.ts";
 import {
     type TuiAnySettingsPickerState,
     type TuiSettingsPickerState,
 } from "./settings-picker-types.ts";
 
-export type TuiPickerSectionId = "more" | "cutoff" | "list" | "details";
+export type TuiPickerSectionId = "more" | "list" | "details";
 
 /** Drawing order, which is also ring order. */
 const SECTION_ORDER: readonly TuiPickerSectionId[] = [
     "more",
-    "cutoff",
     "list",
     "details",
 ];
@@ -25,7 +23,6 @@ const SECTION_FOCUS: Readonly<
     Record<TuiPickerSectionId, NonNullable<TuiSettingsPickerState["modelFocus"]>>
 > = {
     more: "page_entry",
-    cutoff: "intelligence",
     list: "list",
     details: "detail",
 };
@@ -37,12 +34,11 @@ export function pickerSectionPresent(
     if (state.kind !== "model") return false;
     if (id === "list") return true;
     if (id === "more") return modelPageEntry(state) !== undefined;
-    if (id === "cutoff") return showsIntelligenceCutoff(state);
     return modelDetailActions(state, state.options[state.selectedIndex])
         .length > 0;
 }
 
-/** The sections on the tab in front of the user. Shortlist has no cutoff filter, so its ring is shorter; nothing is special-cased for it. */
+/** The sections on the tab in front of the user: a page's ring is shorter when it has no More actions or details. */
 export function pickerSections(
     state: TuiAnySettingsPickerState,
 ): readonly TuiPickerSectionId[] {
@@ -55,7 +51,6 @@ function storedPickerSection(
 ): TuiPickerSectionId {
     const focus = state.kind === "model" ? state.modelFocus ?? "list" : "list";
     if (focus === "page_entry" || focus === "page") return "more";
-    if (focus === "intelligence") return "cutoff";
     if (focus === "detail") return "details";
     return "list";
 }
@@ -111,7 +106,7 @@ export function focusedOnSection(
         : { ...state, modelFocus: SECTION_FOCUS[id] };
 }
 
-/** Focus repaired after the page changed under it. A tab switch, a cutoff that empties the list, or a search that removes the selected row can all leave focus on a section that is no longer there; it falls to the first one that is. */
+/** Focus repaired after the page changed under it. A tab switch or a search that removes the selected row can leave focus on a section that is no longer there; it falls to the first one that is. */
 export function repairedSectionFocus(
     state: TuiSettingsPickerState,
 ): TuiSettingsPickerState {

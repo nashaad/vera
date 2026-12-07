@@ -182,7 +182,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
                                         onChange={(event) => setQuery(event.target.value)}
                                     />
                                 </label>
-                                <label className="models-cutoff">
+                                <label className="models-filter">
                                     Provider
                                     <span className="models-select">
                                         <select value={shownProvider} onChange={(event) => setProvider(event.target.value)}>
@@ -196,7 +196,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
                                         <ChevronDownIcon className="models-select-chevron" />
                                     </span>
                                 </label>
-                                <label className="models-cutoff">
+                                <label className="models-filter">
                                     <input type="checkbox" checked={hideNotOffered} onChange={(event) => setHideNotOffered(event.currentTarget.checked)} />
                                     Hide not offered
                                 </label>

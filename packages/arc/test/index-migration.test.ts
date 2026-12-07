@@ -60,6 +60,7 @@ test("@core version 7 disk store upgrades its list indexes without changing reco
         CREATE INDEX projects_updated ON projects(updated_at, number);
         CREATE INDEX projects_created ON projects(created_at, number);
         DROP INDEX tasks_created;
+        DROP TRIGGER task_queue_project_update; DROP TABLE task_queue;
         PRAGMA user_version = 7`);
     const before = snapshot(db);
     const oldIndexes = indexes(db);
@@ -73,7 +74,7 @@ test("@core version 7 disk store upgrades its list indexes without changing reco
     store = openArcStore({ path: file, ...identity });
     store.close();
     db = new Database(file, { readonly: true });
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 8 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 9 });
     expect(snapshot(db)).toEqual(before);
     expect(indexes(db)).toEqual([
         { name: "comments_kind_task", sql: "CREATE INDEX comments_kind_task ON comments(comment_kind, task_id) WHERE kind = 'comment'" },
@@ -100,7 +101,7 @@ test("@core version 7 disk store upgrades its list indexes without changing reco
     db = new Database(file, { readonly: true });
     expect(snapshot(db)).toEqual(before);
     expect(indexes(db)).toEqual(upgradedIndexes);
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 8 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 9 });
     db.close();
 });
 

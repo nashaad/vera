@@ -34,10 +34,6 @@ import {
 export interface WizardModel {
     readonly id: string;
     readonly label: string;
-    /** On or near the score-against-price front, so it is worth naming to someone who has never heard of it. */
-    readonly onPareto?: boolean;
-    readonly outputPrice?: number;
-    readonly waScore?: number;
 }
 
 /** What the model step is waiting on. Verification is a request in flight, not a stored fact, so it lives here rather than in the pool. */
@@ -211,47 +207,6 @@ export function providerGroups(
 /** Long enough that scanning it by eye stops working. */
 const SEARCHABLE_FROM = 12;
 
-/** More than a few names stops being a suggestion and becomes another list. */
-const NAMED_VALUE_MODELS = 3;
-
-/** Dollars per million output tokens, above which a model is no longer the cheap answer. */
-const MOST_PER_MILLION = 2.75;
-
-/** WA Score under which a model cannot do the work, whatever it costs. */
-const LEAST_SCORE = 1400;
-
-/**
- * The cheap models worth suggesting, in the order they are offered. A provider
- * lists hundreds of ids, and a list that opens on whichever one sorted first is
- * a list that answers itself.
- *
- * The front runs all the way down to models that cost almost nothing and score
- * hundreds of points below the rest, so a price ceiling alone would suggest one
- * of those. Both bars are absolute: everything past them is good enough, so the
- * cheapest go first.
- */
-function valueModels(session: WizardSession): readonly WizardModel[] {
-    return session.models
-        .filter((model) =>
-            model.onPareto === true
-            && (model.outputPrice ?? Infinity) <= MOST_PER_MILLION
-            && (model.waScore ?? 0) >= LEAST_SCORE
-        )
-        .toSorted((left, right) =>
-            (left.outputPrice ?? 0) - (right.outputPrice ?? 0)
-        )
-        .slice(0, NAMED_VALUE_MODELS);
-}
-
-/** Why this handful is at the top, said once above the rows rather than on each of them. */
-function valueNote(session: WizardSession): readonly string[] {
-    return valueModels(session).length === 0
-        ? []
-        : [
-            "Here are some recommended models that are cheap but score well.",
-        ];
-}
-
 function modelRow(model: WizardModel): OnboardingChoiceRow {
     return {
         id: model.id,
@@ -365,15 +320,7 @@ function modelGroups(
             ),
         });
     }
-    const worth = valueModels(session);
-    const promoted = new Set([
-        ...pairs.map((pair) => pair.model.id),
-        ...worth.map((model) => model.id),
-    ]);
-    // Ahead of OTHER, behind the models the provider itself puts forward.
-    if (worth.length !== 0) {
-        groups.push({ label: "RECOMMENDED", rows: worth.map(modelRow) });
-    }
+    const promoted = new Set(pairs.map((pair) => pair.model.id));
     const rest = session.models.filter((model) => !promoted.has(model.id));
     if (groups.length === 0) return [{ rows: rest.map(modelRow) }];
     if (rest.length !== 0) {
@@ -628,7 +575,6 @@ export function wizardScreen(
         const notes = !empty
             ? [
                 ...(session.confirmation === undefined ? [] : [session.confirmation]),
-                ...valueNote(session),
             ]
             : session.asking === true
             ? [`Asking ${provider?.label ?? "the provider"} for its models…`]

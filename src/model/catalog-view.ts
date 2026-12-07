@@ -36,8 +36,6 @@ export interface AvailableModel {
     readonly description: string;
     readonly contextWindow?: number;
     readonly pricing?: ModelPricing;
-    readonly waScore?: number;
-    readonly onPareto?: boolean;
     readonly imageSupport?: boolean;
     readonly refreshable?: boolean;
     readonly verified?: boolean;
@@ -61,8 +59,6 @@ export interface PooledModel {
     readonly description?: string;
     readonly contextWindow?: number;
     readonly pricing?: ModelPricing;
-    readonly waScore?: number;
-    readonly onPareto?: boolean;
     readonly imageSupport?: boolean;
     readonly levels: readonly ReasoningLevel[];
     readonly defaultLevel?: ReasoningLevelId;

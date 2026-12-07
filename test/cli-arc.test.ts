@@ -53,6 +53,31 @@ test("@core arc lists one page with filters and cursor in text and JSON", async 
     expect((await invoke(["arc", "task", "list"])).out).toContain("Next cursor: next");
 });
 
+test("@core arc queue commands page, filter and mutate through the host", async () => {
+    const list = await invoke(["arc", "queue", "list", "--project", "Voyage", "--limit", "2", "--cursor", "earlier", "--json"]);
+    expect(list.code).toBe(0);
+    expect(list.calls).toEqual([["listQueue", { project: "Voyage", limit: 2, cursor: "earlier" }]]);
+    expect(JSON.parse(list.out).nextCursor).toBe("next");
+    for (const [args, expected] of [
+        [["add", "ship-1"], ["enqueueTask", "ship-1"]],
+        [["remove", "ship-1"], ["dequeueTask", "ship-1"]],
+        [["move", "ship-1", "up", "--project", "Voyage"], ["moveQueuedTask", "ship-1", "up", "Voyage"]],
+    ] as const) {
+        const result = await invoke(["arc", "queue", ...args]);
+        expect(result.code).toBe(0);
+        expect(result.calls).toEqual([[...expected]]);
+    }
+    for (const args of [["move", "ship-1", "sideways"], ["add"], ["list", "extra"]]) {
+        const result = await invoke(["arc", "queue", ...args]);
+        expect(result.code).toBe(1);
+        expect(result.factories).toBe(0);
+    }
+    const transport = new Error("lost"); transport.name = "ArcTransportError";
+    const unknown = await invoke(["arc", "queue", "move", "ship-1", "up"], { moveQueuedTask: () => { throw transport; } });
+    expect(unknown.err).toContain("queue change outcome unknown");
+    expect((await invoke(["arc", "queue", "move", "--help"])).out).toContain("docs/arc.md");
+});
+
 test("@core arc new edit done archive and show use the matching methods", async () => {
     for (const [noun, suffix] of [["task", "Task"], ["todo", "Todo"], ["project", "Project"]]) {
         const newResult = await invoke(["arc", noun!, "new", "Crow", "--status", "ready"]);

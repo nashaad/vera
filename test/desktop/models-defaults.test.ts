@@ -35,7 +35,6 @@ function entry(overrides: Partial<ModelEntry> = {}): ModelEntry {
         provider: "openrouter",
         model: "big-1",
         label: "Big One",
-        onPareto: false,
         verified: true,
         hidden: false,
         recommended: false,

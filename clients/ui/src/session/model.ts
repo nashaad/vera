@@ -184,6 +184,7 @@ export interface WithdrawalNotice {
 
 // Mirrors HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED; the shared UI never imports host source.
 export const PROMPT_QUEUE_WITHDRAW_CORRELATED = "prompt-queue.withdraw-correlated.v1";
+export const HOST_CAPABILITY_AGENT_OVERVIEW = "agent.overview.v1";
 
 export const MAX_WITHDRAWAL_EVENTS = 8;
 
@@ -214,6 +215,7 @@ export type ContextComponentKind = "prompt_contribution" | "tool_schema" | "mess
 export interface ContextComponent {
     readonly kind: ContextComponentKind;
     readonly id: string;
+    readonly owner?: string;
     readonly source: string;
     readonly displayName: string;
     readonly estimatedTokens: number;
@@ -318,6 +320,15 @@ export interface UsageRow {
     readonly cost?: number;
 }
 
+export interface SessionOverviewState {
+    readonly requestId: string;
+    readonly sources: readonly SentImage[];
+    readonly sourceTotal: number;
+    readonly editedPaths: readonly string[];
+    readonly editedPathTotal: number;
+    readonly failed: boolean;
+}
+
 export interface SessionWatch {
     readonly agentId: string;
     readonly phase: WatchPhase;
@@ -331,6 +342,8 @@ export interface SessionWatch {
     readonly history: readonly Block[];
     // Blocks from live updates since the last `history` event.
     readonly live: readonly Block[];
+    // The last answer to this window's overview request, keyed by request id.
+    readonly overview?: SessionOverviewState;
     readonly status: AgentRunStatus;
     readonly hasOlder: boolean;
     // Exclusive cursor for the next older page.

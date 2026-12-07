@@ -16,7 +16,10 @@ import {
     stopWaitWireMessage,
     requestHostIdentity,
     requestHostShutdownIfIdle,
+    OVERVIEW_EDIT_LIMIT_MAX,
+    OVERVIEW_SOURCE_LIMIT_MAX,
     type HistoryPageResponse,
+    type SessionOverviewResponse,
 } from "../../src/host/protocol.ts";
 import { socketTest } from "../support/socket-probe.ts";
 
@@ -29,6 +32,32 @@ test("the host history page wire carries reasoning facts", () => {
         page: { pageVersion: 1, hasMore: false },
     };
     expect(JSON.parse(encodeHostResponse(page))).toEqual(page);
+});
+
+test("the host session overview wire carries refs and paths", () => {
+    const overview: SessionOverviewResponse = {
+        type: "session_overview",
+        request_id: "overview-1",
+        sources: [{ id: "image-1", name: "crow.png" }],
+        source_total: 1,
+        edited_paths: ["src/a.ts"],
+        edited_path_total: 1,
+    };
+    expect(JSON.parse(encodeHostResponse(overview))).toEqual(overview);
+});
+
+test("session overview requests are bounded and validated", () => {
+    const valid = { type: "session_overview", request_id: "overview-1", source_offset: 8, source_limit: 8, edit_limit: 1_000 } as const;
+    expect(parseAttachedClientMessage(JSON.stringify(valid))).toEqual(valid);
+    for (const source_limit of [0, OVERVIEW_SOURCE_LIMIT_MAX + 1, 1.5]) {
+        expect(parseAttachedClientMessage(JSON.stringify({ ...valid, source_limit }))).toBeUndefined();
+    }
+    for (const edit_limit of [-1, OVERVIEW_EDIT_LIMIT_MAX + 1]) {
+        expect(parseAttachedClientMessage(JSON.stringify({ ...valid, edit_limit }))).toBeUndefined();
+    }
+    for (const source_offset of [-1, 0.5]) {
+        expect(parseAttachedClientMessage(JSON.stringify({ ...valid, source_offset }))).toBeUndefined();
+    }
 });
 
 test("host list_agents parses the live filter", () => {

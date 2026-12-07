@@ -1,7 +1,8 @@
 // Start session test for the desktop shell. Run with: node clients/desktop/test/startsession.e2e.mjs
-// The host stops a session while its page is open: the page and the context pill each say it is
-// not running and offer Start session. Starting resumes it on the host without sending a message,
-// and the view loads without another click. Plugins reads the folder without the session.
+// The host stops a session while its page is open: the page says it is not running and offers Start
+// session. Starting resumes it on the host without sending a message, and the view loads without
+// another click. The context pill keeps its meter and Open context view row without a Compact or
+// Start session action. Plugins reads the folder without the session.
 
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
@@ -66,8 +67,9 @@ try {
     await page.getByRole("button", { name: /No folder/ }).click();
     await page.getByRole("menuitem", { name: /Open folder/ }).click();
     await page.waitForSelector(".context-chips .chip-label:text-is(\"nest\")");
-    const input = page.locator(".composer-input");
-    const send = page.locator(".send-button");
+    // Every pane keeps a composer mounted; only the active one is visible.
+    const input = page.locator(".composer-input:visible");
+    const send = page.locator(".send-button:visible");
     await input.fill("Tell me about crows");
     await input.press("Enter");
     await page.waitForSelector("[data-session][data-phase=\"attached\"]", { timeout: 45_000 });
@@ -88,14 +90,14 @@ try {
     await strip.waitFor({ timeout: 15_000 });
     if (!(await strip.innerText()).includes(STOPPED)) throw new Error(`The strip says ${await strip.innerText()}`);
     await page.locator(`text=${REPLY}`).first().waitFor({ timeout: 5_000 });
-    if (!(await page.locator(".composer-input").isDisabled())) throw new Error("The composer takes a message for a stopped session.");
+    if (!(await page.locator(".composer-input:visible").isDisabled())) throw new Error("The composer takes a message for a stopped session.");
 
-    // The context pill says the same, in place of Compact.
+    // The context pill keeps its meter and Open context view row, and offers no Compact or Start.
     await page.locator(".context-pill").click();
     const pop = page.locator(".context-pop");
-    await pop.getByText("This session is not running.").waitFor({ timeout: 5_000 });
-    if (await pop.getByRole("button", { name: "Compact" }).count() !== 0) throw new Error("A stopped session offers Compact.");
-    await pop.locator("[data-start-session]").waitFor({ timeout: 5_000 });
+    await pop.getByRole("button", { name: "Open context view" }).waitFor({ timeout: 5_000 });
+    if (await pop.getByRole("button", { name: "Compact" }).count() !== 0) throw new Error("A stopped session offers Compact in the context popover.");
+    if (await pop.locator("[data-start-session]").count() !== 0) throw new Error("The context popover offers Start session.");
     await page.keyboard.press("Escape");
     await pop.waitFor({ state: "detached", timeout: 5_000 });
 
@@ -104,7 +106,7 @@ try {
     await page.waitForSelector("[data-session][data-phase=\"attached\"]", { timeout: 30_000 });
     await strip.waitFor({ state: "detached", timeout: 15_000 });
     await page.locator(`text=${REPLY}`).first().waitFor({ timeout: 15_000 });
-    await until("the composer to take a message", async () => !(await page.locator(".composer-input").isDisabled()));
+    await until("the composer to take a message", async () => !(await page.locator(".composer-input:visible").isDisabled()));
     await until("the session to run", async () => (await row.getAttribute("data-live")) === "true", 30_000);
     if (turns !== 1) throw new Error(`Starting the session sent a message: ${turns} turns.`);
     if (await page.locator(".turn").count() > 1) throw new Error("Starting the session added a turn.");

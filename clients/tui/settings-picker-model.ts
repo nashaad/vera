@@ -19,7 +19,6 @@ import type {
     ReasoningLevelId,
 } from "../../src/model/catalog-shape.ts";
 import { BLENDED_RATIO, formatBlendedRate, formatListedPrice, formatListedRates, listedFree } from "../../src/model/listed-rates.ts";
-import { INTELLIGENCE_CUTOFFS, passesIntelligenceCutoff, type IntelligenceCutoff } from "../../src/model/intelligence-cutoff.ts";
 import type { ApprovalMode } from "../../src/engine/permissions.ts";
 import {
     isVeraProviderId,
@@ -701,9 +700,6 @@ export function modelDetailFacts(
             ? ["Verified", "not probed yet"] : ["Verified", "answered a live probe", "positive"]);
         facts.push(["Images", option.images === true ? "i" : "not known"]);
     }
-    if (option.waScore !== undefined) {
-        facts.push(["WA Score", String(option.waScore)]);
-    }
     const free = listedFree(option.pricing);
     const full = state.kind === "model" && state.modelBrowse === "browse" && option.pricing !== undefined
         ? `${option.pricing.input}/${option.pricing.output}` : formatListedRates(option.pricing);
@@ -1088,10 +1084,6 @@ export function modelListActionTransition(
     };
 }
 
-export const INTELLIGENCE_SCALE_LINES = 5;
-
-export const ALL_MODELS_SECTION_GAP_LINES = 1;
-
 export const ALL_MODELS_TREE_PAD_LINES = 2;
 
 export const ALL_MODELS_PRICE_FACTS = 1;
@@ -1104,21 +1096,16 @@ export type AllModelsPriceChrome = "fill" | "border";
 
 export const ALL_MODELS_PRICE_CHROME: AllModelsPriceChrome = "fill";
 
-/** The price strip plus the footnote drawn under it. */
+/** The price strip's height, margins included. */
 export function allModelsPriceChromeLines(): number {
     const boxHeight = ALL_MODELS_PRICE_CHROME === "fill"
         ? ALL_MODELS_PRICE_FACTS + 2 * ALL_MODELS_PRICE_PAD
         : ALL_MODELS_PRICE_FACTS;
-    return 2 * ALL_MODELS_PRICE_MARGIN + boxHeight
-        + LISTED_FACTS_FOOTNOTE_LINES;
-}
-
-export function showsIntelligenceCutoff(state: TuiAnySettingsPickerState): boolean {
-    return state.kind === "model" && (state.tab ?? "all") === "all";
+    return 2 * ALL_MODELS_PRICE_MARGIN + boxHeight;
 }
 
 export function showsAllModelsPrices(state: TuiAnySettingsPickerState): boolean {
-    return showsIntelligenceCutoff(state);
+    return state.kind === "model" && (state.tab ?? "all") === "all";
 }
 
 export function isAllModelsInfoRow(
@@ -1141,110 +1128,11 @@ export function allModelsInfoOption(
         .find(isAllModelsInfoRow);
 }
 
-function intelligenceScaleLayout(width: number) {
-    const trackWidth = width < 36 ? width + 1 : Math.min(52, Math.max(36, width - 2));
-    const trackLength = Math.max(1, trackWidth - 1);
-    let nextStart = 0;
-    const stops = INTELLIGENCE_CUTOFFS.map((choice, index) => {
-        const position = Math.round(index * (trackLength - 1) / (INTELLIGENCE_CUTOFFS.length - 1));
-        const remainingWidth = INTELLIGENCE_CUTOFFS.slice(index).reduce((total, stop) => total + stop.length, 0)
-            + INTELLIGENCE_CUTOFFS.length - index - 1;
-        const endLimit = width < 36 ? trackLength - remainingWidth : trackLength - choice.length;
-        const start = Math.max(nextStart, 0, Math.min(endLimit, position - Math.floor(choice.length / 2)));
-        nextStart = start + choice.length + 1;
-        return { choice, position, start, end: start + choice.length };
-    });
-    return { trackWidth, trackLength, stops };
-}
-
-export function intelligenceScaleNodes(
-    renderer: RenderContext,
-    width: number,
-    cutoff: IntelligenceCutoff,
-    focused: boolean,
-    onCutoff?: (cutoff?: IntelligenceCutoff) => void,
-    background?: string,
-): readonly TextRenderable[] {
-    const { trackLength, stops } = intelligenceScaleLayout(width);
-    return intelligenceScaleLines(width, cutoff, focused).map((chunks, row) => {
-        const node = new TextRenderable(renderer, {
-            id: `model-cutoff-${row}`, content: new StyledText([...chunks]),
-            bg: background, width: "100%", height: 1, selectable: false,
-        });
-        if (onCutoff !== undefined) node.onMouseDown = (event) => {
-            if (event.button !== 0) return;
-            event.preventDefault(); event.stopPropagation();
-            renderer.clearSelection();
-            const column = event.x - node.screenX;
-            // Labels use their full printed hit area; the track snaps to its nearest tick.
-            const label = row === 2 ? stops.find((stop) => column >= stop.start && column < stop.end) : undefined;
-            const nearest = stops.reduce((best, stop) => Math.abs(column - stop.position) < Math.abs(column - best.position) ? stop : best);
-            onCutoff(row === 0 || column < 0 || column >= trackLength ? undefined : (label ?? nearest).choice);
-        };
-        return node;
-    });
-}
-
-export function intelligenceScaleLines(
-    width: number,
-    cutoff: IntelligenceCutoff,
-    focused: boolean,
-): readonly (readonly TextChunk[])[] {
-    const { stops, trackWidth, trackLength } = intelligenceScaleLayout(width);
-    const labelGap = Math.max(
-        1,
-        Math.min(width, trackWidth) - "Any".length - "Smarter".length,
-    );
-    const axis = `Any${" ".repeat(labelGap)}Smarter`;
-    const selectedIndex = Math.max(0, stops.findIndex((stop) => stop.choice === cutoff));
-    const marker = Math.round(
-        selectedIndex * (trackLength - 1) / Math.max(1, stops.length - 1),
-    );
-    const track: TextChunk[] = Array.from(
-        { length: trackLength },
-        (_, index) =>
-            fg(index === marker ? TUI_ACCENT : TUI_ELEMENT)(
-                index === marker ? "▲" : "─",
-            ),
-    );
-    const optionLine = Array.from({ length: trackLength }, () => " ");
-    let selectedStart = 0;
-    let selectedEnd = 0;
-    stops.forEach(({ choice, start }, index) => {
-        for (let offset = 0; offset < choice.length; offset += 1) {
-            optionLine[start + offset] = choice[offset] ?? " ";
-        }
-        if (index === selectedIndex) {
-            selectedStart = start;
-            selectedEnd = start + choice.length;
-        }
-    });
-    const axisTone = focused ? TUI_ACCENT : TUI_MUTED;
-    const line = optionLine.join("");
-    // The chosen stop is this section's cursor, so it takes the same lit fill a
-    // list row takes, and the same quiet one while the section is unfocused.
-    const cursor = focused
-        ? fg(TUI_BACKGROUND)(bg(TUI_ACCENT)(line.slice(selectedStart, selectedEnd)))
-        : fg(TUI_TEXT)(bg(TUI_ELEMENT)(line.slice(selectedStart, selectedEnd)));
-    const rest = focused ? TUI_TEXT : TUI_MUTED;
-    return [
-        [fg(axisTone)(clippedTo(axis, width))],
-        track,
-        [
-            fg(rest)(line.slice(0, selectedStart)),
-            cursor,
-            fg(rest)(line.slice(selectedEnd)),
-        ],
-    ];
-}
-
-export const LISTED_SCORE_WIDTH = 9;
-
 export const LISTED_RATES_WIDTH = 6;
 
 export const IMAGE_GLYPH = "i";
 
-export const LISTED_TRAILING_WIDTH = 2 + 1 + 1 + IMAGE_GLYPH.length + 1 + 1;
+export const LISTED_TRAILING_WIDTH = 2 + 1 + IMAGE_GLYPH.length + 1;
 
 export function showsListedFactsHeader(state: TuiAnySettingsPickerState): boolean {
     return state.kind === "model" && state.tab === "all";
@@ -1255,11 +1143,10 @@ export function listedFactCell(text: string, width: number): string {
 }
 
 /** Every listed row reserves this much, so the columns line up under the header. */
-export const LISTED_FACTS_WIDTH = LISTED_SCORE_WIDTH + 2 + LISTED_RATES_WIDTH
-    + LISTED_TRAILING_WIDTH;
+export const LISTED_FACTS_WIDTH = LISTED_RATES_WIDTH + LISTED_TRAILING_WIDTH;
 
 export function listedFactsHeaderText(): string {
-    return `${"WA Score*".padStart(LISTED_SCORE_WIDTH)}  ${
+    return `${
         BLENDED_RATIO.padStart(LISTED_RATES_WIDTH)
     }${" ".repeat(LISTED_TRAILING_WIDTH)}`;
 }
@@ -1300,32 +1187,9 @@ export function shortlistLegendNode(
     });
 }
 
-/** The star on the WA Score column, answered on the screen that draws the star rather than only under Help. */
-export const LISTED_FACTS_FOOTNOTE =
-    "* WA Score: rating from blind comparisons of model responses.";
-
-export const LISTED_FACTS_FOOTNOTE_LINES = 1;
-
-export function listedFactsFootnoteNode(
-    renderer: RenderContext,
-    width: number,
-): TextRenderable {
-    return new TextRenderable(renderer, {
-        content: new StyledText([
-            fg(TUI_MUTED)(clippedTo(LISTED_FACTS_FOOTNOTE, width)),
-        ]),
-        width,
-        height: LISTED_FACTS_FOOTNOTE_LINES,
-    });
-}
-
 export function listedFactsParts(
     option: TuiSettingsPickerOption,
 ): readonly DialogMetaPart[] {
-    const score = listedFactCell(
-        option.waScore === undefined ? "" : String(option.waScore),
-        LISTED_SCORE_WIDTH,
-    );
     const rates = listedFactCell(
         formatBlendedRate(option.pricing) ?? "",
         LISTED_RATES_WIDTH,
@@ -1334,13 +1198,7 @@ export function listedFactsParts(
         ? IMAGE_GLYPH
         : " ".repeat(IMAGE_GLYPH.length);
     const mark = option.pooledRank !== undefined ? "★" : " ";
-    return [
-        { text: `${score}  ${rates}  `, atomic: true },
-        option.onPareto === true
-            ? { text: "P", tone: "positive", atomic: true }
-            : { text: " ", atomic: true },
-        { text: ` ${image} ${mark}`, atomic: true },
-    ];
+    return [{ text: `${rates}  ${image} ${mark}`, atomic: true }];
 }
 
 export function optionMetaPrefixParts(
@@ -1617,13 +1475,9 @@ export function modelOptions(
                 ? { unverified: true }
                 : {}),
             ...(held?.entry.imageSupport === true ? { images: true } : {}),
-            ...(held?.entry.waScore === undefined
-                ? {}
-                : { waScore: held.entry.waScore }),
             ...(held?.entry.pricing === undefined
                 ? {}
                 : { pricing: held.entry.pricing }),
-            ...(held?.entry.onPareto === true ? { onPareto: true } : {}),
         };
     };
     const runnable = (available ?? []).map((model) => {
@@ -1650,9 +1504,7 @@ export function modelOptions(
             ...(model.imageSupport === true || poolEntry.get(value)?.entry.imageSupport === true
                 ? { images: true }
                 : {}),
-            ...(model.waScore === undefined ? {} : { waScore: model.waScore }),
             ...(model.pricing === undefined ? {} : { pricing: model.pricing }),
-            ...(model.onPareto === true ? { onPareto: true } : {}),
         };
     });
     const currentValue = currentModel === undefined || currentProvider === undefined
@@ -1693,9 +1545,7 @@ export function modelOptions(
             ...recommendationMarks(entry),
             ...(entry.verified ? {} : { unverified: true }),
             ...(entry.imageSupport === true ? { images: true } : {}),
-            ...(entry.waScore === undefined ? {} : { waScore: entry.waScore }),
             ...(entry.pricing === undefined ? {} : { pricing: entry.pricing }),
-            ...(entry.onPareto === true ? { onPareto: true } : {}),
         }];
     });
     return [...runnable, ...orphanEntries].toSorted((left, right) =>
@@ -1731,8 +1581,6 @@ export function modelTabRows(
     revealAll = false,
     assignmentOptions: readonly TuiSettingsPickerOption[] = [],
     actionOptions: readonly TuiSettingsPickerOption[] = [],
-    intelligenceCutoff: IntelligenceCutoff = "any",
-    keepModel?: string,
 ): readonly TuiSettingsPickerOption[] {
     const actions = availableModelActionOptions(allOptions, actionOptions);
     if (tab === "help") {
@@ -1754,9 +1602,6 @@ export function modelTabRows(
             option.unavailable !== true
             && (revealAll || option.hiddenByDefault === undefined
                 || option.pooledRank !== undefined)
-            && (passesIntelligenceCutoff(option.waScore, intelligenceCutoff)
-                || option.model === keepModel
-                || option.value === keepModel)
         );
     }
     return allOptions
@@ -1787,7 +1632,6 @@ export function modelListFor(
         query?: string;
         revealAll?: boolean;
         tab?: TuiModelPickerTab;
-        intelligenceCutoff?: IntelligenceCutoff;
     } = {},
 ): readonly TuiSettingsPickerOption[] {
     if (state.modelBrowse !== undefined) return browseModels({ ...state, ...patch });
@@ -1799,8 +1643,6 @@ export function modelListFor(
         patch.revealAll ?? state.revealAll === true,
         state.assignmentOptions ?? [],
         state.actionOptions ?? [],
-        patch.intelligenceCutoff ?? state.intelligenceCutoff ?? "any",
-        state.initialModel,
     );
 }
 
@@ -1812,8 +1654,6 @@ export function modelPickerOptions(
     revealAll = false,
     assignmentOptions: readonly TuiSettingsPickerOption[] = [],
     actionOptions: readonly TuiSettingsPickerOption[] = [],
-    intelligenceCutoff: IntelligenceCutoff = "any",
-    keepModel?: string,
 ): readonly TuiSettingsPickerOption[] {
     const rows = modelTabRows(
         allOptions,
@@ -1821,8 +1661,6 @@ export function modelPickerOptions(
         revealAll || query !== "",
         assignmentOptions,
         actionOptions,
-        query === "" ? intelligenceCutoff : "any",
-        keepModel,
     );
     const matched = query === "" ? rows : matching(rows, query);
     if (tab === "pool" || tab === "defaults" || tab === "actions") {

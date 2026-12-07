@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { ArcStoreError } from "./errors.ts";
 
-export const VERSION = 8;
+export const VERSION = 9;
 
 const MIGRATION_1 = `
 CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK (id = 1), account TEXT NOT NULL, place TEXT NOT NULL);
@@ -207,6 +207,19 @@ CREATE INDEX task_sessions_session ON task_sessions(session_id, task_id);
 CREATE INDEX comments_kind_task ON comments(comment_kind, task_id) WHERE kind = 'comment';
 `;
 
+const MIGRATION_9 = `
+CREATE TABLE task_queue (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    project_id INTEGER NOT NULL REFERENCES projects(number),
+    position INTEGER NOT NULL UNIQUE CHECK (position > 0)
+);
+CREATE INDEX task_queue_project_position ON task_queue(project_id, position);
+CREATE TRIGGER task_queue_project_update AFTER UPDATE OF project_id ON tasks
+WHEN NEW.project_id IS NOT OLD.project_id BEGIN
+    UPDATE task_queue SET project_id = NEW.project_id WHERE task_id = NEW.id;
+END;
+`;
+
 function migrateEpics(db: Database, place: string): void {
     db.exec(`
         CREATE TABLE epics (
@@ -327,6 +340,10 @@ export function migrate(db: Database, account: string, place: string, expectedIn
         if (version < 8) {
             db.exec(MIGRATION_8);
             db.exec("PRAGMA user_version = 8");
+        }
+        if (version < 9) {
+            db.exec(MIGRATION_9);
+            db.exec("PRAGMA user_version = 9");
         }
         return incarnation;
         }).immediate();

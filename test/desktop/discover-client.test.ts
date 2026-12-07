@@ -36,7 +36,6 @@ test("the page opens on the first pick and sends it", () => {
     expect(picks).toHaveLength(3);
     expect(picks[0]?.getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector("svg.chart")).not.toBeNull();
-    expect(document.querySelector("polyline.frontier")).not.toBeNull();
     expect(document.querySelector(".detail h3")?.textContent).toBe("Example model");
     expect(document.querySelectorAll(".earlier button")).toHaveLength(1);
     expect(document.documentElement.style.getPropertyValue("--discover-bg")).toBe("#101010");
@@ -69,13 +68,6 @@ test("the chart draws every point and label at finite coordinates", () => {
     for (const label of labels) {
         expect(Number.isFinite(Number(label.getAttribute("x")))).toBe(true);
         expect(Number.isFinite(Number(label.getAttribute("y")))).toBe(true);
-    }
-    const frontier = document.querySelector("polyline.frontier")?.getAttribute("points") ?? "";
-    expect(frontier.length).toBeGreaterThan(0);
-    for (const pair of frontier.split(" ")) {
-        const [x, y] = pair.split(",");
-        expect(Number.isFinite(Number(x))).toBe(true);
-        expect(Number.isFinite(Number(y))).toBe(true);
     }
     window.close();
 });

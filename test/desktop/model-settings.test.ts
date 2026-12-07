@@ -30,8 +30,8 @@ const wireSettings = {
         { provider: "gone", model: "old", label: "Old", available: false, levels: [] },
     ],
     availableModels: [
-        { provider: "deepseek", model: "flash", label: "Flash", levels: [], pricing: { input: 1, output: 4 }, waScore: 1460, onPareto: true },
-        { provider: "glm", model: "big", label: "Big", levels: [], waScore: 1510, imageSupport: true, verified: true },
+        { provider: "deepseek", model: "flash", label: "Flash", levels: [], pricing: { input: 1, output: 4 } },
+        { provider: "glm", model: "big", label: "Big", levels: [], imageSupport: true, verified: true },
         { provider: "glm", model: "tiny", label: "Tiny", levels: [], hiddenByDefault: "deprecated" },
         { provider: "glm", label: "No model id" },
     ],
@@ -116,12 +116,11 @@ describe("model settings", () => {
         expect(effortLabel(settings, undefined)).toBe("Default");
     });
 
-    test("hides marked rows until a search and filters by score", () => {
+    test("hides marked rows until a search", () => {
         const settings = parseModelSettings(wireSettings)!;
-        expect(browseRows(settings.catalog, "", "any").map((entry) => entry.model)).toEqual(["flash", "big"]);
-        expect(browseRows(settings.catalog, "tiny", "any").map((entry) => entry.model)).toEqual(["tiny"]);
-        expect(browseRows(settings.catalog, "", "1500").map((entry) => entry.model)).toEqual(["big"]);
-        expect(browseRows(settings.catalog, "glm big", "any").map((entry) => entry.model)).toEqual(["big"]);
+        expect(browseRows(settings.catalog, "").map((entry) => entry.model)).toEqual(["flash", "big"]);
+        expect(browseRows(settings.catalog, "tiny").map((entry) => entry.model)).toEqual(["tiny"]);
+        expect(browseRows(settings.catalog, "glm big").map((entry) => entry.model)).toEqual(["big"]);
     });
 
     test("@core blends prices the way Vera does", () => {

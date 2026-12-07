@@ -4,7 +4,7 @@ import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/sett
 import type { ProviderStatus } from "../../clients/ui/src/protocol/bridge.ts";
 
 function entry(provider: string, model: string, available = true): ModelEntry {
-    return { provider, model, label: model, available, verified: true, hidden: false, recommended: false, onPareto: false, levels: [], defaultLevel: undefined };
+    return { provider, model, label: model, available, verified: true, hidden: false, recommended: false, levels: [], defaultLevel: undefined };
 }
 function provider(id: string, connected: boolean, enabled: boolean): ProviderStatus {
     return { id, name: id, connected, enabled, catalog_connected: connected, custom: false, methods: [] };

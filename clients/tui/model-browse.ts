@@ -2,7 +2,6 @@ import { halfPageCursor } from "./list-window.ts";
 import { sectionHeader } from "./settings-picker-model.ts";
 import { tuiBindingId } from "./keymap.ts";
 import { arrowMovesForward, sectionArrow, steppedSection } from "./section-keys.ts";
-import { passesIntelligenceCutoff, stepIntelligenceCutoff } from "../../src/model/intelligence-cutoff.ts";
 import { blendedRate } from "../../src/model/listed-rates.ts";
 import type { ModelBrowseSection, ModelBrowseSort, TuiModelPickerTab, TuiSettingsPickerKey, TuiSettingsPickerOption, TuiSettingsPickerState, TuiSettingsPickerTransition } from "./settings-picker-types.ts";
 
@@ -54,8 +53,6 @@ export function browseMatches(state: TuiSettingsPickerState, revealAll = state.r
         && (!state.browseAvailableOnly || !row.unavailable)
         && (!state.browsePricedOnly || row.pricing !== undefined)
         && (!state.browseImagesOnly || row.images === true)
-        && (state.modelBrowse === "favorites"
-            || passesIntelligenceCutoff(row.waScore, state.intelligenceCutoff ?? "any"))
         && (revealAll || terms.length > 0 || row.hiddenByDefault === undefined || row.pooledRank !== undefined
             || state.modelBrowse === "favorites" && state.browseRetainedModels?.includes(row.value))
         && terms.every((term) => `${row.label} ${row.provider} ${row.model}`.toLowerCase().includes(term)))
@@ -214,16 +211,10 @@ export function modelBrowse(state: TuiSettingsPickerState, mode: "browse" | "fav
     return rebuiltBrowse({ ...next, collapsed: [] }, state.initialModel);
 }
 
-export function browseHeader(state: TuiSettingsPickerState, width = Infinity): string {
+export function browseHeader(state: TuiSettingsPickerState): string {
     if (state.modelBrowse === "favorites") return "";
     if (state.tab !== "all") return "";
-    const description = "Models from your connected providers";
-    const floor = state.intelligenceCutoff ?? "any";
-    const hidden = state.allOptions.filter((row) => !passesIntelligenceCutoff(row.waScore, floor));
-    const unscored = hidden.filter((row) => row.waScore === undefined).length;
-    if (!hidden.length) return description;
-    const count = `${hidden.length} hidden below the cutoff, including ${unscored} unscored models.`;
-    return `${description}\n${count.length <= width ? count : `${hidden.length} hidden below the cutoff (${unscored} unscored)`}`;
+    return "Models from your connected providers";
 }
 
 export function browseFooter(state: TuiSettingsPickerState): string {
@@ -234,7 +225,6 @@ export function browseFooter(state: TuiSettingsPickerState): string {
     const navigation = state.modelFocus === "scope" ? "⏎ choose which models to show · arrows move sections"
         : state.modelFocus === "sort" ? "⏎ choose how models are sorted · arrows move sections"
         : state.modelFocus === "search" ? "Type to search · ←→ move cursor · ↑↓ sections"
-        : state.modelFocus === "intelligence" ? "←→ change cutoff · ↑↓ sections"
         : state.modelFocus === "more" ? "⏎ open More · arrows move sections"
         : `↑↓ Ctrl+D/U choose · ⏎ / Ctrl+S ${selected === undefined ? "favorite"
             : selected.pooledRank === undefined ? "add to favorites" : "remove from favorites"} · Space fold/unfold`;
@@ -278,7 +268,7 @@ export function modelBrowseSort(parent: TuiSettingsPickerState): TuiSettingsPick
 }
 
 export function browseScopeOptions(state: TuiSettingsPickerState): readonly TuiSettingsPickerOption[] {
-    const counts = { ...state, query: "", intelligenceCutoff: "any" as const };
+    const counts = { ...state, query: "" };
     return [
         { value: "scope:pool", label: `Favorites (${visibleFavorites(state).length})`, description: "" },
         { value: "scope:recommended", label: `Recommended (${state.allOptions.filter((row) => row.recommended === true).length})`, description: "" },
@@ -333,9 +323,6 @@ export function handleModelBrowseMenuKey(state: TuiSettingsPickerState, key: Tui
     if (key.name === "escape" || key.name === "esc" || (state.manageTarget !== undefined && tuiBindingId("switch_model_picker", key) === "journey_more")) {
         return { state: parent, handled: true };
     }
-    if (state.options[state.selectedIndex]?.value === "cutoff" && (key.name === "left" || key.name === "right")) {
-        return { state: setModelFilterCutoff(state, stepIntelligenceCutoff(parent?.intelligenceCutoff ?? "any", key.name === "right" ? 1 : -1)), handled: true };
-    }
     if (key.name === "up" || key.name === "down") return { handled: true, state: { ...state,
         selectedIndex: Math.max(0, Math.min(state.options.length - 1, state.selectedIndex + (key.name === "up" ? -1 : 1))) } };
     if ((key.name === "enter" || key.name === "return") && parent?.kind === "model") {
@@ -351,9 +338,6 @@ export function handleModelBrowseMenuKey(state: TuiSettingsPickerState, key: Tui
         };
         if (value === "show") return { state: modelBrowseScope(parent), handled: true };
         if (value === "sort") return { state: modelBrowseSort(parent), handled: true };
-        // Arrows already applied the cutoff, so Enter just confirms it.
-        if (value === "cutoff") return { state: { ...parent, modelFocus: "list" }, handled: true };
-        if (value?.startsWith("cutoff:")) return { state: rebuiltBrowse({ ...parent, intelligenceCutoff: value.slice(7) as TuiSettingsPickerState["intelligenceCutoff"] }), handled: true };
         if (value === "provider_filter") return { state: browseChoiceMenu(parent, "Filter provider", [
             { value: "provider:", label: "Any provider", description: "" },
             ...[...new Set(parent.allOptions.flatMap((row) => row.provider === undefined ? [] : [row.provider]))].sort().map((provider) => ({ value: `provider:${provider}`, label: provider, description: "" })),
@@ -362,7 +346,7 @@ export function handleModelBrowseMenuKey(state: TuiSettingsPickerState, key: Tui
         if (value === "available_filter") return stay(rebuiltBrowse({ ...parent, browseAvailableOnly: !parent.browseAvailableOnly }), value);
         if (value === "priced_filter") return stay(rebuiltBrowse({ ...parent, browsePricedOnly: !parent.browsePricedOnly }), value);
         if (value === "images_filter") return stay(rebuiltBrowse({ ...parent, browseImagesOnly: !parent.browseImagesOnly }), value);
-        if (value === "clear_filters") return stay(rebuiltBrowse({ ...parent, intelligenceCutoff: "any", revealAll: false, browseProvider: undefined, browseAvailableOnly: false, browsePricedOnly: false, browseImagesOnly: false }), value);
+        if (value === "clear_filters") return stay(rebuiltBrowse({ ...parent, revealAll: false, browseProvider: undefined, browseAvailableOnly: false, browsePricedOnly: false, browseImagesOnly: false }), value);
         if (value === "providers") return { state: parent, handled: true, openProviders: true };
         if (value?.startsWith("scope:") === true) {
             const tab = value.slice("scope:".length) as TuiModelPickerTab;
@@ -420,14 +404,6 @@ export function handleModelBrowseMenuKey(state: TuiSettingsPickerState, key: Tui
     return { state, handled: true };
 }
 
-export function setModelFilterCutoff(state: TuiSettingsPickerState, cutoff: TuiSettingsPickerState["intelligenceCutoff"]): TuiSettingsPickerState {
-    if (state.kind !== "model_menu" || state.parent?.kind !== "model" || !state.options.some((row) => row.value === "cutoff")) return state;
-    const options = state.options.map((row) => row.value === "cutoff" ? { ...row, label: `Intelligence cutoff: ${cutoff ?? "any"}` } : row);
-    return { ...state, options, allOptions: options,
-        selectedIndex: options.findIndex((row) => row.value === "cutoff"),
-        parent: rebuiltBrowse({ ...state.parent, intelligenceCutoff: cutoff ?? "any" }) };
-}
-
 function toggledBrowseGroup(
     state: TuiSettingsPickerState,
     action: "close" | "open",
@@ -474,7 +450,6 @@ function filtersMenu(state: TuiSettingsPickerState, selectedValue?: string): Tui
         { value: "available_filter", label: `Available only: ${state.browseAvailableOnly ? "On" : "Off"}`, description: "" },
         { value: "priced_filter", label: `Known price only: ${state.browsePricedOnly ? "On" : "Off"}`, description: "" },
         { value: "images_filter", label: `Image support only: ${state.browseImagesOnly ? "On" : "Off"}`, description: "" },
-        { value: "cutoff", label: `Intelligence cutoff: ${state.intelligenceCutoff ?? "any"}`, description: "" },
         { value: "variants", label: state.revealAll ? "Hide extra variants and older models" : "Show extra variants and older models", description: "" },
         { value: "clear_filters", label: "Clear filters", description: "" },
     ]);
@@ -503,9 +478,6 @@ function browseArrowKey(state: TuiSettingsPickerState, key: TuiSettingsPickerKey
     const vertical = arrow === "up" || arrow === "down";
     if (focus === "list" && vertical) return undefined;
     if (focus === "search" && !vertical) return same;
-    if (focus === "intelligence" && !vertical) return { state: rebuiltBrowse({ ...state,
-        intelligenceCutoff: stepIntelligenceCutoff(state.intelligenceCutoff ?? "any", arrow === "left" ? -1 : 1),
-    }, state.options[state.selectedIndex]?.value), handled: true };
     return { state: { ...state, modelFocus: steppedSection(browseSections(state), focus, arrowMovesForward(arrow)) }, handled: true };
 }
 
@@ -573,23 +545,11 @@ export function emptyModelBrowse(state: TuiSettingsPickerState): string {
     if (state.allOptions.length === 0 && never.length) return `${never.map((provider) => provider.label).join(", ")}: catalog never refreshed. Ctrl+R reads it now.`;
     if (state.allOptions.length === 0) return "No models in the connected catalogs. Open Connect provider below.";
     if (state.query) return "No models match your search. Clear the search to see models.";
-    if (state.intelligenceCutoff && state.intelligenceCutoff !== "any") return emptyCutoffReason(state);
     if (state.browseProvider || state.browseAvailableOnly || state.browsePricedOnly || state.browseImagesOnly) return "No models match these filters. Open Filter and sort to clear them.";
     if (state.modelBrowse === "browse" && state.tab === "recommended") return "No recommended models for the connected providers. Ctrl+G shows all of them.";
     if (state.modelBrowse === "browse" && state.tab === "pool" && allFavoritesHidden(state)) {
         return "None of your favorites is offered now. Ctrl+G shows the recommended models, then all of them.";
     }
     if (state.modelBrowse === "browse" && state.tab !== "all") return "No favorites yet. Ctrl+G shows the recommended models, then all of them.";
-    return "No models pass this cutoff. Open Filter and sort to change it.";
-}
-
-/** A cutoff empties the list two ways: a known score below it, or no WA Score at all; name which. */
-function emptyCutoffReason(state: TuiSettingsPickerState): string {
-    const beforeCutoff = browseMatches({ ...state, intelligenceCutoff: "any" });
-    if (beforeCutoff.length === 0) return "No models match these filters. Open Filter and sort to clear them.";
-    const unscored = beforeCutoff.filter((row) => row.waScore === undefined).length;
-    if (unscored === beforeCutoff.length) return "None of these models has a WA Score yet, so the cutoff hides them all. Open Filter and sort to change it.";
-    const below = beforeCutoff.length - unscored;
-    const unscoredPart = unscored === 0 ? "" : `, ${unscored} without a WA Score`;
-    return `No models pass this cutoff: ${below} below it${unscoredPart}. Open Filter and sort to change it.`;
+    return "No models match these filters. Open Filter and sort to clear them.";
 }

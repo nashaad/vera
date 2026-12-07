@@ -23,6 +23,7 @@ import { TaskActivity } from "./TaskActivity.tsx";
 import { TaskFields } from "./TaskFields.tsx";
 import { TaskHistory } from "./TaskHistory.tsx";
 import { TaskRelations } from "./TaskRelations.tsx";
+import { QueueTaskAction } from "./QueueTaskAction.tsx";
 import { TaskActions, taskErrorMessage } from "./task-actions.ts";
 import type { TaskActionsSnapshot } from "./task-actions.ts";
 
@@ -131,6 +132,7 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                     </> : null}{record ? <code>{task?.shortId ?? shortId}</code> : task?.shortId ?? shortId}</div>
                     <div className="arc-task-header-actions">
                         {record && !editingRecord && currentTask && !currentTask.archivedAt && <button ref={editTrigger} type="button" className="ghost-btn" onClick={() => setEditingRecord("task")}>Edit task</button>}
+                        {desktop && currentTask ? <QueueTaskAction taskId={currentTask.id} /> : null}
                         {desktop ? <div className="arc-task-menu">
                             <ArcCommandMenu
                                 label="Task menu"

@@ -19,7 +19,6 @@ function entry(provider: string, index: number): ModelEntry {
         provider,
         model: `model-${index}`,
         label: `Model ${index}`,
-        onPareto: false,
         verified: false,
         hidden: false,
         recommended: false,

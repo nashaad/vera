@@ -519,7 +519,7 @@ collapses it. The right pane works differently, described below. The main area
 is not a location for views.
 
 The center and right pane hold tabs. A tab is one open copy of a kind of pane: Review,
-Changes, Plan, Files, Browser, Chat or Subagents, or a page supplied by Vera or an extension. The kinds come from one list, and the tiles, the
+Changes, Plan, Files, Context, Browser, Chat or Subagents, or a page supplied by Vera or an extension. The kinds come from one list, and the tiles, the
 launcher, the tab strip and the saved layout all follow it. The top row holds the
 tabs, a `+` button, and at the right the button that closes the pane. A tab shows
 its kind's icon and title, or the page's title for a Browser tab, and has a close
@@ -580,7 +580,7 @@ dots are not saved. Only notices that arrive while the window watches the sessio
 count, not the history it opens with. When the pane already holds 16 tabs, or the
 page its limit, a notice opens nothing and shows no dot.
 
-Eight views ship with the app:
+Nine views ship with the app:
 
 - Sessions, in the sidebar, lists the latest 50 sessions of the home, most recent
   first. When more sessions exist, `Show more` at the end of the list adds 50 older
@@ -689,6 +689,8 @@ Eight views ship with the app:
   tabs, follow the open session. Files follows the open session or the folder
   picked on New Chat; see Session tools. Each can be shown or hidden in
   Settings > Show.
+- Context, in its own right pane tab, shows the open session's environment and
+  context usage; see Session tools.
 - Browser, in its own container that opens as right pane tabs, holds websites;
   see Browser.
 - Chat, in its own container that opens as right pane tabs, shows one session's
@@ -1470,7 +1472,7 @@ Discover compares models in posts with a cost or time chart. Its included feed
 is an example, not measured results; an extension feed URL can provide posts.
 The page shows its post title, three picks of equal height, and a chart with
 labelled axes and points. A point with a ring is the selected pick, a hollow
-point is not on your providers, and the line marks the Pareto frontier. The
+point is not on your providers. The
 `Cost` and `Time` segments switch the x axis, the price axis is logarithmic,
 and the caption names the index. The selected pick's detail shows the score,
 cost and time, a note, and a link that opens the post externally. `Earlier
@@ -1570,15 +1572,65 @@ measurement it shows a dash, except while a session is opening, when the label
 is blank. Under Auto the pill is not drawn until the session has reported its
 context use, or while the session is stopped; Context use On draws it always
 and Off never. It opens a popover with the total, whether it was
-measured or estimated, a bar split into the system prompt parts, tool
-definitions, the conversation, anything else the total holds (`Other`) and free
-space, a mark where automatic compaction starts, and the token count it starts
-at. `List every message` lists each message with its size. `Compact` compacts
-the conversation. When the session is not running, the popover says
-`This session is not running.` and offers `Start session` in place of
-`Compact`. With the pill hidden, `Compact` stays in the session menu and as
-`/compact`, and a stopped session keeps the `Start session` strip under its
-conversation.
+measured or estimated, a bar split by context category, a legend with each
+category's token count, anything else the total holds (`Other`), free space and
+compaction reserve, a mark for the automatic compaction check, and the token
+count at that mark. The window says when an older host can provide only a
+partial breakdown. A full-width `Open context view` row closes the popover and
+opens the detailed Context tab. The popover has no compact action and no
+lists; `Compact` stays in the Context tab, the session menu and as `/compact`,
+and a stopped session keeps the `Start session` strip under its conversation.
+Before the first measurement the popover says `No measurement yet.` and keeps
+the `Open context view` row.
+
+The list button after the context pill opens the session overview. It shows
+Changes, Subagents and Sources, and hides a section with nothing to show.
+Changes lists one row per repository the session's recorded edits touched, as
+`repository · branch` with the added and removed line totals of the same branch
+comparison the Changes tab shows. The rows are read from the session's current
+transcript when the overview opens. It finds a repository by checking the
+session folder and the folder containing each edited file, at most 24
+repositories and 96 folders each time the overview opens; a repository whose
+comparison branch has no merge base has no row. Up to four repositories show;
+`View all` opens the session's Changes tab. A repository row opens a
+`Changes · repository` tab for that repository without changing the session
+folder. A hidden Changes view is shown first; while Changes is docked outside
+the content area the row does nothing, and when its pane is full it says to
+close a tab. Subagents counts the direct children and opens the Subagents view.
+Sources lists the images sent in the session, newest first, three at a time,
+with a note when more exist; `View all` pages the host's list eight at a time,
+and `+` opens the composer's image picker so the files join its draft, and is
+disabled when the composer is not ready. Both lists are read from the current
+transcript when the overview opens or a page is requested. A rewind or
+compaction is reflected the next time they are read, and a restarted host
+returns the same lists.
+
+The Context tab shows the machine, session folder or Chat, and git branch as
+read-only environment information. Above the bar it shows `NN% used` and the
+used and window token counts. It shows context usage by category, with Skills
+as its own category after Instructions, free space until the
+automatic-compaction check, and the unused reserve beyond that point. Without a
+check point, free space is the unused window and there is no reserve. The check
+does not guarantee compaction. The tab and popover use the same category
+colours and occupancy rows. The bar and rows place free space before compaction
+reserve, with the check mark at their boundary until usage passes it. Category
+percentages are shares of the model window. Collapse or expand the Context
+section, or open a category, Instruction files or Large messages and reads to
+see available details. Use Next page to read more. Below the measured rows,
+Extension tools and Custom agents show how many extension tools the selected
+agent can use and how many custom agents it can delegate to. Open one to list
+the items; the lists are paged and their items carry no token estimates
+because they are not part of measured usage. Category and item counts
+are estimates even when the used total is measured. If the host cannot provide
+the full report, the tab and popover say the available breakdown is partial. A
+changed snapshot reloads page-one sections rather than combining pages from
+different measurements. While the newer measurement is read, the tab keeps the
+current summary and the open page's rows, then replaces each when that
+snapshot's answer lands, so an expanded section does not blank while a turn
+runs. A section you have paged past the first page keeps showing that page
+through these refreshes. Paging changes it as you ask, collapsing releases it,
+and the turn ending returns it to the first page. Context changes during a turn
+are read about once a second, with one more read when the turn ends.
 
 The session menu (the `…` button) has:
 

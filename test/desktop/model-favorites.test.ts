@@ -18,7 +18,6 @@ function entry(model: string): ModelEntry {
         available: true,
         hidden: false,
         recommended: false,
-        onPareto: false,
         verified: false,
         levels: [],
     };

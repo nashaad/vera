@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 
 export function restoreVersion6Schema(db: Database): void {
-    db.exec("PRAGMA foreign_keys = OFF");
+    db.exec("PRAGMA foreign_keys = OFF; DROP TRIGGER IF EXISTS task_queue_project_update; DROP TABLE IF EXISTS task_queue");
     const table = db.query<{ sql: string }, []>("SELECT sql FROM sqlite_master WHERE name = 'tasks' AND type = 'table'").get()!.sql;
     const objects = db.query<{ sql: string }, []>(`SELECT sql FROM sqlite_master WHERE tbl_name = 'tasks' AND sql IS NOT NULL
         AND type IN ('index', 'trigger') AND name NOT IN ('tasks_epic', 'tasks_epic_progress', 'tasks_project_progress', 'tasks_updated', 'tasks_created',

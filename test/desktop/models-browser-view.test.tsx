@@ -15,7 +15,7 @@ test("selection, keyboard, double click and offered filter in Settings browser",
         previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
         Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     }
-    const make = (model: string, available: boolean): ModelEntry => ({ provider: "one", model, label: model, available, verified: true, hidden: false, onPareto: false, recommended: false, levels: [] });
+    const make = (model: string, available: boolean): ModelEntry => ({ provider: "one", model, label: model, available, verified: true, hidden: false, recommended: false, levels: [] });
     const settings: ModelSettings = { provider: "one", model: "alpha", efforts: [], shortlist: [], catalog: [make("alpha", true), make("beta", true), make("gone", false)] };
     const picks: ModelChoice[] = [];
     const controls = { settings, choice: { provider: "one", model: "alpha" }, enabled: true, actions: { pick: (choice: ModelChoice) => picks.push(choice), shortlist: async () => undefined, probe: async () => ({ ok: true }) } } as unknown as ModelControls;

@@ -22,12 +22,6 @@ import type {
     ReasoningLevelId,
 } from "../../src/model/catalog-shape.ts";
 import { formatBlendedRate, formatListedRates } from "../../src/model/listed-rates.ts";
-import {
-    INTELLIGENCE_CUTOFFS,
-    stepIntelligenceCutoff,
-    passesIntelligenceCutoff,
-    type IntelligenceCutoff,
-} from "../../src/model/intelligence-cutoff.ts";
 import { findProvider } from "../../src/providers/registry.ts";
 import { providerEndpointError } from "../../src/providers/read-model-catalog.ts";
 import { isSafeProviderId } from "../../src/providers/provider-id.ts";

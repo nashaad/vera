@@ -5,7 +5,7 @@ import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/sett
 
 function entry(model: string, overrides: Partial<ModelEntry> = {}): ModelEntry {
     return {
-        provider: "one", model, label: model, onPareto: false, verified: true,
+        provider: "one", model, label: model, verified: true,
         hidden: false, recommended: false, levels: [], available: true, ...overrides,
     };
 }

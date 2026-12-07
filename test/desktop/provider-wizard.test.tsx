@@ -20,8 +20,8 @@ const providers: readonly ProviderStatus[] = [
 ];
 
 const models: readonly ModelEntry[] = [
-    { provider: "deepseek", model: "deepseek-v4-pro", label: "DeepSeek V4 Pro", onPareto: false, verified: false, hidden: false, recommended: true, levels: [{ id: "max", label: "Max" }, { id: "high", label: "High" }, { id: "off", label: "Off" }], defaultLevel: "high", available: true },
-    { provider: "deepseek", model: "deepseek-flash", label: "DeepSeek V4.1 Flash 1017", pricing: { input: 0.1, output: 0.3 }, onPareto: false, verified: false, hidden: false, recommended: false, levels: [{ id: "max", label: "Max" }, { id: "high", label: "High" }, { id: "off", label: "Off" }], defaultLevel: "high", available: true },
+    { provider: "deepseek", model: "deepseek-v4-pro", label: "DeepSeek V4 Pro", verified: false, hidden: false, recommended: true, levels: [{ id: "max", label: "Max" }, { id: "high", label: "High" }, { id: "off", label: "Off" }], defaultLevel: "high", available: true },
+    { provider: "deepseek", model: "deepseek-flash", label: "DeepSeek V4.1 Flash 1017", pricing: { input: 0.1, output: 0.3 }, verified: false, hidden: false, recommended: false, levels: [{ id: "max", label: "Max" }, { id: "high", label: "High" }, { id: "off", label: "Off" }], defaultLevel: "high", available: true },
 ];
 
 describe("provider wizard components", () => {

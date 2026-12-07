@@ -4,6 +4,7 @@ import type {
     VeraClientContextSnapshot,
 } from "../../sdk/context.ts";
 import { inspectReportSection } from "vera/sdk/inspect-report";
+import { groupContext } from "./context-data.ts";
 import {
     DEFAULT_INSTRUCTION_BUDGET_TOKENS,
     instructionBudget,
@@ -53,25 +54,6 @@ export interface ContextReport {
     readonly breakdownMissing?: string;
 }
 
-const CATEGORY_ORDER = [
-    "Instructions",
-    "System tools",
-    "Messages",
-    "System prompt",
-    "Extension tools",
-    "Custom agents",
-] as const;
-
-const INSTRUCTION_IDS = new Set([
-    "core.user-instructions",
-    "core.user-rules",
-    "core.project-rules",
-    "core.project-instructions",
-    "core.memory",
-    "core.agent-instructions",
-    "host.skills",
-]);
-
 const RIDES_EVERY_TURN_BYTES = 16 * 1024;
 
 export function contextResponsiveMode(width: number): ContextResponsiveMode {
@@ -81,24 +63,16 @@ export function contextResponsiveMode(width: number): ContextResponsiveMode {
 export function contextCategories(
     snapshot: VeraClientContextSnapshot,
 ): readonly { label: string; tokens: number; components: VeraClientContextComponent[] }[] {
-    const grouped = new Map<string, {
-        tokens: number;
-        components: VeraClientContextComponent[];
-    }>();
-    for (const component of snapshot.projection?.components ?? []) {
-        const label = categoryLabel(component);
-        const prior = grouped.get(label) ?? { tokens: 0, components: [] };
-        prior.tokens += component.estimatedTokens;
-        prior.components.push(component);
-        grouped.set(label, prior);
-    }
-    return [...grouped.entries()]
-        .map(([label, value]) => ({ label, ...value }))
-        .sort((left, right) => {
-            const order = CATEGORY_ORDER.indexOf(left.label as typeof CATEGORY_ORDER[number])
-                - CATEGORY_ORDER.indexOf(right.label as typeof CATEGORY_ORDER[number]);
-            return order !== 0 ? order : right.tokens - left.tokens;
-        });
+    return groupContext(snapshot.projection?.components ?? [], true)
+        .map(({ label, tokens, components }) => ({ label, tokens, components }));
+}
+
+function startingInstructions(
+    categories: readonly { label: string; components: VeraClientContextComponent[] }[],
+): VeraClientContextComponent[] {
+    return categories
+        .filter((category) => category.label === "Instructions" || category.label === "Skills")
+        .flatMap((category) => category.components);
 }
 
 export function contextCompactionTrigger(
@@ -153,9 +127,7 @@ export function buildContextReport(
             : "",
         components: category.components,
     }));
-    const instructionComponents = categories.find((category) =>
-        category.label === "Instructions"
-    )?.components ?? [];
+    const instructionComponents = startingInstructions(categories);
     const instructionFiles = instructionRows(instructionComponents, usedTotal, showBars);
     const instructionTokens = instructionComponents.reduce(
         (sum, component) => sum + component.estimatedTokens,
@@ -283,9 +255,7 @@ export function snapshotInstructionBudget(
     budgetTokens: number = DEFAULT_INSTRUCTION_BUDGET_TOKENS,
 ): InstructionBudget | undefined {
     if (snapshot.projection === undefined) return undefined;
-    const components = contextCategories(snapshot).find((category) =>
-        category.label === "Instructions"
-    )?.components ?? [];
+    const components = startingInstructions(contextCategories(snapshot));
     const tokens = components.reduce((sum, component) => sum + component.estimatedTokens, 0);
     return instructionBudget(tokens, instructionRows(components, 0, false), budgetTokens);
 }
@@ -601,24 +571,9 @@ export function contextReportMarkdown(
     return contextReportLines(report, width, detail).join("\n");
 }
 
-function categoryLabel(component: VeraClientContextComponent): string {
-    if (component.kind === "message") return "Messages";
-    if (INSTRUCTION_IDS.has(component.id)) return "Instructions";
-    if (component.kind === "tool_schema") {
-        return component.owner === "core" || component.owner === "engine"
-            ? "System tools"
-            : "Extension tools";
-    }
-    if (component.id === "core.subagents") return "System prompt";
-    if (component.id.includes("skill")) return "Instructions";
-    return "System prompt";
-}
-
 function scopeFromComponent(component: VeraClientContextComponent): string {
     if (component.id === "core.agent-instructions") return "agent";
     if (component.id === "core.memory") return "memory";
-    if (component.id.includes("skill") || component.id === "host.skills") {
-        return "skill";
-    }
+    if (component.id === "host.skills") return "skill";
     return "project";
 }

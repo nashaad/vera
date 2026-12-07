@@ -16,7 +16,7 @@ import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views
 function entry(model: string, extra: Partial<ModelEntry> = {}): ModelEntry {
     return {
         provider: "one", model, label: model, available: true, verified: true, hidden: false,
-        onPareto: false, recommended: false, levels: [], ...extra,
+        recommended: false, levels: [], ...extra,
     };
 }
 

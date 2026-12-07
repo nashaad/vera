@@ -20,7 +20,7 @@ function definitions(): ToolDefinition[] {
 describe("Arc tool descriptions", () => {
     test("describes the place and task references in plain words", () => {
         const tools = definitions();
-        expect(tools).toHaveLength(8);
+        expect(tools).toHaveLength(12);
         const list = tools.find(tool => tool.name === "arc_task_list")!;
         expect(list.description).toContain("place");
         expect(list.description).toContain("home");
@@ -39,9 +39,12 @@ describe("Arc tool descriptions", () => {
         const registry = await startExtensionRegistry({ extensions });
         try {
             const tools = registry.tools();
-            expect(tools).toHaveLength(8);
-            const bytes = Buffer.byteLength(JSON.stringify(tools.map((tool) => tool.definition)));
-            expect(bytes).toBeLessThan(8_000);
+            expect(tools).toHaveLength(12);
+            const definitions = tools.map((tool) => tool.definition);
+            const tasks = definitions.filter((definition) => definition.name.startsWith("arc_task_"));
+            const queue = definitions.filter((definition) => definition.name.startsWith("arc_queue_"));
+            expect(Buffer.byteLength(JSON.stringify(tasks))).toBeLessThan(8_000);
+            expect(Buffer.byteLength(JSON.stringify(queue))).toBeLessThan(1_800);
         } finally {
             await registry.close();
         }

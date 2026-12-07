@@ -1,5 +1,5 @@
 import type { ProbeOutcome } from "../controls.ts";
-import { allModels, formatBlended, formatContext, sameModel } from "../catalog.ts";
+import { allModels, formatContext, sameModel } from "../catalog.ts";
 import type { ModelChoice, ModelEntry, ModelSettings } from "../settings.ts";
 
 export type BrowserTab = "Favorites" | "All models" | "Defaults" | "Help";
@@ -47,10 +47,6 @@ export function fromProvider(rows: readonly ModelEntry[], provider: string): rea
     return provider === ANY_PROVIDER ? rows : rows.filter((entry) => entry.provider === provider);
 }
 
-export function cutoffLabel(cutoff: string): string {
-    return cutoff === "any" ? "Any" : `${cutoff}+`;
-}
-
 // The total the picker's offered models are a subset of, so the two counts agree.
 export function modelCountText(total: number, notOffered: number): string {
     const models = `${total} ${total === 1 ? "model" : "models"}`;
@@ -70,14 +66,6 @@ export function pickSelection(
     return rows.find((entry) => entryKey(entry) === selectedKey)
         ?? rows.find((entry) => isCurrent(entry, choice))
         ?? rows[0];
-}
-
-export function waText(entry: ModelEntry): string {
-    return entry.waScore === undefined ? "-" : String(entry.waScore);
-}
-
-export function blendedText(entry: ModelEntry): string {
-    return formatBlended(entry.pricing) ?? "-";
 }
 
 export function modelFacts(entry: ModelEntry, pinned: boolean): readonly FactRow[] {

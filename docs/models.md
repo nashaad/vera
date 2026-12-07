@@ -12,7 +12,7 @@ choose models for jobs such as compaction and delegated work.
 | To do this | Open |
 | --- | --- |
 | Change this conversation's model | `/model` |
-| Browse every model, with prices and scores | `/models` |
+| Browse every model, with prices and filters | `/models` |
 | Save models for quick access | Favorites, in `/models` |
 | Assign models to other jobs | Defaults, in `/models` |
 | Connect a provider | Providers, in `/models` Actions, or Configure providers on Ctrl+P |
@@ -48,7 +48,7 @@ A favorite its provider no longer offers is left out of Favorites; a running
 one stays, marked unavailable. It remains listed in All connected and in Edit
 favorites, where you can remove it.
 
-Switch model has no filters, sort, scores, prices, or details panel. Those are
+Switch model has no filters, sort, prices, or details panel. Those are
 in `/models`.
 
 In a conversation, the selection applies to its next request, including
@@ -59,8 +59,8 @@ You can also open Switch model from Ctrl+P, or press Ctrl+X, release Ctrl,
 and press M. Escape cancels that shortcut without changing your draft.
 
 In the desktop app, the model pill opens a menu of recommended, favorite,
-recent and other models. Search reaches the catalog, and the All models footer
-opens Settings > Models. See [Desktop app](desktop.md).
+recent and other models. Search reaches the catalog, and the
+`More models · Settings` footer opens Settings > Models. See [Desktop app](desktop.md).
 
 ## Browse every model
 
@@ -77,19 +77,13 @@ The header lists Favorites, Recommended, and All connected, with a filled dot
 on the one you are looking at. Ctrl+G moves to the next and Shift+Ctrl+G to
 the previous. The header only shows where you are; it is not a set of tabs.
 
-Filters narrow results by provider, availability, known price, image support,
-and intelligence score. They also apply to searches. Clearing the search
+Filters narrow results by provider, availability, known price, and image
+support. They also apply to searches. Clearing the search
 returns to the selected collection; it does not clear filters.
 
 Enter on a toggle, such as view, an on/off filter, variants, or **Clear
 filters**, changes that row and leaves the menu open. Choosing a value from
 Show, Sort, or Provider returns you to Filter and sort on the row you changed.
-
-The **Intelligence cutoff** slider runs from Any to Smarter. Left and Right
-change it. Enter returns to the model list and keeps the cutoff; Escape
-returns and keeps it too. A positive cutoff also hides models without scores,
-including favorites. If a model is missing, check the cutoff and other filters
-before reconnecting its provider.
 
 Older and extra variants are normally hidden unless favorited or found by
 search. Turn on variants in Filter and sort to browse them. **Clear filters**
@@ -97,15 +91,15 @@ keeps your search, view, sort order, and favorites.
 
 ### Compare prices and capabilities
 
-Choose **Detailed** view in Filter and sort to add WA Score, input price,
-output price, and status columns when the terminal is wide enough. When there
+Choose **Detailed** view in Filter and sort to add input price, output price,
+verification, and status columns when the terminal is wide enough. When there
 is room for both, a details panel sits beside those columns. If the columns
 need the width, the panel is omitted. A narrower terminal keeps facts in the
 list, including image support, verification, and the exact model ID.
 
-Prices are dollars per million tokens. Unknown scores and prices show `?`.
-An unknown price is not zero. WA Score, when known, is a rating from blind
-comparisons of responses.
+Prices are dollars per million tokens. A model with no listed price reads
+`price unknown`; in Detailed its rate cells read `-`. An unknown price is not
+zero.
 **Cheapest first** sorts within each provider using three input tokens for
 every output token, with unknown prices last. Other orders are A to Z and,
 within Favorites, your saved favorite order.

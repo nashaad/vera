@@ -37,7 +37,6 @@ function model(name: string, role?: string, recommendedOrder?: number, available
         available,
         verified: true,
         hidden: false,
-        onPareto: false,
         recommended: role !== undefined,
         levels: [],
         ...(role === undefined ? {} : { role }),

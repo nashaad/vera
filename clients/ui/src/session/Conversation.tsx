@@ -37,6 +37,7 @@ export interface ConversationState {
     readonly watch: SessionWatch;
     readonly send: (line: string) => void;
     readonly start: () => void;
+    readonly attachEnabled: boolean;
 }
 
 export interface ConversationProps {
@@ -119,8 +120,8 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
         if (visible && watch.agentId === agentId && watch.phase === "attached") bridge.reportCutShortOpened?.(agentId);
     }, [agentId, bridge, visible, watch.agentId, watch.phase]);
     useEffect(() => {
-        onState?.({ title, folder, chat, watch, send, start });
-    }, [onState, title, folder, chat, watch, send, start]);
+        onState?.({ title, folder, chat, watch, send, start, attachEnabled });
+    }, [onState, title, folder, chat, watch, send, start, attachEnabled]);
     useEffect(() => {
         if (agentStart.name === HELP_AGENT && agentStart.selected) onHelpSelected?.();
     }, [agentStart, onHelpSelected]);

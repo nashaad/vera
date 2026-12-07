@@ -193,7 +193,7 @@
     outline-offset: calc(var(--vera-space) / 2);
 }
 
-.models-cutoff {
+.models-filter {
     display: inline-flex;
     align-items: center;
     min-width: 0;
@@ -210,7 +210,7 @@
     align-items: center;
 }
 
-.models-cutoff select {
+.models-filter select {
     min-width: 0;
     max-width: calc(var(--vera-space) * 55);
     height: calc(var(--vera-row-height) * 0.8);
@@ -1038,7 +1038,7 @@
     }
 
     /* The provider filter gets its own row and shrinks inside it. */
-    .models-cutoff {
+    .models-filter {
         flex: 1 1 100%;
         min-width: 0;
     }
@@ -1048,7 +1048,7 @@
         min-width: 0;
     }
 
-    .models-cutoff select {
+    .models-filter select {
         flex: 1 1 auto;
         width: 100%;
         max-width: none;

@@ -293,7 +293,8 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
 
 export function sessionTarget(request: HostRequest): string | undefined {
     switch (request.type) {
-        case "attach": return request.agent_id;
+        case "attach":
+        case "get_context_report": return request.agent_id;
         case "branch_agent": return request.source_agent_id;
         default: return undefined;
     }
