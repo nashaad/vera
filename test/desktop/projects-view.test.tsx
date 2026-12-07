@@ -13,7 +13,7 @@ import { NO_SESSION_TAGS, setTagIcon, type SessionIcon } from "../../clients/ui/
 import { PinnedProjectsSection, ProjectRow, ProjectsGroup, sameProjectRow } from "../../clients/ui/src/projects/ProjectsGroup.tsx";
 import { requestProjectsReload, resetProjects, type ProjectsState } from "../../clients/ui/src/projects/store.ts";
 import { generatedSessionGlyph } from "../../clients/ui/src/session/session-glyphs.ts";
-import { setSessionTagIcon, useSessionTags } from "../../clients/ui/src/state/useSessionTags.ts";
+import { resetSessionTags, setSessionTagIcon, useSessionTags } from "../../clients/ui/src/state/useSessionTags.ts";
 import { SessionsView } from "../../clients/ui/src/views/SessionsView.tsx";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
@@ -210,6 +210,7 @@ afterEach(async () => {
     while (mounted.length > 0) await mounted.pop()!.close();
     api = undefined;
     resetProjects();
+    resetSessionTags();
     chatTabs.reset();
     pageTabs.reset();
 });
@@ -851,6 +852,22 @@ test("a thread outside the loaded session rows takes its name and Chat title fro
 const PEREGRINE: SessionIcon = { kind: "emoji", emoji: "🦜" };
 const PINK_GLYPH: SessionIcon = { kind: "glyph", glyph: 4, color: "pink" };
 
+async function openProjectIconPicker(view: Mounted, id: string): Promise<void> {
+    const more = view.window.document.querySelector(`[data-project="${id}"]`)!.closest(".session-item")!.querySelector(".project-more") as HTMLElement;
+    await act(async () => {
+        more.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const menuItem = [...view.window.document.querySelectorAll('[role="menuitem"]')]
+        .find((item) => item.textContent?.includes("Change icon")) as HTMLElement | undefined;
+    expect(menuItem).toBeDefined();
+    await act(async () => {
+        menuItem?.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => view.window.document.querySelector('[role="dialog"][aria-label="Change icon"]') !== null);
+}
+
 function projectGroupView(projects: readonly ProjectSummary[], tags = NO_SESSION_TAGS) {
     return {
         ...projectsView(projects, [], []),
@@ -940,6 +957,53 @@ test("a tag change for one project re-renders only its row", async () => {
 test("a project row menu opens the picker and saves the chosen icon", async () => {
     const writes: Array<{ readonly id: string; readonly field: string; readonly value: unknown }> = [];
     let disk = NO_SESSION_TAGS;
+    let loads = 0;
+    const project = summary(9);
+    const loaded = [project];
+    const base = projectsView(loaded, [], []);
+    function TaggedProjects() {
+        const tags = useSessionTags();
+        return <ProjectsGroup {...base} tags={tags} state={listState(loaded, loaded.length, null)} collapsed={false} onToggleCollapsed={() => {}} />;
+    }
+    const view = keep(await mount(async () => page([], 0, null), {
+        view: <TaggedProjects />,
+        sessionTags: {
+            load: async () => { loads += 1; return disk; },
+            update: async (id, field, value) => {
+                writes.push({ id, field, value });
+                if (field === "icon") disk = setTagIcon(disk, id, value as SessionIcon | undefined);
+                return disk;
+            },
+        },
+    }));
+    await waitFor(() => view.window.document.querySelector('[data-project="project-9"]') !== null);
+    await waitFor(() => loads === 1);
+    await openProjectIconPicker(view, "project-9");
+    const iconsTab = [...view.window.document.querySelectorAll('[role="tab"]')]
+        .find((tab) => tab.textContent === "Icons") as HTMLElement;
+    await act(async () => {
+        iconsTab.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => view.window.document.querySelector('[data-icon][aria-label="Crossing"]') !== null);
+    const glyph = view.window.document.querySelector('[data-icon][aria-label="Crossing"]') as HTMLElement;
+    await act(async () => {
+        glyph.click();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await waitFor(() => writes.length > 0);
+    expect(writes[0]).toEqual({ id: "project-9", field: "icon", value: { kind: "glyph", glyph: 0, color: "blue" } });
+    await waitFor(() => {
+        const icon = view.window.document.querySelector('[data-project="project-9"] [data-session-icon="glyph"]') as HTMLElement | null;
+        return icon?.dataset.glyph === "0" && icon.dataset.color === "blue";
+    });
+    expect(view.window.document.querySelector('[role="dialog"][aria-label="Change icon"]')).toBeNull();
+    expect(loads).toBe(1);
+});
+
+test("a project row icon picker removes the chosen icon", async () => {
+    const writes: Array<{ readonly id: string; readonly field: string; readonly value: unknown }> = [];
+    let disk = setTagIcon(NO_SESSION_TAGS, "project-9", PINK_GLYPH);
     const project = summary(9);
     const loaded = [project];
     const base = projectsView(loaded, [], []);
@@ -958,37 +1022,24 @@ test("a project row menu opens the picker and saves the chosen icon", async () =
             },
         },
     }));
-    await waitFor(() => view.window.document.querySelector('[data-project="project-9"]') !== null);
-    const more = view.window.document.querySelector('[data-project="project-9"]')!.closest(".session-item")!.querySelector(".project-more") as HTMLElement;
-    await act(async () => {
-        more.click();
-        await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitFor(() => {
+        const icon = view.window.document.querySelector('[data-project="project-9"] [data-session-icon="glyph"]') as HTMLElement | null;
+        return icon?.dataset.glyph === "4" && icon.dataset.color === "pink";
     });
-    const menuItem = [...view.window.document.querySelectorAll('[role="menuitem"]')]
-        .find((item) => item.textContent?.includes("Change icon")) as HTMLElement | undefined;
-    expect(menuItem).toBeDefined();
+    await openProjectIconPicker(view, "project-9");
+    const remove = [...view.window.document.querySelectorAll("button")]
+        .find((button) => button.textContent === "Remove") as HTMLElement | undefined;
+    expect(remove).toBeDefined();
     await act(async () => {
-        menuItem?.click();
-        await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    await waitFor(() => view.window.document.querySelector('[role="dialog"][aria-label="Change icon"]') !== null);
-    const iconsTab = [...view.window.document.querySelectorAll('[role="tab"]')]
-        .find((tab) => tab.textContent === "Icons") as HTMLElement;
-    await act(async () => {
-        iconsTab.click();
-        await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    await waitFor(() => view.window.document.querySelector('[data-icon][aria-label="Crossing"]') !== null);
-    const glyph = view.window.document.querySelector('[data-icon][aria-label="Crossing"]') as HTMLElement;
-    await act(async () => {
-        glyph.click();
+        remove?.click();
         await new Promise((resolve) => setTimeout(resolve, 20));
     });
     await waitFor(() => writes.length > 0);
-    expect(writes[0]).toEqual({ id: "project-9", field: "icon", value: { kind: "glyph", glyph: 0, color: "blue" } });
+    expect(writes[0]).toEqual({ id: "project-9", field: "icon", value: undefined });
+    const generated = generatedSessionGlyph(project.id);
     await waitFor(() => {
         const icon = view.window.document.querySelector('[data-project="project-9"] [data-session-icon="glyph"]') as HTMLElement | null;
-        return icon?.dataset.glyph === "0" && icon.dataset.color === "blue";
+        return icon?.dataset.glyph === String(generated.glyph) && icon.dataset.color === generated.color;
     });
     expect(view.window.document.querySelector('[role="dialog"][aria-label="Change icon"]')).toBeNull();
 });

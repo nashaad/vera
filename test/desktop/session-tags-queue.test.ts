@@ -1,7 +1,9 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { NO_SESSION_TAGS, setTagColor, setTagIcon } from "../../clients/ui/src/protocol/session-tags.ts";
 import { currentToasts } from "../../clients/ui/src/overlays/toasts.ts";
-import { setSessionTagColor, setSessionTagIcon } from "../../clients/ui/src/state/useSessionTags.ts";
+import { resetSessionTags, setSessionTagColor, setSessionTagIcon } from "../../clients/ui/src/state/useSessionTags.ts";
+
+afterEach(() => { resetSessionTags(); });
 
 test("session and project ids keep separate tag entries", () => {
     const sessionIcon = { kind: "emoji", emoji: "🦜" } as const;
