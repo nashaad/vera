@@ -323,8 +323,8 @@ test("@core defaultProjectFolder prefers remembered New Chat folder, then newest
 
 test("@core mapCreateProjectError maps empty, title and ask messages and keeps the host message", () => {
     expect(mapCreateProjectError("")).toBe(CREATE_FAILED_ERROR);
-    expect(mapCreateProjectError("title must be 200 bytes or less")).toBe(TITLE_LIMIT_ERROR);
-    expect(mapCreateProjectError("ask exceeds 2048 bytes")).toBe(ASK_LIMIT_ERROR);
+    expect(mapCreateProjectError("title must be 1 to 200 bytes")).toBe(TITLE_LIMIT_ERROR);
+    expect(mapCreateProjectError("ask exceeds the 2048-byte limit")).toBe(ASK_LIMIT_ERROR);
     expect(mapCreateProjectError("The host is not running.")).toBe("The host is not running.");
 });
 
