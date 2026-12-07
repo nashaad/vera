@@ -19,6 +19,7 @@ export const PROJECT_CAP_ERROR = `You have reached the ${MAX_PROJECTS} project l
 export const CREATE_FAILED_ERROR = "Vera could not create the project.";
 export const INVALID_CREATE_REPLY_ERROR = "Vera could not read the created project.";
 export const HOST_UNAVAILABLE_ERROR = "Vera is not connected to the host. Restart Vera and try again.";
+const FOLDER_CHECK_TIMEOUT_MS = 10_000;
 
 export interface ProjectCreateClient {
     readonly projects: DesktopBridge["projects"];
@@ -62,6 +63,7 @@ export interface ProjectCreationRunnerOptions {
     readonly client: ProjectCreateClient | undefined;
     readonly onProjectsChanged?: () => void;
     readonly now?: () => number;
+    readonly folderCheckTimeoutMs?: number;
 }
 
 export interface ProjectCreationRunner {
@@ -145,12 +147,19 @@ export function coordinatorStartErrorMessage(reason: string): string {
 
 type FolderCheck = "exists" | "missing" | "failed";
 
-async function checkFolderExists(client: ProjectCreateClient, folder: string): Promise<FolderCheck> {
-    try {
+async function checkFolderExists(client: ProjectCreateClient, folder: string, timeoutMs: number): Promise<FolderCheck> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<FolderCheck>((resolve) => {
+        timer = setTimeout(() => resolve("failed"), timeoutMs);
+    });
+    const answer = (async (): Promise<FolderCheck> => {
         const found = await client.existingFolders([folder]);
         return found.includes(folder) ? "exists" : "missing";
-    } catch {
-        return "failed";
+    })().catch((): FolderCheck => "failed");
+    try {
+        return await Promise.race([answer, deadline]);
+    } finally {
+        clearTimeout(timer);
     }
 }
 
@@ -158,6 +167,7 @@ export function createProjectRunner({
     client,
     onProjectsChanged,
     now = Date.now,
+    folderCheckTimeoutMs = FOLDER_CHECK_TIMEOUT_MS,
 }: ProjectCreationRunnerOptions): ProjectCreationRunner {
     let busy = false;
     let created: CreatedProjectRef | undefined;
@@ -178,7 +188,7 @@ export function createProjectRunner({
                     const checked = validateProjectFields(fields);
                     if (!checked.ok) return { ok: false, stage: "validate", message: checked.message };
                     folder = checked.folder;
-                    const folderCheck = await checkFolderExists(client, folder);
+                    const folderCheck = await checkFolderExists(client, folder, folderCheckTimeoutMs);
                     if (folderCheck === "failed") {
                         return { ok: false, stage: "folder", message: FOLDER_CHECK_ERROR };
                     }
@@ -208,7 +218,7 @@ export function createProjectRunner({
                     if (folder.trim().length === 0) {
                         return { ok: false, stage: "validate", message: EMPTY_FOLDER_ERROR, created: target };
                     }
-                    const folderCheck = await checkFolderExists(client, folder);
+                    const folderCheck = await checkFolderExists(client, folder, folderCheckTimeoutMs);
                     if (folderCheck === "failed") {
                         return { ok: false, stage: "folder", message: FOLDER_CHECK_ERROR, created: target };
                     }

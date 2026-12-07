@@ -201,7 +201,7 @@ test("@core double submit while in flight runs create once", async () => {
     });
 
     const first = runner.submit({ title: "Crow", ask: "", folder: "/tmp/crow" });
-    await Promise.resolve();
+    while (creates === 0) await new Promise((resolve) => setTimeout(resolve, 0));
     expect(runner.isBusy()).toBe(true);
     const second = await runner.submit({ title: "Crow", ask: "", folder: "/tmp/crow" });
     expect(second).toEqual({ ok: false, stage: "busy", message: "" });
@@ -478,4 +478,68 @@ test("@core editing the folder clears a problem only before the project exists",
     const notice = "The project was created, but its coordinator did not start: no host.";
     expect(problemAfterFolderEdit(created, notice)).toBe(notice);
     expect(problemAfterFolderEdit(created, undefined)).toBeUndefined();
+});
+
+test("@core a folder check that never answers fails at its deadline and frees the runner", async () => {
+    let creates = 0;
+    const runner = createProjectRunner({
+        client: {
+            existingFolders: () => new Promise<string[]>(() => {}),
+            projects: async () => {
+                creates += 1;
+                return { ok: true, value: { id: "proj_01J00000000000000000000004" } };
+            },
+            startProjectCoordinator: async (_projectId, workspace) => ({ ok: true, agentId: "coord-4", workspace }),
+        },
+        folderCheckTimeoutMs: 20,
+    });
+
+    expect(await runner.submit({ title: "Crow", ask: "", folder: "/tmp/crow" })).toEqual({
+        ok: false,
+        stage: "folder",
+        message: FOLDER_CHECK_ERROR,
+    });
+    expect(runner.isBusy()).toBe(false);
+    expect(creates).toBe(0);
+});
+
+test("@core a folder check that never answers on retry keeps the created project and its id", async () => {
+    const projectId = "proj_01J00000000000000000000005";
+    let creates = 0;
+    const starts: string[] = [];
+    let stall = false;
+    let startWorks = false;
+    const runner = createProjectRunner({
+        client: {
+            existingFolders: (folders) => stall ? new Promise<string[]>(() => {}) : Promise.resolve(folders),
+            projects: async () => {
+                creates += 1;
+                return { ok: true, value: { id: projectId } };
+            },
+            startProjectCoordinator: async (id, workspace) => {
+                starts.push(id);
+                return startWorks
+                    ? { ok: true, agentId: "coord-5", workspace }
+                    : { ok: false, reason: "The coordinator could not be started." };
+            },
+        },
+        folderCheckTimeoutMs: 20,
+    });
+    const fields = { title: "Crow", ask: "", folder: "/tmp/crow" };
+
+    expect((await runner.submit(fields)).ok).toBe(false);
+    stall = true;
+    expect(await runner.submit(fields)).toEqual({
+        ok: false,
+        stage: "folder",
+        message: FOLDER_CHECK_ERROR,
+        created: { id: projectId, title: "Crow" },
+    });
+    expect(runner.isBusy()).toBe(false);
+
+    stall = false;
+    startWorks = true;
+    expect((await runner.submit(fields)).ok).toBe(true);
+    expect(starts).toEqual([projectId, projectId]);
+    expect(creates).toBe(1);
 });
