@@ -49,6 +49,17 @@ export function isStartProjectCoordinatorRequest(projectId: unknown, workspace: 
         && isAbsolute(workspace);
 }
 
+function timedOut(error: unknown): boolean {
+    const name = typeof error === "object" && error !== null && "name" in error
+        ? (error as { readonly name?: unknown }).name
+        : undefined;
+    return name === "TimeoutError" || name === "AbortError";
+}
+
+function rawMessage(error: unknown): string {
+    return error instanceof Error && error.message !== "" ? error.message : NO_ANSWER;
+}
+
 async function throughHost(socketPath: string, name: string, payload: Record<string, unknown>): Promise<ProjectsResult<unknown>> {
     try {
         const value = await requestExtensionThroughHost(
@@ -61,8 +72,8 @@ async function throughHost(socketPath: string, name: string, payload: Record<str
         if (!bounded(value, MAX_REPLY_BYTES)) return { ok: false, reason: TOO_LARGE };
         return { ok: true, value };
     } catch (error) {
-        const reason = error instanceof Error && error.message !== "" ? error.message : NO_ANSWER;
-        console.warn(`Project ${name} failed: ${reason}`);
+        const reason = timedOut(error) ? NO_ANSWER_IN_TIME : rawMessage(error);
+        console.warn(`Project ${name} failed: ${rawMessage(error)}`);
         return { ok: false, reason };
     }
 }

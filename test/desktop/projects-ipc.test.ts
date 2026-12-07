@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,6 +13,15 @@ mock.module("electron", () => ({
             handlers.set(channel, handler);
         },
     },
+}));
+const realExtensionClient = await import("../../src/host/extension-request-client.ts");
+const realRequestExtension = realExtensionClient.requestExtensionThroughHost;
+let extensionOverride: ((...args: unknown[]) => Promise<unknown>) | undefined;
+mock.module("../../src/host/extension-request-client.ts", () => ({
+    ...realExtensionClient,
+    requestExtensionThroughHost: (...args: unknown[]) => extensionOverride
+        ? extensionOverride(...args)
+        : (realRequestExtension as (...rest: unknown[]) => Promise<unknown>)(...args),
 }));
 const { CHANNELS } = await import("../../clients/desktop/src/channels.ts");
 const {
@@ -437,5 +446,34 @@ test("@core coordinator socket read stops at the reply cap with a plain failure"
         await harness.waitForClose();
     } finally {
         await harness.close();
+    }
+});
+
+test("@core create timeout and abort errors become plain text and other errors keep their message", async () => {
+    handlers.clear();
+    registerProjectHandlers({
+        socketPath: () => "/tmp/host.sock",
+        fromWindow: () => true,
+    });
+    const handler = handlers.get(CHANNELS.projects);
+    if (handler === undefined) throw new Error("The projects handler was not registered.");
+    const event = { sender: {}, senderFrame: undefined };
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+        for (const name of ["TimeoutError", "AbortError"]) {
+            extensionOverride = async () => { throw new DOMException("The operation was aborted due to timeout", name); };
+            expect(await handler(event, "create", { title: "Crow chart" })).toEqual({
+                ok: false,
+                reason: "The host did not answer in time.",
+            });
+        }
+        extensionOverride = async () => { throw new Error("host connection closed"); };
+        expect(await handler(event, "create", { title: "Crow chart" })).toEqual({
+            ok: false,
+            reason: "host connection closed",
+        });
+    } finally {
+        extensionOverride = undefined;
+        warn.mockRestore();
     }
 });
