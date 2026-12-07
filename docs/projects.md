@@ -380,10 +380,11 @@ title is refused on Create. A title is at most 200 bytes and an ask at most
 Create makes the project first with `vera.projects` `create`, then starts its
 coordinator in the chosen folder with `start_project_coordinator`. A double
 click makes one project because Create is disabled while the request runs. The
-new project joins the Projects group at once, and its coordinator opens the
-same way a project row click does: Artifacts in the center with
-`?session=<coordinator session id>` and Chat in the right pane. Escape and a
-click outside the dialog close it without creating anything.
+new project joins the Projects group when the coordinator start returns, and a
+successful start opens its coordinator the same way a project row click does:
+Artifacts in the center with `?session=<coordinator session id>` and Chat in
+the right pane. Escape and a click outside the dialog close it without
+creating anything.
 
 A failed request keeps everything typed and shows one message. An empty title,
 a title over 200 bytes, an ask over 2 KiB and a folder that does not exist are
