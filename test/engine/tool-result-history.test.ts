@@ -630,7 +630,9 @@ test("the budget stubs the oldest result before touching a fresh read", async ()
             spilled("call-read", "read", read, spillPath),
         );
         const texts = resultTexts(assembleAgedToolResults(entries, {
-            ...PRESSURED,
+            ageAfterTurns: 1,
+            // Above the 60% trim gate for Turn 0 (~800 tokens), below its 75% active-turn mark until Turn 1's read lands.
+            capacity: 1_200,
             budgetBytes: 7_600,
         }));
 
@@ -692,7 +694,9 @@ test("@core budget trimming holds still while the excess stays inside one step",
     };
     const stubsAt = (lengths: readonly number[]) => resultTexts(
         assembleAgedToolResults(sized(lengths), {
-            ...PRESSURED,
+            ageAfterTurns: 1,
+            // Above the 60% trim gate (~1,250 tokens), below the 75% active-turn mark so budget steps alone decide.
+            capacity: 2_000,
             budgetBytes: 4_000,
         }),
     ).map((text) => text.startsWith("[vera] Stub"));
@@ -1056,6 +1060,101 @@ function call(
         },
     };
 }
+
+test("@core active-turn stubs stay intact when a mid-turn steer message arrives", () => {
+    const entries: { readonly message: ModelMessage }[] = [user("start")];
+    const policy = { capacity: 204_800, overheadTokens: 15_000, budgetBytes: 204_800 };
+    for (let step = 0; step < 8; step += 1) {
+        const id = `step-${step}`;
+        entries.push(call(id, "read"), {
+            message: {
+                role: "tool_result",
+                toolCallId: id,
+                toolName: "read",
+                content: [{ type: "text", text: "x".repeat(90_000) }],
+                isError: false,
+            },
+        });
+    }
+    const before = assembleAgedToolResults(entries, policy, null);
+    expect(resultTexts(before)[0]).toContain("Stub for older read");
+
+    entries.push({
+        message: {
+            role: "user",
+            content: [{ type: "text", text: "check the other file too" }],
+            arrivedDuringTurn: true,
+        },
+    });
+    const afterSteer = assembleAgedToolResults(entries, policy, null);
+    expect(JSON.stringify(afterSteer.slice(0, before.length))).toBe(JSON.stringify(before));
+    expect(resultTexts(afterSteer)[0]).toContain("Stub for older read");
+});
+
+test("@core active-turn stubs stay intact across the next user message and pendingUserTurns preflight", () => {
+    const entries: { readonly message: ModelMessage }[] = [user("plan the work")];
+    const policy = { capacity: 204_800, overheadTokens: 15_000, budgetBytes: 204_800 };
+    for (let step = 0; step < 8; step += 1) {
+        const id = `step-${step}`;
+        entries.push(call(id, "read"), {
+            message: {
+                role: "tool_result",
+                toolCallId: id,
+                toolName: "read",
+                content: [{ type: "text", text: "x".repeat(90_000) }],
+                isError: false,
+            },
+        });
+    }
+    entries.push(assistant("ready to proceed"));
+    const beforeNext = assembleAgedToolResults(entries, policy, null);
+    expect(resultTexts(beforeNext)[0]).toContain("Stub for older read");
+
+    const preflight = assembleAgedToolResults(entries, {
+        ...policy,
+        pendingUserTurns: 1,
+    }, null);
+    expect(JSON.stringify(preflight)).toBe(JSON.stringify(beforeNext));
+
+    entries.push(user("go ahead"));
+    const afterNext = assembleAgedToolResults(entries, policy, null);
+    expect(JSON.stringify(afterNext.slice(0, beforeNext.length))).toBe(JSON.stringify(beforeNext));
+    expect(resultTexts(afterNext)[0]).toContain("Stub for older read");
+});
+
+test("@core pendingOverheadTokens does not shift earlier active-turn stubs during preflight", () => {
+    const entries: { readonly message: ModelMessage }[] = [user("plan")];
+    const policy = { capacity: 100_000, overheadTokens: 15_000, budgetBytes: 1_000_000 };
+    for (let step = 0; step < 5; step += 1) {
+        const id = `p-${step}`;
+        entries.push(call(id, "read"), {
+            message: {
+                role: "tool_result",
+                toolCallId: id,
+                toolName: "read",
+                content: [{ type: "text", text: "x".repeat(70_000) }],
+                isError: false,
+            },
+        });
+    }
+    const committed = assembleAgedToolResults(entries, policy, null);
+    const committedStubs = resultTexts(committed).map((text) =>
+        text.includes("Stub for older read")
+    );
+    const preflight = assembleAgedToolResults(entries, {
+        ...policy,
+        pendingUserTurns: 1,
+        pendingOverheadTokens: 40_000,
+    }, null);
+    const preflightStubs = resultTexts(preflight).map((text) =>
+        text.includes("Stub for older read")
+    );
+    committedStubs.forEach((wasStub, index) => {
+        if (wasStub) {
+            expect(preflightStubs[index]).toBe(true);
+        }
+    });
+});
 
 test("the total tool-result budget follows the window and keeps the flat value when unknown", () => {
     expect(toolResultTotalBudgetBytes(undefined)).toBe(TOOL_RESULT_TOTAL_BUDGET_BYTES);
