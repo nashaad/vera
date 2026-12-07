@@ -1,10 +1,17 @@
-import { memo, useMemo } from "react";
+import { memo, useCallback, useMemo, useRef, useState, type MouseEvent } from "react";
 
-import { ChevronRightIcon, PinIcon, PinOffIcon, ProjectIcon } from "../components/Icons.tsx";
+import { PROJECT_ROW_ICON, projectRowMenu } from "../commands/project-row-menu.ts";
+import { ChevronRightIcon, MoreIcon, PinIcon, PinOffIcon } from "../components/Icons.tsx";
 import { useRouter } from "../pages/router.tsx";
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
 import { relativeTime, type SessionRow, type SessionStatus } from "../protocol/sessions.ts";
+import type { SavedSessionTags, SessionIcon as ChosenIcon } from "../protocol/session-tags.ts";
+import { SessionIcon } from "../session/SessionIcon.tsx";
+import { generatedSessionGlyph } from "../session/session-glyphs.ts";
+import { SessionIconPicker } from "../session/SessionIconPicker.tsx";
+import { setSessionTagIcon } from "../state/useSessionTags.ts";
 import type { WorkDetails } from "../state/useWorkDetails.ts";
+import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { canShowMoreProjects, MAX_PROJECTS, projectListCapped, showMoreProjects, type ProjectsState } from "./store.ts";
 import { projectCoordinator, projectRowFor, projectStatus, projectThread, projectThreads, PROJECT_THREAD_PAGE, type ProjectRowLookup, type ProjectThread } from "./threadRows.ts";
 
@@ -17,6 +24,7 @@ export interface ProjectsViewProps {
     readonly pinned: readonly string[];
     // Pinned rows in pin order, including rows read by id outside the loaded pages.
     readonly pinnedProjects: readonly ProjectSummary[];
+    readonly tags: SavedSessionTags;
     readonly expanded: ReadonlySet<string>;
     readonly threadLimits: ReadonlyMap<string, number>;
     readonly onToggleProject: (id: string) => void;
@@ -88,8 +96,16 @@ function timeKey(project: ProjectSummary, rows: ProjectRowLookup, details: WorkD
     return parts.join("\u0000");
 }
 
-export function sameProjectRow(prev: ProjectsViewProps & { readonly project: ProjectSummary }, next: ProjectsViewProps & { readonly project: ProjectSummary }): boolean {
+function sameIcon(prev: ChosenIcon, next: ChosenIcon): boolean {
+    if (prev === next) return true;
+    if (prev.kind === "emoji") return next.kind === "emoji" && prev.emoji === next.emoji;
+    return next.kind === "glyph" && prev.glyph === next.glyph && prev.color === next.color;
+}
+
+export function sameProjectRow(prev: ProjectRowProps, next: ProjectRowProps): boolean {
     if (prev.project !== next.project) return false;
+    if (!sameIcon(prev.icon, next.icon)) return false;
+    if (prev.onOpenIconPicker !== next.onOpenIconPicker) return false;
     const id = prev.project.id;
     if (prev.expanded.has(id) !== next.expanded.has(id)) return false;
     if (prev.pinned.includes(id) !== next.pinned.includes(id)) return false;
@@ -108,8 +124,10 @@ export function sameProjectRow(prev: ProjectsViewProps & { readonly project: Pro
         === timeKey(next.project, next.rows, next.details, next.now, limit);
 }
 
-function ProjectRowView({ project, ...props }: ProjectsViewProps & { readonly project: ProjectSummary }) {
+function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRowProps) {
     const { route } = useRouter();
+    const rowRef = useRef<HTMLButtonElement>(null);
+    const [menu, setMenu] = useState<{ readonly x: number; readonly y: number }>();
     const sessions = project.sessions;
     const rows = useMemo(() => projectRowMap(project, props.rows, props.details), [project, sessions, props.rows, props.details]);
     const threads = projectThreads(project);
@@ -121,6 +139,13 @@ function ProjectRowView({ project, ...props }: ProjectsViewProps & { readonly pr
     const label = [project.title, statusLabel(status)].filter((part) => part !== undefined).join(", ");
     const limit = props.threadLimits.get(project.id) ?? PROJECT_THREAD_PAGE;
     const shown = threads.slice(0, limit).map((ref) => projectThread(ref, rows));
+    const more = (event: MouseEvent<HTMLButtonElement>): void => {
+        const box = event.currentTarget.getBoundingClientRect();
+        setMenu({ x: box.left, y: box.bottom });
+    };
+    const runMenu = (command: string): void => {
+        if (command === PROJECT_ROW_ICON && rowRef.current !== null) onOpenIconPicker(project.id, rowRef.current);
+    };
     return (
         <li className="session-item project-item" data-nested="false" data-depth="0" data-last="false">
             <div className="session-line">
@@ -138,6 +163,7 @@ function ProjectRowView({ project, ...props }: ProjectsViewProps & { readonly pr
                 )}
                 <button
                     type="button"
+                    ref={rowRef}
                     className="session-row project-row"
                     data-project={project.id}
                     data-status={status}
@@ -149,13 +175,24 @@ function ProjectRowView({ project, ...props }: ProjectsViewProps & { readonly pr
                         if (coordinator !== undefined) props.onOpenProject(project);
                     }}
                 >
-                    <ProjectIcon className="session-row-icon" />
+                    <SessionIcon sessionId={project.id} subagent={false} icon={icon} className="session-row-icon" />
                     <span className="session-name">{project.title}</span>
                 </button>
                 <span className="session-line-spacer" />
                 <StatusMark status={status} />
                 {status === "idle" ? <span className="session-time">{relativeTime(project.updated_at, props.now)}</span> : null}
-                <span className="session-more-slot" />
+                <span className="session-more-slot">
+                    <button
+                        type="button"
+                        className="session-more project-more"
+                        aria-label={`${project.title} menu`}
+                        aria-haspopup="menu"
+                        title="Project menu"
+                        onClick={more}
+                    >
+                        <MoreIcon />
+                    </button>
+                </span>
                 <button
                     type="button"
                     className="session-pin project-pin"
@@ -187,17 +224,64 @@ function ProjectRowView({ project, ...props }: ProjectsViewProps & { readonly pr
                     ) : null}
                 </ul>
             ) : null}
+            {menu === undefined ? null : (
+                <ContextMenu
+                    x={menu.x}
+                    y={menu.y}
+                    entries={projectRowMenu()}
+                    onRun={runMenu}
+                    onClose={() => setMenu(undefined)}
+                />
+            )}
         </li>
     );
 }
 
 export const ProjectRow = memo(ProjectRowView, sameProjectRow);
 
-function ProjectRows(props: ProjectsViewProps) {
+interface ProjectRowProps extends Omit<ProjectsViewProps, "tags" | "projects"> {
+    readonly project: ProjectSummary;
+    readonly icon: ChosenIcon;
+    readonly onOpenIconPicker: (id: string, anchor: HTMLElement) => void;
+}
+
+interface ProjectRowsProps extends ProjectsViewProps {
+    readonly projects: readonly ProjectSummary[];
+}
+
+function ProjectRows({ projects, tags, ...props }: ProjectRowsProps) {
+    const [picker, setPicker] = useState<{ readonly id: string; readonly anchor: HTMLElement }>();
+    const openPicker = useCallback((id: string, anchor: HTMLElement) => setPicker({ id, anchor }), []);
+    const closePicker = useCallback(() => setPicker(undefined), []);
     return (
-        <ul className="session-list project-list">
-            {props.projects.map((project) => <ProjectRow key={project.id} project={project} {...props} />)}
-        </ul>
+        <>
+            <ul className="session-list project-list">
+                {projects.map((project) => {
+                    const tag = Object.hasOwn(tags.sessions, project.id) ? tags.sessions[project.id] : undefined;
+                    return (
+                        <ProjectRow
+                            key={project.id}
+                            {...props}
+                            project={project}
+                            icon={tag?.icon ?? generatedSessionGlyph(project.id)}
+                            onOpenIconPicker={openPicker}
+                        />
+                    );
+                })}
+            </ul>
+            {picker === undefined ? null : (
+                <SessionIconPicker
+                    anchor={picker.anchor}
+                    recent={tags.recent}
+                    label="Change icon"
+                    onPick={(icon) => {
+                        setSessionTagIcon(picker.id, icon);
+                        setPicker(undefined);
+                    }}
+                    onClose={closePicker}
+                />
+            )}
+        </>
     );
 }
 

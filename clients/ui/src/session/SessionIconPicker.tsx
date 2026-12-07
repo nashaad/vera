@@ -11,6 +11,7 @@ interface SessionIconPickerProps {
     recent: readonly SessionIcon[];
     onPick: (icon: SessionIcon | undefined) => void;
     onClose: () => void;
+    label?: string;
 }
 
 const CATEGORIES = [
@@ -25,7 +26,7 @@ const CATEGORIES = [
 ] as const;
 const PAGE = 120;
 
-export function SessionIconPicker({ anchor, recent, onPick, onClose }: SessionIconPickerProps) {
+export function SessionIconPicker({ anchor, recent, onPick, onClose, label = "Change session icon" }: SessionIconPickerProps) {
     const [tab, setTab] = useState<"emoji" | "glyph">("emoji");
     const [data, setData] = useState<readonly EmojiEntry[]>([]);
     const [support, setSupport] = useState<EmojiSupport>();
@@ -127,7 +128,7 @@ export function SessionIconPicker({ anchor, recent, onPick, onClose }: SessionIc
         }
     }, [tab, data, query, recent, pages, color, tone]);
 
-    return createPortal(<div ref={root} className="session-icon-picker" role="dialog" aria-label="Change session icon" style={{ left: position.left, top: position.top }}>
+    return createPortal(<div ref={root} className="session-icon-picker" role="dialog" aria-label={label} style={{ left: position.left, top: position.top }}>
         <div className="session-icon-picker-header">
             <div role="tablist" aria-label="Icon type">
                 <button type="button" role="tab" aria-selected={tab === "emoji"} onClick={() => { setTab("emoji"); setPages({}); }}>Emoji</button>

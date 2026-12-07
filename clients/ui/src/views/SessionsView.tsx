@@ -547,6 +547,7 @@ export function SessionsView({ visible }: ViewProps) {
         now,
         pinned: projectPins,
         pinnedProjects: pinnedProjectRows,
+        tags,
         expanded: expandedProjects,
         threadLimits: projectThreadLimits,
         onToggleProject: toggleProject,
