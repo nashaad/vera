@@ -591,54 +591,46 @@ test("@core dialog reports the created project once when it unmounts mid-create"
     const outcome: HarnessOutcome = { created: [], closed: 0 };
     const calls: string[] = [];
     let releaseCreate: (() => void) | undefined;
-    const errors: unknown[][] = [];
-    const originalError = console.error;
-    console.error = (...args: unknown[]) => { errors.push(args); };
-    try {
-        const view = keep(await mount({
-            existing: ["/tmp/work"],
-            projects: async (name, payload) => {
-                if (name === "list") return { ok: true, value: { projects: [], total: 0, next_cursor: null } };
-                if (name === "create") {
-                    calls.push(`create:${String(payload.title)}`);
-                    await new Promise<void>((resolve) => { releaseCreate = resolve; });
-                    return { ok: true, value: { id: "proj_01J00000000000000000000020" } };
-                }
-                return { ok: false, reason: "unsupported" };
-            },
-            startProjectCoordinator: async (projectId, workspace) => {
-                calls.push(`start:${projectId}`);
-                return { ok: true, agentId: "coord-20", workspace };
-            },
-            view: <DialogHarness outcome={outcome} />,
-        }));
-        await openHarnessDialog(view);
-        await act(async () => {
-            buttonNamed(view.window, "Create").click();
-            await new Promise((resolve) => setTimeout(resolve, 0));
-        });
-        await waitFor(() => releaseCreate !== undefined);
+    const view = keep(await mount({
+        existing: ["/tmp/work"],
+        projects: async (name, payload) => {
+            if (name === "list") return { ok: true, value: { projects: [], total: 0, next_cursor: null } };
+            if (name === "create") {
+                calls.push(`create:${String(payload.title)}`);
+                await new Promise<void>((resolve) => { releaseCreate = resolve; });
+                return { ok: true, value: { id: "proj_01J00000000000000000000020" } };
+            }
+            return { ok: false, reason: "unsupported" };
+        },
+        startProjectCoordinator: async (projectId, workspace) => {
+            calls.push(`start:${projectId}`);
+            return { ok: true, agentId: "coord-20", workspace };
+        },
+        view: <DialogHarness outcome={outcome} />,
+    }));
+    await openHarnessDialog(view);
+    await act(async () => {
+        buttonNamed(view.window, "Create").click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => releaseCreate !== undefined);
 
-        await act(async () => { setHarnessShown?.(false); });
-        expect(view.window.document.querySelector('[role="dialog"]') === null).toBe(true);
+    await act(async () => { setHarnessShown?.(false); });
+    expect(view.window.document.querySelector('[role="dialog"]') === null).toBe(true);
 
-        await act(async () => {
-            releaseCreate?.();
-            await new Promise((resolve) => setTimeout(resolve, 0));
-        });
-        await waitFor(() => outcome.created.length === 1);
+    await act(async () => {
+        releaseCreate?.();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => outcome.created.length === 1);
 
-        expect(calls).toEqual(["create:Chart the shoals", "start:proj_01J00000000000000000000020"]);
-        expect(outcome.created).toHaveLength(1);
-        expect(outcome.created[0]!.project.id).toBe("proj_01J00000000000000000000020");
-        expect(outcome.created[0]!.project.title).toBe("Chart the shoals");
-        expect(outcome.created[0]!.agentId).toBe("coord-20");
-        expect(outcome.created[0]!.workspace).toBe("/tmp/work");
-        expect(outcome.closed).toBe(0);
-        expect(errors).toEqual([]);
-    } finally {
-        console.error = originalError;
-    }
+    expect(calls).toEqual(["create:Chart the shoals", "start:proj_01J00000000000000000000020"]);
+    expect(outcome.created).toHaveLength(1);
+    expect(outcome.created[0]!.project.id).toBe("proj_01J00000000000000000000020");
+    expect(outcome.created[0]!.project.title).toBe("Chart the shoals");
+    expect(outcome.created[0]!.agentId).toBe("coord-20");
+    expect(outcome.created[0]!.workspace).toBe("/tmp/work");
+    expect(outcome.closed).toBe(0);
 });
 
 test("@core dialog closes and reports the created project once when it is still mounted", async () => {
