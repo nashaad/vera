@@ -79,7 +79,7 @@ export async function requestCoordinatorThroughSocket(
     workspace: string,
     signal: AbortSignal,
 ): Promise<unknown> {
-    const connection = await connectHost({ socketPath, signal });
+    const connection = await connectHost({ socketPath, signal, maxLineBytes: MAX_COORDINATOR_REPLY_BYTES });
     let abort: (() => void) | undefined;
     try {
         const cancelled = new Promise<never>((_, reject) => {

@@ -405,3 +405,20 @@ test("@core coordinator start reply caps the whole reply and both strings", asyn
         async () => ({ type: "agent_ready", agent_id: "coord-1", workspace: hugeWorkspace }),
     )).toEqual({ ok: false, reason: "The host did not answer the project request." });
 });
+
+test("@core coordinator socket read stops at the reply cap with a plain failure", async () => {
+    const harness = await hostSocket(() => ({
+        type: "agent_ready",
+        agent_id: "a".repeat(70 * 1024),
+        workspace: "/tmp/crow",
+    }));
+    try {
+        const result = await startProjectCoordinatorThroughIpc(harness.socketPath, "project-1", "/tmp/crow");
+        expect(result.ok).toBe(false);
+        if (result.ok) throw new Error("An oversized reply was accepted.");
+        expect(result.reason).toContain("line exceeds maximum size");
+        await harness.waitForClose();
+    } finally {
+        await harness.close();
+    }
+});
