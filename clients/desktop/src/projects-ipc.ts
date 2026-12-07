@@ -19,6 +19,7 @@ const INVALID = "Invalid project request.";
 const INVALID_COORDINATOR = "Invalid project coordinator request.";
 const TOO_LARGE = "The project reply is too large.";
 const NO_ANSWER = "The host did not answer the project request.";
+const NO_ANSWER_IN_TIME = "The host did not answer in time.";
 const COORDINATOR_FAILED = "The coordinator could not be started.";
 const COORDINATOR_TIMEOUT_MS = 20_000;
 
@@ -130,7 +131,12 @@ export async function startProjectCoordinatorThroughIpc(
         }
         return { ok: true, agentId: reply.agent_id, workspace: reply.workspace };
     } catch (error) {
-        const reason = error instanceof Error && error.message !== "" ? error.message : NO_ANSWER;
+        const name = typeof error === "object" && error !== null && "name" in error
+            ? (error as { readonly name?: unknown }).name
+            : undefined;
+        const reason = name === "TimeoutError" || name === "AbortError"
+            ? NO_ANSWER_IN_TIME
+            : error instanceof Error && error.message !== "" ? error.message : NO_ANSWER;
         console.warn(`Project start_project_coordinator failed: ${reason}`);
         return { ok: false, reason };
     }

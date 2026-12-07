@@ -367,25 +367,42 @@ test("@core registered project handlers report a broken host connection for crea
     }
 });
 
-test("@core coordinator socket request rejects and closes its connection when the host hangs", async () => {
+test("@core coordinator socket abort maps to plain text and closes its connection", async () => {
     const harness = await hostSocket(() => undefined);
     try {
-        let error: unknown;
-        try {
-            await requestCoordinatorThroughSocket(
-                harness.socketPath,
-                "project-1",
-                "/tmp/crow",
+        const result = await startProjectCoordinatorThroughIpc(
+            harness.socketPath,
+            "project-1",
+            "/tmp/crow",
+            (socketPath, projectId, workspace) => requestCoordinatorThroughSocket(
+                socketPath,
+                projectId,
+                workspace,
                 AbortSignal.timeout(100),
-            );
-        } catch (caught) {
-            error = caught;
-        }
-        expect(error).toBeDefined();
+            ),
+        );
+        expect(result).toEqual({ ok: false, reason: "The host did not answer in time." });
         await harness.waitForClose();
     } finally {
         await harness.close();
     }
+});
+
+test("@core timeout and abort errors become plain text and other errors keep their message", async () => {
+    for (const name of ["TimeoutError", "AbortError"]) {
+        expect(await startProjectCoordinatorThroughIpc(
+            "/tmp/host.sock",
+            "project-1",
+            "/tmp/crow",
+            async () => { throw new DOMException("The operation was aborted due to timeout", name); },
+        )).toEqual({ ok: false, reason: "The host did not answer in time." });
+    }
+    expect(await startProjectCoordinatorThroughIpc(
+        "/tmp/host.sock",
+        "project-1",
+        "/tmp/crow",
+        async () => { throw new Error("host connection closed"); },
+    )).toEqual({ ok: false, reason: "host connection closed" });
 });
 
 test("@core coordinator start reply caps the whole reply and both strings", async () => {
