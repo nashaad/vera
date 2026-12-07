@@ -8,13 +8,17 @@ import { MAX_FOLDER_CHECKS } from "../../clients/ui/src/protocol/bridge.ts";
 import {
     ASK_LIMIT_ERROR,
     coordinatorStartErrorMessage,
+    CREATE_FAILED_ERROR,
     createProjectRunner,
     defaultProjectFolder,
     EMPTY_FOLDER_ERROR,
     EMPTY_TITLE_ERROR,
     fallbackProjectSessionRow,
     FOLDER_CHECK_ERROR,
+    HOST_UNAVAILABLE_ERROR,
+    INVALID_CREATE_REPLY_ERROR,
     latestHomeRoute,
+    mapCreateProjectError,
     MISSING_FOLDER_ERROR,
     PROJECT_CAP_ERROR,
     projectFolderCandidates,
@@ -310,6 +314,13 @@ test("@core defaultProjectFolder prefers remembered New Chat folder, then newest
     })).toBe("");
 });
 
+test("@core mapCreateProjectError maps empty, title and ask messages and keeps the host message", () => {
+    expect(mapCreateProjectError("")).toBe(CREATE_FAILED_ERROR);
+    expect(mapCreateProjectError("title must be 200 bytes or less")).toBe(TITLE_LIMIT_ERROR);
+    expect(mapCreateProjectError("ask exceeds 2048 bytes")).toBe(ASK_LIMIT_ERROR);
+    expect(mapCreateProjectError("The host is not running.")).toBe("The host is not running.");
+});
+
 test("@core folder check failure gets its own message and sends no create request", async () => {
     let creates = 0;
     const runner = createProjectRunner({
@@ -331,6 +342,78 @@ test("@core folder check failure gets its own message and sends no create reques
         message: FOLDER_CHECK_ERROR,
     });
     expect(creates).toBe(0);
+});
+
+test("@core invalid reply, rejected requests, and no client map to their messages", async () => {
+    let starts = 0;
+    const invalid = createProjectRunner({
+        client: {
+            existingFolders: async (folders) => folders,
+            projects: async () => ({ ok: true, value: {} }),
+            startProjectCoordinator: async () => {
+                starts += 1;
+                return { ok: true, agentId: "coord-1", workspace: "/tmp/crow" };
+            },
+        },
+    });
+    expect(await invalid.submit({ title: "Crow", ask: "", folder: "/tmp/crow" })).toEqual({
+        ok: false,
+        stage: "create",
+        message: INVALID_CREATE_REPLY_ERROR,
+    });
+    expect(starts).toBe(0);
+
+    const rejectedCreate = createProjectRunner({
+        client: {
+            existingFolders: async (folders) => folders,
+            projects: async () => {
+                throw new Error("The host connection closed.");
+            },
+            startProjectCoordinator: async () => {
+                starts += 1;
+                return { ok: true, agentId: "coord-1", workspace: "/tmp/crow" };
+            },
+        },
+    });
+    expect(await rejectedCreate.submit({ title: "Crow", ask: "", folder: "/tmp/crow" })).toEqual({
+        ok: false,
+        stage: "create",
+        message: "The host connection closed.",
+    });
+    expect(starts).toBe(0);
+
+    const noClient = createProjectRunner({ client: undefined });
+    expect(await noClient.submit({ title: "Crow", ask: "", folder: "/tmp/crow" })).toEqual({
+        ok: false,
+        stage: "create",
+        message: HOST_UNAVAILABLE_ERROR,
+    });
+
+    const noCheck = createProjectRunner({
+        client: {
+            projects: async () => ({ ok: true, value: { id: "proj_01J00000000000000000000011" } }),
+            startProjectCoordinator: async (_id, workspace) => ({ ok: true, agentId: "coord-11", workspace }),
+        },
+    });
+    expect((await noCheck.submit({ title: "Crow", ask: "", folder: "/tmp/crow" })).ok).toBe(true);
+
+    const rejectedStart = createProjectRunner({
+        client: {
+            existingFolders: async (folders) => folders,
+            projects: async () => ({ ok: true, value: { id: "proj_01J00000000000000000000012" } }),
+            startProjectCoordinator: async () => {
+                throw new Error("The host connection closed.");
+            },
+        },
+    });
+    expect(await rejectedStart.submit({ title: "Crow", ask: "", folder: "/tmp/crow" })).toEqual({
+        ok: false,
+        stage: "start",
+        message: "The project was created, but its coordinator did not start: The host connection closed.",
+        created: { id: "proj_01J00000000000000000000012", title: "Crow" },
+    });
+    expect(rejectedStart.isBusy()).toBe(false);
+    expect(rejectedStart.createdProject()).toEqual({ id: "proj_01J00000000000000000000012", title: "Crow" });
 });
 
 test("@core project folder candidates keep the current folder, the remembered one, then newest choices once", () => {
@@ -365,3 +448,26 @@ test("@core fallback project session row names the coordinator after the project
     });
 });
 
+test("@core retry with an empty folder keeps the created project and does not start again", async () => {
+    let starts = 0;
+    const runner = createProjectRunner({
+        client: {
+            existingFolders: async (folders) => folders,
+            projects: async () => ({ ok: true, value: { id: "proj_01J00000000000000000000014" } }),
+            startProjectCoordinator: async () => {
+                starts += 1;
+                return { ok: false, reason: "Session workspace is unavailable: /tmp/bad" };
+            },
+        },
+    });
+
+    expect((await runner.submit({ title: "Crow", ask: "", folder: "/tmp/bad" })).ok).toBe(false);
+    expect(starts).toBe(1);
+    expect(await runner.submit({ title: "Crow", ask: "", folder: "  " })).toEqual({
+        ok: false,
+        stage: "validate",
+        message: EMPTY_FOLDER_ERROR,
+        created: { id: "proj_01J00000000000000000000014", title: "Crow" },
+    });
+    expect(starts).toBe(1);
+});

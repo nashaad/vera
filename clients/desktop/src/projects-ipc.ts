@@ -73,7 +73,7 @@ export type StartProjectCoordinatorRequester = (
     signal: AbortSignal,
 ) => Promise<unknown>;
 
-async function requestCoordinatorThroughSocket(
+export async function requestCoordinatorThroughSocket(
     socketPath: string,
     projectId: string,
     workspace: string,

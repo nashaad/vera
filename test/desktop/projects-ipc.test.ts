@@ -1,4 +1,8 @@
 import { expect, mock, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { parseProjectCreate, parseProjectList, parseProjectRecord, type ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 
@@ -15,8 +19,60 @@ const {
     isProjectRequest,
     isStartProjectCoordinatorRequest,
     registerProjectHandlers,
+    requestCoordinatorThroughSocket,
     startProjectCoordinatorThroughIpc,
 } = await import("../../clients/desktop/src/projects-ipc.ts");
+
+interface HostSocketHarness {
+    readonly socketPath: string;
+    readonly requests: Record<string, unknown>[];
+    waitForClose(timeoutMs?: number): Promise<void>;
+    close(): Promise<void>;
+}
+
+async function hostSocket(respond: (request: Record<string, unknown>, socket: Socket) => unknown): Promise<HostSocketHarness> {
+    const directory = await mkdtemp(join(tmpdir(), "vera-projects-ipc-"));
+    const socketPath = join(directory, "host.sock");
+    const requests: Record<string, unknown>[] = [];
+    const sockets = new Set<Socket>();
+    const server = createServer((socket) => {
+        sockets.add(socket);
+        socket.on("error", () => {});
+        socket.on("close", () => sockets.delete(socket));
+        let buffer = "";
+        socket.on("data", (chunk) => {
+            buffer += chunk.toString("utf8");
+            let newline = buffer.indexOf("\n");
+            while (newline >= 0) {
+                const line = buffer.slice(0, newline);
+                buffer = buffer.slice(newline + 1);
+                newline = buffer.indexOf("\n");
+                if (line.length === 0) continue;
+                const request = JSON.parse(line) as Record<string, unknown>;
+                requests.push(request);
+                const reply = respond(request, socket);
+                if (reply !== undefined) socket.write(`${JSON.stringify(reply)}\n`);
+            }
+        });
+    });
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+    return {
+        socketPath,
+        requests,
+        waitForClose: async (timeoutMs = 2_000) => {
+            const start = Date.now();
+            while (sockets.size > 0) {
+                if (Date.now() - start > timeoutMs) throw new Error("The host socket did not close.");
+                await new Promise((resolve) => setTimeout(resolve, 10));
+            }
+        },
+        close: async () => {
+            for (const socket of sockets) socket.destroy();
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+            await rm(directory, { recursive: true, force: true });
+        },
+    };
+}
 
 test("@core project requests accept list, get, create and a small plain body", () => {
     expect(isProjectRequest("list", { limit: 50, sessions: true })).toBe(true);
@@ -243,6 +299,94 @@ test("@core project record parsing bounds sessions and values", () => {
         .toBeUndefined();
 });
 
+test("@core registered project handlers reach a real host socket for create and start", async () => {
+    const projectId = "proj_01J00000000000000000000021";
+    const harness = await hostSocket((request) => {
+        if (request.type === "extension_request") {
+            return { type: "extension_response", value: { id: projectId } };
+        }
+        if (request.type === "start_project_coordinator") {
+            return { type: "agent_ready", agent_id: "coord-21", workspace: "/tmp/crow" };
+        }
+        return undefined;
+    });
+    try {
+        handlers.clear();
+        const frame = {};
+        registerProjectHandlers({ socketPath: () => harness.socketPath, fromWindow: () => true });
+        const projectsHandler = handlers.get(CHANNELS.projects)!;
+        const coordinatorHandler = handlers.get(CHANNELS.projectStartCoordinator)!;
+        const event = { sender: { ok: true, mainFrame: frame }, senderFrame: frame };
+
+        expect(await projectsHandler(event, "create", { title: "Crow" })).toEqual({
+            ok: true,
+            value: { id: projectId },
+        });
+        expect(await coordinatorHandler(event, projectId, "/tmp/crow")).toEqual({
+            ok: true,
+            agentId: "coord-21",
+            workspace: "/tmp/crow",
+        });
+        expect(harness.requests[0]).toMatchObject({
+            type: "extension_request",
+            extensionId: "vera.projects",
+            name: "create",
+            payload: { title: "Crow" },
+        });
+        expect(harness.requests[1]).toEqual({
+            type: "start_project_coordinator",
+            project_id: projectId,
+            workspace: "/tmp/crow",
+        });
+    } finally {
+        await harness.close();
+    }
+});
+
+test("@core registered project handlers report a broken host connection for create and start", async () => {
+    const harness = await hostSocket((_request, socket) => {
+        socket.destroy();
+        return undefined;
+    });
+    try {
+        handlers.clear();
+        const frame = {};
+        registerProjectHandlers({ socketPath: () => harness.socketPath, fromWindow: () => true });
+        const projectsHandler = handlers.get(CHANNELS.projects)!;
+        const coordinatorHandler = handlers.get(CHANNELS.projectStartCoordinator)!;
+        const event = { sender: { ok: true, mainFrame: frame }, senderFrame: frame };
+
+        const createResult = await projectsHandler(event, "create", { title: "Crow" }) as { ok: boolean; reason: string };
+        expect(createResult.ok).toBe(false);
+        expect(createResult.reason).toContain("host connection closed");
+        const startResult = await coordinatorHandler(event, "project-1", "/tmp/crow") as { ok: boolean; reason: string };
+        expect(startResult.ok).toBe(false);
+        expect(startResult.reason).toContain("host connection closed");
+    } finally {
+        await harness.close();
+    }
+});
+
+test("@core coordinator socket request rejects and closes its connection when the host hangs", async () => {
+    const harness = await hostSocket(() => undefined);
+    try {
+        let error: unknown;
+        try {
+            await requestCoordinatorThroughSocket(
+                harness.socketPath,
+                "project-1",
+                "/tmp/crow",
+                AbortSignal.timeout(100),
+            );
+        } catch (caught) {
+            error = caught;
+        }
+        expect(error).toBeDefined();
+        await harness.waitForClose();
+    } finally {
+        await harness.close();
+    }
+});
 
 test("@core coordinator start reply caps the whole reply and both strings", async () => {
     const hugeAgent = "a".repeat(70 * 1024);
