@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
 import {
     ANY_PROVIDER,
-    cutoffLabel,
     entryKey,
     fromProvider,
     modelFacts,
@@ -17,7 +16,6 @@ function entry(overrides: Partial<ModelEntry> = {}): ModelEntry {
         provider: "vera-test",
         model: "fast-one",
         label: "Fast One",
-        onPareto: false,
         verified: true,
         hidden: false,
         recommended: false,
@@ -50,10 +48,9 @@ describe("modelFacts", () => {
         expect(value(rows, "Listed price")).toBe("$3 in, $15 out");
     });
 
-    test("reports a missing price, score and context as not listed", () => {
+    test("reports a missing price and context as not listed", () => {
         const rows = modelFacts(entry(), false);
         expect(value(rows, "Blended price")).toBe("Not listed");
-        expect(value(rows, "WA score")).toBe("Not listed");
         expect(value(rows, "Context")).toBe("Not listed");
     });
 
@@ -70,11 +67,6 @@ describe("modelFacts", () => {
         expect(value(modelFacts(entry({ imageSupport: true }), false), "Images")).toBe("Yes");
         expect(value(modelFacts(entry({ imageSupport: false }), false), "Images")).toBe("No");
         expect(value(modelFacts(entry(), false), "Images")).toBe("Unknown");
-    });
-
-    test("front names the score and price reason only when on the front", () => {
-        expect(value(modelFacts(entry({ onPareto: true }), false), "Front")).toBe("Yes, best score for its price");
-        expect(value(modelFacts(entry(), false), "Front")).toBe("No");
     });
 
     test("shortlist follows the pinned flag and the model id is provider/model", () => {
@@ -127,11 +119,6 @@ describe("provider filter", () => {
 });
 
 describe("browser labels", () => {
-    test("cutoffs read Any or a plus floor", () => {
-        expect(cutoffLabel("any")).toBe("Any");
-        expect(cutoffLabel("1400")).toBe("1400+");
-    });
-
     test("probe results name the pass or the reason", () => {
         expect(probeLine({ ok: true })).toBe("Probe passed.");
         expect(probeLine({ ok: false, reason: "timeout" })).toBe("Probe failed: timeout");

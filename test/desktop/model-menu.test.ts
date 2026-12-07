@@ -25,7 +25,6 @@ function entry(model: string, overrides: Partial<ModelEntry> = {}): ModelEntry {
         provider: "acme",
         model,
         label: model,
-        onPareto: false,
         verified: true,
         hidden: false,
         recommended: false,

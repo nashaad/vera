@@ -105,12 +105,6 @@ export function openModelPicker(rt: TuiRuntime, parent?: TuiSettingsPickerState)
             targetState.modelSettings?.contextLimit,
         ),
         actionOptions: modelPickerActionOptions(rt, targetState.modelSettings),
-        ...(targetState.modelSettings?.webdevArenaSnapshot === undefined
-            ? {}
-            : {
-                webdevArenaSnapshot:
-                    targetState.modelSettings.webdevArenaSnapshot,
-            }),
         providerCatalogs: providerCatalogsOf(targetState.modelSettings),
         modelCatalogUnavailable: targetState.modelSettings === undefined
             && isHomeClient(focusedAgentClient(rt)),

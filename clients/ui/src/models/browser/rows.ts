@@ -47,10 +47,6 @@ export function fromProvider(rows: readonly ModelEntry[], provider: string): rea
     return provider === ANY_PROVIDER ? rows : rows.filter((entry) => entry.provider === provider);
 }
 
-export function cutoffLabel(cutoff: string): string {
-    return cutoff === "any" ? "Any" : `${cutoff}+`;
-}
-
 export function isCurrent(entry: ModelEntry, choice: ModelChoice | undefined): boolean {
     return choice !== undefined && sameModel(entry, choice);
 }
@@ -66,10 +62,6 @@ export function pickSelection(
         ?? rows[0];
 }
 
-export function waText(entry: ModelEntry): string {
-    return entry.waScore === undefined ? "-" : String(entry.waScore);
-}
-
 export function blendedText(entry: ModelEntry): string {
     return formatBlended(entry.pricing) ?? "-";
 }
@@ -80,16 +72,10 @@ export function modelFacts(entry: ModelEntry, pinned: boolean): readonly FactRow
         { label: "Favorite", value: pinned ? "Yes" : "No", good: pinned },
         { label: "Verified", value: entry.verified ? "Yes" : (entry.verificationError ?? "No"), good: entry.verified },
         { label: "Images", value: yesNoUnknown(entry.imageSupport) },
-        { label: "WA score", value: entry.waScore === undefined ? NOT_LISTED : String(entry.waScore) },
         { label: "Listed price", value: formatListed(entry.pricing) ?? NOT_LISTED },
         {
             label: "Blended price",
             value: blended === undefined ? NOT_LISTED : `$${blended} per M, 3:1 in:out`,
-        },
-        {
-            label: "Front",
-            value: entry.onPareto ? "Yes, best score for its price" : "No",
-            good: entry.onPareto,
         },
         { label: "Context", value: formatContext(entry.contextWindow) ?? NOT_LISTED },
         { label: "Model ID", value: modelId(entry), mono: true },
