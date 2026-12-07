@@ -142,14 +142,8 @@ export async function startProjectCoordinatorThroughIpc(
         }
         return { ok: true, agentId: reply.agent_id, workspace: reply.workspace };
     } catch (error) {
-        const name = typeof error === "object" && error !== null && "name" in error
-            ? (error as { readonly name?: unknown }).name
-            : undefined;
-        const reason = name === "TimeoutError" || name === "AbortError"
-            ? NO_ANSWER_IN_TIME
-            : error instanceof Error && error.message !== "" ? error.message : NO_ANSWER;
-        console.warn(`Project start_project_coordinator failed: ${reason}`);
-        return { ok: false, reason };
+        console.warn(`Project start_project_coordinator failed: ${rawMessage(error)}`);
+        return { ok: false, reason: timedOut(error) ? NO_ANSWER_IN_TIME : NO_ANSWER };
     }
 }
 

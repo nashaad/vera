@@ -389,17 +389,19 @@ A failed request keeps everything typed and shows one message. An empty title,
 a title over 200 bytes, an ask over 2 KiB and a folder that does not exist are
 refused before any create request. If the folder check itself fails, the
 dialog says `Vera could not check the folder. Try again.` and sends no
-request. At the 1,000 project limit the create
-request is refused and the dialog says `You have reached the 1000 project
-limit.` Any other create failure shows the host's message. When create succeeds
-but the coordinator does not start, the project is kept, the Projects group
-reloads, and the dialog says `The project was created, but its coordinator did
-not start: <host message>.` If the start request times out after 20 seconds,
-the dialog says `The host did not answer in time.` Editing or browsing the
-folder keeps this notice until the next start. The primary button becomes
-`Start coordinator` and
-retries the start with the same project id and the folder shown; it never
-creates a second project.
+request. At the 1,000 project limit the create request is refused and the
+dialog says `You have reached the 1000 project limit.` A create that times out
+shows `The host did not answer in time.`; any other create failure shows the
+host's message. When create succeeds but the coordinator does not start, the
+project is kept, the Projects group reloads, and the dialog says `The project
+was created, but its coordinator did not start: <host message>.` If the start
+request times out after 20 seconds, the dialog says `The host did not answer
+in time.` A start the host cannot be reached for, or whose reply is too large,
+says `The host did not answer the project request.`; the raw error goes to the
+log only. Editing or browsing the folder keeps this notice until the next
+start. The primary button becomes `Start coordinator` and retries the start
+with the same project id and the folder shown; it never creates a second
+project.
 
 Clicking a project opens its first coordinator; clicking a thread opens that
 session. Either opens Artifacts in the center with `?session=<session id>` and

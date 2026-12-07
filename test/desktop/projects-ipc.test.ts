@@ -353,6 +353,7 @@ test("@core registered project handlers reach a real host socket for create and 
 });
 
 test("@core registered project handlers report a broken host connection for create and start", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
     const harness = await hostSocket((_request, socket) => {
         socket.destroy();
         return undefined;
@@ -369,9 +370,10 @@ test("@core registered project handlers report a broken host connection for crea
         expect(createResult.ok).toBe(false);
         expect(createResult.reason).toContain("host connection closed");
         const startResult = await coordinatorHandler(event, "project-1", "/tmp/crow") as { ok: boolean; reason: string };
-        expect(startResult.ok).toBe(false);
-        expect(startResult.reason).toContain("host connection closed");
+        expect(startResult).toEqual({ ok: false, reason: "The host did not answer the project request." });
+        expect(warn.mock.calls.at(-1)?.[0]).toContain("host connection closed");
     } finally {
+        warn.mockRestore();
         await harness.close();
     }
 });
@@ -397,55 +399,26 @@ test("@core coordinator socket abort maps to plain text and closes its connectio
     }
 });
 
-test("@core timeout and abort errors become plain text and other errors keep their message", async () => {
-    for (const name of ["TimeoutError", "AbortError"]) {
+test("@core coordinator timeout and abort errors become plain text, other errors do not reach the dialog", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+        for (const name of ["TimeoutError", "AbortError"]) {
+            expect(await startProjectCoordinatorThroughIpc(
+                "/tmp/host.sock",
+                "project-1",
+                "/tmp/crow",
+                async () => { throw new DOMException("The operation was aborted due to timeout", name); },
+            )).toEqual({ ok: false, reason: "The host did not answer in time." });
+        }
         expect(await startProjectCoordinatorThroughIpc(
             "/tmp/host.sock",
             "project-1",
             "/tmp/crow",
-            async () => { throw new DOMException("The operation was aborted due to timeout", name); },
-        )).toEqual({ ok: false, reason: "The host did not answer in time." });
-    }
-    expect(await startProjectCoordinatorThroughIpc(
-        "/tmp/host.sock",
-        "project-1",
-        "/tmp/crow",
-        async () => { throw new Error("host connection closed"); },
-    )).toEqual({ ok: false, reason: "host connection closed" });
-});
-
-test("@core coordinator start reply caps the whole reply and both strings", async () => {
-    const hugeAgent = "a".repeat(70 * 1024);
-    expect(await startProjectCoordinatorThroughIpc(
-        "/tmp/host.sock",
-        "project-1",
-        "/tmp/crow",
-        async () => ({ type: "agent_ready", agent_id: hugeAgent, workspace: "/tmp/crow" }),
-    )).toEqual({ ok: false, reason: "The host did not answer the project request." });
-
-    const hugeWorkspace = `/${"w".repeat(70 * 1024)}`;
-    expect(await startProjectCoordinatorThroughIpc(
-        "/tmp/host.sock",
-        "project-1",
-        "/tmp/crow",
-        async () => ({ type: "agent_ready", agent_id: "coord-1", workspace: hugeWorkspace }),
-    )).toEqual({ ok: false, reason: "The host did not answer the project request." });
-});
-
-test("@core coordinator socket read stops at the reply cap with a plain failure", async () => {
-    const harness = await hostSocket(() => ({
-        type: "agent_ready",
-        agent_id: "a".repeat(70 * 1024),
-        workspace: "/tmp/crow",
-    }));
-    try {
-        const result = await startProjectCoordinatorThroughIpc(harness.socketPath, "project-1", "/tmp/crow");
-        expect(result.ok).toBe(false);
-        if (result.ok) throw new Error("An oversized reply was accepted.");
-        expect(result.reason).toContain("line exceeds maximum size");
-        await harness.waitForClose();
+            async () => { throw new Error("host connection closed"); },
+        )).toEqual({ ok: false, reason: "The host did not answer the project request." });
+        expect(warn.mock.calls.at(-1)?.[0]).toBe("Project start_project_coordinator failed: host connection closed");
     } finally {
-        await harness.close();
+        warn.mockRestore();
     }
 });
 
@@ -475,5 +448,40 @@ test("@core create timeout and abort errors become plain text and other errors k
     } finally {
         extensionOverride = undefined;
         warn.mockRestore();
+    }
+});
+
+test("@core coordinator start reply caps the whole reply and both strings", async () => {
+    const hugeAgent = "a".repeat(70 * 1024);
+    expect(await startProjectCoordinatorThroughIpc(
+        "/tmp/host.sock",
+        "project-1",
+        "/tmp/crow",
+        async () => ({ type: "agent_ready", agent_id: hugeAgent, workspace: "/tmp/crow" }),
+    )).toEqual({ ok: false, reason: "The host did not answer the project request." });
+
+    const hugeWorkspace = `/${"w".repeat(70 * 1024)}`;
+    expect(await startProjectCoordinatorThroughIpc(
+        "/tmp/host.sock",
+        "project-1",
+        "/tmp/crow",
+        async () => ({ type: "agent_ready", agent_id: "coord-1", workspace: hugeWorkspace }),
+    )).toEqual({ ok: false, reason: "The host did not answer the project request." });
+});
+
+test("@core coordinator socket read stops at the reply cap with a plain failure", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    const harness = await hostSocket(() => ({
+        type: "agent_ready",
+        agent_id: "a".repeat(70 * 1024),
+        workspace: "/tmp/crow",
+    }));
+    try {
+        const result = await startProjectCoordinatorThroughIpc(harness.socketPath, "project-1", "/tmp/crow");
+        expect(result).toEqual({ ok: false, reason: "The host did not answer the project request." });
+        expect(warn.mock.calls.at(-1)?.[0]).toContain("line exceeds maximum size");
+        await harness.waitForClose();
+    } finally {
+        await harness.close();
     }
 });
