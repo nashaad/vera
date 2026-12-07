@@ -7,6 +7,7 @@ import type {
 } from "../model/types.ts";
 import { TOOL_RESULT_VERBATIM_FLOOR_BYTES } from "../model/types.ts";
 import { TOOL_RESULT_CEILING_BYTES } from "../tools/tool-result-limit.ts";
+import { startsTurn } from "./compaction.ts";
 import { measureMessages } from "./context-measurement.ts";
 import {
     createContextSizeTriggerSet,
@@ -105,6 +106,8 @@ export interface ToolResultLimits {
 export interface ToolResultAgingPolicy {
     readonly capacity?: number;
     readonly overheadTokens?: number;
+    /** Tokens from prompts not yet in `entries`, applied after replaying committed turns. */
+    readonly pendingOverheadTokens?: number;
     readonly level?: ToolResultAgingLevel;
     readonly spillDirectory?: string;
     readonly ageAfterTurns?: number;
@@ -200,7 +203,7 @@ export function assembleAgedToolResults(
     for (let index = 0; index < entries.length; index += 1) {
         const message = entries[index]?.message;
         if (message === undefined) continue;
-        if (message.role === "user" && message.internal !== true) {
+        if (startsTurn(message)) {
             turn += 1;
         }
         turnsAt.set(index, turn);
@@ -225,14 +228,15 @@ export function assembleAgedToolResults(
     if ((policy.pendingUserTurns ?? 0) === 0) {
         for (let index = projected.length - 1; index >= 0; index -= 1) {
             const message = projected[index];
-            if (message?.role === "user" && message.internal !== true) {
+            if (message !== undefined && startsTurn(message)) {
                 historyEnd = index + 1;
                 break;
             }
         }
     }
     const pressureTokens = measureMessages(projected.slice(0, historyEnd))
-        + (policy.overheadTokens ?? 0);
+        + (policy.overheadTokens ?? 0)
+        + (policy.pendingOverheadTokens ?? 0);
 
     const candidates: number[] = [];
     const readCandidates: number[] = [];
@@ -322,7 +326,8 @@ export function assembleAgedToolResults(
                 // Read only when the caller keeps the report.
                 get tokensAfter(): number {
                     measured ??= measureMessages(budgeted.slice(0, historyEnd))
-                        + (policy.overheadTokens ?? 0);
+                        + (policy.overheadTokens ?? 0)
+                        + (policy.pendingOverheadTokens ?? 0);
                     return measured;
                 },
                 fingerprint: changed.join(","),
@@ -341,15 +346,18 @@ function trimActiveSteps(
     policy: ToolResultAgingPolicy,
     triggers: ContextSizeTriggerSet,
 ): readonly ModelMessage[] {
-    if ((policy.pendingUserTurns ?? 0) > 0) return projected;
-    let activeStart = -1;
+    // Walk from the first turn start so mid-turn steers, a new user prompt, or a pending prompt never un-stub earlier active-turn stubs.
+    let firstStart = -1;
     for (let index = 0; index < entries.length; index += 1) {
         const message = entries[index]?.message;
-        if (message?.role === "user" && message.internal !== true) activeStart = index;
+        if (message !== undefined && startsTurn(message)) {
+            firstStart = index;
+            break;
+        }
     }
-    if (activeStart < 0) return projected;
+    if (firstStart < 0) return projected;
     const messages = [...projected];
-    let tokens = (policy.overheadTokens ?? 0) + measureMessages(messages.slice(0, activeStart + 1));
+    let tokens = (policy.overheadTokens ?? 0) + measureMessages(messages.slice(0, firstStart + 1));
     let stepStart = -1;
     let trimmedThrough = -1;
     const fired: ContextSizeTriggerReport["trigger"][] = [];
@@ -378,7 +386,7 @@ function trimActiveSteps(
         trimmedThrough = stepStart - 1;
         triggers.observe("stub_active_turn", measurement(tokens), tokens < before);
     };
-    for (let index = activeStart + 1; index < messages.length; index += 1) {
+    for (let index = firstStart + 1; index < messages.length; index += 1) {
         const message = messages[index];
         if (message === undefined) continue;
         if (message.role === "assistant" && message.content.some((part) => part.type === "tool_call")) {
@@ -387,6 +395,7 @@ function trimActiveSteps(
         }
         tokens += measureMessages([message]);
     }
+    tokens += policy.pendingOverheadTokens ?? 0;
     trimBefore();
     const reportTrigger = policy.reportTrigger;
     if (reportTrigger !== undefined && fired.length > 0 && stubbed.length > 0) {

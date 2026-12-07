@@ -183,9 +183,11 @@ export function createCompactionController(
         const pendingUserTurns = pendingMessages.filter((message) =>
             message.role === "user" && message.internal !== true
         ).length;
+        const pendingOverheadTokens = measureMessages(pendingMessages);
         const limits = options.readToolResults();
         return {
-            overheadTokens: fixedOverhead() + measureMessages(pendingMessages),
+            overheadTokens: fixedOverhead(),
+            ...(pendingOverheadTokens === 0 ? {} : { pendingOverheadTokens }),
             spillDirectory,
             ...(capacity === undefined ? {} : { capacity }),
             ...(pendingUserTurns === 0 ? {} : { pendingUserTurns }),
