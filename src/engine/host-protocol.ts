@@ -474,6 +474,7 @@ export interface CompactionCompleteReply {
     readonly unavailable?: {
         readonly reason: string;
         readonly roomRelated: boolean;
+        readonly preserveHistory?: boolean;
     };
 }
 

@@ -544,6 +544,9 @@ export function createWorkerBoundaryServer(
                                 unavailable: {
                                     reason: error.message,
                                     roomRelated: error.roomRelated,
+                                    ...(error.preserveHistory
+                                        ? { preserveHistory: true }
+                                        : {}),
                                 },
                             };
                         }

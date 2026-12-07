@@ -40,7 +40,11 @@ export type CompactionOutcome =
     | { readonly outcome: "not_needed" }
     | { readonly outcome: "no_boundary"; readonly reason: string }
     | { readonly outcome: "rejected"; readonly reason: string }
-    | { readonly outcome: "unavailable"; readonly reason: string }
+    | {
+        readonly outcome: "unavailable";
+        readonly reason: string;
+        readonly preserveHistory?: boolean;
+    }
     | { readonly outcome: "cancelled" }
     | { readonly outcome: "busy" }
     | {
@@ -527,7 +531,11 @@ async function attemptCompaction(
         }
         if (error instanceof CompletionUnavailableError) {
             return {
-                result: { outcome: "unavailable", reason: error.message },
+                result: {
+                    outcome: "unavailable",
+                    reason: error.message,
+                    ...(error.preserveHistory ? { preserveHistory: true } : {}),
+                },
                 retry: error.roomRelated,
             };
         }

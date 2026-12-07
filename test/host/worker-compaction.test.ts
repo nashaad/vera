@@ -490,3 +490,51 @@ test("a worker names the rung whose strategy it does not have", async () => {
         await agent.handle.outcome;
     }
 }, 15_000);
+
+test("a worker summary failure marked preserveHistory does not fall through to drop-oldest", async () => {
+    const agent = await startAgent("preserve-history", {
+        rungs: [
+            {
+                strategy: fullSummaryStrategy,
+                models: {
+                    summarizer: async () => {
+                        throw new CompletionUnavailableError(
+                            "deepseek-flash timed out: no output for 120s",
+                            false,
+                            true,
+                        );
+                    },
+                },
+                diagnostics: {
+                    strategy: FULL_SUMMARY_STRATEGY_ID,
+                    provider: "deepseek",
+                    model: "deepseek-flash",
+                },
+            },
+            { strategy: dropOldestStrategy, models: {} },
+        ],
+        targetTokens: 4_000,
+    });
+    try {
+        await sendTwoJobs(agent);
+        agent.handle.send({ type: "compact", requestId: "ask-preserve" });
+        await waitFor(() =>
+            agent.updates.some((update) =>
+                update.type === "compaction"
+                && update.phase === "finished"
+                && update.outcome === "unavailable"
+            )
+        );
+        const finished = agent.updates.flatMap((update) =>
+            update.type === "compaction" && update.phase === "finished"
+                ? [update]
+                : []
+        );
+        expect(finished.map((update) => [update.strategy, update.outcome]))
+            .toEqual([[FULL_SUMMARY_STRATEGY_ID, "unavailable"]]);
+        expect(agent.store.latestCompaction()).toBeUndefined();
+    } finally {
+        agent.handle.kill();
+        await agent.handle.outcome;
+    }
+}, 30_000);

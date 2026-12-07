@@ -54,13 +54,29 @@ export const COMPLETION_MAX_OUTPUT_TOKENS = 8_192;
 // so small windows and short answers still qualify.
 export const COMPLETION_OUTPUT_FLOOR_TOKENS = 4_096;
 
+const PRESERVE_HISTORY_FAILURE_KINDS = new Set<ProviderFailure["kind"]>([
+    "connection",
+    "timeout",
+    "rate_limit",
+    "server",
+    "authentication",
+    "payment_required",
+    "permission",
+]);
+
 export class CompletionUnavailableError extends Error {
     readonly roomRelated: boolean;
+    readonly preserveHistory: boolean;
 
-    constructor(reason: string, roomRelated = false) {
+    constructor(
+        reason: string,
+        roomRelated = false,
+        preserveHistory = false,
+    ) {
         super(reason);
         this.name = "CompletionUnavailableError";
         this.roomRelated = roomRelated;
+        this.preserveHistory = preserveHistory;
     }
 }
 
@@ -91,6 +107,7 @@ export function createRoutedCompletionService(
 
         const reasons: string[] = [];
         let refusedForRoom = 0;
+        let preserveHistoryCount = 0;
         const requestTokens = measureRequest(safeRequest);
         for (const candidate of settings.models) {
             const window = candidate.contextWindow;
@@ -132,13 +149,19 @@ export function createRoutedCompletionService(
             if (outcome.kind === "answered") {
                 return outcome.result;
             }
+            if (isPreserveHistoryFailure(outcome)) {
+                preserveHistoryCount += 1;
+            }
             reasons.push(outcome.reason);
         }
+        const preserveHistory = preserveHistoryCount > 0
+            && preserveHistoryCount + refusedForRoom === settings.models.length;
         throw new CompletionUnavailableError(
             reasons.length === 0
                 ? "The model route produced no answer."
                 : `The model route produced no answer (${reasons.join("; ")}).`,
             refusedForRoom > 0 && refusedForRoom === settings.models.length,
+            preserveHistory,
         );
     };
 }
@@ -165,7 +188,16 @@ type AttemptOutcome =
         readonly reason: string;
         readonly allowance?: number;
         readonly failure?: ProviderFailure;
+        readonly timedOut?: boolean;
     };
+
+function isPreserveHistoryFailure(
+    outcome: Extract<AttemptOutcome, { readonly kind: "failed" }>,
+): boolean {
+    return outcome.timedOut === true
+        || (outcome.failure !== undefined
+            && PRESERVE_HISTORY_FAILURE_KINDS.has(outcome.failure.kind));
+}
 
 async function attemptWithRetries(
     adapter: ModelAdapter,
@@ -219,6 +251,7 @@ async function attempt(
     const timedOut = (): AttemptOutcome => ({
         kind: "failed",
         reason: `${candidate.model} timed out: no output for ${idleMs / 1_000}s`,
+        timedOut: true,
     });
     rearm();
     try {
