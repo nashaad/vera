@@ -604,28 +604,27 @@ Eight views ship with the app:
   projects. The line is plain text, takes no focus and does nothing when
   clicked. A project returns to the list when it is updated; its coordinator
   and threads still appear as ordinary sessions in the sessions list. A
-  project with more
-  than 100 sessions is left out of the list, pinned included. A pinned project
-  outside the loaded pages is read by id and still shows under Pinned; one the
-  host no longer has is hidden and its pin stays. The group and its `Show more`
-  stay while more pages exist, even when every loaded project is pinned. The
-  loaded pages reload when the window gains focus, at most once every 30
-  seconds, and when the session list gains a session newer than the newest row
-  seen, once a second. A reload reads the open pages, including a `Show more`
-  still in flight, builds one list and swaps it in, so the rows stay while it
-  reads, and a failed reload keeps them. A reload asked for during another runs
-  once after it. Collapsing the Projects group drops it to the first 50
-  projects and cancels a reload; the pinned rows stay, and a reload the
-  collapse cancelled runs when the group opens again. The most recently
-  updated project starts expanded. An expanded project shows up to 25 thread
-  rows, and `Show more` adds 25. A project is Waiting on you when any of its
-  sessions waits, otherwise Working when any works, otherwise Idle. Thread rows
-  show the session title, status and time, or the first eight characters of the
-  session ID when the session has no live row. A thread or coordinator missing
-  from the loaded session rows is read by id, so its title still shows. Each
-  visible id is read once per expansion; an unresolved id is retried when the
-  list changes (Show more projects, a pin change or a reload), and after the
-  project collapses and expands. Names
+  project with more than 100 sessions is left out of the list, pinned
+  included. A pinned project outside the loaded pages is read by id and still
+  shows under Pinned; one the host no longer has is hidden and its pin stays.
+  The group and its `Show more` stay while more pages exist, even when every
+  loaded project is pinned. The loaded pages reload when the window gains
+  focus, at most once every 30 seconds, and when the session list gains a
+  session newer than the newest row seen, once a second. A reload reads the
+  open pages, including a `Show more` still in flight, builds one list and
+  swaps it in, so the rows stay while it reads, and a failed reload keeps them.
+  A reload asked for during another runs once after it. Collapsing the
+  Projects group drops it to the first 50 projects and cancels a reload; the
+  pinned rows stay, and a reload the collapse cancelled runs when the group
+  opens again. The most recently updated project starts expanded. An expanded
+  project shows up to 25 thread rows, and `Show more` adds 25. A project is
+  Waiting on you when any of its sessions waits, otherwise Working when any
+  works, otherwise Idle. Thread rows show the session title, status and time,
+  or the first eight characters of the session ID when the session has no live
+  row. A thread or coordinator missing from the loaded session rows is read by
+  id, so its title still shows. Each visible id is read once per expansion; an
+  unresolved id is retried when the list changes (Show more projects, a pin
+  change or a reload), and after the project collapses and expands. Names
   stay only while their project is expanded and on screen, except that a
   pinned project keeps its names when the Projects group closes. Project pins
   are kept like session pins; expansion and thread page size last while the

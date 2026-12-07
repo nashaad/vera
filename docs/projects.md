@@ -406,7 +406,9 @@ its title must be a string, its times and counts must be non-negative integers,
 and its `sessions` must be a list of references with valid ids and roles. The
 page's `total` and `next_cursor` are unchanged. Among the records the host
 lists, a project with more than 100 sessions is the one reason a project is
-left out; title, ask and `by` length are not checked.
+left out; title, ask and `by` length are not checked. If the host lists 201
+projects and the dropped one is past the loaded 200, the cap line still reads
+`of 201`.
 `list` also refuses a bad query, cursor or limit with 400, and `create`,
 `update`, `add-session`, `set-values` and `set-description` refuse bad fields
 with 400. A stale description `base_version` is 409 with the message
