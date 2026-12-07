@@ -95,6 +95,7 @@ export function bindCompaction(
             assignment,
             strategies,
             windows,
+            sessionModel,
         );
         if (rungBinding === undefined) {
             return undefined;
@@ -125,6 +126,7 @@ function bindRung(
     assignment: readonly VeraCatalogModel[] | undefined,
     strategies: readonly CompactionStrategyDefinition[],
     windows: readonly ModelWindowEntry[],
+    sessionModel?: SessionModel,
 ): SessionCompactionRung | undefined {
     const strategy = strategies.find(
         (candidate) => candidate.id === rung.strategy,
@@ -138,12 +140,17 @@ function bindRung(
         if (route === undefined || route.length === 0) {
             return undefined;
         }
+        const routed = withSessionFallback(
+            route.map((model) =>
+                routedModel(model, rung.reasoning_effort, windows)
+            ),
+            sessionModel,
+            windows,
+        );
         models[slot] = createRoutedCompletionService(adapter, {
             maxOutputTokens: COMPACTION_MAX_OUTPUT_TOKENS,
             retryFailures: true,
-            models: route.map((model) =>
-                routedModel(model, rung.reasoning_effort, windows)
-            ),
+            models: routed,
             ...(rung.timeout_ms === undefined
                 ? {}
                 : { timeoutMs: rung.timeout_ms }),
@@ -191,6 +198,40 @@ function routedModel(
         ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
         ...(window === undefined ? {} : { contextWindow: window }),
     };
+}
+
+function withSessionFallback(
+    models: readonly CompletionModel[],
+    sessionModel: SessionModel | undefined,
+    windows: readonly ModelWindowEntry[],
+): readonly CompletionModel[] {
+    if (sessionModel === undefined) {
+        return models;
+    }
+    const alreadyPresent = models.some((candidate) =>
+        candidate.model === sessionModel.model
+        && (sessionModel.provider === undefined
+            || candidate.provider === undefined
+            || candidate.provider === sessionModel.provider)
+    );
+    if (alreadyPresent) {
+        return models;
+    }
+    const window = contextWindowForModel(
+        sessionModel.provider,
+        sessionModel.model,
+        windows,
+    );
+    return [
+        ...models,
+        {
+            ...(sessionModel.provider === undefined
+                ? {}
+                : { provider: sessionModel.provider }),
+            model: sessionModel.model,
+            ...(window === undefined ? {} : { contextWindow: window }),
+        },
+    ];
 }
 
 function triggerBounds(

@@ -13,6 +13,7 @@ import {
     type CompactionOutcome,
     type CompactionTrigger,
 } from "./compaction-scheduler.ts";
+import { DROP_OLDEST_STRATEGY_ID } from "./compaction-drop-oldest.ts";
 import {
     createContextSizeTriggerSet,
     type ContextSizeTrigger,
@@ -151,6 +152,8 @@ export function createCompactionController(
     let automaticCompactionBlocked = false;
     let automaticCompactionBlockedAt: number | undefined;
     let latchedAssignmentKey: string | undefined;
+    let latchedModel: string | undefined;
+    let latchedProvider: string | undefined;
     let latchedCapacity: number | undefined;
     const compactionCapacity = (
         context?: CompactionContext,
@@ -350,6 +353,13 @@ export function createCompactionController(
     ): Promise<readonly CompactionOutcome[]> => {
         const attempts: CompactionOutcome[] = [];
         for (const [index, rung] of compaction.rungs.entries()) {
+            if (
+                index > 0
+                && rung.strategy.id === DROP_OLDEST_STRATEGY_ID
+                && !shouldFallBackToDropOldest(run, attempts)
+            ) {
+                continue;
+            }
             const outcome = await attemptRung(compaction, rung, index, run);
             attempts.push(outcome);
             if (
@@ -374,6 +384,8 @@ export function createCompactionController(
         automaticCompactionBlocked = false;
         automaticCompactionBlockedAt = undefined;
         latchedAssignmentKey = undefined;
+        latchedModel = undefined;
+        latchedProvider = undefined;
         latchedCapacity = undefined;
         const contextAdded = await options.afterCompacted();
         const refreshedMeasurement: ContextMeasurement = {
@@ -417,13 +429,21 @@ export function createCompactionController(
         if (!force && isOverWindow(measurement)) {
             return;
         }
+        const currentSettings = readModelSettings?.();
+        const compactionModel = context?.model
+            ?? currentSettings?.model
+            ?? model;
+        const compactionProvider = currentSettings?.provider;
         // A failed automatic compaction stops the retry loop, but it must not stop compaction for the rest of the session.
-        // Below the window, a failed attempt is retried after the context grows by DEFAULT_COMPACTION_RETRY_GROWTH_TOKENS, or when the route or window changes.
+        // Below the window, a failed attempt is retried after the context grows by DEFAULT_COMPACTION_RETRY_GROWTH_TOKENS, or when the route, model or window changes.
         if (!force && automaticCompactionBlocked) {
             const assignmentChanged = latchedAssignmentKey !== assignmentKey;
+            const modelChanged = latchedModel !== compactionModel
+                || latchedProvider !== compactionProvider;
             const capacityChanged = latchedCapacity !== measurement.capacity;
             if (
                 !assignmentChanged
+                && !modelChanged
                 && !capacityChanged
                 && !contextWatch.refusedForSize
                 && (automaticCompactionBlockedAt === undefined
@@ -435,11 +455,10 @@ export function createCompactionController(
             automaticCompactionBlocked = false;
             automaticCompactionBlockedAt = undefined;
             latchedAssignmentKey = undefined;
+            latchedModel = undefined;
+            latchedProvider = undefined;
             latchedCapacity = undefined;
         }
-        const compactionModel = context?.model
-            ?? readModelSettings?.().model
-            ?? model;
         let firedPolicy: ContextSizeTrigger | undefined;
         if (!force && !contextWatch.refusedForSize) {
             const triggers = createContextSizeTriggerSet(
@@ -512,6 +531,8 @@ export function createCompactionController(
             automaticCompactionBlocked = true;
             automaticCompactionBlockedAt = lastRawEstimate;
             latchedAssignmentKey = assignmentKey;
+            latchedModel = compactionModel;
+            latchedProvider = compactionProvider;
             latchedCapacity = measurement.capacity;
         }
     };
@@ -587,6 +608,18 @@ export function createCompactionController(
         compact,
         enforceWindow,
     };
+}
+
+function shouldFallBackToDropOldest(
+    run: LadderRun,
+    attempts: readonly CompactionOutcome[],
+): boolean {
+    if (!run.force && run.hardLimitTokens === undefined) {
+        return false;
+    }
+    return !attempts.some((attempt) =>
+        attempt.outcome === "unavailable" && attempt.preserveHistory === true
+    );
 }
 
 function latchesAutomatic(

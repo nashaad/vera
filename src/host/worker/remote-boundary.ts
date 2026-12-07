@@ -663,6 +663,7 @@ function completeOverPipe(
                 throw new CompletionUnavailableError(
                     reply.unavailable.reason,
                     reply.unavailable.roomRelated,
+                    reply.unavailable.preserveHistory === true,
                 );
             }
             if (reply.text === undefined || reply.model === undefined) {
