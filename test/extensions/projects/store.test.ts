@@ -432,11 +432,13 @@ test("@core projects: a description is read on demand and a missing file reads a
     });
 
     rmSync(join(h.root, id, "description.md"));
+    expect(existsSync(join(h.root, id, "description.md"))).toBe(false);
     expect(getDescription(runtime, id)).toEqual({
         text: DESCRIPTION_TEMPLATE,
         version: TEMPLATE_VERSION,
         updated_at: stored.updated_at,
     });
+    expect(existsSync(join(h.root, id, "description.md"))).toBe(false);
 
     const path = join(h.root, id, "description.md");
     writeFileSync(path, "secret");

@@ -72,6 +72,12 @@ socketAndLoopbackTest("@core direct host socket requests create and save project
             text: DESCRIPTION_TEMPLATE,
             version: TEMPLATE_VERSION,
         });
+        rmSync(join(folder, "description.md"));
+        expect(await request("get-description", { project_id: created.id })).toMatchObject({
+            text: DESCRIPTION_TEMPLATE,
+            version: TEMPLATE_VERSION,
+        });
+        expect(existsSync(join(folder, "description.md"))).toBe(false);
         const description = "## Goals\n\nFind the shiny buttons.\n";
         expect(await request("set-description", {
             project_id: created.id,
