@@ -1,5 +1,6 @@
 import { XIcon } from "../../components/Icons.tsx";
 import { useDiscover } from "../../pagepane/useDiscover.ts";
+import { useDesktopFlags } from "../../state/useDesktopFlags.ts";
 import type { ProbeOutcome } from "../controls.ts";
 import type { ModelEntry } from "../settings.ts";
 import { modelFacts, probeLine } from "./rows.ts";
@@ -22,6 +23,7 @@ export interface ModelDetailProps {
 
 export function ModelDetail(props: ModelDetailProps) {
     const discover = useDiscover();
+    const flags = useDesktopFlags();
     const { entry } = props;
     if (entry === undefined) return <aside className="models-detail" data-open={props.open ? "true" : undefined}><div className="models-empty">Select a model</div></aside>;
     const pinLabel = props.pinned ? "Remove from favorites" : "Add to favorites";
@@ -84,7 +86,7 @@ export function ModelDetail(props: ModelDetailProps) {
                 </div>
                 {props.probeResult !== undefined && <div className="models-probe">{probeLine(props.probeResult)}</div>}
                 <div className="models-note">Sends one short request to check that the model answers.</div>
-                <p className="models-note models-discover-note">Scores and prices moved to Discover. <button type="button" className="models-text-link" disabled={!discover.available} onClick={discover.open}>Compare in Discover</button></p>
+                {flags.discover === "on" ? <p className="models-note models-discover-note">Scores and prices moved to Discover. <button type="button" className="models-text-link" disabled={!discover.available} onClick={discover.open}>Compare in Discover</button></p> : null}
             </div>
         </aside>
     );

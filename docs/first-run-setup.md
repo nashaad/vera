@@ -10,7 +10,7 @@ browser, then choose a recommended model or search for another and choose
 **Check and use**. The Everyday pick is preselected when the set has one,
 otherwise the first card. With no recommendations the full model list shows,
 nothing is preselected, and **Check and use** waits for a pick. On first run setup fills the window; opened later it is a
-dialog over the app. Optionally turn on Discover before choosing **Start chatting**.
+dialog over the app. When Discover is on in Settings > Show, an optional step before choosing **Start chatting** chooses whether to show it.
 New Chat shows the selected model and effort when the host's settings are available. The back
 arrow and Escape return to the previous screen, or close setup from the provider
 list.

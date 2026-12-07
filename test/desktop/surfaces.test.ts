@@ -33,6 +33,13 @@ test("@core a fresh window with every flag on default shows only the browser", (
     expect(FLAG_KEYS.filter((key) => visible[key])).toEqual(["browser"]);
 });
 
+test("@core Discover defaults off in both builds and follows its flag", () => {
+    expect(flags().discover).toBe("off");
+    expect(flags({}, false).discover).toBe("off");
+    expect(resolveVisibility(flags({ discover: "on" }), NO_EVIDENCE).discover).toBe(true);
+    expect(resolveVisibility(flags({ discover: "off" }), NO_EVIDENCE).discover).toBe(false);
+});
+
 test("@core on shows a part with no evidence and off hides it with all of it", () => {
     const all = Object.fromEntries(FLAG_KEYS.map((key) => [key, "on"])) as DesktopFlags;
     expect(resolveVisibility(all, NO_EVIDENCE)).toEqual(ALL_VISIBLE);

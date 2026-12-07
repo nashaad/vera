@@ -1386,12 +1386,14 @@ has the full name and the provider. It opens a menu:
   result shows its provider after the name. `Favorites` lists your saved
   models; a favorite its provider no longer offers is left out unless it is the
   running model.
-- Above the search box are two footer rows, `More models ›`, which opens
-  Settings > Models, and `Discover models ›`, which opens the Discover pane.
-  Each row's tooltip names its destination.
+- Above the search box is `More models ›`, which opens Settings > Models.
+  While Discover is on in Settings > Show, `Discover models ›` sits beside it
+  and opens the Discover pane. Each row's tooltip names its destination.
 
 Up and Down move through the list, and Enter picks a model. Keys 1 to 4 pick a
-Recent row while the search is empty.
+Recent row while the search is empty, wherever focus is in the window. A running
+model its provider no longer offers stays in Recent, and its number says why
+instead of picking it.
 
 Picking a model in a session switches it and makes it the default for new
 sessions. A switch made while a turn runs applies when the turn ends, and the
@@ -1465,7 +1467,7 @@ Settings > Models has four tabs, in this order: `All models`, `Favorites`,
   change runs in a separate process that starts for the request and stops
   once it answers. If `config.json` stops loading, the tab keeps the last
   settings that loaded, says so, and refuses changes until the file is fixed.
-- `Help` explains the marks. Model details link to Discover for comparisons.
+- `Help` explains the marks. While Discover is on, model details link to Discover for comparisons.
 
 A section at least about 820 pixels wide fills the available height with the
 list beside the details. Below that the list fills the height and the details
