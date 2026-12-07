@@ -11,6 +11,7 @@ import type {
     ScheduleListResult,
 } from "./palette-sources.ts";
 import type { HostArcOperationResults } from "../../../../src/host/arc-result-types.ts";
+import type { ProviderDeclarationProtocol } from "../../../../src/providers/definitions.ts";
 import type { LayoutState } from "../layout/model.ts";
 import type { MessageSessionsOrigin, MessageSessionsResult } from "./message-sessions.ts";
 import type { ContextReportRequest, ContextReportResult } from "./context-report.ts";
@@ -354,14 +355,14 @@ export interface ProviderStatus {
     readonly enabled: boolean;
     readonly connected_by?: "key" | "browser" | "environment" | "none";
     readonly endpoint?: string;
-    readonly protocol?: "openai-chat" | "anthropic-messages";
+    readonly protocol?: ProviderDeclarationProtocol;
     readonly custom: boolean;
 }
 export interface ProviderSave {
     readonly provider: string;
     readonly key: string;
     readonly endpoint: string;
-    readonly protocol: "openai-chat" | "anthropic-messages";
+    readonly protocol: ProviderDeclarationProtocol;
     readonly custom: boolean;
     readonly editing?: string;
 }

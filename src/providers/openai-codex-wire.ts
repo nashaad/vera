@@ -97,6 +97,7 @@ export type SendOpenAICodexResponse = (
 export function encodeOpenAICodexInput(
     messages: readonly ModelInputMessage[],
     model?: string,
+    providerLabel = "OpenAI Codex",
 ): OpenAICodexInputItem[] {
     const input: OpenAICodexInputItem[] = [];
 
@@ -142,7 +143,7 @@ export function encodeOpenAICodexInput(
             }
             if (block.type === "thinking" && block.signature !== undefined) {
                 if (model === undefined || message.source.model === model) {
-                    input.push(decodeReasoningItem(block.signature));
+                    input.push(decodeReasoningItem(block.signature, providerLabel));
                 }
                 continue;
             }
@@ -179,19 +180,20 @@ export function encodeOpenAICodexReasoningItem(
 export function parseOpenAICodexToolInput(
     value: string,
     outputIndex: number,
+    providerLabel = "OpenAI Codex",
 ): Readonly<Record<string, unknown>> {
     let parsed: unknown;
     try {
         parsed = JSON.parse(value);
     } catch (cause) {
         throw malformedOpenAICodexToolCall(
-            `OpenAI Codex returned invalid JSON for tool call at index ${outputIndex}`,
+            `${providerLabel} returned invalid JSON for tool call at index ${outputIndex}`,
             cause,
         );
     }
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
         throw malformedOpenAICodexToolCall(
-            `OpenAI Codex returned non-object input for tool call at index ${outputIndex}`,
+            `${providerLabel} returned non-object input for tool call at index ${outputIndex}`,
             undefined,
         );
     }
@@ -234,6 +236,7 @@ export function openAICodexUsage(value: unknown): ModelUsage {
 export async function* readOpenAICodexEvents(
     body: ReadableStream<Uint8Array>,
     signal?: AbortSignal,
+    providerLabel = "OpenAI Codex",
 ): AsyncIterable<OpenAICodexStreamEvent> {
     const reader = body.getReader();
     const decoder = new TextDecoder();
@@ -258,7 +261,7 @@ export async function* readOpenAICodexEvents(
             const events = splitCompleteEvents(buffer);
             buffer = events.remainder;
             for (const source of events.sources) {
-                const event = parseEvent(source);
+                const event = parseEvent(source, providerLabel);
                 if (event !== undefined) {
                     yield event;
                 }
@@ -266,7 +269,7 @@ export async function* readOpenAICodexEvents(
         }
 
         if (buffer.trim()) {
-            const event = parseEvent(buffer);
+            const event = parseEvent(buffer, providerLabel);
             if (event !== undefined) {
                 yield event;
             }
@@ -277,19 +280,22 @@ export async function* readOpenAICodexEvents(
     }
 }
 
-function decodeReasoningItem(value: string): OpenAICodexReasoningInput {
+function decodeReasoningItem(
+    value: string,
+    providerLabel: string,
+): OpenAICodexReasoningInput {
     let parsed: unknown;
     try {
         parsed = JSON.parse(value);
     } catch {
-        throw new Error("Stored OpenAI Codex reasoning item is invalid JSON");
+        throw new Error(`Stored ${providerLabel} reasoning item is invalid JSON`);
     }
     if (
         typeof parsed !== "object"
         || parsed === null
         || (parsed as Record<string, unknown>).type !== "reasoning"
     ) {
-        throw new Error("Stored OpenAI Codex reasoning item is invalid");
+        throw new Error(`Stored ${providerLabel} reasoning item is invalid`);
     }
     return parsed as OpenAICodexReasoningInput;
 }
@@ -308,7 +314,10 @@ function splitCompleteEvents(value: string): SplitEventsResult {
     };
 }
 
-function parseEvent(source: string): OpenAICodexStreamEvent | undefined {
+function parseEvent(
+    source: string,
+    providerLabel: string,
+): OpenAICodexStreamEvent | undefined {
     const data = source
         .split("\n")
         .filter((line) => line.startsWith("data:"))
@@ -322,14 +331,14 @@ function parseEvent(source: string): OpenAICodexStreamEvent | undefined {
     try {
         value = JSON.parse(data);
     } catch {
-        throw new Error("OpenAI Codex returned invalid stream JSON");
+        throw new Error(`${providerLabel} returned invalid stream JSON`);
     }
     if (
         typeof value !== "object"
         || value === null
         || typeof (value as Record<string, unknown>).type !== "string"
     ) {
-        throw new Error("OpenAI Codex returned an invalid stream event");
+        throw new Error(`${providerLabel} returned an invalid stream event`);
     }
     return value as OpenAICodexStreamEvent;
 }

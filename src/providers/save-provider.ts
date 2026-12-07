@@ -2,6 +2,7 @@ import { loadOptionalVeraConfig, updateVeraConfigDefaults, type VeraCustomProvid
 import { loadEffectiveVeraConfig } from "../config/effective.ts";
 import { writeProviderCatalogSnapshot } from "../model/catalog-cache.ts";
 import { deepSeekCatalogModels } from "../model/deepseek-catalog.ts";
+import { normalizeOpenAIModels } from "../model/openai-discovery.ts";
 import type { ProviderCatalog } from "../model/catalog-shape.ts";
 import { normalizeOpenRouterModels } from "../model/openrouter-catalog.ts";
 import type { AuthStorage } from "./auth-storage.ts";
@@ -62,8 +63,13 @@ export async function discoverProvider(
     const key = input.apiKey ?? (stored?.type === "api_key" ? stored.key : undefined)
         ?? (provider?.envVar === undefined ? undefined : (options.env ?? process.env)[provider.envVar]);
     if (input.declaration.credential === "api_key" && !key) throw new Error("Missing API key");
+    const catalogLayers = provider?.compatibility?.catalog ?? [];
     const catalog = await readModelCatalog({ provider: input.id, baseUrl: input.declaration.base_url,
-        ...(provider?.behaviorId === "openrouter" ? { normalize: normalizeOpenRouterModels } : {}),
+        ...(provider?.behaviorId === "openrouter"
+            ? { normalize: normalizeOpenRouterModels }
+            : catalogLayers.includes("openai-models")
+            ? { normalize: (raw: unknown) => normalizeOpenAIModels(input.id, raw, catalogLayers) }
+            : {}),
         protocol: input.declaration.protocol, ...(key === undefined ? {} : { apiKey: key }),
         ...(options.fetch === undefined ? {} : { fetch: options.fetch }) });
     const snapshot: ProviderCatalog = input.id === "deepseek"

@@ -39,6 +39,12 @@ its model step; the terminal shows it in the wizard or key prompt. With Vera's
 shipped recommendations and no existing selection, the model step starts on
 DeepSeek V4.1 Flash 1017 with High effort. You can choose DeepSeek V4 Pro instead.
 
+OpenAI connects with an API key from platform.openai.com. Vera reads its models
+endpoint and keeps the chat models, so speech, transcription, image, video,
+embedding, moderation, realtime, legacy completion, and search models do not
+appear. Requests use the Responses API, which carries
+tools and reasoning together.
+
 Endpoints can use HTTP or HTTPS. Connecting a provider makes its catalog
 available; it does not select, favorite, verify, or assign a default model.
 

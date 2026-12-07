@@ -21,7 +21,7 @@ import type {
 // way that mode allows, so an adapter that drops the key, the breakpoints, or a stable prefix gets
 // no hits and fails here.
 
-type Wire = "openai-chat" | "openrouter" | "anthropic" | "codex";
+type Wire = "openai-chat" | "openai-responses" | "openrouter" | "anthropic" | "codex";
 
 interface Row {
     readonly provider: ProviderDescriptor;
@@ -57,6 +57,7 @@ const providers = configuredProviders({ providers: DECLARED });
 const rows: readonly Row[] = providers.flatMap((provider): Row[] => {
     const wire: Wire = provider.behaviorId === "openai-codex" ? "codex"
         : provider.behaviorId === "openrouter" ? "openrouter"
+        : provider.protocol === "openai-responses" ? "openai-responses"
         : provider.protocol === "anthropic-messages" ? "anthropic"
         : "openai-chat";
     const row = { provider, model: "crow-model", wire };
@@ -325,7 +326,7 @@ class PrefixCacheServer {
             blocks.push({ text: JSON.stringify(withoutMarkers(value)), marked: marker !== undefined, head });
         };
         for (const tool of arrayOf(body.tools)) add(tool, tool, true);
-        if (this.wire === "codex") {
+        if (this.wire === "codex" || this.wire === "openai-responses") {
             add(body.instructions, undefined, true);
             for (const item of arrayOf(body.input)) add(item);
             return blocks;
@@ -362,7 +363,7 @@ class PrefixCacheServer {
 
     private respond(hit: Hit, model: string): Response {
         const events = this.wire === "anthropic" ? anthropicEvents(hit, model)
-            : this.wire === "codex" ? codexEvents(hit)
+            : this.wire === "codex" || this.wire === "openai-responses" ? codexEvents(hit)
             : chatEvents(hit, model);
         const text = events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")
             + (this.wire === "anthropic" ? "" : "data: [DONE]\n\n");

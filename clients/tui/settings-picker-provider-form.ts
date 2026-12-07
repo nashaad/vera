@@ -23,6 +23,7 @@ import type {
 } from "../../src/model/catalog-shape.ts";
 import { formatBlendedRate, formatListedRates } from "../../src/model/listed-rates.ts";
 import { findProvider } from "../../src/providers/registry.ts";
+import { declarationProtocolFor } from "../../src/providers/definitions.ts";
 import { providerEndpointError } from "../../src/providers/read-model-catalog.ts";
 import { isSafeProviderId } from "../../src/providers/provider-id.ts";
 import {
@@ -82,12 +83,22 @@ export const TUI_PROVIDER_FORM_FIELDS: readonly TuiProviderFormFieldId[] = [
 export function tuiProviderFormFields(
     state: TuiProviderFormState,
 ): readonly TuiProviderFormFieldId[] {
-    const shown = state.shipped === true && state.editing !== undefined
-        ? ["base_url", "api_key"] as const
-        : providerFormTemplate(state.id) !== undefined ? ["id", "base_url", "api_key"] as const : TUI_PROVIDER_FORM_FIELDS;
+    const shown = state.shipped === true
+        ? state.editing !== undefined
+            ? ["base_url", "protocol", "api_key"] as const
+            : ["id", "base_url", "protocol", "api_key"] as const
+        : providerFormTemplate(state.id) !== undefined
+            ? ["id", "base_url", "api_key"] as const
+            : TUI_PROVIDER_FORM_FIELDS;
     return state.credential === "api_key"
         ? shown
         : shown.filter((field) => field !== "api_key");
+}
+
+/** A shipped provider's protocol is fixed by its definition, never by the form. */
+export function providerFormProtocol(state: TuiProviderFormState): VeraProviderProtocol {
+    const shipped = state.shipped === true ? findProvider(state.id.trim()) : undefined;
+    return shipped === undefined ? state.protocol : declarationProtocolFor(shipped.protocol);
 }
 
 export interface TuiProviderFormState {
@@ -282,7 +293,7 @@ export function submittedProviderForm(
         submitted: {
             id,
             declaration: {
-                protocol: state.protocol,
+                protocol: providerFormProtocol(state),
                 base_url: baseUrl,
                 credential: state.credential,
             },
@@ -332,12 +343,15 @@ export function editedProviderFormField(
         const provider = providerFormTemplate(value.trim());
         const previous = providerFormTemplate(state.id.trim());
         const prefill = state.baseUrl.length === 0 || state.baseUrl === previous?.baseUrl;
-        return { ...rest, id: value, ...(provider === undefined ? { shipped: false } : {
-            shipped: isVeraProviderId(value.trim()),
+        if (provider === undefined) {
+            const protocol = state.protocol === "anthropic-messages" ? "anthropic-messages" as const : "openai-chat" as const;
+            return { ...rest, id: value, shipped: false, protocol };
+        }
+        return { ...rest, id: value, shipped: isVeraProviderId(value.trim()),
             ...(prefill ? { baseUrl: provider.baseUrl ?? "" } : {}),
-            protocol: provider.protocol === "anthropic-messages" ? "anthropic-messages" : "openai-chat",
+            protocol: declarationProtocolFor(provider.protocol),
             credential: provider.credential === "none" ? "none" : "api_key",
-        }) };
+        };
     }
     return state.field === "api_key"
         ? { ...rest, apiKey: value }
@@ -350,6 +364,7 @@ export function toggledProviderFormChoice(
 ): TuiProviderFormState {
     const { error: _error, ...rest } = state;
     if (state.field === "protocol") {
+        if (state.shipped === true) return rest;
         return {
             ...rest,
             protocol: state.protocol === "openai-chat"
@@ -389,20 +404,28 @@ export function tuiProviderFormRows(
     });
 }
 
+const PROVIDER_FORM_PROTOCOL_LABELS: Readonly<Record<VeraProviderProtocol, string>> = {
+    "openai-chat": "OpenAI chat",
+    "openai-responses": "OpenAI responses",
+    "anthropic-messages": "Anthropic",
+};
+
 function providerFormChoiceChunks(
     state: TuiProviderFormState,
     field: "protocol" | "credential",
 ) {
-    const choices = field === "protocol"
-        ? [
-            { value: "openai-chat", label: "OpenAI chat" },
-            { value: "anthropic-messages", label: "Anthropic" },
-        ] as const
+    const choices: readonly { readonly value: string; readonly label: string }[] = field === "protocol"
+        ? state.shipped === true
+            ? [{ value: providerFormProtocol(state), label: PROVIDER_FORM_PROTOCOL_LABELS[providerFormProtocol(state)] }]
+            : [
+                { value: "openai-chat", label: "OpenAI chat" },
+                { value: "anthropic-messages", label: "Anthropic" },
+            ]
         : [
             { value: "api_key", label: "API key" },
             { value: "none", label: "No key" },
-        ] as const;
-    const selected = field === "protocol" ? state.protocol : state.credential;
+        ];
+    const selected = field === "protocol" ? providerFormProtocol(state) : state.credential;
     return choices.flatMap((choice, index) => [
         ...(index === 0 ? [] : [fg(TUI_MUTED)("   ")]),
         fg(choice.value === selected ? TUI_TEXT : TUI_MUTED)(
@@ -679,7 +702,6 @@ function providerFormTemplate(id: string) {
     if (shipped !== undefined) return shipped;
     const templates: Record<string, { baseUrl: string; protocol: "openai-chat" | "anthropic-messages"; credential: "api_key" }> = {
         anthropic: { baseUrl: "https://api.anthropic.com/v1", protocol: "anthropic-messages", credential: "api_key" },
-        openai: { baseUrl: "https://api.openai.com/v1", protocol: "openai-chat", credential: "api_key" },
         google: { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", protocol: "openai-chat", credential: "api_key" },
     };
     return templates[id];

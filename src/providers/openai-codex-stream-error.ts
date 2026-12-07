@@ -13,13 +13,13 @@ const RETRYABLE_SERVER_TYPES: ReadonlySet<string> = new Set([
     "server_error",
 ]);
 
-const FALLBACK_MESSAGE = "OpenAI Codex stream failed";
-
-// The backend sends overload as an `error` or `response.failed` event on a
+// The service sends overload as an `error` or `response.failed` event on a
 // 200 response, so no HTTP status exists to classify.
 export function classifyOpenAICodexStreamError(
     event: OpenAICodexStreamEvent,
+    providerLabel = "OpenAI Codex",
 ): ProviderFailure {
+    const fallbackMessage = `${providerLabel} stream failed`;
     const response = objectValue(event.response);
     const error = objectValue(event.error ?? response.error);
     // A bare `error` event carries code and message at the top level.
@@ -42,8 +42,8 @@ export function classifyOpenAICodexStreamError(
         resolution: retryable ? "retry" : "none",
         message: providerMessage
             ?? (providerCode === undefined
-                ? FALLBACK_MESSAGE
-                : `${FALLBACK_MESSAGE} (${providerCode})`),
+                ? fallbackMessage
+                : `${fallbackMessage} (${providerCode})`),
         ...(providerErrorType === undefined
             ? {}
             : { providerErrorType: sanitizeDiagnosticText(providerErrorType) }),

@@ -2,6 +2,7 @@ import { parseClientTools, type ClientToolCall, type ClientToolReply } from "./c
 import type { RegisteredToolDefinition } from "../tools/types.ts";
 import { parseContextReportRequest, type ContextReportRequest, type ContextReportResponse } from "./context-report.ts";
 import type { ProviderSignInStatus } from "../providers/provider-sign-in.ts";
+import type { ProviderDeclarationProtocol } from "../providers/definitions.ts";
 import type { JsonValue } from "../sdk/hooks.ts";
 import type { ExtensionRequestErrorCode } from "../extensions/request-error.ts";
 import type { ExtensionCall, ExtensionPageRequest, ExtensionRequest } from "./extension-request-protocol.ts";
@@ -1199,7 +1200,7 @@ export interface ProviderSaveRequest {
     readonly credential: "api_key" | "none";
     readonly reuse_existing?: boolean;
     readonly endpoint: string;
-    readonly protocol: "openai-chat" | "anthropic-messages";
+    readonly protocol: ProviderDeclarationProtocol;
     readonly custom: boolean;
     readonly editing?: string;
     readonly replaces?: string;
@@ -1492,7 +1493,9 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
         && (value.credential === "api_key" || value.credential === "none")
         && (value.reuse_existing === undefined || typeof value.reuse_existing === "boolean")
         && typeof value.endpoint === "string" && value.endpoint.length <= 4096
-        && (value.protocol === "openai-chat" || value.protocol === "anthropic-messages")
+        && (value.protocol === "openai-chat"
+            || value.protocol === "openai-responses"
+            || value.protocol === "anthropic-messages")
         && typeof value.custom === "boolean"
         && (value.editing === undefined || validProviderId(value.editing))
         && (value.replaces === undefined || validProviderId(value.replaces))

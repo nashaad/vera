@@ -3993,7 +3993,7 @@ test("a shipped row's endpoint opens on the chord, and Codex's does not", () => 
     expect(pickerFooter(fixed)).not.toContain("endpoint");
 });
 
-test("a shipped provider's form asks for the endpoint and the key, nothing else", () => {
+test("a shipped provider's form asks for the endpoint, its fixed protocol, and the key", () => {
     const form = startTuiProviderForm(undefined, {
         id: "cerebras",
         baseUrl: "https://api.cerebras.ai/v1",
@@ -4002,7 +4002,7 @@ test("a shipped provider's form asks for the endpoint and the key, nothing else"
         shipped: true,
     });
 
-    expect(tuiProviderFormFields(form)).toEqual(["base_url", "api_key"]);
+    expect(tuiProviderFormFields(form)).toEqual(["base_url", "protocol", "api_key"]);
 
     const saved = handleTuiProviderFormKey(
         { ...form, baseUrl: "https://eu.cerebras.example/v1" },
@@ -4022,6 +4022,56 @@ test("a shipped provider's form asks for the endpoint and the key, nothing else"
         { name: "return" },
     );
     expect(restored.submitted?.restore).toBe(true);
+});
+
+test("a shipped provider's protocol row does not toggle", () => {
+    const form = startTuiProviderForm(undefined, {
+        id: "openai",
+        baseUrl: "https://api.openai.com/v1",
+        protocol: "openai-responses",
+        credential: "api_key",
+        shipped: true,
+    });
+
+    const toggled = handleTuiProviderFormKey(
+        { ...form, field: "protocol" },
+        { name: "right" },
+    );
+
+    expect(toggled.state?.protocol).toBe("openai-responses");
+});
+
+test("a shipped provider's save carries its definition protocol", () => {
+    const form: TuiProviderFormState = {
+        ...startTuiProviderForm(undefined, {
+            id: "openai",
+            baseUrl: "https://api.openai.com/v1",
+            protocol: "openai-chat",
+            credential: "api_key",
+            shipped: true,
+        }),
+        field: "api_key",
+    };
+
+    const saved = handleTuiProviderFormKey(form, { name: "return" });
+
+    expect(saved.submitted?.declaration.protocol).toBe("openai-responses");
+});
+
+test("renaming a shipped provider to a custom id resets its protocol", () => {
+    const form: TuiProviderFormState = {
+        ...startTuiProviderForm(),
+        id: "openai",
+        shipped: true,
+        protocol: "openai-responses",
+        field: "id",
+    };
+
+    const renamed = handleTuiProviderFormKey(form, { name: "x", sequence: "x" });
+
+    expect(renamed.state?.id).toBe("openaix");
+    expect(renamed.state?.shipped).toBe(false);
+    expect(renamed.state?.protocol).toBe("openai-chat");
 });
 
 test("the edit form opens filled in and a rename says what it replaces", () => {
@@ -4632,7 +4682,7 @@ test("named provider connection prefills its endpoint and protocol without hidin
     form = handleTuiProviderFormPaste(form, "anthropic");
     expect(form.baseUrl).toBe("https://api.anthropic.com/v1");
     expect(form.protocol).toBe("anthropic-messages");
-    expect(tuiProviderFormFields(form)).toEqual(["id", "base_url", "api_key"]);
+    expect(tuiProviderFormFields(form)).toEqual(["id", "base_url", "protocol", "api_key"]);
     expect(form.editing).toBeUndefined();
 });
 
