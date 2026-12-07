@@ -159,6 +159,7 @@
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
     cursor: pointer;
+    border-right: thin solid transparent;
 }
 
 .model-group-toggle {
@@ -356,7 +357,7 @@
 .model-menu .model-menu-footers {
     flex: 0 0 auto;
     z-index: 1;
-    padding-right: var(--model-list-gutter, 0px);
+    padding-right: var(--model-list-gutter);
     background: var(--vera-surface-menu);
     border-top: thin solid var(--vera-border);
 }
@@ -399,10 +400,9 @@
     color: var(--vera-text-disabled);
 }
 
-/* Footer rows carry a 1px border that group headers lack; this keeps both carets on one x. */
+/* Group headers carry the same edge border as footer rows so both carets share one x. */
 .model-menu .model-menu-footer .model-chevron {
     margin-left: auto;
-    margin-right: -1px;
 }
 
 .model-star {

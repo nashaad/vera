@@ -218,7 +218,7 @@ test("a group header shows its muted count right after the name, and its caret a
     expect(css).toContain(".model-menu .model-item {\n    display: flex;\n    flex: 1 1 auto;\n    gap: calc(var(--vera-space) * 2);\n    align-items: center;\n    min-width: 0;\n    width: 100%;\n    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2);");
     expect(css).toContain(".model-menu .model-menu-footer .model-chevron {\n    margin-left: auto;");
     expect(css).toContain(".model-menu-list {\n    position: relative;\n    flex: 1 1 auto;\n    min-height: 0;\n    overflow-y: auto;\n    scrollbar-gutter: stable;\n}");
-    expect(css).toContain("padding-right: var(--model-list-gutter, 0px);");
+    expect(css).toContain("padding-right: var(--model-list-gutter);");
 });
 
 test("the search and the fixed rows stay put while the list scrolls", async () => {
