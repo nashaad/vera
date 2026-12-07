@@ -398,9 +398,10 @@ host's message. When create succeeds but the coordinator does not start, the
 project is kept, the Projects group reloads, and the dialog says `The project
 was created, but its coordinator did not start: <host message>.` If the start
 request times out after 20 seconds, the dialog says `The host did not answer
-in time.` A start the host cannot be reached for, or whose reply is too large,
-says `The host did not answer the project request.`; the raw error goes to the
-log only. Editing or browsing the folder keeps this notice until the next
+in time.` With no running host, a start says `The host is not running. Restart
+Vera and try again.` A host whose connection fails, or whose reply is too
+large, says `The host did not answer the project request.`; the raw error goes
+to the log only. Editing or browsing the folder keeps this notice until the next
 start. The primary button becomes `Start coordinator` and retries the start
 with the same project id and the folder shown; it never creates a second
 project.
