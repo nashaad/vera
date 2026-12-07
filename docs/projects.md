@@ -347,9 +347,15 @@ most recently updated project starts expanded. An expanded project shows up to
 the thread page size last for the window run.
 
 A project row shows the project icon, title, status, time and a Pin or Unpin
-button. Its status is Waiting on you when any session waits, otherwise Working
-when any works, otherwise Idle. Thread rows show the session title, status and
-time, or the first eight characters of the session ID when no live row exists.
+button. A project without a chosen icon shows a generated glyph from its
+project id, as a subagent does. Hovering the row reveals its `…` button; its
+menu holds Change icon…, which opens the same picker as a session row. The
+chosen emoji or glyph color is kept in the desktop session tags file under
+the project id. Project icons are display state for this desktop only and are
+not part of the project record or any request. Its status is Waiting on you
+when any session waits, otherwise Working when any works, otherwise Idle.
+Thread rows show the session title, status and time, or the first eight
+characters of the session ID when no live row exists.
 Only an expanded project reads the coordinator and thread names for its
 sessions outside the loaded session rows. It reads each visible id once when
 the project expands, asks for newly shown ids when the thread page grows, and

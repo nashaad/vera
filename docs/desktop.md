@@ -597,7 +597,14 @@ Eight views ship with the app:
 
   Above the session groups, a Projects group lists the most recently updated
   projects with their titles, project icons, status, time and Pin or Unpin
-  buttons. Its first 50 projects load with their session IDs and roles, and
+  buttons. A project without a chosen icon shows a generated glyph from its
+  project id, as a subagent does. Hovering a project row reveals its `…`
+  button; its menu holds Change icon…, which opens the same picker as a session
+  row, and the chosen emoji or glyph color is kept in
+  `machine/desktop/session-tags.json` under the project id. Project icons are
+  local to the desktop and are not part of the project record.
+
+  Its first 50 projects load with their session IDs and roles, and
   `Show more` adds 50 at a time up to 200 projects. Projects past the 200 most
   recently updated are not listed; the group then ends with `Showing the 200
   most recently updated of N projects`, where N is the total number of
