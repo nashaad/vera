@@ -1,6 +1,39 @@
 import type { ProviderCatalog } from "../model/catalog-shape.ts";
+import { EFFORT_LADDER } from "../model/effort-ladder.ts";
 import { providerHttpReason } from "./http-error.ts";
 import { modelNameFromId } from "../model/model-names.ts";
+
+type CatalogModel = ProviderCatalog["models"][number];
+
+const EFFORT_LABELS: Readonly<Record<string, string>> = {
+    low: "Low",
+    medium: "Medium",
+    high: "High",
+    xhigh: "Extra high",
+    max: "Max",
+};
+
+function isObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null;
+}
+
+// Anthropic's list carries per-model effort support. Rows without a capabilities
+// object stay unknown; a listed model with no supported effort is known to have none.
+function listedModel(row: { id: string; display_name?: unknown; name?: unknown; capabilities?: unknown }, protocol: string): CatalogModel {
+    const label = typeof row.display_name === "string" ? row.display_name
+        : typeof row.name === "string" ? row.name : modelNameFromId(row.id);
+    if (protocol !== "anthropic-messages" || !isObject(row.capabilities)) return { id: row.id, label, levels: [] };
+    const effort = row.capabilities.effort;
+    const supported = isObject(effort)
+        ? EFFORT_LADDER.filter((level) => isObject(effort[level]) && effort[level].supported === true)
+        : [];
+    return {
+        id: row.id,
+        label,
+        levels_known: true,
+        levels: supported.map((level) => ({ id: level, label: EFFORT_LABELS[level] ?? level })),
+    };
+}
 
 export function providerEndpointError(value: string): string | undefined {
     let url: URL;
@@ -47,8 +80,7 @@ export async function readModelCatalog(options: ReadModelCatalogOptions): Promis
             for (const model of options.normalize(body).models) models.set(model.id, model);
         } else for (const row of body.data) {
             if (typeof row?.id !== "string" || row.id.length === 0) continue;
-            models.set(row.id, { id: row.id, label: typeof row.display_name === "string" ? row.display_name
-                : typeof row.name === "string" ? row.name : modelNameFromId(row.id), levels: [] });
+            models.set(row.id, listedModel(row, options.protocol));
         }
         const following: string | undefined = options.protocol === "anthropic-messages" && body.has_more && body.last_id
             ? `${endpoint}?after_id=${encodeURIComponent(body.last_id)}` : undefined;

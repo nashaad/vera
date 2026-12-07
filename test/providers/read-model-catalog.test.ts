@@ -32,6 +32,25 @@ test("Anthropic catalogs paginate and use their own credential headers", async (
     expect(catalog.models.map((row) => row.id)).toEqual(["a", "b"]);
 });
 
+test("Anthropic effort support becomes the model's levels in ladder order", async () => {
+    const catalog = await readModelCatalog({ provider: "anthropic", baseUrl: "https://example/v1", protocol: "anthropic-messages", apiKey: "key",
+        fetch: (async () => Response.json({ data: [
+            { id: "claude-haiku-5-5", display_name: "Claude Haiku 5.5", capabilities: { effort: {
+                supported: true, max: { supported: true }, xhigh: { supported: true }, high: { supported: true },
+                medium: { supported: true }, low: { supported: true } } } },
+            { id: "claude-haiku-4-5", display_name: "Claude Haiku 4.5", capabilities: { effort: { supported: false } } },
+            { id: "no-caps", display_name: "No caps" },
+        ] })) as unknown as typeof fetch });
+    expect(catalog.models).toEqual([
+        { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", levels_known: true, levels: [
+            { id: "low", label: "Low" }, { id: "medium", label: "Medium" }, { id: "high", label: "High" },
+            { id: "xhigh", label: "Extra high" }, { id: "max", label: "Max" },
+        ] },
+        { id: "claude-haiku-4-5", label: "Claude Haiku 4.5", levels_known: true, levels: [] },
+        { id: "no-caps", label: "No caps", levels: [] },
+    ]);
+});
+
 test("network and malformed responses fail without a catalog", async () => {
     const options = { provider: "x", baseUrl: "https://example", protocol: "openai-chat" };
     await expect(readModelCatalog({ ...options, fetch: (async () => { throw new Error("offline"); }) as unknown as typeof fetch })).rejects.toThrow("No response from that host");
