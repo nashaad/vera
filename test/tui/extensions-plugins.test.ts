@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { handleTuiExtensionsListKey, openTuiExtensionsList } from "../../clients/tui/extensions-list.ts";
-import { applyPluginExtensionStates, pluginExtensionEntries } from "../../clients/tui/main/extensions-ops.ts";
+import {
+    applyPluginExtensionStates,
+    pluginExtensionEntries,
+    readExtensionEntries as readListedExtensions,
+} from "../../clients/tui/main/extensions-ops.ts";
 import { installPlugin, listPlugins, setPluginEnabled } from "../../src/plugins/manager.ts";
 
 function fixture() {
@@ -34,4 +38,18 @@ test("the extensions picker shows plugin extensions and makes them read-only", (
         expect(detail.mutate).toBeUndefined();
         expect(detail.command).toBeUndefined();
     } finally { rmSync(f.root, { recursive: true, force: true }); }
+});
+
+test("@core the extensions list shows vera.projects off unless experimental.projects is true", () => {
+    const runtime = (experimental: { readonly projects?: boolean } | undefined) => ({
+        configuredClientExtensions: [],
+        disabledIncludedExtensions: [],
+        hostExtensionLoadFailures: [],
+        dependencies: { experimental },
+    }) as unknown as Parameters<typeof readListedExtensions>[0];
+    const enabled = (experimental: { readonly projects?: boolean } | undefined) =>
+        readListedExtensions(runtime(experimental)).find((entry) => entry.id === "vera.projects")?.enabled;
+    expect(enabled(undefined)).toBe(false);
+    expect(enabled({ projects: false })).toBe(false);
+    expect(enabled({ projects: true })).toBe(true);
 });

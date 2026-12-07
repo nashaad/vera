@@ -7,10 +7,14 @@ import { join } from "node:path";
 import { parseProjectCreate, parseProjectList, parseProjectRecord, type ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
+const listeners = new Map<string, (...args: unknown[]) => unknown>();
 mock.module("electron", () => ({
     ipcMain: {
         handle: (channel: string, handler: (...args: unknown[]) => unknown) => {
             handlers.set(channel, handler);
+        },
+        on: (channel: string, listener: (...args: unknown[]) => unknown) => {
+            listeners.set(channel, listener);
         },
     },
 }));
@@ -146,6 +150,7 @@ test("@core registered project IPC handlers check window origin, request shape, 
     const frame = {};
     registerProjectHandlers({
         socketPath: () => undefined,
+        enabled: true,
         fromWindow: (event) => (event as { readonly sender: { readonly ok?: boolean } }).sender.ok === true,
     });
     const projectsHandler = handlers.get(CHANNELS.projects)!;
@@ -322,7 +327,7 @@ test("@core registered project handlers reach a real host socket for create and 
     try {
         handlers.clear();
         const frame = {};
-        registerProjectHandlers({ socketPath: () => harness.socketPath, fromWindow: () => true });
+        registerProjectHandlers({ socketPath: () => harness.socketPath, enabled: true, fromWindow: () => true });
         const projectsHandler = handlers.get(CHANNELS.projects)!;
         const coordinatorHandler = handlers.get(CHANNELS.projectStartCoordinator)!;
         const event = { sender: { ok: true, mainFrame: frame }, senderFrame: frame };
@@ -361,7 +366,7 @@ test("@core registered project handlers report a broken host connection for crea
     try {
         handlers.clear();
         const frame = {};
-        registerProjectHandlers({ socketPath: () => harness.socketPath, fromWindow: () => true });
+        registerProjectHandlers({ socketPath: () => harness.socketPath, enabled: true, fromWindow: () => true });
         const projectsHandler = handlers.get(CHANNELS.projects)!;
         const coordinatorHandler = handlers.get(CHANNELS.projectStartCoordinator)!;
         const event = { sender: { ok: true, mainFrame: frame }, senderFrame: frame };
@@ -422,11 +427,30 @@ test("@core coordinator timeout and abort errors become plain text, other errors
     }
 });
 
+test("@core with experimental.projects off, project IPC answers no and the window is told so", async () => {
+    handlers.clear();
+    listeners.clear();
+    const frame = {};
+    registerProjectHandlers({
+        socketPath: () => "/tmp/host.sock",
+        fromWindow: () => true,
+        enabled: false,
+    });
+    const flagEvent = { sender: {}, returnValue: undefined as unknown };
+    listeners.get(CHANNELS.projectsEnabled)!(flagEvent);
+    expect(flagEvent.returnValue).toBe(false);
+    const projectsHandler = handlers.get(CHANNELS.projects)!;
+    const coordinatorHandler = handlers.get(CHANNELS.projectStartCoordinator)!;
+    const validEvent = { sender: { mainFrame: frame }, senderFrame: frame };
+    expect(await projectsHandler(validEvent, "list", {})).toEqual({ ok: false, reason: "Projects are off. Set experimental.projects to true in config.json." });
+    expect(await coordinatorHandler(validEvent, "p", "/tmp")).toEqual({ ok: false, reason: "Projects are off. Set experimental.projects to true in config.json." });
+});
+
 test("@core create timeout and abort errors become plain text and other errors keep their message", async () => {
     handlers.clear();
     registerProjectHandlers({
         socketPath: () => "/tmp/host.sock",
-        fromWindow: () => true,
+        enabled: true, fromWindow: () => true,
     });
     const handler = handlers.get(CHANNELS.projects);
     if (handler === undefined) throw new Error("The projects handler was not registered.");
@@ -499,7 +523,7 @@ test("@core registered project handlers refuse a reply line over the cap and kee
     try {
         handlers.clear();
         const frame = {};
-        registerProjectHandlers({ socketPath: () => harness.socketPath, fromWindow: () => true });
+        registerProjectHandlers({ socketPath: () => harness.socketPath, enabled: true, fromWindow: () => true });
         const projectsHandler = handlers.get(CHANNELS.projects)!;
         const event = { sender: { ok: true, mainFrame: frame }, senderFrame: frame };
 

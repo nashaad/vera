@@ -399,6 +399,8 @@ export interface VeraEventLogConfig {
  */
 export interface VeraExperimentalConfig {
     readonly outrider_onboarding?: boolean;
+    /** Turns on the included `vera.projects` extension and the desktop Projects group. */
+    readonly projects?: boolean;
 }
 
 /**
@@ -2278,10 +2280,17 @@ function parseExperimental(
             expectedValue("true or false", raw.outrider_onboarding),
         );
     }
+    if (raw.projects !== undefined && typeof raw.projects !== "boolean") {
+        return configProblem(
+            "experimental.projects",
+            expectedValue("true or false", raw.projects),
+        );
+    }
     return {
         ...(raw.outrider_onboarding === undefined
             ? {}
             : { outrider_onboarding: raw.outrider_onboarding }),
+        ...(raw.projects === undefined ? {} : { projects: raw.projects }),
     };
 }
 

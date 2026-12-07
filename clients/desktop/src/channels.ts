@@ -86,6 +86,7 @@ export const CHANNELS = {
     arc: "vera:arc",
     projects: "vera:projects",
     projectStartCoordinator: "vera:project-start-coordinator",
+    projectsEnabled: "vera:projects-enabled",
     folderReveal: "vera:folder-reveal",
     skillsFolderOpen: "vera:skills-folder-open",
     fileOpen: "vera:file-open",

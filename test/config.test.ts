@@ -747,6 +747,30 @@ test("Vera config rejects a non-boolean Outrider onboarding flag", () => {
     expect(() => loadVeraConfig({ path })).toThrow();
 });
 
+test("@core Vera config reads the experimental Projects flag as true or false", () => {
+    for (const value of [true, false]) {
+        const path = temporaryConfigPath();
+        writeFileSync(path, JSON.stringify({
+            schema_version: 1,
+            model: "anthropic/example-model",
+            experimental: { projects: value },
+        }));
+        expect(loadVeraConfig({ path }).experimental?.projects).toBe(value);
+    }
+});
+
+test("@core Vera config rejects a non-boolean experimental Projects flag", () => {
+    for (const value of ["yes", 1, null]) {
+        const path = temporaryConfigPath();
+        writeFileSync(path, JSON.stringify({
+            schema_version: 1,
+            model: "anthropic/example-model",
+            experimental: { projects: value },
+        }));
+        expect(() => loadVeraConfig({ path })).toThrow("experimental.projects");
+    }
+});
+
 test("Vera config reads source-family inbox admission", () => {
     const path = temporaryConfigPath();
     writeFileSync(path, JSON.stringify({

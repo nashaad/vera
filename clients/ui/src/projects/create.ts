@@ -21,10 +21,17 @@ export const INVALID_CREATE_REPLY_ERROR = "Vera could not read the created proje
 export const HOST_UNAVAILABLE_ERROR = "Vera is not connected to the host. Restart Vera and try again.";
 const FOLDER_CHECK_TIMEOUT_MS = 10_000;
 
+// The projects methods exist only when experimental.projects is on; callers pass no client otherwise.
 export interface ProjectCreateClient {
-    readonly projects: DesktopBridge["projects"];
-    readonly startProjectCoordinator: DesktopBridge["startProjectCoordinator"];
+    readonly projects: NonNullable<DesktopBridge["projects"]>;
+    readonly startProjectCoordinator: NonNullable<DesktopBridge["startProjectCoordinator"]>;
     readonly existingFolders: DesktopBridge["existingFolders"];
+}
+
+// Undefined when experimental.projects is off, so the dialog cannot create or start a project.
+export function projectCreateClientOf(bridge: DesktopBridge | undefined): ProjectCreateClient | undefined {
+    if (bridge?.projects === undefined || bridge.startProjectCoordinator === undefined) return undefined;
+    return { ...bridge, projects: bridge.projects, startProjectCoordinator: bridge.startProjectCoordinator };
 }
 
 export interface DefaultProjectFolderInput {

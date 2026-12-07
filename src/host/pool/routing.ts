@@ -43,6 +43,8 @@ export interface RoutedHostOptions {
     })[];
     readonly keepResidentOwner?: boolean;
     readonly projectContextWarning?: (message: string) => void;
+    /** Whether the projects extension loads at host start; the context feeder runs only then. */
+    readonly projectsEnabled: boolean;
 }
 
 export function prepareRoutedHost(options: RoutedHostOptions) {
@@ -88,7 +90,7 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
     const stopWorkerTracking = options.onWorkerChanged(() => snapshots.refresh());
     snapshots.refresh();
     const projectHome = options.host.registry.options.home;
-    const projectContext = projectHome === undefined ? undefined : new ProjectContextFeeder({
+    const projectContext = projectHome === undefined || !options.projectsEnabled ? undefined : new ProjectContextFeeder({
         list: () => snapshots.list(),
         onChanged: (listener) => snapshots.onChanged(listener),
         membership: new ProjectMembershipReader((name, payload) => options.host.handlers.handleExtensionRequest(

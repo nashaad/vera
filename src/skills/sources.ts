@@ -83,9 +83,7 @@ export function resolveSkillSources(
     let extensions;
     try {
         extensions = mergeExtensionScopes(
-            includedExtensionConfigs(
-                config?.disabled_included_extensions ?? [],
-            ),
+            includedExtensionConfigs(config ?? {}),
             withoutPluginExtensionPaths(config?.extensions ?? [], selectedVeraHome()),
         );
     } catch (error) {

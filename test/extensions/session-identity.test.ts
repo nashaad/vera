@@ -24,13 +24,13 @@ afterEach(() => {
 });
 
 function sessionIdentityConfig() {
-    return includedExtensionConfigs([]).find((config) =>
+    return includedExtensionConfigs({}).find((config) =>
         loadExtensionManifest(config.path).manifest.id === "vera.session-identity");
 }
 
 test("session identity is a default included extension", () => {
     expect(sessionIdentityConfig()?.enabled).toBe(true);
-    expect(includedExtensionConfigs(includedExtensionIds())).toEqual([]);
+    expect(includedExtensionConfigs({ disabled_included_extensions: includedExtensionIds() })).toEqual([]);
 });
 
 test("the included namer uses the public sessions.identity seam", async () => {

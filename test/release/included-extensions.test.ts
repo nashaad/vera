@@ -33,11 +33,11 @@ test("an installed release activates included batteries without checkout example
                 throw new Error("Unexpected activation call: " + operation);
             };
             const host = await startExtensionRegistry({
-                extensions: includedExtensionConfigs([]),
+                extensions: includedExtensionConfigs({}),
                 onFailure: (failure) => failures.push(failure.message),
             });
             const client = await startClientExtensionRegistry({
-                extensions: includedExtensionConfigs([]),
+                extensions: includedExtensionConfigs({}),
                 preferences: { async get() {}, async set() {}, async delete() {} },
                 modelSettings: {
                     current: () => undefined,

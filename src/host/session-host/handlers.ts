@@ -1,3 +1,4 @@
+import { PROJECTS_EXTENSION_ID, PROJECTS_OFF_MESSAGE } from "../../extensions/included-state.ts";
 import { sessionScratchDir, sessionScratchPath } from "../../session-scratch.ts";
 import { backgroundCommands as readBackgroundCommands } from "../background-commands.ts";
 import { titlesFromSessionIndex } from "../session-titles.ts";
@@ -129,6 +130,8 @@ interface SessionHandlerOptions {
     readonly registry: AgentRegistry;
     readonly showHub: SessionShowHub;
     readonly extensions: ExtensionRegistry;
+    /** Projects requests are refused with the off message unless this is true. */
+    readonly projectsEnabled?: boolean;
     readonly remoteExtensions?: WorkerExtensionServices;
     readonly extensionLoadFailures: readonly ExtensionLoadFailure[];
     readonly sessionDirectory: string;
@@ -308,7 +311,9 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
         readAgentTree: (agentId) => registry.ownedTreeIds(agentId),
         readBackgroundCommandCount: (agentId) => registry.backgroundCommandCount(agentId),
         handleExtensionRequest: (extensionId, name, payload, signal) =>
-            extensions.handleRequest(extensionId, name, payload, signal),
+            extensionId === PROJECTS_EXTENSION_ID && options.projectsEnabled !== true
+                ? Promise.reject(new Error(PROJECTS_OFF_MESSAGE))
+                : extensions.handleRequest(extensionId, name, payload, signal),
         readModelSettings: (workspace) =>
             registry.readHostModelSettings(workspace),
         refreshCatalog: async (provider, workspace) => {

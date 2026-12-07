@@ -63,6 +63,7 @@ import type {
     ReasoningLevelId,
 } from "../../src/model/catalog-shape.ts";
 import { tipsEnabled as configuredTipsEnabled, type VeraExtensionConfig } from "../../src/config.ts";
+import type { IncludedExtensionSettings } from "../../src/extensions/included-state.ts";
 import { loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../../src/config/effective.ts";
 import {
     loadPoolFile,
@@ -675,6 +676,7 @@ export interface TuiDependencies {
         workspace: string | undefined,
     ) => Promise<ImportableSessionListing | undefined>;
     readonly disabledIncludedExtensions?: readonly string[];
+    readonly experimental?: IncludedExtensionSettings["experimental"];
     readonly clientExtensions?: readonly VeraExtensionConfig[];
     readonly loadClientExtensionConfiguration?: () => {
         readonly disabledIncludedExtensions: readonly string[];

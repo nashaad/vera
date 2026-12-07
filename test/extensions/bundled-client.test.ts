@@ -50,22 +50,22 @@ test("direct client extension calls have a fixed deadline", async () => {
 
 
 test("reasoning cycle is a default included extension with no private tier", () => {
-    const configured = includedExtensionConfigs([]).find(
+    const configured = includedExtensionConfigs({}).find(
         (config) =>
             loadExtensionManifest(config.path).manifest.id
                 === "vera.reasoning-cycle",
     );
 
     expect(configured?.enabled).toBe(true);
-    expect(includedExtensionConfigs(["vera.reasoning-cycle"]))
+    expect(includedExtensionConfigs({ disabled_included_extensions: ["vera.reasoning-cycle"] }))
         .not.toContainEqual(configured);
 });
 
 
 test("Context is a default client-only package with its existing ID", () => {
-    const configs = includedExtensionConfigs([]);
+    const configs = includedExtensionConfigs({});
     const configured = configs.find((config) => loadExtensionManifest(config.path).manifest.id === "vera.context");
     expect(configured).toMatchObject({ enabled: true, config: {} });
     expect(configured?.path).toEndWith("/core-extensions/context");
-    expect(includedExtensionConfigs(["vera.context"])).not.toContainEqual(configured);
+    expect(includedExtensionConfigs({ disabled_included_extensions: ["vera.context"] })).not.toContainEqual(configured);
 });

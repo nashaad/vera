@@ -53,7 +53,7 @@ async function withMoves<T>(
     await mkdir(join(project, ".vera", "agents"), { recursive: true });
     await writeFile(join(project, ".vera", "agents", "builder.md"), "---\ndescription: Builds things.\n---\nBuild things.");
     const extensions = options.noExtensions === true ? undefined : await startExtensionRegistry({
-        extensions: includedExtensionConfigs([]),
+        extensions: includedExtensionConfigs({}),
     });
     const logs = join(root, "logs");
     const eventLog = (id: string, cwd: string) => defaultEventLogPath(id, cwd, logs);

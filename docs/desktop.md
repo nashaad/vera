@@ -595,7 +595,8 @@ Eight views ship with the app:
   folder. The choice is kept per home in `machine/desktop/sidebar.json` and
   survives a restart.
 
-  Above the session groups, a Projects group lists the most recently updated
+  When `experimental.projects` is true in Home config, a Projects group sits
+  above the session groups and lists the most recently updated
   projects with their titles, project icons, status, time and Pin or Unpin
   buttons. Its header's `+` button opens New project, which asks for a title, an
   optional ask and a folder, creates the project and starts its coordinator in

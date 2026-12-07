@@ -230,6 +230,7 @@ import { subagentPoolPolicy } from "./subagent-policy.ts";
 
 import { startSessionHost, type SessionHost, type StartSessionHostOptions } from "./session-host.ts";
 import { startProjectCoordinator } from "./project-coordinator.ts";
+import { isIncludedExtensionOn, PROJECTS_EXTENSION_ID, PROJECTS_OFF_MESSAGE } from "../extensions/included-state.ts";
 import type { SessionHostServices } from "./session-host/types.ts";
 import { inProcessWorkerSocket, prepareInProcessWorker, workerSessionOptions, type InProcessWorker } from "./pool/in-process.ts";
 import type { SessionShard } from "./shard.ts";
@@ -498,6 +499,7 @@ async function startHostRuntime(
     const readConfig = createLiveEffectiveVeraConfigReader(options.config, {
         path: configPath,
     });
+    const projectsOn = isIncludedExtensionOn(PROJECTS_EXTENSION_ID, options.config);
     const currentConfig = options.processWorker !== true ? readConfig : () => {
         const before = fileReadStamp(configPath);
         try {
@@ -1570,6 +1572,13 @@ async function startHostRuntime(
                 ...sessionHost.handlers,
                 ...inProcessWorker?.hostHandlers,
                 startProjectCoordinator: async (request) => {
+                    if (!projectsOn) {
+                        return {
+                            type: "agent_start_failed" as const,
+                            operation: "create" as const,
+                            reason: PROJECTS_OFF_MESSAGE,
+                        };
+                    }
                     const signal = new AbortController().signal;
                     const create = inProcessWorker?.hostHandlers.createAgent
                         ?? sessionHost.handlers.createAgent;

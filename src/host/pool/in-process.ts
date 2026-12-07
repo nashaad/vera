@@ -11,6 +11,7 @@ import { sessionEndpoint } from "../session-host/endpoint.ts";
 import type { StopWaitEvent, StopWaitTarget } from "../stop-when-idle.ts";
 import type { GuardedScratchDetach } from "../scratch-retention.ts";
 import { prepareRoutedHost } from "./routing.ts";
+import { isIncludedExtensionOn, PROJECTS_EXTENSION_ID } from "../../extensions/included-state.ts";
 import { ForwardedShutdowns, forwardLocalRequest } from "./public-forward.ts";
 import { HostInboxBridge, WorkerInboxBridge } from "./inbox.ts";
 
@@ -133,6 +134,7 @@ export async function prepareInProcessWorker(options: InProcessWorkerOptions): P
         workerCanReplace: () => worker.handlers.canReplace(),
         onWorkerChanged: (listener) => worker.handlers.onRosterChanged(listener),
         projectContextWarning: (message) => options.sessionOptions.hostLog({ type: "project_context_cursor_warning", level: "warn", message }),
+        projectsEnabled: isIncludedExtensionOn(PROJECTS_EXTENSION_ID, options.sessionOptions.config),
     });
     const { router } = routed;
     const hostInbox: HostInboxBridge = new HostInboxBridge(options.host.inboxDelivery, (method, args, signal): Promise<unknown> =>

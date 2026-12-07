@@ -41,7 +41,7 @@ test("@core bundled monitor launches the bound command and wakes only its owner"
         canStartTurn: () => true, startTurn: () => { woken.push("other"); },
     });
     try {
-        expect(includedExtensionConfigs([]).some((config) => config.path === monitorPath)).toBe(true);
+        expect(includedExtensionConfigs({}).some((config) => config.path === monitorPath)).toBe(true);
         const result = await executeToolHandler({
             type: "tool_call", id: "crow-call", name: "monitor",
             input: { command: "printf 'crow found the map\\n'; exit 7", description: "Crow checks the hold" },

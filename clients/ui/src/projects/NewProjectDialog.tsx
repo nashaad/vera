@@ -9,7 +9,7 @@ import type { HomeRoute } from "../pages/routes.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
-import { createProjectRunner, defaultProjectFolder, MISSING_FOLDER_ERROR, problemAfterFolderEdit, projectFolderCandidates, type CreatedProjectRef, type ProjectCreationRunner } from "./create.ts";
+import { createProjectRunner, defaultProjectFolder, MISSING_FOLDER_ERROR, problemAfterFolderEdit, projectCreateClientOf, projectFolderCandidates, type CreatedProjectRef, type ProjectCreationRunner } from "./create.ts";
 import { reloadProjects } from "./store.ts";
 
 const NO_FOLDER_BRIDGE = { existingFolders: async () => [], onEvent: () => () => {} };
@@ -50,7 +50,7 @@ export function NewProjectDialog({
 
     if (runnerRef.current === undefined) {
         runnerRef.current = createProjectRunner({
-            client: bridge,
+            client: projectCreateClientOf(bridge),
             onProjectsChanged: () => changedRef.current(),
         });
     }

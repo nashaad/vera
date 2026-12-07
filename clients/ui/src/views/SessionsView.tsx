@@ -658,13 +658,15 @@ export function SessionsView({ visible }: ViewProps) {
                     leading={pinnedProjectRows.length === 0 ? undefined : <PinnedProjects {...projectView} />}
                 />
             )}
-            <ProjectsGroup
-                {...projectView}
-                state={projects}
-                collapsed={projectsCollapsed}
-                onToggleCollapsed={toggleProjects}
-                onNewProject={hasProjectsBridge ? () => setCreateOpen(true) : undefined}
-            />
+            {hasProjectsBridge ? (
+                <ProjectsGroup
+                    {...projectView}
+                    state={projects}
+                    collapsed={projectsCollapsed}
+                    onToggleCollapsed={toggleProjects}
+                    onNewProject={() => setCreateOpen(true)}
+                />
+            ) : null}
             {emptyHome ? <p className="view-empty">No sessions in this home yet.</p> : null}
             {shown.map(({ section, open, rows: sectionRows }) => (
                 <Section

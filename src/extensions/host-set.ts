@@ -6,10 +6,17 @@ import { RESERVED_MCP_SERVER_NAMES } from "../plugins/mcp.ts";
 import { createHostLogger, defaultHostLogPath } from "../host/host-log.ts";
 import { mergeExtensionScopes } from "./discovery.ts";
 import { includedExtensions } from "./included.ts";
-import { isIncludedExtensionOn } from "./included-state.ts";
+import {
+    isIncludedExtensionOn,
+    PROJECTS_EXTENSION_ID,
+    type IncludedExtensionSettings,
+} from "./included-state.ts";
 import { extensionServesHost, loadExtensionManifest } from "./manifest.ts";
 import type { ExtensionRegistryFailure } from "./registry.ts";
 import { canonicalExtensionPath as canonicalPath, withoutPluginExtensionPaths } from "./plugin-paths.ts";
+
+/** The settings that decide which included extensions a host or worker loads. */
+type HostExtensionSettings = Pick<VeraConfig, "disabled_included_extensions" | "experimental" | "extensions">;
 
 export interface HostExtensionConfigSet {
     readonly extensions: readonly VeraExtensionConfig[];
@@ -21,14 +28,14 @@ export interface HostExtensionConfigSet {
 
 /** The set a host runs in its main process. */
 export function hostExtensionConfigs(
-    config: Pick<VeraConfig, "disabled_included_extensions" | "extensions">,
+    config: HostExtensionSettings,
     plugins: PluginSnapshot,
 ): readonly VeraExtensionConfig[] {
     return hostExtensionConfigSet(config, plugins).extensions;
 }
 
 export function hostExtensionConfigSet(
-    config: Pick<VeraConfig, "disabled_included_extensions" | "extensions">,
+    config: HostExtensionSettings,
     plugins: PluginSnapshot,
 ): HostExtensionConfigSet {
     const configured = config.extensions ?? [];
@@ -39,6 +46,10 @@ export function hostExtensionConfigSet(
     const regular = withoutPluginExtensionPaths(configured, plugins.vera_home).filter((entry) => {
         const path = canonicalPath(entry.path);
         if (pluginPaths.has(path)) return false;
+        // An explicit entry or VERA_EXTENSIONS path to the projects folder follows the flag like the included copy.
+        if (manifestId(entry.path) === PROJECTS_EXTENSION_ID && !isIncludedExtensionOn(PROJECTS_EXTENSION_ID, config)) {
+            return false;
+        }
         if (plugins.vera_home !== null && isLegacyExtension(plugins.vera_home, entry.path, path)) {
             const id = manifestId(entry.path);
             const owner = id === undefined ? undefined : hostOwners.get(id);
@@ -54,10 +65,7 @@ export function hostExtensionConfigSet(
     });
     const included = includedExtensions();
     const includedConfigs = included
-        .filter((extension) => extension.id === undefined || isIncludedExtensionOn(
-            extension.id,
-            config.disabled_included_extensions ?? [],
-        ))
+        .filter((extension) => extension.id === undefined || isIncludedExtensionOn(extension.id, config))
         .map((extension) => ({ path: extension.path, enabled: true, config: {} }));
     const extensions = mergeExtensionScopes(includedConfigs, regular);
     const reserved = new Set(included.flatMap((extension) => extension.id === undefined ? [] : [extension.id]));
@@ -108,7 +116,7 @@ export function hostExtensionConfigSet(
 const warnedWorkerPackages = new WeakMap<PluginSnapshot, Set<string>>();
 
 export function workerExtensionConfigs(
-    config: Pick<VeraConfig, "disabled_included_extensions" | "extensions">,
+    config: HostExtensionSettings,
     plugins: PluginSnapshot,
     onWarning?: (message: string) => void,
 ): readonly VeraExtensionConfig[] {
@@ -159,15 +167,12 @@ function warnWorkerPackageOnce(
 
 function composePluginMcpServers(
     extensions: readonly VeraExtensionConfig[],
-    config: Pick<VeraConfig, "disabled_included_extensions">,
+    config: IncludedExtensionSettings,
     plugins: PluginSnapshot,
 ): Pick<HostExtensionConfigSet, "extensions" | "warnings"> {
     if (
         plugins.mcp_servers.length === 0
-        || !isIncludedExtensionOn(
-            "vera.mcp",
-            config.disabled_included_extensions ?? [],
-        )
+        || !isIncludedExtensionOn("vera.mcp", config)
     ) {
         return { extensions, warnings: [] };
     }

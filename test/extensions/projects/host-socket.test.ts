@@ -31,6 +31,7 @@ socketAndLoopbackTest("@core direct host socket requests create and save project
             config: {
                 schema_version: 1, provider: "stub", model: "stub-model", approval_mode: "ask", curated_models_url: "",
                 providers: { stub: { protocol: "openai-chat", base_url: "http://127.0.0.1:1/v1", credential: "none" } },
+                experimental: { projects: true },
             },
         });
         const socket = host.server.socketPath;

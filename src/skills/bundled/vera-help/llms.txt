@@ -56,7 +56,7 @@ Notes save automatically by default; turn off Save automatically in the note men
 Cmd+S or Ctrl+S also works with automatic saving on or History open, and opens review when a conflict is waiting. Manual: `docs/desktop.md`.
 Switching or closing a note tab saves its draft first. Manual: `docs/desktop.md`.
 Choose View change to review incoming edits, apply changes to your draft or resolve a save conflict. Manual: `docs/desktop.md`.
-A project record holds a title, an ask, a description, coordinator and thread sessions and values, and is reached through its `vera.projects` host requests. Manual: `docs/projects.md`.
+A project record holds a title, an ask, a description, coordinator and thread sessions and values, and is reached through its `vera.projects` host requests. Projects is off unless `experimental.projects` is `true` in Home config, and takes effect at the next host start. Manual: `docs/projects.md`.
 A project's markdown description can be read and replaced through its `get-description` and `set-description` host requests.
 A project coordinator can read and write the description; a thread is told its path and reads it with its normal read tool.
 Start a project's coordinator with the `start_project_coordinator` host request, which needs the project and its workspace.

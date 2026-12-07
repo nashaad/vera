@@ -1,4 +1,4 @@
-export const PROJECTS_EXTENSION_ID = "vera.projects";
+export { PROJECTS_EXTENSION_ID } from "../../../../src/extensions/included-state.ts";
 
 export const MAX_PROJECT_SESSIONS = 100;
 export const MAX_PROJECT_VALUES = 64;

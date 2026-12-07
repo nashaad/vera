@@ -87,16 +87,21 @@ const dispatchEvent = (_event: unknown, payload: DesktopEvent): void => {
     }
 };
 
+const projectsOn = ipcRenderer.sendSync(CHANNELS.projectsEnabled) === true;
+
 const bridge: DesktopBridge = {
     platform: process.platform,
     listCutShort: () => ipcRenderer.invoke(CHANNELS.cutShortList),
     dismissAllCutShort: () => ipcRenderer.invoke(CHANNELS.cutShortDismissAll),
     reportCutShortOpened: (agentId) => ipcRenderer.send(CHANNELS.cutShortOpened, agentId),
     arc: async (name, params) => parseArcReply(name, await ipcRenderer.invoke(CHANNELS.arc, name, params)),
-    projects: async (name: ProjectRequestName, payload: Record<string, unknown>) =>
-        (await ipcRenderer.invoke(CHANNELS.projects, name, payload)) as ProjectsResult<unknown>,
-    startProjectCoordinator: async (projectId: string, workspace: string) =>
-        (await ipcRenderer.invoke(CHANNELS.projectStartCoordinator, projectId, workspace)) as StartProjectCoordinatorResult,
+    // Absent when experimental.projects is off, so the window shows no Projects surface.
+    ...(projectsOn ? {
+        projects: async (name: ProjectRequestName, payload: Record<string, unknown>) =>
+            (await ipcRenderer.invoke(CHANNELS.projects, name, payload)) as ProjectsResult<unknown>,
+        startProjectCoordinator: async (projectId: string, workspace: string) =>
+            (await ipcRenderer.invoke(CHANNELS.projectStartCoordinator, projectId, workspace)) as StartProjectCoordinatorResult,
+    } : {}),
     captureFeedback: async () => (await ipcRenderer.invoke(CHANNELS.feedbackCapture)) as string | undefined,
     saveFeedback: async (request: FeedbackSaveRequest) => (await ipcRenderer.invoke(CHANNELS.feedbackSave, request)) as FeedbackSaveResult,
     consumeWindowClose: () => ipcRenderer.sendSync(CHANNELS.windowClosing) === true,

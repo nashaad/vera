@@ -16,7 +16,7 @@ const signal = new AbortController().signal;
 let registry: Awaited<ReturnType<typeof startExtensionRegistry>>;
 
 beforeAll(async () => {
-    const configs = includedExtensionConfigs([]).filter((entry) =>
+    const configs = includedExtensionConfigs({}).filter((entry) =>
         loadExtensionManifest(entry.path).manifest.id === "vera.view-image"
     );
     expect(configs).toHaveLength(1);
@@ -53,7 +53,7 @@ test("@core view_image registers as an included read tool with the approved sche
         },
     });
     expect(tools[0]!.permissionOperation).toBeUndefined();
-    expect(includedExtensionConfigs(["vera.view-image"]).some((entry) =>
+    expect(includedExtensionConfigs({ disabled_included_extensions: ["vera.view-image"] }).some((entry) =>
         loadExtensionManifest(entry.path).manifest.id === "vera.view-image"
     )).toBe(false);
 });

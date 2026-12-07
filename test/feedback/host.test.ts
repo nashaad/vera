@@ -13,7 +13,7 @@ socketTest("feedback host request saves and rejects an unknown kind while old re
     const home = mkdtempSync(join(tmpdir(), "vera-feedback-host-"));
     const previousHome = process.env.VERA_HOME;
     process.env.VERA_HOME = home;
-    const extensions = await startExtensionRegistry({ extensions: includedExtensionConfigs([]) });
+    const extensions = await startExtensionRegistry({ extensions: includedExtensionConfigs({}) });
     const socketPath = join(home, "host.sock");
     const host = await startHostServer({ socketPath, lockPath: join(home, "host.json"), handleExtensionRequest: (id, name, payload, signal) => extensions.handleRequest(id, name, payload, signal) });
     try {

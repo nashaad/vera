@@ -398,8 +398,9 @@ export interface DesktopBridge {
     reportCutShortOpened(agentId: string): void;
     arc<N extends DesktopArcOperation>(name: N, params: ArcOperationParams[N]): Promise<DesktopArcResult<N>>;
     // The host's project records; the page parses the reply.
-    projects(name: ProjectRequestName, payload: Record<string, unknown>): Promise<ProjectsResult<unknown>>;
-    startProjectCoordinator(projectId: string, workspace: string): Promise<StartProjectCoordinatorResult>;
+    // Absent when experimental.projects is off.
+    projects?(name: ProjectRequestName, payload: Record<string, unknown>): Promise<ProjectsResult<unknown>>;
+    startProjectCoordinator?(projectId: string, workspace: string): Promise<StartProjectCoordinatorResult>;
     captureFeedback(): Promise<string | undefined>;
     saveFeedback(request: FeedbackSaveRequest): Promise<FeedbackSaveResult>;
     readonly platform: string;

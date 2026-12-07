@@ -63,7 +63,7 @@ async function client(extensions: readonly VeraExtensionConfig[]) {
 test("included host extensions start without command hooks", async () => {
     const failures: string[] = [];
     const registry = await startExtensionRegistry({
-        extensions: includedExtensionConfigs([]),
+        extensions: includedExtensionConfigs({}),
         onFailure: (failure) => failures.push(failure.message),
     });
     try {
@@ -90,7 +90,7 @@ test("included host extensions start without command hooks", async () => {
 });
 
 test("included client extensions register commands without starting work", async () => {
-    const { registry, failures } = await client(includedExtensionConfigs([]));
+    const { registry, failures } = await client(includedExtensionConfigs({}));
     try {
         expect(failures).toEqual([]);
         expect(registry.loadedExtensionIds()).toContain("vera.btw");
@@ -111,13 +111,13 @@ test("included client extensions register commands without starting work", async
 test("each included extension can be disabled", () => {
     const disabled = ["vera.command-hooks", "vera.budget", "vera.btw", "vera.diff", "vera.context", "vera.titles"];
     for (const id of disabled) {
-        expect(ids(includedExtensionConfigs(disabled))).not.toContain(id);
+        expect(ids(includedExtensionConfigs({ disabled_included_extensions: disabled }))).not.toContain(id);
     }
 });
 
 test("explicit legacy paths replace included copies and retain their options", async () => {
     const explicit = [copy("context", { retained: true }), copy("btw", { retained: true })];
-    const hostEntries = mergeExtensionScopes(includedExtensionConfigs([]), explicit);
+    const hostEntries = mergeExtensionScopes(includedExtensionConfigs({}), explicit);
     const clientEntries = configuredTuiClientExtensions([], explicit);
     for (const entries of [hostEntries, clientEntries]) {
         for (const [index, id] of ["vera.context", "vera.btw"].entries()) {
@@ -145,7 +145,7 @@ test("a disabled explicit copy suppresses the included copy", async () => {
     const explicit = [copy("context", {}, false), copy("btw", {}, false)];
     const { registry, failures } = await client(configuredTuiClientExtensions([], explicit));
     const host = await startExtensionRegistry({
-        extensions: mergeExtensionScopes(includedExtensionConfigs([]), explicit),
+        extensions: mergeExtensionScopes(includedExtensionConfigs({}), explicit),
     });
     try {
         expect(failures).toEqual([]);

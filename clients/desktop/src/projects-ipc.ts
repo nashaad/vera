@@ -6,6 +6,7 @@ import { connectHost } from "../../../src/host/connection.ts";
 import { requestExtensionThroughHost } from "../../../src/host/extension-request-client.ts";
 import { CHANNELS } from "./channels.ts";
 import { PROJECTS_EXTENSION_ID, type ProjectsResult, type StartProjectCoordinatorResult } from "../../ui/src/protocol/projects.ts";
+import { PROJECTS_OFF_MESSAGE } from "../../../src/extensions/included-state.ts";
 
 const MAX_REQUEST_BYTES = 64 * 1024;
 const MAX_REPLY_BYTES = 4 * 1024 * 1024;
@@ -156,11 +157,18 @@ export async function startProjectCoordinatorThroughIpc(
 export interface ProjectWiring {
     readonly socketPath: () => string | undefined;
     readonly fromWindow: (event: { readonly sender: WebContents }) => boolean;
+    /** Whether `experimental.projects` was on when the desktop started. */
+    readonly enabled: boolean;
 }
 
-export function registerProjectHandlers({ socketPath, fromWindow }: ProjectWiring): void {
+export function registerProjectHandlers({ socketPath, fromWindow, enabled }: ProjectWiring): void {
+    // The preload asks once per window load whether to expose the projects bridge at all.
+    ipcMain.on(CHANNELS.projectsEnabled, (event) => {
+        event.returnValue = fromWindow(event) && enabled;
+    });
     ipcMain.handle(CHANNELS.projects, async (event, name: unknown, payload: unknown): Promise<ProjectsResult<unknown>> => {
         if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame) return { ok: false, reason: NOT_THE_WINDOW };
+        if (!enabled) return { ok: false, reason: PROJECTS_OFF_MESSAGE };
         if (!isProjectRequest(name, payload)) return { ok: false, reason: INVALID };
         const socket = socketPath();
         if (socket === undefined) return { ok: false, reason: NOT_RUNNING };
@@ -168,6 +176,7 @@ export function registerProjectHandlers({ socketPath, fromWindow }: ProjectWirin
     });
     ipcMain.handle(CHANNELS.projectStartCoordinator, async (event, projectId: unknown, workspace: unknown): Promise<StartProjectCoordinatorResult> => {
         if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame) return { ok: false, reason: NOT_THE_WINDOW };
+        if (!enabled) return { ok: false, reason: PROJECTS_OFF_MESSAGE };
         if (!isStartProjectCoordinatorRequest(projectId, workspace)) return { ok: false, reason: INVALID_COORDINATOR };
         const socket = socketPath();
         if (socket === undefined) return { ok: false, reason: NOT_RUNNING };
