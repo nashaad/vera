@@ -482,6 +482,7 @@ test("@core coordinator socket read stops at the reply cap with a plain failure"
         expect(warn.mock.calls.at(-1)?.[0]).toContain("line exceeds maximum size");
         await harness.waitForClose();
     } finally {
+        warn.mockRestore();
         await harness.close();
     }
 });
