@@ -15,8 +15,13 @@ export function catalogDiscoveryEndpoint(provider: ProviderDescriptor): string |
     if (provider.behaviorId === "openrouter" && provider.baseUrl !== undefined) {
         return providerEndpointUrl(provider.baseUrl, "/models");
     }
-    if (provider.protocol !== "openai-chat" || provider.behaviorId !== undefined
-        || provider.discovery?.mode !== "models" || provider.baseUrl === undefined) {
+    if (
+        (provider.protocol !== "openai-chat"
+            && provider.protocol !== "openai-responses")
+        || provider.behaviorId !== undefined
+        || provider.discovery?.mode !== "models"
+        || provider.baseUrl === undefined
+    ) {
         return undefined;
     }
     const discovery = provider.discovery;

@@ -2,8 +2,13 @@ import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import type { VeraConfig, VeraProviderProtocol } from "../src/config.ts";
-import type { AuthStorage } from "../src/providers/auth-storage.ts";
+import type { VeraConfig } from "../src/config.ts";
+import {
+    hasMatchingCredential,
+    storedCredentialSecret,
+    type AuthStorage,
+} from "../src/providers/auth-storage.ts";
+import type { ProviderProtocol } from "../src/providers/definitions.ts";
 import {
     configuredProviders,
     findProvider,
@@ -41,7 +46,7 @@ export interface ProviderProbeResult {
 
 export interface ProviderEndpoint {
     readonly baseUrl: string;
-    readonly protocol: VeraProviderProtocol;
+    readonly protocol: ProviderProtocol;
 }
 
 export interface ProviderCaptureSummary {
@@ -166,13 +171,17 @@ function resolveCredentialSource(
     if (descriptor.credential === "none") {
         return "none";
     }
-    let stored;
+    let stored = false;
     try {
-        stored = authStorage?.getCredential(descriptor.id);
+        stored = hasMatchingCredential(
+            authStorage,
+            descriptor.id,
+            descriptor.credential,
+        );
     } catch {
-        stored = undefined;
+        stored = false;
     }
-    if (stored !== undefined) return "stored";
+    if (stored) return "stored";
     return envVarPresent ? "env" : "none";
 }
 
@@ -201,10 +210,14 @@ function endpointFor(
     return { baseUrl: moved, protocol: shipped.protocol };
 }
 
-function doctorProtocol(descriptor: ProviderDescriptor): VeraProviderProtocol {
-    return descriptor.protocol === "anthropic-messages"
-        ? "anthropic-messages"
-        : "openai-chat";
+function doctorProtocol(descriptor: ProviderDescriptor): ProviderProtocol {
+    if (descriptor.protocol === "anthropic-messages") {
+        return "anthropic-messages";
+    }
+    if (descriptor.protocol === "openai-responses") {
+        return "openai-responses";
+    }
+    return "openai-chat";
 }
 
 function modelsProbeUrl(baseUrl: string): string {
@@ -281,16 +294,17 @@ function probeSecret(
     env: Readonly<Record<string, string | undefined>>,
 ): string | undefined {
     if (descriptor.credential === "none") return undefined;
-    let stored;
+    let stored: string | undefined;
     try {
-        stored = options.authStorage?.getCredential(descriptor.id);
+        stored = storedCredentialSecret(
+            options.authStorage,
+            descriptor.id,
+            descriptor.credential,
+        );
     } catch {
         stored = undefined;
     }
-    if (stored?.type === "api_key" && stored.key.length > 0) return stored.key;
-    if (stored?.type === "oauth" && stored.token.length > 0) {
-        return stored.token;
-    }
+    if (stored !== undefined) return stored;
     if (descriptor.envVar === undefined) return undefined;
     const fromEnv = env[descriptor.envVar];
     return fromEnv !== undefined && fromEnv.length > 0 ? fromEnv : undefined;

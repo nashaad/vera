@@ -1,10 +1,15 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { editTool } from "../../src/tools/edit.ts";
-import { readTool, READ_MAX_LINES, resolveReadPath } from "../../src/tools/files.ts";
+import {
+    READ_MAX_LINES,
+    readTool,
+    resolveReadPath,
+    writeTool,
+} from "../../src/tools/files.ts";
 import { ToolRuntime } from "../../src/tools/runtime.ts";
 
 async function workspace(): Promise<string> {
@@ -449,5 +454,89 @@ SECRET BODY
         else process.env.VERA_HOME = previousHome;
         await rm(cwd, { recursive: true, force: true });
         await rm(home, { recursive: true, force: true });
+    }
+});
+
+test("@core write refuses to replace an existing file that was not read first", async () => {
+    const cwd = await workspace();
+    const runtime = new ToolRuntime(cwd);
+    try {
+        await writeFile(join(cwd, "report.md"), "parent report\n");
+
+        await expect(writeTool.execute(
+            { path: "report.md", content: "overwritten\n" },
+            runtime,
+            new AbortController().signal,
+        )).rejects.toThrow(
+            "Read report.md with the read tool through its last line before replacing it.",
+        );
+        expect(await readFile(join(cwd, "report.md"), "utf8")).toBe(
+            "parent report\n",
+        );
+    } finally {
+        await rm(cwd, { recursive: true, force: true });
+    }
+});
+
+test("write refuses to replace a file that was only partially read", async () => {
+    const cwd = await workspace();
+    const runtime = new ToolRuntime(cwd);
+    try {
+        await writeFile(join(cwd, "a.txt"), "one\ntwo\nthree\n");
+
+        await readTool.execute(
+            { path: "a.txt", limit: 2 },
+            runtime,
+            new AbortController().signal,
+        );
+
+        await expect(writeTool.execute(
+            { path: "a.txt", content: "replaced\n" },
+            runtime,
+            new AbortController().signal,
+        )).rejects.toThrow(
+            "Read a.txt with the read tool through its last line before replacing it.",
+        );
+        expect(await readFile(join(cwd, "a.txt"), "utf8")).toBe(
+            "one\ntwo\nthree\n",
+        );
+    } finally {
+        await rm(cwd, { recursive: true, force: true });
+    }
+});
+
+test("write replaces an existing file after reading it through its last line and rejects stale replacements", async () => {
+    const cwd = await workspace();
+    const runtime = new ToolRuntime(cwd);
+    try {
+        await writeFile(join(cwd, "a.txt"), "initial\n");
+
+        await readTool.execute(
+            { path: "a.txt" },
+            runtime,
+            new AbortController().signal,
+        );
+        const replaced = await writeTool.execute(
+            { path: "a.txt", content: "updated\n" },
+            runtime,
+            new AbortController().signal,
+        );
+        expect(replaced.kind).toBe("output");
+        if (replaced.kind === "output") {
+            expect(replaced.isError).toBe(false);
+        }
+        expect(await readFile(join(cwd, "a.txt"), "utf8")).toBe("updated\n");
+
+        await writeFile(join(cwd, "a.txt"), "external change\n");
+        await expect(writeTool.execute(
+            { path: "a.txt", content: "stale overwrite\n" },
+            runtime,
+            new AbortController().signal,
+        )).rejects.toThrow("File changed since it was read: a.txt");
+        expect(await readFile(join(cwd, "a.txt"), "utf8")).toBe(
+            "external change\n",
+        );
+    } finally {
+        await rm(cwd, { recursive: true, force: true });
     }
 });

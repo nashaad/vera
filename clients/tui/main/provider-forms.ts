@@ -1,4 +1,5 @@
 import { type ProviderDescriptor } from "../../../src/providers/registry.ts";
+import { declarationProtocolFor } from "../../../src/providers/definitions.ts";
 import { runModelOperation } from "./model-operations.ts";
 import { modelBrowse } from "../model-browse.ts";
 import { updateVeraConfigDefaults } from "../../../src/config.ts";
@@ -191,7 +192,7 @@ export function endpointFormDeclaration(
     return {
         id: providerId,
         baseUrl: provider.baseUrl ?? "",
-        protocol: provider.protocol === "anthropic-messages" ? "anthropic-messages" : "openai-chat",
+        protocol: declarationProtocolFor(provider.protocol),
         credential: provider.credential === "none" ? "none" : "api_key",
         shipped: true,
         ...(apiKey === undefined ? {} : { apiKey }),

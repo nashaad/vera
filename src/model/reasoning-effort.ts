@@ -5,7 +5,7 @@ import type {
 } from "./types.ts";
 import { verifiedModel } from "./supported-models.ts";
 
-export type ReasoningProvider = "openrouter" | "openai-codex";
+export type ReasoningProvider = "openrouter" | "openai-codex" | "openai";
 export type ProviderReasoningEffort = string;
 
 export interface ReasoningSelection {

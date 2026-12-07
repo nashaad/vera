@@ -207,6 +207,12 @@ DeepSeek's bundled `deepseek-v4-pro` and `deepseek-flash` both offer `max`,
 `high`, and `off`, with `high` as the default. Vera sends the selected effort
 to DeepSeek.
 
+Direct OpenAI models show the levels recorded for their generation. The
+original GPT-5 models offer Minimal through High, GPT-5.1 offers Off through
+High, GPT-5.2 and later offer Off through Extra high, and o3 offers Low through
+High. A model with no recorded levels shows no effort choice, and the API
+default applies. A `-pro` or `-codex` variant shows no levels either.
+
 The `▌` bar marks the level Enter will select. Use Up/Down to move it.
 Switching to a model with effort levels always asks which level to run, with
 your current level highlighted when the new model has it.
@@ -321,6 +327,8 @@ sends each provider what it needs to find it again. There is nothing to set
 up.
 
 - The ChatGPT subscription gets the conversation's id as a cache key.
+- Direct OpenAI connections send the conversation's id as a cache key, and
+  usage reports cached input.
 - Anthropic-style endpoints get cache markers on the system prompt, the tools,
   and the latest message.
 - `anthropic/*` models through OpenRouter get cache markers too. Every OpenRouter
@@ -339,8 +347,9 @@ To change how long providers are asked to keep the cache, set
 "prompt_cache": { "retention": "long" }
 ```
 
-A provider you declare under `providers` caches the way its protocol
-suggests. If your endpoint caches differently, give it its own `cache` block:
+A provider you declare under `providers` may set `protocol` to `openai-chat`
+or `anthropic-messages`, and it caches the way that protocol suggests. If your endpoint caches differently, give it its own `cache`
+block:
 
 ```json
 "providers": {
@@ -353,8 +362,8 @@ suggests. If your endpoint caches differently, give it its own `cache` block:
 ```
 
 `mode` is `key`, `automatic` or `none` for `openai-chat`, and `breakpoints`
-or `none` for `anthropic-messages`. `usage` lists what the endpoint reports
-back: `read`, `write`, both, or neither. `affinity_header` names a header
+or `none` for `anthropic-messages`. `usage` lists what the endpoint reports back: `read`,
+`write`, both, or neither. `affinity_header` names a header
 that carries the conversation's id, for a gateway that pins a conversation to
 one server by it.
 

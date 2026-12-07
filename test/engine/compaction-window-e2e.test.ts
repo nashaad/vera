@@ -34,6 +34,11 @@ import {
     type SessionCompactionRung,
 } from "../../src/engine/run-turn.ts";
 import {
+    ProviderFailureError,
+    type ProviderFailure,
+} from "../../src/model/provider-failure.ts";
+import { ModelEventStream } from "../../src/model/stream.ts";
+import {
     emptyUsage,
     type AssistantMessage,
     type ModelAdapter,
@@ -418,6 +423,163 @@ test("a rung's effort reaches its summary call, and the turn's own request keeps
         "high",
         "high",
     ]);
+});
+
+test("@core automatic compaction below the window keeps history instead of running drop-oldest when summary fails", async () => {
+    const workspace = temporaryDirectory();
+    const store = await SessionStore.create(
+        join(workspace, "session.jsonl"),
+        { sessionId: "between-no-drop", cwd: workspace },
+    );
+    await store.appendMessage(userText("first"));
+    await store.appendMessage(assistantText("earlier work ".repeat(4_000)));
+    await store.appendMessage(userText("second"));
+    await store.appendMessage(assistantText("second done"));
+
+    const seen: EngineEvent[] = [];
+    const events = new EngineEventBus();
+    events.subscribe((event) => void seen.push(event));
+    const controller = createCompactionController({
+        store,
+        model: "test",
+        scratchDir: workspace,
+        events,
+        readCompaction: () => ({
+            rungs: [summaryRung(unavailableSummarizer), dropOldestRung],
+            trigger: { tokens: 2_000 },
+        }),
+        readToolResults: () => undefined,
+        readModelSettings: () => ({ model: "test", contextWindow: 40_000 }),
+        inbound: {
+            beginAutomaticCompaction: () => undefined,
+            endAutomaticCompaction: () => undefined,
+        },
+        afterCompacted: async () => false,
+    });
+
+    await controller.compact(new AbortController().signal);
+
+    expect(compactionOutcomes(seen)).toEqual(["unavailable"]);
+    expect(store.latestCompaction()).toBeUndefined();
+    expect(JSON.stringify(store.modelContext())).toContain("earlier work");
+});
+
+test("@core a connection, timeout, or quota failure at the window keeps history instead of running drop-oldest", async () => {
+    const failureKinds: ProviderFailure["kind"][] = ["connection", "rate_limit", "timeout"];
+    for (const kind of failureKinds) {
+        const workspace = temporaryDirectory();
+        const store = await SessionStore.create(
+            join(workspace, "session.jsonl"),
+            { sessionId: `window-preserve-${kind}`, cwd: workspace },
+        );
+        const { agent, sent } = recordingAgent([
+            assistantText("earlier reply ".repeat(8_000)),
+            assistantText("second done"),
+        ]);
+        const failingSummarizer: ModelAdapter = {
+            stream() {
+                const stream = new ModelEventStream();
+                const error = new ProviderFailureError({
+                    kind,
+                    resolution: "none",
+                    message: `${kind} outage`,
+                }, undefined);
+                stream.push({ type: "start" });
+                stream.push({
+                    type: "error",
+                    error,
+                    message: {
+                        ...assistantText(""),
+                        stopReason: "error",
+                        errorMessage: error.message,
+                    },
+                });
+                return stream;
+            },
+        } as unknown as ModelAdapter;
+        const seen: EngineEvent[] = [];
+        const channel = createInProcessChannel();
+        startLoop(store, agent, seen, channel, {
+            rungs: [summaryRung(failingSummarizer), dropOldestRung],
+        }, WINDOW);
+
+        channel.client.send({ type: "prompt", content: "first" });
+        await drainTurn(channel);
+        channel.client.send({ type: "prompt", content: "second" });
+        await drainTurn(channel);
+
+        expect(compactionOutcomes(seen)).toEqual(["unavailable"]);
+        expect(store.latestCompaction()).toBeUndefined();
+        expect(JSON.stringify(store.modelContext())).toContain("earlier reply");
+        expect(sent).toHaveLength(1);
+        expect(turnEnd(seen)?.stopReason).toBe("error");
+        expect(turnEnd(seen)?.errorMessage).toContain(`${kind} outage`);
+    }
+});
+
+test("@core switching the session model reopens a latched automatic compaction", async () => {
+    const workspace = temporaryDirectory();
+    const store = await SessionStore.create(
+        join(workspace, "session.jsonl"),
+        { sessionId: "model-switch-reopens-latch", cwd: workspace },
+    );
+    await store.appendMessage(userText("first"));
+    await store.appendMessage(assistantText("earlier work ".repeat(4_000)));
+    await store.appendMessage(userText("second"));
+    await store.appendMessage(assistantText("second done"));
+
+    let currentModel = { provider: "openai-codex", model: "gpt-6.1-terra", contextWindow: 40_000 };
+    const seen: EngineEvent[] = [];
+    const events = new EngineEventBus();
+    events.subscribe((event) => void seen.push(event));
+    const adapter: ModelAdapter = {
+        stream(request) {
+            if (request.model === "gpt-6.1-terra") {
+                throw new ProviderFailureError({
+                    kind: "rate_limit",
+                    resolution: "none",
+                    message: "OpenAI Codex usage limit reached",
+                }, undefined);
+            }
+            return new FauxAdapter([
+                assistantText("# Task\nRecovered after model switch."),
+            ]).stream(request);
+        },
+    };
+    const controller = createCompactionController({
+        store,
+        model: currentModel.model,
+        scratchDir: workspace,
+        events,
+        readCompaction: () => bindCompaction(
+            undefined,
+            adapter,
+            currentModel,
+            BUNDLED_COMPACTION_STRATEGIES,
+            [{ name: "eco", provider: "openai-codex", model: "gpt-6.1-terra" }],
+            { triggerTokens: 2_000, retainedUserTurns: 0 },
+        ),
+        readToolResults: () => undefined,
+        readModelSettings: () => currentModel,
+        inbound: {
+            beginAutomaticCompaction: () => undefined,
+            endAutomaticCompaction: () => undefined,
+        },
+        afterCompacted: async () => false,
+    });
+
+    await controller.compact(new AbortController().signal);
+    expect(compactionOutcomes(seen)).toEqual(["unavailable"]);
+    // Still latched on the same model: no retry yet.
+    await controller.compact(new AbortController().signal);
+    expect(started(seen)).toBe(1);
+
+    // Switching /model unlocks the latch and summarizes via the fallback to currentModel.
+    currentModel = { provider: "deepseek", model: "deepseek-flash", contextWindow: 40_000 };
+    await controller.compact(new AbortController().signal);
+    expect(started(seen)).toBe(2);
+    expect(compactionOutcomes(seen)).toEqual(["unavailable", "compacted"]);
+    expect(store.latestCompaction()?.diagnostics?.model).toBe("deepseek-flash");
 });
 
 // Turn one's reply is larger than the window, so the context is over the window when turn two starts.

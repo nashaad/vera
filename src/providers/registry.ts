@@ -1,6 +1,6 @@
 import { createReadCache } from "../store/read-cache.ts";
 import type { VeraConfig, VeraProviderId } from "../config.ts";
-import type { AuthStorage } from "./auth-storage.ts";
+import { hasMatchingCredential, type AuthStorage } from "./auth-storage.ts";
 import {
     providerCodeFor,
     resolveProviders,
@@ -158,7 +158,11 @@ export function isProviderConnected(
     ) {
         return true;
     }
-    if (options.authStorage?.getCredential(provider.id) !== undefined) {
+    if (hasMatchingCredential(
+        options.authStorage,
+        provider.id,
+        provider.credential,
+    )) {
         return true;
     }
     const env = options.env ?? process.env;

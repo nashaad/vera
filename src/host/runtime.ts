@@ -2357,7 +2357,8 @@ function standardProviderDescriptors(
 ): readonly ProviderDescriptor[] {
     return configuredProviders(config).filter((provider) =>
         providerEnabled(config, provider.id) &&
-        provider.protocol === "openai-chat"
+        (provider.protocol === "openai-chat"
+            || provider.protocol === "openai-responses")
         && provider.behaviorId === undefined
         && provider.discovery?.mode === "models"
     );
