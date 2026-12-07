@@ -242,3 +242,22 @@ test("@core project record parsing bounds sessions and values", () => {
     expect(parseProjectRecord({ ...record, sessions: [...hundred, { id: "s-100", role: "thread" as const, values: {} }] }))
         .toBeUndefined();
 });
+
+
+test("@core coordinator start reply caps the whole reply and both strings", async () => {
+    const hugeAgent = "a".repeat(70 * 1024);
+    expect(await startProjectCoordinatorThroughIpc(
+        "/tmp/host.sock",
+        "project-1",
+        "/tmp/crow",
+        async () => ({ type: "agent_ready", agent_id: hugeAgent, workspace: "/tmp/crow" }),
+    )).toEqual({ ok: false, reason: "The host did not answer the project request." });
+
+    const hugeWorkspace = `/${"w".repeat(70 * 1024)}`;
+    expect(await startProjectCoordinatorThroughIpc(
+        "/tmp/host.sock",
+        "project-1",
+        "/tmp/crow",
+        async () => ({ type: "agent_ready", agent_id: "coord-1", workspace: hugeWorkspace }),
+    )).toEqual({ ok: false, reason: "The host did not answer the project request." });
+});

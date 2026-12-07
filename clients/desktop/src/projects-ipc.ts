@@ -9,6 +9,7 @@ import { PROJECTS_EXTENSION_ID, type ProjectsResult, type StartProjectCoordinato
 
 const MAX_REQUEST_BYTES = 64 * 1024;
 const MAX_REPLY_BYTES = 4 * 1024 * 1024;
+const MAX_COORDINATOR_REPLY_BYTES = 64 * 1024;
 const MAX_PATH_CHARS = 4096;
 const PROJECT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const NAMES = ["list", "get", "create"] as const;
@@ -111,7 +112,7 @@ export async function startProjectCoordinatorThroughIpc(
 ): Promise<StartProjectCoordinatorResult> {
     try {
         const reply = await requestCoordinator(socketPath, projectId, workspace, AbortSignal.timeout(COORDINATOR_TIMEOUT_MS));
-        if (!plain(reply)) {
+        if (!plain(reply) || !bounded(reply, MAX_COORDINATOR_REPLY_BYTES)) {
             console.warn("Project start_project_coordinator failed: host did not answer");
             return { ok: false, reason: NO_ANSWER };
         }
