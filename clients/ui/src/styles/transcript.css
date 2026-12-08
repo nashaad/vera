@@ -187,7 +187,6 @@ body:has(.message-action:hover) .message-action:focus-visible:not(:hover) .messa
     background: var(--vera-surface);
     border: thin solid var(--vera-focus);
     border-radius: var(--vera-radius-xl);
-    box-shadow: 0 0 0 calc(var(--vera-space) * 0.5) color-mix(in srgb, var(--vera-focus) 22%, transparent);
     outline: none;
 }
 
