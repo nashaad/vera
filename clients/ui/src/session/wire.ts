@@ -49,6 +49,7 @@ export interface UserEntry extends EntryBase {
     readonly kind: "user";
     readonly text: string;
     readonly attachments?: readonly SentImage[];
+    readonly forwardedFrom?: string;
     readonly brief?: ThreadBrief;
 }
 
