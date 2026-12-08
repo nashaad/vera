@@ -39,7 +39,7 @@ function Shell({ capture }: { readonly capture: (controller: LayoutController) =
     </RouterProvider>;
 }
 
-test("@core a sidebar page follows placement preferences, reuses tabs, and falls back at capacity", async () => {
+test("@core a sidebar page follows placement preferences, reuses tabs, and takes the place of the least recently used tab at capacity", async () => {
     const window = new Window({ url: "https://example.test" });
     const previous = new Map<string, PropertyDescriptor | undefined>();
     const globals = {
@@ -53,6 +53,7 @@ test("@core a sidebar page follows placement preferences, reuses tabs, and falls
         Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     }
     Object.defineProperty(window, "veraDesktop", { value: {
+        centerTabs: { max: MAX_TABS, projectMax: 1 },
         loadLayout: async () => undefined,
         saveLayout: () => {},
         onEvent: () => () => {},
@@ -87,7 +88,10 @@ test("@core a sidebar page follows placement preferences, reuses tabs, and falls
             }
         });
         await act(async () => { row.click(); });
-        expect(controller.workbench.layout.panes.rightPane.tabs).toHaveLength(1);
+        const center = controller.workbench.layout.panes.center;
+        expect(center.tabs).toHaveLength(MAX_TABS);
+        expect(center.tabs.find((tab) => tab.id === center.active)?.container).toBe("page:/x/vera.crow/board");
+        expect(controller.workbench.layout.panes.rightPane.tabs).toHaveLength(0);
         expect(controller.workbench.layout.pageAreas["/x/vera.crow/board"]).toBe("center");
     } finally {
         await act(async () => { root?.unmount(); });

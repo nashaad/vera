@@ -144,6 +144,7 @@ import { parseWindowBackground } from "./window-background.ts";
 import { SEARCH_EXTENSION_ID } from "./search-providers.ts";
 import { registerSearchProviderHandlers } from "./search-providers-ipc.ts";
 import { registerProjectHandlers } from "./projects-ipc.ts";
+import { centerTabsIn } from "./center-tabs-config.ts";
 import { projectsFlagIn } from "./projects-flag.ts";
 
 protocol.registerSchemesAsPrivileged([{ scheme: LOCAL_PREVIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -169,6 +170,8 @@ let windowClosing = false;
 let closeGeneration = 0;
 // Read once at startup: the host loads or leaves out vera.projects at its own start, so the window follows the same setting.
 const projectsEnabled = projectsFlagIn(join(selectedVeraHome(), "config.json"));
+// Read once at startup, like the Projects flag.
+const centerTabs = centerTabsIn(join(selectedVeraHome(), "config.json"));
 // The Files editor reports its focus over IPC so Cmd+F can stay local to it.
 let filesEditorFocused = false;
 let activeTheme: ThemeChoice = DEFAULT_THEME;
@@ -606,6 +609,10 @@ ipcMain.on(CHANNELS.browserFindClose, (event, restoreFocus: unknown) => {
     browserFindQuery = "";
     browserFind.close();
     clearBrowserFindFocus(restoreFocus);
+});
+
+ipcMain.on(CHANNELS.centerTabs, (event) => {
+    event.returnValue = fromWindow(event) ? centerTabs : undefined;
 });
 
 ipcMain.on(CHANNELS.windowClosing, (event) => {

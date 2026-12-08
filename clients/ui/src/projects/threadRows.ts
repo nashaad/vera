@@ -46,6 +46,18 @@ export function projectCoordinator(project: ProjectSummary): ProjectSessionRef |
     return project.sessions?.find((session) => session.role === "coordinator");
 }
 
+// Coordinator session ids of the loaded and pinned projects.
+export function projectCoordinatorIds(state: { readonly projects: readonly ProjectSummary[]; readonly pinnedProjects: ReadonlyMap<string, ProjectSummary | null> }): ReadonlySet<string> {
+    const ids = new Set<string>();
+    for (const project of [...state.projects, ...state.pinnedProjects.values()]) {
+        if (project === null) continue;
+        for (const session of project.sessions ?? []) {
+            if (session.role === "coordinator") ids.add(session.id);
+        }
+    }
+    return ids;
+}
+
 export function projectThreads(project: ProjectSummary): readonly ProjectSessionRef[] {
     return project.sessions?.filter((session) => session.role === "thread") ?? [];
 }

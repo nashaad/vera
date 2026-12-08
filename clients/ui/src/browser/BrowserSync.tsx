@@ -37,7 +37,7 @@ export function BrowserSync() {
         ...(placed !== undefined && placed.shown && placed.location !== "rightPane" ? [CONTAINER_SLOT] : []),
     ], [tabKey, placed]);
     const capacity = {
-        center: Math.max(0, MAX_TABS - layout.paneTotals.center),
+        center: Math.max(0, layout.centerLimit - layout.paneTotals.center),
         rightPane: Math.max(0, MAX_TABS - layout.paneTotals.rightPane),
     };
     const room = inPane && placed !== undefined

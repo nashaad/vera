@@ -321,6 +321,7 @@ export interface VeraConfig {
     readonly event_log?: VeraEventLogConfig;
     readonly tips?: VeraTipsConfig;
     readonly tui?: VeraTuiConfig;
+    readonly desktop?: VeraDesktopConfig;
     /**
      * Where the curated model feed is fetched from. Absent means no fetch:
      * the copy shipped with the build answers instead.
@@ -395,6 +396,20 @@ export interface VeraTipsConfig {
 export interface VeraEventLogConfig {
     readonly enabled?: boolean;
 }
+
+/** Settings only the desktop reads. The desktop applies them when it starts. */
+export interface VeraDesktopConfig {
+    readonly centerTabs?: VeraDesktopCenterTabsConfig;
+}
+
+export interface VeraDesktopCenterTabsConfig {
+    /** Center tabs outside a project, 1 to 16. Defaults to 4. */
+    readonly max?: number;
+    /** Center tabs inside a project, 1 to 16. Defaults to 1. */
+    readonly projectMax?: number;
+}
+
+const DESKTOP_CENTER_TABS_LIMIT = 16;
 
 /**
  * Opt-in switches for subsystems that are not finished. Absent means off, and
@@ -1560,6 +1575,8 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
     if (tips === undefined) return undefined;
     const tui = parseTuiConfig(config.tui);
     if (tui === undefined) return undefined;
+    const desktop = parseDesktopConfig(config.desktop);
+    if (desktop === undefined) return undefined;
     const modelFeedUrl = parseModelFeedUrl(config.model_feed_url);
     if (config.model_feed_url !== undefined && modelFeedUrl === undefined) {
         return configProblem(
@@ -1740,6 +1757,7 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
         ...(config.event_log === undefined ? {} : { event_log: eventLog }),
         ...(config.tips === undefined ? {} : { tips }),
         ...(config.tui === undefined ? {} : { tui }),
+        ...(config.desktop === undefined ? {} : { desktop }),
         ...(modelFeedUrl === undefined ? {} : { model_feed_url: modelFeedUrl }),
         ...(curatedModelsUrl === undefined
             ? {}
@@ -2281,6 +2299,28 @@ function parsePositiveWholeCount(value: unknown): number | undefined {
     return typeof value === "number" && Number.isInteger(value) && value > 0
         ? value
         : undefined;
+}
+
+function parseDesktopConfig(value: unknown): VeraDesktopConfig | undefined {
+    if (value === undefined) return {};
+    if (!isPlainRecord(value)) return configProblem("desktop", expectedValue("an object", value));
+    if (value.centerTabs === undefined) return {};
+    if (!isPlainRecord(value.centerTabs)) {
+        return configProblem("desktop.centerTabs", expectedValue("an object", value.centerTabs));
+    }
+    const limits: { max?: number; projectMax?: number } = {};
+    for (const key of ["max", "projectMax"] as const) {
+        const limit = value.centerTabs[key];
+        if (limit === undefined) continue;
+        if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > DESKTOP_CENTER_TABS_LIMIT) {
+            return configProblem(
+                `desktop.centerTabs.${key}`,
+                expectedValue(`a whole number from 1 to ${DESKTOP_CENTER_TABS_LIMIT}`, limit),
+            );
+        }
+        limits[key] = limit;
+    }
+    return { centerTabs: limits };
 }
 
 function parseExperimental(

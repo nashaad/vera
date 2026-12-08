@@ -11,6 +11,7 @@ import {
     type RegistrySnapshot,
 } from "./model.ts";
 import { findContainer, findView, recentVisibleTab, resolveLayout, type ResolvedLayout } from "./resolve.ts";
+import { centerPlacement, trimToCenterLimit, type Placement } from "./center-tabs.ts";
 import { canOpenContent, moveContentTab } from "./content.ts";
 import { dropTabs, nextTabId } from "./tabs.ts";
 import { pageAreaKey } from "./page-areas.ts";
@@ -92,10 +93,12 @@ export function reduceLayout(
                 tab.container === action.tab.container && tab.item?.type === item.type && tab.item.id === item.id))) return state;
             const opened = openTab(state, registry, action.tab.container, action.tab.id, false, action.area, action.tab.pagePath);
             if (opened === state) return state;
-            const pane = opened.panes[action.area];
+            // A project's full center sends the tab to the right pane, where it keeps its saved content but not its index.
+            const landed = CONTENT_AREAS.find((area) => opened.panes[area].tabs.some((tab) => tab.id === action.tab.id)) ?? action.area;
+            const pane = opened.panes[landed];
             const tabs = pane.tabs.filter((tab) => tab.id !== action.tab.id);
-            tabs.splice(Math.max(0, Math.min(tabs.length, action.index)), 0, action.tab);
-            return { ...opened, panes: { ...opened.panes, [action.area]: { ...pane, tabs } } };
+            tabs.splice(landed === action.area ? Math.max(0, Math.min(tabs.length, action.index)) : tabs.length, 0, action.tab);
+            return { ...opened, panes: { ...opened.panes, [landed]: { ...pane, tabs } } };
         }
         case "closeTab":
             return dropTabs(state, (tab) => tab.id === action.tab);
@@ -198,22 +201,30 @@ function openTab(
     containerId: string,
     requested: string | undefined,
     background: boolean,
-    area: ContentAreaId,
+    requestedArea: ContentAreaId,
     pagePath?: string,
 ): LayoutState {
+    const placement: Placement = requestedArea === "center" ? centerPlacement(state, registry, containerId) : { area: requestedArea };
+    const area = placement.area;
     if (!canOpenContent(state, registry, area, containerId)) return state;
     if (requested !== undefined && CONTENT_AREAS.some((entry) => state.panes[entry].tabs.some((tab) => tab.id === requested))) return state;
     const fresh = nextTabId(state);
     const page = containerId === "page.generic" ? pageAreaKey(pagePath) : undefined;
     const tab: PaneTab = { id: requested ?? fresh.id, container: containerId, ...(page === undefined ? {} : { pagePath: page }) };
-    const pane = state.panes[area];
+    // The tab that gives way is dropped like a closed one, and the new tab sits where it was.
+    const slot = placement.displace === undefined ? -1 : state.panes[area].tabs.findIndex((entry) => entry.id === placement.displace);
+    const base = placement.displace === undefined ? state : dropTabs(state, (entry) => entry.id === placement.displace);
+    const pane = base.panes[area];
+    const tabs = [...pane.tabs];
+    tabs.splice(slot === -1 ? tabs.length : slot, 0, tab);
     const added: LayoutState = {
-        ...state,
-        panes: { ...state.panes, [area]: { ...pane, tabs: [...pane.tabs, tab] } },
-        tabSeq: requested === undefined ? fresh.seq : state.tabSeq,
+        ...base,
+        panes: { ...base.panes, [area]: { ...pane, tabs } },
+        tabSeq: requested === undefined ? fresh.seq : base.tabSeq,
     };
-    const showsNothing = (area === "center" || state.locations.rightPane.visible) && pane.active === undefined;
-    return background && !showsNothing ? added : markActive(added, area, tab.id);
+    const showsNothing = (area === "center" || base.locations.rightPane.visible) && pane.active === undefined;
+    const opened = background && !showsNothing ? added : markActive(added, area, tab.id);
+    return area === "center" ? trimToCenterLimit(opened, registry, tab.id) : opened;
 }
 
 function activateTab(state: LayoutState, registry: RegistrySnapshot, tabId: string): LayoutState {

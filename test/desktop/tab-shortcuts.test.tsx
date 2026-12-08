@@ -151,6 +151,25 @@ test("@core explicit close and reopen restore the conversation and former positi
     });
 });
 
+test("@core a tab that a full center replaced reopens like a closed tab", async () => {
+    await fixture(async (router, controller) => {
+        const names = ["first", "second", "third", "fourth", "fifth"];
+        for (const name of names) {
+            await act(async () => router().navigate({ kind: "session", agentId: name, title: name, chat: true }));
+        }
+        const agents = () => router().workbench.layout.panes.center.tabs.map((tab) => tab.session?.agentId);
+        expect(agents()).toHaveLength(4);
+        expect(agents()).not.toContain("first");
+        await act(async () => controller().commands.execute("layout.reopenTab", { area: "center" }));
+        expect(agents()).toHaveLength(4);
+        expect(agents()).toContain("first");
+        expect(router().route).toMatchObject({ kind: "session", agentId: "first" });
+        expect(agents()).not.toContain("second");
+        await act(async () => controller().commands.execute("layout.reopenTab", { area: "center" }));
+        expect(agents()).toContain("second");
+    });
+});
+
 test("@core reopen after the last tab closes stays in its pane", async () => {
     await fixture(async (router, controller) => {
         await act(async () => router().dispatchLayout({ type: "openTab", container: CORE_CONTAINERS.files, tab: "last", area: "rightPane" }));

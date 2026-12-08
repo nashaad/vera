@@ -39,6 +39,8 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
         },
     });
     const bodyDrop = contentDrop?.active ? contentDrop : drop;
+    // A center that holds one tab has nothing to switch between or add to.
+    const single = area === "center" && layout.centerLimit === 1 && pane.tabs.length <= 1;
     const size = area === "center"
         ? { flex: "1 1 0" }
         : { flex: `0 1 ${layout.locations.rightPane.size}px`, minWidth: LOCATION_SIZES.rightPane.min };
@@ -46,8 +48,8 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
         aria-label={area === "center" ? "Main area" : "Right Pane"} style={size}>
         <div className="pane-top" data-content-drop-region={area}
             data-content-drop-active={contentDrop?.active ? "true" : undefined} {...contentDrop?.props}>
-            <ContentTabs area={area} />
-            <PaneLauncher area={area} platform={platform} />
+            {single ? null : <ContentTabs area={area} />}
+            {single ? null : <PaneLauncher area={area} platform={platform} />}
             <span className="spacer" />
             <PaneContextAction area={area} />
             {area === "rightPane" && !filled ? <HeaderToggle location="rightPane" /> : null}

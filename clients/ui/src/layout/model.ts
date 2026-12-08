@@ -49,9 +49,18 @@ export interface ViewContribution {
     readonly container: string;
 }
 
+// How many tabs the center holds. `inProject` swaps `max` for `projectMax`; it comes from the window, not the saved layout.
+export interface CenterTabsPolicy {
+    readonly max: number;
+    readonly projectMax: number;
+    readonly inProject: boolean;
+}
+
 export interface RegistrySnapshot {
     readonly containers: readonly ContainerContribution[];
     readonly views: readonly ViewContribution[];
+    // Absent means the center holds MAX_TABS tabs and refuses a non-chat open past that.
+    readonly centerTabs?: CenterTabsPolicy;
 }
 
 export interface LocationState {

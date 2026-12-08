@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
+import type { CenterTabsConfig } from "../../ui/src/layout/center-config.ts";
 import type { LayoutState } from "../../ui/src/layout/model.ts";
 import type { MessageSessionsOrigin, MessageSessionsResult } from "../../ui/src/protocol/message-sessions.ts";
 import type { ContextReportRequest, ContextReportResult } from "../../ui/src/protocol/context-report.ts";
@@ -89,9 +90,11 @@ const dispatchEvent = (_event: unknown, payload: DesktopEvent): void => {
 };
 
 const projectsOn = ipcRenderer.sendSync(CHANNELS.projectsEnabled) === true;
+const centerTabs = ipcRenderer.sendSync(CHANNELS.centerTabs) as CenterTabsConfig | undefined;
 
 const bridge: DesktopBridge = {
     platform: process.platform,
+    ...(centerTabs === undefined ? {} : { centerTabs }),
     listCutShort: () => ipcRenderer.invoke(CHANNELS.cutShortList),
     dismissAllCutShort: () => ipcRenderer.invoke(CHANNELS.cutShortDismissAll),
     reportCutShortOpened: (agentId) => ipcRenderer.send(CHANNELS.cutShortOpened, agentId),

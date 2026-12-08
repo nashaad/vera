@@ -1,5 +1,6 @@
 import {
     isLocationId,
+    type CenterTabsPolicy,
     type ContainerContribution,
     type RegistrySnapshot,
     type ViewContribution,
@@ -12,6 +13,7 @@ export class ContributionRegistry {
     private readonly listeners = new Set<() => void>();
     private cached: RegistrySnapshot | undefined;
     private unavailable: ReadonlySet<string> = new Set();
+    private centerTabs: CenterTabsPolicy | undefined;
 
     registerContainer(container: ContainerContribution): () => void {
         if (container.id.length === 0 || container.title.length === 0) {
@@ -54,6 +56,13 @@ export class ContributionRegistry {
         this.changed();
     }
 
+    setCenterTabs(policy: CenterTabsPolicy): void {
+        const held = this.centerTabs;
+        if (held !== undefined && held.max === policy.max && held.projectMax === policy.projectMax && held.inProject === policy.inProject) return;
+        this.centerTabs = policy;
+        this.changed();
+    }
+
     // Whether tabs of the container are left out of the saved layout. A show flag turning it off does not change this.
     keepsTabsOut(id: string): boolean {
         return this.containers.get(id)?.transientTabs === true;
@@ -64,6 +73,7 @@ export class ContributionRegistry {
         this.cached ??= {
             containers: [...this.containers.values()].filter((container) => !this.unavailable.has(container.id)),
             views: [...this.views.values()].filter((view) => !this.unavailable.has(view.id) && !this.unavailable.has(view.container)),
+            ...(this.centerTabs === undefined ? {} : { centerTabs: this.centerTabs }),
         };
         return this.cached;
     }

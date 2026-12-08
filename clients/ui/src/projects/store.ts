@@ -353,6 +353,11 @@ export function pinnedProjectList(
     return result;
 }
 
+// What the sidebar has loaded so far, with no load or reset of its own.
+export function useLoadedProjects(): ProjectsState {
+    return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
 export function useProjects(active: boolean): ProjectsState {
     useEffect(() => {
         if (active) loadProjects();

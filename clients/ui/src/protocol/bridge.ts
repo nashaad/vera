@@ -1,5 +1,6 @@
 import type { ArcOperationParams, ArcOperationErrorCode } from "../../../../packages/arc/src/index.ts";
 import type { VeraPageArea } from "../../../../src/sdk/annex-page-open.ts";
+import type { CenterTabsConfig } from "../layout/center-config.ts";
 import type { DesktopArcOperation } from "./arc-operations.ts";
 import type {
     ArtifactListResult,
@@ -401,6 +402,8 @@ export interface DesktopBridge {
     arc<N extends DesktopArcOperation>(name: N, params: ArcOperationParams[N]): Promise<DesktopArcResult<N>>;
     // The host's project records; the page parses the reply.
     // Absent when experimental.projects is off.
+    // `desktop.centerTabs` from Home config, read when the desktop started.
+    readonly centerTabs?: CenterTabsConfig;
     projects?(name: ProjectRequestName, payload: Record<string, unknown>): Promise<ProjectsResult<unknown>>;
     startProjectCoordinator?(projectId: string, workspace: string): Promise<StartProjectCoordinatorResult>;
     captureFeedback(): Promise<string | undefined>;

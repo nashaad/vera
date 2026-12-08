@@ -1,4 +1,5 @@
-import type { ContentAreaId, LayoutState, LocationId, PaneItem, RegistrySnapshot } from "./model.ts";
+import { centerLimit } from "./center-tabs.ts";
+import type { CenterTabsPolicy, ContentAreaId, LayoutState, LocationId, PaneItem, RegistrySnapshot } from "./model.ts";
 import { CONTENT_AREAS, LOCATIONS, MAX_TABS } from "./model.ts";
 import { SETTINGS_PANE_KIND, type PaneRoute } from "../pages/pane-route.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
@@ -66,6 +67,9 @@ export interface ResolvedLayout {
     readonly tabTotal: number;
     // Tab ids, the most recently active first.
     readonly recentTabs: readonly string[];
+    // The center's tab policy, when the window sets one, and how many tabs it holds now.
+    readonly centerTabs: CenterTabsPolicy | undefined;
+    readonly centerLimit: number;
 }
 
 interface ContainerDefinition {
@@ -197,7 +201,8 @@ export function resolveLayout(state: LayoutState, registry: RegistrySnapshot): R
             active: location === "rightPane" ? activeTab?.container : here.find((container) => container.id === saved.active) ?? here[0],
         };
     }
-    return { arcGroupCollapsed: state.arcGroupCollapsed, locations, containers: [...resolved.values()], panes, pageAreas: state.pageAreas, paneTotals, tabTotal: paneTotals.rightPane, recentTabs: state.recentTabs };
+    return { arcGroupCollapsed: state.arcGroupCollapsed, locations, containers: [...resolved.values()], panes, pageAreas: state.pageAreas, paneTotals, tabTotal: paneTotals.rightPane, recentTabs: state.recentTabs,
+        centerTabs: registry.centerTabs, centerLimit: centerLimit(registry.centerTabs) };
 }
 
 export function recentVisibleTab(layout: ResolvedLayout): { area: ContentAreaId; id: string } | undefined {
@@ -226,6 +231,7 @@ export function canOpenTab(layout: ResolvedLayout, containerId: string, area: Co
     const container = findContainer(layout, containerId);
     if (area === "rightPane" && containerId === SETTINGS_PANE_KIND) return false;
     if (container === undefined || (!options.allowHidden && !container.shown) || container.location !== "rightPane") return false;
-    if (containerId !== CORE_CONTAINERS.chat && layout.paneTotals[area] >= MAX_TABS) return false;
+    const governed = area === "center" && layout.centerTabs !== undefined;
+    if (!governed && containerId !== CORE_CONTAINERS.chat && layout.paneTotals[area] >= MAX_TABS) return false;
     return container.maxTabs === undefined || container.tabCount < container.maxTabs;
 }

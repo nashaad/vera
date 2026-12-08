@@ -524,8 +524,9 @@ launcher, the tab strip and the saved layout all follow it. The top row holds th
 tabs, a `+` button, and at the right the button that closes the pane. A tab shows
 its kind's icon and title, or the page's title for a Browser tab, and has a close
 button that shows while the pointer is over the tab and on the active tab. The
-same kind can be open multiple times. Chat tabs have no count limit. Other kinds
-are subject to the 16-tab pane limit. Kind limits are shared across both panes:
+same kind can be open multiple times. The right pane has no count limit on Chat
+tabs, and its other kinds are subject to the 16-tab pane limit. The center holds
+a limited number of tabs, Chat tabs included; see Center tab limit. Kind limits are shared across both panes:
 12 Browser tabs, one Subagents tab and up to 3 tabs of an extension page with its
 own pane. A dedicated page kind is titled with the page's label and has the page icon, and its tile and launcher row open the page's list. Generic page tabs open from page links and addresses, not from a tile or launcher row. The Chat kind's
 tile and launcher row are titled Help and start a new Help chat. With no tabs the
@@ -844,6 +845,51 @@ its existing right tabs and makes the
 old center content the active center tab, even above kind limits. A tab saved for
 a kind that is not registered is ignored, and a tab list that cannot be read is
 dropped.
+
+### Center tab limit
+
+The center holds at most 4 tabs, and 1 tab while the center shows a project's
+coordinator. Chat tabs count. Set the limits in Home config, as whole numbers from
+1 to 16:
+
+```json
+"desktop": { "centerTabs": { "max": 4, "projectMax": 1 } }
+```
+
+`max` is the limit outside a project and `projectMax` the limit in one. A value
+that is missing or is not a whole number from 1 to 16 takes its default. The host
+starts anyway and names the field in a config warning, and the desktop uses the
+default for that key. The desktop reads the setting when it starts.
+
+A full center is not a refusal. A new tab, a navigation to another page or session,
+a reopened tab or a tab moved in from the right pane takes the place of the least
+recently used tab that is not shown, at its position. Cmd+Shift+T reopens the
+replaced tab like a closed one. A tab moved in from the right pane swaps with that
+tab, which goes to the pane the moved tab came from. With a limit of 1, the new tab replaces the only
+tab. The right pane is not governed by these limits, and a kind's own limit still
+applies. Browser pages that a site opens go to the right pane while the center is full.
+When `projectMax` is larger than `max`, a center that kept more tabs in a project
+is cut down to `max` by the first open or move into it outside a project, which
+replaces its least recently used tabs; Cmd+Shift+T reopens them.
+
+Some kinds have their own limit across both panes: 12 Browser tabs, one Subagents
+tab, and up to 3 tabs of an extension page with its own pane. That limit is separate
+from the center limit and does not replace tabs. When a kind is at its limit, no new
+tab of that kind opens, even with room in the center, until you close one of that
+kind. For Browser, the tile and launcher row are disabled and a page a site tries to
+open is refused. Close a tab of that kind to open another.
+
+The window counts as in a project while the center shows the coordinator chat of a
+project that the sidebar has loaded. There, once the center holds its limit, a new tab
+or navigation opens in the right pane, opening it if it was hidden, and the center
+keeps its page. Settings opens only in the center, so it takes the place of the
+center tab. Moving a tab to a full project center does nothing.
+
+When the center limit is 1 and the center holds one tab, the center shows no tab
+strip and no `+` button. A saved layout whose center still holds more tabs than the
+larger of the two limits, once chat tabs that cannot be restored are gone, keeps the
+shown tab and the most recently used others when the window opens; the next change to
+the layout saves it.
 
 ## Showing parts of the window
 
