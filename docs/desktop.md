@@ -492,7 +492,8 @@ Escape closes only the dialog on top.
   200 bytes, and a session that cannot be renamed, and the sheet says which.
 - Session Diagnostics lists the open session's facts (id, title, folder, model,
   queued prompts, open requests; a chat's folder reads `Chat`) and the host's (connection, process id, build,
-  protocol, home, platform). Copy puts them on the clipboard as text.
+  protocol, home, platform). Copy puts them on the clipboard as text. The
+  session menu opens it for the session on screen.
 - Check Vera's Health checks the connection, the protocol version, the session
   list, extensions and providers from what this window knows, with Run again.
   For a full check it suggests `vera doctor` in a terminal and copies it.
@@ -965,10 +966,11 @@ something to show. They offer On and Off, and an `auto` in the file for one of
 them reads as its default:
 
 - Browser, On by default.
+- Session Diagnostics, On by default.
 - Reasoning, Off by default; see Showing reasoning.
-- For developers: Devices, Tour, Coverage, Session Diagnostics, Model Failures,
-  Configuration Files, Standing Nudges, Extensions and Host build. Each is Off in
-  the packaged app and On when the window runs from a source checkout.
+- For developers: Devices, Tour, Coverage, Model Failures, Configuration Files,
+  Standing Nudges, Extensions and Host build. Each is Off in the packaged app
+  and On when the window runs from a source checkout.
 
 ## Session view
 
@@ -1803,6 +1805,8 @@ The session menu (the `…` button) has:
   `Compact` while one runs does nothing.
 - `Subagents`, which shows the Subagents tab in the right pane and opens the
   pane if it is closed. The tab is described below.
+- `Session Diagnostics…`, which opens the Session Diagnostics sheet for the
+  session on screen. Copy puts the report on the clipboard.
 
 The session's subagents pill shows how many subagents and background agents are
 running. It opens the Subagents sheet, which lists the subagents with their

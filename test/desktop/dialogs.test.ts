@@ -83,6 +83,14 @@ test("@core session diagnostics list the session and host facts", () => {
     expect(valueOf(facts, "Loaded blocks")).toBe("2");
 });
 
+test("@core copied session diagnostics follow the session they report", () => {
+    const first = diagnosticFacts(session(), attached, "darwin");
+    const second = diagnosticFacts({ ...session(), agentId: "agent-2", title: "Second" }, attached, "darwin");
+    expect(diagnosticsText(first)).toContain("Session id: agent-1");
+    expect(diagnosticsText(second)).toContain("Session id: agent-2");
+    expect(diagnosticsText(second)).not.toContain("agent-1");
+});
+
 test("session facts read the model and context when the session has reported them", () => {
     const facts = diagnosticFacts(
         session({
