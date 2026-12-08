@@ -243,6 +243,30 @@ test("projects: the record stays fast at ten times expected size", async () => {
         timings.get_cap_project = measure(RUNS, () => {
             expect(request<ProjectRecord>(runtime, "get", { id: capId }).sessions).toHaveLength(100);
         });
+        let reportCounter = 0;
+        timings.report_thread = measure(RUNS, () => {
+            reportCounter += 1;
+            request(runtime, "report-thread", {
+                project_id: capId,
+                session_id: "session-cap-10",
+                status: reportCounter % 2 === 0 ? "working" : "needs_you",
+                summary: `Report ${reportCounter} on the cap project.`,
+            });
+        });
+        timings.mark_thread_read = measure(RUNS, () => {
+            request(runtime, "mark-thread-read", {
+                project_id: capId,
+                session_id: "session-cap-10",
+            });
+        });
+        timings.set_thread_resolved = measure(RUNS, () => {
+            reportCounter += 1;
+            request(runtime, "set-thread-resolved", {
+                project_id: capId,
+                session_id: "session-cap-10",
+                resolved: reportCounter % 2 === 0,
+            });
+        });
 
         const hostRegistry = {
             options: {

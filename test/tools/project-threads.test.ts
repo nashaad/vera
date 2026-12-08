@@ -4,6 +4,7 @@ import {
     closeThreadTool,
     messageThreadTool,
     readThreadTool,
+    reportTool,
     startThreadTool,
     threadStatusTool,
 } from "../../src/tools/project-threads.ts";
@@ -66,6 +67,38 @@ test("thread tools commit trimmed message and brief", async () => {
         thread_id: "thread-1",
         message: "  Carry on.  ",
     }))).toMatchObject({ message: "Carry on." });
+});
+
+test("report commits a trimmed one-line summary", async () => {
+    expect(effect(await reportTool.execute({
+        status: "needs_you",
+        summary: "  Which token?\nPlease decide.  ",
+    }, {} as never, signal))).toEqual({
+        type: "report_thread",
+        status: "needs_you",
+        summary: "Which token? Please decide.",
+    });
+    expect(effect(await reportTool.execute({
+        status: "done",
+        summary: "a".repeat(200),
+    }, {} as never, signal))).toMatchObject({ summary: "a".repeat(200) });
+});
+
+test("report rejects an unknown status and a bad summary", async () => {
+    for (const status of ["blocked", "DONE", "", 1, null]) {
+        await expect(reportTool.execute({ status, summary: "Finished." }, {} as never, signal))
+            .rejects.toThrow("status must be working, needs_you, ready_for_review or done.");
+    }
+    for (const summary of ["", "   ", "\n\t", "a".repeat(201), 1, null]) {
+        await expect(reportTool.execute({ status: "done", summary }, {} as never, signal))
+            .rejects.toThrow("summary must be");
+    }
+});
+
+test("report is offered only to threads and writes extension storage", () => {
+    expect(reportTool.agents).toEqual(["thread"]);
+    expect(reportTool.effectType).toBe("report_thread");
+    expect(reportTool.permissionOperation).toBe("extension.storage.write");
 });
 
 test("thread tools report existing agent operations", () => {

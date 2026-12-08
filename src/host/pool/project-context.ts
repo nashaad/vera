@@ -9,11 +9,15 @@ import {
     PROJECT_CONTEXT_DELTA_BYTES,
     PROJECT_CONTEXT_DELTA_MESSAGES,
     PROJECT_CONTEXT_WINDOW_BYTES,
+    projectContextReportText,
     projectContextTitle,
 } from "../agent-registry/project-context-text.ts";
 import type { ModelMessage } from "../../model/types.ts";
 import type { ProjectContextCursor, ProjectContextCursorStore } from "../../store/project-context-cursors.ts";
-import type { ProjectMembershipReader } from "./project-membership.ts";
+import type { ProjectMembershipReader, ProjectThreadReport } from "./project-membership.ts";
+
+// A first-sight cursor has no delivered report, so any stored report is newer.
+const FIRST_SIGHT_REPORT_AT = 0;
 
 function modelMessageBytes(message: ModelMessage): number {
     let bytes = 0;
@@ -160,6 +164,7 @@ export class ProjectContextFeeder {
                         threadId: seed.threadId,
                         messageId: seed.cursor.messageId,
                         timestamp: seed.cursor.timestamp,
+                        reportAt: seed.cursor.reportAt ?? FIRST_SIGHT_REPORT_AT,
                     })), cursors);
                 } catch {
                     complete = false;
@@ -172,7 +177,14 @@ export class ProjectContextFeeder {
                 const title = projectContextTitle(row.title, threadId);
                 const stored = byThread[threadId]
                     ?? this.joinedCursor(project.threadAddedAt, threadId, firstSightTime);
-                const result = await this.syncThread(coordinatorId, projectId, threadId, title, stored);
+                const result = await this.syncThread(
+                    coordinatorId,
+                    projectId,
+                    threadId,
+                    title,
+                    stored,
+                    project.threadReports?.[threadId],
+                );
                 if (result !== "ok") {
                     complete = false;
                     break;
@@ -214,11 +226,13 @@ export class ProjectContextFeeder {
                         messageId: page.nextCursor,
                         timestamp: page.nextTimestamp ?? firstSightTime,
                         updatedAt: Date.now(),
+                        reportAt: FIRST_SIGHT_REPORT_AT,
                     }
                     : {
                         messageId: null,
                         timestamp: firstSightTime,
                         updatedAt: Date.now(),
+                        reportAt: FIRST_SIGHT_REPORT_AT,
                     },
             });
         }
@@ -231,7 +245,9 @@ export class ProjectContextFeeder {
         threadId: string,
         title: string,
         stored: ProjectContextCursor | undefined,
+        report: ProjectThreadReport | undefined,
     ): Promise<"ok" | "retry"> {
+        const reportDue = report !== undefined && report.reportedAt > reportBaseline(stored);
         const request: ProjectContextRequest = {
             project: {
                 title,
@@ -246,11 +262,12 @@ export class ProjectContextFeeder {
         let dropped = 0;
         const read = (at: string | null): Promise<BranchSyncPrepared | undefined> =>
             this.options.transport.projectContextPage(threadId, at, request).catch(() => undefined);
-        const save = async (current: string | null, at: string): Promise<boolean> => {
+        const save = async (current: string | null, at: string, reportAt: number | undefined): Promise<boolean> => {
             try {
                 await this.options.cursors.update(coordinatorId, projectId, threadId, {
                     messageId: current,
                     timestamp: at,
+                    ...(reportAt === undefined ? {} : { reportAt }),
                 });
                 return true;
             } catch {
@@ -283,38 +300,56 @@ export class ProjectContextFeeder {
             await new Promise<void>((resolve) => setImmediate(resolve));
         }
 
-        if (!sawPage) {
+        if (!sawPage && !reportDue) {
             if (stored === undefined) return "ok";
-            return await save(stored.messageId, stored.timestamp) ? "ok" : "retry";
+            return await save(stored.messageId, stored.timestamp, stored.reportAt) ? "ok" : "retry";
         }
-        if (lastCursor === null) return "retry";
-        if (kept.length === 0) {
-            return await save(lastCursor, lastTimestamp ?? new Date().toISOString()) ? "ok" : "retry";
+        if (lastCursor === null && !reportDue) return "retry";
+        if (kept.length === 0 && !reportDue) {
+            return await save(lastCursor, lastTimestamp ?? new Date().toISOString(), stored?.reportAt) ? "ok" : "retry";
         }
         const leftOut = (): string =>
             `[Left out ${dropped} earlier turns from thread "${title}". Read them with read_thread.]`;
+        const reportMessage: ModelMessage | undefined = report !== undefined && reportDue
+            ? {
+                role: "user",
+                internal: true,
+                content: [{
+                    type: "text",
+                    text: projectContextReportText(title, report.status, report.summary),
+                }],
+            }
+            : undefined;
+        const reportBytes = reportMessage === undefined ? 0 : modelMessageBytes(reportMessage);
+        const reportCount = reportMessage === undefined ? 0 : 1;
         while (kept.length > 1) {
             const note = dropped > 0 ? leftOut() : undefined;
             const noteBytes = note === undefined ? 0 : Buffer.byteLength(note, "utf8");
-            if (keptBytes + noteBytes <= PROJECT_CONTEXT_DELTA_BYTES
-                && kept.length + (note === undefined ? 0 : 1) <= PROJECT_CONTEXT_DELTA_MESSAGES) break;
+            if (keptBytes + noteBytes + reportBytes <= PROJECT_CONTEXT_DELTA_BYTES
+                && kept.length + (note === undefined ? 0 : 1) + reportCount <= PROJECT_CONTEXT_DELTA_MESSAGES) break;
             const removed = kept.shift()!;
             keptBytes -= removed.bytes;
             dropped += 1;
         }
-        const messages: ModelMessage[] = dropped > 0
-            ? [{
-                role: "user",
-                internal: true,
-                content: [{ type: "text", text: leftOut() }],
-            }, ...kept.map((entry) => entry.message)]
-            : kept.map((entry) => entry.message);
+        const messages: ModelMessage[] = [
+            ...(dropped > 0
+                ? [{
+                    role: "user" as const,
+                    internal: true,
+                    content: [{ type: "text" as const, text: leftOut() }],
+                }]
+                : []),
+            ...kept.map((entry) => entry.message),
+            ...(reportMessage === undefined ? [] : [reportMessage]),
+        ];
         const delta: BranchSyncDelta = {
             status: "ready",
             cursor: stored?.messageId ?? null,
-            nextCursor: lastCursor,
+            // A report-only catch-up has no message head; project deltas do not read nextCursor.
+            nextCursor: lastCursor ?? "",
             ...(lastTimestamp === undefined ? {} : { nextTimestamp: lastTimestamp }),
             turns: kept.length,
+            ...(reportDue ? { reports: 1 } : {}),
             messages,
             attachments: [],
             project: { title },
@@ -328,7 +363,11 @@ export class ProjectContextFeeder {
             return "retry";
         }
         if (outcome.status !== "synced" && outcome.status !== "unchanged") return "retry";
-        return await save(lastCursor, lastTimestamp ?? new Date().toISOString()) ? "ok" : "retry";
+        return await save(
+            lastCursor,
+            lastTimestamp ?? new Date().toISOString(),
+            reportDue ? report.reportedAt : stored?.reportAt,
+        ) ? "ok" : "retry";
     }
 
     private schedule(): void {
@@ -360,4 +399,11 @@ export class ProjectContextFeeder {
             this.running = false;
         }
     }
+}
+
+function reportBaseline(cursor: ProjectContextCursor | undefined): number {
+    if (cursor === undefined) return 0;
+    if (cursor.reportAt !== undefined) return cursor.reportAt;
+    const messageTime = Date.parse(cursor.timestamp);
+    return Number.isNaN(messageTime) ? 0 : messageTime;
 }

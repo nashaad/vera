@@ -8,12 +8,19 @@ export interface SessionProject {
     readonly role: "coordinator" | "thread";
 }
 
+export interface ProjectThreadReport {
+    readonly status: string;
+    readonly summary: string;
+    readonly reportedAt: number;
+}
+
 export interface ProjectMembership {
     readonly id: string;
     readonly title: string;
     readonly coordinators: readonly string[];
     readonly threads: readonly string[];
     readonly threadAddedAt?: Readonly<Record<string, number>>;
+    readonly threadReports?: Readonly<Record<string, ProjectThreadReport>>;
 }
 
 export type ProjectMembershipLookup =
@@ -51,6 +58,7 @@ export class ProjectMembershipReader {
         const coordinators: string[] = [];
         const threads: string[] = [];
         const threadAddedAt: Record<string, number> = {};
+        const threadReports: Record<string, ProjectThreadReport> = {};
         for (const entry of fields.sessions) {
             const session = record(entry);
             if (typeof session.id !== "string") continue;
@@ -58,6 +66,15 @@ export class ProjectMembershipReader {
             else if (session.role === "thread") {
                 threads.push(session.id);
                 if (typeof session.added_at === "number") threadAddedAt[session.id] = session.added_at;
+                if (typeof session.status === "string"
+                    && typeof session.summary === "string"
+                    && typeof session.reported_at === "number") {
+                    threadReports[session.id] = {
+                        status: session.status,
+                        summary: session.summary,
+                        reportedAt: session.reported_at,
+                    };
+                }
             }
         }
         return {
@@ -68,6 +85,7 @@ export class ProjectMembershipReader {
                 coordinators,
                 threads,
                 threadAddedAt,
+                ...(Object.keys(threadReports).length === 0 ? {} : { threadReports }),
             },
         };
     }

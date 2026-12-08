@@ -6,6 +6,7 @@ export interface ProjectContextCursor {
     readonly messageId: string | null;
     readonly timestamp: string;
     readonly updatedAt: number;
+    readonly reportAt?: number;
 }
 
 export interface ProjectContextCursorFile {
@@ -66,6 +67,7 @@ export class ProjectContextCursorStore {
         cursor: {
             readonly messageId: string | null;
             readonly timestamp: string;
+            readonly reportAt?: number;
         },
     ): Promise<void> {
         const file = await this.read(sessionId);
@@ -84,7 +86,12 @@ export class ProjectContextCursorStore {
     async seed(
         sessionId: string,
         projectId: string,
-        seeds: readonly { readonly threadId: string; readonly messageId: string | null; readonly timestamp: string }[],
+        seeds: readonly {
+            readonly threadId: string;
+            readonly messageId: string | null;
+            readonly timestamp: string;
+            readonly reportAt?: number;
+        }[],
         file?: ProjectContextCursorFile,
     ): Promise<void> {
         const current = file ?? await this.read(sessionId);
@@ -96,6 +103,7 @@ export class ProjectContextCursorStore {
                 messageId: seed.messageId,
                 timestamp: seed.timestamp,
                 updatedAt,
+                ...(seed.reportAt === undefined ? {} : { reportAt: seed.reportAt }),
             };
         }
         projects[projectId] = threads;
@@ -131,13 +139,15 @@ function parseCursorFile(text: string): ProjectContextCursorFile {
             if (!isRecord(cursor)
                 || (cursor.messageId !== null && typeof cursor.messageId !== "string")
                 || typeof cursor.timestamp !== "string"
-                || typeof cursor.updatedAt !== "number") {
+                || typeof cursor.updatedAt !== "number"
+                || (cursor.reportAt !== undefined && typeof cursor.reportAt !== "number")) {
                 throw new Error("invalid project context cursor file");
             }
             parsed[threadId] = {
                 messageId: cursor.messageId,
                 timestamp: cursor.timestamp,
                 updatedAt: cursor.updatedAt,
+                ...(cursor.reportAt === undefined ? {} : { reportAt: cursor.reportAt }),
             };
         }
         if (Object.keys(parsed).length > 0) projects[projectId] = parsed;

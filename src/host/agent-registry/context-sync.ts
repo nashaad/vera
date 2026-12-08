@@ -38,6 +38,7 @@ export interface BranchSyncDelta {
     readonly cursor: string | null;
     readonly nextCursor: string;
     readonly turns: number;
+    readonly reports?: number;
     readonly messages: readonly ModelMessage[];
     readonly attachments: readonly BranchSyncAttachment[];
     readonly project?: BranchSyncProject;
@@ -132,9 +133,18 @@ export async function applyBranchSync(
         return { status: "busy", turns: 0 };
     }
     if (delta.project !== undefined) {
-        if (delta.messages.length === 0) return { status: "unchanged", turns: 0 };
-        const appended = await appendHiddenContext(target, delta.messages, {
-            text: projectContextSoftLine(delta.turns, delta.project.title),
+        let messages: readonly ModelMessage[] = delta.messages;
+        let reports = delta.reports ?? 0;
+        if (reports > 0) {
+            const report = messages.at(-1);
+            if (report !== undefined && reportAlreadyAppended(target, report)) {
+                messages = messages.slice(0, -1);
+                reports -= 1;
+            }
+        }
+        if (messages.length === 0) return { status: "unchanged", turns: 0 };
+        const appended = await appendHiddenContext(target, messages, {
+            text: projectContextSoftLine(delta.turns, delta.project.title, reports),
             tone: "soft",
         });
         return appended
@@ -166,4 +176,27 @@ export async function appendHiddenContext(
     return target.inbound === undefined
         ? false
         : target.inbound.appendContext(messages, harnessMessage);
+}
+
+// Reports are current state, so an identical report already in the session adds nothing.
+function reportAlreadyAppended(target: RegisteredAgentEntry, report: ModelMessage): boolean {
+    const text = messageText(report);
+    if (text === undefined) return false;
+    const messages = target.store.messages();
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+        const message = messages[index]!;
+        if (message.role === "user" && message.internal === true && messageText(message) === text) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function messageText(message: ModelMessage): string | undefined {
+    let text = "";
+    for (const part of message.content) {
+        if (part.type !== "text") return undefined;
+        text += part.text;
+    }
+    return text;
 }

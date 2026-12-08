@@ -9,8 +9,26 @@ export const MAX_OWNED_LOOKUP_IDS = 100;
 export const MAX_PROJECT_FILE_PAGE = 100;
 export const MAX_PROJECT_FILE_ENTRIES = 20_000;
 
-export type ProjectRequestName = "list" | "get" | "create" | "add-folder" | "remove-folder" | "owned-sessions" | "get-description" | "list-roots" | "list-files";
+export type ProjectRequestName =
+    | "list"
+    | "get"
+    | "create"
+    | "add-folder"
+    | "remove-folder"
+    | "owned-sessions"
+    | "get-description"
+    | "list-roots"
+    | "list-files"
+    | "mark-thread-read"
+    | "set-thread-resolved";
 export type ProjectRole = "coordinator" | "thread";
+export type ThreadReportStatus = "working" | "needs_you" | "ready_for_review" | "done";
+
+export interface ThreadReport {
+    readonly status: ThreadReportStatus;
+    readonly summary: string;
+    readonly reported_at: number;
+}
 
 export interface ProjectSessionRef {
     readonly id: string;
@@ -49,6 +67,11 @@ export interface ProjectSession {
     readonly role: ProjectRole;
     readonly values: Readonly<Record<string, StoredProjectValue>>;
     readonly added_at?: number;
+    readonly status?: ThreadReportStatus;
+    readonly summary?: string;
+    readonly reported_at?: number;
+    readonly read_at?: number;
+    readonly resolved?: boolean;
 }
 
 export interface ProjectRecord {
@@ -182,15 +205,32 @@ function sessionRef(value: unknown): ProjectSessionRef | undefined {
     return { id: value.id, role: value.role };
 }
 
+function reportStatus(value: unknown): value is ThreadReportStatus {
+    return value === "working" || value === "needs_you"
+        || value === "ready_for_review" || value === "done";
+}
+
+function threadReport(value: Record<string, unknown>): ThreadReport | undefined {
+    if (!reportStatus(value.status) || typeof value.summary !== "string") return undefined;
+    if (Array.from(value.summary).length > 200) return undefined;
+    if (!count(value.reported_at)) return undefined;
+    return { status: value.status, summary: value.summary, reported_at: value.reported_at };
+}
+
 function session(value: unknown): ProjectSession | undefined {
     if (!plain(value) || !id(value.id) || !role(value.role)) return undefined;
     const stored = values(value.values);
     if (stored === undefined) return undefined;
+    const thread = value.role === "thread";
+    const report = thread ? threadReport(value) : undefined;
     return {
         id: value.id,
         role: value.role,
         values: stored,
         ...(count(value.added_at) ? { added_at: value.added_at } : {}),
+        ...(report === undefined ? {} : report),
+        ...(thread && count(value.read_at) ? { read_at: value.read_at } : {}),
+        ...(thread && typeof value.resolved === "boolean" ? { resolved: value.resolved } : {}),
     };
 }
 

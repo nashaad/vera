@@ -16,6 +16,7 @@ test("@core project context cursors survive a reopen and replace files atomicall
     await store.update("coordinator", "project-1", "thread-1", {
         messageId: "message-1",
         timestamp: "2026-01-01T00:00:01.000Z",
+        reportAt: 1_765_000_000_000,
     });
     await store.update("coordinator", "project-1", "thread-2", {
         messageId: "message-2",
@@ -25,6 +26,7 @@ test("@core project context cursors survive a reopen and replace files atomicall
     const reopened = new ProjectContextCursorStore(directory);
     const file = await reopened.read("coordinator");
     expect(file.projects["project-1"]?.["thread-1"]?.messageId).toBe("message-1");
+    expect(file.projects["project-1"]?.["thread-1"]?.reportAt).toBe(1_765_000_000_000);
     expect(file.projects["project-1"]?.["thread-2"]?.timestamp).toBe("2026-01-01T00:00:02.000Z");
     expect((await readdir(directory)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
     expect((await stat(join(directory, "coordinator.json"))).mode & 0o777).toBe(0o600);
@@ -47,6 +49,29 @@ test("a corrupt cursor file is treated as first sight and logs one warning", asy
     expect(await store.read("coordinator")).toEqual({ version: 1, projects: {} });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain("corrupt");
+});
+
+test("a cursor report time must be a number", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-cursors-"));
+    const directory = join(root, "project-context");
+    const warnings: string[] = [];
+    const store = new ProjectContextCursorStore(directory, (message) => warnings.push(message));
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "coordinator.json"), JSON.stringify({
+        version: 1,
+        projects: {
+            "project-1": {
+                "thread-1": {
+                    messageId: "message-1",
+                    timestamp: "2026-01-01T00:00:01.000Z",
+                    updatedAt: 1,
+                    reportAt: "now",
+                },
+            },
+        },
+    }));
+    expect(await store.read("coordinator")).toEqual({ version: 1, projects: {} });
+    expect(warnings).toHaveLength(1);
 });
 
 test("a cursor file that cannot be read rejects", async () => {

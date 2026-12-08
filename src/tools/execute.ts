@@ -32,6 +32,7 @@ import {
     closeThreadTool,
     messageThreadTool,
     readThreadTool,
+    reportTool,
     startThreadTool,
     threadStatusTool,
 } from "./project-threads.ts";
@@ -72,6 +73,7 @@ const registeredTools: readonly RegisteredTool[] = [
     readThreadTool,
     threadStatusTool,
     closeThreadTool,
+    reportTool,
     readDescriptionTool,
     writeDescriptionTool,
     subagentTool,

@@ -30,6 +30,11 @@ interface FakeSession {
     role: "coordinator" | "thread";
     projectId?: string;
     added_at?: number;
+    status?: string;
+    summary?: string;
+    reported_at?: number;
+    read_at?: number;
+    resolved?: boolean;
     values: Record<string, { value: unknown; by: string; at: number }>;
 }
 
@@ -132,6 +137,36 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
                     }
                 }
                 return { values: session?.values ?? {} };
+            }
+            case "report-thread": {
+                const session = sessions.find((candidate) => candidate.id === input.session_id);
+                if (session === undefined) throw new Error("unknown thread");
+                if (session.role !== "thread") throw new Error("session is not a thread");
+                session.status = input.status as string;
+                session.summary = input.summary as string;
+                session.reported_at = Date.now();
+                return {
+                    report: {
+                        status: session.status,
+                        summary: session.summary,
+                        reported_at: session.reported_at,
+                    },
+                    updated_at: session.reported_at,
+                };
+            }
+            case "mark-thread-read": {
+                const session = sessions.find((candidate) => candidate.id === input.session_id);
+                if (session === undefined) throw new Error("unknown thread");
+                if (session.role !== "thread") throw new Error("session is not a thread");
+                session.read_at = Date.now();
+                return { read_at: session.read_at, updated_at: Date.now() };
+            }
+            case "set-thread-resolved": {
+                const session = sessions.find((candidate) => candidate.id === input.session_id);
+                if (session === undefined) throw new Error("unknown thread");
+                if (session.role !== "thread") throw new Error("session is not a thread");
+                session.resolved = input.resolved as boolean;
+                return { resolved: session.resolved, updated_at: Date.now() };
             }
             default:
                 throw new Error(`unexpected project request ${name}`);
@@ -1055,6 +1090,56 @@ test("@core message_thread refuses a thread in another project", async () => {
     expect(result.isError).toBe(true);
     expect(result.output).toBe(`No thread ${threadId} in this project.`);
     expect(h.sent.get(threadId)).toBeUndefined();
+});
+
+test("@core report_thread saves a thread report and thread_status returns it", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    h.sessions.push({ id: "thread-1", role: "thread", values: {} });
+    const result = output(await applyProjectThreadEffect(h.registry, "thread-1", {
+        type: "report_thread",
+        status: "needs_you",
+        summary: "Which token should the client use?",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(false);
+    expect(JSON.parse(result.output)).toMatchObject({
+        report: {
+            status: "needs_you",
+            summary: "Which token should the client use?",
+            reported_at: expect.any(Number),
+        },
+    });
+    expect(h.sessions.find((session) => session.id === "thread-1")).toMatchObject({
+        status: "needs_you",
+        summary: "Which token should the client use?",
+    });
+
+    const status = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "thread_status",
+    }, new AbortController().signal));
+    const threads = (JSON.parse(status.output) as {
+        threads: { id: string; report?: { status: string; summary: string; reported_at: number } }[];
+    }).threads;
+    expect(threads.find((thread) => thread.id === "thread-1")?.report).toMatchObject({
+        status: "needs_you",
+        summary: "Which token should the client use?",
+        reported_at: expect.any(Number),
+    });
+
+    const coordinator = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "report_thread",
+        status: "done",
+        summary: "Finished.",
+    }, new AbortController().signal));
+    expect(coordinator.isError).toBe(true);
+    expect(coordinator.output).toBe("This session is not a project thread.");
+    const unknown = output(await applyProjectThreadEffect(h.registry, "ghost-thread", {
+        type: "report_thread",
+        status: "done",
+        summary: "Finished.",
+    }, new AbortController().signal));
+    expect(unknown.isError).toBe(true);
+    expect(unknown.output).toBe("This session is not a project thread.");
 });
 
 test("@core thread effects refuse a non-coordinator caller", async () => {

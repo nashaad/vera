@@ -92,6 +92,15 @@ is `coordinator` or `thread`, and a project can have several coordinators,
 zero sessions or zero coordinators. A session also stores `added_at`, the store
 clock when it joined; records written before that field may omit it.
 
+A thread session also stores its latest report: `status`, `summary` and
+`reported_at`; plus `read_at` and `resolved`. `status` is `working`,
+`needs_you`, `ready_for_review` or `done`. `summary` is one line of at most 200
+characters. The three report fields are written together by `report-thread` and
+read as a unit: a record with only some of them, or any of them on a
+coordinator, is refused as malformed. `read_at` and `resolved` are written by
+their own requests and are independent of the report. Records written before
+these fields simply omit them.
+
 `description_version` is not stored. The description's version is the hash of
 its current text, computed on demand, so a hand edit changes it. A record
 written by an earlier build may still contain a `description_version` field;
@@ -180,6 +189,9 @@ scripts. Other extensions cannot call these handlers.
 | `add-session` | `{ project_id, session_id, role }` | `{ session, updated_at }` |
 | `remove-session` | `{ project_id, session_id }` | `{ removed: true, updated_at }` |
 | `set-values` | `{ project_id, session_id?, set }` | `{ values, updated_at }` |
+| `report-thread` | `{ project_id, session_id, status, summary }` | `{ report: { status, summary, reported_at }, updated_at }` |
+| `mark-thread-read` | `{ project_id, session_id }` | `{ read_at, updated_at }` |
+| `set-thread-resolved` | `{ project_id, session_id, resolved }` | `{ resolved, updated_at }` |
 | `get-description` | `{ project_id }` | `{ text, version, updated_at }` |
 | `set-description` | `{ project_id, text, base_version }` | `{ version, updated_at }` |
 | `for-session` | `{ session_id }` | `{ project: { id, title, role, folder, files, folders, plan_path } }` or `{ project: null }` |
@@ -221,6 +233,15 @@ omitted, or one session when it is present. `set` is
 `{ key: { value, by } }`. Existing keys are overwritten, unknown keys are
 added, and `value: null` removes a key. An unchanged write does not change
 `updated_at`.
+
+`report-thread` writes a thread's status, one-line summary and `reported_at`,
+and moves the project's `updated_at`. Only a thread session has a report; a
+coordinator id is refused with 400. The status must be one of the four values.
+The summary is trimmed and every run of whitespace becomes one space, and it
+must be 1 to 200 characters after that. A report replaces the previous one.
+`mark-thread-read` sets `read_at` and leaves the project's `updated_at` alone.
+`set-thread-resolved` sets `resolved` and moves `updated_at` only when the value
+changed. Both accept only thread sessions.
 
 `owned-sessions` tells the desktop which of up to 100 session ids a project
 lists, so the sessions list can leave them out. `owned` holds those of
@@ -310,6 +331,11 @@ threads. It has fourteen tools: `start_thread`, `message_thread`,
 `write_description`, `read`, `list`, `grep`, `artifact_write`, `artifact_edit`,
 `artifact_read` and `artifact_comments`. It has no skills.
 
+The `thread` agent also has the `report` tool. It takes `status`, one of the
+four values above, and `summary` and writes the thread's report to the project
+record. It is offered only to a thread, not to a coordinator, and it does not
+move the thread's turn or close it.
+
 The coordinator's `read_description` and `write_description` act on the caller's
 project and take no project id. `read_description` returns the description text
 and its version. `write_description` takes the whole new text and the
@@ -335,7 +361,8 @@ person's message from the coordinator's current turn ahead of the brief in the
 same turn. `message_thread` sends to a live thread, or resumes a parked or closed
 one first, clears its `closed` value and sends. `read_thread` returns recent
 user and assistant text, or one message in 32 KiB pages. `thread_status`
-reports each thread's title, status, live flag and last update. `close_thread`
+reports each thread's title, status, live flag, last update and its latest
+report when it has one. `close_thread`
 closes the thread's live tree, keeps its transcript and record entry, and sets
 `closed`.
 
@@ -461,9 +488,28 @@ tool call or a hidden assistant message in between discards the cut text, and
 the final answer replaces it. Several text parts in one message and length
 continuations join with nothing between them.
 
+A thread's report is delivered on the same path as its turns, as one more
+hidden user message after the copied turns:
+
+```text
+Thread "<title>" reported <status>:
+<summary>
+```
+
+A report is delivered when its `reported_at` is newer than the last one kept
+with the coordinator's cursor. The latest report is also delivered when a
+coordinator first sees a project, whatever its age: a report is current state,
+so an older one still says where the thread stands. A report whose text is
+already in the coordinator's session is not appended again, so a catch-up whose
+cursor cannot be saved does not duplicate it on the next pass, and a repeated
+report with the same status and summary adds nothing.
+
 After the messages the host appends one soft harness line:
 `Caught up with 1 new turn from thread "<title>".` or `... 2 new turns ...`.
-The count is the number of completed turns from which anything was copied.
+When a report was delivered too, it says
+`Caught up with 1 new report from thread "<title>".` or
+`Caught up with 2 new turns and 1 new report from thread "<title>".` The turn
+count is the number of completed turns from which anything was copied.
 
 On a coordinator's first catch-up in a project, each thread's cursor starts at
 its current completed head, so earlier history is not replayed. A thread with
@@ -489,12 +535,13 @@ point boundaries, with `[Cut <n> bytes from the middle. The full message is in
 thread "<title>".]` between them.
 
 Cursors are per coordinator at
-`<home>/runtime/project-context/<coordinator session id>.json`. The file is
+`<home>/runtime/project-context/<coordinator session id>.json`. A thread entry
+holds the last message, its time and the last delivered report time. The file is
 written atomically, holds at most 200 thread entries and 32 KiB, and is deleted
 when the coordinator is trashed. If it is missing or corrupt, the next pass
-treats the project as a first sight and logs one warning. If it cannot be read
-for another reason, that coordinator is skipped and the project stays due for a
-later pass.
+treats the project as a first sight, logs one warning and delivers each thread's
+latest report. If it cannot be read for another reason, that coordinator is
+skipped and the project stays due for a later pass.
 
 ## Desktop
 
@@ -672,6 +719,8 @@ artifact_write.`
 | projects | 1,000 | `create` refuses 409 and writes nothing; unreadable records count toward the cap |
 | sessions per project | 100 | `add-session` refuses 409 and creates no folder |
 | folders per project | 32 | `create` refuses 400, `add-folder` refuses 409; a duplicate add, including a symlink to a listed folder, is not a new folder |
+| thread report status | `working`, `needs_you`, `ready_for_review` or `done` | 400 |
+| thread report summary | 1 to 200 characters after trimming | 400 |
 | value keys per owner | 64 | a new key refuses 409; overwrite and remove still work |
 | one value | 16 KiB of serialized UTF-8 | 413 and nothing is written |
 | key | 64 bytes, `[a-z0-9][a-z0-9_-]{0,63}` | 400 |
@@ -698,7 +747,9 @@ The desktop list decoder leaves out a malformed row instead of rejecting the
 page: its id must be 1 to 128 characters from letters, digits, `_` and `-`,
 its title must be a string, its times and counts must be non-negative integers,
 and its `sessions` must be a list of references with valid ids and roles. The
-page's `total` and `next_cursor` are unchanged. Among the records the host
+page's `total` and `next_cursor` are unchanged. The record decoder also drops a
+malformed report, `read_at` or `resolved` field, and drops any of the three on a
+coordinator, while keeping the session. Among the records the host
 lists, a project with more than 100 sessions is the one reason a project is
 left out; title, ask and `by` length are not checked. If the host lists 201
 projects and the dropped one is past the loaded 200, the cap line still reads

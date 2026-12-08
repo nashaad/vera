@@ -20,6 +20,7 @@ import type {
     MessageThreadEffect,
     ProjectThreadEffect,
     ReadThreadEffect,
+    ReportThreadEffect,
     StartThreadEffect,
     ThreadStatusEffect,
 } from "../../tools/types.ts";
@@ -70,6 +71,9 @@ interface ProjectThreadRecord {
             readonly by: string;
             readonly at: number;
         }>;
+        readonly status?: string;
+        readonly summary?: string;
+        readonly reported_at?: number;
     }[];
 }
 
@@ -78,7 +82,8 @@ export function isProjectThreadEffect(effect: { readonly type: string }): effect
         || effect.type === "message_thread"
         || effect.type === "read_thread"
         || effect.type === "thread_status"
-        || effect.type === "close_thread";
+        || effect.type === "close_thread"
+        || effect.type === "report_thread";
 }
 
 export async function applyProjectThreadEffect(
@@ -99,6 +104,8 @@ export async function applyProjectThreadEffect(
                 return await threadStatus(registry, callerId, signal);
             case "close_thread":
                 return await closeThread(registry, callerId, effect, signal);
+            case "report_thread":
+                return await reportThread(registry, callerId, effect, signal);
         }
     } catch (error) {
         return failure(error instanceof Error ? error.message : String(error));
@@ -427,9 +434,52 @@ async function threadStatus(
                 last_update: current?.updated_at ?? (closedAt === undefined
                     ? undefined
                     : new Date(closedAt).toISOString()),
+                ...(session.status === undefined
+                    || session.summary === undefined
+                    || session.reported_at === undefined
+                    ? {}
+                    : {
+                        report: {
+                            status: session.status,
+                            summary: session.summary,
+                            reported_at: session.reported_at,
+                        },
+                    }),
             };
         });
     return success(JSON.stringify({ threads: rows }));
+}
+
+async function reportThread(
+    registry: AgentRegistry,
+    callerId: string,
+    effect: ReportThreadEffect,
+    signal: AbortSignal,
+): Promise<ToolOutput> {
+    let lookup: ProjectLookup;
+    try {
+        lookup = await projectRequest(registry, "for-session", {
+            session_id: callerId,
+        }, signal) as ProjectLookup;
+    } catch {
+        return failure("The thread's project could not be read.");
+    }
+    if (lookup.project === null || lookup.project.role !== "thread") {
+        return failure("This session is not a project thread.");
+    }
+    try {
+        const result = await projectRequest(registry, "report-thread", {
+            project_id: lookup.project.id,
+            session_id: callerId,
+            status: effect.status,
+            summary: effect.summary,
+        }, signal);
+        return success(JSON.stringify(result));
+    } catch (error) {
+        return failure(error instanceof Error && error.message !== ""
+            ? error.message
+            : "The report could not be saved.");
+    }
 }
 
 async function closeThread(

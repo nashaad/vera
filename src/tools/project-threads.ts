@@ -1,6 +1,13 @@
-import type { RegisteredTool } from "./types.ts";
+import type { RegisteredTool, ThreadReportStatus } from "./types.ts";
 
 const MAX_TEXT_BYTES = 32_768;
+const MAX_SUMMARY_CHARS = 200;
+const REPORT_STATUSES = ["working", "needs_you", "ready_for_review", "done"] as const;
+
+export const REPORT_TOOL_DESCRIPTION = [
+    "Record this thread's status and a one-line summary on the project record.",
+    "Call it when you finish work or are blocked.",
+].join(" ");
 
 export const startThreadTool: RegisteredTool = {
     effectType: "start_thread",
@@ -207,6 +214,59 @@ export const closeThreadTool: RegisteredTool = {
         };
     },
 };
+
+export const reportTool: RegisteredTool = {
+    effectType: "report_thread",
+    permissionOperation: "extension.storage.write",
+    agents: ["thread"],
+    definition: {
+        name: "report",
+        description: REPORT_TOOL_DESCRIPTION,
+        inputSchema: {
+            type: "object",
+            properties: {
+                status: {
+                    type: "string",
+                    enum: [...REPORT_STATUSES],
+                    description: "The thread's state: working, needs_you, ready_for_review or done.",
+                },
+                summary: {
+                    type: "string",
+                    description: "One line on where the thread stands or what it needs. At most 200 characters.",
+                },
+            },
+            required: ["status", "summary"],
+            additionalProperties: false,
+        },
+    },
+    async execute(input) {
+        return {
+            kind: "effect",
+            effect: {
+                type: "report_thread",
+                status: reportStatus(input.status),
+                summary: summaryText(input.summary),
+            },
+        };
+    },
+};
+
+function reportStatus(value: unknown): ThreadReportStatus {
+    if (typeof value !== "string" || !(REPORT_STATUSES as readonly string[]).includes(value)) {
+        throw new Error("status must be working, needs_you, ready_for_review or done.");
+    }
+    return value as ThreadReportStatus;
+}
+
+function summaryText(value: unknown): string {
+    if (typeof value !== "string") throw new Error("summary must be a string.");
+    const summary = value.trim().replace(/\s+/g, " ");
+    const length = Array.from(summary).length;
+    if (length < 1 || length > MAX_SUMMARY_CHARS) {
+        throw new Error(`summary must be 1 to ${MAX_SUMMARY_CHARS} characters.`);
+    }
+    return summary;
+}
 
 function trimmed(value: unknown): unknown {
     return typeof value === "string" ? value.trim() : value;

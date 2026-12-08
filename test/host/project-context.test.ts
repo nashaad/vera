@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { AgentRegistry } from "../../src/host/agent-registry.ts";
 import { applyBranchSync, branchSyncDelta } from "../../src/host/agent-registry/context-sync.ts";
 import { ProjectContextFeeder } from "../../src/host/pool/project-context.ts";
-import type { ProjectMembershipReader } from "../../src/host/pool/project-membership.ts";
+import type { ProjectMembershipReader, ProjectThreadReport } from "../../src/host/pool/project-membership.ts";
 import { ProjectContextCursorStore } from "../../src/store/project-context-cursors.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
 import { emptyUsage } from "../../src/model/types.ts";
@@ -28,6 +28,7 @@ const answer = (text: string) => ({
 function membership(
     threads: () => readonly string[],
     addedAt: () => Readonly<Record<string, number>> = () => ({}),
+    reports: () => Readonly<Record<string, ProjectThreadReport>> = () => ({}),
 ): ProjectMembershipReader {
     return {
         forSession: async (id: string) => ["thread", "thread-2", "new-thread"].includes(id)
@@ -43,6 +44,7 @@ function membership(
                 coordinators: ["coordinator"],
                 threads: [...threads()],
                 threadAddedAt: addedAt(),
+                threadReports: reports(),
             },
         }),
     } as unknown as ProjectMembershipReader;
@@ -425,6 +427,63 @@ test("@core every coordinator in a project receives the same thread turn", async
         const expected = ['Person in thread "first ask":\nsecond ask\n\nThread "first ask" replied:\nsecond answer'];
         expect(hiddenTexts(registry.agents.get("coordinator-a")!.store)).toEqual(expected);
         expect(hiddenTexts(registry.agents.get("coordinator-b")!.store)).toEqual(expected);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("@core a failed cursor save does not append the report twice", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-context-report-retry-"));
+    const registry = new AgentRegistry({
+        createAdapter: () => ({ stream: () => { throw new Error("no model turn expected"); } }),
+        model: "faux/test",
+        approvalMode: "auto",
+    });
+    const stored = new ProjectContextCursorStore(join(root, "project-context"));
+    let failUpdates = 1;
+    const cursors = {
+        read: (sessionId: string) => stored.read(sessionId),
+        update: async (...args: Parameters<ProjectContextCursorStore["update"]>) => {
+            if (failUpdates > 0) {
+                failUpdates -= 1;
+                throw new Error("cursor write failed");
+            }
+            return stored.update(...args);
+        },
+        seed: (...args: Parameters<ProjectContextCursorStore["seed"]>) => stored.seed(...args),
+        remove: (sessionId: string) => stored.remove(sessionId),
+    } as unknown as ProjectContextCursorStore;
+    const reportedAt = Date.parse("2026-01-02T00:00:00.000Z");
+    const reports = () => ({
+        thread: { status: "needs_you", summary: "Pick a token.", reportedAt },
+    });
+
+    try {
+        await registry.create({ id: "thread", workspace: root, sessionPath: join(root, "thread.jsonl") });
+        await registry.create({
+            id: "coordinator",
+            workspace: root,
+            sessionPath: join(root, "coordinator.jsonl"),
+        });
+        const coordinatorStore = registry.agents.get("coordinator")!.store;
+        const threadStore = registry.agents.get("thread")!.store;
+        await threadStore.appendMessage(user("one"));
+        await threadStore.appendMessage(answer("first"));
+
+        await feed(registry, membership(() => ["thread"], () => ({}), reports), cursors);
+        const delivered = () => coordinatorStore.messages().filter((message) =>
+            message.role === "user" && message.internal === true);
+        expect(delivered()).toHaveLength(1);
+        expect(delivered()[0]?.content).toEqual([{
+            type: "text",
+            text: 'Thread "one" reported needs_you:\nPick a token.',
+        }]);
+        expect((await stored.read("coordinator")).projects["project-1"]?.["thread"]?.reportAt).toBe(0);
+
+        await feed(registry, membership(() => ["thread"], () => ({}), reports), cursors);
+        expect(delivered()).toHaveLength(1);
+        expect((await stored.read("coordinator")).projects["project-1"]?.["thread"]?.reportAt).toBe(reportedAt);
     } finally {
         await registry.close();
         await rm(root, { recursive: true, force: true });

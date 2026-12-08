@@ -98,7 +98,7 @@ async function hostSocket(respond: (request: Record<string, unknown>, socket: So
     };
 }
 
-test("@core project requests accept list, get, create, add-folder, remove-folder, owned-sessions, get-description, list-files and a small plain body", () => {
+test("@core project requests accept list, get, create, add-folder, remove-folder, owned-sessions, get-description, list-files, read, resolve and a small plain body", () => {
     expect(isProjectRequest("owned-sessions", { session_ids: ["a"], within: 200 })).toBe(true);
     expect(isProjectRequest("get-description", { project_id: "project-1" })).toBe(true);
     expect(isProjectRequest("owned-sessions", [])).toBe(false);
@@ -114,6 +114,9 @@ test("@core project requests accept list, get, create, add-folder, remove-folder
         cursor: { modified_at: 7, name: "plan.md" },
     })).toBe(true);
     expect(isProjectRequest("list-roots", { project_id: "project-1" })).toBe(true);
+    expect(isProjectRequest("mark-thread-read", { project_id: "p", session_id: "t" })).toBe(true);
+    expect(isProjectRequest("set-thread-resolved", { project_id: "p", session_id: "t", resolved: true })).toBe(true);
+    expect(isProjectRequest("report-thread", { project_id: "p", session_id: "t" })).toBe(false);
     expect(isProjectRequest("delete", { id: "project-1" })).toBe(false);
     expect(isProjectRequest("list", [])).toBe(false);
     expect(isProjectRequest("list", { query: "x".repeat(70 * 1024) })).toBe(false);
@@ -388,6 +391,47 @@ test("@core project record parsing bounds sessions and values", () => {
     expect(parsed?.values.backpressure?.value).toEqual({ level: 2 });
     const withoutAdded = parseProjectRecord({ ...record, sessions: [{ ...record.sessions[0], added_at: undefined }] });
     expect(withoutAdded?.sessions[0]).not.toHaveProperty("added_at");
+    const thread = record.sessions[0]!;
+    const withReport = parseProjectRecord({ ...record, sessions: [{
+        ...thread,
+        status: "ready_for_review",
+        summary: "The API and tests are done.",
+        reported_at: 5,
+        read_at: 6,
+        resolved: true,
+    }] });
+    expect(withReport?.sessions[0]).toMatchObject({
+        status: "ready_for_review",
+        summary: "The API and tests are done.",
+        reported_at: 5,
+        read_at: 6,
+        resolved: true,
+    });
+    for (const broken of [
+        { status: "blocked" },
+        { summary: 1 },
+        { reported_at: "now" },
+        { summary: "a".repeat(201) },
+    ]) {
+        const parsedBroken = parseProjectRecord({ ...record, sessions: [{ ...thread, ...broken }] });
+        expect(parsedBroken?.sessions[0]).not.toHaveProperty("status");
+        expect(parsedBroken?.sessions[0]).not.toHaveProperty("reported_at");
+    }
+    const badRead = parseProjectRecord({ ...record, sessions: [{ ...thread, read_at: "now", resolved: "yes" }] });
+    expect(badRead?.sessions[0]).not.toHaveProperty("read_at");
+    expect(badRead?.sessions[0]).not.toHaveProperty("resolved");
+    const coordinatorReport = parseProjectRecord({ ...record, sessions: [{
+        ...thread,
+        role: "coordinator",
+        status: "done",
+        summary: "Finished.",
+        reported_at: 5,
+        read_at: 6,
+        resolved: true,
+    }] });
+    expect(coordinatorReport?.sessions[0]).not.toHaveProperty("status");
+    expect(coordinatorReport?.sessions[0]).not.toHaveProperty("read_at");
+    expect(coordinatorReport?.sessions[0]).not.toHaveProperty("resolved");
     const badAdded = parseProjectRecord({ ...record, sessions: [{ ...record.sessions[0], added_at: "later" }] });
     expect(badAdded?.sessions[0]).not.toHaveProperty("added_at");
     expect(parseProjectRecord({ ...record, sessions: [{ ...record.sessions[0], role: "boss" }] })).toBeUndefined();

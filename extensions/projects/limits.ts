@@ -5,6 +5,7 @@ export const MAX_VALUE_BYTES = 16 * 1024;
 export const MAX_KEY_BYTES = 64;
 export const MAX_BY_BYTES = 128;
 export const MAX_TITLE_BYTES = 200;
+export const MAX_SUMMARY_CHARS = 200;
 export const MAX_ASK_BYTES = 2 * 1024;
 export const MAX_FOLDERS = 32;
 export const MAX_FOLDER_BYTES = 4 * 1024;

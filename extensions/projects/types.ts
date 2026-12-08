@@ -1,4 +1,5 @@
 import type { JsonValue } from "../../src/sdk/json.ts";
+import type { ThreadReportStatus } from "./status.ts";
 
 export type SessionRole = "coordinator" | "thread";
 
@@ -10,11 +11,22 @@ export interface StoredValue {
 
 export type Values = Readonly<Record<string, StoredValue>>;
 
+export interface ThreadReport {
+    readonly status: ThreadReportStatus;
+    readonly summary: string;
+    readonly reported_at: number;
+}
+
 export interface ProjectSession {
     readonly id: string;
     readonly role: SessionRole;
     readonly values: Values;
     readonly added_at?: number;
+    readonly status?: ThreadReportStatus;
+    readonly summary?: string;
+    readonly reported_at?: number;
+    readonly read_at?: number;
+    readonly resolved?: boolean;
 }
 
 export interface ProjectRecord {

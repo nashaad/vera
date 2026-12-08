@@ -11,7 +11,19 @@ const MAX_REQUEST_BYTES = 64 * 1024;
 const MAX_REPLY_BYTES = 4 * 1024 * 1024;
 const MAX_COORDINATOR_REPLY_BYTES = 64 * 1024;
 const PROJECT_ID = /^[A-Za-z0-9_-]{1,128}$/;
-const NAMES = ["list", "get", "create", "add-folder", "remove-folder", "owned-sessions", "get-description", "list-roots", "list-files"] as const;
+const NAMES = [
+    "list",
+    "get",
+    "create",
+    "add-folder",
+    "remove-folder",
+    "owned-sessions",
+    "get-description",
+    "list-roots",
+    "list-files",
+    "mark-thread-read",
+    "set-thread-resolved",
+] as const;
 const NOT_THE_WINDOW = "That window cannot access projects.";
 const NOT_RUNNING = "The host is not running. Restart Vera and try again.";
 const INVALID = "Invalid project request.";
