@@ -1,4 +1,4 @@
-import { CORE_PERMISSION_OPERATIONS } from "./permission-operations.ts";
+import { CORE_PERMISSION_OPERATIONS, isReservedOperation } from "./permission-operations.ts";
 export { CORE_PERMISSION_OPERATIONS } from "./permission-operations.ts";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, parse, resolve, sep } from "node:path";
@@ -1024,11 +1024,16 @@ export function extractPermissionActions(
         return [{ tool: "process", verb: "unknown" }];
     }
 
+    // An omitted url adds no action; nor does any omitted input of an operation third-party tools cannot declare.
+    // Without an operation, or for any other operation, an omitted input must stay unknown.
+    const coreOperation = operation !== undefined
+        && isReservedOperation(operation);
     const declaredInputs = (
         toolPermissionInputs(toolCall.name, extensionTools) ?? []
     ).filter((spec) =>
-        // An omitted url adds no action once an operation already covers the call; without one, it must stay unknown.
-        !(actions.length > 0 && spec.kind === "url" && isOmittedInput(toolCall.input[spec.field]))
+        !(actions.length > 0
+            && (spec.kind === "url" || coreOperation)
+            && isOmittedInput(toolCall.input[spec.field]))
     );
     if (declaredInputs.length === 0) {
         return actions.length === 0

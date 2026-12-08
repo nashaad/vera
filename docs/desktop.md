@@ -609,10 +609,13 @@ Nine views ship with the app:
   above the session groups and lists the most recently updated
   projects with their project icons, titles, status, time, an expand caret and
   Pin or Unpin buttons. Select the header's title or caret to collapse or
-  expand the group. Its `+` button opens New project, which asks for a title, an
-  optional ask and a folder, creates the project and starts its coordinator in
-  that folder. A failed start keeps the project and the dialog offers Start
-  coordinator with the same project id and the folder shown. A project without
+  expand the group. Its `+` button opens New project, which asks for a name, an
+  optional goal and an optional folder list, creates the project and starts its
+  coordinator in the first listed folder, or in the project's own files folder
+  when the list is empty. Folders are added with Add folder or by dropping them
+  on the dialog, and removed with each row's x button. A failed start keeps the
+  project and the dialog offers Start coordinator with the same project id; the
+  stored folders stay as they were. A project without
   a chosen icon shows a generated glyph from its
   project id, as a subagent does. Hovering a project row reveals its `…`
   button; its menu holds Change icon…, which opens the same picker as a session

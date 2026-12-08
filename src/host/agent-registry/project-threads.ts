@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { isAbsolute, join, resolve } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 import type { ModelMessage } from "../../model/types.ts";
 import { PROJECT_CHAT_FORWARDED_SOURCE } from "../../model/forwarded-source.ts";
@@ -30,6 +31,8 @@ interface ProjectSessionPlan {
     readonly title: string;
     readonly role: "coordinator" | "thread";
     readonly folder: string;
+    readonly files: string;
+    readonly folders: readonly string[];
     readonly plan_path: string;
 }
 
@@ -97,11 +100,14 @@ async function startThread(
     if (forwarded === false) {
         return failure("forwarded must be the person's exact words from this conversation.");
     }
+    const folders = caller.folders ?? [];
+    const files = caller.files ?? callerEntry.store.header.cwd;
     const folder = effect.folder === undefined
-        ? callerEntry.store.header.cwd
-        : isAbsolute(effect.folder)
-            ? effect.folder
-            : resolve(callerEntry.store.header.cwd, effect.folder);
+        ? folders[0] ?? files
+        : resolve(callerEntry.store.header.cwd, effect.folder);
+    if (effect.folder === undefined && folders.length === 0) {
+        mkdirSync(folder, { recursive: true, mode: 0o700 });
+    }
     const threadId = randomUUID();
     // The caller's turn may have been cancelled; cleanup still has to run.
     const cleanup = new AbortController().signal;

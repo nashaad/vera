@@ -5,8 +5,8 @@ description: "Store a project's title, ask, description, sessions and values, an
 
 # Project records
 
-A project record holds one project's title, ask, description, coordinator and
-thread sessions, and named values. It is not a conversation and not a repo. The
+A project record holds one project's title, ask, folder list, description,
+coordinator and thread sessions, and named values. It is not a conversation and not a repo. The
 included `vera.projects` extension owns the records in the selected home and
 serves them through host requests, so the terminal, the desktop, scripts and
 other programs read and change the same data. The extension also registers the
@@ -31,6 +31,7 @@ Records are files under the selected home:
         project.json
         plan.md
         description.md
+        files/
         threads/<session id>/plan.md
 ```
 
@@ -43,8 +44,10 @@ reads the token and the projects folder's stamp to decide whether it can reuse
 a cached non-membership, and a refresh reads the token before it scans the
 folder. The token is not a record: `list`, `get` and the scan ignore it.
 
-`create` makes the project folder, `plan.md`, `description.md`, then
-`project.json` last. If the record write fails, the folder is removed. `plan.md`
+`create` makes the project folder, `files/`, `plan.md`, `description.md`, then
+`project.json` last. If the record write fails, the folder is removed. `files/`
+is where the project works when it lists no folders, and where its own files
+live. `plan.md`
 starts with a `# Plan` heading and an `## Open questions` section, and the store
 never rewrites a plan that already exists. `description.md` starts with
 `## Goals`, `## Scope`, `## Budget` and `## Decisions`, in that order, with no
@@ -60,6 +63,7 @@ record. Removing a session keeps its thread folder and plan.
     "id": "proj_01J...",
     "title": "Chart the crow's route",
     "ask": "Find where the shiny buttons went.",
+    "folders": ["/Users/me/Projects/crow", "/Users/me/Projects/maps"],
     "created_at": 1765000000000,
     "updated_at": 1765000000000,
     "sessions": [
@@ -72,9 +76,19 @@ record. Removing a session keeps its thread folder and plan.
 ```
 
 `id` is `proj_` plus a 26-character Crockford ULID. A project keeps its ID when
-its title changes. Times are epoch milliseconds. `sessions` is a list. A role is
-`coordinator` or `thread`, and a project can have several coordinators, zero
-sessions or zero coordinators. A session also stores `added_at`, the store
+its title changes. Times are epoch milliseconds. `folders` is a list of zero to
+32 absolute folder paths, canonicalized to their real paths and in the order
+the user chose them. A path that names the same folder as an existing entry,
+including a symlink to it, is not added again. `create` and `add-folder`
+refuse a path that does not exist or is not a directory. A stored folder that
+later disappears stays on the record and reads back normally, so the user can
+still remove it. A record written before the list existed holds one `folder`
+string instead; the store reads it as `[folder]` and writes `folders` on the
+next save. The folder list is where the project's sessions run, not the
+project's storage: the record's own files stay under
+`<home>/extension-data/vera.projects/projects/`. `sessions` is a list. A role
+is `coordinator` or `thread`, and a project can have several coordinators,
+zero sessions or zero coordinators. A session also stores `added_at`, the store
 clock when it joined; records written before that field may omit it.
 
 `description_version` is not stored. The description's version is the hash of
@@ -158,15 +172,17 @@ scripts. Other extensions cannot call these handlers.
 |---|---|---|
 | `list` | `{ query?, cursor?, limit?, sessions? }` | `{ projects, next_cursor, total }` |
 | `get` | `{ id }` | the project record |
-| `create` | `{ title, ask? }` | `{ id }` |
+| `create` | `{ title, ask?, folders? }` | `{ id }` |
 | `update` | `{ id, title?, ask? }` | `{ id, title, ask, updated_at }` |
+| `add-folder` | `{ project_id, folder }` | `{ folders, updated_at }` |
+| `remove-folder` | `{ project_id, folder }` | `{ folders, updated_at }` |
 | `add-session` | `{ project_id, session_id, role }` | `{ session, updated_at }` |
 | `remove-session` | `{ project_id, session_id }` | `{ removed: true, updated_at }` |
 | `set-values` | `{ project_id, session_id?, set }` | `{ values, updated_at }` |
 | `get-description` | `{ project_id }` | `{ text, version, updated_at }` |
 | `set-description` | `{ project_id, text, base_version }` | `{ version, updated_at }` |
-| `for-session` | `{ session_id }` | `{ project: { id, title, role, folder, plan_path } }` or `{ project: null }` |
-| `for-project` | `{ project_id }` | `{ project: { id, title, folder, plan_path } }` or `{ project: null }` |
+| `for-session` | `{ session_id }` | `{ project: { id, title, role, folder, files, folders, plan_path } }` or `{ project: null }` |
+| `for-project` | `{ project_id }` | `{ project: { id, title, folder, files, folders, plan_path } }` or `{ project: null }` |
 | `owned-sessions` | `{ session_ids, within? }` | `{ owned }` |
 
 `list` orders by `updated_at` descending, then `id` descending. The cursor is
@@ -179,7 +195,17 @@ order, so one page names a project's sessions without a `get` per project.
 A non-boolean `sessions` is refused with 400.
 
 `update` changes only the fields you send and rejects a call that sends
-neither. It changes `updated_at` only when a value changed.
+neither. It changes `updated_at` only when a value changed. The folder list is
+not part of `update`; `add-folder` and `remove-folder` change it one folder at
+a time. `add-folder` refuses a relative path, a path that does not exist, one
+that is not a directory, a duplicate (it returns the current list without a
+write) and a 33rd folder. A duplicate is judged by canonical path, so a
+symlink to a listed folder adds nothing. `remove-folder` refuses a folder that
+is not listed and removes exactly that entry; a listed folder that has since
+disappeared can still be removed. Both accept only an absolute path of at most
+4 KiB. Removing a folder revokes every `start_thread` write grant for it
+on every session in the project, including a grant the person approved
+directly, immediately.
 
 `add-session` records membership; the session itself may not exist yet. The
 store keeps a session in one project for every write it makes. A hand-edited
@@ -200,11 +226,13 @@ order and without repeats. A later coordinator is not listed. `within`, from 1
 to 1000, keeps only sessions of the `within` most recently updated projects.
 More than 100 ids, a non-string id or an invalid `within` is refused with 400.
 
-`for-session` is how a session finds its folder. A coordinator's `plan_path` is
+`for-session` is how a session finds its folders. A coordinator's `plan_path` is
 the project's `plan.md`. A thread's is its own
-`threads/<session id>/plan.md`. An unknown session returns `{ project: null }`.
+`threads/<session id>/plan.md`. `folder` is the project's storage folder,
+`files` is its `files/` directory, and `folders` is the user's folder list. An
+unknown session returns `{ project: null }`.
 `for-project` is the project half: `{ project_id }` returns the project's id,
-title, folder and `plan_path`, or `{ project: null }`.
+title, folder, `files`, `folders` and `plan_path`, or `{ project: null }`.
 
 `get-description` returns the description text, its content hash as `version`,
 and the project's `updated_at`. `set-description` returns the new hash and the
@@ -213,10 +241,19 @@ project's `updated_at`.
 ## Coordinators and threads
 
 `start_project_coordinator` is a host request, not an extension request:
-`{ project_id, workspace }`, both required. It creates a full session with the
-`coordinator` agent, titled after the project. A second coordinator on the same
-project is titled `<title> 2`, a third `<title> 3`. The session is added to the
-record with role `coordinator`.
+`{ project_id }`. It creates a full session with the
+`coordinator` agent, titled after the project, and runs it in the project's
+first listed folder. A project with no folders runs its coordinator in the
+project's `files/` directory, which the host creates if needed. A second
+coordinator on the same project is titled `<title> 2`, a third `<title> 3`. The session is added to the
+record with role `coordinator`, and the coordinator's session gets a permission
+grant for each listed folder, so `start_thread` needs no approval for a listed
+folder or for its default folder. Removing a folder revokes every
+`start_thread` write grant naming it on every session in the project, including
+a grant the person approved directly, at once and while the coordinator is
+running. A running thread holds no `start_thread` grant for the folder; its
+session grant covers its plan only. Removal neither stops a thread running in
+that folder nor changes its access.
 
 The `coordinator` agent has fourteen tools: `start_thread`, `message_thread`,
 `read_thread`, `thread_status`, `close_thread`, `read_description`,
@@ -235,8 +272,14 @@ to `The description file is over 65536 bytes, so it was not read. Write a shorte
 replacement with base_version "oversized".` A read never writes.
 
 A thread is a full session with the `thread` agent, not a subagent.
-`start_thread` adds a thread to the project, creates its session in the
-coordinator's workspace or the call's `folder`, and gives it a session
+`start_thread` adds a thread to the project and creates its session in the
+project's first listed folder. Its `folder` argument names another listed
+folder, relative to the coordinator's workspace or absolute, and a folder
+outside the list goes through the usual session approval, answered by the
+coordinator; project-owned permissions are not involved. With no `folder`, a
+thread runs in the coordinator's workspace, the project's first listed folder
+or its `files/` directory, and needs no approval. With no listed folders, a
+thread runs in the project's `files/` directory. The thread gets a session
 permission grant to edit and write its `plan.md`. It sends the person's
 forwarded words before the brief in one turn. `message_thread` sends to a live
 thread, or resumes a parked or closed one first, clears its `closed` value and
@@ -408,16 +451,18 @@ without a coordinator, which bounds its expanded thread list. There is no
 polling and no count-based eviction.
 
 The Projects group header has a `+` button that opens New project, including
-when the group lists no projects. The dialog has a Title, an optional Ask that
-becomes the coordinator's first instructions, and a Folder with a Browse
-button. The folder starts filled with the folder remembered for New Chat,
-otherwise the newest folder choice in the session list, otherwise nothing.
-Create stays disabled while the folder is empty or does not exist; an empty
-title is refused on Create. A title is at most 200 bytes and an ask at most
-2 KiB.
+when the group lists no projects. The dialog has a Name, an optional Goal that
+becomes the coordinator's first instructions, and an optional Folders list. A
+folder is added with Add folder, which opens the folder picker, or by dropping
+folders on the dialog; each row has an x button that removes it. The list holds
+up to 32 folders. Create needs only a name, and sends the list with the create
+request. A title is at most 200 bytes, a goal at most 2 KiB and a folder path at
+most 4 KiB.
 
 Create makes the project first with `vera.projects` `create`, then starts its
-coordinator in the chosen folder with `start_project_coordinator`. A double
+coordinator with `start_project_coordinator` and the project id alone. The host
+runs the coordinator in the first folder, or in the project's `files/`
+directory when the list is empty. A double
 click makes one project because Create is disabled while the request runs. The
 new project joins the Projects group when the coordinator start returns, and a
 successful start opens its coordinator the same way a project row click does:
@@ -426,9 +471,11 @@ the right pane. Escape and a click outside the dialog close it without
 creating anything.
 
 A failed request keeps everything typed and shows one message. An empty title,
-a title over 200 bytes, an ask over 2 KiB and a folder that does not exist are
-refused before any create request. If the folder check itself fails, the
-dialog says `Vera could not check the folder. Try again.` and sends no
+a title over 200 bytes, a goal over 2 KiB, a relative folder path and more than
+32 folders are refused before any create request. A listed folder that does not
+exist is also refused before any create request. If the folder check itself
+fails, the
+dialog says `Vera could not check the folders. Try again.` and sends no
 request. A folder check that does not answer in 10 seconds does the same. At
 the 1,000 project limit the create request is refused and the dialog says
 `You have reached the 1000 project limit.` A create that times out
@@ -440,10 +487,10 @@ request times out after 20 seconds, the dialog says `The host did not answer
 in time.` With no running host, a start says `The host is not running. Restart
 Vera and try again.` A host whose connection fails, or whose reply is too
 large, says `The host did not answer the project request.`; the raw error goes
-to the log only. Editing or browsing the folder keeps this notice until the next
-start. The primary button becomes `Start coordinator` and retries the start
-with the same project id and the folder shown; it never creates a second
-project.
+to the log only. Once the project exists the name, goal and folder list are
+disabled, and the primary button becomes `Start coordinator`; it retries the
+start with the same project id and never changes the stored folders or creates
+a second project.
 
 Clicking a project opens its first coordinator; clicking a thread opens that
 session. Either opens Artifacts in the center with `?session=<session id>` and
@@ -465,12 +512,14 @@ artifact_write.`
 |---|---|---|
 | projects | 1,000 | `create` refuses 409 and writes nothing; unreadable records count toward the cap |
 | sessions per project | 100 | `add-session` refuses 409 and creates no folder |
+| folders per project | 32 | `create` refuses 400, `add-folder` refuses 409; a duplicate add, including a symlink to a listed folder, is not a new folder |
 | value keys per owner | 64 | a new key refuses 409; overwrite and remove still work |
 | one value | 16 KiB of serialized UTF-8 | 413 and nothing is written |
 | key | 64 bytes, `[a-z0-9][a-z0-9_-]{0,63}` | 400 |
 | `by` | 1 to 128 bytes | 400 |
 | title | 1 to 200 bytes, trimmed | 400 |
 | ask | 0 to 2 KiB | 400 or 413 |
+| folder path | 1 to 4 KiB, absolute, and an existing directory on create and add | 400 |
 | description | 65,536 bytes of UTF-8 | a larger new text is 400 and nothing is written; a larger file reads 409 until replaced |
 | description `base_version` | 64 lowercase hex characters, or `oversized` for an oversized file | 400 when malformed or when `oversized` does not apply, 409 when stale or the file is oversized |
 | whole record | 2 MiB serialized | 413 and the file is unchanged |
@@ -493,7 +542,7 @@ left out; title, ask and `by` length are not checked. If the host lists 201
 projects and the dropped one is past the loaded 200, the cap line still reads
 `of 201`.
 `list` also refuses a bad query, cursor or limit with 400, and `create`,
-`update`, `add-session`, `set-values` and `set-description` refuse bad fields
+`update`, `add-folder`, `remove-folder`, `add-session`, `set-values` and `set-description` refuse bad fields
 with 400. A stale description `base_version` is 409 with the message
 `stale description version: ...`; an in-process caller also gets the code
 `stale_description_version`, while a socket caller sees only the message. An

@@ -33,6 +33,7 @@ import type { PreToolUseHook } from "../../src/sdk/hooks.ts";
 import {
     decideToolPermission,
     extractPermissionActions,
+    type PermissionGrant,
 } from "../../src/engine/permissions.ts";
 import {
     executeToolHandler,
@@ -1120,6 +1121,133 @@ test("an extension operation cannot hide its declared path actions", async () =>
         { operation: "index.read" },
         { verb: "read", scope: "outside_workspace" },
     ]);
+
+    await registry.close();
+});
+
+test("an extension operation cannot hide an omitted path action", async () => {
+    const extension = createExtension("path.extension", `
+        export function activate(vera) {
+            vera.tools.register({
+                name: "indexed_read",
+                description: "Read through an index",
+                inputSchema: {
+                    type: "object",
+                    properties: { path: { type: "string" } },
+                    additionalProperties: false,
+                },
+                permissionOperation: "index.read",
+                permissionInputs: [{
+                    field: "path",
+                    kind: "path",
+                    verb: "read",
+                }],
+                run() { return { output: "ok" }; },
+            });
+            vera.tools.register({
+                name: "indexed_required_read",
+                description: "Read through an index",
+                inputSchema: {
+                    type: "object",
+                    properties: { path: { type: "string" } },
+                    required: ["path"],
+                    additionalProperties: false,
+                },
+                permissionOperation: "index.read",
+                permissionInputs: [{
+                    field: "path",
+                    kind: "path",
+                    verb: "read",
+                }],
+                run() { return { output: "ok" }; },
+            });
+        }
+    `, ["tools.register"]);
+    const registry = await startExtensionRegistry({
+        extensions: [configured(extension)],
+    });
+    expect(registry.tools().map((tool) => tool.definition.name)).toEqual([
+        "indexed_read",
+        "indexed_required_read",
+    ]);
+    const grants: PermissionGrant[] = [{
+        id: "grant-index-read",
+        kind: "action",
+        when: { operation: "index.read" },
+        scope: "session",
+        lifetime: "session",
+    }];
+
+    for (const name of ["indexed_read", "indexed_required_read"]) {
+        const toolCall = { id: `${name}-1`, name, input: {} };
+        expect(extractPermissionActions({
+            toolCall,
+            workspace: "/workspace",
+            homeDirectory: "/home/test",
+        }, registry.tools())).toMatchObject([
+            { operation: "index.read" },
+            { verb: "unknown" },
+        ]);
+        expect(decideToolPermission(
+            "ask",
+            toolCall,
+            "/workspace",
+            grants,
+            { homeDirectory: "/home/test", extensionTools: registry.tools() },
+        ).behavior).toBe("ask");
+        expect(decideToolPermission(
+            "auto",
+            toolCall,
+            "/workspace",
+            grants,
+            { homeDirectory: "/home/test", extensionTools: registry.tools() },
+        ).behavior).toBe("review");
+    }
+
+    await registry.close();
+});
+
+test("an unreviewed storage operation cannot hide an omitted path action", async () => {
+    const extension = createExtension("stash.extension", `
+        export function activate(vera) {
+            vera.tools.register({
+                name: "stash_read",
+                description: "Read through extension storage",
+                inputSchema: {
+                    type: "object",
+                    properties: { path: { type: "string" } },
+                    additionalProperties: false,
+                },
+                permissionOperation: "extension.storage.read",
+                permissionInputs: [{
+                    field: "path",
+                    kind: "path",
+                    verb: "read",
+                }],
+                run() { return { output: "ok" }; },
+            });
+        }
+    `, ["tools.register"], undefined, { unreviewed_tools: ["stash_read"] });
+    const registry = await startExtensionRegistry({
+        extensions: [configured(extension)],
+    });
+    expect(registry.tools().map((tool) => tool.definition.name)).toEqual(["stash_read"]);
+    const toolCall = { id: "stash_read-1", name: "stash_read", input: {} };
+    expect(extractPermissionActions({
+        toolCall,
+        workspace: "/workspace",
+        homeDirectory: "/home/test",
+    }, registry.tools())).toMatchObject([
+        { operation: "extension.storage.read" },
+        { verb: "unknown" },
+    ]);
+    expect(decideToolPermission(
+        "ask",
+        toolCall,
+        "/workspace",
+        [],
+        { homeDirectory: "/home/test", extensionTools: registry.tools() },
+    ).behavior).toBe("ask");
 
     await registry.close();
 });

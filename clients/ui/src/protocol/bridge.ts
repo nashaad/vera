@@ -405,7 +405,7 @@ export interface DesktopBridge {
     // `desktop.centerTabs` from Home config, read when the desktop started.
     readonly centerTabs?: CenterTabsConfig;
     projects?(name: ProjectRequestName, payload: Record<string, unknown>): Promise<ProjectsResult<unknown>>;
-    startProjectCoordinator?(projectId: string, workspace: string): Promise<StartProjectCoordinatorResult>;
+    startProjectCoordinator?(projectId: string): Promise<StartProjectCoordinatorResult>;
     captureFeedback(): Promise<string | undefined>;
     saveFeedback(request: FeedbackSaveRequest): Promise<FeedbackSaveResult>;
     readonly platform: string;

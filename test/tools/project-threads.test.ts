@@ -81,6 +81,7 @@ test("thread tools report existing agent operations", () => {
         thread_status: "agent.roster",
         close_thread: "agent.close",
     });
+    expect(startThreadTool.permissionInputs).toEqual([{ field: "folder", kind: "path", verb: "write" }]);
 });
 
 test("thread tools commit trimmed forwarded words", async () => {

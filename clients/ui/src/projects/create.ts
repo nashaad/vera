@@ -1,9 +1,7 @@
-import { MAX_ASK_BYTES, MAX_PROJECTS, MAX_TITLE_BYTES } from "../../../../extensions/projects/limits.ts";
-import { rememberedNewChatFolder } from "../composer/newChatFolder.ts";
-import { folderChoices, FOLDER_MENU_LIMIT } from "../composer/rules.ts";
+import { MAX_ASK_BYTES, MAX_FOLDERS, MAX_PROJECTS, MAX_TITLE_BYTES } from "../../../../extensions/projects/limits.ts";
 import type { HomeRoute, RouterState } from "../pages/routes.ts";
+import { isAbsolutePath } from "../platform-paths.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
-import { MAX_FOLDER_CHECKS } from "../protocol/bridge.ts";
 import { parseProjectCreate, type ProjectSummary } from "../protocol/projects.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
 
@@ -12,9 +10,10 @@ const encoder = new TextEncoder();
 export const EMPTY_TITLE_ERROR = "Enter a project title.";
 export const TITLE_LIMIT_ERROR = `Project title must be ${MAX_TITLE_BYTES} bytes or less.`;
 export const ASK_LIMIT_ERROR = `Project ask must be ${MAX_ASK_BYTES} bytes or less.`;
-export const EMPTY_FOLDER_ERROR = "Choose a folder first.";
-export const MISSING_FOLDER_ERROR = "Choose an existing folder.";
-export const FOLDER_CHECK_ERROR = "Vera could not check the folder. Try again.";
+export const FOLDER_LIMIT_ERROR = `A project can hold ${MAX_FOLDERS} folders or fewer.`;
+export const INVALID_FOLDER_ERROR = "Folder paths must be absolute.";
+export const MISSING_FOLDER_ERROR = "One of the folders does not exist.";
+export const FOLDER_CHECK_ERROR = "Vera could not check the folders. Try again.";
 export const PROJECT_CAP_ERROR = `You have reached the ${MAX_PROJECTS} project limit.`;
 export const CREATE_FAILED_ERROR = "Vera could not create the project.";
 export const INVALID_CREATE_REPLY_ERROR = "Vera could not read the created project.";
@@ -34,17 +33,10 @@ export function projectCreateClientOf(bridge: DesktopBridge | undefined): Projec
     return { ...bridge, projects: bridge.projects, startProjectCoordinator: bridge.startProjectCoordinator };
 }
 
-export interface DefaultProjectFolderInput {
-    readonly draftRoute: HomeRoute | undefined;
-    readonly startFolder: string | undefined;
-    readonly rows: readonly SessionRow[];
-    readonly existing: ReadonlySet<string>;
-}
-
 export interface ProjectCreateFields {
     readonly title: string;
     readonly ask: string;
-    readonly folder: string;
+    readonly folders: readonly string[];
 }
 
 export interface CreatedProjectRef {
@@ -92,24 +84,6 @@ export function latestHomeRoute(router: RouterState): HomeRoute | undefined {
     return undefined;
 }
 
-export function defaultProjectFolder({ draftRoute, startFolder, rows, existing }: DefaultProjectFolderInput): string {
-    const remembered = rememberedNewChatFolder(draftRoute, startFolder);
-    if (remembered !== undefined) return remembered;
-    return folderChoices(rows, FOLDER_MENU_LIMIT, existing)[0]?.folder ?? "";
-}
-
-export function projectFolderCandidates(folder: string, remembered: string | undefined, rows: readonly SessionRow[]): string[] {
-    const next: string[] = [];
-    const add = (path: string | undefined): void => {
-        if (path === undefined || path.length === 0 || next.includes(path)) return;
-        if (next.length < MAX_FOLDER_CHECKS) next.push(path);
-    };
-    add(folder);
-    add(remembered);
-    for (const choice of folderChoices(rows, MAX_FOLDER_CHECKS)) add(choice.folder);
-    return next;
-}
-
 export function fallbackProjectSessionRow(title: string, agentId: string, workspace: string): SessionRow {
     return {
         id: agentId,
@@ -121,28 +95,38 @@ export function fallbackProjectSessionRow(title: string, agentId: string, worksp
     };
 }
 
-export function problemAfterFolderEdit(
-    createdProject: CreatedProjectRef | undefined,
-    problem: string | undefined,
-): string | undefined {
-    return createdProject === undefined ? undefined : problem;
+export function normalizeProjectFolders(folders: readonly string[]): string[] {
+    const next: string[] = [];
+    for (const entry of folders) {
+        const trimmed = entry.trim();
+        const folder = trimmed.length > 1 ? trimmed.replace(/\/+$/, "") : trimmed;
+        if (folder.length === 0 || next.includes(folder)) continue;
+        next.push(folder);
+    }
+    return next;
 }
 
 export function validateProjectFields(fields: ProjectCreateFields):
-    | { readonly ok: true; readonly title: string; readonly ask: string; readonly folder: string }
+    | { readonly ok: true; readonly title: string; readonly ask: string; readonly folders: readonly string[] }
     | { readonly ok: false; readonly message: string } {
     const title = fields.title.trim();
     if (title.length === 0) return { ok: false, message: EMPTY_TITLE_ERROR };
     if (utf8ByteLength(title) > MAX_TITLE_BYTES) return { ok: false, message: TITLE_LIMIT_ERROR };
     if (utf8ByteLength(fields.ask) > MAX_ASK_BYTES) return { ok: false, message: ASK_LIMIT_ERROR };
-    if (fields.folder.trim().length === 0) return { ok: false, message: EMPTY_FOLDER_ERROR };
-    return { ok: true, title, ask: fields.ask, folder: fields.folder };
+    const folders = normalizeProjectFolders(fields.folders);
+    if (folders.length > MAX_FOLDERS) return { ok: false, message: FOLDER_LIMIT_ERROR };
+    if (!folders.every((folder) => isAbsolutePath(folder))) {
+        return { ok: false, message: INVALID_FOLDER_ERROR };
+    }
+    return { ok: true, title, ask: fields.ask, folders };
 }
 
 export function mapCreateProjectError(reason: string): string {
     if (/project limit of \d+ reached/i.test(reason)) return PROJECT_CAP_ERROR;
     if (/title must be/i.test(reason)) return TITLE_LIMIT_ERROR;
     if (/ask exceeds/i.test(reason)) return ASK_LIMIT_ERROR;
+    if (/folder/i.test(reason) && /absolute/i.test(reason)) return INVALID_FOLDER_ERROR;
+    if (/folder/i.test(reason) && /(limit|at most)/i.test(reason)) return FOLDER_LIMIT_ERROR;
     if (reason.trim() === "") return CREATE_FAILED_ERROR;
     return reason;
 }
@@ -154,14 +138,19 @@ export function coordinatorStartErrorMessage(reason: string): string {
 
 type FolderCheck = "exists" | "missing" | "failed";
 
-async function checkFolderExists(client: ProjectCreateClient, folder: string, timeoutMs: number): Promise<FolderCheck> {
+async function checkFoldersExist(
+    client: ProjectCreateClient,
+    folders: readonly string[],
+    timeoutMs: number,
+): Promise<FolderCheck> {
+    if (folders.length === 0) return "exists";
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<FolderCheck>((resolve) => {
         timer = setTimeout(() => resolve("failed"), timeoutMs);
     });
     const answer = (async (): Promise<FolderCheck> => {
-        const found = await client.existingFolders([folder]);
-        return found.includes(folder) ? "exists" : "missing";
+        const found = new Set(await client.existingFolders(folders));
+        return folders.every((folder) => found.has(folder)) ? "exists" : "missing";
     })().catch((): FolderCheck => "failed");
     try {
         return await Promise.race([answer, deadline]);
@@ -190,12 +179,10 @@ export function createProjectRunner({
             busy = true;
             try {
                 let target = created;
-                let folder = fields.folder;
                 if (target === undefined) {
                     const checked = validateProjectFields(fields);
                     if (!checked.ok) return { ok: false, stage: "validate", message: checked.message };
-                    folder = checked.folder;
-                    const folderCheck = await checkFolderExists(client, folder, folderCheckTimeoutMs);
+                    const folderCheck = await checkFoldersExist(client, checked.folders, folderCheckTimeoutMs);
                     if (folderCheck === "failed") {
                         return { ok: false, stage: "folder", message: FOLDER_CHECK_ERROR };
                     }
@@ -204,10 +191,11 @@ export function createProjectRunner({
                     }
                     let createResult;
                     try {
-                        createResult = await client.projects(
-                            "create",
-                            checked.ask.length > 0 ? { title: checked.title, ask: checked.ask } : { title: checked.title },
-                        );
+                        createResult = await client.projects("create", {
+                            title: checked.title,
+                            ...(checked.ask.length > 0 ? { ask: checked.ask } : {}),
+                            ...(checked.folders.length > 0 ? { folders: checked.folders } : {}),
+                        });
                     } catch (error) {
                         const reason = error instanceof Error ? error.message : "";
                         return { ok: false, stage: "create", message: mapCreateProjectError(reason) };
@@ -221,22 +209,11 @@ export function createProjectRunner({
                     }
                     target = { id: parsed.id, title: checked.title };
                     created = target;
-                } else {
-                    if (folder.trim().length === 0) {
-                        return { ok: false, stage: "validate", message: EMPTY_FOLDER_ERROR, created: target };
-                    }
-                    const folderCheck = await checkFolderExists(client, folder, folderCheckTimeoutMs);
-                    if (folderCheck === "failed") {
-                        return { ok: false, stage: "folder", message: FOLDER_CHECK_ERROR, created: target };
-                    }
-                    if (folderCheck === "missing") {
-                        return { ok: false, stage: "validate", message: MISSING_FOLDER_ERROR, created: target };
-                    }
                 }
 
                 let startResult;
                 try {
-                    startResult = await client.startProjectCoordinator(target.id, folder);
+                    startResult = await client.startProjectCoordinator(target.id);
                 } catch (error) {
                     onProjectsChanged?.();
                     const reason = error instanceof Error ? error.message : "";

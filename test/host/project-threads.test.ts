@@ -38,6 +38,8 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
     const sessions: FakeSession[] = [
         { id: coordinatorId, role: "coordinator", values: {} },
     ];
+    let projectFolders: string[] = [root];
+    const filesFolder = join(root, "files");
     const agents = new Map<string, {
         store: SessionStore;
         agent: {
@@ -82,6 +84,8 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
                         title: "Crow chart",
                         role: session.role,
                         folder: root,
+                        files: filesFolder,
+                        folders: projectFolders,
                         plan_path: session.role === "coordinator"
                             ? join(root, "plan.md")
                             : join(root, "threads", id, "plan.md"),
@@ -245,6 +249,10 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
         setFailSetValues: (value: boolean) => { failSetValues = value; },
         setCoordinatorStore: (store: SessionStore) => { coordinatorStore = store; },
         getCoordinatorStore: () => coordinatorStore,
+        setProjectFolders: (folders: string[], files: string) => {
+            projectFolders = folders;
+            mkdirSync(files, { recursive: true });
+        },
     };
 }
 
@@ -313,6 +321,82 @@ test("@core start_thread keeps the workspace error when the folder is unavailabl
     expect(result.isError).toBe(true);
     expect(result.output).toBe(`Session workspace is unavailable: ${missing}`);
     expect(h.sessions).toHaveLength(1);
+});
+
+test("@core start_thread defaults to the first project folder", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const first = join(h.root, "first");
+    const second = join(h.root, "second");
+    mkdirSync(first);
+    mkdirSync(second);
+    h.setProjectFolders([first, second], join(h.root, "files"));
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(false);
+    const threadId = (JSON.parse(result.output) as { thread_id: string }).thread_id;
+    expect(h.agents.get(threadId)!.store.header.cwd).toBe(first);
+});
+
+test("@core start_thread runs in another listed project folder", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const first = join(h.root, "first");
+    const second = join(h.root, "second");
+    mkdirSync(first);
+    mkdirSync(second);
+    h.setProjectFolders([first, second], join(h.root, "files"));
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Heron fix",
+        brief: "Do the work.",
+        folder: second,
+    }, new AbortController().signal));
+    expect(result.isError).toBe(false);
+    const threadId = (JSON.parse(result.output) as { thread_id: string }).thread_id;
+    expect(h.agents.get(threadId)!.store.header.cwd).toBe(second);
+});
+
+test("@core start_thread uses the project files folder when no folder is listed", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const files = join(h.root, "files");
+    h.setProjectFolders([], files);
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(false);
+    const threadId = (JSON.parse(result.output) as { thread_id: string }).thread_id;
+    expect(existsSync(files)).toBe(true);
+    expect(h.agents.get(threadId)!.store.header.cwd).toBe(files);
+});
+
+test("@core a start_thread folder outside the project asks until a session grant allows it", async () => {
+    const h = harness();
+    const listed = join(h.root, "listed");
+    const outside = join(h.root, "outside");
+    mkdirSync(listed);
+    mkdirSync(outside);
+    h.setProjectFolders([listed], join(h.root, "files"));
+    const call = {
+        id: "call-start",
+        name: "start_thread",
+        input: { title: "Crow fix", brief: "Do the work.", folder: outside },
+    };
+    expect(decideToolPermission("ask", call, listed, [], { homeDirectory: h.root }).behavior).toBe("ask");
+    const grants = [{
+        id: "grant-1",
+        kind: "action" as const,
+        when: { tool: "start_thread", verb: "write" as const, path: canonicalPermissionPath(outside) },
+        scope: "session" as const,
+        lifetime: "session" as const,
+    }];
+    expect(decideToolPermission("ask", call, listed, grants, { homeDirectory: h.root }).behavior).toBe("allow");
 });
 
 test("@core start_thread adds the thread, grants its plan, and sends forwarded words before the brief", async () => {

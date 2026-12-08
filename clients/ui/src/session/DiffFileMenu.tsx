@@ -6,18 +6,14 @@ import { showToast, type ToastTone } from "../overlays/toasts.ts";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { fileName } from "./changes.ts";
 import { copyText } from "./copyText.ts";
+import { isAbsolutePath } from "../platform-paths.ts";
+
+export { isAbsolutePath };
 
 export const DIFF_FILE_COPY_PATH = "diff-file-copy-path";
 export const DIFF_FILE_OPEN = "diff-file-open";
 export const DIFF_FILE_OPEN_IN_FILES = "diff-file-open-in-files";
 export const DIFF_FILE_TOGGLE = "diff-file-toggle";
-
-const DRIVE_PATH = /^[A-Za-z]:[\\/]/;
-const UNC_PATH = /^\\\\/;
-
-export function isAbsolutePath(path: string): boolean {
-    return path.startsWith("/") || DRIVE_PATH.test(path) || UNC_PATH.test(path);
-}
 
 export function fileMenuEntries(open: boolean, canOpen: boolean, canOpenInFiles = false): readonly MenuEntry[] {
     return [

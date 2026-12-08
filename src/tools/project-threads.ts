@@ -5,6 +5,7 @@ const MAX_TEXT_BYTES = 32_768;
 export const startThreadTool: RegisteredTool = {
     effectType: "start_thread",
     permissionOperation: "agent.spawn",
+    permissionInputs: [{ field: "folder", kind: "path", verb: "write" }],
     agents: ["coordinator"],
     definition: {
         name: "start_thread",

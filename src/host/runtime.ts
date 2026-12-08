@@ -26,6 +26,7 @@ import {
 import { loadEffectiveVeraConfig } from "../config/effective.ts";
 import { createLiveEffectiveVeraConfigReader } from "../config/live-effective.ts";
 import { eventLogRoot } from "../engine/events.ts";
+import { canonicalPermissionPath } from "../engine/workspace-scope.ts";
 import { availableModels, type ModelTurnSettings, type OverrideSettingsPatch } from "../engine/model-settings.ts";
 import type { ToolReviewerSettings } from "../engine/reviewer.ts";
 import type { ApprovalMode } from "../sdk/permissions.ts";
@@ -199,7 +200,7 @@ import {
 } from "../session-import/discover.ts";
 import { rememberSkillSettings } from "../skills/sources.ts";
 import { defaultInboxPath, Inbox } from "../store/inbox.ts";
-import { defaultSessionDirectory, readSessionHeader } from "../store/session-store.ts";
+import { defaultSessionDirectory, readSessionHeader, SessionStore } from "../store/session-store.ts";
 import { withSessionReservation, type RestoringSessions } from "./session-host/storage.ts";
 import type { WatchSecretResolver } from "../watch/arc-connector.ts";
 import {
@@ -208,6 +209,7 @@ import {
 } from "../watch/runtime.ts";
 import type { WatchConnector } from "../watch/source.ts";
 import { AgentRegistry } from "./agent-registry.ts";
+import type { RegisteredAgentEntry } from "./agent-registry/support.ts";
 import { startAnnexProcess, type AnnexProcess } from "./annex-process.ts";
 import { readArcNodeId, readArcToken } from "./arc-identity.ts";
 import { createHostArcOwner } from "./arc-lifecycle.ts";
@@ -230,7 +232,7 @@ import { offerInterruptingTurnMessage, offerTurnMessage } from "../engine/turn-m
 import { subagentPoolPolicy } from "./subagent-policy.ts";
 
 import { startSessionHost, type SessionHost, type StartSessionHostOptions } from "./session-host.ts";
-import { startProjectCoordinator } from "./project-coordinator.ts";
+import { folderGrantProposals, revokeFolderGrant, startProjectCoordinator } from "./project-coordinator.ts";
 import { isIncludedExtensionOn, PROJECTS_EXTENSION_ID, PROJECTS_OFF_MESSAGE } from "../extensions/included-state.ts";
 import type { SessionHostServices } from "./session-host/types.ts";
 import { inProcessWorkerSocket, prepareInProcessWorker, workerSessionOptions, type InProcessWorker } from "./pool/in-process.ts";
@@ -1539,11 +1541,207 @@ async function startHostRuntime(
                 },
             };
         };
+        // A session that is starting has no entry yet; start() registers it before the turn loop runs.
+        const awaitStartingAgent = async (sessionId: string) => {
+            const resident = registry.agents.get(sessionId);
+            if (resident !== undefined || !registry.startingIds.has(sessionId)) return resident;
+            return await new Promise<RegisteredAgentEntry | undefined>((resolve) => {
+                let settled = false;
+                const finish = (entry: RegisteredAgentEntry | undefined): void => {
+                    if (settled) return;
+                    settled = true;
+                    unsubscribe();
+                    clearTimeout(timer);
+                    resolve(entry);
+                };
+                const check = (): void => {
+                    const entry = registry.agents.get(sessionId);
+                    if (entry !== undefined || !registry.startingIds.has(sessionId)) finish(entry);
+                };
+                const unsubscribe = registry.onRosterChanged(check);
+                // A start that never registers must not hold the extension request open.
+                const timer = setTimeout(() => finish(registry.agents.get(sessionId)), 5_000);
+                timer.unref();
+                check();
+            });
+        };
+        const workerSessionMiss = (error: unknown): boolean =>
+            error instanceof Error && /not resident|session process is unavailable/i.test(error.message);
+        // Applies one store change wherever the session lives: resident here, resident in a pooled worker,
+        // starting here, or stored on disk. Stored writes hold the reservation so a resume cannot race them.
+        const applyFolderChangeToSession = async (
+            sessionId: string,
+            apply: (store: SessionStore) => Promise<unknown>,
+            applyWorker?: () => Promise<unknown>,
+        ): Promise<boolean> => {
+            const applyWorkerIfAny = async (): Promise<boolean> => {
+                if (applyWorker === undefined || inProcessWorker === undefined
+                    || !await inProcessWorker.hasSession(sessionId)) return false;
+                try {
+                    await applyWorker();
+                    return true;
+                } catch (error) {
+                    // A starting worker answers hasSession for every id; the session itself may still be stored.
+                    if (!workerSessionMiss(error)) throw error;
+                    return false;
+                }
+            };
+            const resident = await awaitStartingAgent(sessionId);
+            if (resident !== undefined) {
+                await apply(resident.store);
+                return true;
+            }
+            if (await applyWorkerIfAny()) return true;
+            const path = await sessionHost.handlers.storedSessionPath(sessionId);
+            if (path === undefined) return false;
+            await withSessionReservation(path, restoringSessions, async (canonicalPath) => {
+                const resumed = registry.agents.get(sessionId);
+                await apply(resumed === undefined
+                    ? await SessionStore.open(canonicalPath)
+                    : resumed.store);
+            });
+            return true;
+        };
+        const appendFolderGrants = async (sessionId: string, folders: readonly string[]): Promise<void> => {
+            if (folders.length === 0) return;
+            const proposals = folderGrantProposals(folders);
+            const applied = await applyFolderChangeToSession(
+                sessionId,
+                async (store) => { await store.appendPermissionGrants(proposals); },
+                inProcessWorker === undefined
+                    ? undefined
+                    : async () => { await inProcessWorker!.appendFolderGrants(sessionId, folders); },
+            );
+            if (!applied) {
+                hostLog({
+                    type: "project_folder_grant_unreachable",
+                    message: `Session ${sessionId} is not resident or stored, so the grant for ${folders.join(", ")} was not written.`,
+                });
+            }
+        };
+        const projectRecord = async (projectId: string): Promise<{
+            folders: readonly string[];
+            sessions: readonly { id: string; role: string }[];
+        } | undefined> => {
+            try {
+                const reply = await extensions.handleRequest(
+                    PROJECTS_EXTENSION_ID,
+                    "get",
+                    { id: projectId },
+                    AbortSignal.timeout(5_000),
+                );
+                if (typeof reply !== "object" || reply === null || Array.isArray(reply)) return undefined;
+                const record = reply as { folders?: unknown; sessions?: unknown };
+                if (!Array.isArray(record.folders)
+                    || !record.folders.every((folder) => typeof folder === "string")
+                    || !Array.isArray(record.sessions)) {
+                    return undefined;
+                }
+                const sessions = record.sessions.flatMap((session) => {
+                    if (typeof session !== "object" || session === null || Array.isArray(session)) return [];
+                    const row = session as { id?: unknown; role?: unknown };
+                    return typeof row.id === "string" && typeof row.role === "string"
+                        ? [{ id: row.id, role: row.role }] : [];
+                });
+                return { folders: record.folders, sessions };
+            } catch {
+                return undefined;
+            }
+        };
+        const grantAddedFolder = async (projectId: string, rawFolder: string): Promise<void> => {
+            const record = await projectRecord(projectId);
+            if (record === undefined) {
+                hostLog({
+                    type: "project_folder_grant_failed",
+                    message: `Could not read project ${projectId} to grant ${rawFolder}.`,
+                });
+                return;
+            }
+            // The folder can be removed while the extension request runs.
+            const canonical = canonicalPermissionPath(rawFolder);
+            if (!record.folders.some((folder) => canonicalPermissionPath(folder) === canonical)) return;
+            for (const session of record.sessions) {
+                if (session.role !== "coordinator") continue;
+                try {
+                    await appendFolderGrants(session.id, [rawFolder]);
+                } catch (error) {
+                    hostLog({
+                        type: "project_folder_grant_failed",
+                        message: `Could not grant ${rawFolder} to session ${session.id}: ${error instanceof Error ? error.message : String(error)}`,
+                    });
+                }
+            }
+        };
+        const folderAlreadyListed = async (projectId: string, rawFolder: string): Promise<boolean> => {
+            const record = await projectRecord(projectId);
+            if (record === undefined) return false;
+            const canonical = canonicalPermissionPath(rawFolder);
+            return record.folders.some((folder) => canonicalPermissionPath(folder) === canonical);
+        };
+        const revokeRemovedFolderGrants = async (payload: unknown): Promise<void> => {
+            if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return;
+            const fields = payload as Record<string, unknown>;
+            const projectId = fields.project_id;
+            const folder = fields.folder;
+            if (typeof projectId !== "string" || typeof folder !== "string") return;
+            const record = await projectRecord(projectId);
+            if (record === undefined) {
+                hostLog({
+                    type: "project_folder_grant_revoke_failed",
+                    message: `Could not read project ${projectId} for folder revocation.`,
+                });
+                return;
+            }
+            const sessions = record.sessions;
+            for (const session of sessions) {
+                try {
+                    const applied = await applyFolderChangeToSession(
+                        session.id,
+                        async (store) => { await revokeFolderGrant(store, folder); },
+                        inProcessWorker === undefined
+                            ? undefined
+                            : async () => { await inProcessWorker!.revokeFolderGrant(session.id, folder); },
+                    );
+                    if (!applied) {
+                        hostLog({
+                            type: "project_folder_grant_revoke_failed",
+                            message: `Session ${session.id} is not resident or stored, so ${folder} was not revoked.`,
+                        });
+                    }
+                } catch (error) {
+                    hostLog({
+                        type: "project_folder_grant_revoke_failed",
+                        message: `Could not revoke ${folder} from session ${session.id}: ${error instanceof Error ? error.message : String(error)}`,
+                    });
+                }
+            }
+        };
+        const handleExtensionRequest = inProcessWorker?.hostHandlers.handleExtensionRequest
+            ?? sessionHost.handlers.handleExtensionRequest;
         server = await timed(
             "server_listen_and_lockfile",
             () => startHostServer({
                 ...sessionHost.handlers,
                 ...inProcessWorker?.hostHandlers,
+                handleExtensionRequest: async (extensionId, name, payload, signal) => {
+                    const added = extensionId === PROJECTS_EXTENSION_ID && name === "add-folder"
+                        && typeof payload === "object" && payload !== null && !Array.isArray(payload)
+                        ? payload as { project_id?: unknown; folder?: unknown }
+                        : undefined;
+                    const addition = added !== undefined && typeof added.project_id === "string" && typeof added.folder === "string"
+                        ? { projectId: added.project_id, folder: added.folder }
+                        : undefined;
+                    const alreadyListed = addition === undefined
+                        ? false : await folderAlreadyListed(addition.projectId, addition.folder);
+                    const value = await handleExtensionRequest(extensionId, name, payload, signal);
+                    if (extensionId === PROJECTS_EXTENSION_ID && name === "remove-folder") {
+                        await revokeRemovedFolderGrants(payload);
+                    }
+                    if (addition !== undefined && !alreadyListed) {
+                        await grantAddedFolder(addition.projectId, addition.folder);
+                    }
+                    return value;
+                },
                 startProjectCoordinator: async (request) => {
                     if (!projectsOn) {
                         return {
@@ -1571,7 +1769,7 @@ async function startHostRuntime(
                                 "for-project",
                                 { project_id: projectId },
                                 signal,
-                            ) as { project: { id: string; title: string; folder: string } | null };
+                            ) as { project: { id: string; title: string; folders: readonly string[]; files: string } | null };
                             return reply.project;
                         },
                         coordinatorCount: async (projectId) => {
@@ -1593,6 +1791,17 @@ async function startHostRuntime(
                                 { project_id: projectId, session_id: sessionId, role: "coordinator" },
                                 signal,
                             );
+                        },
+                        grantFolders: async (sessionId, folders) => {
+                            try {
+                                await appendFolderGrants(sessionId, folders);
+                            } catch (error) {
+                                hostLog({
+                                    type: "project_folder_grant_failed",
+                                    message: `Could not grant folders to session ${sessionId}: ${error instanceof Error ? error.message : String(error)}`,
+                                });
+                                throw error;
+                            }
                         },
                         ...(close === undefined ? {} : { closeAgent: close }),
                     });

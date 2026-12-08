@@ -98,3 +98,64 @@
     flex: 1 1 auto;
     min-width: 0;
 }
+
+.project-dialog-folders {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vera-space);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.project-dialog-folder {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+    min-height: calc(var(--vera-space) * 7);
+    padding: 0 calc(var(--vera-space) * 2);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius);
+    background: var(--vera-surface);
+}
+
+/* Long paths keep the remove button in view; the full path stays in the title text. */
+.project-dialog-folder-path {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+    text-align: left;
+}
+
+.project-dialog-folder-remove {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--vera-space) * 5);
+    height: calc(var(--vera-space) * 5);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--vera-text-muted);
+    cursor: pointer;
+}
+
+.project-dialog-folder-remove:hover:not(:disabled) {
+    color: var(--vera-text);
+}
+
+.project-dialog-folders-empty {
+    margin: 0;
+    color: var(--vera-text-muted);
+}
+
+.project-dialog-add-folder {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vera-space);
+}

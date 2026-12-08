@@ -1,4 +1,3 @@
-import { isAbsolute } from "node:path";
 import { ipcMain, type WebContents } from "electron";
 
 import type { JsonValue } from "../../../src/sdk/json.ts";
@@ -11,9 +10,8 @@ import { PROJECTS_OFF_MESSAGE } from "../../../src/extensions/included-state.ts"
 const MAX_REQUEST_BYTES = 64 * 1024;
 const MAX_REPLY_BYTES = 4 * 1024 * 1024;
 const MAX_COORDINATOR_REPLY_BYTES = 64 * 1024;
-const MAX_PATH_CHARS = 4096;
 const PROJECT_ID = /^[A-Za-z0-9_-]{1,128}$/;
-const NAMES = ["list", "get", "create", "owned-sessions"] as const;
+const NAMES = ["list", "get", "create", "add-folder", "remove-folder", "owned-sessions"] as const;
 const NOT_THE_WINDOW = "That window cannot access projects.";
 const NOT_RUNNING = "The host is not running. Restart Vera and try again.";
 const INVALID = "Invalid project request.";
@@ -42,13 +40,8 @@ export function isProjectRequest(name: unknown, payload: unknown): payload is Re
     return typeof name === "string" && (NAMES as readonly string[]).includes(name) && plain(payload) && bounded(payload, MAX_REQUEST_BYTES);
 }
 
-export function isStartProjectCoordinatorRequest(projectId: unknown, workspace: unknown): boolean {
-    return typeof projectId === "string"
-        && PROJECT_ID.test(projectId)
-        && typeof workspace === "string"
-        && workspace.length > 0
-        && workspace.length <= MAX_PATH_CHARS
-        && isAbsolute(workspace);
+export function isStartProjectCoordinatorRequest(projectId: unknown): boolean {
+    return typeof projectId === "string" && PROJECT_ID.test(projectId);
 }
 
 function timedOut(error: unknown): boolean {
@@ -88,14 +81,12 @@ async function throughHost(socketPath: string, name: string, payload: Record<str
 export type StartProjectCoordinatorRequester = (
     socketPath: string,
     projectId: string,
-    workspace: string,
     signal: AbortSignal,
 ) => Promise<unknown>;
 
 export async function requestCoordinatorThroughSocket(
     socketPath: string,
     projectId: string,
-    workspace: string,
     signal: AbortSignal,
 ): Promise<unknown> {
     const connection = await connectHost({ socketPath, signal, maxLineBytes: MAX_COORDINATOR_REPLY_BYTES });
@@ -111,7 +102,6 @@ export async function requestCoordinatorThroughSocket(
                 await connection.send({
                     type: "start_project_coordinator",
                     project_id: projectId,
-                    workspace,
                 });
                 return connection.receive();
             })(),
@@ -126,11 +116,10 @@ export async function requestCoordinatorThroughSocket(
 export async function startProjectCoordinatorThroughIpc(
     socketPath: string,
     projectId: string,
-    workspace: string,
     requestCoordinator: StartProjectCoordinatorRequester = requestCoordinatorThroughSocket,
 ): Promise<StartProjectCoordinatorResult> {
     try {
-        const reply = await requestCoordinator(socketPath, projectId, workspace, AbortSignal.timeout(COORDINATOR_TIMEOUT_MS));
+        const reply = await requestCoordinator(socketPath, projectId, AbortSignal.timeout(COORDINATOR_TIMEOUT_MS));
         if (!plain(reply) || !bounded(reply, MAX_COORDINATOR_REPLY_BYTES)) {
             console.warn("Project start_project_coordinator failed: host did not answer");
             return { ok: false, reason: NO_ANSWER };
@@ -174,12 +163,12 @@ export function registerProjectHandlers({ socketPath, fromWindow, enabled }: Pro
         if (socket === undefined) return { ok: false, reason: NOT_RUNNING };
         return throughHost(socket, name as string, payload);
     });
-    ipcMain.handle(CHANNELS.projectStartCoordinator, async (event, projectId: unknown, workspace: unknown): Promise<StartProjectCoordinatorResult> => {
+    ipcMain.handle(CHANNELS.projectStartCoordinator, async (event, projectId: unknown): Promise<StartProjectCoordinatorResult> => {
         if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame) return { ok: false, reason: NOT_THE_WINDOW };
         if (!enabled) return { ok: false, reason: PROJECTS_OFF_MESSAGE };
-        if (!isStartProjectCoordinatorRequest(projectId, workspace)) return { ok: false, reason: INVALID_COORDINATOR };
+        if (!isStartProjectCoordinatorRequest(projectId)) return { ok: false, reason: INVALID_COORDINATOR };
         const socket = socketPath();
         if (socket === undefined) return { ok: false, reason: NOT_RUNNING };
-        return startProjectCoordinatorThroughIpc(socket, projectId as string, workspace as string);
+        return startProjectCoordinatorThroughIpc(socket, projectId as string);
     });
 }

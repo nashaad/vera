@@ -1,4 +1,5 @@
 import type { GitState } from "../../../shared/git-wire.ts";
+import { isAbsolutePath } from "../platform-paths.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { collectChanges } from "./changes.ts";
 import { readGitFiles, readGitState } from "./gitChanges.ts";
@@ -61,10 +62,6 @@ export function parentFolder(path: string): string {
 export function repoName(root: string): string {
     const parts = root.split(/[\\/]/).filter((part) => part.length > 0);
     return parts[parts.length - 1] ?? root;
-}
-
-function isAbsolutePath(path: string): boolean {
-    return path.startsWith("/") || path.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(path);
 }
 
 // Recorded diffs carry the path the tool call used, which can be relative to the session folder.

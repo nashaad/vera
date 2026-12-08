@@ -263,7 +263,7 @@ socketTest(
 );
 
 socketTest(
-    "start_project_coordinator sends the required workspace",
+    "start_project_coordinator sends only the project id",
     async () => {
         const root = await mkdtemp(join(tmpdir(), "vera-coordinator-client-"));
         const socketPath = join(root, "host.sock");
@@ -284,7 +284,6 @@ socketTest(
             expect(await requestStartProjectCoordinator(
                 socketPath,
                 "project-1",
-                "/work/project",
             )).toEqual({
                 type: "agent_ready",
                 agent_id: "coordinator-1",
@@ -293,7 +292,6 @@ socketTest(
             expect(seen).toEqual([{
                 type: "start_project_coordinator",
                 project_id: "project-1",
-                workspace: "/work/project",
             }]);
         } finally {
             await host.close();

@@ -718,8 +718,6 @@ export function SessionsView({ visible }: ViewProps) {
             {createOpen ? createPortal(
                 <NewProjectDialog
                     bridge={window.veraDesktop}
-                    rows={rows}
-                    draftRoute={draftRoute}
                     onCreated={openCreatedProject}
                     onClose={() => setCreateOpen(false)}
                 />,

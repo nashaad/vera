@@ -8,6 +8,7 @@ import {
     mkdtempSync,
     readFileSync,
     readdirSync,
+    realpathSync,
     rmSync,
     statSync,
     symlinkSync,
@@ -58,6 +59,12 @@ function harness(): Harness {
 
 function request<T = unknown>(h: Harness, name: ProjectsRequestName, payload?: JsonValue): T {
     return h.runtime.handle(name, payload) as unknown as T;
+}
+
+function existingFolder(h: Harness, name: string): string {
+    const folder = join(h.dir, name);
+    mkdirSync(folder, { recursive: true });
+    return realpathSync(folder);
 }
 
 function failure(run: () => unknown): ProjectRefusal {
@@ -139,12 +146,138 @@ test("@core projects: create makes the record, folder and plan", () => {
         id: created.id,
         title: "Chart the crow's route",
         ask: "Find where the shiny buttons went.",
+        folders: [],
         created_at: h.clock.now,
         updated_at: h.clock.now,
         sessions: [],
         values: {},
     });
     expect(request<{ project: null }>(h, "for-session", { session_id: "missing-session" })).toEqual({ project: null });
+});
+
+test("@core projects: create stores the canonical folder list and makes the files directory", () => {
+    const h = harness();
+    const source = existingFolder(h, "crow-source");
+    const docs = existingFolder(h, "crow-docs");
+    const created = request<{ id: string }>(h, "create", {
+        title: "Crow chart",
+        folders: [source, `${source}/`, docs],
+    });
+    expect(request<ProjectRecord>(h, "get", { id: created.id }).folders).toEqual([source, docs]);
+    expect(existsSync(join(h.root, created.id, "files"))).toBe(true);
+    expect(statSync(join(h.root, created.id, "files")).mode & 0o777).toBe(0o700);
+    expect(failure(() => request(h, "create", {
+        title: "Too many",
+        folders: Array.from({ length: 33 }, (_, index) => `/tmp/folder-${index}`),
+    })).status).toBe(400);
+    expect(failure(() => request(h, "create", { title: "Relative", folders: ["crow"] })).status).toBe(400);
+    expect(failure(() => request(h, "create", { title: "Missing", folders: [join(h.dir, "missing")] })).status).toBe(400);
+    const file = join(h.dir, "notes.txt");
+    writeFileSync(file, "crow");
+    expect(failure(() => request(h, "create", { title: "File", folders: [file] })).status).toBe(400);
+});
+
+test("@core projects: add-folder and remove-folder keep the list deduped and capped", () => {
+    const h = harness();
+    const id = create(h, "Crow chart");
+    const a = existingFolder(h, "crow-a");
+    const b = existingFolder(h, "crow-b");
+    expect(request<{ folders: string[]; updated_at: number }>(h, "add-folder", { project_id: id, folder: a }))
+        .toEqual({ folders: [a], updated_at: h.clock.now });
+    h.clock.now += 100;
+    expect(request<{ folders: string[] }>(h, "add-folder", { project_id: id, folder: `${b}/` }).folders)
+        .toEqual([a, b]);
+    expect(request<{ updated_at: number }>(h, "add-folder", { project_id: id, folder: a }).updated_at)
+        .toBe(h.clock.now);
+    expect(failure(() => request(h, "add-folder", { project_id: id, folder: "crow" })).status).toBe(400);
+    expect(failure(() => request(h, "add-folder", { project_id: id, folder: 7 })).status).toBe(400);
+    expect(failure(() => request(h, "add-folder", { project_id: "proj_00000000000000000000000000", folder: a }))
+        .status).toBe(404);
+
+    for (let index = 0; index < 30; index += 1) {
+        request(h, "add-folder", { project_id: id, folder: existingFolder(h, `fill-${index}`) });
+    }
+    expect(request<ProjectRecord>(h, "get", { id }).folders).toHaveLength(32);
+    expect(failure(() => request(h, "add-folder", { project_id: id, folder: existingFolder(h, "over") })).status)
+        .toBe(409);
+
+    expect(request<{ folders: string[] }>(h, "remove-folder", { project_id: id, folder: a }).folders)
+        .toContain(b);
+    expect(request<ProjectRecord>(h, "get", { id }).folders).not.toContain(a);
+    expect(failure(() => request(h, "remove-folder", { project_id: id, folder: a })).status).toBe(404);
+    expect(request<{ folders: string[] }>(h, "remove-folder", { project_id: id, folder: b }).folders)
+        .toHaveLength(30);
+});
+
+test("@core projects: add-folder refuses a missing path and a file", () => {
+    const h = harness();
+    const id = create(h, "Crow chart");
+    expect(failure(() => request(h, "add-folder", {
+        project_id: id,
+        folder: join(h.dir, "missing"),
+    })).status).toBe(400);
+    const file = join(h.dir, "notes.txt");
+    writeFileSync(file, "crow");
+    expect(failure(() => request(h, "add-folder", { project_id: id, folder: file })).status).toBe(400);
+});
+
+test.skipIf(process.platform === "win32")("@core projects: a symlink to a listed folder adds nothing", () => {
+    const h = harness();
+    const source = existingFolder(h, "crow-source");
+    const link = join(h.dir, "crow-link");
+    symlinkSync(source, link);
+    const created = request<{ id: string }>(h, "create", { title: "Crow chart", folders: [source] });
+    const before = request<ProjectRecord>(h, "get", { id: created.id });
+    expect(request<{ folders: string[]; updated_at: number }>(h, "add-folder", {
+        project_id: created.id,
+        folder: link,
+    })).toEqual({ folders: [source], updated_at: before.updated_at });
+});
+
+test("@core projects: a listed folder that disappears stays on read and can still be removed", () => {
+    const h = harness();
+    const folder = existingFolder(h, "crow-source");
+    const created = request<{ id: string }>(h, "create", { title: "Crow chart", folders: [folder] });
+    rmSync(folder, { recursive: true });
+    expect(request<ProjectRecord>(h, "get", { id: created.id }).folders).toEqual([folder]);
+    expect(request<{ folders: string[] }>(h, "remove-folder", {
+        project_id: created.id,
+        folder,
+    }).folders).toEqual([]);
+});
+
+test("@core projects: a legacy single folder reads as a list and the next save writes the list", () => {
+    const h = harness();
+    const id = create(h, "Crow chart");
+    const path = join(h.root, id, "project.json");
+    const stored = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    delete stored.folders;
+    stored.folder = "/tmp/legacy-crow";
+    writeFileSync(path, `${JSON.stringify(stored, null, 2)}\n`);
+
+    expect(request<ProjectRecord>(h, "get", { id }).folders).toEqual(["/tmp/legacy-crow"]);
+    expect((JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>).folder).toBe("/tmp/legacy-crow");
+    addSession(h, id, "thread-1");
+    expect(request<SessionPlan>(h, "for-session", { session_id: "thread-1" }).project?.folders)
+        .toEqual(["/tmp/legacy-crow"]);
+
+    h.clock.now += 100;
+    request(h, "update", { id, title: "Renamed" });
+    const saved = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    expect(saved.folders).toEqual(["/tmp/legacy-crow"]);
+    expect(saved.folder).toBeUndefined();
+});
+
+test("@core projects: a record with a bad folder list fails to decode", () => {
+    const h = harness();
+    const id = create(h, "Crow chart");
+    const path = join(h.root, id, "project.json");
+    for (const bad of [["relative"], [7], "not-a-list", Array.from({ length: 33 }, (_, index) => `/tmp/${index}`)]) {
+        const record = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+        record.folders = bad;
+        writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
+        expect(failure(() => request(h, "get", { id })).status).toBe(409);
+    }
 });
 
 test("@core projects: create writes the description template at its content hash", () => {
@@ -584,6 +717,8 @@ test("@core projects: for-project returns the project plan, and no project for a
             id,
             title: "Crow chart",
             folder: join(h.root, id),
+            files: join(h.root, id, "files"),
+            folders: [],
             plan_path: join(h.root, id, "plan.md"),
         },
     });
@@ -946,6 +1081,8 @@ test("@core projects: for-session returns the folder and plan path by role", () 
             title: "Crow project",
             role: "coordinator",
             folder: join(h.root, id),
+            files: join(h.root, id, "files"),
+            folders: [],
             plan_path: join(h.root, id, "plan.md"),
         },
     });
@@ -955,6 +1092,8 @@ test("@core projects: for-session returns the folder and plan path by role", () 
             title: "Crow project",
             role: "thread",
             folder: join(h.root, id),
+            files: join(h.root, id, "files"),
+            folders: [],
             plan_path: join(h.root, id, "threads", "thread-1", "plan.md"),
         },
     });
