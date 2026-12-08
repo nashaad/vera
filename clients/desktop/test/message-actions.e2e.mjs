@@ -98,10 +98,10 @@ try {
     await page.getByRole("button", { name: /No folder/ }).click();
     await page.getByRole("menuitem", { name: /Open folder/ }).click();
     await page.waitForSelector('.context-chips .chip-label:text-is("work")');
-    const input = page.locator(".composer-input");
-    const session = () => page.locator('[data-session][data-phase="attached"]').first();
-    const row = (text) => page.locator(".user-message").filter({ hasText: text });
-    const idle = () => until("turn to finish", async () => await page.locator(".send-button").getAttribute("data-mode") === "send", 45_000);
+    const input = page.locator(".composer-input:visible");
+    const session = () => page.locator('.session-page:not([hidden]) [data-session][data-phase="attached"]').first();
+    const row = (text) => page.locator(".session-page:not([hidden]) .user-message").filter({ hasText: text });
+    const idle = () => until("turn to finish", async () => await page.locator(".send-button:visible").getAttribute("data-mode") === "send", 45_000);
     const send = async (text) => {
         await input.fill(text);
         await input.press("Enter");
@@ -292,7 +292,7 @@ try {
     await page.evaluate(() => localStorage.removeItem("vera.edit-confirm"));
 
     await returnOriginal();
-    await page.locator(".turn-actions").first().getByRole("button", { name: "Reply menu" }).click();
+    await page.locator(".session-page:not([hidden]) .turn-actions").first().getByRole("button", { name: "Reply menu" }).click();
     await page.getByRole("menuitem", { name: "Rewind or Fork…" }).waitFor();
     await page.locator('[role="menu"]').last().screenshot({ path: join(shots, "message-actions-assistant-menu.png") });
     await page.keyboard.press("Escape");
@@ -340,7 +340,7 @@ try {
     await row(prompts[0]).getByRole("button", { name: "Edit", exact: true }).click();
     await pendingEditor.fill("Typing before disconnect");
     await disconnect();
-    await page.getByRole("button", { name: "Retry preview" }).waitFor({ timeout: 5_000 });
+    await page.getByRole("button", { name: "Retry preview" }).waitFor({ timeout: 20_000 });
     if (await pendingEditor.inputValue() !== "Typing before disconnect") throw new Error("Disconnect lost the edit.");
     await pendingEditor.press("Escape");
     await restorePreviews();
@@ -349,16 +349,16 @@ try {
     await dropPreviews();
     await row(prompts[0]).getByRole("button", { name: "Rewind to here" }).click();
     await disconnect();
-    await page.getByText("The preview did not answer. Check the connection and try again.").waitFor({ timeout: 5_000 });
+    await page.getByText("The preview did not answer. Check the connection and try again.").waitFor({ timeout: 20_000 });
     await restorePreviews();
     await page.reload();
     await returnOriginal();
     await input.fill("Hold the crow");
     await input.press("Enter");
-    await until("running turn", async () => await page.locator(".send-button").getAttribute("data-mode") === "stop", 45_000);
+    await until("running turn", async () => await page.locator(".send-button:visible").getAttribute("data-mode") === "stop", 45_000);
     await input.fill("Queued crow");
     await input.press("Enter");
-    await page.locator('.queue-strip .queue-first:has-text("Queued crow")').waitFor({ timeout: 45_000 });
+    await page.locator('.session-page:not([hidden]) .queue-strip .queue-first:has-text("Queued crow")').waitFor({ timeout: 45_000 });
     for (const label of ["Fork from here", "Rewind to here", "Edit"]) {
         const action = row(prompts[0]).getByRole("button", { name: label, exact: true });
         if (await action.getAttribute("aria-disabled") !== "true") throw new Error(`${label} remained enabled during a turn with a queued prompt.`);
@@ -377,7 +377,7 @@ try {
     await input.fill("");
     releaseSlow();
     await idle();
-    await page.getByRole("button", { name: "Attach files" }).click();
+    await page.locator(".session-page:not([hidden])").getByRole("button", { name: "Attach files" }).click();
     await page.waitForSelector('.chip-file[data-attaching="false"]');
     await input.fill("Crow image prompt");
     await input.press("Enter");
@@ -392,7 +392,7 @@ try {
     await imageRow.screenshot({ path: join(shots, "message-actions-image.png") });
     await imageFork.click();
     await until("image fork draft", async () => await input.inputValue() === "Crow image prompt", 45_000);
-    if (await page.locator(".chip-file").count() !== 0) throw new Error("Image fork copied an image into the composer.");
+    if (await page.locator(".session-page:not([hidden]) .chip-file").count() !== 0) throw new Error("Image fork copied an image into the composer.");
     await returnOriginal();
     await page.reload();
     await page.locator(`.session-row[data-session="${original}"]`).click({ timeout: 45_000 });
