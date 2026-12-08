@@ -28,9 +28,9 @@ function seen(patch: Partial<SurfaceEvidence>): SurfaceEvidence {
     return { ...NO_EVIDENCE, ...patch };
 }
 
-test("@core a fresh window with every flag on default shows only the browser", () => {
+test("@core a fresh window with every flag on default shows the browser and diagnostics", () => {
     const visible = resolveVisibility(flags(), NO_EVIDENCE);
-    expect(FLAG_KEYS.filter((key) => visible[key])).toEqual(["browser"]);
+    expect(FLAG_KEYS.filter((key) => visible[key])).toEqual(["browser", "diagnostics"]);
 });
 
 test("@core on shows a part with no evidence and off hides it with all of it", () => {
@@ -95,7 +95,6 @@ test("@core a flag that is off hides its commands, and one that is on keeps them
         NAVIGATION_COMMANDS.tour,
         NAVIGATION_COMMANDS.coverage,
         OVERLAY_COMMANDS.doctor.id,
-        OVERLAY_COMMANDS.diagnostics.id,
         OVERLAY_COMMANDS.failures.id,
         OVERLAY_COMMANDS.configure.id,
         OVERLAY_COMMANDS.nudges.id,
@@ -108,6 +107,11 @@ test("@core a flag that is off hides its commands, and one that is on keeps them
     expect(hidden.has(LAYOUT_COMMANDS.toggleRightPane)).toBe(false);
     expect(hidden.has(LAYOUT_COMMANDS.toggleSidebar)).toBe(false);
     expect(hidden.has(OVERLAY_COMMANDS.feedback.id)).toBe(false);
+    expect(hidden.has(OVERLAY_COMMANDS.diagnostics.id)).toBe(false);
+
+    const diagnosticsOff = flags({ diagnostics: "off" });
+    const offVisible = resolveVisibility(diagnosticsOff, NO_EVIDENCE);
+    expect(hiddenCommands(offVisible, emptyLocations(offVisible)).has(OVERLAY_COMMANDS.diagnostics.id)).toBe(true);
 });
 
 test("core commands are never gated", () => {

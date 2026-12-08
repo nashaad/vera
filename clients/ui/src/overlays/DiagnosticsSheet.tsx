@@ -1,6 +1,8 @@
 import { GaugeIcon } from "../components/Icons.tsx";
+import { useRouter } from "../pages/router.tsx";
 import { useViewEnvironment } from "../views/env.tsx";
-import { useActiveSession } from "../session/activeSession.ts";
+import { sessionForVisiblePlacement, useActiveSession } from "../session/activeSession.ts";
+import { useWorkbench } from "../workbench/context.tsx";
 import { showToast } from "./toasts.ts";
 import { OverlaySheet } from "./OverlaySheet.tsx";
 import { diagnosticFacts, diagnosticsText, type DiagnosticFact, type DiagnosticSection } from "./diagnostics.ts";
@@ -13,7 +15,10 @@ const SECTIONS: readonly DiagnosticSection[] = ["Session", "Host"];
 
 export function DiagnosticsSheet({ onClose }: DiagnosticsSheetProps) {
     const { connection } = useViewEnvironment();
-    const session = useActiveSession();
+    const router = useRouter();
+    const { layout } = useWorkbench();
+    const active = useActiveSession();
+    const session = sessionForVisiblePlacement(router.route, active, layout.locations.rightPane);
     const facts = diagnosticFacts(session, connection, window.veraDesktop?.platform ?? "");
 
     const copy = () => {
@@ -35,7 +40,7 @@ export function DiagnosticsSheet({ onClose }: DiagnosticsSheetProps) {
             )}
         >
             {session === undefined ? (
-                <p className="dialog-text">No session is open, so only the host facts are shown.</p>
+                <p className="dialog-text">No session is shown, so only the host facts are shown.</p>
             ) : null}
             <table className="dialog-facts">
                 <tbody>

@@ -2,11 +2,13 @@ import type { MouseEvent } from "react";
 import { createPortal } from "react-dom";
 
 import type { MenuEntry } from "../commands/menus.ts";
+import { OVERLAY_COMMANDS } from "../commands/overlay-ids.ts";
 import { SESSION_COMMANDS } from "../commands/session-commands.ts";
 import { MoreIcon } from "../components/Icons.tsx";
+import { useRouter } from "../pages/router.tsx";
 import { useSurface } from "../state/useSurfaces.ts";
 import { useWorkbench } from "../workbench/context.tsx";
-import { useActiveSession, type ActiveSession } from "./activeSession.ts";
+import { sessionForVisiblePlacement, useActiveSession, type ActiveSession } from "./activeSession.ts";
 import { ContextPill } from "./ContextPill.tsx";
 import { SessionOverviewButton } from "./SessionOverview.tsx";
 import { RenameSheet } from "./RenameSheet.tsx";
@@ -21,18 +23,25 @@ const SESSION_MENU: readonly MenuEntry[] = [
     { kind: "item", label: "Rewind or Fork…", command: SESSION_COMMANDS.rewind },
     { kind: "item", label: "Compact", command: SESSION_COMMANDS.compact },
     { kind: "item", label: "Subagents", command: SESSION_COMMANDS.subagents },
+    { kind: "item", label: "Session Diagnostics…", command: OVERLAY_COMMANDS.diagnostics.id },
 ];
 
 // The title bar's tools for the open session: running subagents, context use, the overview and the session menu.
 export function SessionTitleTools() {
     const session = useActiveSession();
     const sheet = useSessionSheet();
-    const { openMenu } = useWorkbench();
+    const router = useRouter();
+    const { layout, openMenu } = useWorkbench();
     const contextPill = useSurface("contextPill");
+    const placed = sessionForVisiblePlacement(router.route, session, layout.locations.rightPane);
+    const diagnostics = useSurface("diagnostics") && placed !== undefined;
     if (session === undefined) return null;
+    const menu = diagnostics
+        ? SESSION_MENU
+        : SESSION_MENU.filter((entry) => entry.kind !== "item" || entry.command !== OVERLAY_COMMANDS.diagnostics.id);
     const more = (event: MouseEvent<HTMLButtonElement>): void => {
         const box = event.currentTarget.getBoundingClientRect();
-        openMenu(SESSION_MENU, { x: box.left, y: box.bottom });
+        openMenu(menu, { x: box.left, y: box.bottom });
     };
     return (
         <span className="title-tools">

@@ -26,12 +26,22 @@ export interface ActiveSession {
 export interface RightSessionPlacement {
     readonly visible: boolean;
     readonly tabs: readonly { readonly id: string }[];
+    readonly activeTab?: { readonly id: string } | undefined;
 }
 
 export function sessionForPlacement(route: Route, session: ActiveSession | undefined, rightPane?: RightSessionPlacement): ActiveSession | undefined {
     if (session === undefined) return undefined;
     if (route.kind === "session") return route.agentId === session.agentId ? session : undefined;
     return rightPane?.visible === true && rightPane.tabs.some((tab) => tab.id === session.contentId) ? session : undefined;
+}
+
+// The session the title bar shows: the right pane's active tab wins over the center page
+// because whichever published last is the one the title bar and session menu belong to.
+export function sessionForVisiblePlacement(route: Route, session: ActiveSession | undefined, rightPane?: RightSessionPlacement): ActiveSession | undefined {
+    if (session === undefined) return undefined;
+    if (rightPane?.visible === true && rightPane.activeTab?.id === session.contentId) return session;
+    if (route.kind === "session") return route.agentId === session.agentId ? session : undefined;
+    return undefined;
 }
 
 let current: ActiveSession | undefined;
