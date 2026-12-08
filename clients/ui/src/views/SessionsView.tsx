@@ -24,9 +24,10 @@ import { NewProjectDialog } from "../projects/NewProjectDialog.tsx";
 import { fallbackProjectSessionRow, latestHomeRoute } from "../projects/create.ts";
 import { artifactsPageFrom, openProject, openProjectSession, openProjectThread } from "../projects/open.ts";
 import { useProjectNames } from "../projects/names.ts";
+import { ownershipStamp, useOwnedSessions } from "../projects/owned.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
 import { collapseProjects, ensurePinnedProjects, pinnedProjectList, reloadProjectsOnExpand, requestFocusProjectsReload, requestProjectsReload, useProjects } from "../projects/store.ts";
-import { newestProjectId, projectCoordinator, projectRowFor, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
+import { newestProjectId, projectCoordinator, projectRowFor, projectSessionIds, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { usePaneContextProvider } from "../workbench/pane-context.tsx";
@@ -35,7 +36,7 @@ import { SESSION_TAG_COLORS, type SessionIcon as SavedSessionIcon, type SessionT
 import { canShowMoreSessions, relativeTime, type SessionRow } from "../protocol/sessions.ts";
 import { SessionIcon } from "../session/SessionIcon.tsx";
 import { SessionIconPicker } from "../session/SessionIconPicker.tsx";
-import { ARCHIVED_KEY, buildSidebarTree, type SidebarNode, type SidebarSection } from "../protocol/sidebarTree.ts";
+import { ARCHIVED_KEY, buildSidebarTree, withoutFamilies, type SidebarNode, type SidebarSection } from "../protocol/sidebarTree.ts";
 import { takePinFocus, takeProjectPinFocus, toggleProjectPin, toggleSessionPin, usePinnedProjects, usePinnedSessions } from "../state/usePins.ts";
 import { setSessionTagColor, setSessionTagIcon, useSessionTags } from "../state/useSessionTags.ts";
 import { useSidebarGrouping } from "../state/useSidebarGrouping.ts";
@@ -426,6 +427,29 @@ export function SessionsView({ visible }: ViewProps) {
         for (const project of [...projects.projects, ...pinnedProjectRows]) byId.set(project.id, project);
         return [...byId.values()];
     }, [projects.projects, pinnedProjectRows]);
+    const loadedOwned = useMemo(() => projectSessionIds(allProjects), [allProjects]);
+    const pinnedOwned = useMemo(() => projectSessionIds(pinnedProjectRows), [pinnedProjectRows]);
+    const rowIds = useMemo(() => (rows ?? []).map((row) => row.id), [rows]);
+    // Sessions of projects past the loaded pages, which Show more in Projects reaches.
+    const stamp = useMemo(() => ownershipStamp(projects.projects), [projects.projects]);
+    const hostOwned = useOwnedSessions({
+        active: hasProjectsBridge && projects.status === "ready" && !projectsCollapsed,
+        rowIds,
+        known: loadedOwned,
+        stamp,
+    });
+    // A session leaves the flat list, with its subagents, only while its project row is drawn:
+    // under Projects when it is open, or under Pinned. A session pinned on its own stays under
+    // Pinned, with its subagents, and also shows under its project.
+    const listRows = useMemo(() => {
+        if (rows === undefined) return undefined;
+        const hidden = projectsCollapsed
+            ? pinnedOwned
+            : hostOwned.size === 0 ? loadedOwned : new Set([...loadedOwned, ...hostOwned]);
+        if (hidden.size === 0) return rows;
+        const kept = pins.length === 0 ? hidden : new Set([...hidden].filter((id) => !pins.includes(id)));
+        return withoutFamilies(rows, kept);
+    }, [rows, projectsCollapsed, pinnedOwned, loadedOwned, hostOwned, pins]);
     // Closing Projects hides its rows; a pinned project that stays under Pinned keeps its names.
     const visibleExpandedProjects = useMemo(() => {
         if (!projectsCollapsed) return expandedProjects;
@@ -539,7 +563,7 @@ export function SessionsView({ visible }: ViewProps) {
     }, [pins]);
     usePaneContextProvider(state.phase === "attached" && rows !== undefined && rows.length > 0 ? () => {
         const snapshot = new PaneSnapshot("Sessions");
-        const tree = buildSidebarTree(rows, pins, grouping);
+        const tree = buildSidebarTree(listRows ?? rows, pins, grouping);
         for (const section of tree.sections) {
             if (section.title !== "" && !section.folderRow) snapshot.add(`${section.title}\n`);
             const open = section.kind === "pinned" || section.kind === "flat" || section.kind === "folder"
@@ -578,7 +602,7 @@ export function SessionsView({ visible }: ViewProps) {
         onTogglePin: toggleProjectPin,
     };
     const total = state.sessions;
-    const tree = buildSidebarTree(rows, pins, grouping);
+    const tree = buildSidebarTree(listRows ?? rows, pins, grouping);
     const sectionOpen = (section: SidebarSection): boolean => section.kind === "pinned"
         || section.kind === "flat"
         || section.kind === "folder"

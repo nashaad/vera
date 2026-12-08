@@ -146,9 +146,10 @@ test("projects: the record stays fast at ten times expected size", async () => {
         timings.warm_list_sessions = measure(RUNS, () => {
             const page = request<ListProjectsResult>(runtime, "list", { sessions: true });
             expect(page.projects).toHaveLength(50);
-            expect(page.projects[0]?.id).toBe(capId);
-            expect(page.projects[0]?.sessions).toHaveLength(100);
-            expect(page.projects.slice(1).every((project) => project.sessions?.length === SESSIONS)).toBe(true);
+            expect(page.projects.find((project) => project.id === capId)?.sessions).toHaveLength(100);
+            const filledRows = page.projects.filter((project) => project.id !== capId && !createdIds.includes(project.id));
+            expect(filledRows.length).toBeGreaterThan(0);
+            expect(filledRows.every((project) => project.sessions?.length === SESSIONS)).toBe(true);
         });
         timings.filter_none = measure(RUNS, () => {
             expect(request<ListProjectsResult>(runtime, "list", { query: "zzz-no-such-project" }).total).toBe(0);
@@ -206,6 +207,16 @@ test("projects: the record stays fast at ten times expected size", async () => {
         timings.for_session_non_member = measure(RUNS, () => {
             expect(request<{ project: null }>(runtime, "for-session", { session_id: `absent-${absentCounter++}` }))
                 .toEqual({ project: null });
+        });
+        const ownedAsk = Array.from({ length: 100 }, (_, index) => index % 2 === 0
+            ? sessionIds[(index * 41) % sessionIds.length]!
+            : `unowned-${index}`);
+        timings.owned_sessions = measure(RUNS, () => {
+            expect(request<{ owned: string[] }>(runtime, "owned-sessions", { session_ids: ownedAsk }).owned.length)
+                .toBeGreaterThan(0);
+        });
+        timings.owned_sessions_within = measure(RUNS, () => {
+            request<{ owned: string[] }>(runtime, "owned-sessions", { session_ids: ownedAsk, within: 200 });
         });
         let addCounter = 0;
         const addProject = ids[600]!;

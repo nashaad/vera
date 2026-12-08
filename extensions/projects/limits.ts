@@ -13,3 +13,4 @@ export const MAX_PAGE_SIZE = 100;
 export const MAX_QUERY_BYTES = 200;
 
 export const VALUE_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+export const MAX_OWNED_LOOKUP_IDS = 100;

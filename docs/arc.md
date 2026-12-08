@@ -79,7 +79,7 @@ task before retrying the write.
 
 ## Desktop
 
-The desktop's Tasks, Projects, Todos, saved filters and task pages show the
+The desktop's Tasks, Arc projects, Todos, saved filters and task pages show the
 connected host's Arc store. Create tasks and projects from their pages. The Tasks
 header offers New task on every tab: All tasks, Queue, Saved searches and Recent.
 A task created from Queue is not added to the queue. New task
@@ -122,7 +122,7 @@ unsaved changes, archiving asks whether to discard the draft.
 
 The title bar shows the task title, or its short ID while the task loads. Task
 history and Activity show relative times; hover a time to see its full local
-date and time. The Tasks, Todos and Projects sidebar entries use distinct icons.
+date and time. The Tasks, Todos and Arc projects sidebar entries use distinct icons.
 A loaded list with only one page does not show Back and Next buttons.
 
 On a task page, use Session to start a session on This Mac, or choose Another
@@ -152,12 +152,12 @@ in the loaded page or groups. A duplicate project or epic name is identified in
 the form. Copy ID shows confirmation; adding an existing visible dependency says
 it is already present. After removing a dependency, focus goes to the next Remove
 button, then the previous one, then the dependency ID field. A failed removal
-returns focus to its button unless focus moved during the request. Projects and
-todos reload after the host reconnects.
+returns focus to its button unless focus moved during the request. Arc projects
+and todos reload after the host reconnects.
 An open epic draft remains in the project list or board across a disconnect and
 reconnect while that project remains loaded. If a focused epic editor or
 confirmation disappears because its epic or project was archived elsewhere,
-the Projects heading takes focus and identifies the archived record unless focus
+the Arc projects heading takes focus and identifies the archived record unless focus
 moved during the check. A Complete confirmation also closes with a notice if the
 epic was completed elsewhere. Project target dates are calendar dates and do not shift
 with the time zone.

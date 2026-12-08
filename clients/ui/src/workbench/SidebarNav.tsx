@@ -113,7 +113,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                     {!layout.arcGroupCollapsed ? ([
                         { kind: "arcTasks", title: "Tasks", Icon: ListIcon },
                         { kind: "arcTodos", title: "Todos", Icon: SquareIcon },
-                        { kind: "arcProjects", title: "Projects", Icon: FolderIcon },
+                        { kind: "arcProjects", title: "Arc projects", Icon: FolderIcon },
                     ] as const).map(({ kind, title, Icon }) => {
                         const active = route.kind === kind || (kind === "arcTasks" && route.kind === "arcTask");
                         return <div key={kind}>

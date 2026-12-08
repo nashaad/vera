@@ -73,6 +73,7 @@ function ThreadRow({ thread, project, now, onOpen }: { readonly thread: ProjectT
                 {thread.status === "waiting" || thread.status === "working" ? null : (
                     <span className="session-time">{relativeTime(thread.updatedAt, now)}</span>
                 )}
+                <span className="project-thread-tail" aria-hidden="true" />
             </div>
         </li>
     );
@@ -149,18 +150,6 @@ function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRo
     return (
         <li className="session-item project-item" data-nested="false" data-depth="0" data-last="false">
             <div className="session-line">
-                {threads.length === 0 ? <span className="project-fold-slot" aria-hidden="true" /> : (
-                    <button
-                        type="button"
-                        className="session-fold project-fold"
-                        aria-label={`${open ? "Collapse" : "Expand"} ${project.title} threads, ${threads.length}`}
-                        aria-expanded={open}
-                        title={open ? "Hide threads" : "Show threads"}
-                        onClick={() => props.onToggleProject(project.id)}
-                    >
-                        <ChevronRightIcon className="session-fold-icon" />
-                    </button>
-                )}
                 <button
                     type="button"
                     ref={rowRef}
@@ -179,8 +168,6 @@ function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRo
                     <span className="session-name">{project.title}</span>
                 </button>
                 <span className="session-line-spacer" />
-                <StatusMark status={status} />
-                {status === "idle" ? <span className="session-time">{relativeTime(project.updated_at, props.now)}</span> : null}
                 <span className="session-more-slot">
                     <button
                         type="button"
@@ -193,6 +180,20 @@ function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRo
                         <MoreIcon />
                     </button>
                 </span>
+                <StatusMark status={status} />
+                {status === "idle" ? <span className="session-time">{relativeTime(project.updated_at, props.now)}</span> : null}
+                {threads.length === 0 ? <span className="project-fold-slot" aria-hidden="true" /> : (
+                    <button
+                        type="button"
+                        className="session-fold project-fold"
+                        aria-label={`${open ? "Collapse" : "Expand"} ${project.title} threads, ${threads.length}`}
+                        aria-expanded={open}
+                        title={open ? "Hide threads" : "Show threads"}
+                        onClick={() => props.onToggleProject(project.id)}
+                    >
+                        <ChevronRightIcon className="session-fold-icon" />
+                    </button>
+                )}
                 <button
                     type="button"
                     className="session-pin project-pin"
@@ -317,6 +318,7 @@ export function ProjectsGroup(props: ProjectsGroupProps) {
     return (
         <section className="session-group" data-group="projects" data-kind="projects" data-open={!props.collapsed}>
             <div className="group-head" data-kind="projects">
+                <button type="button" className="group-title" data-kind="projects" onClick={props.onToggleCollapsed}>Projects</button>
                 <button
                     type="button"
                     className="group-disclose"
@@ -326,7 +328,6 @@ export function ProjectsGroup(props: ProjectsGroupProps) {
                 >
                     <ChevronRightIcon className="group-chevron" />
                 </button>
-                <button type="button" className="group-title" data-kind="projects" onClick={props.onToggleCollapsed}>Projects</button>
                 {props.onNewProject === undefined ? null : (
                     <button
                         type="button"

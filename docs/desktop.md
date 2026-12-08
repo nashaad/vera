@@ -321,7 +321,7 @@ window.
 The sidebar's top rows are the page rows: New Chat, Search, Work and Plugins.
 New Chat is always there; the others show when their part of the window is shown.
 A page an extension gives a pane adds a row under these. The Arc section follows
-when Arc is shown and holds Tasks, Todos, Projects and saved task filters. Select
+when Arc is shown and holds Tasks, Todos, Arc projects and saved task filters. Select
 its heading to collapse or expand those rows without leaving the current page.
 The section starts expanded, and the desktop remembers the choice per home. If
 a saved filter is created while the section is collapsed and focus is still in
@@ -607,8 +607,9 @@ Nine views ship with the app:
 
   When `experimental.projects` is true in Home config, a Projects group sits
   above the session groups and lists the most recently updated
-  projects with their titles, project icons, status, time and Pin or Unpin
-  buttons. Its header's `+` button opens New project, which asks for a title, an
+  projects with their project icons, titles, status, time, an expand caret and
+  Pin or Unpin buttons. Select the header's title or caret to collapse or
+  expand the group. Its `+` button opens New project, which asks for a title, an
   optional ask and a folder, creates the project and starts its coordinator in
   that folder. A failed start keeps the project and the dialog offers Start
   coordinator with the same project id and the folder shown. A project without
@@ -624,8 +625,14 @@ Nine views ship with the app:
   recently updated are not listed; the group then ends with `Showing the 200
   most recently updated of N projects`, where N is the total number of
   projects. The line is plain text, takes no focus and does nothing when
-  clicked. A project returns to the list when it is updated; its coordinator
-  and threads still appear as ordinary sessions in the sessions list. A
+  clicked. A project returns to the list when it is updated. A project's
+  coordinator and threads, and their subagents, appear under it and not in the
+  sessions list while its row is drawn: with Projects open (a project past the
+  loaded pages is reached with Show more) or while it is pinned. With Projects
+  closed, an unpinned project's sessions appear in the sessions list, as do
+  those of a project past the 200 cap and a second or later coordinator. A
+  session you pinned yourself stays under Pinned, with its subagents, and also
+  shows under its project; only the sessions list leaves it out. A
   project with more than 100 sessions is left out of the list, pinned
   included. A pinned project outside the loaded pages is read by id and still
   shows under Pinned; one the host no longer has is hidden and its pin stays.

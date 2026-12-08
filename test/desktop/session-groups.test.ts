@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import { CHATS_TITLE, folderName, rowFolderName, rowFolderPath, waitingCount } from "../../clients/ui/src/protocol/sessionGroups.ts";
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
-import { buildSidebarTree, sidebarRowEntries, type SidebarNode, type SidebarTree } from "../../clients/ui/src/protocol/sidebarTree.ts";
+import { buildSidebarTree, sidebarRowEntries, withoutFamilies, type SidebarNode, type SidebarTree } from "../../clients/ui/src/protocol/sidebarTree.ts";
 
 function row(id: string, workspace: string, extra: Partial<SessionRow> = {}): SessionRow {
     return { id, name: id, workspace, status: "idle", live: false, chat: false, ...extra };
@@ -204,4 +204,28 @@ test("folder names, chat names and the waiting count", () => {
     expect(folderName("C:\\ships\\brig\\")).toBe("brig");
     expect(folderName("/")).toBe("/");
     expect(waitingCount([row("a", "/p", { status: "waiting" }), row("b", "/p", { status: "working" })])).toBe(1);
+});
+
+test("@core withoutFamilies drops owned sessions and their subagents at any depth", () => {
+    const rows = [
+        row("coordinator", "/p"),
+        row("thread", "/p"),
+        row("helper", "/p", { parentId: "thread" }),
+        row("deep", "/p", { parentId: "helper" }),
+        row("free", "/p"),
+        row("free-kid", "/p", { parentId: "free" }),
+        row("loop-a", "/p", { parentId: "loop-b" }),
+        row("loop-b", "/p", { parentId: "loop-a" }),
+    ];
+    const kept = withoutFamilies(rows, new Set(["coordinator", "thread"]));
+    expect(kept.map((entry) => entry.id)).toEqual(["free", "free-kid", "loop-a", "loop-b"]);
+    expect(withoutFamilies(rows, new Set())).toBe(rows);
+    expect(shape(buildSidebarTree(kept, [], "none"))).toEqual([
+        ["", "flat", false, [["free", [["free-kid", []]]], ["loop-a", []], ["loop-b", []]]],
+    ]);
+});
+
+test("@core withoutFamilies drops a subagent whose owned parent row is not loaded", () => {
+    const rows = [row("orphan", "/p", { parentId: "thread" }), row("other", "/p", { parentId: "elsewhere" })];
+    expect(withoutFamilies(rows, new Set(["thread"])).map((entry) => entry.id)).toEqual(["other"]);
 });

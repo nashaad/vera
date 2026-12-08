@@ -10,6 +10,7 @@ export const PROJECT_REQUESTS = [
     "set-description",
     "for-session",
     "for-project",
+    "owned-sessions",
 ] as const;
 
 export type ProjectsRequestName = (typeof PROJECT_REQUESTS)[number];

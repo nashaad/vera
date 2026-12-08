@@ -3,7 +3,7 @@ import type { ProjectsRequestName } from "./request-names.ts";
 import { ProjectStore, isJsonValue, type ProjectStoreOptions } from "./store.ts";
 import { ProjectRefusal } from "./store/refusal.ts";
 import type { ProjectCursor, SessionRole, SetValueInput } from "./types.ts";
-import { MAX_BY_BYTES, MAX_QUERY_BYTES, VALUE_KEY } from "./limits.ts";
+import { MAX_BY_BYTES, MAX_OWNED_LOOKUP_IDS, MAX_PROJECTS, MAX_QUERY_BYTES, VALUE_KEY } from "./limits.ts";
 import { isProjectId, isSessionId } from "./ids.ts";
 
 type ProjectsHandler = (payload: JsonValue | undefined) => JsonValue;
@@ -111,6 +111,25 @@ export function openProjects(profile: string, options: ProjectStoreOptions = {})
     register("for-project", (payload) => {
         const projectId = projectIdField(inputOf(payload), "project_id");
         return store.forProject(projectId) as unknown as JsonValue;
+    });
+    register("owned-sessions", (payload) => {
+        const input = inputOf(payload);
+        const ids = input.session_ids;
+        if (!Array.isArray(ids) || ids.length > MAX_OWNED_LOOKUP_IDS) {
+            throw new ProjectRefusal(`session_ids must be a list of at most ${MAX_OWNED_LOOKUP_IDS} ids`, 400);
+        }
+        for (const id of ids) {
+            if (typeof id !== "string" || !isSessionId(id)) throw new ProjectRefusal("invalid session_ids", 400);
+        }
+        let within: number | undefined;
+        if (input.within !== undefined && input.within !== null) {
+            if (typeof input.within !== "number" || !Number.isSafeInteger(input.within)
+                || input.within < 1 || input.within > MAX_PROJECTS) {
+                throw new ProjectRefusal("invalid within", 400);
+            }
+            within = input.within;
+        }
+        return { owned: store.ownedSessions(ids as string[], within) } as unknown as JsonValue;
     });
     return {
         handle(name, payload) {

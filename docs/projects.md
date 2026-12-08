@@ -167,6 +167,7 @@ scripts. Other extensions cannot call these handlers.
 | `set-description` | `{ project_id, text, base_version }` | `{ version, updated_at }` |
 | `for-session` | `{ session_id }` | `{ project: { id, title, role, folder, plan_path } }` or `{ project: null }` |
 | `for-project` | `{ project_id }` | `{ project: { id, title, folder, plan_path } }` or `{ project: null }` |
+| `owned-sessions` | `{ session_ids, within? }` | `{ owned }` |
 
 `list` orders by `updated_at` descending, then `id` descending. The cursor is
 `{ updated_at, id }` and means "after this project". `query` is a
@@ -191,6 +192,13 @@ omitted, or one session when it is present. `set` is
 `{ key: { value, by } }`. Existing keys are overwritten, unknown keys are
 added, and `value: null` removes a key. An unchanged write does not change
 `updated_at`.
+
+`owned-sessions` tells the desktop which of up to 100 session ids a project
+lists, so the sessions list can leave them out. `owned` holds those of
+`session_ids` that are a project's thread or its first coordinator, in request
+order and without repeats. A later coordinator is not listed. `within`, from 1
+to 1000, keeps only sessions of the `within` most recently updated projects.
+More than 100 ids, a non-string id or an invalid `within` is refused with 400.
 
 `for-session` is how a session finds its folder. A coordinator's `plan_path` is
 the project's `plan.md`. A thread's is its own
@@ -346,8 +354,16 @@ the first 50 projects, with their session IDs and roles, and `Show more` adds
 updated are not listed; the group then ends with `Showing the 200 most recently
 updated of N projects`, where N is the total number of projects. The line is
 plain text, takes no focus and does nothing when clicked. A project returns
-to the list when it is updated; its coordinator and threads still appear as
-ordinary sessions in the sessions list. A pinned project sits under Pinned
+to the list when it is updated. A project's coordinator and threads, and their
+subagents, appear under the project and not in the sessions list, as long as
+the project's row is drawn: while the Projects group is open (a project past
+the loaded pages is reached with `Show more`, up to the 200 project cap) or
+while the project is pinned. With the group closed, an unpinned project's
+sessions appear in the sessions list. Sessions of a project past the 200 cap
+appear there too, and so does a project's second or later coordinator, which
+has no row of its own. A session pinned on its own stays under Pinned with its
+subagents and also shows under its project; only the sessions list leaves it
+out. A pinned project sits under Pinned
 before the pinned sessions and leaves the Projects group. A pinned project
 outside the loaded pages is read by id and still shows under Pinned; one the
 host no longer has is hidden and its pin stays. The group and its `Show more`
@@ -364,10 +380,15 @@ most recently updated project starts expanded. An expanded project shows up to
 25 thread rows, and `Show more` adds 25. Project pins persist; expansion and
 the thread page size last for the window run.
 
-A project row shows the project icon, title, status, time and a Pin or Unpin
-button. A project without a chosen icon shows a generated glyph from its
-project id, as a subagent does. Hovering the row reveals its `…` button; its
-menu holds Change icon…, which opens the same picker as a session row. The
+A project row shows the project icon at the left edge, then the title, status,
+time, an expand caret and a Pin or Unpin button. The time sits in the same
+column as a session row's time, and the caret sits right of it. Thread rows sit
+one step in, under the title, with their status and time in the project's
+columns, and never list subagents. Selecting the Projects header's title or its
+caret collapses or expands the group; the caret shows on hover, or while the
+group is closed. A project without a chosen icon shows a generated glyph from
+its project id, as a subagent does. Hovering the row reveals its `…` button over
+the time column; its menu holds Change icon…, which opens the same picker as a session row. The
 chosen emoji or glyph color is kept in the desktop session tags file under
 the project id. Project icons are display state for this desktop only and are
 not part of the project record or any request. Its status is Waiting on you

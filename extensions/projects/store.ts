@@ -428,6 +428,38 @@ export class ProjectStore {
         return new ProjectRefusal(`project description is larger than ${MAX_DESCRIPTION_BYTES} bytes`, 409);
     }
 
+    /**
+     * The given session ids a project lists, in request order: its threads and its first
+     * coordinator. `within` keeps only projects among that many most recently updated.
+     */
+    ownedSessions(sessionIds: readonly string[], within?: number): readonly string[] {
+        this.refresh();
+        let reachable: ReadonlySet<string> | undefined;
+        if (within !== undefined && this.projects.size > within) {
+            const newest = [...this.projects.values()]
+                .sort((left, right) =>
+                    right.summary.updated_at - left.summary.updated_at
+                    || compareText(right.summary.id, left.summary.id))
+                .slice(0, within);
+            reachable = new Set(newest.map((project) => project.summary.id));
+        }
+        const owned: string[] = [];
+        const seen = new Set<string>();
+        for (const sessionId of sessionIds) {
+            if (seen.has(sessionId)) continue;
+            seen.add(sessionId);
+            const projectId = this.owners.get(sessionId);
+            if (projectId === undefined) continue;
+            if (reachable !== undefined && !reachable.has(projectId)) continue;
+            const project = this.projects.get(projectId);
+            if (project === undefined) continue;
+            const role = project.sessions.find((session) => session.id === sessionId)?.role;
+            if (role === "coordinator" && project.sessions.find((session) => session.role === "coordinator")?.id !== sessionId) continue;
+            owned.push(sessionId);
+        }
+        return owned;
+    }
+
     forProject(projectId: string): ProjectPlanResult {
         const id = requireProjectId(projectId);
         this.refresh();

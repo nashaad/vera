@@ -116,14 +116,14 @@ function Catalog({ route, source, openTask, visibility }: CatalogProps & { visib
     const noun = epic ? "task" : root ? "project" : "epic";
     const paged = !epic && (state.backCount > 0 || !!state.page?.nextCursor);
     return <div className="arc-page-scroll"><main className="arc-page arc-workspace arc-catalog">
-        {!root && <nav className="arc-catalog-crumb" aria-label="Breadcrumb"><button onClick={() => navigate({ kind: "arcProjects" })}>Projects</button>
+        {!root && <nav className="arc-catalog-crumb" aria-label="Breadcrumb"><button onClick={() => navigate({ kind: "arcProjects" })}>Arc projects</button>
             {epic && <><ChevronRightIcon /><button onClick={() => navigate({ kind: "arcProjects", project: route.project })}>{scope?.projectName}</button></>}
             <ChevronRightIcon /><span aria-current="page">{record?.name}</span></nav>}
         {epic && <button type="button" className="arc-back-projects" onClick={() => navigate({ kind: "arcProjects" })}>
-            <ArrowLeftIcon />Back to Projects
+            <ArrowLeftIcon />Back to Arc projects
         </button>}
         <header className="arc-heading"><div className="arc-catalog-title">{record && <span className="arc-catalog-icon">{epic ? <LayersIcon /> : <FolderIcon />}</span>}
-            <h1>{root ? "Projects" : record?.name ?? "Loading..."}</h1></div><div className="actions">
+            <h1>{root ? "Arc projects" : record?.name ?? "Loading..."}</h1></div><div className="actions">
             {record && <button className="ghost-btn" aria-label={epic ? "Edit epic" : "Edit project"} title={epic ? "Edit epic" : "Edit project"} onClick={() => setEdit("edit")}><ComposeIcon />{epic && "Edit epic"}</button>}
             {epic && record && <button className="ghost-btn" type="button" disabled={changingArchive} onClick={() => void toggleEpicArchive()}>
                 {record.archivedAt ? "Unarchive" : "Archive"}

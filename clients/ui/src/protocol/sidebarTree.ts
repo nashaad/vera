@@ -41,6 +41,34 @@ const CHATS_KEY = "chats";
 const FOLDER_KEY = "folder:";
 export const ARCHIVED_KEY = "archived";
 
+// Drops each session in `ids` and every subagent below it at any depth, even when the owned parent row is not loaded.
+export function withoutFamilies(rows: readonly SessionRow[], ids: ReadonlySet<string>): readonly SessionRow[] {
+    if (ids.size === 0) return rows;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const verdict = new Map<string, boolean>();
+    const dropped = (row: SessionRow): boolean => {
+        const path: string[] = [];
+        let result = false;
+        for (let current: SessionRow | undefined = row; current !== undefined; current = current.parentId === undefined ? undefined : byId.get(current.parentId)) {
+            const known = verdict.get(current.id);
+            if (known !== undefined) {
+                result = known;
+                break;
+            }
+            // A parent cycle ends here instead of looping.
+            if (path.includes(current.id)) break;
+            path.push(current.id);
+            if (ids.has(current.id) || (current.parentId !== undefined && ids.has(current.parentId))) {
+                result = true;
+                break;
+            }
+        }
+        for (const id of path) verdict.set(id, result);
+        return result;
+    };
+    return rows.filter((row) => !dropped(row));
+}
+
 // Pinned roots first, in pin order, then the rest in the host's order, flat or under folder
 // headings. Each row is listed once; only a root can be pinned, and nested rows follow their parent.
 export function buildSidebarTree(

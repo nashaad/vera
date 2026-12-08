@@ -62,6 +62,17 @@ export function projectThreads(project: ProjectSummary): readonly ProjectSession
     return project.sessions?.filter((session) => session.role === "thread") ?? [];
 }
 
+// The sessions a project row lists: its first coordinator and its threads. A later coordinator has no row.
+export function projectSessionIds(projects: readonly ProjectSummary[]): ReadonlySet<string> {
+    const ids = new Set<string>();
+    for (const project of projects) {
+        const coordinator = projectCoordinator(project);
+        if (coordinator !== undefined) ids.add(coordinator.id);
+        for (const thread of projectThreads(project)) ids.add(thread.id);
+    }
+    return ids;
+}
+
 export function projectThread(ref: ProjectSessionRef, rows: ReadonlyMap<string, SessionRow>): ProjectThread {
     const row = rows.get(ref.id);
     return {

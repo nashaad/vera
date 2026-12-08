@@ -711,6 +711,59 @@ test("@core projects: list clamps a page to one hundred", () => {
     expect(page.next_cursor).not.toBeNull();
 });
 
+test("@core projects: owned-sessions lists threads and the first coordinator in request order", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "coordinator-1", "coordinator");
+    addSession(h, id, "coordinator-2", "coordinator");
+    addSession(h, id, "thread-1");
+    const other = create(h, "Heron project");
+    addSession(h, other, "thread-2");
+
+    const result = request<{ owned: string[] }>(h, "owned-sessions", {
+        session_ids: ["thread-2", "free-1", "coordinator-2", "thread-1", "thread-1", "coordinator-1"],
+    });
+    expect(result.owned).toEqual(["thread-2", "thread-1", "coordinator-1"]);
+    expect(request<{ owned: string[] }>(h, "owned-sessions", { session_ids: [] }).owned).toEqual([]);
+});
+
+test("@core projects: owned-sessions within keeps only the most recently updated projects", () => {
+    const h = harness();
+    const ids: string[] = [];
+    for (let index = 0; index < 3; index += 1) {
+        ids.push(create(h, `Project ${index}`));
+        addSession(h, ids[index]!, `thread-${index}`);
+        h.clock.now += 1_000;
+    }
+    const ask = { session_ids: ["thread-0", "thread-1", "thread-2"] };
+    expect(request<{ owned: string[] }>(h, "owned-sessions", ask).owned).toEqual(["thread-0", "thread-1", "thread-2"]);
+    expect(request<{ owned: string[] }>(h, "owned-sessions", { ...ask, within: 3 }).owned).toEqual(["thread-0", "thread-1", "thread-2"]);
+    expect(request<{ owned: string[] }>(h, "owned-sessions", { ...ask, within: 2 }).owned).toEqual(["thread-1", "thread-2"]);
+    expect(request<{ owned: string[] }>(h, "owned-sessions", { ...ask, within: 1 }).owned).toEqual(["thread-2"]);
+});
+
+test("@core projects: owned-sessions follows a session added after the first answer", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    expect(request<{ owned: string[] }>(h, "owned-sessions", { session_ids: ["thread-1"] }).owned).toEqual([]);
+    addSession(h, id, "thread-1");
+    expect(request<{ owned: string[] }>(h, "owned-sessions", { session_ids: ["thread-1"] }).owned).toEqual(["thread-1"]);
+});
+
+test("@core projects: owned-sessions refuses more than one hundred ids, bad ids and a bad within", () => {
+    const h = harness();
+    const many = Array.from({ length: 101 }, (_, index) => `session-${index}`);
+    expect(failure(() => request(h, "owned-sessions", { session_ids: many })).status).toBe(400);
+    expect(request<{ owned: string[] }>(h, "owned-sessions", { session_ids: many.slice(0, 100) }).owned).toEqual([]);
+    expect(failure(() => request(h, "owned-sessions", {})).status).toBe(400);
+    expect(failure(() => request(h, "owned-sessions", { session_ids: "thread-1" })).status).toBe(400);
+    expect(failure(() => request(h, "owned-sessions", { session_ids: [1] })).status).toBe(400);
+    expect(failure(() => request(h, "owned-sessions", { session_ids: ["a b"] })).status).toBe(400);
+    for (const within of [0, -1, 1.5, 1_001, "2"]) {
+        expect(failure(() => request(h, "owned-sessions", { session_ids: ["a"], within })).status).toBe(400);
+    }
+});
+
 test("@core projects: sessions keep roles, limits and thread plans", () => {
     const h = harness();
     const id = create(h, "Crow project");

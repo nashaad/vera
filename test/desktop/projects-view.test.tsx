@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act, useState, type ReactNode } from "react";
 
@@ -11,8 +11,10 @@ import type { ProjectRequestName, ProjectsResult, ProjectSummary } from "../../c
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
 import { NO_SESSION_TAGS, setTagIcon, type SessionIcon } from "../../clients/ui/src/protocol/session-tags.ts";
 import { PinnedProjectsSection, ProjectRow, ProjectsGroup, sameProjectRow } from "../../clients/ui/src/projects/ProjectsGroup.tsx";
+import { OWNED_RETRY_MS, ownershipStamp, useOwnedSessions, type OwnedLookup } from "../../clients/ui/src/projects/owned.ts";
 import { requestProjectsReload, resetProjects, type ProjectsState } from "../../clients/ui/src/projects/store.ts";
 import { generatedSessionGlyph } from "../../clients/ui/src/session/session-glyphs.ts";
+import { isPinned, isProjectPinned, toggleProjectPin, toggleSessionPin } from "../../clients/ui/src/state/usePins.ts";
 import { resetSessionTags, setSessionTagIcon, useSessionTags } from "../../clients/ui/src/state/useSessionTags.ts";
 import { SessionsView } from "../../clients/ui/src/views/SessionsView.tsx";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
@@ -584,8 +586,8 @@ test("a pinned project outside the loaded page is read by id and shows under Pin
 
 test("focus and a new session id reload the loaded pages, and a second focus inside 30 s does not", async () => {
     let lists = 0;
-    const bridge: Bridge = async () => {
-        lists += 1;
+    const bridge: Bridge = async (name) => {
+        if (name === "list") lists += 1;
         return page([], 0, null);
     };
     const view = keep(await mount(bridge));
@@ -609,8 +611,8 @@ test("focus and a new session id reload the loaded pages, and a second focus ins
 
 test("focus returning from an Artifacts frame inside 30 s does not reload projects", async () => {
     let lists = 0;
-    const bridge: Bridge = async () => {
-        lists += 1;
+    const bridge: Bridge = async (name) => {
+        if (name === "list") lists += 1;
         return page([], 0, null);
     };
     const view = keep(await mount(bridge));
@@ -630,8 +632,8 @@ test("focus returning from an Artifacts frame inside 30 s does not reload projec
 
 test("a new session waits one second before reloading projects", async () => {
     let lists = 0;
-    const bridge: Bridge = async () => {
-        lists += 1;
+    const bridge: Bridge = async (name) => {
+        if (name === "list") lists += 1;
         return page([], 0, null);
     };
     const view = keep(await mount(bridge, { rows: Array.from({ length: 50 }, (_, index) => row(index)) }));
@@ -645,8 +647,8 @@ test("a new session waits one second before reloading projects", async () => {
 
 test("unchanged session ids, older rows and archive changes do not reload projects", async () => {
     let lists = 0;
-    const bridge: Bridge = async () => {
-        lists += 1;
+    const bridge: Bridge = async (name) => {
+        if (name === "list") lists += 1;
         return page([], 0, null);
     };
     const initial = Array.from({ length: 50 }, (_, index) => row(index));
@@ -672,8 +674,8 @@ test("unchanged session ids, older rows and archive changes do not reload projec
 
 test("an existing session row that becomes newer does not reload projects", async () => {
     let lists = 0;
-    const bridge: Bridge = async () => {
-        lists += 1;
+    const bridge: Bridge = async (name) => {
+        if (name === "list") lists += 1;
         return page([], 0, null);
     };
     const initial = Array.from({ length: 50 }, (_, index) => row(index));
@@ -688,8 +690,8 @@ test("an existing session row that becomes newer does not reload projects", asyn
 
 test("the newest seen session stays the baseline when the list shrinks", async () => {
     let lists = 0;
-    const bridge: Bridge = async () => {
-        lists += 1;
+    const bridge: Bridge = async (name) => {
+        if (name === "list") lists += 1;
         return page([], 0, null);
     };
     const initial = Array.from({ length: 50 }, (_, index) => row(index));
@@ -708,8 +710,8 @@ test("the newest seen session stays the baseline when the list shrinks", async (
 
 test("expanding Projects reloads a reload the collapse cancelled", async () => {
     let lists = 0;
-    const bridge: Bridge = async () => {
-        lists += 1;
+    const bridge: Bridge = async (name) => {
+        if (name === "list") lists += 1;
         return page([summary(1)], 1, null);
     };
     const view = keep(await mount(bridge));
@@ -1042,4 +1044,312 @@ test("a project row icon picker removes the chosen icon", async () => {
         return icon?.dataset.glyph === String(generated.glyph) && icon.dataset.color === generated.color;
     });
     expect(view.window.document.querySelector('[role="dialog"][aria-label="Change icon"]')).toBeNull();
+});
+
+test("the Projects header title and caret both toggle the group, and the caret trails the time and leads the pin", async () => {
+    const project = summary(1, [
+        { id: "coordinator-1", role: "coordinator" },
+        { id: "thread-1", role: "thread" },
+    ]);
+    const state: ProjectsState = {
+        status: "ready",
+        projects: [project],
+        total: 1,
+        nextCursor: null,
+        firstNextCursor: null,
+        pagesLoaded: 1,
+        loadingMore: false,
+        pinnedProjects: new Map(),
+    };
+    const base = { ...projectsView([project], [], []), expanded: new Set(["project-1"]), details: { "thread-1": facts("Lookout") } };
+    let toggles = 0;
+    const view = keep(await mount(async () => page([], 0, null), {
+        view: <ProjectsGroup {...base} state={state} collapsed={false} onToggleCollapsed={() => { toggles += 1; }} onNewProject={() => {}} />,
+    }));
+    await waitFor(() => view.window.document.querySelector("[data-project]") !== null);
+    const doc = view.window.document;
+    const head = doc.querySelector('.group-head[data-kind="projects"]')!;
+    const title = head.querySelector("button.group-title")!;
+    expect(title.textContent).toBe("Projects");
+    await act(async () => { (title as HTMLElement).click(); });
+    await act(async () => { (head.querySelector(".group-disclose") as HTMLElement).click(); });
+    expect(toggles).toBe(2);
+    const line = doc.querySelector(".project-item .session-line")!;
+    const order = [...line.children].map((child) => child.className.split(" ")[0]);
+    expect(order[0]).toBe("session-row");
+    expect(order.indexOf("session-fold")).toBeGreaterThan(order.indexOf("session-time"));
+    expect(order.indexOf("session-fold")).toBeLessThan(order.indexOf("session-pin"));
+    expect(doc.querySelector(".project-thread .project-thread-tail")).not.toBeNull();
+    expect(doc.querySelector(".project-thread .session-fold")).toBeNull();
+});
+
+function bridgeWith(projects: readonly ProjectSummary[], owned: (ids: readonly string[], within: unknown) => readonly string[] | undefined, calls: Record<string, unknown>[] = []): Bridge {
+    return async (name, payload) => {
+        if (name === "owned-sessions") {
+            calls.push(payload);
+            const found = owned(payload.session_ids as readonly string[], payload.within);
+            return found === undefined ? { ok: false, reason: "no answer" } : { ok: true, value: { owned: found } };
+        }
+        return page(projects, projects.length, null);
+    };
+}
+
+function flatIds(view: Mounted): string[] {
+    return [...view.window.document.querySelectorAll('.session-group:not([data-kind="projects"]):not([data-kind="pinned"]) [data-session]')]
+        .map((element) => element.getAttribute("data-session")!);
+}
+
+async function clickLabel(view: Mounted, label: string): Promise<void> {
+    await act(async () => {
+        (view.window.document.querySelector(`[aria-label="${label}"]`) as HTMLElement).click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+}
+
+function ownedRows(): readonly SessionRow[] {
+    return [
+        { ...row(1), id: "coordinator-1", name: "Coordinator" },
+        { ...row(2), id: "thread-1", name: "Thread" },
+        { ...row(3), id: "helper-1", name: "Helper", parentId: "thread-1" },
+        { ...row(4), id: "coordinator-2", name: "Second coordinator" },
+        { ...row(5), id: "free-1", name: "Free" },
+    ];
+}
+
+test("an open Projects group takes its project's sessions and their subagents out of the sessions list", async () => {
+    const project = summary(1, [
+        { id: "coordinator-1", role: "coordinator" },
+        { id: "thread-1", role: "thread" },
+        { id: "coordinator-2", role: "coordinator" },
+    ]);
+    const view = keep(await mount(bridgeWith([project], () => []), { rows: ownedRows() }));
+    await waitFor(() => view.window.document.querySelector('[data-project="project-1"]') !== null);
+    expect(flatIds(view)).toEqual(["coordinator-2", "free-1"]);
+});
+
+test("a collapsed Projects group leaves an unpinned project's sessions in the sessions list", async () => {
+    const project = summary(1, [
+        { id: "coordinator-1", role: "coordinator" },
+        { id: "thread-1", role: "thread" },
+    ]);
+    const view = keep(await mount(bridgeWith([project], () => []), { rows: ownedRows() }));
+    await waitFor(() => view.window.document.querySelector('[data-project="project-1"]') !== null);
+    expect(flatIds(view)).not.toContain("thread-1");
+    await clickLabel(view, "Collapse Projects");
+    expect(view.window.document.querySelector('[data-group="projects"] [data-project]')).toBeNull();
+    expect(flatIds(view)).toEqual(["coordinator-1", "thread-1", "coordinator-2", "free-1"]);
+    expect(view.window.document.querySelector('[aria-label="Expand Thread subagents, 1"]')).not.toBeNull();
+    await clickLabel(view, "Expand Projects");
+    await waitFor(() => view.window.document.querySelector('[data-project="project-1"]') !== null);
+    expect(flatIds(view)).toEqual(["coordinator-2", "free-1"]);
+});
+
+test("a collapsed Projects group still takes a pinned project's sessions out of the sessions list", async () => {
+    const pinned = summary(1, [{ id: "thread-1", role: "thread" }]);
+    const other = { ...summary(2, [{ id: "coordinator-1", role: "coordinator" }]), id: "other-project" };
+    const view = keep(await mount(bridgeWith([pinned, other], () => []), { rows: ownedRows() }));
+    try {
+        await waitFor(() => view.window.document.querySelector('[data-project="project-1"]') !== null);
+        await clickLabel(view, "Pin Project 1");
+        expect(view.window.document.querySelector('[data-group="pinned"] [data-project="project-1"]')).not.toBeNull();
+        await clickLabel(view, "Collapse Projects");
+        expect(view.window.document.querySelector('[data-group="pinned"] [data-project="project-1"]')).not.toBeNull();
+        expect(flatIds(view)).toEqual(["coordinator-1", "coordinator-2", "free-1"]);
+    } finally {
+        if (isProjectPinned("project-1")) toggleProjectPin("project-1");
+    }
+});
+
+test("sessions of a project past the loaded pages leave the sessions list while Projects is open", async () => {
+    const project = summary(1, [{ id: "thread-1", role: "thread" }]);
+    const calls: Record<string, unknown>[] = [];
+    const view = keep(await mount(
+        bridgeWith([project], (ids) => ids.filter((id) => id === "coordinator-1" || id === "helper-1" || id === "free-9"), calls),
+        { rows: ownedRows() },
+    ));
+    await waitFor(() => !flatIds(view).includes("coordinator-1"));
+    expect(flatIds(view)).toEqual(["coordinator-2", "free-1"]);
+    // A session a loaded project names is never asked about, and every ask is capped.
+    const asked = calls.flatMap((call) => call.session_ids as string[]);
+    expect(asked).not.toContain("thread-1");
+    expect(asked).toContain("coordinator-1");
+    expect(calls.every((call) => (call.session_ids as string[]).length <= 100 && call.within === 200)).toBe(true);
+    await clickLabel(view, "Collapse Projects");
+    expect(flatIds(view)).toEqual(["coordinator-1", "thread-1", "coordinator-2", "free-1"]);
+    expect(view.window.document.querySelector('[aria-label="Expand Thread subagents, 1"]')).not.toBeNull();
+    const afterCollapse = calls.length;
+    await flush(20);
+    expect(calls.length).toBe(afterCollapse);
+});
+
+test("sessions of a project past the loaded pages stay listed when the host does not answer", async () => {
+    const project = summary(1, [{ id: "thread-1", role: "thread" }]);
+    const calls: Record<string, unknown>[] = [];
+    const view = keep(await mount(bridgeWith([project], () => undefined, calls), { rows: ownedRows() }));
+    await waitFor(() => calls.length > 0);
+    await flush(20);
+    expect(flatIds(view)).toEqual(["coordinator-1", "coordinator-2", "free-1"]);
+});
+
+test("rows are asked about in pages of 100 and rows past the cap are not asked about", async () => {
+    const project = summary(1, []);
+    const calls: Record<string, unknown>[] = [];
+    const rows = Array.from({ length: 1_050 }, (_, index) => ({ ...row(index), id: `bulk-${index}` }));
+    const view = keep(await mount(bridgeWith([project], () => [], calls), { rows }));
+    await waitFor(() => calls.length === 10);
+    await flush(20);
+    expect(calls).toHaveLength(10);
+    expect(calls.map((call) => (call.session_ids as string[]).length)).toEqual(Array(10).fill(100));
+    expect(view.window.document.querySelector('[data-project="project-1"]')).not.toBeNull();
+});
+
+async function reloadLists(view: Mounted): Promise<void> {
+    await act(async () => {
+        requestProjectsReload();
+        await new Promise((resolve) => setTimeout(resolve, 1_100));
+    });
+    await view.setRows([...ownedRows()]);
+}
+
+test("a reload that changes nothing keeps every answer and asks nothing, and a changed project keeps them published while it asks again", async () => {
+    let projects = [summary(1, [{ id: "thread-1", role: "thread" }])];
+    const calls: string[][] = [];
+    let hold: Promise<void> | undefined;
+    const bridge: Bridge = async (name, payload) => {
+        if (name === "owned-sessions") {
+            calls.push(payload.session_ids as string[]);
+            if (hold !== undefined) await hold;
+            return { ok: true, value: { owned: (payload.session_ids as string[]).filter((id) => id === "coordinator-1" || id === "helper-1") } };
+        }
+        return page(projects, projects.length, null);
+    };
+    const view = keep(await mount(bridge, { rows: ownedRows() }));
+    await waitFor(() => !flatIds(view).includes("coordinator-1"));
+    expect(flatIds(view)).toEqual(["coordinator-2", "free-1"]);
+    expect(calls).toHaveLength(1);
+
+    await reloadLists(view);
+    expect(calls).toHaveLength(1);
+    expect(flatIds(view)).toEqual(["coordinator-2", "free-1"]);
+
+    // A project that changed is asked about again; the earlier answer stays until the new one returns.
+    let release = (): void => {};
+    hold = new Promise<void>((resolve) => { release = resolve; });
+    projects = [{ ...summary(1, [{ id: "thread-1", role: "thread" }, { id: "coordinator-2", role: "coordinator" }]), updated_at: 50 }];
+    await reloadLists(view);
+    await waitFor(() => calls.length === 2);
+    expect(flatIds(view)).not.toContain("coordinator-1");
+    expect(flatIds(view)).not.toContain("coordinator-2");
+    release();
+    await flush(20);
+    expect(flatIds(view)).toEqual(["free-1"]);
+    expect(calls).toHaveLength(2);
+});
+
+test("the owned set never loses a known-owned id while the projects reload", async () => {
+    const seen: ReadonlySet<string>[] = [];
+    const inputs: { current: OwnedLookup } = { current: { active: true, rowIds: ["a", "b", "c"], known: new Set(), stamp: "1|" } };
+    let bump = (): void => {};
+    function Probe() {
+        const [, force] = useState(0);
+        bump = () => force((count) => count + 1);
+        seen.push(useOwnedSessions(inputs.current));
+        return null;
+    }
+    let release = (): void => {};
+    let hold: Promise<void> | undefined;
+    const calls: string[][] = [];
+    const bridge: Bridge = async (name, payload) => {
+        calls.push(payload.session_ids as string[]);
+        if (hold !== undefined) await hold;
+        return { ok: true, value: { owned: (payload.session_ids as string[]).filter((id) => id === "a") } };
+    };
+    keep(await mount(bridge, { view: <Probe /> }));
+    await waitFor(() => seen.at(-1)?.has("a") === true);
+    const firstOwned = seen.length;
+    const change = async (next: Partial<OwnedLookup>): Promise<void> => {
+        inputs.current = { ...inputs.current, ...next };
+        await act(async () => { bump(); await new Promise((resolve) => setTimeout(resolve, 5)); });
+    };
+
+        await change({ rowIds: ["a", "b", "c", "d"] });
+    await waitFor(() => calls.length === 2);
+    expect(calls[1]).toEqual(["d"]);
+
+    hold = new Promise<void>((resolve) => { release = resolve; });
+    await change({ stamp: "2|p:1:0" });
+    await waitFor(() => calls.length === 3);
+    expect(calls[2]).toEqual(["a", "b", "c", "d"]);
+    release();
+    await flush(20);
+    hold = undefined;
+    await change({ stamp: "2|p:1:0", rowIds: ["a", "b", "c", "d"], known: new Set(["b"]) });
+    await change({ known: new Set() });
+    expect(calls).toHaveLength(3);
+    expect(seen.slice(firstOwned - 1).every((owned) => owned.has("a"))).toBe(true);
+    expect(seen.at(-1)).toEqual(new Set(["a", "b"]));
+});
+
+test("ownershipStamp follows the newest projects only", () => {
+    const old = summary(1);
+    const newer = { ...summary(2, [{ id: "x", role: "thread" }]), updated_at: 9 };
+    const stamp = ownershipStamp([old, newer]);
+    expect(ownershipStamp([newer, old])).toBe(stamp);
+    expect(ownershipStamp([newer])).toBe(stamp);
+    expect(ownershipStamp([old, { ...newer, session_count: 2 }])).not.toBe(stamp);
+    expect(ownershipStamp([old, { ...newer, updated_at: 10 }])).not.toBe(stamp);
+    expect(ownershipStamp([])).toBe("0|");
+});
+
+test("a session pinned on its own stays under Pinned while its project hides it from the sessions list", async () => {
+    const project = summary(1, [{ id: "thread-1", role: "thread" }]);
+    const view = keep(await mount(bridgeWith([project], (ids) => ids.filter((id) => id === "coordinator-1")), { rows: ownedRows() }));
+    try {
+        await waitFor(() => view.window.document.querySelector('[data-project="project-1"]') !== null);
+        await waitFor(() => !flatIds(view).includes("coordinator-1"));
+        expect(flatIds(view)).toEqual(["coordinator-2", "free-1"]);
+        await act(async () => { toggleSessionPin("thread-1"); toggleSessionPin("coordinator-1"); });
+        const pinned = [...view.window.document.querySelectorAll('[data-group="pinned"] [data-session]')].map((element) => element.getAttribute("data-session"));
+        expect(pinned).toContain("thread-1");
+        expect(pinned).toContain("coordinator-1");
+        expect(view.window.document.querySelector('[data-group="pinned"] [aria-label="Expand Thread subagents, 1"]')).not.toBeNull();
+        expect(flatIds(view)).toEqual(["coordinator-2", "free-1"]);
+        expect(view.window.document.querySelector('[data-project="project-1"]')).not.toBeNull();
+    } finally {
+        for (const id of ["thread-1", "coordinator-1"]) if (isPinned(id)) toggleSessionPin(id);
+    }
+});
+
+test("a chunk the host failed to answer is not asked again for 30 s, and a changed project asks again at once", async () => {
+    let projects = [summary(1, [{ id: "thread-1", role: "thread" }])];
+    let calls = 0;
+    const bridge: Bridge = async (name) => {
+        if (name === "owned-sessions") {
+            calls += 1;
+            return { ok: false, reason: "no answer" };
+        }
+        return page(projects, projects.length, null);
+    };
+    const view = keep(await mount(bridge, { rows: ownedRows() }));
+    try {
+        await waitFor(() => calls === 1);
+        await flush(20);
+        for (let index = 0; index < 5; index += 1) await view.setRows([...ownedRows()]);
+        expect(calls).toBe(1);
+        expect(flatIds(view)).toEqual(["coordinator-1", "coordinator-2", "free-1"]);
+
+        setSystemTime(new Date(Date.now() + OWNED_RETRY_MS + 1_000));
+        await view.setRows([...ownedRows()]);
+        await waitFor(() => calls === 2);
+        await flush(20);
+        for (let index = 0; index < 5; index += 1) await view.setRows([...ownedRows()]);
+        expect(calls).toBe(2);
+
+        projects = [{ ...summary(1, [{ id: "thread-1", role: "thread" }]), updated_at: 99 }];
+        await reloadLists(view);
+        await waitFor(() => calls === 3);
+        expect(flatIds(view)).toEqual(["coordinator-1", "coordinator-2", "free-1"]);
+    } finally {
+        setSystemTime();
+    }
 });

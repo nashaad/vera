@@ -2,8 +2,9 @@ export { PROJECTS_EXTENSION_ID } from "../../../../src/extensions/included-state
 
 export const MAX_PROJECT_SESSIONS = 100;
 export const MAX_PROJECT_VALUES = 64;
+export const MAX_OWNED_LOOKUP_IDS = 100;
 
-export type ProjectRequestName = "list" | "get" | "create";
+export type ProjectRequestName = "list" | "get" | "create" | "owned-sessions";
 export type ProjectRole = "coordinator" | "thread";
 
 export interface ProjectSessionRef {
@@ -61,6 +62,11 @@ export interface ProjectListRequest {
     readonly cursor?: ProjectListCursor;
     readonly limit?: number;
     readonly sessions?: boolean;
+}
+
+export interface OwnedSessionsRequest {
+    readonly session_ids: readonly string[];
+    readonly within?: number;
 }
 
 export interface ProjectGetRequest {
@@ -175,6 +181,18 @@ export function parseProjectList(value: unknown): ProjectListPage | undefined {
         next = { updated_at: value.next_cursor.updated_at, id: value.next_cursor.id };
     }
     return { projects, total: value.total, next_cursor: next };
+}
+
+// Only ids that were asked about count; anything else in the reply is ignored.
+export function parseOwnedSessions(value: unknown, asked: readonly string[]): readonly string[] | undefined {
+    if (!plain(value) || !Array.isArray(value.owned) || value.owned.length > MAX_OWNED_LOOKUP_IDS) return undefined;
+    const wanted = new Set(asked);
+    const owned: string[] = [];
+    for (const item of value.owned) {
+        if (!id(item)) return undefined;
+        if (wanted.has(item)) owned.push(item);
+    }
+    return owned;
 }
 
 export function parseProjectCreate(value: unknown): ProjectCreateResult | undefined {

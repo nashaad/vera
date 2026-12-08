@@ -128,7 +128,7 @@ export const PAGE_TITLES: Readonly<Record<PageKind, string>> = {
     coverage: "Coverage",
     arcTasks: "Tasks",
     arcTodos: "Todos",
-    arcProjects: "Projects",
+    arcProjects: "Arc projects",
 };
 
 export function sameRoute(left: Route, right: Route): boolean {

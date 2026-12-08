@@ -4,7 +4,7 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { parseProjectCreate, parseProjectList, parseProjectRecord, type ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
+import { parseOwnedSessions, parseProjectCreate, parseProjectList, parseProjectRecord, type ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
 const listeners = new Map<string, (...args: unknown[]) => unknown>();
@@ -87,13 +87,25 @@ async function hostSocket(respond: (request: Record<string, unknown>, socket: So
     };
 }
 
-test("@core project requests accept list, get, create and a small plain body", () => {
+test("@core project requests accept list, get, create, owned-sessions and a small plain body", () => {
+    expect(isProjectRequest("owned-sessions", { session_ids: ["a"], within: 200 })).toBe(true);
+    expect(isProjectRequest("owned-sessions", [])).toBe(false);
     expect(isProjectRequest("list", { limit: 50, sessions: true })).toBe(true);
     expect(isProjectRequest("get", { id: "project-1" })).toBe(true);
     expect(isProjectRequest("create", { title: "Crow chart", ask: "Plot the route" })).toBe(true);
     expect(isProjectRequest("delete", { id: "project-1" })).toBe(false);
     expect(isProjectRequest("list", [])).toBe(false);
     expect(isProjectRequest("list", { query: "x".repeat(70 * 1024) })).toBe(false);
+});
+
+test("@core owned-sessions replies keep only the ids that were asked about", () => {
+    expect(parseOwnedSessions({ owned: ["a", "c"] }, ["a", "b"])).toEqual(["a"]);
+    expect(parseOwnedSessions({ owned: [] }, ["a"])).toEqual([]);
+    expect(parseOwnedSessions({ owned: "a" }, ["a"])).toBeUndefined();
+    expect(parseOwnedSessions({ owned: [1] }, ["a"])).toBeUndefined();
+    expect(parseOwnedSessions({ owned: Array.from({ length: 101 }, (_, index) => `s${index}`) }, [])).toBeUndefined();
+    expect(parseOwnedSessions({}, ["a"])).toBeUndefined();
+    expect(parseOwnedSessions(null, ["a"])).toBeUndefined();
 });
 
 test("@core coordinator start requests require an id and an absolute folder", () => {
