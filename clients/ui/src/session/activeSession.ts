@@ -35,18 +35,25 @@ export function sessionForPlacement(route: Route, session: ActiveSession | undef
 }
 
 let current: ActiveSession | undefined;
+// Every mounted page's latest state, so a project pane can follow a thread that is not the page's own session.
+const mounted = new Map<string, ActiveSession>();
 const listeners = new Set<() => void>();
 
-export function publishActiveSession(session: ActiveSession): void {
-    current = session;
+function notify(): void {
     for (const listener of listeners) listener();
+}
+
+export function publishActiveSession(session: ActiveSession, primary = true): void {
+    mounted.set(session.contentId, session);
+    if (primary) current = session;
+    notify();
 }
 
 // Only the page that published a session may clear it, so a page leaving late cannot clear its successor.
 export function clearActiveSession(contentId: string): void {
-    if (current?.contentId !== contentId) return;
-    current = undefined;
-    for (const listener of listeners) listener();
+    mounted.delete(contentId);
+    if (current?.contentId === contentId) current = undefined;
+    notify();
 }
 
 export function activeSession(): ActiveSession | undefined {
@@ -79,4 +86,15 @@ function subscribe(listener: () => void): () => void {
 
 export function useActiveSession(): ActiveSession | undefined {
     return useSyncExternalStore(subscribe, () => current);
+}
+
+// The state of a mounted session by id, whether or not it is the page's active one.
+export function useSessionForAgent(agentId: string | undefined): ActiveSession | undefined {
+    return useSyncExternalStore(subscribe, () => {
+        if (agentId === undefined) return undefined;
+        for (const session of mounted.values()) {
+            if (session.agentId === agentId) return session;
+        }
+        return undefined;
+    });
 }

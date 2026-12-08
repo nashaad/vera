@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { visibleBrowserTab } from "../browser/visibility.ts";
 import { MOVE_TAB_TO_CENTER, MOVE_TAB_TO_SIDE, tabMenu } from "../commands/menus.ts";
@@ -10,6 +10,7 @@ import { chatTabs } from "../chat/store.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { pageTabs } from "../pagepane/store.ts";
 import { useRouter } from "../pages/router.tsx";
+import { clearProjectPanel, clearProjectThread, useFollowedProjectThread } from "../projects/selection.ts";
 import { ContainerIcon } from "./ContainerIcon.tsx";
 import { contentElementId } from "./content-id.ts";
 import { useIsShown, useWorkbench } from "./context.tsx";
@@ -24,11 +25,17 @@ interface Marker {
     readonly side: "before" | "after";
 }
 
-export function ContentTabs({ area }: { readonly area: ContentAreaId }) {
+export function ContentTabs({ area, suppressActive = false, leading }: {
+    readonly area: ContentAreaId;
+    // A project panel is in front of the pane; no layout tab is the active one.
+    readonly suppressActive?: boolean;
+    readonly leading?: ReactNode;
+}) {
     const { layout, dispatch } = useWorkbench();
     const router = useRouter();
     const { connection } = useViewEnvironment();
     const chats = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
+    const followed = useFollowedProjectThread();
     useSyncExternalStore(pageTabs.subscribe, pageTabs.revision);
     const published = useTabTitles();
     const saved = new Map(router.workbench.layout.panes.center.tabs.concat(router.workbench.layout.panes.rightPane.tabs).map((tab) => [tab.id, tab.session] as const));
@@ -83,17 +90,23 @@ export function ContentTabs({ area }: { readonly area: ContentAreaId }) {
             drop.props.onDragLeave?.(event);
             if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setMarker(undefined);
         }}>
+        {leading}
         {pane.tabs.map((tab) => <ContentTab key={tab.id} tab={tab} area={area} title={labels.get(tab.id) ?? tab.container.title}
-            active={pane.activeTab?.id === tab.id && (tab.container.id !== CORE_CONTAINERS.browser || browserTab === tab.id)} marker={marker?.id === tab.id ? marker.side : undefined} />)}
+            active={!suppressActive && pane.activeTab?.id === tab.id && (tab.container.id !== CORE_CONTAINERS.browser || browserTab === tab.id)} marker={marker?.id === tab.id ? marker.side : undefined}
+            onClose={() => {
+                if (area === "rightPane" && followed !== undefined && chats.get(tab.id)?.agentId === followed.threadId) clearProjectThread();
+                router.dispatchLayout({ type: "closeTab", tab: tab.id });
+            }} />)}
     </div>;
 }
 
-function ContentTab({ tab, area, title, active, marker }: {
+function ContentTab({ tab, area, title, active, marker, onClose }: {
     readonly tab: ResolvedTab;
     readonly title: string;
     readonly area: ContentAreaId;
     readonly active: boolean;
     readonly marker: Marker["side"] | undefined;
+    readonly onClose: () => void;
 }) {
     const { layout, openMenu } = useWorkbench();
     const router = useRouter();
@@ -105,7 +118,10 @@ function ContentTab({ tab, area, title, active, marker }: {
         <button type="button" className="switcher-item" role="tab" aria-selected={active}
             aria-controls={contentElementId(tab.id)} aria-label={title} title={title} draggable
             data-tab={tab.id} data-container={tab.container.id} data-active={active} data-marker={marker}
-            onClick={() => router.dispatchLayout({ type: "activateTab", tab: tab.id })}
+            onClick={() => {
+                if (area === "rightPane") clearProjectPanel();
+                router.dispatchLayout({ type: "activateTab", tab: tab.id });
+            }}
             onContextMenu={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
@@ -121,6 +137,6 @@ function ContentTab({ tab, area, title, active, marker }: {
         {changed ? <span className="change-dot" role="img" aria-label="Updated" /> : null}
         <button type="button" className="icon-button switcher-close" aria-label={`Close ${title}`}
             title={`Close ${title}`} data-close={tab.id} draggable={false}
-            onClick={() => router.dispatchLayout({ type: "closeTab", tab: tab.id })}><XIcon /></button>
+            onClick={onClose}><XIcon /></button>
     </span>;
 }

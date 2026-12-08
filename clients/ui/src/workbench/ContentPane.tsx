@@ -1,8 +1,15 @@
-import type { Ref } from "react";
+import { useEffect, useSyncExternalStore, type Ref } from "react";
 
+import { chatTabs } from "../chat/store.ts";
 import { HeaderToggle } from "../components/HeaderToggle.tsx";
 import { LOCATION_SIZES, type ContentAreaId } from "../layout/model.ts";
 import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
+import { ProjectFollowBar, ProjectPanel, ProjectTabButtons } from "../projects/ProjectPane.tsx";
+import {
+    adoptProjectPanelBase, projectPanelFits, projectSessionRole, selectProjectPanel, useFollowedProjectThread,
+    useProjectPanel, useProjectView,
+} from "../projects/selection.ts";
+import { projectThreads } from "../projects/threadRows.ts";
 import { contentElementId } from "./content-id.ts";
 import { ContentTabs } from "./ContentTabs.tsx";
 import { useWorkbench } from "./context.tsx";
@@ -25,6 +32,25 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
     const filled = useWindowFill();
     const pane = layout.panes[area];
     const active = pane.activeTab?.container;
+    const projectView = useProjectView();
+    const panelState = useProjectPanel(projectView?.coordinatorId);
+    const followed = useFollowedProjectThread();
+    const chats = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
+    const activeAgent = pane.activeTab === undefined
+        ? undefined
+        : chats.get(pane.activeTab.id)?.agentId ?? pane.activeTab.session?.agentId;
+    const activeThread = projectView === undefined || activeAgent === undefined
+        ? undefined
+        : projectThreads(projectView.project).find((thread) => thread.id === activeAgent);
+    const panelOpen = area === "rightPane" && projectView !== undefined
+        && projectPanelFits(panelState, pane.activeTab?.id);
+    // A view tab follows the project; a chat belongs only when the project owns its session.
+    const belongsToProject = projectView !== undefined
+        && (activeAgent === undefined || projectSessionRole(projectView, activeAgent) !== undefined);
+    useEffect(() => {
+        if (area !== "rightPane" || projectView === undefined || panelState === undefined || panelState.baseTab !== undefined) return;
+        adoptProjectPanelBase(projectView.coordinatorId, pane.activeTab?.id);
+    }, [area, projectView, panelState, pane.activeTab?.id]);
     const drop = useDropTarget({
         id: `body.${area}`,
         accepts: (dragged) => area === "rightPane" && canDropInLocation(dragged, "rightPane")
@@ -44,20 +70,29 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
     const size = area === "center"
         ? { flex: "1 1 0" }
         : { flex: `0 1 ${layout.locations.rightPane.size}px`, minWidth: LOCATION_SIZES.rightPane.min };
+    const projectTabs = area === "rightPane" && projectView !== undefined
+        ? <ProjectTabButtons view={projectView} panel={panelState?.panel} activeTab={pane.activeTab?.id} open={panelOpen} />
+        : undefined;
+    const followBar = area === "rightPane" && projectView !== undefined && belongsToProject && !panelOpen && pane.activeTab !== undefined
+        ? <ProjectFollowBar view={projectView} thread={activeThread !== undefined} following={followed?.title ?? "Coordinator"}
+            onBack={() => selectProjectPanel(projectView.coordinatorId, "threads", pane.activeTab?.id)} />
+        : null;
     return <section ref={paneRef} className="location" data-location={area} data-content-area={area}
         aria-label={area === "center" ? "Main area" : "Right Pane"} style={size}>
         <div className="pane-top" data-content-drop-region={area}
             data-content-drop-active={contentDrop?.active ? "true" : undefined} {...contentDrop?.props}>
-            {single ? null : <ContentTabs area={area} />}
+            {single ? null : <ContentTabs area={area} suppressActive={panelOpen} leading={projectTabs} />}
             {single ? null : <PaneLauncher area={area} platform={platform} />}
             <span className="spacer" />
             <PaneContextAction area={area} />
             {area === "rightPane" && !filled ? <HeaderToggle location="rightPane" /> : null}
         </div>
+        {followBar}
         <div ref={bodyRef} className="location-body" aria-owns={pane.tabs.map((tab) => contentElementId(tab.id)).join(" ") || undefined}
             data-drop={bodyDrop?.over ? "over" : bodyDrop?.active ? "available" : undefined}
             data-content-drop-region={area} {...bodyDrop?.props}>
-            {pane.tabs.length === 0 ? <PaneTiles area={area} platform={platform} /> : null}
+            {pane.tabs.length === 0 && !panelOpen ? <PaneTiles area={area} platform={platform} /> : null}
+            {panelOpen && projectView !== undefined && panelState !== undefined ? <ProjectPanel view={projectView} panel={panelState.panel} /> : null}
         </div>
     </section>;
 }

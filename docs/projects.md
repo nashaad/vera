@@ -465,10 +465,9 @@ runs the coordinator in the first folder, or in the project's `files/`
 directory when the list is empty. A double
 click makes one project because Create is disabled while the request runs. The
 new project joins the Projects group when the coordinator start returns, and a
-successful start opens its coordinator the same way a project row click does:
-Artifacts in the center with `?session=<coordinator session id>` and Chat in
-the right pane. Escape and a click outside the dialog close it without
-creating anything.
+successful start opens the project view: the coordinator's Chat in the center
+and the project's Threads panel in the right pane. Escape and a click outside
+the dialog close it without creating anything.
 
 A failed request keeps everything typed and shows one message. An empty title,
 a title over 200 bytes, a goal over 2 KiB, a relative folder path and more than
@@ -492,14 +491,38 @@ disabled, and the primary button becomes `Start coordinator`; it retries the
 start with the same project id and never changes the stored folders or creates
 a second project.
 
-Clicking a project opens its first coordinator; clicking a thread opens that
-session. Either opens Artifacts in the center with `?session=<session id>` and
-the session's Chat tab in the right pane, which opens if hidden. A tab already
-showing that session is focused instead of duplicated. A Chat tab already open
-in the center stays where it is and is not activated while the Artifacts tab
-is in the center; a Chat tab in the right pane is activated. The Artifacts tab
-opens even when its page is still loading or unavailable, and the page shows
-that state. A project with no coordinator opens nothing.
+Clicking a project opens its first coordinator in the center and shows the
+project's Threads panel in the right pane. Opening that coordinator from the
+session list, search, recents or a restored tab does the same. The center holds
+only that coordinator's chat: a coordinator chat already open in the right pane
+moves to the center, other center tabs close, and any other pane opened for the
+project goes to the right pane. Opening one of the project's threads from those
+places opens the project with that thread selected beside the coordinator.
+Opening a session that belongs to no project leaves the project: the chat takes
+the center under the normal tab limit and the fixed project tabs go away.
+Return to the project from the sidebar. A project with no coordinator opens
+nothing.
+
+The right pane has two fixed tabs, Threads with the project's thread count
+and Context, before the usual `+` launcher. Threads groups the project's
+thread sessions as Working, Waiting on you, Ready for review and Idle, and a
+group with no rows is left out. Each row shows a state icon, title,
+one-line summary, age and an unread dot; hovering a row shows its actions. The
+summary is the thread's state. Clicking a row opens that thread's Chat as a right
+pane tab, and a `< Threads` control returns to the list. A Chat tab already showing
+that thread is focused instead of duplicated. `+` opens the pane picker, and
+those panes follow the selected thread, or the coordinator when no thread is
+selected; a `Following: <title>` line says which.
+
+Context shows the project description as an Instructions card, a Pinned area
+marked `Drop files to pin`, which does not accept files yet, and a table of the
+project's artifacts with name and last edited time. Opening an artifact opens
+its page in the right pane. The project's folders are not listed.
+
+A coordinator message that starts or messages a thread carries a small
+`> <thread>` label. A project with no thread yet shows a greeting, `Make a
+plan` and `Pick up recent work` starter buttons that fill the composer without
+sending, and a `No threads yet.` empty state in Threads.
 
 A session-only Artifacts page asks `session-tabs?newest=1`, replaces the URL
 with the newest artifact's name and shows it. With no artifacts it shows

@@ -5,13 +5,37 @@ import type { WorkDetails } from "../state/useWorkDetails.ts";
 
 export const PROJECT_THREAD_PAGE = 25;
 
+// A thread report is stored on the project record; until one is written the session state stands in.
+export type ThreadReportStatus = "working" | "needs_you" | "ready_for_review" | "done";
+
+export interface ThreadReport {
+    readonly status: ThreadReportStatus;
+    readonly summary?: string;
+}
+
+export type ThreadGroupId = "working" | "waiting" | "review" | "idle";
+
+export interface ThreadGroup {
+    readonly id: ThreadGroupId;
+    readonly title: string;
+    readonly threads: readonly ProjectThread[];
+}
+
 export interface ProjectThread {
     readonly ref: ProjectSessionRef;
     readonly name: string;
     readonly status: SessionStatus;
     readonly updatedAt: number | undefined;
     readonly live: boolean;
+    readonly report?: ThreadReport;
 }
+
+export const THREAD_GROUPS: readonly { readonly id: ThreadGroupId; readonly title: string }[] = [
+    { id: "working", title: "Working" },
+    { id: "waiting", title: "Waiting on you" },
+    { id: "review", title: "Ready for review" },
+    { id: "idle", title: "Idle" },
+];
 
 export function shortProjectSessionId(id: string): string {
     return id.length <= 8 ? id : id.slice(0, 8);
@@ -73,7 +97,7 @@ export function projectSessionIds(projects: readonly ProjectSummary[]): Readonly
     return ids;
 }
 
-export function projectThread(ref: ProjectSessionRef, rows: ReadonlyMap<string, SessionRow>): ProjectThread {
+export function projectThread(ref: ProjectSessionRef, rows: ReadonlyMap<string, SessionRow>, report?: ThreadReport): ProjectThread {
     const row = rows.get(ref.id);
     return {
         ref,
@@ -81,7 +105,48 @@ export function projectThread(ref: ProjectSessionRef, rows: ReadonlyMap<string, 
         status: row?.status ?? "idle",
         updatedAt: row?.updatedAt,
         live: row?.live ?? false,
+        ...(report === undefined ? {} : { report }),
     };
+}
+
+// The name the project thread list shows: the loaded session row, then a one-shot read for a row
+// outside the loaded page. Undefined when neither source has a name.
+export function threadTitleLookup(
+    rows: readonly SessionRow[],
+    details: WorkDetails,
+): (threadId: string) => string | undefined {
+    const names = new Map<string, string>();
+    for (const row of rows) {
+        if (row.name !== "") names.set(row.id, row.name);
+    }
+    return (threadId) => {
+        const loaded = names.get(threadId);
+        if (loaded !== undefined) return loaded;
+        const read = details[threadId]?.name?.trim();
+        return read === undefined || read === "" ? undefined : read;
+    };
+}
+
+// A report names the group when it exists; otherwise the session's own state does.
+export function threadGroupId(thread: ProjectThread): ThreadGroupId {
+    switch (thread.report?.status) {
+        case "working": return "working";
+        case "needs_you": return "waiting";
+        case "ready_for_review": return "review";
+        case "done": return "idle";
+        case undefined: break;
+    }
+    if (thread.status === "working") return "working";
+    if (thread.status === "waiting") return "waiting";
+    return "idle";
+}
+
+// Groups stay in a fixed order so rows do not jump between renders as states change.
+export function groupProjectThreads(threads: readonly ProjectThread[]): readonly ThreadGroup[] {
+    return THREAD_GROUPS.map((group) => ({
+        ...group,
+        threads: threads.filter((thread) => threadGroupId(thread) === group.id),
+    }));
 }
 
 // Any waiting session makes the project wait; otherwise any working session makes it work.

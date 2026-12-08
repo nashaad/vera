@@ -7,7 +7,7 @@ export const MAX_PROJECT_VALUES = 64;
 export const MAX_PROJECT_FOLDERS = 32;
 export const MAX_OWNED_LOOKUP_IDS = 100;
 
-export type ProjectRequestName = "list" | "get" | "create" | "add-folder" | "remove-folder" | "owned-sessions";
+export type ProjectRequestName = "list" | "get" | "create" | "add-folder" | "remove-folder" | "owned-sessions" | "get-description";
 export type ProjectRole = "coordinator" | "thread";
 
 export interface ProjectSessionRef {
@@ -81,6 +81,12 @@ export interface ProjectCreateRequest {
     readonly title: string;
     readonly ask?: string;
     readonly folders?: readonly string[];
+}
+
+export interface ProjectDescription {
+    readonly text: string;
+    readonly version: string;
+    readonly updated_at: number;
 }
 
 export interface ProjectCreateResult {
@@ -203,6 +209,13 @@ export function parseOwnedSessions(value: unknown, asked: readonly string[]): re
 export function parseProjectCreate(value: unknown): ProjectCreateResult | undefined {
     if (!plain(value) || !id(value.id)) return undefined;
     return { id: value.id };
+}
+
+export function parseProjectDescription(value: unknown): ProjectDescription | undefined {
+    if (!plain(value) || typeof value.text !== "string" || value.text.length > 64 * 1024) return undefined;
+    if (typeof value.version !== "string" || value.version.length > 128) return undefined;
+    if (!count(value.updated_at)) return undefined;
+    return { text: value.text, version: value.version, updated_at: value.updated_at };
 }
 
 export function parseProjectRecord(value: unknown): ProjectRecord | undefined {

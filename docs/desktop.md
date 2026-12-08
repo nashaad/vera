@@ -528,7 +528,7 @@ collapses it. The right pane works differently, described below. The main area
 is not a location for views.
 
 The center and right pane hold tabs. A tab is one open copy of a kind of pane: Review,
-Changes, Plan, Files, Context, Browser, Chat or Subagents, or a page supplied by Vera or an extension. The kinds come from one list, and the tiles, the
+Changes, Plan, Files, Context window, Browser, Chat or Subagents, or a page supplied by Vera or an extension. The kinds come from one list, and the tiles, the
 launcher, the tab strip and the saved layout all follow it. The top row holds the
 tabs, a `+` button, and at the right the button that closes the pane. A tab shows
 its kind's icon and title, or the page's title for a Browser tab, and has a close
@@ -772,7 +772,7 @@ Nine views ship with the app:
   tabs, follow the open session. Files follows the open session or the folder
   picked on New Chat; see Session tools. Each can be shown or hidden in
   Settings > Show.
-- Context, in its own right pane tab, shows the open session's environment and
+- Context window, in its own right pane tab, shows the open session's environment and
   context usage; see Session tools.
 - Browser, in its own container that opens as right pane tabs, holds websites;
   see Browser.
@@ -905,8 +905,10 @@ open is refused. Close a tab of that kind to open another.
 The window counts as in a project while the center shows the coordinator chat of a
 project that the sidebar has loaded. There, once the center holds its limit, a new tab
 or navigation opens in the right pane, opening it if it was hidden, and the center
-keeps its page. Settings opens only in the center, so it takes the place of the
-center tab. Moving a tab to a full project center does nothing.
+keeps its page. A session that belongs to no loaded project leaves the project: it
+takes the center under the normal limit, and the fixed project tabs go away. Settings
+opens only in the center, so it takes the place of the center tab. Moving a tab to a
+full project center does nothing.
 
 When the center limit is 1 and the center holds one tab, the center shows no tab
 strip and no `+` button. A saved layout whose center still holds more tabs than the
@@ -1708,8 +1710,8 @@ category's token count, anything else the total holds (`Other`), free space and
 compaction reserve, a mark for the automatic compaction check, and the token
 count at that mark. The window says when an older host can provide only a
 partial breakdown. A full-width `Open context view` row closes the popover and
-opens the detailed Context tab. The popover has no compact action and no
-lists; `Compact` stays in the Context tab, the session menu and as `/compact`,
+opens the detailed Context window tab. The popover has no compact action and no
+lists; `Compact` stays in the Context window tab, the session menu and as `/compact`,
 and a stopped session keeps the `Start session` strip under its conversation.
 Before the first measurement the popover says `No measurement yet.` and keeps
 the `Open context view` row.
@@ -1736,7 +1738,7 @@ transcript when the overview opens or a page is requested. A rewind or
 compaction is reflected the next time they are read, and a restarted host
 returns the same lists.
 
-The Context tab shows the machine, session folder or Chat, and git branch as
+The Context window tab shows the machine, session folder or Chat, and git branch as
 read-only environment information. Above the bar it shows `NN% used` and the
 used and window token counts. It shows context usage by category, with Skills
 as its own category after Instructions, free space until the

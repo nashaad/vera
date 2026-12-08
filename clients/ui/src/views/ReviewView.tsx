@@ -11,7 +11,8 @@ import { useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 
 
 import { CORE_VIEWS } from "../registry/core.ts";
 import { addDiffComment, getDiffComments, subscribeDiffComments, type StoredDiffComment } from "../composer/diff-comments.ts";
-import { useActiveSession, type ActiveSession } from "../session/activeSession.ts";
+import { useProjectSession } from "../projects/followSession.ts";
+import { type ActiveSession } from "../session/activeSession.ts";
 import { MAX_PATCH_LINES, capDiff } from "../session/diff/cap.ts";
 import { lineOrdinal, resolveKeyedRange } from "../session/diff/commentRange.ts";
 import { diffOptions, type DiffStyle, type OverflowMode } from "../session/diff/pierreOptions.ts";
@@ -66,7 +67,7 @@ function runAnnotationsKey(path: string, runKey: string): string {
 }
 
 export function ReviewView({ visible }: ViewProps) {
-    const session = useActiveSession();
+    const session = useProjectSession();
     if (session === undefined) return <p className="view-empty">Open a session to see its changes.</p>;
     return <ReviewBody session={session} visible={visible} />;
 }

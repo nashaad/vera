@@ -3,7 +3,8 @@ import { useMemo } from "react";
 import { CheckIcon } from "../components/Icons.tsx";
 import { showToast } from "../overlays/toasts.ts";
 import { CORE_VIEWS } from "../registry/core.ts";
-import { useActiveSession, type ActiveSession } from "../session/activeSession.ts";
+import { useProjectSession } from "../projects/followSession.ts";
+import { type ActiveSession } from "../session/activeSession.ts";
 import { currentTurnChecklist, latestChecklist } from "../session/changes.ts";
 import { gateView } from "../session/liveSession.ts";
 import type { Checklist } from "../session/model.ts";
@@ -13,7 +14,7 @@ import { usePaneContextProvider } from "../workbench/pane-context.tsx";
 import { PaneSnapshot } from "./pane-context-snapshot.ts";
 
 export function PlanView({ visible }: ViewProps) {
-    const session = useActiveSession();
+    const session = useProjectSession();
     if (session === undefined) return <p className="view-empty">Open a session to see its plan.</p>;
     return <PlanBody session={session} visible={visible} />;
 }

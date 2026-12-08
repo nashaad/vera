@@ -4,6 +4,8 @@ import { PROJECT_CHAT_FORWARDED_SOURCE } from "../../../../src/model/forwarded-s
 import { SESSION_COMMANDS } from "../commands/session-commands.ts";
 import { CheckIcon, ChevronRightIcon, CopyIcon, MoreIcon } from "../components/Icons.tsx";
 import { relativeTime } from "../protocol/sessions.ts";
+import { projectThreads, shortProjectSessionId } from "../projects/threadRows.ts";
+import { useProjectView, type ProjectView } from "../projects/selection.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { type FileChange, latestChecklist } from "./changes.ts";
@@ -58,9 +60,11 @@ export interface TranscriptProps {
     readonly replyMenu?: boolean;
     // A compaction running inside the live turn takes the turn's status line.
     readonly compaction?: CompactionState;
+    // The project thread list's name for a thread, or undefined when the list has none.
+    readonly threadTitle?: (threadId: string) => string | undefined;
 }
 
-export function Transcript({ sessionId, blocks, running, folder, status = "working", retry, replyMenu = false, compaction }: TranscriptProps) {
+export function Transcript({ sessionId, blocks, running, folder, status = "working", retry, replyMenu = false, compaction, threadTitle }: TranscriptProps) {
     const reasoning = useDesktopFlags().showReasoning === "on";
     const kept = useRef<ReadonlyMap<string, TurnRender>>(new Map());
     const renders = useMemo<readonly TurnRender[]>(() => {
@@ -77,6 +81,7 @@ export function Transcript({ sessionId, blocks, running, folder, status = "worki
                         key={render.turn.key}
                         turn={render.turn}
                         sessionId={sessionId}
+                        threadTitle={threadTitle}
                         rollups={render.rollups}
                         runs={render.runs}
                         folder={folder}
@@ -96,6 +101,7 @@ export function Transcript({ sessionId, blocks, running, folder, status = "worki
 interface TurnViewProps {
     readonly turn: Turn;
     readonly sessionId: string | undefined;
+    readonly threadTitle: ((threadId: string) => string | undefined) | undefined;
     readonly rollups: ReadonlyMap<number, readonly FileChange[]>;
     readonly runs: ReadonlyMap<number, Run>;
     readonly folder?: string;
@@ -113,7 +119,7 @@ function writtenCharacters(turn: Turn): number {
     return turn.work.reduce((total, block) => total + (block.kind === "text" ? block.text.length : 0), answer) + turn.thoughtCharacters;
 }
 
-const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder, first, live, waiting, retry, compaction, replyMenu }: TurnViewProps) {
+const TurnView = memo(function TurnView({ turn, sessionId, threadTitle, rollups, runs, folder, first, live, waiting, retry, compaction, replyMenu }: TurnViewProps) {
     const [open, setOpen] = useState(true);
     const seconds = turnSeconds(turn);
     const showWork = open || live;
@@ -121,6 +127,8 @@ const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder
     const liveRunEnd = live && turn.answer === undefined ? turn.work.length - 1 : -1;
     const liveRun = [...runs.values()].find((run) => run.end === liveRunEnd);
     const checklist = live ? latestChecklist(turn.work) : undefined;
+    const projectView = useProjectView();
+    const relay = threadRelayLabel(turn, sessionId, projectView, threadTitle);
     return (
         <div className="turn">
             {turn.user === undefined ? null : turn.user.brief !== undefined ? (
@@ -149,7 +157,10 @@ const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder
                     </Fragment>
                 );
             }) : null}
-            {turn.answer === undefined ? null : <Markdown text={turn.answer.text} entryId={turn.answer.entryId} fade={live} />}
+            {turn.answer === undefined ? null : <>
+                {relay === undefined ? null : <div className="user-forwarded user-forwarded-thread" title={relay}>{`> ${relay}`}</div>}
+                <Markdown text={turn.answer.text} entryId={turn.answer.entryId} fade={live} />
+            </>}
             {checklist === undefined ? null : <TaskCard checklist={checklist} />}
             {live ? (
                 <LiveStatus
@@ -167,10 +178,36 @@ const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder
     );
 });
 
+// A coordinator turn that starts or messages a thread is labelled with that thread.
+export function threadRelayLabel(
+    turn: Turn,
+    sessionId: string | undefined,
+    view: ProjectView | undefined,
+    threadTitle?: (threadId: string) => string | undefined,
+): string | undefined {
+    if (sessionId === undefined || view === undefined || view.coordinatorId !== sessionId) return undefined;
+    const threads = projectThreads(view.project);
+    for (let blockIndex = turn.work.length - 1; blockIndex >= 0; blockIndex -= 1) {
+        const block = turn.work[blockIndex];
+        if (block?.kind !== "tools") continue;
+        for (let callIndex = block.calls.length - 1; callIndex >= 0; callIndex -= 1) {
+            const call = block.calls[callIndex];
+            if (call === undefined) continue;
+            if (call.tool === "start_thread" && typeof call.args.title === "string" && call.args.title !== "") return call.args.title;
+            if (call.tool !== "message_thread" || typeof call.args.thread_id !== "string") continue;
+            const thread = threads.find((candidate) => candidate.id === call.args.thread_id);
+            if (thread === undefined) continue;
+            const title = threadTitle?.(thread.id);
+            return title === undefined || title === "" ? shortProjectSessionId(thread.id) : title;
+        }
+    }
+    return undefined;
+}
+
 function forwardedLabel(from: string | undefined): ReactNode {
-    return from === PROJECT_CHAT_FORWARDED_SOURCE
-        ? <div className="user-forwarded">Forwarded from project chat</div>
-        : null;
+    if (from === PROJECT_CHAT_FORWARDED_SOURCE) return <div className="user-forwarded">Forwarded from project chat</div>;
+    // Any other source names the thread a relayed message came from.
+    return from === undefined || from === "" ? null : <div className="user-forwarded user-forwarded-thread" title={from}>{`> ${from}`}</div>;
 }
 
 const BlockView = memo(function BlockView({ block, next }: { readonly block: Block; readonly next?: Block }) {

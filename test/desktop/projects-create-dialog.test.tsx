@@ -8,7 +8,7 @@ import { GENERIC_PAGE_KIND } from "../../clients/ui/src/pagepane/kinds.ts";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
 import { NewProjectDialog } from "../../clients/ui/src/projects/NewProjectDialog.tsx";
-import { PROJECT_ARTIFACTS_PAGE } from "../../clients/ui/src/projects/open.ts";
+import { clearProjectView, projectPanelState, projectViewState } from "../../clients/ui/src/projects/selection.ts";
 import { resetProjects } from "../../clients/ui/src/projects/store.ts";
 import type { DesktopBridge } from "../../clients/ui/src/protocol/bridge.ts";
 import type { ProjectRequestName, ProjectsResult, ProjectSummary, StartProjectCoordinatorResult } from "../../clients/ui/src/protocol/projects.ts";
@@ -188,6 +188,7 @@ function keep(value: Mounted): Mounted {
 afterEach(async () => {
     while (mounted.length > 0) await mounted.pop()!.close();
     api = undefined;
+    clearProjectView();
     resetProjects();
     resetSessionTags();
     chatTabs.reset();
@@ -300,18 +301,19 @@ test("@core dialog adds a folder, creates with it, and opens the coordinator", a
     await waitFor(() => view.window.document.querySelector('[data-project="proj_01J00000000000000000000010"]') !== null);
     const layout = view.controller().workbench.layout;
     expect(layout.locations.rightPane.visible).toBe(true);
-    expect([...pageTabs.snapshot().values()]).toContain(`${PROJECT_ARTIFACTS_PAGE}?session=coord-10`);
-    expect([...chatTabs.snapshot().values()].some((tab) => tab.agentId === "coord-10")).toBe(true);
+    expect(layout.panes.center.tabs).toHaveLength(1);
+    expect(chatTabs.snapshot().get(layout.panes.center.active!)?.agentId).toBe("coord-10");
+    expect(projectViewState()?.coordinatorId).toBe("coord-10");
+    expect(projectPanelState()).toMatchObject({ coordinatorId: "coord-10", panel: "threads" });
 
-    // Clicking the newly created row focuses the open coordinator tabs instead of opening duplicates.
-    const pageCount = pageTabs.snapshot().size;
+    // Clicking the newly created row focuses the open coordinator tab instead of opening duplicates.
     const chatCount = chatTabs.snapshot().size;
     await act(async () => {
         (view.window.document.querySelector('[data-project="proj_01J00000000000000000000010"]') as unknown as HTMLElement).click();
         await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(pageTabs.snapshot().size).toBe(pageCount);
     expect(chatTabs.snapshot().size).toBe(chatCount);
+    expect(view.controller().workbench.layout.panes.center.tabs).toHaveLength(1);
 });
 
 test("@core dialog creates with only a name and can remove an added folder", async () => {

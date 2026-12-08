@@ -45,6 +45,10 @@ test("@core replies from Notes, Artifacts and the scheduler are read or refused 
     expect(parseNotes(Array.from({ length: 51 }, (_, at) => ({ id: `n${at}`, title: "", updatedAt: 0 })))).toBeUndefined();
     expect(parseArtifacts([{ sessionId: "s1", name: "plan", title: "Plan", updatedAt: 3, openComments: 2 }]))
         .toEqual([{ sessionId: "s1", name: "plan", title: "Plan", updatedAt: 3, openComments: 2 }]);
+    const iso = "2026-12-08T10:00:00.000Z";
+    expect(parseArtifacts([{ sessionId: "s1", name: "plan", title: "Plan", updatedAt: iso, openComments: 0 }]))
+        .toEqual([{ sessionId: "s1", name: "plan", title: "Plan", updatedAt: Date.parse(iso), openComments: 0 }]);
+    expect(parseArtifacts([{ sessionId: "s1", name: "plan", title: "Plan", updatedAt: "not a date" }])?.[0]?.updatedAt).toBe(0);
     expect(parseArtifacts([{ sessionId: "s1", name: "x".repeat(65), title: "Plan" }])).toBeUndefined();
     expect(parseSchedules([{ schedule_id: "daily", cron: "0 9 * * *", timezone: "UTC", address: "s1", next_run_at: "2026-12-04T09:00:00Z", enabled: false }]))
         .toEqual([{ id: "daily", cron: "0 9 * * *", timezone: "UTC", address: "s1", nextRunAt: "2026-12-04T09:00:00Z", enabled: false }]);

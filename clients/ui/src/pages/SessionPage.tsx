@@ -37,14 +37,10 @@ function SessionView({ bridge, route, pane, contentId, primary, center, visible,
     usePublishTabTitle(kind === "sidekick" ? route.title : named ?? route.title);
     const publish = useCallback((state: ConversationState) => {
         setNamed(state.title);
-        if (!primary) return;
-        publishActiveSession({ bridge, agentId: route.agentId, contentId, pane, ...state });
-        if (state.watch.failedReason === "not_found") missingRestoredSession(route.agentId);
+        publishActiveSession({ bridge, agentId: route.agentId, contentId, pane, ...state }, primary);
+        if (primary && state.watch.failedReason === "not_found") missingRestoredSession(route.agentId);
     }, [bridge, route.agentId, contentId, pane, primary, missingRestoredSession]);
-    useEffect(() => {
-        if (!primary) return undefined;
-        return () => clearActiveSession(contentId);
-    }, [contentId, primary]);
+    useEffect(() => () => clearActiveSession(contentId), [contentId]);
 
     return (
         <Conversation

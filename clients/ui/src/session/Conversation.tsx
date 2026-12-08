@@ -5,6 +5,9 @@ import { showTarget } from "../commands/show-target.ts";
 import { Composer } from "../composer/Composer.tsx";
 import { searchResultFindReady } from "../find/search-result.ts";
 import { useNoticePage } from "../pagepane/useNoticePage.ts";
+import { EmptyTranscript } from "../projects/ProjectStart.tsx";
+import { useOpenThreadTitles } from "../projects/names.ts";
+import { useProjectView } from "../projects/selection.ts";
 import type { DesktopBridge, SessionPane } from "../protocol/bridge.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
@@ -60,7 +63,7 @@ export interface ConversationProps {
 
 // One session's transcript, request cards and composer. The page and each Chat tab show it.
 export function Conversation({ bridge, agentId, contentId, pane, primary = pane === "main", center = pane === "main", visible = true, title: fallbackTitle, workspace, chat: fallbackChat, rail, onState, onHelpSelected }: ConversationProps) {
-    const { connection, refreshSessions } = useViewEnvironment();
+    const { connection, refreshSessions, getWorkRows } = useViewEnvironment();
     const connected = connection.phase === "attached";
     const { run, layout } = useWorkbench();
     const discoverShown = layout.locations.rightPane.visible
@@ -84,6 +87,16 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
         if (closedByHost()) reattach();
     }, [closedByHost, reattach]);
     const row = connection.sessionRows?.find((candidate) => candidate.id === agentId);
+    const projectView = useProjectView();
+    // A thread's title comes from the project's thread list, read from the loaded rows and one
+    // lookup for a thread outside them. Undefined when neither has a name.
+    const threadTitle = useOpenThreadTitles({
+        view: projectView,
+        coordinatorId: agentId,
+        rows: connection.sessionRows,
+        attached: connected,
+        request: getWorkRows,
+    });
     const folder = row === undefined || row.workspace.length === 0 ? workspace : row.workspace;
     const chat = row?.chat ?? fallbackChat;
     const scroller = usePinnedScroll();
@@ -147,13 +160,14 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
                         </button>
                     ) : null}
                     {blocks.length === 0 ? (
-                        watchOpening(watch) ? null : <p className="transcript-empty">Nothing has been said in this session yet.</p>
+                        watchOpening(watch) ? null : <EmptyTranscript agentId={agentId} contentId={contentId} />
                     ) : (
                         <SubagentCardsProvider parentId={agentId} blocks={blocks} enabled={primary}>
                             <Transcript
                                 sessionId={agentId}
                                 blocks={blocks}
                                 running={running}
+                                threadTitle={threadTitle}
                                 status={watch.status !== "idle" && holdsTurn(watch.requests) ? "waiting" : watch.status}
                                 {...(watch.retry === undefined ? {} : { retry: watch.retry })}
                                 {...(folder === undefined ? {} : { folder })}

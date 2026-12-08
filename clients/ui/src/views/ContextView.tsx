@@ -6,7 +6,8 @@ import { BranchIcon, FolderIcon, LaptopIcon } from "../components/Icons.tsx";
 import { useBranch } from "../composer/useBranch.ts";
 import { deviceLabel } from "../pages/devices.ts";
 import { folderName } from "../protocol/sessionGroups.ts";
-import { useActiveSession, type ActiveSession } from "../session/activeSession.ts";
+import { useProjectSession } from "../projects/followSession.ts";
+import { type ActiveSession } from "../session/activeSession.ts";
 import { requestCompaction } from "../session/compact.ts";
 import { canStart } from "../session/liveSession.ts";
 import { tokenCount } from "../session/notices.ts";
@@ -19,7 +20,7 @@ import type { ViewProps } from "./env.tsx";
 const DETAIL_LIMIT = 30;
 
 export function ContextView(props: ViewProps) {
-    const session = useActiveSession();
+    const session = useProjectSession();
     if (session === undefined) return <p className="view-empty">Open a session to see its context.</p>;
     return <ContextBody key={session.agentId} session={session} visible={props.visible} />;
 }
@@ -95,7 +96,7 @@ function ContextBody({ session, visible }: { readonly session: ActiveSession; re
                         setExpanded(new Set());
                     }
                     setContextExpanded(!contextExpanded);
-                }}>{contextExpanded ? "▾" : "▸"} Context</button></h3>
+                }}>{contextExpanded ? "▾" : "▸"} Context window</button></h3>
                 {contextExpanded ? <>{context === undefined || breakdown === undefined ? <p className="context-empty">No measurement yet.</p> : <>
                     <div className="context-view-summary" title="Percentages are of the whole context window"><span>{capacity === undefined ? tokenCount(context.tokens) + " tokens" : `${Math.round(context.tokens / capacity * 100)}% used`}</span><span>{capacity === undefined ? "" : `${tokenCount(context.tokens)} / ${tokenCount(capacity)}`}</span></div>
                     <p className="context-view-note">Total {context.estimated ? "estimated" : "measured"}{report.summary?.projection_available === false ? ". No category split in this snapshot." : `; category estimates${breakdown.partial ? " (partial)" : ""}.`}</p>

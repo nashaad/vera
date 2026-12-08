@@ -1,0 +1,71 @@
+import { useEffect, useSyncExternalStore } from "react";
+
+import type { ChatEntry } from "../chat/store.ts";
+import { chatTabs } from "../chat/store.ts";
+import { CONTENT_AREAS } from "../layout/model.ts";
+import type { ResolvedLayout } from "../layout/resolve.ts";
+import { useRouter } from "../pages/router.tsx";
+import { useWorkbench } from "../workbench/context.tsx";
+import { syncProjectForRoute } from "./open.ts";
+import { useLoadedProjects } from "./store.ts";
+import { clearProjectView, refreshProjectView, useProjectView } from "./selection.ts";
+import type { ProjectRowLookup } from "./threadRows.ts";
+
+// What an entry that has no session list row to read still knows about a session.
+function rowsFromOpenTabs(layout: ResolvedLayout, chats: ReadonlyMap<string, ChatEntry>): ProjectRowLookup {
+    return {
+        get: (id) => {
+            for (const area of CONTENT_AREAS) {
+                const session = layout.panes[area].tabs.find((tab) => tab.session?.agentId === id)?.session;
+                if (session !== undefined) return {
+                    id, name: session.title, workspace: session.folder ?? "", status: "idle", live: false, chat: session.chat,
+                };
+            }
+            for (const entry of chats.values()) {
+                if (entry.agentId !== id) continue;
+                return { id, name: entry.title, workspace: entry.folder ?? "", status: "idle", live: false, chat: entry.chat };
+            }
+            return undefined;
+        },
+    };
+}
+
+// Keeps the fixed project tabs tied to the center: they show while the coordinator chat is there, and a
+// session route opened from the list, search, recents or a restored tab opens its project the same way.
+export function ProjectViewSync() {
+    const { layout, dispatch } = useWorkbench();
+    const router = useRouter();
+    const center = layout.panes.center.activeTab;
+    const chats = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
+    const centerAgent = center === undefined ? undefined : chats.get(center.id)?.agentId ?? center.session?.agentId;
+    const stored = useProjectView();
+    const loaded = useLoadedProjects();
+    const project = stored === undefined
+        ? undefined
+        : loaded.projects.find((candidate) => candidate.id === stored.project.id) ?? stored.project;
+    useEffect(() => {
+        if (stored === undefined) return;
+        if (center === undefined || centerAgent !== stored.coordinatorId) clearProjectView();
+    }, [center, centerAgent, stored]);
+    useEffect(() => {
+        const result = syncProjectForRoute({
+            host: { layout, dispatch },
+            route: router.route,
+            projects: loaded.projects,
+            rows: rowsFromOpenTabs(layout, chats),
+            chats,
+            view: stored,
+        });
+        // A thread opened from outside its project leaves the coordinator in the center, so the page follows it.
+        const route = router.route;
+        if (result.kind === "thread" && route.kind === "session" && result.coordinator.id !== route.agentId) {
+            router.navigate({ kind: "session", agentId: result.coordinator.id, title: result.project.title });
+        }
+    }, [layout, dispatch, router, loaded.projects, chats, stored]);
+    useEffect(() => {
+        if (stored === undefined || project === undefined || project === stored.project) return;
+        refreshProjectView(project);
+    }, [stored, project]);
+    useEffect(() => () => clearProjectView(), []);
+    return null;
+}

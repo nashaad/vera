@@ -4,7 +4,7 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { parseOwnedSessions, parseProjectCreate, parseProjectList, parseProjectRecord, type ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
+import { parseOwnedSessions, parseProjectCreate, parseProjectDescription, parseProjectList, parseProjectRecord, type ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
 const listeners = new Map<string, (...args: unknown[]) => unknown>();
@@ -87,8 +87,9 @@ async function hostSocket(respond: (request: Record<string, unknown>, socket: So
     };
 }
 
-test("@core project requests accept list, get, create, add-folder, remove-folder, owned-sessions and a small plain body", () => {
+test("@core project requests accept list, get, create, add-folder, remove-folder, owned-sessions, get-description and a small plain body", () => {
     expect(isProjectRequest("owned-sessions", { session_ids: ["a"], within: 200 })).toBe(true);
+    expect(isProjectRequest("get-description", { project_id: "project-1" })).toBe(true);
     expect(isProjectRequest("owned-sessions", [])).toBe(false);
     expect(isProjectRequest("list", { limit: 50, sessions: true })).toBe(true);
     expect(isProjectRequest("get", { id: "project-1" })).toBe(true);
@@ -125,6 +126,16 @@ test("@core project create reply parser accepts a valid id", () => {
     expect(parseProjectCreate({})).toBeUndefined();
     expect(parseProjectCreate({ id: "" })).toBeUndefined();
     expect(parseProjectCreate(null)).toBeUndefined();
+});
+
+test("@core project description parser bounds text, version and time", () => {
+    expect(parseProjectDescription({ text: "## Goals\nShip", version: "abc", updated_at: 5 }))
+        .toEqual({ text: "## Goals\nShip", version: "abc", updated_at: 5 });
+    expect(parseProjectDescription({ text: "x".repeat(64 * 1024), version: "v", updated_at: 0 })).toBeDefined();
+    expect(parseProjectDescription({ text: "x".repeat(64 * 1024 + 1), version: "v", updated_at: 0 })).toBeUndefined();
+    expect(parseProjectDescription({ text: "x", version: "v".repeat(129), updated_at: 0 })).toBeUndefined();
+    expect(parseProjectDescription({ text: "x", version: "v", updated_at: -1 })).toBeUndefined();
+    expect(parseProjectDescription(null)).toBeUndefined();
 });
 
 test("@core coordinator start IPC maps ready, failure, and missing host replies", async () => {

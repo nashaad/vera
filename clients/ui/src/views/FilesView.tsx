@@ -6,7 +6,7 @@ import { CHAT_FOLDER_LABEL } from "../protocol/sessionGroups.ts";
 import { FILES_FIND_COMMAND, FILES_SAVE_COMMAND } from "../commands/keys.ts";
 import { useNewChatFolder } from "../composer/newChatFolder.ts";
 import { useRouter } from "../pages/router.tsx";
-import { useActiveSession } from "../session/activeSession.ts";
+import { useProjectSession } from "../projects/followSession.ts";
 import { subscribeFileOpen } from "../session/fileOpen.ts";
 import { windowsAbsolutePath } from "../session/windows-paths.ts";
 import { FilesTree, type FilesTreeModel } from "../session/FilesTree.tsx";
@@ -57,7 +57,7 @@ import {
 
 export function FilesView({ visible }: ViewProps) {
     const { route } = useRouter();
-    const session = useActiveSession();
+    const session = useProjectSession();
     const newChat = useNewChatFolder();
     const rightPane = useWorkbench().layout.locations.rightPane;
     const source = filesSource(route, session, newChat, rightPane);
