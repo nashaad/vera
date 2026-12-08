@@ -199,6 +199,12 @@ describe("subagents", () => {
         const background = { running: 3, children: ["a", "late", "late"], hasParent: false };
         expect(unlistedChildTitles(background, rows)).toEqual(["late"]);
     });
+
+    test("a title cut untrimmed at a space still matches the trimmed row name", () => {
+        const listed = [{ ...rows[0]!, name: "Implement mbp-376: a configurable center tab limit on" }];
+        const background = { running: 1, children: ["Implement mbp-376: a configurable center tab limit on "], hasParent: false };
+        expect(unlistedChildTitles(background, listed)).toEqual([]);
+    });
 });
 
 describe("session commands", () => {

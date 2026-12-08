@@ -44,9 +44,14 @@ export function runningChildCount(rows: readonly SessionRow[], parentId: string,
     return Math.max(listed, background?.children.length ?? 0);
 }
 
+// The host keeps an 80-character cut untrimmed while row names are trimmed, so both sides are normalized before matching.
+function comparableTitle(title: string): string {
+    return title.replace(/\s+/g, " ").trim();
+}
+
 // Running children the session reports by title but the listing does not carry.
 export function unlistedChildTitles(background: BackgroundAgents | undefined, rows: readonly SessionRow[]): string[] {
     if (background === undefined) return [];
-    const names = new Set(rows.map((row) => row.name));
-    return [...new Set(background.children.filter((title) => !names.has(title)))];
+    const names = new Set(rows.map((row) => comparableTitle(row.name)));
+    return [...new Set(background.children.map(comparableTitle).filter((title) => !names.has(title)))];
 }
