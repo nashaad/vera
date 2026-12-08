@@ -7,7 +7,7 @@ import { ModelPills } from "../models/ModelPills.tsx";
 import { useSessionModels } from "../models/useSessionModels.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { uiPlatform, windowsPathName } from "../session/windows-paths.ts";
-import { subscribeDrafts, takeDraft } from "../session/drafts.ts";
+import { subscribeDrafts, takeDraft, takeDraftNotice } from "../session/drafts.ts";
 import { stepAgentGate } from "../session/agentGate.ts";
 import { hasPendingPrompt, takePendingPrompt, type PendingPrompt } from "../session/pendingPrompt.ts";
 import { MessageAllSummary } from "../session/MessageAllSummary.tsx";
@@ -221,6 +221,8 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
             const draft = takeDraft(agentId);
             if (draft === undefined) return;
             setText((current) => (current.trim().length === 0 ? draft : `${current}\n${draft}`));
+            const draftNotice = takeDraftNotice(agentId);
+            if (draftNotice !== undefined) setNotice(draftNotice);
             setLanded((count) => count + 1);
         };
         land();

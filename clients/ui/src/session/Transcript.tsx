@@ -1,9 +1,7 @@
-import { Fragment, memo, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, memo, useMemo, useRef, useState, type MouseEvent } from "react";
 
-import { PROJECT_CHAT_FORWARDED_SOURCE } from "../../../../src/model/forwarded-source.ts";
 import { SESSION_COMMANDS } from "../commands/session-commands.ts";
 import { CheckIcon, ChevronRightIcon, CopyIcon, MoreIcon } from "../components/Icons.tsx";
-import { relativeTime } from "../protocol/sessions.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { type FileChange, latestChecklist } from "./changes.ts";
@@ -13,25 +11,18 @@ import { DiffRollup } from "./DiffRollup.tsx";
 import { estimateTokens, LiveStatus, TaskCard } from "./LiveStatus.tsx";
 import { DeliveryRow, NoticeRow, SubstitutionRow } from "./NoticeRows.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { exactWhen, formatWhen } from "./message-time.ts";
 import type { AgentRunStatus, Block, CompactionState, RetryState, ThoughtBlock } from "./model.ts";
 import { RunSegments } from "./SubagentCards.tsx";
 import { SentImageCards } from "./SentImageCards.tsx";
+import { UserMessage, forwardedLabel } from "./UserMessage.tsx";
+import type { MessageActionControls, MessageActionState, MessageActions } from "./useMessageActions.ts";
 import { keepTurns, type Run, type Turn, type TurnRender } from "./turns.ts";
 
 function formatSeconds(total: number): string {
     const seconds = Math.max(1, Math.round(total));
     if (seconds < 60) return `${seconds}s`;
     return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
-
-function formatWhen(at: number | undefined): string {
-    const age = relativeTime(at, Date.now());
-    if (age === "") return "";
-    return age === "now" ? "just now" : `${age} ago`;
-}
-
-function exactWhen(at: number | undefined): string | undefined {
-    return at === undefined ? undefined : new Date(at).toLocaleString();
 }
 
 // Seconds from the turn's prompt to its last recorded block, when both carry a time.
@@ -58,9 +49,11 @@ export interface TranscriptProps {
     readonly replyMenu?: boolean;
     // A compaction running inside the live turn takes the turn's status line.
     readonly compaction?: CompactionState;
+    readonly messageActions?: MessageActions;
+    readonly messageActionsBusy?: boolean;
 }
 
-export function Transcript({ sessionId, blocks, running, folder, status = "working", retry, replyMenu = false, compaction }: TranscriptProps) {
+export function Transcript({ sessionId, blocks, running, folder, status = "working", retry, replyMenu = false, compaction, messageActions, messageActionsBusy = false }: TranscriptProps) {
     const reasoning = useDesktopFlags().showReasoning === "on";
     const kept = useRef<ReadonlyMap<string, TurnRender>>(new Map());
     const renders = useMemo<readonly TurnRender[]>(() => {
@@ -86,6 +79,10 @@ export function Transcript({ sessionId, blocks, running, folder, status = "worki
                         retry={live ? retry : undefined}
                         compaction={live ? compaction : undefined}
                         replyMenu={replyMenu}
+                        messageActionControls={messageActions?.controls}
+                        messageActionState={messageActions?.state !== undefined && messageActions.state.block.key === render.turn.user?.key ? messageActions.state : undefined}
+                        messageActionPending={messageActions?.state !== undefined}
+                        messageActionsBusy={messageActionsBusy}
                     />
                 );
             })}
@@ -105,6 +102,10 @@ interface TurnViewProps {
     readonly retry: RetryState | undefined;
     readonly compaction: CompactionState | undefined;
     readonly replyMenu: boolean;
+    readonly messageActionControls?: MessageActionControls;
+    readonly messageActionState?: MessageActionState;
+    readonly messageActionPending: boolean;
+    readonly messageActionsBusy: boolean;
 }
 
 // Characters the turn has produced so far, reasoning included, for the status line's token estimate.
@@ -113,7 +114,7 @@ function writtenCharacters(turn: Turn): number {
     return turn.work.reduce((total, block) => total + (block.kind === "text" ? block.text.length : 0), answer) + turn.thoughtCharacters;
 }
 
-const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder, first, live, waiting, retry, compaction, replyMenu }: TurnViewProps) {
+const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder, first, live, waiting, retry, compaction, replyMenu, messageActionControls, messageActionState, messageActionPending, messageActionsBusy }: TurnViewProps) {
     const [open, setOpen] = useState(true);
     const seconds = turnSeconds(turn);
     const showWork = open || live;
@@ -125,10 +126,8 @@ const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder
         <div className="turn">
             {turn.user === undefined ? null : turn.user.brief !== undefined ? (
                 <BriefCard block={turn.user} brief={turn.user.brief} />
-            ) : first ? (
-                <div className="user-turn" data-find-entry={turn.user.entryId}>{forwardedLabel(turn.user.forwardedFrom)}{turn.user.text}<SentImageCards attachments={turn.user.attachments ?? []} /></div>
             ) : (
-                <div className="user-bubble-row"><div className="user-bubble" data-find-entry={turn.user.entryId}>{forwardedLabel(turn.user.forwardedFrom)}{turn.user.text}<SentImageCards attachments={turn.user.attachments ?? []} /></div></div>
+                <UserMessage block={turn.user} first={first} busy={messageActionsBusy} controls={messageActionControls} state={messageActionState} actionPending={messageActionPending} />
             )}
             {turn.work.length > 0 && !live ? (
                 <button type="button" className="working-head" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -166,12 +165,6 @@ const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder
         </div>
     );
 });
-
-function forwardedLabel(from: string | undefined): ReactNode {
-    return from === PROJECT_CHAT_FORWARDED_SOURCE
-        ? <div className="user-forwarded">Forwarded from project chat</div>
-        : null;
-}
 
 const BlockView = memo(function BlockView({ block, next }: { readonly block: Block; readonly next?: Block }) {
     switch (block.kind) {
@@ -252,8 +245,8 @@ function ReplyMenuButton({ text }: { readonly text: string }) {
     const open = (event: MouseEvent<HTMLButtonElement>): void => {
         const box = event.currentTarget.getBoundingClientRect();
         openMenu([
-            ...(text === "" ? [] : [{ kind: "item" as const, label: "Quote in Reply", command: SESSION_COMMANDS.quote, args: text }]),
-            { kind: "item", label: "Rewind or Fork…", command: SESSION_COMMANDS.rewind },
+            ...(text === "" ? [] : [{ kind: "item" as const, label: "Quote in Reply", command: SESSION_COMMANDS.quote, args: text, icon: "quote" as const }]),
+            { kind: "item", label: "Rewind or Fork…", command: SESSION_COMMANDS.rewind, icon: "rewind" },
         ], { x: box.left, y: box.bottom });
     };
     return (

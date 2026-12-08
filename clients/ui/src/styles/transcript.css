@@ -97,6 +97,105 @@
     border-radius: calc(var(--vera-radius-lg) + var(--vera-space));
 }
 
+.user-message {
+    position: relative;
+}
+
+.user-message-actions {
+    position: relative;
+    display: flex;
+    gap: calc(var(--vera-space) / 2);
+    align-items: center;
+    justify-content: flex-end;
+    margin: calc(var(--vera-space) * -3) 0 calc(var(--vera-space) * 3);
+}
+
+.user-message-actions .when {
+    margin-right: calc(var(--vera-space) * 2);
+    color: var(--vera-text-disabled);
+    font-size: calc(var(--vera-font-size) * 12.5 / 13);
+}
+
+.user-message-actions .icon-button {
+    width: calc(var(--vera-space) * 6);
+    height: calc(var(--vera-space) * 6);
+}
+
+.user-message-actions [aria-disabled="true"] {
+    color: var(--vera-text-disabled);
+    cursor: default;
+}
+
+.message-action-tooltip {
+    position: absolute;
+    z-index: 4;
+    right: 0;
+    bottom: calc(100% + var(--vera-space));
+    display: none;
+    box-sizing: border-box;
+    width: min(calc(var(--vera-space) * 72), 100%);
+    padding: calc(var(--vera-space) * 2.5) calc(var(--vera-space) * 3);
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+    line-height: 1.4;
+    text-align: left;
+    white-space: normal;
+    background: var(--vera-surface-raised);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius-lg);
+    pointer-events: none;
+}
+
+.message-action:hover .message-action-tooltip,
+.message-action:focus-visible .message-action-tooltip {
+    display: block;
+}
+
+body:has(.message-action:hover) .message-action:focus-visible:not(:hover) .message-action-tooltip {
+    display: none;
+}
+
+.message-action-tooltip-title {
+    display: block;
+    margin-bottom: var(--vera-space);
+    color: var(--vera-text);
+    font-size: var(--vera-font-size-body);
+    font-weight: 500;
+}
+
+.message-editor {
+    margin: calc(var(--vera-space) * 4) 0;
+    padding: calc(var(--vera-space) * 3);
+    background: var(--vera-surface-panel);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius-lg);
+}
+
+.message-editor textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: calc(var(--vera-space) * 24);
+    resize: vertical;
+    color: var(--vera-text);
+    font: inherit;
+    background: transparent;
+    border: 0;
+}
+
+.message-editor-footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--vera-space) * 2);
+    align-items: center;
+    justify-content: flex-end;
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-body);
+}
+
+.message-editor-footer span {
+    flex: 1 1 auto;
+}
+
 .sent-image-cards {
     display: flex;
     flex-wrap: wrap;

@@ -174,6 +174,23 @@ export function ComposeIcon({ className }: IconProps) {
     );
 }
 
+export function PencilIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="m4 20 4-.8L19 8.2a2.1 2.1 0 0 0-3-3L5 16.2 4 20Z" />
+            <path d="m14.5 6.7 3 3" />
+        </Icon>
+    );
+}
+
+export function QuoteIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="M10 7H6v5h4v5H6M18 7h-4v5h4v5h-4" />
+        </Icon>
+    );
+}
+
 export function SearchIcon({ className }: IconProps) {
     return (
         <Icon className={className}>
@@ -452,6 +469,15 @@ export function RewindIcon({ className }: IconProps) {
         <Icon className={className}>
             <path d="M20 11a8 8 0 1 0-2 6.5" />
             <path d="M20 5v6h-6" />
+        </Icon>
+    );
+}
+
+export function RewindArrowIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="M4 11a8 8 0 1 1 2.4 6" />
+            <path d="M4 4v7h7" />
         </Icon>
     );
 }

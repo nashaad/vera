@@ -343,6 +343,11 @@ export interface WithdrawalNoticeMessage {
     readonly text?: string;
 }
 
+export interface PromptAdmittedMessage {
+    readonly type: "prompt_admitted";
+    readonly requestId: string;
+}
+
 // From `prompt_admission` with status rejected, or from `prompt_rejected`.
 export interface PromptRefusedMessage {
     readonly type: "prompt_refused";
@@ -406,6 +411,7 @@ export type SessionMessage =
     | PromptQueueMessage
     | PromptWithdrawnMessage
     | WithdrawalNoticeMessage
+    | PromptAdmittedMessage
     | PromptRefusedMessage
     | ImageReplyMessage
     | UiRequestMessage
@@ -555,10 +561,13 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
             const text = str(value.text);
             return { type: "withdrawal_notice", requestId, key, ...(text === undefined ? {} : { text }) };
         }
-        case "prompt_admission":
+        case "prompt_admission": {
+            const requestId = str(value.requestId);
+            if (value.status === "accepted" && requestId !== undefined) return { type: "prompt_admitted", requestId };
             return value.status === "rejected"
-                ? refused(str(value.requestId), str(value.content), str(value.reason))
+                ? refused(requestId, str(value.content), str(value.reason))
                 : undefined;
+        }
         case "prompt_rejected":
             return refused(str(value.requestId), undefined, str(value.reason));
         case "image_attached": {

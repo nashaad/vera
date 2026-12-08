@@ -276,6 +276,8 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
                     ...(message.text === undefined ? {} : { text: message.text }),
                 }].slice(-MAX_WITHDRAWAL_EVENTS),
             };
+        case "prompt_admitted":
+            return { ...state, admittedPrompt: message.requestId };
         case "image_reply":
             return { ...state, images: [...state.images, message.reply].slice(-MAX_IMAGE_REPLIES) };
         case "prompt_refused": {

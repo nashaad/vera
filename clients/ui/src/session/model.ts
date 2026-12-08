@@ -375,6 +375,7 @@ export interface SessionWatch {
     readonly withdrawalNotices: readonly WithdrawalNotice[];
     // The last prompt the session would not take.
     readonly refused?: RefusedPrompt;
+    readonly admittedPrompt?: string;
     // Answers to this window's image attachments, newest last, capped at MAX_IMAGE_REPLIES.
     readonly images: readonly ImageReply[];
     // Approvals and questions still open, oldest first.

@@ -1046,6 +1046,25 @@ right. Under each message:
   which opens the same sheet as the session menu. A subagent's conversation in
   the Subagents tab has no `…` button.
 
+Your saved prompts have `Fork from here`, `Rewind to here` and `Edit` actions,
+including prompts loaded by scrolling back. Fork opens a new conversation before
+that prompt, with its text in the composer; the original conversation is not
+changed. Images on that prompt are not copied to the new composer.
+
+Rewind previews how many messages stay and are set aside, then asks for
+confirmation. The selected prompt is added to the composer without replacing
+an existing draft. Edit opens the prompt in place and shows how many later
+messages will be set aside. Save rewinds and sends the edited text; Cancel or
+Escape leaves the conversation unchanged. If the conversation changes before
+Save, the editor checks again and shows the new count before another Save. You
+can type while the preview is loading. If it fails, the editor keeps your text
+and offers `Retry preview`; a failed rewind preview shows a notice.
+Rewind and Edit do not roll back files, and are unavailable for prompts with
+images. All three actions wait while a turn, queued prompt or request is pending.
+If an edited message cannot be confirmed as sent after rewinding, its text is
+added to that session's composer with a notice. This recovery is kept in memory
+and does not survive an app restart.
+
 The page stays at the bottom as new steps arrive unless you have scrolled up.
 It opens with the newest page of history; `Show earlier messages` at the top
 loads the page before it. The page keeps at most 2,000 steps loaded. Past that,
