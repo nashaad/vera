@@ -237,8 +237,8 @@ const bridge: DesktopBridge = {
     reportFilesEditorFocus: (focused: boolean) => ipcRenderer.send(CHANNELS.filesEditorFocus, focused),
     openLocalPreview: async (root: string, path: string) => await ipcRenderer.invoke(CHANNELS.previewOpen, root, path),
     closeLocalPreview: (token: string) => ipcRenderer.send(CHANNELS.previewClose, token),
-    readModelSettings: async (workspace?: string) =>
-        (await ipcRenderer.invoke(CHANNELS.modelsRead, workspace)) as HostModelsResult,
+    readModelSettings: async (workspace?: string, sessionId?: string) =>
+        (await ipcRenderer.invoke(CHANNELS.modelsRead, workspace, sessionId)) as HostModelsResult,
     listProviders: async () => (await ipcRenderer.invoke(CHANNELS.providerList)) as ProviderListResult,
     saveProvider: async (input: ProviderSave) => (await ipcRenderer.invoke(CHANNELS.providerSave, input)) as ProviderResult,
     selectProviderModel: async (provider: string, model: string) =>
@@ -253,8 +253,8 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.providerSetEnabled, provider, enabled, workspace)) as HostModelsResult,
     operateModel: async (operation: ModelOperationKind, provider: string, model: string, workspace?: string) =>
         (await ipcRenderer.invoke(CHANNELS.modelOperate, operation, provider, model, workspace)) as ModelOperationResult,
-    setContextLimit: async (tokens: number | null, workspace?: string) =>
-        (await ipcRenderer.invoke(CHANNELS.contextLimitSet, tokens, workspace)) as HostModelsResult,
+    setContextLimit: async (tokens: number | null, workspace?: string, sessionId?: string) =>
+        (await ipcRenderer.invoke(CHANNELS.contextLimitSet, tokens, workspace, sessionId)) as HostModelsResult,
     readAssignments: async () => (await ipcRenderer.invoke(CHANNELS.assignmentsRead)) as AssignmentsResult,
     readIncludedExtensions: async () => (await ipcRenderer.invoke(CHANNELS.includedExtensionsRead)) as IncludedExtensionsResult,
     editAssignment: async (change: AssignmentChange) =>

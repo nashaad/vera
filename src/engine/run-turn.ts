@@ -503,6 +503,20 @@ export async function runHeadlessLoop(
                 ? (): AgentSnapshot | undefined =>
                     boundary.readState().selectedAgent
                 : undefined;
+    const readSubagentWindowSettings = () => {
+        const pushed = boundary.readState().subagentWindowSettings;
+        if (pushed === undefined) return readModelSettings?.() ?? {};
+        const parent = readModelSettings?.();
+        // Worker state carries only the limit; the catalog is the same list the
+        // child already reads from modelSettings.
+        const availableModels = pushed.availableModels ?? parent?.availableModels;
+        return {
+            ...(availableModels === undefined ? {} : { availableModels }),
+            ...(pushed.contextLimit === undefined
+                ? {}
+                : { contextLimit: pushed.contextLimit }),
+        };
+    };
     if (
         owned.sessionStore !== undefined
         && (
@@ -793,7 +807,7 @@ export async function runHeadlessLoop(
             get permissionModes() { return policy().permissionModes; },
             get permissionRules() { return policy().permissionRules; },
             readPool: () => readModelSettings?.()?.pooled ?? [],
-            readWindowSettings: () => readModelSettings?.() ?? {},
+            readWindowSettings: readSubagentWindowSettings,
             bindCompaction: () => owned.compaction,
             readToolResults: () => owned.toolResults,
             readPolicy: () => policy().subagentPolicy ?? {},

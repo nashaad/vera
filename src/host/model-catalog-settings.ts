@@ -4,6 +4,8 @@ import type { ProviderCatalogState } from "../providers/catalog-state.ts";
 export interface HostModelCatalogSettings extends ModelTurnSettings {
     readonly selectionCleared?: boolean;
     readonly providerCatalogs?: readonly ProviderCatalogState[];
+    /** Which context ceiling `contextLimit` is: a coordinator's own or the global one. */
+    readonly contextScope?: "coordinator" | "global";
 }
 
 export function providerCatalogsOf(settings: ModelTurnSettings | undefined): readonly ProviderCatalogState[] | undefined {

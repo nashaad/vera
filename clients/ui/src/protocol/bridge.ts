@@ -448,7 +448,8 @@ export interface DesktopBridge {
     messageSessions(sessionIds: readonly string[], text: string, origin: MessageSessionsOrigin): Promise<MessageSessionsResult>;
     contextReport(agentId: string, request: ContextReportRequest): Promise<ContextReportResult>;
     // The host's models, shortlist and connected providers for a folder, or the host's own folder.
-    readModelSettings(workspace?: string): Promise<HostModelsResult>;
+    // A session whose role is coordinator reports its own context ceiling.
+    readModelSettings(workspace?: string, sessionId?: string): Promise<HostModelsResult>;
     listProviders(): Promise<ProviderListResult>;
     saveProvider(input: ProviderSave): Promise<ProviderResult>;
     signInProvider(provider: string): Promise<ProviderResult>;
@@ -462,8 +463,9 @@ export interface DesktopBridge {
     setProviderEnabled(provider: string, enabled: boolean, workspace?: string): Promise<HostModelsResult>;
     // Adds a model to the shortlist, removes it, or probes it with a live request.
     operateModel(operation: ModelOperationKind, provider: string, model: string, workspace?: string): Promise<ModelOperationResult>;
-    // Sets the global context limit in tokens, or removes the override with null. The answer is the host's settings after the write.
-    setContextLimit(tokens: number | null, workspace?: string): Promise<HostModelsResult>;
+    // Sets the context limit in tokens, or removes the override with null. A project coordinator's
+    // session writes its project's key; every other session and no session write the global key.
+    setContextLimit(tokens: number | null, workspace?: string, sessionId?: string): Promise<HostModelsResult>;
     // The home's model assignments, read from its config.json by the shell rather than the host.
     readAssignments(): Promise<AssignmentsResult>;
     // Which included extensions config.json turns off. Each call runs one short task process.

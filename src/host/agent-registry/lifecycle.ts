@@ -310,6 +310,15 @@ export async function createWithKind(reg: AgentRegistry, options: CreateRegister
                     ...(readRoots === undefined || readRoots.length === 0
                         ? {}
                         : { readRoots }),
+                    // A root session records that its project role is known, so a
+                    // resume does not ask the projects extension for it.
+                    ...(options.projectRole !== undefined
+                        ? { projectRole: options.projectRole }
+                        : inherited?.parentId === undefined
+                                && inherited?.delegation === undefined
+                                && options.ephemeral !== true
+                            ? { projectRole: null }
+                            : {}),
                     ...(kind === "interactive"
                         && inherited?.parentId === undefined
                         && inherited?.delegation === undefined
@@ -340,6 +349,10 @@ export async function createWithKind(reg: AgentRegistry, options: CreateRegister
                 inherited?.parentId,
                 clientPromptRefusal,
                 options.ephemeral === true,
+                false,
+                "start",
+                false,
+                options.projectRole,
             );
             return agent;
         } catch (error) {

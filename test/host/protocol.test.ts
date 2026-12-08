@@ -154,6 +154,24 @@ test("host protocol parses identity requests and encodes responses", () => {
         expect(parseHostRequest(`{"type":"override_settings_update","patch":${patch}}`)).toBeUndefined();
     }
     expect(parseHostRequest('{"type":"override_settings_update"}')).toBeUndefined();
+    expect(parseHostRequest(JSON.stringify({
+        type: "override_settings_update",
+        patch: { contextLimit: 65_536 },
+        sessionId: "session-1_a",
+    }))).toEqual({
+        type: "override_settings_update",
+        patch: { contextLimit: 65_536 },
+        sessionId: "session-1_a",
+    });
+    for (const sessionId of ["", "../escape", "a/b", "a\u0000b", "-lead", "x".repeat(257)]) {
+        expect(parseHostRequest(JSON.stringify({
+            type: "override_settings_update",
+            patch: { contextLimit: 65_536 },
+            sessionId,
+        }))).toEqual({ type: "override_settings_update", patch: { contextLimit: 65_536 } });
+        expect(parseHostRequest(JSON.stringify({ type: "model_settings", sessionId })))
+            .toEqual({ type: "model_settings" });
+    }
     expect(parseHostRequest('{"type":"refresh_catalogs"}')).toEqual({
         type: "refresh_catalogs",
     });

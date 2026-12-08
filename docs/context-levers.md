@@ -162,8 +162,10 @@ not edit `compaction.ladder`.
 
 ### Change the context limit in the desktop
 
-Desktop **Settings > Context** has one control, **Context limit**. It is the
-same setting as **Context limit** in the terminal's **Overrides** screen. A
+Desktop **Settings > Context** has one control, named **Context limit** in most
+chats and **Coordinator context limit** in a coordinator chat. Outside a
+coordinator chat it is the same setting as **Context limit** in the terminal's
+**Overrides** screen. A
 list offers Auto and 8k, 16k, 32k, 64k, 128k, 200k, 256k and 512k, and
 **Default** removes your override so each model's own maximum applies. A limit
 already in `config.json` that is not one of those values is listed too, so the
@@ -171,6 +173,20 @@ list can show it. Beneath the control, the window shows the current value, set
 or default, and live or inert, in the same words as the status columns below.
 The desktop control covers the context limit only; the other levers are changed
 in the terminal.
+
+### Project coordinator context
+
+A project coordinator session does not read the global `context_limit`. It uses
+`projects.coordinator_context_limit` in `config.json` (default `400000`), capped
+by the model's known window; when the model's window is unknown the configured
+value is used. Only the coordinator session itself gets that ceiling. Threads,
+the subagents a coordinator spawns and every other session keep the global
+`context_limit`. Compaction triggers and targets stay fractions of the
+coordinator's effective window. The Settings > Context row of a coordinator
+session reads and writes this key; the same row in every other session reads and
+writes the global `context_limit`. The desktop row follows the chat Settings was
+opened over: a coordinator chat edits the coordinator key, and with no chat open
+it edits the global key.
 
 ### Read the status columns
 

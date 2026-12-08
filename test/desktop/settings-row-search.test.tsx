@@ -186,7 +186,7 @@ describe("settings rows and their rendering", () => {
         approvals: (rowId) => withEnvironment(highlight(rowId, createElement(ApprovalsSection))),
         providers: (rowId) => withHighlight(rowId, createElement("div", null, createElement(ProvidersSection), providerCards())),
         models: (rowId) => withHighlight(rowId, createElement(ModelsSection, { onProviders: () => undefined })),
-        context: (rowId) => withHighlight(rowId, createElement(ContextSection)),
+        context: (rowId) => withEnvironment(highlight(rowId, createElement(ContextSection))),
         search: (rowId) => withHighlight(rowId, createElement(SearchProvidersSection)),
         workspaces: (rowId) => withEnvironment(highlight(rowId, createElement(WorkspacesSection))),
         git: (rowId) => withEnvironment(highlight(rowId, createElement(GitSection))),

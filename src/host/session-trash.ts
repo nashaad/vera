@@ -7,7 +7,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sessionMetadataPath } from "../store/session-metadata.ts";
+import { sessionMetadataPath, sessionProjectRolePath } from "../store/session-metadata.ts";
 
 export interface SessionArtifacts {
     readonly sessionPath: string;
@@ -81,6 +81,7 @@ async function existingArtifacts(
     const candidates = [
         { path: artifacts.sessionPath, stagedName: "session.jsonl" },
         { path: sessionMetadataPath(artifacts.sessionPath), stagedName: "session.jsonl.metadata.json" },
+        { path: sessionProjectRolePath(artifacts.sessionPath), stagedName: "session.jsonl.project-role.json" },
         ...(artifacts.eventLogPath === undefined
             ? []
             : [{ path: artifacts.eventLogPath, stagedName: "events.jsonl" }]),

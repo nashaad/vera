@@ -12,6 +12,7 @@ import { ToolRuntime } from "../../tools/runtime.ts";
 import { asyncSubagentStartedText } from "../../tools/subagent-started.ts";
 import type { ApplyToolEffect, CloseSubagentEffect, MessageSubagentEffect, NotifyParentEffect, RegisteredTool, SpawnAsyncSubagentEffect, ToolEffectContext, ToolOutput } from "../../tools/types.ts";
 import { HOST_OWNED_COMMANDS, ReportedWorkerFailure, WorkerCapReachedError, cancelledSubagentConfiguration, defaultConcurrentWorkerCap, loopStateOf, requestedSubagentLabel, subagentResolutionLabel, unavailableSubagentConfiguration, workerExtensionsEnabled, workerOutcomeDetail } from "./helpers.ts";
+import { pushedStateKey } from "./pushed-state.ts";
 import { CHILD_TOOL_APPROVAL_TIMEOUT_MS, closeSubagentOutput, type PendingSubagentConfigurationBatch, type PendingSubagentLaunch, type RegisteredAgentEntry, type SessionBlockControl } from "./support.ts";
 import { recordDeliveryAndNotify } from "../delivery-notifier.ts";
 import { ResidentAgent, SessionBlockedError, type AgentAttachment } from "../resident-agent.ts";
@@ -50,8 +51,12 @@ export function pushWorkerState(reg: AgentRegistry, id: string): void {
         const entry = reg.agents.get(id);
         const worker = entry?.worker;
         if (worker === undefined || entry?.loopServices === undefined) return;
-        worker.pushState(loopStateOf(entry.loopServices));
+        const state = loopStateOf(entry.loopServices);
+        entry.pushedStateKey = pushedStateKey(reg, entry);
+        worker.pushState(state);
     }
+
+export { pushChangedWorkerState } from "./pushed-state.ts";
 
 export function pushWorkerStateEverywhere(reg: AgentRegistry): void {
         for (const id of reg.agents.keys()) reg.pushWorkerState(id);

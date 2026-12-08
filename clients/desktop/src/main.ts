@@ -98,6 +98,7 @@ import {
     operationArgument,
     readModels,
     refreshProvider,
+    sessionIdArgument,
     setProviderEnabled,
     workspaceArgument,
 } from "./model-requests.ts";
@@ -1027,8 +1028,10 @@ ipcMain.handle(CHANNELS.fileEditSave, async (event, agentId: unknown, file: unkn
 ipcMain.on(CHANNELS.filesEditorFocus, (event, focused: unknown) => {
     if (fromWindow(event) && typeof focused === "boolean") filesEditorFocused = focused;
 });
-ipcMain.handle(CHANNELS.modelsRead, (event, workspace: unknown) =>
-    fromWindow(event) ? readModels(hostSocketPath, workspaceArgument(workspace)) : undefined);
+ipcMain.handle(CHANNELS.modelsRead, (event, workspace: unknown, sessionId: unknown) =>
+    fromWindow(event)
+        ? readModels(hostSocketPath, workspaceArgument(workspace), sessionIdArgument(sessionId))
+        : undefined);
 ipcMain.handle(CHANNELS.catalogRefresh, (event, provider: unknown, workspace: unknown) => {
     const id = providerArgument(provider);
     if (!fromWindow(event) || id === undefined) return { ok: false, reason: "That is not a provider Vera knows." };
@@ -1109,10 +1112,10 @@ ipcMain.handle(CHANNELS.modelOperate, (event, operation: unknown, provider: unkn
     }
     return operateModel(hostSocketPath, kind, id, name, workspaceArgument(workspace));
 });
-ipcMain.handle(CHANNELS.contextLimitSet, (event, tokens: unknown, workspace: unknown) => {
+ipcMain.handle(CHANNELS.contextLimitSet, (event, tokens: unknown, workspace: unknown, sessionId: unknown) => {
     const valid = tokens === null || (typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens > 0);
     if (!fromWindow(event) || !valid) return { ok: false, reason: "That is not a context limit." };
-    return setContextLimit(hostSocketPath, tokens as number | null, workspaceArgument(workspace));
+    return setContextLimit(hostSocketPath, tokens as number | null, workspaceArgument(workspace), sessionIdArgument(sessionId));
 });
 ipcMain.handle(CHANNELS.assignmentsRead, (event) =>
     fromWindow(event) ? assignments.read() : { ok: false, reason: "That window cannot read assignments." });

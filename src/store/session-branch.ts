@@ -245,6 +245,8 @@ export async function createSessionBranch(
         ...(options.source.header.readRoots === undefined
             ? {}
             : { readRoots: options.source.header.readRoots }),
+        // A branch is its own session, not a member of the source's project.
+        projectRole: null,
     });
 
     try {

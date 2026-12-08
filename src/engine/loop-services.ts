@@ -197,6 +197,11 @@ export interface RunHeadlessLoopServices {
     readonly readPolicy?: () => LoopPolicy;
     readonly readToolOptions?: () => Readonly<Record<string, unknown>>;
     readonly readModelSettings?: () => ModelTurnSettings;
+    /** The window a spawned child derives its own limits from; absent means the session's own. */
+    readonly readSubagentWindowSettings?: () => Pick<
+        ModelTurnSettings,
+        "availableModels" | "contextLimit"
+    >;
     readonly readSelectedAgent?: () => AgentSnapshot | undefined;
     readonly loadAgents?: () => Promise<readonly AgentDefinition[]>;
     readonly readApprovalMode?: () => ApprovalMode;

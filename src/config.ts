@@ -316,6 +316,7 @@ export interface VeraConfig {
      */
     readonly prompt_contribution_order?: readonly string[];
     readonly experimental?: VeraExperimentalConfig;
+    readonly projects?: VeraProjectsConfig;
     readonly tool_results?: VeraToolResultsConfig;
     readonly prompt_cache?: VeraPromptCacheConfig;
     readonly event_log?: VeraEventLogConfig;
@@ -421,6 +422,18 @@ export interface VeraExperimentalConfig {
     readonly projects?: boolean;
 }
 
+export interface VeraProjectsConfig {
+    /**
+     * Context ceiling for coordinator sessions, in tokens. It defaults to
+     * 400000 and is capped by the model's known window. A coordinator never
+     * reads the global `context_limit`; threads and every other session do.
+     */
+    readonly coordinator_context_limit?: number;
+}
+
+/** The ceiling a coordinator gets when `projects.coordinator_context_limit` is unset. */
+export const DEFAULT_COORDINATOR_CONTEXT_LIMIT = 400_000;
+
 /**
  * Which row of the aging ladder a session uses. `auto` picks the row from the
  * resolved context window, which is what a session does when nothing is set.
@@ -492,6 +505,10 @@ export interface VeraConfigDefaultsPatch {
     readonly reasoning_effort?: ModelReasoningEffort | null;
     /** `null` returns context sizing to the model's declared maximum. */
     readonly context_limit?: number | null;
+    /** `null` returns the coordinator ceiling to the 400000 default. */
+    readonly projects?: {
+        readonly coordinator_context_limit?: number | null;
+    };
     readonly approval_mode?: ApprovalMode;
     /** Review settings, written whole. `null` removes them. */
     readonly reviewer?: VeraReviewerConfig | null;
@@ -985,6 +1002,9 @@ export function updateVeraConfigDefaults(
                     ? undefined
                     : patch.context_limit,
             }),
+        ...(patch.projects === undefined
+            ? {}
+            : { projects: patchedProjectSettings(current.projects, patch.projects) }),
         ...(patch.approval_mode === undefined
             ? {}
             : { approval_mode: patch.approval_mode }),
@@ -1577,6 +1597,8 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
     if (tui === undefined) return undefined;
     const desktop = parseDesktopConfig(config.desktop);
     if (desktop === undefined) return undefined;
+    const projects = parseProjectsConfig(config.projects);
+    if (projects === undefined) return undefined;
     const modelFeedUrl = parseModelFeedUrl(config.model_feed_url);
     if (config.model_feed_url !== undefined && modelFeedUrl === undefined) {
         return configProblem(
@@ -1758,6 +1780,7 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
         ...(config.tips === undefined ? {} : { tips }),
         ...(config.tui === undefined ? {} : { tui }),
         ...(config.desktop === undefined ? {} : { desktop }),
+        ...(config.projects === undefined ? {} : { projects }),
         ...(modelFeedUrl === undefined ? {} : { model_feed_url: modelFeedUrl }),
         ...(curatedModelsUrl === undefined
             ? {}
@@ -2356,6 +2379,30 @@ function parseExperimental(
     };
 }
 
+function parseProjectsConfig(value: unknown): VeraProjectsConfig | undefined {
+    if (value === undefined) {
+        return {};
+    }
+    if (!isPlainRecord(value)) {
+        return configProblem("projects", expectedValue("an object", value));
+    }
+    const limit = value.coordinator_context_limit;
+    if (limit === undefined) {
+        return {};
+    }
+    if (
+        typeof limit !== "number"
+        || !Number.isSafeInteger(limit)
+        || limit <= 0
+    ) {
+        return configProblem(
+            "projects.coordinator_context_limit",
+            expectedValue("a positive whole number of tokens", limit),
+        );
+    }
+    return { coordinator_context_limit: limit };
+}
+
 const PROMPT_CACHE_RETENTIONS: readonly CacheRetention[] = ["none", "short", "long"];
 
 function parsePromptCacheConfig(
@@ -2465,6 +2512,19 @@ function patchedToolResults(
     return Object.keys(merged).length === 0
         ? undefined
         : merged as VeraToolResultsConfig;
+}
+
+function patchedProjectSettings(
+    current: VeraProjectsConfig | undefined,
+    patch: { readonly coordinator_context_limit?: number | null },
+): VeraProjectsConfig | undefined {
+    const merged: { coordinator_context_limit?: number } = { ...current };
+    if (patch.coordinator_context_limit === null) {
+        delete merged.coordinator_context_limit;
+    } else if (patch.coordinator_context_limit !== undefined) {
+        merged.coordinator_context_limit = patch.coordinator_context_limit;
+    }
+    return Object.keys(merged).length === 0 ? undefined : merged;
 }
 
 function patchedCompaction(

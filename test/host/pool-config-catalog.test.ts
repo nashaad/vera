@@ -14,6 +14,7 @@ import * as globalServices from "../../src/host/pool/global-services.ts";
 import * as supervisor from "../../src/host/pool/supervisor.ts";
 import { requestHostIdentity } from "../../src/host/protocol.ts";
 import { startResidentHost, type ResidentHost } from "../../src/host/runtime.ts";
+import { updateOverridesThroughHost } from "../../src/host/model-settings-client.ts";
 
 socketTest("worker settings writes go through the host and catalog replies are cached", async () => {
     mkdirSync(join(tmpdir(), "vera-dev"), { recursive: true });
@@ -318,6 +319,110 @@ async function waitForPermissions(client: AttachedAgentClient, requestId: string
         const update = await client.receive(AbortSignal.timeout(15_000));
         if (update.type === "permissions" && update.requestId === requestId) return update;
         if (update.type === "permissions_rejected" && update.requestId === requestId) throw new Error("Permission request was rejected");
+    }
+}
+
+socketTest("a config edit in pooled mode pushes only sessions whose state changed", async () => {
+    mkdirSync(join(tmpdir(), "vera-dev"), { recursive: true });
+    const home = await mkdtemp(join(tmpdir(), "vera-dev", "h7cc-"));
+    const configPath = join(home, "config.json");
+    const initial = {
+        schema_version: 1 as const, provider: "stub", model: "stub-model", approval_mode: "auto" as const,
+        context_limit: 30_000, curated_models_url: "", providers: {
+            stub: { protocol: "openai-chat" as const, base_url: "http://127.0.0.1:9/v1", credential: "none" as const },
+        },
+    };
+    await writeFile(configPath, JSON.stringify(initial));
+    let configEvents = 0;
+    const sendEvent = ControlPeer.prototype.event;
+    const eventSpy = spyOn(ControlPeer.prototype, "event").mockImplementation(function (this: ControlPeer, event, value) {
+        if (event === "config_changed" && value === "config") configEvents += 1;
+        return sendEvent.call(this, event, value);
+    });
+    const clients: AttachedAgentClient[] = [];
+    const pids: number[] = [];
+    let host: ResidentHost | undefined;
+    let annexPid: number | undefined;
+    try {
+        host = await startResidentHost({ home, config: initial, processWorker: true, processWorkerCount: 2, skipStartupDiscovery: true });
+        annexPid = host.annexPid;
+        for (let index = 0; index < 2; index += 1) {
+            const identity = await requestHostIdentity(join(home, "runtime", `w${index}.sock`));
+            if (identity === undefined) throw new Error("Worker identity unavailable");
+            pids.push(identity.pid);
+        }
+        const coordinator = await host.registry.create({ workspace: home, projectRole: "coordinator" });
+        const coordinatorClient = await attachAgent({ socketPath: join(home, "runtime", "w0.sock"), agentId: coordinator.id });
+        clients.push(coordinatorClient);
+        expect((await coordinatorClient.receive()).type).toBe("history");
+        const plain = await createAgentThroughHost(host.server.socketPath, home);
+        const plainClient = await attachAgent({ socketPath: plain.location!.socket_path, agentId: plain.id });
+        clients.push(plainClient);
+        expect((await plainClient.receive()).type).toBe("history");
+
+        expect((await readSettingsStrictly(plainClient, "plain-before")).settings.contextLimit).toBe(30_000);
+        await readSettingsStrictly(coordinatorClient, "coordinator-before");
+
+        await host.registry.options.updateCoordinatorContextLimit?.(48_000);
+        await until(async () => configEvents >= 2);
+        expect((await readSettingsStrictly(coordinatorClient, "coordinator-after")).settings.contextLimit).toBe(48_000);
+        expect((await readSettingsStrictly(plainClient, "plain-after")).settings.contextLimit).toBe(30_000);
+        expect(JSON.parse(await readFile(configPath, "utf8"))).toMatchObject({
+            context_limit: 30_000,
+            projects: { coordinator_context_limit: 48_000 },
+        });
+        await expectNoUnsolicitedSettings(coordinatorClient);
+        await expectNoUnsolicitedSettings(plainClient);
+
+        await host.registry.options.updateApprovalDefault?.("auto");
+        await until(async () => configEvents >= 4);
+        expect((await readSettingsStrictly(plainClient, "plain-unrelated")).settings.contextLimit).toBe(30_000);
+        expect((await readSettingsStrictly(coordinatorClient, "coordinator-unrelated")).settings.contextLimit).toBe(48_000);
+        await expectNoUnsolicitedSettings(plainClient);
+        await expectNoUnsolicitedSettings(coordinatorClient);
+
+        const saved = await updateOverridesThroughHost(host.server.socketPath, { contextLimit: 40_000 });
+        expect(saved?.contextLimit).toBe(40_000);
+        await until(async () => configEvents >= 6);
+        expect((await readSettingsStrictly(plainClient, "plain-global")).settings.contextLimit).toBe(40_000);
+        expect((await readSettingsStrictly(coordinatorClient, "coordinator-global")).settings.contextLimit).toBe(48_000);
+        expect(JSON.parse(await readFile(configPath, "utf8"))).toMatchObject({
+            context_limit: 40_000,
+            projects: { coordinator_context_limit: 48_000 },
+        });
+        await expectNoUnsolicitedSettings(plainClient);
+        await expectNoUnsolicitedSettings(coordinatorClient);
+    } finally {
+        for (const client of clients) client.close();
+        try { await host?.close(); }
+        finally {
+            eventSpy.mockRestore();
+            try {
+                for (const pid of [...pids, ...(annexPid === undefined ? [] : [annexPid])]) expect(() => process.kill(pid, 0)).toThrow();
+            } finally { await rm(home, { recursive: true, force: true }); }
+        }
+    }
+}, 60_000);
+
+async function readSettingsStrictly(client: AttachedAgentClient, requestId: string) {
+    await client.send({ type: "get_model_settings", requestId });
+    while (true) {
+        const update = await client.receive(AbortSignal.timeout(15_000));
+        if (update.type === "model_settings") {
+            if (update.requestId === requestId) return update;
+            throw new Error(`Unsolicited model settings before ${requestId}`);
+        }
+        if (update.type === "model_settings_rejected" && update.requestId === requestId) throw new Error("Settings request was rejected");
+    }
+}
+
+async function expectNoUnsolicitedSettings(client: AttachedAgentClient) {
+    try {
+        const update = await client.receive(AbortSignal.timeout(400));
+        expect(update.type).not.toBe("model_settings");
+    } catch (error) {
+        if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) return;
+        throw error;
     }
 }
 

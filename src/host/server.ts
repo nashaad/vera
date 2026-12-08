@@ -326,16 +326,18 @@ export interface StartHostServerOptions {
     }>;
     readonly readModelSettings?: (
         workspace?: string,
-    ) => ModelTurnSettings | undefined;
+        sessionId?: string,
+    ) => ModelTurnSettings | undefined | Promise<ModelTurnSettings | undefined>;
     readonly refreshCatalog?: (
         provider: string,
         workspace?: string,
     ) => Promise<ModelTurnSettings | undefined>;
     readonly refreshCatalogs?: () => Promise<readonly CatalogRefreshOutcome[]>;
-    /** Writes the override patch (null clears every lever) and answers with the settings after it; rejects when the write is refused. */
+    /** Writes the override patch (null clears every lever) and answers with the settings after it; rejects when the write is refused. A sessionId routes a coordinator's contextLimit patch to its project key. */
     readonly updateOverrides?: (
         patch: OverrideSettingsPatch | null,
         workspace?: string,
+        sessionId?: string,
     ) => Promise<ModelTurnSettings | undefined>;
     readonly handleExtensionRequest?: ExtensionRequestHandler;
     readonly annexExtensionCalls?: AnnexExtensionCalls;
@@ -388,7 +390,7 @@ export interface StartHostServerOptions {
     readonly createAgent?: (
         options: Pick<
             CreateRegisteredAgentOptions,
-            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title"
+            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title" | "projectRole"
         >,
     ) => Promise<Pick<ResidentAgent, "id" | "workspace">>;
     readonly startProjectCoordinator?: (
@@ -1079,7 +1081,7 @@ function receiveConnection(
         | ((query: SessionSearchQuery) => Promise<SessionSearchResults>)
         | undefined,
     interactiveAttachments: AttachmentCoordinator,
-    readModelSettings: (workspace?: string) => ModelTurnSettings | undefined,
+    readModelSettings: (workspace?: string, sessionId?: string) => ModelTurnSettings | undefined | Promise<ModelTurnSettings | undefined>,
     refreshCatalog: ((
         provider: string,
         workspace?: string,
@@ -2070,7 +2072,7 @@ function receiveConnection(
         if (request?.type === "model_settings") {
             clearDeadline();
             finished = true;
-            const settings = readModelSettings(request.workspace);
+            const settings = await readModelSettings(request.workspace, request.sessionId);
             void send(
                 settings === undefined
                     ? {
@@ -2187,7 +2189,7 @@ function receiveConnection(
                 return;
             }
             const updateRequest = request;
-            void updateOverrides(updateRequest.patch, updateRequest.workspace).then(
+            void updateOverrides(updateRequest.patch, updateRequest.workspace, updateRequest.sessionId).then(
                 (settings) => send(
                     settings === undefined
                         ? { type: "override_settings_update_failed", reason: "unavailable" }

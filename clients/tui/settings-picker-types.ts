@@ -774,6 +774,7 @@ export function tuiModelAssignmentOptions(
     sessionModel?: string,
     sessionReasoningEffort?: ModelReasoningEffort,
     contextLimit?: number,
+    contextScope: "coordinator" | "global" = "global",
 ): readonly TuiSettingsPickerOption[] {
     return [
         {
@@ -793,13 +794,15 @@ export function tuiModelAssignmentOptions(
             value: CONTEXT_LIMIT_VALUE,
             label: "context limit",
             description: "",
-            group: "Global",
-            note: "The global ceiling Vera applies across models. Press ⏎ to change it.",
-            detailTitle: "context limit",
+            group: contextScope === "coordinator" ? "Coordinator" : "Global",
+            note: contextScope === "coordinator"
+                ? "This project's coordinator ceiling. Press ⏎ to change it."
+                : "The global ceiling Vera applies across models. Press ⏎ to change it.",
+            detailTitle: contextScope === "coordinator" ? "coordinator context limit" : "context limit",
             detailFacts: [[
                 "Limit",
                 contextLimit === undefined
-                    ? "Auto (model maximum)"
+                    ? contextScope === "coordinator" ? "Auto (project default)" : "Auto (model maximum)"
                     : formatContextLimitOption(contextLimit),
             ] as const],
             searchText: "context limit tokens window memory cap",

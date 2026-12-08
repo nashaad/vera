@@ -293,6 +293,17 @@ running. A running thread holds no `start_thread` grant for the folder; its
 session grant covers its plan only. Removal neither stops a thread running in
 that folder nor changes its access.
 
+The coordinator's own context window comes from
+`projects.coordinator_context_limit` in `config.json` (default `400000`), capped
+by the model's known window, instead of the global `context_limit`. Only the
+coordinator session itself gets that ceiling. Threads, the subagents a
+coordinator spawns and every other session keep the global `context_limit`.
+A new session records the role when it is created, so a resume keeps the
+ceiling without asking the projects extension. In a coordinator session, the
+Settings > Context row reads and writes `projects.coordinator_context_limit`;
+in every other session it reads and writes the global `context_limit`.
+Manual: [Context limits and compaction](context-levers.md).
+
 A coordinator works over a long horizon and does as much as it can through
 threads. It has fourteen tools: `start_thread`, `message_thread`,
 `read_thread`, `thread_status`, `close_thread`, `read_description`,

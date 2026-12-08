@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { SessionStore, readSessionIndexMetadata } from "../../src/store/session-store.ts";
-import { sessionMetadataPath } from "../../src/store/session-metadata.ts";
+import { sessionMetadataPath, sessionProjectRolePath, writeSessionArchived } from "../../src/store/session-metadata.ts";
 import { createSessionBranch } from "../../src/store/session-branch.ts";
 import { trashSessionArtifacts } from "../../src/host/session-trash.ts";
 import { rewriteSessionCwd } from "../../src/store/session-cwd.ts";
@@ -53,6 +53,84 @@ test("archive metadata is bounded and strictly parsed", async () => {
         await expect(readSessionIndexMetadata(path)).rejects.toThrow("Invalid session metadata");
         await expect(SessionStore.open(path)).rejects.toThrow("Invalid session metadata");
     }
+});
+
+test("archiving rewrites a corrupt or newer sidecar to the one-key shape", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "vera-archive-tolerant-"));
+    directories.push(directory);
+    const path = join(directory, "session.jsonl");
+    const store = await SessionStore.create(path, { sessionId: "tolerant", cwd: directory });
+    await store.materialize();
+    const sidecar = async () => JSON.parse(await readFile(sessionMetadataPath(path), "utf8"));
+
+    await writeFile(sessionMetadataPath(path), "{not json");
+    await writeSessionArchived(path, true);
+    expect(await sidecar()).toEqual({ archived: true });
+    expect((await SessionStore.open(path)).archived()).toBe(true);
+
+    await writeFile(sessionMetadataPath(path), JSON.stringify({
+        archived: false,
+        projectRole: "thread",
+        future: { shape: 1 },
+    }));
+    await writeSessionArchived(path, true);
+    expect(await sidecar()).toEqual({ archived: true });
+
+    await writeFile(sessionMetadataPath(path), JSON.stringify({
+        archived: false,
+        projectRole: "future-role",
+    }));
+    await writeSessionArchived(path, false);
+    expect(await sidecar()).toEqual({ archived: false });
+
+    await writeFile(sessionMetadataPath(path), " ".repeat(257));
+    await writeSessionArchived(path, true);
+    expect(await sidecar()).toEqual({ archived: true });
+});
+
+test("a migrated role never reaches the sidecar and survives a restart", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "vera-project-role-"));
+    directories.push(directory);
+    const path = join(directory, "session.jsonl");
+    const store = await SessionStore.create(path, { sessionId: "migrated", cwd: directory });
+    await store.materialize();
+    await store.setProjectRole("coordinator");
+
+    // Older builds throw on any sidecar that is not exactly one `archived` key.
+    const oldSidecarReader = async (): Promise<boolean> => {
+        const text = await readFile(sessionMetadataPath(path), "utf8").catch(() => undefined);
+        if (text === undefined) return false;
+        const value: unknown = JSON.parse(text);
+        if (typeof value !== "object" || value === null || Array.isArray(value)
+            || typeof Reflect.get(value, "archived") !== "boolean"
+            || Object.keys(value).length !== 1) {
+            throw new Error("Invalid session metadata");
+        }
+        return Reflect.get(value, "archived") as boolean;
+    };
+    // A migrated role leaves no sidecar behind at all.
+    expect(await oldSidecarReader()).toBe(false);
+
+    const reopened = await SessionStore.open(path);
+    expect(reopened.projectRole()).toBe("coordinator");
+    await reopened.setArchived(true);
+    expect(await oldSidecarReader()).toBe(true);
+    expect(await SessionStore.open(path).then((store) => store.projectRole())).toBe("coordinator");
+
+    await reopened.setProjectRole(null);
+    expect(await SessionStore.open(path).then((store) => store.projectRole())).toBeNull();
+
+    const bundle = join(directory, "trash-copy");
+    await reopened.setProjectRole("coordinator");
+    await trashSessionArtifacts({ sessionPath: path, attachmentsPath: `${path}.attachments`, filesPath: join(directory, "files") }, {
+        moveToTrash: async ([staged]) => { await cp(staged!, bundle, { recursive: true }); },
+    });
+    expect(await readFile(sessionProjectRolePath(path), "utf8").catch(() => undefined)).toBeUndefined();
+    expect(await readFile(path, "utf8").catch(() => undefined)).toBeUndefined();
+    await cp(join(bundle, "session.jsonl"), path);
+    await cp(join(bundle, "session.jsonl.metadata.json"), sessionMetadataPath(path));
+    await cp(join(bundle, "session.jsonl.project-role.json"), sessionProjectRolePath(path));
+    expect(await SessionStore.open(path).then((restored) => restored.projectRole())).toBe("coordinator");
 });
 
 test("clone starts unarchived and trash bundles and restores metadata", async () => {

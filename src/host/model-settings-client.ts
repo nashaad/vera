@@ -5,6 +5,7 @@ import { connectHost } from "./connection.ts";
 export async function readModelSettingsThroughHost(
     socketPath: string,
     workspace?: string,
+    sessionId?: string,
     responseTimeoutMs = 2_000,
 ): Promise<HostModelCatalogSettings | undefined> {
     const connection = await connectHost({ socketPath });
@@ -12,6 +13,7 @@ export async function readModelSettingsThroughHost(
         await connection.send({
             type: "model_settings",
             ...(workspace === undefined ? {} : { workspace }),
+            ...(sessionId === undefined ? {} : { sessionId }),
         });
         const response = await connection.receiveWithin(
             responseTimeoutMs,
@@ -69,6 +71,7 @@ export async function updateOverridesThroughHost(
     socketPath: string,
     patch: OverrideSettingsPatch | null,
     workspace?: string,
+    sessionId?: string,
     responseTimeoutMs = 10_000,
 ): Promise<HostModelCatalogSettings | undefined> {
     const connection = await connectHost({ socketPath });
@@ -77,6 +80,7 @@ export async function updateOverridesThroughHost(
             type: "override_settings_update",
             patch,
             ...(workspace === undefined ? {} : { workspace }),
+            ...(sessionId === undefined ? {} : { sessionId }),
         });
         const response = await connection.receiveWithin(
             responseTimeoutMs,
