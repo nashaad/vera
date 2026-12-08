@@ -77,6 +77,11 @@ export interface SentImage {
     readonly name?: string;
 }
 
+// Mirrors the host's ThreadBrief; the shared UI never imports host source.
+export interface ThreadBrief {
+    readonly descriptionPath: string;
+}
+
 export interface UserBlock {
     readonly kind: "user";
     readonly key: string;
@@ -84,6 +89,7 @@ export interface UserBlock {
     readonly text: string;
     readonly attachments?: readonly SentImage[];
     readonly forwardedFrom?: string;
+    readonly brief?: ThreadBrief;
     readonly at?: number;
 }
 

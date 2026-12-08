@@ -3,6 +3,7 @@ import type { RegisteredToolDefinition, ToolOutput } from "../tools/types.ts";
 import { randomUUID } from "node:crypto";
 import type { HostModelCatalogSettings } from "./model-catalog-settings.ts";
 import type { WorkRowFacts } from "./protocol.ts";
+import type { ThreadBrief } from "../model/types.ts";
 
 import { AsyncQueue } from "../engine/async-queue.ts";
 import {
@@ -434,6 +435,7 @@ export class ResidentAgent {
         releaseHeld = false,
         forwarded?: { readonly content: string; readonly from: string },
         sourceAgentId?: string,
+        brief?: ThreadBrief,
     ): void {
         if (this.isClosed || this.terminalFailure !== undefined) {
             throw new ResidentAgentClosedError();
@@ -459,6 +461,7 @@ export class ResidentAgent {
                         ? {}
                         : { forwarded: { ...forwarded } }),
                     ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
+                    ...(brief === undefined ? {} : { brief: { ...brief } }),
                 },
                 countsTowardLimit: true,
             });

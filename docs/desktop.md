@@ -650,7 +650,11 @@ Nine views ship with the app:
   open in the center stays where it sits and is not brought to the front,
   while one in the right pane is. Artifacts opens even when the window has no
   Artifacts page yet, and the frame shows its own state: loading, not available
-  with the reason, or not found. A project with no coordinator opens nothing. A session-only Artifacts page shows the session's
+  with the reason, or not found. A project with no coordinator opens nothing. A thread's opening message from
+  its coordinator is a card headed `Brief from coordinator` that holds the
+  brief text and a `Project description` chip; the chip opens the project's
+  `description.md` with the system's default application. Long words in a
+  message wrap, and the chat does not scroll sideways. A session-only Artifacts page shows the session's
   newest artifact and switches among that session's artifacts; with none it
   shows `No artifacts yet. An artifact appears here when an agent writes one
   with artifact_write.`

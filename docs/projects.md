@@ -254,6 +254,16 @@ description tool and no write right. A project made before this version may not
 have the file: the path is still sent, and the thread's read returns its normal
 missing-file error.
 
+The same message is stored with a `brief` marker that holds that path as
+`descriptionPath`, and the transcript sends it on the thread's `user` history
+entry and `user_prompt` update. Only the opening message has it: a
+`message_thread` message carries `sourceAgentId` alone. The marker is not part
+of the text the model reads. The desktop shows a message with the marker as a
+card headed `Brief from coordinator`, with the brief text and the path as a
+`Project description` chip that opens the file with the system's default
+application. A thread started before this version shows its opening message as
+an ordinary one.
+
 Thread plans are internal. `plan.md` stays at the project's `plan_path` and no
 prompt mentions it.
 

@@ -236,6 +236,7 @@ function parseKnownAgentUpdate(
         return typeof update.content === "string"
                 && isOptionalAttachments(update.attachments)
                 && isOptionalNonEmptyString(update.forwarded_from)
+                && isOptionalThreadBrief(update.brief)
             ? value as AgentUpdate
             : undefined;
     }
@@ -1123,7 +1124,8 @@ function isTranscriptEntry(value: unknown): value is TranscriptEntry {
     if (entry?.kind === "user") {
         return typeof entry.text === "string"
             && isOptionalAttachments(entry.attachments)
-            && isOptionalNonEmptyString(entry.forwarded_from);
+            && isOptionalNonEmptyString(entry.forwarded_from)
+            && isOptionalThreadBrief(entry.brief);
     }
     if (entry?.kind === "assistant" || entry?.kind === "reasoning") {
         return typeof entry.text === "string";
@@ -1338,6 +1340,14 @@ function isUserAuthorization(value: unknown): boolean {
 function isOptionalNonEmptyString(value: unknown): boolean {
     return value === undefined
         || (typeof value === "string" && value.length > 0);
+}
+
+function isOptionalThreadBrief(value: unknown): boolean {
+    if (value === undefined) return true;
+    const brief = asRecord(value);
+    return brief !== undefined
+        && typeof brief.descriptionPath === "string"
+        && brief.descriptionPath.length > 0;
 }
 
 function isModelReasoningEffort(value: unknown): boolean {

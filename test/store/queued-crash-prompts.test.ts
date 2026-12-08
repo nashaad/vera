@@ -104,6 +104,90 @@ test("sourceAgentId survives committed messages and queued prompts across reopen
     }
 });
 
+test("a thread brief survives a reopen on the committed message and an invalid one is refused", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-brief-"));
+    const path = join(root, "crow.jsonl");
+    try {
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "Do the work." }],
+            sourceAgentId: "coordinator-1",
+            brief: { descriptionPath: "/home/crow/description.md" },
+        }, { turnStart: true });
+        await expect(store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "Again." }],
+            brief: { descriptionPath: "" },
+        })).rejects.toThrow();
+        const reopened = await SessionStore.open(path);
+        expect(reopened.messages()).toEqual([{
+            role: "user",
+            content: [{ type: "text", text: "Do the work." }],
+            sourceAgentId: "coordinator-1",
+            brief: { descriptionPath: "/home/crow/description.md" },
+        }]);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a thread brief survives crash replay as a queued prompt and as an unanswered prompt", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-brief-replay-"));
+    const path = join(root, "crow.jsonl");
+    const brief = { descriptionPath: "/home/crow/projects/proj_1/description.md" };
+    try {
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "Carry on." }],
+            sourceAgentId: "coordinator-1",
+        }, { turnStart: true });
+        await store.appendQueuedPrompt("brief", {
+            content: "Count to ten.\nProject description: /home/crow/projects/proj_1/description.md",
+            sourceAgentId: "coordinator-1",
+            brief,
+        });
+        const reopened = await SessionStore.open(path);
+        expect(reopened.queuedPrompts()).toEqual([expect.objectContaining({ id: "brief", brief })]);
+        expect(await reopened.repairCrashedTurn()).toBe(true);
+        expect((await SessionStore.open(path)).unsentPrompts()).toEqual([
+            { content: "Carry on.", sourceAgentId: "coordinator-1" },
+            {
+                content: "Count to ten.\nProject description: /home/crow/projects/proj_1/description.md",
+                sourceAgentId: "coordinator-1",
+                brief,
+            },
+        ]);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+    const startedRoot = await mkdtemp(join(tmpdir(), "vera-brief-started-"));
+    const second = join(startedRoot, "crow.jsonl");
+    try {
+        const store = await SessionStore.create(second, { sessionId: "crow", cwd: startedRoot });
+        await store.appendQueuedPrompt("started", {
+            content: "Count to ten.",
+            sourceAgentId: "coordinator-1",
+            brief,
+        });
+        await store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "Count to ten." }],
+            sourceAgentId: "coordinator-1",
+            brief,
+        }, { turnStart: true, queuedPromptId: "started" });
+        const reopened = await SessionStore.open(second);
+        expect(reopened.messages().at(-1)).toMatchObject({ brief });
+        expect(await reopened.repairCrashedTurn()).toBe(true);
+        expect((await SessionStore.open(second)).unsentPrompts()).toEqual([
+            { content: "Count to ten.", sourceAgentId: "coordinator-1", brief },
+        ]);
+    } finally {
+        await rm(startedRoot, { recursive: true, force: true });
+    }
+});
+
 test("repair drops a dangling forwarded message when the queued prompt has the same words", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-queue-forwarded-duplicate-"));
     const path = join(root, "crow.jsonl");

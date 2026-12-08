@@ -160,6 +160,7 @@ async function startThread(
                 ? undefined
                 : { content: forwarded, from: PROJECT_CHAT_FORWARDED_SOURCE },
             callerId,
+            { descriptionPath },
         );
         return success(JSON.stringify({
             thread_id: threadId,

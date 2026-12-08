@@ -18,6 +18,7 @@ export function foldLive(live: readonly Block[], message: LiveMessage): readonly
                 ...(message.forwarded_from === undefined
                     ? {}
                     : { forwardedFrom: message.forwarded_from }),
+                ...(message.brief === undefined ? {} : { brief: message.brief }),
             }];
         case "assistant_thinking":
             return addThinking(live, message.text);

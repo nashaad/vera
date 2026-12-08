@@ -65,6 +65,12 @@ export interface UserMessage {
     readonly forwardedFrom?: string;
     /** The session that sent this as a prompt rather than the person typing it. */
     readonly sourceAgentId?: string;
+    /** Marks the opening message of a project thread, written by its coordinator. Stored for clients; the model never reads it. */
+    readonly brief?: ThreadBrief;
+}
+
+export interface ThreadBrief {
+    readonly descriptionPath: string;
 }
 
 export interface ModelInputUserMessage {

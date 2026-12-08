@@ -8,6 +8,7 @@ import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { type FileChange, latestChecklist } from "./changes.ts";
 import { copyText } from "./copyText.ts";
+import { BriefCard } from "./BriefCard.tsx";
 import { DiffRollup } from "./DiffRollup.tsx";
 import { estimateTokens, LiveStatus, TaskCard } from "./LiveStatus.tsx";
 import { DeliveryRow, NoticeRow, SubstitutionRow } from "./NoticeRows.tsx";
@@ -122,7 +123,9 @@ const TurnView = memo(function TurnView({ turn, sessionId, rollups, runs, folder
     const checklist = live ? latestChecklist(turn.work) : undefined;
     return (
         <div className="turn">
-            {turn.user === undefined ? null : first ? (
+            {turn.user === undefined ? null : turn.user.brief !== undefined ? (
+                <BriefCard block={turn.user} brief={turn.user.brief} />
+            ) : first ? (
                 <div className="user-turn" data-find-entry={turn.user.entryId}>{forwardedLabel(turn.user.forwardedFrom)}{turn.user.text}<SentImageCards attachments={turn.user.attachments ?? []} /></div>
             ) : (
                 <div className="user-bubble-row"><div className="user-bubble" data-find-entry={turn.user.entryId}>{forwardedLabel(turn.user.forwardedFrom)}{turn.user.text}<SentImageCards attachments={turn.user.attachments ?? []} /></div></div>
@@ -173,6 +176,7 @@ function forwardedLabel(from: string | undefined): ReactNode {
 const BlockView = memo(function BlockView({ block, next }: { readonly block: Block; readonly next?: Block }) {
     switch (block.kind) {
         case "user":
+            if (block.brief !== undefined) return <BriefCard block={block} brief={block.brief} />;
             return <div className="user-bubble-row"><div className="user-bubble" data-find-entry={block.entryId}>{forwardedLabel(block.forwardedFrom)}{block.text}<SentImageCards attachments={block.attachments ?? []} /></div></div>;
         case "thought":
             return <Thought block={block} next={next} />;

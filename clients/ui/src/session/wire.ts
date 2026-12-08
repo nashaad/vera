@@ -9,6 +9,7 @@ import type {
     QueuedPrompt,
     RetryState,
     SentImage,
+    ThreadBrief,
     TimelineReply,
     UsageRow,
 } from "./model.ts";
@@ -48,6 +49,7 @@ export interface UserEntry extends EntryBase {
     readonly kind: "user";
     readonly text: string;
     readonly attachments?: readonly SentImage[];
+    readonly brief?: ThreadBrief;
 }
 
 export interface AssistantEntry extends EntryBase {
@@ -194,6 +196,7 @@ export interface UserPromptMessage {
     readonly content: string;
     readonly attachments?: readonly SentImage[];
     readonly forwarded_from?: string;
+    readonly brief?: ThreadBrief;
 }
 
 export interface AssistantDeltaMessage {
@@ -699,6 +702,7 @@ function parseLive(type: string, value: Fields): LiveMessage | undefined {
                 ...(isForwardedSource(value.forwarded_from)
                     ? { forwarded_from: value.forwarded_from }
                     : {}),
+                ...briefOf(value.brief),
             };
         }
         case "assistant_delta": {
@@ -791,6 +795,7 @@ function parseEntry(raw: unknown): WireEntry {
                 ...(isForwardedSource(raw.forwarded_from)
                     ? { forwardedFrom: raw.forwarded_from }
                     : {}),
+                ...briefOf(raw.brief),
             };
         }
         case "assistant":
@@ -900,6 +905,11 @@ function stringArrayOf(value: unknown): string[] | undefined {
 
 function isForwardedSource(value: unknown): value is string {
     return typeof value === "string" && value.length > 0;
+}
+
+function briefOf(value: unknown): { brief?: ThreadBrief } {
+    if (!isRecord(value) || typeof value.descriptionPath !== "string" || value.descriptionPath.length === 0) return {};
+    return { brief: { descriptionPath: value.descriptionPath } };
 }
 
 function forwardedOf(value: unknown): { forwarded?: { content: string; from: string } } {

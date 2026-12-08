@@ -30,7 +30,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 
 import type { AgentSnapshot } from "../agents/snapshot.ts";
-import type { AssistantMessage, ModelMessage, ModelUsage, StopCause } from "../model/types.ts";
+import type { AssistantMessage, ModelMessage, ModelUsage, StopCause, ThreadBrief } from "../model/types.ts";
 import { assertToolCallsPaired } from "../model/tool-pairing.ts";
 import {
     assembleAgedToolResults,
@@ -151,6 +151,7 @@ export interface UnsentPrompt {
         readonly from: string;
     };
     readonly sourceAgentId?: string;
+    readonly brief?: ThreadBrief;
 }
 
 export interface RecentSessionMessage {
@@ -1557,6 +1558,7 @@ export class SessionStore {
                 ...(snapshot.sourceAgentId === undefined
                     ? {}
                     : { sourceAgentId: snapshot.sourceAgentId }),
+                ...(snapshot.brief === undefined ? {} : { brief: { ...snapshot.brief } }),
             };
             if (this.projection.knownQueuedPromptIds.has(entry.id)) {
                 throw new Error("Cannot append an invalid or duplicate queued prompt");
@@ -1597,11 +1599,12 @@ export class SessionStore {
                 && (this.projection.indexedLive && headId !== null
                     ? this.recordIndex.leavesTurnOpen(this.recordIndex.messageRecord(headId)!)
                     : turnOpenAtTail(head === undefined ? [] : [head], this.projection.harnessMessageEntries));
-            const queuedPrompts = this.queuedPrompts().map(({ content, attachmentIds, forwarded, sourceAgentId }) => ({
+            const queuedPrompts = this.queuedPrompts().map(({ content, attachmentIds, forwarded, sourceAgentId, brief }) => ({
                 content,
                 ...(attachmentIds === undefined ? {} : { attachmentIds }),
                 ...(forwarded === undefined ? {} : { forwarded: { ...forwarded } }),
                 ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
+                ...(brief === undefined ? {} : { brief: { ...brief } }),
             }));
             if (!turnOpen && queuedPrompts.length === 0) return false;
             this.requireActive();
@@ -1678,6 +1681,9 @@ export class SessionStore {
                         ...(message.sourceAgentId === undefined
                             ? {}
                             : { sourceAgentId: message.sourceAgentId }),
+                        ...(message.brief === undefined
+                            ? {}
+                            : { brief: { ...message.brief } }),
                     },
                 });
                 forwarded = undefined;
@@ -4791,6 +4797,7 @@ function isUnsentPrompt(value: unknown): value is UnsentPrompt {
                 && typeof value.forwarded.content === "string"
                 && typeof value.forwarded.from === "string"
                 && value.forwarded.from.length > 0))
+        && (value.brief === undefined || isThreadBrief(value.brief))
         && (value.sourceAgentId === undefined
             || (typeof value.sourceAgentId === "string"
                 && value.sourceAgentId.length > 0))
@@ -4799,6 +4806,12 @@ function isUnsentPrompt(value: unknown): value is UnsentPrompt {
             && Array.isArray(value.attachmentIds)
             && value.attachmentIds.length > 0)
         && !(value.content.length === 0 && value.sourceAgentId !== undefined);
+}
+
+function isThreadBrief(value: unknown): boolean {
+    return isRecord(value)
+        && typeof value.descriptionPath === "string"
+        && value.descriptionPath.length > 0;
 }
 
 function isPersonPrompt(message: ModelMessage): boolean {
@@ -5524,6 +5537,7 @@ function isModelMessage(value: unknown): value is ModelMessage {
             && (message.sourceAgentId === undefined
                 || (typeof message.sourceAgentId === "string"
                     && message.sourceAgentId.length > 0))
+            && (message.brief === undefined || isThreadBrief(message.brief))
             && (message.compactionBarrier === undefined
                 || typeof message.compactionBarrier === "boolean")
             && (message.arrivedDuringTurn === undefined

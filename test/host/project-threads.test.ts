@@ -29,6 +29,7 @@ interface SentPrompt {
     content: string;
     forwarded?: { content: string; from: string };
     sourceAgentId?: string;
+    brief?: { descriptionPath: string };
 }
 
 function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
@@ -40,7 +41,7 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
     const agents = new Map<string, {
         store: SessionStore;
         agent: {
-            sendPrompt: (content: string, release?: boolean, forwarded?: SentPrompt["forwarded"], sourceAgentId?: string) => void;
+            sendPrompt: (content: string, release?: boolean, forwarded?: SentPrompt["forwarded"], sourceAgentId?: string, brief?: SentPrompt["brief"]) => void;
             failed: boolean;
             status: string;
             closed: boolean;
@@ -140,12 +141,13 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
         agents.set(id, {
             store,
             agent: {
-                sendPrompt: (content, _release, forwarded, sourceAgentId) => {
+                sendPrompt: (content, _release, forwarded, sourceAgentId, brief) => {
                     beforeSend?.();
                     prompts.push({
                         content,
                         ...(forwarded === undefined ? {} : { forwarded }),
                         ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
+                        ...(brief === undefined ? {} : { brief }),
                     });
                 },
                 failed: false,
@@ -208,12 +210,13 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
                 agents.set(id, {
                     store,
                     agent: {
-                        sendPrompt: (content, _release, forwarded, sourceAgentId) => {
+                        sendPrompt: (content, _release, forwarded, sourceAgentId, brief) => {
                             beforeSend?.();
                             prompts.push({
                                 content,
                                 ...(forwarded === undefined ? {} : { forwarded }),
                                 ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
+                                ...(brief === undefined ? {} : { brief }),
                             });
                         },
                         failed: false,
@@ -331,6 +334,7 @@ test("@core start_thread adds the thread, grants its plan, and sends forwarded w
         content: `Do the work.\nProject description: ${join(h.root, "description.md")}`,
         forwarded: { content: "Please fix the crow.", from: "project_chat" },
         sourceAgentId: h.coordinatorId,
+        brief: { descriptionPath: join(h.root, "description.md") },
     }]);
     const thread = h.agents.get(payload.thread_id)!;
     const grants = thread.store.permissionGrants();
@@ -358,10 +362,12 @@ test("@core start_thread keeps the description path directly below the brief", a
     expect(h.sent.get(endingWithNewline)).toEqual([{
         content: expected,
         sourceAgentId: h.coordinatorId,
+        brief: { descriptionPath: join(h.root, "description.md") },
     }]);
     expect(h.sent.get(endingWithout)).toEqual([{
         content: expected,
         sourceAgentId: h.coordinatorId,
+        brief: { descriptionPath: join(h.root, "description.md") },
     }]);
 });
 
@@ -858,6 +864,7 @@ test("@core forwarded checks look only at the last 50 person prompts", async () 
         content: `Do the work.\nProject description: ${join(h.root, "description.md")}`,
         forwarded: { content: "prompt 50", from: "project_chat" },
         sourceAgentId: h.coordinatorId,
+        brief: { descriptionPath: join(h.root, "description.md") },
     });
 });
 

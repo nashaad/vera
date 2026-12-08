@@ -66,6 +66,8 @@
     color: var(--vera-text);
     font-size: var(--vera-font-size-chat);
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    min-width: 0;
     background: var(--vera-surface-panel);
     border: thin solid var(--vera-border);
     border-radius: calc(var(--vera-radius-lg) + var(--vera-space) * 0.75);
@@ -85,10 +87,12 @@
 
 .user-bubble {
     max-width: 78%;
+    min-width: 0;
     padding: calc(var(--vera-space) * 2.25) calc(var(--vera-space) * 3.5);
     color: var(--vera-text);
     font-size: var(--vera-font-size-chat);
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
     background: var(--vera-surface-raised);
     border-radius: calc(var(--vera-radius-lg) + var(--vera-space));
 }
@@ -259,6 +263,8 @@
     color: var(--vera-text);
     font-size: var(--vera-font-size-chat);
     line-height: 1.62;
+    overflow-wrap: anywhere;
+    min-width: 0;
 }
 
 .assistant-text p {
@@ -817,4 +823,60 @@ button.live-status:hover {
 /* Turn margins do not collapse into each other, so the gap comes from the earlier turn alone. */
 .turn + .turn > :first-child {
     margin-top: 0;
+}
+
+.brief-card {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 2);
+    min-width: 0;
+    margin: calc(var(--vera-space) * 3.5) 0 calc(var(--vera-space) * 4.5);
+    padding: calc(var(--vera-space) * 2.75) calc(var(--vera-space) * 3.5);
+    color: var(--vera-text);
+    font-size: var(--vera-font-size-chat);
+    background: var(--vera-surface-panel);
+    border: thin solid var(--vera-border);
+    border-radius: calc(var(--vera-radius-lg) + var(--vera-space) * 0.75);
+}
+
+.brief-card-heading {
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-body);
+    font-weight: 600;
+}
+
+.brief-card-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.brief-card-text:empty {
+    display: none;
+}
+
+.brief-card-chip {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: calc(var(--vera-space) * 2);
+    max-width: 100%;
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 3);
+    color: var(--vera-text-muted);
+    font: inherit;
+    font-size: var(--vera-font-size-body);
+    background: var(--vera-surface-raised);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius);
+    cursor: pointer;
+}
+
+.brief-card-chip:hover {
+    color: var(--vera-text);
+}
+
+.brief-card-chip svg {
+    flex: 0 0 auto;
+    width: calc(var(--vera-space) * 4);
+    height: calc(var(--vera-space) * 4);
 }
