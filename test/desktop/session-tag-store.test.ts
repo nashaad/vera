@@ -68,6 +68,20 @@ test("session tags persist and reject damaged or oversized files", () => {
     } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
+test("an icon saved for a project id reloads from the session tag store", () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-project-icon-"));
+    try {
+        const path = sessionTagsPath(home);
+        const icon = { kind: "glyph", glyph: 7, color: "purple" } as const;
+        const tags = setTagIcon(NO_SESSION_TAGS, "proj_01j9z6v8m3", icon);
+        const store = new SessionTagStore(path);
+        expect(store.save(tags)).toBe(true);
+        const loaded = new SessionTagStore(path).load();
+        expect(loaded?.sessions["proj_01j9z6v8m3"]?.icon).toEqual(icon);
+        expect(loaded?.recent).toEqual([icon]);
+    } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 test("session tag store limits multibyte data by UTF-8 size", () => {
     const home = mkdtempSync(join(tmpdir(), "vera-session-tag-bytes-"));
     try {

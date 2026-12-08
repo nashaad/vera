@@ -89,6 +89,19 @@ export function readHostModelSettings(reg: AgentRegistry, workspace?: string): M
         );
     }
 
+/** Writes the global context levers and reads the host settings back; undefined when this host cannot write them. */
+export async function updateHostOverrides(
+    reg: AgentRegistry,
+    patch: OverrideSettingsPatch | null,
+    workspace?: string,
+): Promise<ModelTurnSettings | undefined> {
+        if (reg.options.updateOverrides === undefined) {
+            return undefined;
+        }
+        await reg.options.updateOverrides(patch === null ? clearedOverrides() : patch);
+        return readHostModelSettings(reg, workspace);
+    }
+
 export function reviewerDefault(reg: AgentRegistry): ReviewerModelDefault {
         return reviewerDefaultOf(reg.readReviewer());
     }
@@ -163,7 +176,7 @@ export function resolveModelPatch(reg: AgentRegistry, entry: RegisteredAgentEntr
                 : patch.reasoningEffort;
         const scope = {
             ...reg.catalog,
-            projectRoot: entry.store.header.cwd,
+            repoRoot: entry.store.header.cwd,
         };
         const unnarrowed = publishedReasoningLevels(
             provider,
@@ -643,9 +656,9 @@ export async function poolMove(reg: AgentRegistry, id: string, entry: { readonly
         );
     }
 
-export function subagentDefault(reg: AgentRegistry, projectRoot?: string): SubagentModelDefault {
+export function subagentDefault(reg: AgentRegistry, repoRoot?: string): SubagentModelDefault {
     return subagentDefaultOf(
-        reg.options.readPolicy?.(projectRoot) ?? { allowSelf: true },
+        reg.options.readPolicy?.(repoRoot) ?? { allowSelf: true },
         reg.options.subagentModel,
     );
 }

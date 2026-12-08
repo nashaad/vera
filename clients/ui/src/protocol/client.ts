@@ -18,7 +18,15 @@ export interface AgentListFacts {
     readonly unavailable_worker_reasons?: readonly { readonly id: string; readonly reason: string }[];
 }
 
+export type WorkRowStatus = "idle" | "working" | "waiting" | "completed" | "other";
+
 export interface WorkRowFacts {
+    readonly name?: string;
+    readonly workspace?: string;
+    readonly status?: WorkRowStatus;
+    readonly updated_at?: number;
+    readonly live?: boolean;
+    readonly chat?: boolean;
     readonly turn_started_at?: number;
     readonly waiting_started_at?: number;
     readonly last_tool?: { readonly name: string; readonly at: number };
@@ -265,7 +273,14 @@ function isWorkRows(value: unknown): value is { readonly sessions: Readonly<Reco
         const row = value as Record<string, unknown>;
         const tool = row.last_tool as Record<string, unknown> | null | undefined;
         const context = row.context as Record<string, unknown> | null | undefined;
-        return (row.turn_started_at === undefined || typeof row.turn_started_at === "number")
+        return (row.name === undefined || typeof row.name === "string")
+            && (row.workspace === undefined || typeof row.workspace === "string")
+            && (row.status === undefined || row.status === "idle" || row.status === "working"
+                || row.status === "waiting" || row.status === "completed" || row.status === "other")
+            && (row.updated_at === undefined || typeof row.updated_at === "number")
+            && (row.live === undefined || typeof row.live === "boolean")
+            && (row.chat === undefined || typeof row.chat === "boolean")
+            && (row.turn_started_at === undefined || typeof row.turn_started_at === "number")
             && (row.waiting_started_at === undefined || typeof row.waiting_started_at === "number")
             && (row.branch === undefined || typeof row.branch === "string")
             && (tool === undefined || (tool !== null && typeof tool === "object"

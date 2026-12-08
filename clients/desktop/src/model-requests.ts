@@ -88,6 +88,23 @@ export async function setProviderEnabled(
     });
 }
 
+export async function setContextLimit(
+    socketPath: string | undefined,
+    tokens: number | null,
+    workspace: string | undefined,
+): Promise<HostModelsResult> {
+    if (socketPath === undefined) return NOT_RUNNING;
+    return withHost(socketPath, "The host could not change the context limit.", async (connection): Promise<HostModelsResult> => {
+        await connection.send({ type: "override_settings_update", patch: { contextLimit: tokens }, ...workspaceField(workspace) });
+        const reply = record(await connection.receiveWithin(READ_TIMEOUT_MS, "The host did not answer in time."));
+        if (reply?.type === "override_settings_update" && isFields(reply.settings)) return { ok: true, settings: reply.settings };
+        if (reply?.type === "override_settings_update_failed") {
+            return { ok: false, reason: reply.reason === "invalid" ? "The host could not save that context limit." : "This host cannot change the context limit." };
+        }
+        return { ok: false, reason: "This host cannot change the context limit." };
+    });
+}
+
 export async function operateModel(
     socketPath: string | undefined,
     operation: ModelOperationKind,

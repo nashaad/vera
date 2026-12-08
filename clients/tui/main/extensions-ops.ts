@@ -1,4 +1,5 @@
 import { includedExtensions } from "../../../src/extensions/included.ts";
+import { isIncludedExtensionOn } from "../../../src/extensions/included-state.ts";
 import { extensionServesHost, loadExtensionManifest } from "../../../src/extensions/manifest.ts";
 import {
     removeExtension,
@@ -282,7 +283,7 @@ function reloadClientExtensionsForList(rt: TuiRuntime): void {
     });
 }
 
-function readExtensionEntries(rt: TuiRuntime): readonly ExtensionListEntry[] {
+export function readExtensionEntries(rt: TuiRuntime): readonly ExtensionListEntry[] {
     const entries: ExtensionListEntry[] = [];
     const clientEnabled = new Map<string, boolean>();
     for (const config of rt.configuredClientExtensions) {
@@ -305,8 +306,10 @@ function readExtensionEntries(rt: TuiRuntime): readonly ExtensionListEntry[] {
         }
         if (entries.some((entry) => entry.id === manifest.id)) continue;
         entries.push({ id: manifest.id, version: manifest.version, included: true, core: included.core,
-            enabled: clientEnabled.get(manifest.id)
-                ?? !rt.disabledIncludedExtensions.includes(manifest.id), managed: false,
+            enabled: clientEnabled.get(manifest.id) ?? isIncludedExtensionOn(manifest.id, {
+                disabled_included_extensions: rt.disabledIncludedExtensions,
+                experimental: rt.dependencies.experimental,
+            }), managed: false,
             path: included.path, source: included.core ? "Core" : "Included", capabilities: manifest.capabilities });
     }
     for (const entry of pluginExtensionEntries(listPlugins().plugins)) {

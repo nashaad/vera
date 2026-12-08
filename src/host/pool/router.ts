@@ -15,7 +15,7 @@ import type { VeraInvestigateResult, VeraSessionAskResult, VeraSessionSendOutcom
 import type { ExtensionSessionServices } from "../session-host/types.ts";
 import type { PeerCaller, PeerRosterEntry, PeerSessionServices } from "../agent-registry/peer-services.ts";
 import type { AgentSendEffect, ToolOutput } from "../../tools/types.ts";
-import type { BranchSyncOutcome } from "../agent-registry/context-sync.ts";
+import type { BranchSyncDelta, BranchSyncOutcome, BranchSyncPrepared, ProjectContextRequest } from "../agent-registry/context-sync.ts";
 import type { SessionImportOutcome, ImportableSessionListing } from "../session-import-service.ts";
 import type { ParentDeliveryOutcome, SubagentAdmission, SubagentSessionServices } from "../agent-registry/subagent-services.ts";
 import { readSessionSnapshot, type PendingDelivery } from "../../store/session-store.ts";
@@ -281,7 +281,7 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
     }
 
     create(options: Pick<CreateRegisteredAgentOptions,
-        "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots">): Promise<RoutedSession> {
+        "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title">): Promise<RoutedSession> {
         return this.serial(async () => {
             let id = randomUUID();
             while (this.hostOpening.has(id) || this.owners.has(id)
@@ -1039,6 +1039,22 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
                     : { status: delta.status, turns: 0 };
             });
         });
+    }
+
+    projectContextPage(
+        id: string,
+        cursor: string | null,
+        request: ProjectContextRequest,
+    ): Promise<BranchSyncPrepared> {
+        return this.extensionOperation(id, (endpoint) => endpoint.branchSyncDelta(id, cursor, request));
+    }
+
+    applyProjectContext(
+        id: string,
+        delta: BranchSyncDelta,
+        request: ProjectContextRequest,
+    ): Promise<BranchSyncOutcome> {
+        return this.extensionOperation(id, (endpoint) => endpoint.applyBranchSync(id, delta, request));
     }
 
     async backgroundCommands(request: BackgroundCommandRequest): Promise<BackgroundCommandResult> {

@@ -116,7 +116,7 @@ test("Arc disclosure hides navigation, preserves the page and restores from the 
         expect(heading().getAttribute("aria-controls")).toBe("arc-nav-items");
         expect(heading().classList.contains("view-toggle")).toBe(true);
         expect(heading().querySelector(".view-chevron")?.getAttribute("aria-hidden")).toBe("true");
-        for (const label of ["Tasks", "Todos", "Projects", "Crow charts", "More", "Search"]) expect(row(label)).toBeDefined();
+        for (const label of ["Tasks", "Todos", "Arc projects", "Crow charts", "More", "Search"]) expect(row(label)).toBeDefined();
         await act(async () => { row("Crow charts")!.click(); });
         expect(route()).toEqual({ kind: "arcTasks", savedFilterId: 1 });
         expect(row("Crow charts")!.getAttribute("aria-current")).toBe("page");
@@ -127,7 +127,7 @@ test("Arc disclosure hides navigation, preserves the page and restores from the 
         await act(async () => { heading().click(); });
         expect(heading().getAttribute("aria-expanded")).toBe("false");
         expect(container.querySelector("#arc-nav-items")?.hasAttribute("hidden")).toBe(true);
-        for (const label of ["Tasks", "Todos", "Projects", "Crow charts", "More"]) expect(row(label)).toBeUndefined();
+        for (const label of ["Tasks", "Todos", "Arc projects", "Crow charts", "More"]) expect(row(label)).toBeUndefined();
         expect(container.querySelector('[role="dialog"]')).toBeNull();
         expect(row("Search")).toBeDefined();
         expect(route()).toEqual({ kind: "arcTasks", savedFilterId: 1 });
@@ -156,9 +156,9 @@ test("Arc disclosure hides navigation, preserves the page and restores from the 
         expect(heading().getAttribute("aria-expanded")).toBe("false");
         await act(async () => { heading().click(); });
         expect(heading().getAttribute("aria-expanded")).toBe("true");
-        for (const label of ["Tasks", "Todos", "Projects", "Crow charts", "More"]) expect(row(label)).toBeDefined();
+        for (const label of ["Tasks", "Todos", "Arc projects", "Crow charts", "More"]) expect(row(label)).toBeDefined();
         expect(listCalls).toBe(callsWhileOpen + 2);
-        await act(async () => { row("Projects")!.click(); });
+        await act(async () => { row("Arc projects")!.click(); });
         expect(route()).toEqual({ kind: "arcProjects" });
         await act(async () => { row("Tasks")!.click(); });
         await act(async () => { heading().click(); });

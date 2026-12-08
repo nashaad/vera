@@ -98,9 +98,9 @@ import {
     rulesForReadPaths,
 } from "./rules.ts";
 import {
-    loadProjectInstructions,
+    loadRepoInstructions,
     loadUserInstructions,
-} from "./project-instructions.ts";
+} from "./repo-instructions.ts";
 import {
     type ContextualContributionContext,
     promptContributionMetadata,
@@ -630,6 +630,9 @@ export async function runHeadlessLoop(
         appendQueuedPrompt: (id, prompt) => store.appendQueuedPrompt(id, {
             content: prompt.content,
             ...(prompt.attachmentIds === undefined ? {} : { attachmentIds: prompt.attachmentIds }),
+            ...(prompt.forwarded === undefined ? {} : { forwarded: { ...prompt.forwarded } }),
+            ...(prompt.sourceAgentId === undefined ? {} : { sourceAgentId: prompt.sourceAgentId }),
+            ...(prompt.brief === undefined ? {} : { brief: { ...prompt.brief } }),
         }),
         removeQueuedPrompt: (id) => store.removeQueuedPrompt(id),
         appendHarnessMessage: async (text, tone) => {
@@ -1203,18 +1206,54 @@ export async function runTurn(
         const turnPrompts = turn.triggeredByDelivery
             ? []
             : [turn.prompt, ...(turn.additionalPrompts ?? [])];
-        const promptTexts = turnPrompts.map((prompt) => prompt.content);
+        const promptTexts = turnPrompts.map((prompt) =>
+            prompt.content.length > 0 ? prompt.content : prompt.forwarded?.content ?? ""
+        );
         let turnContinuations = 0;
-        const userMessages: UserMessage[] = turnPrompts.map((prompt) => ({
-            role: "user",
-            content: [
-                { type: "text", text: prompt.content },
-                ...(prompt.attachmentIds ?? []).map((attachmentId) => ({
-                    type: "image_attachment" as const,
-                    attachmentId,
-                })),
-            ],
-        }));
+        const userMessageEntries: {
+            readonly message: UserMessage;
+            readonly queuedPromptId?: string;
+        }[] = [];
+        for (const prompt of turnPrompts) {
+            const forwardedOnly = prompt.content.length === 0
+                && prompt.forwarded !== undefined;
+            if (prompt.forwarded !== undefined) {
+                userMessageEntries.push({
+                    message: {
+                        role: "user",
+                        content: [{ type: "text", text: prompt.forwarded.content }],
+                        forwardedFrom: prompt.forwarded.from,
+                    },
+                    ...(forwardedOnly && prompt.queuedPromptId !== undefined
+                        ? { queuedPromptId: prompt.queuedPromptId }
+                        : {}),
+                });
+            }
+            if (!forwardedOnly) {
+                userMessageEntries.push({
+                    message: {
+                        role: "user",
+                        content: [
+                            { type: "text", text: prompt.content },
+                            ...(prompt.attachmentIds ?? []).map((attachmentId) => ({
+                                type: "image_attachment" as const,
+                                attachmentId,
+                            })),
+                        ],
+                        ...(prompt.sourceAgentId === undefined
+                            ? {}
+                            : { sourceAgentId: prompt.sourceAgentId }),
+                        ...(prompt.brief === undefined
+                            ? {}
+                            : { brief: { ...prompt.brief } }),
+                    },
+                    ...(prompt.queuedPromptId === undefined
+                        ? {}
+                        : { queuedPromptId: prompt.queuedPromptId }),
+                });
+            }
+        }
+        const userMessages = userMessageEntries.map((entry) => entry.message);
         const imageCache = new Map<string, ImageContent>();
         const hasImageAttachments = userMessages.some((message) =>
             message.content.some((block) => block.type === "image_attachment")
@@ -1227,10 +1266,10 @@ export async function runTurn(
                 activeModel,
             )
         ) {
-            for (const [index, message] of userMessages.entries()) {
-                await commitMessage(state, message, turnPrompts[index]?.queuedPromptId);
-                if (turnPrompts[index]?.queuedPromptId !== undefined) claimedPrompts.delete(turnPrompts[index]!.queuedPromptId!);
-                state.events.emit({ type: "turn_started", message });
+            for (const entry of userMessageEntries) {
+                await commitMessage(state, entry.message, entry.queuedPromptId);
+                if (entry.queuedPromptId !== undefined) claimedPrompts.delete(entry.queuedPromptId);
+                state.events.emit({ type: "turn_started", message: entry.message });
             }
             assistantMessage = attachmentErrorMessage(
                 activeModel,
@@ -1268,10 +1307,10 @@ export async function runTurn(
         if (userMessages.length === 0) {
             state.events.emit({ type: "delivery_turn_started" });
         } else {
-            for (const [index, message] of userMessages.entries()) {
-                await commitMessage(state, message, turnPrompts[index]?.queuedPromptId);
-                if (turnPrompts[index]?.queuedPromptId !== undefined) claimedPrompts.delete(turnPrompts[index]!.queuedPromptId!);
-                state.events.emit({ type: "turn_started", message });
+            for (const entry of userMessageEntries) {
+                await commitMessage(state, entry.message, entry.queuedPromptId);
+                if (entry.queuedPromptId !== undefined) claimedPrompts.delete(entry.queuedPromptId);
+                state.events.emit({ type: "turn_started", message: entry.message });
             }
             for (const [promptIndex, prompt] of turnPrompts.entries()) {
                 if (stepSignal.aborted) break;
@@ -1409,8 +1448,8 @@ export async function runTurn(
             const userInstructions = state.loadOptionalContext !== false
                 ? await loadUserInstructions()
                 : undefined;
-            const projectInstructions = state.loadOptionalContext !== false
-                ? await loadProjectInstructions(state.toolRuntime.workspace)
+            const repoInstructions = state.loadOptionalContext !== false
+                ? await loadRepoInstructions(state.toolRuntime.workspace)
                 : { files: [], warnings: [] };
             const rules = state.loadOptionalContext !== false
                 ? await loadRules(ruleDirectories(state.toolRuntime.workspace))
@@ -1510,7 +1549,7 @@ export async function runTurn(
                     : { scratchDir: state.scratchDir }),
                 date: requestDate,
                 ...(userInstructions === undefined ? {} : { userInstructions }),
-                projectInstructions,
+                repoInstructions,
                 ...(rules === undefined ? {} : { rules }),
                 memory,
                 ...(state.disabledPromptContributions === undefined ? {} : {
@@ -1527,6 +1566,9 @@ export async function runTurn(
                         || selected.instructions.length === 0
                     ? {}
                     : { agentInstructions: selected.instructions }),
+                ...(state.toolRuntime.isSubagent === true
+                    ? { isSubagent: true }
+                    : {}),
                 signal: stepSignal,
             } satisfies ModelRequestSnapshot);
             const measureTurnRequest = (
@@ -1545,7 +1587,7 @@ export async function runTurn(
                             ...(userInstructions === undefined
                                 ? {}
                                 : { userInstructions }),
-                            projectInstructions,
+                            repoInstructions,
                             ...(rules === undefined ? {} : { rules }),
                             ...(memory === undefined ? {} : { memory }),
                             ...(selected?.name === undefined ? {} : { agentName: selected.name }),
@@ -2222,21 +2264,52 @@ export async function runTurn(
                 if (prompt.queuedPromptId !== undefined) claimedPrompts.set(prompt.queuedPromptId, prompt);
             }
             for (const prompt of joined) {
-                const message: UserMessage = {
-                    role: "user",
-                    content: [
-                        { type: "text", text: prompt.content },
-                        ...(prompt.attachmentIds ?? []).map((attachmentId) => ({
-                            type: "image_attachment" as const,
-                            attachmentId,
-                        })),
-                    ],
-                    arrivedDuringTurn: true,
-                };
-                await commitMessage(state, message, prompt.queuedPromptId);
-                if (prompt.queuedPromptId !== undefined) claimedPrompts.delete(prompt.queuedPromptId);
-                state.events.emit({ type: "turn_started", message });
-                promptTexts.push(prompt.content);
+                const forwardedOnly = prompt.content.length === 0
+                    && prompt.forwarded !== undefined;
+                if (prompt.forwarded !== undefined) {
+                    const forwardedMessage: UserMessage = {
+                        role: "user",
+                        content: [{ type: "text", text: prompt.forwarded.content }],
+                        forwardedFrom: prompt.forwarded.from,
+                        arrivedDuringTurn: true,
+                    };
+                    await commitMessage(
+                        state,
+                        forwardedMessage,
+                        forwardedOnly ? prompt.queuedPromptId : undefined,
+                    );
+                    if (forwardedOnly && prompt.queuedPromptId !== undefined) {
+                        claimedPrompts.delete(prompt.queuedPromptId);
+                    }
+                    state.events.emit({ type: "turn_started", message: forwardedMessage });
+                }
+                if (!forwardedOnly) {
+                    const message: UserMessage = {
+                        role: "user",
+                        content: [
+                            { type: "text", text: prompt.content },
+                            ...(prompt.attachmentIds ?? []).map((attachmentId) => ({
+                                type: "image_attachment" as const,
+                                attachmentId,
+                            })),
+                        ],
+                        arrivedDuringTurn: true,
+                        ...(prompt.sourceAgentId === undefined
+                            ? {}
+                            : { sourceAgentId: prompt.sourceAgentId }),
+                        ...(prompt.brief === undefined
+                            ? {}
+                            : { brief: { ...prompt.brief } }),
+                    };
+                    await commitMessage(state, message, prompt.queuedPromptId);
+                    if (prompt.queuedPromptId !== undefined) claimedPrompts.delete(prompt.queuedPromptId);
+                    state.events.emit({ type: "turn_started", message });
+                }
+                promptTexts.push(
+                    prompt.content.length > 0
+                        ? prompt.content
+                        : prompt.forwarded?.content ?? "",
+                );
             }
             // Same gate as a later prompt in a send-all batch: it may narrow tools or block, never switch the model.
             for (const prompt of joined) {

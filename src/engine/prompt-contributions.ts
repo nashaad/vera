@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ModelTool } from "../model/types.ts";
 import type { MemorySnapshot } from "./memory.ts";
-import type { ProjectInstructionSnapshot } from "./project-instructions.ts";
+import type { InstructionSnapshot } from "./repo-instructions.ts";
 import { alwaysOnRules, type RuleScope, type RuleSnapshot } from "./rules.ts";
 
 // "turn" is never in the system prompt: the engine saves it once, as a hidden
@@ -39,8 +39,8 @@ export interface PromptContributionInput {
     readonly notesOffer?: boolean;
     readonly scratchDir?: string;
     readonly date: Date;
-    readonly userInstructions?: ProjectInstructionSnapshot;
-    readonly projectInstructions?: ProjectInstructionSnapshot;
+    readonly userInstructions?: InstructionSnapshot;
+    readonly projectInstructions?: InstructionSnapshot;
     readonly rules?: RuleSnapshot;
     readonly memory?: MemorySnapshot;
     readonly disabledContributions?: readonly string[];
@@ -51,6 +51,8 @@ export interface PromptContributionInput {
     readonly contributionOrder?: readonly string[];
     readonly additionalContextualContributions?: readonly PromptContribution[];
     readonly agentInstructions?: string;
+    /** Renders the paragraph that tells a spawned agent not to spawn its own. */
+    readonly isSubagent?: boolean;
 }
 
 export interface StablePromptContributionInput {
@@ -66,12 +68,13 @@ export interface StablePromptContributionInput {
      */
     readonly contributionOrder?: readonly string[];
     readonly agentInstructions?: string;
+    readonly isSubagent?: boolean;
 }
 
 export interface ContextualPromptContributionInput {
     readonly date: Date;
-    readonly userInstructions?: ProjectInstructionSnapshot;
-    readonly projectInstructions?: ProjectInstructionSnapshot;
+    readonly userInstructions?: InstructionSnapshot;
+    readonly projectInstructions?: InstructionSnapshot;
     readonly rules?: RuleSnapshot;
     readonly memory?: MemorySnapshot;
     readonly disabledContributions?: readonly string[];
@@ -106,7 +109,7 @@ type BuiltInPromptContributor =
     | ContextualPromptContributor;
 
 const CHAT_FOLDER_NOTE =
-    "This conversation has no project folder. The working directory is its "
+    "This conversation has no repo folder. The working directory is its "
     + "own folder, created empty when the conversation started, and the "
     + "person sees its files only under Files. Keep anything they may want "
     + "in it.";
@@ -175,7 +178,11 @@ const BUILT_IN_PROMPT_CONTRIBUTORS: readonly BuiltInPromptContributor[] = [
                     + "duplicate work you have delegated (if a subagent is "
                     + "researching something, do not run the same searches "
                     + "yourself). The child starts with only the description "
-                    + "you pass; it cannot see this conversation.",
+                    + "you pass; it cannot see this conversation."
+                    + (input.isSubagent === true
+                        ? "\n\nA subagent should not start another subagent. "
+                            + "Do the work yourself or report back to your parent."
+                        : ""),
             } : null,
     },
     {
@@ -260,13 +267,13 @@ const BUILT_IN_PROMPT_CONTRIBUTORS: readonly BuiltInPromptContributor[] = [
         owner: "core",
         target: "contextual",
         contribute: (input) =>
-            renderInstructions(input.projectInstructions, "Project instructions"),
+            renderInstructions(input.projectInstructions, "Repo instructions"),
     },
     {
         id: "core.project-rules",
         owner: "core",
         target: "contextual",
-        contribute: (input) => renderRules(input.rules, "project", "Project rules"),
+        contribute: (input) => renderRules(input.rules, "project", "Repo rules"),
     },
     {
         id: "core.memory",
@@ -597,7 +604,7 @@ function renderRules(
 }
 
 function renderInstructions(
-    snapshot: ProjectInstructionSnapshot | undefined,
+    snapshot: InstructionSnapshot | undefined,
     title: string,
 ): Omit<PromptContribution, "id" | "owner" | "target"> | null {
     if (
@@ -610,7 +617,7 @@ function renderInstructions(
 }
 
 function renderInstructionFiles(
-    snapshot: ProjectInstructionSnapshot,
+    snapshot: InstructionSnapshot,
 ): string {
     const sections = snapshot.files.map((file) =>
         [`### ${file.name}`, file.content].join("\n")

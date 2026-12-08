@@ -1,3 +1,4 @@
+import { formatContextLimit as formatContextLimitTokens } from "../../../src/engine/context-limit-options.ts";
 import type { ModelSettingsPatch } from "../../../src/engine/model-settings.ts";
 import type { RegisteredAgentSummary } from "../../../src/host/agent-registry.ts";
 import type { TrashSessionResult } from "../../../src/host/session-trash-client.ts";
@@ -1089,10 +1090,8 @@ export function requestModelSettingsChange(rt: TuiRuntime,
     return requestId;
 }
 
-export function formatContextLimit(rt: TuiRuntime, tokens: number): string {
-    return tokens % 1_048_576 === 0
-        ? `${tokens / 1_048_576}m`
-        : `${Math.round(tokens / 1_024)}k`;
+export function formatContextLimit(_rt: TuiRuntime, tokens: number): string {
+    return formatContextLimitTokens(tokens);
 }
 
 export function retryPoolAdmission(rt: TuiRuntime, 

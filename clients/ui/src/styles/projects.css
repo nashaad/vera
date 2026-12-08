@@ -1,0 +1,100 @@
+/* Projects sit above the session groups and own their thread rows. */
+
+/* Projects rows start where a session row's text does, so the project icon sits at that edge. */
+.session-group[data-kind="projects"] .session-line {
+    padding-left: calc(var(--vera-space) * 2);
+}
+
+/*
+ * The caret takes the place a session row gives its menu button, so the time sits where it does
+ * on a session row. The menu button has no width of its own and opens over the time column,
+ * which hover and focus hide.
+ */
+.project-item > .session-line > .session-more-slot {
+    flex: 0 0 0;
+    width: 0;
+    justify-content: flex-start;
+}
+
+.project-more {
+    flex: 0 0 auto;
+}
+
+.project-fold-slot {
+    flex: 0 0 calc(var(--vera-space) * 5);
+}
+
+.project-fold {
+    flex: 0 0 auto;
+    width: calc(var(--vera-space) * 5);
+    padding: 0;
+}
+
+/* Keyboard focus fills the caret; it never draws a box. */
+.project-fold:focus-visible {
+    background: var(--vera-surface-selected);
+    outline: none;
+}
+
+.project-row {
+    flex: 1 1 auto;
+}
+
+.project-thread-list {
+    margin: 0;
+}
+
+/* A thread's title starts under the project's title: row inset, icon, gap. */
+.session-group[data-kind] .project-thread .session-line {
+    padding-left: calc(var(--vera-space) * 4 + var(--vera-font-size));
+}
+
+/* Holds the room the project's caret and pin take, so a thread's time lines up with its project's. */
+.project-thread-tail {
+    flex: 0 0 calc(var(--vera-space) * 10);
+}
+
+.project-thread .session-row {
+    flex: 1 1 auto;
+}
+
+.project-threads-more {
+    padding-left: calc(var(--vera-space) * 4 + var(--vera-font-size));
+}
+
+.project-threads-more .sessions-show-more {
+    justify-content: flex-start;
+    margin: 0;
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2);
+}
+
+.project-dialog-form {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 3);
+}
+
+.project-dialog-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vera-space);
+}
+
+.project-dialog-field .request-label {
+    margin-bottom: 0;
+}
+
+.project-dialog-ask {
+    min-height: calc(var(--vera-space) * 18);
+}
+
+.project-dialog-folder-row {
+    display: flex;
+    gap: calc(var(--vera-space) * 2);
+    align-items: center;
+}
+
+.project-dialog-folder-row .request-input {
+    flex: 1 1 auto;
+    min-width: 0;
+}

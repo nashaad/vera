@@ -118,11 +118,12 @@ test("a worker reading a SKILL.md gets the host's answer", async () => {
     }
     expect(checks).toHaveLength(1);
     expect(checks[0]).toMatchObject({
-        projectRoot: directory,
+        repoRoot: directory,
         allowedSkills: ["plunder"],
         isSubagent: false,
         userInvokedSkill: "plunder",
     });
+    expect(checks[0]).not.toHaveProperty("projectRoot");
     expect(checks[0]?.path).toEndWith(join(".vera", "skills", "plunder", "SKILL.md"));
 });
 

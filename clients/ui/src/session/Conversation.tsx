@@ -13,6 +13,7 @@ import { pageKindId } from "../pagepane/kinds.ts";
 import { CompactionStatus } from "./LiveStatus.tsx";
 import { canStart, watchEnded } from "./liveSession.ts";
 import { MAX_HISTORY_BLOCKS, type SessionWatch } from "./model.ts";
+import { messageActionsBusy } from "./message-action-rules.ts";
 import { QueueStrip } from "./QueueStrip.tsx";
 import { RequestCards } from "./RequestCards.tsx";
 import { holdsTurn, paneAnswerContext } from "./requests.ts";
@@ -22,6 +23,8 @@ import { Transcript } from "./Transcript.tsx";
 import { TranscriptDrop } from "./TranscriptDrop.tsx";
 import { transcriptDropEnabled } from "./transcript-drop-label.ts";
 import { watchOpening } from "./transcript.ts";
+import { MessageActionDialog } from "./UserMessage.tsx";
+import { useMessageActions } from "./useMessageActions.ts";
 import { usePinnedScroll } from "./usePinnedScroll.ts";
 import { useSessionWatch } from "./useSessionWatch.ts";
 import { useSlowOpening } from "./useSlowOpening.ts";
@@ -93,6 +96,8 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
     // A running turn shows the compaction on its own status line; otherwise the line stands alone at the end.
     const liveTurn = running && blocks.length > 0;
     const title = watch.title ?? row?.name ?? fallbackTitle;
+    const messageActions = useMessageActions(bridge, agentId, title, chat, watch, send);
+    const actionsBusy = watch.agentId !== agentId || messageActionsBusy(watch);
     const slowOpening = useSlowOpening(watch);
     const [attachEnabled, setAttachEnabled] = useState(false);
 
@@ -159,6 +164,8 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
                                 {...(folder === undefined ? {} : { folder })}
                                 {...(compacting === undefined || !liveTurn ? {} : { compaction: compacting })}
                                 replyMenu
+                                messageActions={messageActions}
+                                messageActionsBusy={actionsBusy}
                             />
                         </SubagentCardsProvider>
                     )}
@@ -195,6 +202,7 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
                 </TranscriptDrop>
                 {rail}
             </div>
+            <MessageActionDialog actions={messageActions} busy={actionsBusy} />
             <div className="composer-wrap">
                 <div data-discover-agent={agentId} />
                 <Composer

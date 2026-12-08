@@ -52,7 +52,7 @@ export function subagentPoolPolicy(
         const provider = providerOf(id);
         return provider === undefined ? [] : [provider];
     }))].map((provider) => effectiveCatalog(provider, options));
-    const key = JSON.stringify([options.userPath, options.projectPath, options.projectRoot,
+    const key = JSON.stringify([options.userPath, options.repoPath, options.repoRoot,
         options.cacheDir, options.configPath]);
     const assignments = JSON.stringify([config?.models, config?.model_routes,
         config?.reviewer_profiles, config?.model_assignments]);

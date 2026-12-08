@@ -18,7 +18,7 @@ interface InboxRegistration {
     readonly label: string;
     readonly session: string;
     readonly actor?: string | null;
-    readonly projectRoot?: string;
+    readonly repoRoot?: string;
     readonly requestAdmission: boolean;
     readonly initialOffset: number;
     readonly heldWakes?: readonly number[];
@@ -100,7 +100,7 @@ export class HostInboxBridge {
                     label: registration.label,
                     session: registration.session,
                     actor: registration.actor,
-                    projectRoot: registration.projectRoot,
+                    repoRoot: registration.repoRoot,
                     initialOffset: registration.initialOffset,
                     notify: (notice) => {
                         if (this.heldWakes.has(registration.label)) {
@@ -240,7 +240,7 @@ export class WorkerInboxBridge implements InboxSessionBridge {
             label: request.label,
             session: request.session,
             actor: request.actor,
-            projectRoot: request.projectRoot,
+            repoRoot: request.repoRoot,
             requestAdmission: request.requestAdmission !== undefined,
             initialOffset: session.consumer.offset(),
         };
@@ -330,7 +330,7 @@ export class WorkerInboxBridge implements InboxSessionBridge {
             const heldWakes = [...entry.wakes].filter((seq) => seq > offset);
             const registration: InboxRegistration = {
                 label: entry.request.label, session: entry.request.session,
-                actor: entry.request.actor, projectRoot: entry.request.projectRoot,
+                actor: entry.request.actor, repoRoot: entry.request.repoRoot,
                 requestAdmission: entry.request.requestAdmission !== undefined,
                 initialOffset: offset, heldWakes,
             };
@@ -357,7 +357,7 @@ function registrationFrom(value: unknown): InboxRegistration {
         || (data.heldWakes !== undefined && (!Array.isArray(data.heldWakes)
             || !data.heldWakes.every((seq) => Number.isSafeInteger(seq) && seq > 0)))
         || !(data.actor === undefined || data.actor === null || typeof data.actor === "string")
-        || !(data.projectRoot === undefined || typeof data.projectRoot === "string")) {
+        || !(data.repoRoot === undefined || typeof data.repoRoot === "string")) {
         throw new Error("Invalid inbox registration");
     }
     return data as unknown as InboxRegistration;

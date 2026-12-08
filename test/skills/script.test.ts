@@ -15,7 +15,7 @@ import {
     runSkillScript,
     skillScriptTool,
 } from "../../src/skills/script.ts";
-import { projectSkillDirectory } from "../../src/skills/catalog.ts";
+import { repoSkillDirectory } from "../../src/skills/catalog.ts";
 import { SKILL_FILENAME } from "../../src/skills/package.ts";
 
 test("only safe scripts explicitly referenced by the skill are declared", () => {
@@ -32,7 +32,7 @@ test("only safe scripts explicitly referenced by the skill are declared", () => 
 test("skill_script runs declared argv in the workspace with a bounded environment", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-skill-run-"));
     const workspace = join(root, "workspace");
-    const skillDirectory = join(projectSkillDirectory(workspace), "inspect");
+    const skillDirectory = join(repoSkillDirectory(workspace), "inspect");
     const scriptsDirectory = join(skillDirectory, "scripts");
     mkdirSync(scriptsDirectory, { recursive: true });
     writeFileSync(join(skillDirectory, SKILL_FILENAME), `---
@@ -70,7 +70,7 @@ printf 'cwd=%s\\narg=%s\\nskill=%s\\nsecret=%s\\n' "$PWD" "$1" "$VERA_SKILL_DIR"
 test("skill_script requires a trusted top-level turn for invoke-only skills", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-skill-gate-"));
     const workspace = join(root, "workspace");
-    const skillDirectory = join(projectSkillDirectory(workspace), "deploy");
+    const skillDirectory = join(repoSkillDirectory(workspace), "deploy");
     const scriptsDirectory = join(skillDirectory, "scripts");
     mkdirSync(scriptsDirectory, { recursive: true });
     writeFileSync(join(skillDirectory, SKILL_FILENAME), `---
@@ -170,7 +170,7 @@ test("a silent nonzero exit reports its code", async () => {
 
 test("skill_script refuses an instruction that did not declare the script", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-skill-refuse-"));
-    const skillDirectory = join(projectSkillDirectory(root), "inspect");
+    const skillDirectory = join(repoSkillDirectory(root), "inspect");
     mkdirSync(join(skillDirectory, "scripts"), { recursive: true });
     writeFileSync(join(skillDirectory, SKILL_FILENAME), `---
 name: inspect

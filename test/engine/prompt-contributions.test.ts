@@ -56,7 +56,7 @@ test("built-in prompt contributors return attributed plain data in order", () =>
             id: "core.project-instructions",
             owner: "core",
             target: "contextual",
-            title: "Project instructions",
+            title: "Repo instructions",
         },
     ]);
     expect(contributions.every((contribution) =>
@@ -104,6 +104,31 @@ test("subagent guidance prefers waiting and explains the child's context", () =>
     );
     expect(subagents?.content).toContain(
         "The child starts with only the description you pass; it cannot see this conversation.",
+    );
+});
+
+test("a subagent is told not to start another subagent", () => {
+    const tools = [{
+        name: "subagent",
+        description: "Launch a focused subagent.",
+        inputSchema: { type: "object", properties: {} },
+    }];
+    const parent = collectBuiltInPromptContributions({
+        tools,
+        workspace: "/work/vera",
+        date: new Date(2026, 6, 21),
+        projectInstructions: { files: [], warnings: [] },
+    }).find((contribution) => contribution.id === "core.subagents");
+    const child = collectBuiltInPromptContributions({
+        tools,
+        workspace: "/work/vera",
+        date: new Date(2026, 6, 21),
+        projectInstructions: { files: [], warnings: [] },
+        isSubagent: true,
+    }).find((contribution) => contribution.id === "core.subagents");
+    expect(parent?.content).not.toContain("A subagent should not start another subagent.");
+    expect(child?.content).toContain(
+        "A subagent should not start another subagent. Do the work yourself or report back to your parent.",
     );
 });
 
@@ -170,7 +195,7 @@ test("a scratch directory adds the scratchpad contribution after the workspace",
     );
 });
 
-const CHAT_FOLDER_PARAGRAPH = "This conversation has no project folder. The working directory is its own folder, created empty when the conversation started, and the person sees its files only under Files. Keep anything they may want in it.";
+const CHAT_FOLDER_PARAGRAPH = "This conversation has no repo folder. The working directory is its own folder, created empty when the conversation started, and the person sees its files only under Files. Keep anything they may want in it.";
 
 test("the workspace contribution adds the chat folder paragraph only when flagged", () => {
     const base = {
@@ -557,7 +582,7 @@ function ruleSnapshot(): RuleSnapshot {
     };
 }
 
-test("always-on rules render either side of the project instructions", () => {
+test("always-on rules render either side of the repo instructions", () => {
     const contributions = collectBuiltInPromptContributions({
         tools: [],
         workspace: "/work/vera",
@@ -594,13 +619,13 @@ test("a path-scoped rule stays out of the system prompt", () => {
         date: new Date(2026, 6, 21),
         rules: ruleSnapshot(),
     });
-    const project = contributions.find((contribution) =>
+    const repo = contributions.find((contribution) =>
         contribution.id === "core.project-rules"
     );
-    expect(project?.content).toBe(
+    expect(repo?.content).toBe(
         "### .vera/rules/engine.md\nThe engine never imports UI.",
     );
-    expect(project?.content).not.toContain("Pad the layout.");
+    expect(repo?.content).not.toContain("Pad the layout.");
 });
 
 test("a rule loading warning reaches the scope it came from", () => {

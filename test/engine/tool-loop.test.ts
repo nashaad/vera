@@ -29,7 +29,7 @@ import { ToolHooks } from "../../src/engine/hooks.ts";
 import { ToolRuntime } from "../../src/tools/runtime.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
 import { InMemorySessionStore } from "../support/in-memory-session-store.ts";
-import { projectSkillDirectory } from "../../src/skills/catalog.ts";
+import { repoSkillDirectory } from "../../src/skills/catalog.ts";
 import { loadSkillContribution } from "../../src/skills/contribution.ts";
 import { skillScriptTool } from "../../src/skills/script.ts";
 import { exportSession } from "../../src/session-export.ts";
@@ -387,7 +387,7 @@ test("context freezes through deliveries and cadence advances only on user turns
 
 test("a discovered skill script runs through the ordinary tool loop", async () => {
     const workspace = await mkdtemp(join(tmpdir(), "vera-skill-loop-"));
-    const skillDirectory = join(projectSkillDirectory(workspace), "inspect");
+    const skillDirectory = join(repoSkillDirectory(workspace), "inspect");
     const scriptsDirectory = join(skillDirectory, "scripts");
     await mkdir(scriptsDirectory, { recursive: true });
     await writeFile(join(skillDirectory, "SKILL.md"), `---

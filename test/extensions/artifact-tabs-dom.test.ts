@@ -31,7 +31,7 @@ test("artifact tab navigation releases the previous DOM and embed", async () => 
         const { mount } = await import(pagePath);
         const root = window.document.createElement("div");
         window.document.body.append(root);
-        stop = mount(root, { api: "http://annex/api/", page: "http://annex/artifacts" });
+        stop = mount(root, { api: "http://annex/api/", page: "http://annex/artifacts", desktop: { setContextProvider: () => {} } });
         await new Promise((resolve) => setTimeout(resolve, 20));
         const old = root.querySelector(".artifacts-body");
         const frame = root.querySelector("iframe");
@@ -55,6 +55,7 @@ test("artifact tab navigation releases the previous DOM and embed", async () => 
         expect(frame?.isConnected).toBe(false);
         expect(root.querySelector("iframe")).toBeNull();
         expect(root.textContent).toContain("Second");
+        expect(root.querySelectorAll('[role="tab"]')).toHaveLength(2);
         expect(root.querySelectorAll('[role="tab"]')[1]?.getAttribute("aria-selected")).toBe("true");
         const selectedBody = root.querySelector(".artifacts-body");
         resolvePost?.(Response.json({ comment: { id: "c1" }, sent: "not_found" }));
@@ -64,6 +65,7 @@ test("artifact tab navigation releases the previous DOM and embed", async () => 
         expect(root.querySelector("iframe")).toBeNull();
         expect(root.querySelector(".artifacts-body")).toBe(selectedBody);
         expect(root.textContent).toContain("Second");
+        expect(root.querySelectorAll('[role="tab"]')).toHaveLength(2);
         expect(root.querySelectorAll('[role="tab"]')[1]?.getAttribute("aria-selected")).toBe("true");
     } finally {
         stop?.();
@@ -109,6 +111,69 @@ test("artifact selected tab scrolls inside the strip without scrolling the page"
         expect(strip.scrollLeft).toBe(170);
         expect(window.scrollY).toBe(0);
     }, true);
+});
+
+test("a session-only page opens its newest artifact and replaces the URL", async () => {
+    const window = new Window({ url: "http://annex/artifacts?session=s1" });
+    const globals = globalThis as Record<string, unknown>;
+    const previous = new Map<string, unknown>();
+    for (const key of ["window", "document", "Node", "HTMLElement", "HTMLTextAreaElement", "KeyboardEvent", "localStorage", "CSS", "fetch"]) previous.set(key, globals[key]);
+    let stop: (() => void) | undefined;
+    try {
+        Object.assign(globals, {
+            window, document: window.document, Node: window.Node, HTMLElement: window.HTMLElement,
+            HTMLTextAreaElement: window.HTMLTextAreaElement, KeyboardEvent: window.KeyboardEvent, localStorage: window.localStorage, CSS: window.CSS,
+            fetch: async (input: string) => {
+                const url = new URL(input, "http://annex/");
+                if (url.pathname.endsWith("session-tabs")) {
+                    if (url.searchParams.has("newest")) expect(url.searchParams.get("newest")).toBe("1");
+                    return Response.json({ total: 2, artifacts: [{ name: "one", title: "One" }, { name: "two", title: "Two" }], newest: "two" });
+                }
+                const name = url.searchParams.get("artifact");
+                return Response.json({ sessionId: "s1", name, title: "Two", viewer: "Crow", exists: true, version: "1",
+                    blocks: [{ kind: "paragraph", text: "Newest body", html: "<p>Newest body</p>" }], comments: [] });
+            },
+        });
+        const { mount } = await import(pagePath);
+        const root = window.document.createElement("div");
+        window.document.body.append(root);
+        stop = mount(root as unknown as HTMLElement, { api: "http://annex/api/", page: "http://annex/artifacts", desktop: { setContextProvider: () => {} } });
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        expect(window.location.search).toBe("?session=s1&artifact=two");
+        expect(root.textContent).toContain("Newest body");
+        expect(root.querySelectorAll('[role="tab"]')).toHaveLength(2);
+        expect(root.querySelectorAll('[role="tab"]')[1]?.getAttribute("aria-selected")).toBe("true");
+    } finally {
+        stop?.();
+        for (const [key, value] of previous) globals[key] = value;
+        window.happyDOM.abort();
+    }
+});
+
+test("a session-only page with no artifacts uses the existing empty text", async () => {
+    const window = new Window({ url: "http://annex/artifacts?session=s1" });
+    const globals = globalThis as Record<string, unknown>;
+    const previous = new Map<string, unknown>();
+    for (const key of ["window", "document", "Node", "HTMLElement", "HTMLTextAreaElement", "KeyboardEvent", "localStorage", "CSS", "fetch"]) previous.set(key, globals[key]);
+    let stop: (() => void) | undefined;
+    try {
+        Object.assign(globals, {
+            window, document: window.document, Node: window.Node, HTMLElement: window.HTMLElement,
+            HTMLTextAreaElement: window.HTMLTextAreaElement, KeyboardEvent: window.KeyboardEvent, localStorage: window.localStorage, CSS: window.CSS,
+            fetch: async () => Response.json({ total: 0, artifacts: [] }),
+        });
+        const { mount } = await import(pagePath);
+        const root = window.document.createElement("div");
+        window.document.body.append(root);
+        stop = mount(root as unknown as HTMLElement, { api: "http://annex/api/", page: "http://annex/artifacts", desktop: { setContextProvider: () => {} } });
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        expect(root.textContent).toContain("No artifacts yet. An artifact appears here when an agent writes one with artifact_write.");
+        expect(window.location.search).toBe("?session=s1");
+    } finally {
+        stop?.();
+        for (const [key, value] of previous) globals[key] = value;
+        window.happyDOM.abort();
+    }
 });
 
 interface TabFixtureData {
@@ -161,7 +226,7 @@ async function withTabPage(run: (fixture: TabFixture) => Promise<void>, measure 
         const { mount } = await import(pagePath);
         const root = window.document.createElement("div");
         window.document.body.append(root);
-        stop = mount(root as unknown as HTMLElement, { api: "http://annex/api/", page: "http://annex/artifacts" });
+        stop = mount(root as unknown as HTMLElement, { api: "http://annex/api/", page: "http://annex/artifacts", desktop: { setContextProvider: () => {} } });
         globalThis.setInterval = originalInterval;
         await new Promise((resolve) => setTimeout(resolve, 20));
         const poll = async (delay: number): Promise<void> => {

@@ -23,6 +23,29 @@ import {
 } from "../../src/host/protocol.ts";
 import { socketTest } from "../support/socket-probe.ts";
 
+test("start_project_coordinator requires a project and a workspace", () => {
+    expect(parseHostRequest(JSON.stringify({
+        type: "start_project_coordinator",
+        project_id: "p1",
+        workspace: "/work/project",
+    }))).toEqual({
+        type: "start_project_coordinator",
+        project_id: "p1",
+        workspace: "/work/project",
+    });
+    for (const request of [
+        { project_id: "p1" },
+        { workspace: "/work/project" },
+        { project_id: "", workspace: "/work/project" },
+        { project_id: "p1", workspace: "" },
+        { project_id: 1, workspace: "/work/project" },
+        { project_id: "p1", workspace: 1 },
+    ]) {
+        expect(parseHostRequest(JSON.stringify({ type: "start_project_coordinator", ...request })))
+            .toBeUndefined();
+    }
+});
+
 test("the host history page wire carries reasoning facts", () => {
     const page: HistoryPageResponse = {
         type: "history_page",
@@ -106,6 +129,27 @@ test("host protocol parses identity requests and encodes responses", () => {
         workspace: "/work/vera",
     });
     expect(parseHostRequest('{"type":"catalog_refresh"}')).toBeUndefined();
+    expect(parseHostRequest(JSON.stringify({
+        type: "override_settings_update",
+        patch: { contextLimit: 65_536 },
+        workspace: "/work/vera",
+    }))).toEqual({
+        type: "override_settings_update",
+        patch: { contextLimit: 65_536 },
+        workspace: "/work/vera",
+    });
+    expect(parseHostRequest('{"type":"override_settings_update","patch":null}')).toEqual({
+        type: "override_settings_update",
+        patch: null,
+    });
+    expect(parseHostRequest('{"type":"override_settings_update","patch":{"contextLimit":null}}')).toEqual({
+        type: "override_settings_update",
+        patch: { contextLimit: null },
+    });
+    for (const patch of ['{"contextLimit":0}', '{"contextLimit":-1}', '{"contextLimit":"big"}', '{"unknown":1}', "[]", '"x"']) {
+        expect(parseHostRequest(`{"type":"override_settings_update","patch":${patch}}`)).toBeUndefined();
+    }
+    expect(parseHostRequest('{"type":"override_settings_update"}')).toBeUndefined();
     expect(parseHostRequest('{"type":"refresh_catalogs"}')).toEqual({
         type: "refresh_catalogs",
     });

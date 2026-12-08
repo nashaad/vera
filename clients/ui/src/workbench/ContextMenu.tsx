@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { createPortal } from "react-dom";
 
 import type { MenuEntry } from "../commands/menus.ts";
-import { CheckIcon } from "../components/Icons.tsx";
+import { CheckIcon, QuoteIcon, RewindArrowIcon } from "../components/Icons.tsx";
 
 export interface ContextMenuProps {
     readonly entries: readonly MenuEntry[];
@@ -154,9 +154,9 @@ export function ContextMenu({ entries, x, y, anchorTop, align = "start", onRun, 
                         }}
                         onClick={() => activate(index)}
                     >
-                        {hasChecks ? (
+                        {hasChecks || entry.icon !== undefined ? (
                             <span className="menu-check">
-                                {entry.checked === true ? <CheckIcon /> : null}
+                                {entry.checked === true ? <CheckIcon /> : entry.icon === "quote" ? <QuoteIcon /> : entry.icon === "rewind" ? <RewindArrowIcon /> : null}
                             </span>
                         ) : null}
                         {entry.swatch === undefined ? null : <span className="menu-color-swatch" aria-hidden="true" style={{ background: entry.swatch }} />}

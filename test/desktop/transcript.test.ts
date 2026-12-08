@@ -489,6 +489,17 @@ describe("prompt queue", () => {
             queue: { prompts: [{ content: "next", state: "held", attachmentIds: ["image-1"] }], draining: false },
         }));
         expect(withImages.queue).toEqual([{ content: "next", state: "held", attachmentIds: ["image-1"] }]);
+        const marked = reduceWatch(initialWatch("a"), line({
+            type: "prompt_queue",
+            queue: { prompts: [{ content: "next", state: "held", sourceAgentId: "agent-1" }], draining: false },
+        }));
+        expect(marked.queue).toEqual([{ content: "next", state: "held", sourceAgentId: "agent-1" }]);
+        for (const sourceAgentId of [7, ""]) {
+            expect(parseSessionLine(JSON.stringify({
+                type: "prompt_queue",
+                queue: { prompts: [{ content: "next", state: "held", sourceAgentId }], draining: false },
+            }))).toBeUndefined();
+        }
         watch = reduceWatch(watch, line({
             type: "prompt_queue",
             seq: 3,
@@ -517,6 +528,15 @@ describe("prompt queue", () => {
         expect(parseSessionLine(JSON.stringify({
             type: "prompt_withdrawn", requestId: "w2", content: "redo", attachmentIds: [""],
         }))).toEqual({ type: "prompt_withdrawn", requestId: "w2", content: "redo" });
+        const marked = reduceWatch(initialWatch("a"), line({
+            type: "prompt_withdrawn", requestId: "w3", content: "redo", sourceAgentId: "agent-1",
+        }));
+        expect(marked.withdrawals).toEqual([{ requestId: "w3", content: "redo", sourceAgentId: "agent-1" }]);
+        for (const sourceAgentId of [7, ""]) {
+            expect(parseSessionLine(JSON.stringify({
+                type: "prompt_withdrawn", requestId: "w4", content: "redo", sourceAgentId,
+            }))).toBeUndefined();
+        }
     });
 
     test("a correlated withdrawal notice is kept for the composer and an unrelated notice is ignored", () => {

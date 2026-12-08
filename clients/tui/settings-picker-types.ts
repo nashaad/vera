@@ -12,6 +12,7 @@ import type {
 } from "../../src/model/catalog-shape.ts";
 import { formatBlendedRate, formatListedRates } from "../../src/model/listed-rates.ts";
 import type { ApprovalMode } from "../../src/engine/permissions.ts";
+import { formatContextLimit } from "../../src/engine/context-limit-options.ts";
 import type { ProviderAnswerState } from "../../src/providers/onboarding.ts";
 import type { ProviderAccessKind } from "../../src/providers/registry.ts";
 import {
@@ -210,7 +211,7 @@ export interface TuiConfigureFile {
     readonly label: string;
     readonly path: string;
     readonly displayPath: string;
-    readonly scope: "Profile" | "Project";
+    readonly scope: "Home" | "Repo";
     readonly createIfMissing: boolean;
 }
 
@@ -818,11 +819,7 @@ export function tuiModelAssignmentOptions(
     ];
 }
 
-export function formatContextLimitOption(tokens: number): string {
-    return tokens % 1_048_576 === 0
-        ? `${tokens / 1_048_576}m`
-        : `${Math.round(tokens / 1_024)}k`;
-}
+export const formatContextLimitOption = formatContextLimit;
 
 export function sessionRunsFact(
     model: string | undefined,

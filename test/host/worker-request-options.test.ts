@@ -44,7 +44,7 @@ test("an already-running worker prepares the latest exact-model option", async (
         configPath,
         {
             provider: "openrouter",
-            projectRoot: root,
+            repoRoot: root,
             sessionId: "worker-request-options",
         },
     )));

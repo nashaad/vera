@@ -1242,3 +1242,49 @@ test("the roster prefers each owner and omits stale copies", () => {
     );
     expect(merged.map((item) => [item.id, item.live])).toEqual([["host", true], ["worker", true]]);
 });
+
+test("project context requests route each session to its owner", async () => {
+    const hostSessions = new Map([["coordinator", {
+        id: "coordinator", workspace: "/work", sessionPath: "/sessions/coordinator.jsonl",
+    }]]);
+    const workerSessions = new Map([["thread", {
+        id: "thread", workspace: "/work", sessionPath: "/sessions/thread.jsonl",
+    }]]);
+    const host = endpoint(hostSessions);
+    const worker = endpoint(workerSessions);
+    const calls: string[] = [];
+    host.branchSyncDelta = async (id, cursor, request) => {
+        calls.push(`host:page:${id}:${cursor}:${request?.project.title}`);
+        return { status: "unchanged" };
+    };
+    worker.branchSyncDelta = async (id, cursor, request) => {
+        calls.push(`worker:page:${id}:${cursor}:${request?.project.title}`);
+        return { status: "unchanged" };
+    };
+    host.applyBranchSync = async (id) => {
+        calls.push(`host:apply:${id}`);
+        return { status: "synced", turns: 1 };
+    };
+    worker.applyBranchSync = async (id) => {
+        calls.push(`worker:apply:${id}`);
+        return { status: "synced", turns: 1 };
+    };
+    const router = new HostRouter({
+        host, worker, hostSocket: "/host.sock", workerSocket: "/w0.sock", buildId: "test", keepResidentOwner: true,
+    });
+    router.observe("host", [...hostSessions.values()]);
+    router.observe("w0", [...workerSessions.values()]);
+
+    const request = { project: { title: "Project" } };
+    expect(await router.projectContextPage("thread", null, request)).toEqual({ status: "unchanged" });
+    expect(await router.projectContextPage("coordinator", null, request)).toEqual({ status: "unchanged" });
+    expect(await router.applyProjectContext("coordinator", {
+        status: "ready", cursor: null, nextCursor: "next", turns: 1, messages: [], attachments: [],
+        project: { title: "Project" },
+    }, request)).toEqual({ status: "synced", turns: 1 });
+    expect(calls).toEqual([
+        "worker:page:thread:null:Project",
+        "host:page:coordinator:null:Project",
+        "host:apply:coordinator",
+    ]);
+});

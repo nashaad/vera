@@ -8,6 +8,7 @@ import type { Root } from "react-dom/client";
 
 import { TaskScopeContext } from "../../clients/ui/src/pages/arc/ScopedTaskLink.tsx";
 import { ArcShellPage } from "../../clients/ui/src/pages/arc/ArcShellPage.tsx";
+import { CatalogNavigation } from "../../clients/ui/src/pages/arc/CatalogPage.tsx";
 import { ArcSourceError, createArcSource } from "../../clients/ui/src/pages/arc/arc-source.ts";
 import { ArcBoardController } from "../../clients/ui/src/pages/arc/board-controller.ts";
 import { useArcPageVisibility } from "../../clients/ui/src/pages/arc/live-controls.tsx";
@@ -276,6 +277,25 @@ test("project and epic task links open scoped lists and All tasks clears the sco
     expect(visible()).toEqual([harbor.id]);
     await click("All tasks");
     expect(visible()).toEqual([harbor.id, coast.id, crew.id].sort());
+});
+
+test("the project and epic pages name the Arc projects list in their breadcrumb and back button", async () => {
+    const ctx = await setup();
+    const port = ctx.store.createProject({ name: "Port" });
+    const survey = ctx.store.createEpic({ project: port.key, name: "Survey" });
+    const show = async (route: Route) => {
+        await ctx.renderNodes(<CatalogNavigation.Provider value={() => {}}>
+            <ArcSourcesProvider sources={{ arc: ctx.source }}><ArcShellPage route={route} onOpenTask={() => {}} /></ArcSourcesProvider>
+        </CatalogNavigation.Provider>);
+        await ctx.settle();
+    };
+    const crumb = () => Array.from(ctx.container.querySelectorAll('nav[aria-label="Breadcrumb"] button')).map((item) => item.textContent);
+    await show({ kind: "arcProjects", project: port.key });
+    expect(crumb()).toEqual(["Arc projects"]);
+    await show({ kind: "arcProjects", project: port.key, epic: survey.key });
+    expect(crumb()).toEqual(["Arc projects", "Port"]);
+    const back = ctx.container.querySelector(".arc-back-projects");
+    expect(back?.textContent).toBe("Back to Arc projects");
 });
 
 test("@core desktop tasks assign, filter and clear full session IDs", async () => {
@@ -863,7 +883,7 @@ test("pending status retains each route's loading text", async () => {
     const routes = [
         { route: { kind: "arcTasks" }, heading: "Tasks", message: "Tasks not loaded." },
         { route: { kind: "arcTasks", savedFilterId: 1 }, heading: "Tasks", message: "Loading saved filter..." },
-        { route: { kind: "arcProjects" }, heading: "Projects", message: "Projects not loaded." },
+        { route: { kind: "arcProjects" }, heading: "Arc projects", message: "Projects not loaded." },
         { route: { kind: "arcTodos" }, heading: "Todos", message: "Todos not loaded." },
         { route: { kind: "arcTask", taskId: "ship-1" }, heading: "Task", message: "Task data is not loaded." },
     ] as const;

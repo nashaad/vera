@@ -3,6 +3,11 @@ import { ExtensionRequestError, isExtensionRequestErrorCode } from "../extension
 import { connectHost } from "./connection.ts";
 import type { ExtensionCall, ExtensionPageRequest, ExtensionRequest } from "./extension-request-protocol.ts";
 
+export interface ExtensionRequestOptions {
+    /** Largest reply line the client reads before it fails; the host default applies when absent. */
+    readonly maxLineBytes?: number;
+}
+
 /** Sends one extension request on its own connection. Closing it cancels the handler. */
 export async function requestExtensionThroughHost(
     socketPath: string,
@@ -10,8 +15,9 @@ export async function requestExtensionThroughHost(
     name: string,
     payload: JsonValue,
     signal: AbortSignal,
+    options?: ExtensionRequestOptions,
 ): Promise<JsonValue> {
-    return sendExtensionRequest(socketPath, { type: "extension_request", extensionId, name, payload }, signal);
+    return sendExtensionRequest(socketPath, { type: "extension_request", extensionId, name, payload }, signal, options);
 }
 
 export async function requestExtensionPageThroughHost(
@@ -56,8 +62,13 @@ async function sendExtensionRequest(
     socketPath: string,
     request: ExtensionRequest | ExtensionCall | ExtensionPageRequest,
     signal: AbortSignal,
+    options: ExtensionRequestOptions = {},
 ): Promise<JsonValue> {
-    const connection = await connectHost({ socketPath, signal });
+    const connection = await connectHost({
+        socketPath,
+        signal,
+        ...(options.maxLineBytes === undefined ? {} : { maxLineBytes: options.maxLineBytes }),
+    });
     let abort: (() => void) | undefined;
     try {
         const cancelled = new Promise<never>((_, reject) => {

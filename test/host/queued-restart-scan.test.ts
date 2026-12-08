@@ -47,3 +47,51 @@ test("restart scan recovers queued prompts after a completed reply", async () =>
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("restart recovery keeps a queued prompt's forwarded words and label", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-queue-forwarded-scan-"));
+    const sessions = join(root, "sessions");
+    const path = join(sessions, "crow.jsonl");
+    const lockPath = join(root, "host.json");
+    try {
+        await mkdir(sessions);
+        await writeFile(lockPath, JSON.stringify({
+            schema_version: 3, pid: 424242, started_at: new Date(Date.now() - 60_000).toISOString(),
+            socket_path: join(root, "host.sock"), build_id: "test",
+        }));
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await store.appendMessage({ role: "user", content: [{ type: "text", text: "inspect" }] }, { turnStart: true });
+        await store.appendQueuedPrompt("next", {
+            content: "check the sails",
+            forwarded: { content: "the tide turns at noon", from: "project_chat" },
+        });
+        await store.appendQueuedPrompt("words", {
+            content: "",
+            forwarded: { content: "send word to the harbour", from: "project_chat" },
+        });
+        await store.appendMessage({
+            role: "assistant", content: [{ type: "text", text: "clear" }],
+            source: { provider: "stub", api: "scripted", model: "test" }, usage: emptyUsage(),
+            stopReason: "stop", turnTiming: { durationMs: 1, finishedAt: 1 },
+        });
+        const recordPath = join(root, "restarts.jsonl");
+        const result = await recoverCrashedTurns({
+            lockPath, sessionDirectory: sessions, recordPath,
+            isProcessAlive: () => false,
+        });
+        expect(result.recorded).toEqual(["crow"]);
+        const reopened = await SessionStore.open(path);
+        expect(reopened.unsentPrompts()).toEqual([
+            {
+                content: "check the sails",
+                forwarded: { content: "the tide turns at noon", from: "project_chat" },
+            },
+            {
+                content: "",
+                forwarded: { content: "send word to the harbour", from: "project_chat" },
+            },
+        ]);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});

@@ -30,7 +30,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 
 import type { AgentSnapshot } from "../agents/snapshot.ts";
-import type { AssistantMessage, ModelMessage, ModelUsage, StopCause } from "../model/types.ts";
+import type { AssistantMessage, ModelMessage, ModelUsage, StopCause, ThreadBrief } from "../model/types.ts";
 import { assertToolCallsPaired } from "../model/tool-pairing.ts";
 import {
     assembleAgedToolResults,
@@ -131,6 +131,8 @@ export interface SessionMessageEntry {
     readonly id: string;
     readonly parentId: string | null;
     readonly timestamp: string;
+    /** Set by the branch walker when the stored record was a turn_start. */
+    readonly turnStartRecord?: true;
     readonly deliveryId?: string;
     readonly queuedPromptId?: string;
     readonly unsentPrompts?: readonly UnsentPrompt[];
@@ -144,6 +146,23 @@ export interface SessionTurnStartEntry extends Omit<SessionMessageEntry, "type">
 export interface UnsentPrompt {
     readonly content: string;
     readonly attachmentIds?: readonly string[];
+    readonly forwarded?: {
+        readonly content: string;
+        readonly from: string;
+    };
+    readonly sourceAgentId?: string;
+    readonly brief?: ThreadBrief;
+}
+
+export interface RecentSessionMessage {
+    readonly id: string;
+    readonly role: ModelMessage["role"];
+    readonly text: string;
+    readonly truncated?: boolean;
+    readonly forwardedFrom?: string;
+    readonly toolName?: string;
+    readonly isError?: boolean;
+    readonly internal?: boolean;
 }
 
 export interface SessionQueuedPromptEntry extends UnsentPrompt {
@@ -1084,6 +1103,71 @@ export class SessionStore {
         return parseMessageEntry(this.path, number + 1, value);
     }
 
+    async readActiveMessageEntry(id: string): Promise<SessionMessageEntry | undefined> {
+        await this.ensureMessageIndexed(id);
+        const head = this.projection.leafId;
+        if (head === null) return undefined;
+        await this.ensureMessageIndexed(head);
+        if (!this.recordIndex.isAncestor(head, id)) return undefined;
+        return this.readMessageEntry(id);
+    }
+
+    async readRecentSessionMessages(
+        maxPrompts: number,
+        maxEntries: number,
+        maxBytes: number,
+        roles: readonly ModelMessage["role"][] = ["user", "assistant", "tool_result"],
+        maxTextBytes = maxBytes,
+    ): Promise<readonly RecentSessionMessage[]> {
+        const head = this.projection.leafId;
+        if (head === null) return [];
+        const messages: RecentSessionMessage[] = [];
+        let entries = 0;
+        let prompts = 0;
+        let textBytes = 0;
+        for await (const entry of this.walkMessageAncestors(head)) {
+            entries += 1;
+            const message = entry.message;
+            if (isPersonPrompt(message)) prompts += 1;
+            if (roles.includes(message.role)) {
+                const fullText = messageText(message);
+                const text = truncateUtf8Text(fullText, maxTextBytes);
+                messages.push({
+                    id: entry.id,
+                    role: message.role,
+                    text,
+                    ...(text.length < fullText.length ? { truncated: true } : {}),
+                    ...(message.role === "user" && message.forwardedFrom !== undefined
+                        ? { forwardedFrom: message.forwardedFrom }
+                        : {}),
+                    ...(message.role === "tool_result"
+                        ? { toolName: message.toolName, isError: message.isError }
+                        : {}),
+                    ...(message.internal === true ? { internal: true } : {}),
+                });
+                textBytes += Buffer.byteLength(text, "utf8");
+            }
+            if (entries >= maxEntries || prompts >= maxPrompts || textBytes >= maxBytes) break;
+        }
+        return messages.reverse();
+    }
+
+    async recentPersonPrompts(
+        maxPrompts: number,
+        maxEntries: number,
+    ): Promise<readonly string[]> {
+        const head = this.projection.leafId;
+        if (head === null) return [];
+        const prompts: string[] = [];
+        let entries = 0;
+        for await (const entry of this.walkMessageAncestors(head)) {
+            entries += 1;
+            if (isPersonPrompt(entry.message)) prompts.push(messageText(entry.message));
+            if (entries >= maxEntries || prompts.length >= maxPrompts) break;
+        }
+        return prompts;
+    }
+
     async readApplicableCompaction(): Promise<SessionCompactionEntry | undefined> {
         if (this.projection.leafId !== null) await this.ensureMessageIndexed(this.projection.leafId);
         const number = this.recordIndex.latestApplicableCompaction(this.projection.leafId);
@@ -1128,14 +1212,86 @@ export class SessionStore {
         try {
             for (let record = 0; record < recordCount; record += 1) {
                 if ((members[record >>> 3]! & (1 << (record & 7))) === 0) continue;
-                const location = this.recordIndex.location(record)!;
-                const value = parseJsonObject(this.path, record + 1,
-                    await readSessionLine(this.path, location.offset, location.length, file));
-                yield parseMessageEntry(this.path, record + 1, value);
+                yield await this.readMessageRecord(record, file);
             }
         } finally {
             if (source === undefined) await file.close();
         }
+    }
+
+    /**
+     * Yields active-branch messages after a cursor, oldest first. A cursor that is no longer
+     * on the branch restarts at the first turn that began after its timestamp.
+     */
+    async *walkMessageBranchAfter(
+        headId: string,
+        after: { readonly id?: string; readonly timestamp?: string },
+    ): AsyncGenerator<SessionMessageEntry> {
+        await this.ensureMessageIndexed(headId);
+        const headNumber = this.recordIndex.messageRecord(headId);
+        if (headNumber === undefined) throw new Error(`Session message ${headId} is unavailable`);
+        const recordCount = this.recordIndex.length;
+        const members = new Uint8Array(Math.ceil(recordCount / 8));
+        let number: number | undefined = headNumber;
+        while (number !== undefined) {
+            members[number >>> 3]! |= 1 << (number & 7);
+            number = this.recordIndex.parent(number);
+        }
+        const source = this.readSource;
+        const file = source ?? await open(this.path, "r");
+        try {
+            let start = 0;
+            let started = false;
+            if (after.id !== undefined) {
+                const cursorNumber = this.recordIndex.messageRecord(after.id);
+                if (cursorNumber !== undefined && (members[cursorNumber >>> 3]! & (1 << (cursorNumber & 7))) !== 0) {
+                    start = cursorNumber + 1;
+                    started = true;
+                }
+            }
+            if (!started && after.timestamp !== undefined) {
+                start = await this.firstProjectTurnAfter(members, recordCount, after.timestamp, file);
+                started = true;
+            }
+            if (!started) started = true;
+            for (let record = start; record < recordCount; record += 1) {
+                if ((members[record >>> 3]! & (1 << (record & 7))) === 0) continue;
+                const entry = await this.readMessageRecord(record, file);
+                yield this.recordIndex.kind(record) === "turn_start"
+                    ? { ...entry, turnStartRecord: true }
+                    : entry;
+            }
+        } finally {
+            if (source === undefined) await file.close();
+        }
+    }
+
+    // Session records are appended in timestamp order, so the scan can stop
+    // at the first record at or before the cursor time.
+    private async firstProjectTurnAfter(
+        members: Uint8Array,
+        recordCount: number,
+        timestamp: string,
+        file: FileHandle,
+    ): Promise<number> {
+        let candidate = recordCount;
+        for (let record = recordCount - 1; record >= 0; record -= 1) {
+            if ((members[record >>> 3]! & (1 << (record & 7))) === 0) continue;
+            const entry = await this.readMessageRecord(record, file);
+            const walked: SessionMessageEntry = this.recordIndex.kind(record) === "turn_start"
+                ? { ...entry, turnStartRecord: true }
+                : entry;
+            if (startsProjectTurnEntry(walked) && walked.timestamp > timestamp) candidate = record;
+            if (walked.timestamp <= timestamp) break;
+        }
+        return candidate;
+    }
+
+    private async readMessageRecord(record: number, file: FileHandle): Promise<SessionMessageEntry> {
+        const location = this.recordIndex.location(record)!;
+        const value = parseJsonObject(this.path, record + 1,
+            await readSessionLine(this.path, location.offset, location.length, file));
+        return parseMessageEntry(this.path, record + 1, value);
     }
 
     private async ensureMessageIndexed(id: string): Promise<void> {
@@ -1396,6 +1552,13 @@ export class SessionStore {
                 timestamp: this.now().toISOString(),
                 content: snapshot.content,
                 ...(snapshot.attachmentIds === undefined ? {} : { attachmentIds: snapshot.attachmentIds }),
+                ...(snapshot.forwarded === undefined
+                    ? {}
+                    : { forwarded: { ...snapshot.forwarded } }),
+                ...(snapshot.sourceAgentId === undefined
+                    ? {}
+                    : { sourceAgentId: snapshot.sourceAgentId }),
+                ...(snapshot.brief === undefined ? {} : { brief: { ...snapshot.brief } }),
             };
             if (this.projection.knownQueuedPromptIds.has(entry.id)) {
                 throw new Error("Cannot append an invalid or duplicate queued prompt");
@@ -1436,9 +1599,12 @@ export class SessionStore {
                 && (this.projection.indexedLive && headId !== null
                     ? this.recordIndex.leavesTurnOpen(this.recordIndex.messageRecord(headId)!)
                     : turnOpenAtTail(head === undefined ? [] : [head], this.projection.harnessMessageEntries));
-            const queuedPrompts = this.queuedPrompts().map(({ content, attachmentIds }) => ({
+            const queuedPrompts = this.queuedPrompts().map(({ content, attachmentIds, forwarded, sourceAgentId, brief }) => ({
                 content,
                 ...(attachmentIds === undefined ? {} : { attachmentIds }),
+                ...(forwarded === undefined ? {} : { forwarded: { ...forwarded } }),
+                ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
+                ...(brief === undefined ? {} : { brief: { ...brief } }),
             }));
             if (!turnOpen && queuedPrompts.length === 0) return false;
             this.requireActive();
@@ -1475,20 +1641,71 @@ export class SessionStore {
                 ? -1
                 : active.findIndex((entry) => entry.id === previousCut.afterMessageId);
             const lastAssistantIndex = active.findLastIndex((entry) => entry.message.role === "assistant");
-            const unansweredPrompts = active.slice(Math.max(startIndex, previousCutIndex + 1, lastAssistantIndex + 1))
-                .flatMap((entry): UnsentPrompt[] => {
-                    const message = entry.message;
-                    if (message.role !== "user" || message.internal === true) return [];
-                    const attachmentIds = message.content.flatMap((part) =>
-                        part.type === "image_attachment" ? [part.attachmentId] : []
-                    );
-                    return [{
-                        content: message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join(""),
+            const unansweredPrompts: { prompt: UnsentPrompt; queuedPromptId?: string }[] = [];
+            let forwarded: UnsentPrompt["forwarded"];
+            let forwardedAtTurnStart = false;
+            for (const entry of active.slice(Math.max(startIndex, previousCutIndex + 1, lastAssistantIndex + 1))) {
+                const message = entry.message;
+                if (message.role !== "user" || message.internal === true) continue;
+                const content = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("");
+                if (message.forwardedFrom !== undefined) {
+                    const words = { content, from: message.forwardedFrom };
+                    if (entry.queuedPromptId !== undefined) {
+                        // A forwarded-only prompt was complete when it committed; the next prompt is someone else's.
+                        unansweredPrompts.push({
+                            prompt: { content: "", forwarded: words },
+                            queuedPromptId: entry.queuedPromptId,
+                        });
+                        forwarded = undefined;
+                        forwardedAtTurnStart = false;
+                    } else {
+                        forwarded = words;
+                        forwardedAtTurnStart = entry.id === this.projection.openTurnStartId;
+                    }
+                    continue;
+                }
+                if (forwarded !== undefined
+                    && forwardedAtTurnStart
+                    && message.arrivedDuringTurn === true) {
+                    unansweredPrompts.push({ prompt: { content: "", forwarded } });
+                    forwarded = undefined;
+                }
+                const attachmentIds = message.content.flatMap((part) =>
+                    part.type === "image_attachment" ? [part.attachmentId] : []
+                );
+                unansweredPrompts.push({
+                    prompt: {
+                        content,
                         ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
-                    }];
+                        ...(forwarded === undefined ? {} : { forwarded }),
+                        ...(message.sourceAgentId === undefined
+                            ? {}
+                            : { sourceAgentId: message.sourceAgentId }),
+                        ...(message.brief === undefined
+                            ? {}
+                            : { brief: { ...message.brief } }),
+                    },
                 });
+                forwarded = undefined;
+                forwardedAtTurnStart = false;
+            }
+            if (forwarded !== undefined) unansweredPrompts.push({ prompt: { content: "", forwarded } });
+            const nextQueued = queuedPrompts[0];
+            const dangling = unansweredPrompts.at(-1);
+            if (
+                dangling !== undefined
+                && dangling.queuedPromptId === undefined
+                && dangling.prompt.content === ""
+                && dangling.prompt.forwarded !== undefined
+                && nextQueued !== undefined
+                && nextQueued.content.length > 0
+                && nextQueued.forwarded?.content === dangling.prompt.forwarded.content
+                && nextQueued.forwarded.from === dangling.prompt.forwarded.from
+            ) {
+                unansweredPrompts.pop();
+            }
             const unsentPrompts = [
-                ...unansweredPrompts,
+                ...unansweredPrompts.map((entry) => entry.prompt),
                 ...queuedPrompts,
             ];
             const unanswered = new Map<string, { readonly id: string; readonly name: string }>();
@@ -3376,6 +3593,10 @@ function startsTurnEntry(entry: SessionMessageEntry): boolean {
     return startsSessionTurn(entry.message) || entry.deliveryId !== undefined;
 }
 
+function startsProjectTurnEntry(entry: SessionMessageEntry): boolean {
+    return entry.turnStartRecord === true || startsSessionTurn(entry.message);
+}
+
 export function sessionTurnTextPart(message: ModelMessage): { readonly role: "user" | "assistant"; readonly text: string } | undefined {
     if ((message.role !== "user" && message.role !== "assistant") || message.internal === true
         || (message.role === "user" && message.contextSource !== undefined)) return undefined;
@@ -4570,7 +4791,48 @@ function isUnsentPrompt(value: unknown): value is UnsentPrompt {
         && typeof value.content === "string"
         && (value.attachmentIds === undefined
             || (Array.isArray(value.attachmentIds)
-                && value.attachmentIds.every((id) => typeof id === "string" && id.length > 0)));
+                && value.attachmentIds.every((id) => typeof id === "string" && id.length > 0)))
+        && (value.forwarded === undefined
+            || (isRecord(value.forwarded)
+                && typeof value.forwarded.content === "string"
+                && typeof value.forwarded.from === "string"
+                && value.forwarded.from.length > 0))
+        && (value.brief === undefined || isThreadBrief(value.brief))
+        && (value.sourceAgentId === undefined
+            || (typeof value.sourceAgentId === "string"
+                && value.sourceAgentId.length > 0))
+        && !(value.content.length === 0
+            && value.forwarded !== undefined
+            && Array.isArray(value.attachmentIds)
+            && value.attachmentIds.length > 0)
+        && !(value.content.length === 0 && value.sourceAgentId !== undefined);
+}
+
+function isThreadBrief(value: unknown): boolean {
+    return isRecord(value)
+        && typeof value.descriptionPath === "string"
+        && value.descriptionPath.length > 0;
+}
+
+function isPersonPrompt(message: ModelMessage): boolean {
+    return message.role === "user"
+        && message.internal !== true
+        && message.approvalUserText === undefined
+        && message.forwardedFrom === undefined
+        && message.sourceAgentId === undefined;
+}
+
+function messageText(message: ModelMessage): string {
+    return message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
+}
+
+function truncateUtf8Text(text: string, maxBytes: number): string {
+    const bytes = Buffer.from(text, "utf8");
+    if (bytes.length <= maxBytes) return text;
+    let end = Math.max(0, maxBytes);
+    while (end > 0 && (bytes[end - 1]! & 0xc0) === 0x80) end -= 1;
+    if (end > 0 && bytes[end - 1]! >= 0xc0) end -= 1;
+    return bytes.subarray(0, end).toString("utf8");
 }
 
 function messageMatchesQueuedPrompt(message: ModelMessage, prompt: UnsentPrompt): boolean {
@@ -4579,8 +4841,16 @@ function messageMatchesQueuedPrompt(message: ModelMessage, prompt: UnsentPrompt)
     const attachments = message.content.flatMap((part) =>
         part.type === "image_attachment" ? [part.attachmentId] : []
     );
-    return text === prompt.content
-        && JSON.stringify(attachments) === JSON.stringify(prompt.attachmentIds ?? []);
+    if (prompt.content.length === 0 && prompt.forwarded !== undefined) {
+        return message.forwardedFrom === prompt.forwarded.from
+            && text === prompt.forwarded.content
+            && JSON.stringify(attachments) === JSON.stringify(prompt.attachmentIds ?? [])
+            && message.sourceAgentId === prompt.sourceAgentId;
+    }
+    return message.forwardedFrom === undefined
+        && text === prompt.content
+        && JSON.stringify(attachments) === JSON.stringify(prompt.attachmentIds ?? [])
+        && message.sourceAgentId === prompt.sourceAgentId;
 }
 
 function parseDeliveryEntry(
@@ -5261,6 +5531,13 @@ function isModelMessage(value: unknown): value is ModelMessage {
             && (message.internal === undefined
                 || typeof message.internal === "boolean")
             && (message.approvalUserText === undefined || typeof message.approvalUserText === "string")
+            && (message.forwardedFrom === undefined
+                || (typeof message.forwardedFrom === "string"
+                    && message.forwardedFrom.length > 0))
+            && (message.sourceAgentId === undefined
+                || (typeof message.sourceAgentId === "string"
+                    && message.sourceAgentId.length > 0))
+            && (message.brief === undefined || isThreadBrief(message.brief))
             && (message.compactionBarrier === undefined
                 || typeof message.compactionBarrier === "boolean")
             && (message.arrivedDuringTurn === undefined

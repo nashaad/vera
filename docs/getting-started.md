@@ -1,20 +1,20 @@
 ---
 title: "Getting started"
-description: "Connect a model and complete your first task in a project."
+description: "Connect a model and complete your first task in a repo."
 ---
 
 # Getting started
 
-This walkthrough takes you from opening Vera to asking about your project,
+This walkthrough takes you from opening Vera to asking about your repo,
 reviewing a change, and returning to the conversation later. You need the
 [installed vera command](installation.md) and access to a model provider.
 
-## Start in your project
+## Start in your repo
 
-In a terminal, open your project directory and start Vera:
+In a terminal, open your repo directory and start Vera:
 
 ```sh
-cd /path/to/your/project
+cd /path/to/your/repo
 vera
 ```
 
@@ -50,12 +50,12 @@ To browse instead, open **Filter and sort** and choose **All connected**.
 You do not need to favorite a model or assign a default before using it.
 The composer status shows your current model and effort.
 
-## Ask about the project
+## Ask about the repo
 
 Start with a question whose answer you can check:
 
 ```text
-Read the README and tell me how to run this project's tests. Do not change files.
+Read the README and tell me how to run this repo's tests. Do not change files.
 ```
 
 Press Enter to send. Vera shows its reply and tool activity. If an approval

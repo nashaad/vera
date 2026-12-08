@@ -7,6 +7,7 @@ import {
     BranchIcon,
     EyeIcon,
     FolderIcon,
+    GaugeIcon,
     KeyIcon,
     LaptopIcon,
     LayersIcon,
@@ -69,6 +70,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
         group: "Settings",
         Icon: LayersIcon,
         terms: "model picker favorites shortlist catalog search refresh",
+    },
+    {
+        id: "context",
+        name: "Context",
+        group: "Settings",
+        Icon: GaugeIcon,
+        terms: "context limit window tokens compact compaction auto 8k 16k 32k 64k 128k 200k 256k 512k default",
     },
     {
         id: "search",

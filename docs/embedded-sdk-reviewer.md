@@ -303,7 +303,7 @@ permission limit.
 
 ## Load a reviewer by name
 
-Definitions can also live in the project or home agent catalog. A project
+Definitions can also live in the repo or home agent catalog. A repo
 file at `.vera/agents/change-reviewer.md` can contain:
 
 ```md
@@ -327,8 +327,8 @@ const result = await vera.agent("change-reviewer").run(changeText, {
 ```
 
 The hostless SDK also resolves the included `default`, `explorer`, `chat`,
-and `help` definitions by name. Enabled plugin, home, and project definitions
-can replace an included definition; project definitions take precedence over
+and `help` definitions by name. Enabled plugin, home, and repo definitions
+can replace an included definition; repo definitions take precedence over
 home definitions. A missing or invalid catalog definition fails before its
 model loop starts.
 

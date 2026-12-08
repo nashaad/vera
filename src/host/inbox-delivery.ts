@@ -34,7 +34,7 @@ export interface AttachInboxConsumerRequest {
     readonly label: string;
     readonly actor?: string | null;
     readonly session: string;
-    readonly projectRoot?: string;
+    readonly repoRoot?: string;
     readonly initialOffset?: number;
     readonly notify: (notice: InboxNotice) => void;
     readonly canStartTurn?: () => boolean;
@@ -455,7 +455,7 @@ export interface InboxDeliveryOptions {
     readonly retryDelaysMs?: readonly number[];
     readonly admission?: InboxAdmissionPolicy;
     readonly admissionFor?: (
-        projectRoot?: string,
+        repoRoot?: string,
     ) => InboxAdmissionPolicy | undefined;
 }
 
@@ -497,7 +497,7 @@ export class InboxDeliveryCoordinator {
             this,
             handle,
             request,
-            this.admissionFor?.(request.projectRoot) ?? this.admission,
+            this.admissionFor?.(request.repoRoot) ?? this.admission,
         );
         this.sessions.add(session);
         if (this.sessionBridge !== undefined) {

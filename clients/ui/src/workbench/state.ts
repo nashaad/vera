@@ -4,6 +4,7 @@ import { GENERIC_PAGE_KIND, pageKindId, pagePathOfKind } from "../pagepane/kinds
 import { pageFramePath } from "../pagepane/resolve-request.ts";
 import { pageTabs } from "../pagepane/store.ts";
 import { CONTENT_AREAS, defaultLayout, MAX_TABS, type ContentAreaId, type LayoutState, type PaneTab, type RegistrySnapshot } from "../layout/model.ts";
+import { addedTab } from "../layout/center-tabs.ts";
 import { reduceLayout, type LayoutAction } from "../layout/reducer.ts";
 import { resolveLayout } from "../layout/resolve.ts";
 import { nextTabId } from "../layout/tabs.ts";
@@ -129,9 +130,11 @@ function openRoute(layout: LayoutState, route: Route, registry: RegistrySnapshot
     const pagePath = route.kind === "extension" && container === GENERIC_PAGE_KIND ? pageFramePath(route.path) : undefined;
     const opened = reduceLayout(layout, { type: "openTab", area, container, ...(pagePath === undefined ? {} : { pagePath }) }, registry);
     if (opened === layout) return layout;
-    const pane = opened.panes[area];
+    const added = addedTab(layout, opened);
+    if (added === undefined) return layout;
+    const pane = opened.panes[added.area];
     const tabs = pane.tabs.map((tab): PaneTab => {
-        if (tab.id !== pane.active) return tab;
+        if (tab.id !== added.tab.id) return tab;
         if (route.kind === "session") return { ...tab, restoreSession: true, session: {
             kind: "session", agentId: route.agentId, title: route.title,
             ...(route.workspace === undefined ? {} : { folder: route.workspace }), chat: route.chat === true,
@@ -139,7 +142,7 @@ function openRoute(layout: LayoutState, route: Route, registry: RegistrySnapshot
         if (route.kind === "extension") return tab;
         return { ...tab, route };
     });
-    return { ...opened, panes: { ...opened.panes, [area]: { ...pane, tabs } } };
+    return { ...opened, panes: { ...opened.panes, [added.area]: { ...pane, tabs } } };
 }
 
 export function initialWorkbenchState(
@@ -262,6 +265,8 @@ export function reduceWorkbench(
         }
         const layout = openRoute(state.layout, route, registry);
         if (layout === state.layout) return state;
+        // A project's center sends it to the right pane, so the center keeps its route.
+        if (addedTab(state.layout, layout)?.area === "rightPane") return { layout, router: state.router };
         return { layout, router };
     }
     if (action.type === "openItem") {
@@ -302,25 +307,29 @@ export function reduceWorkbench(
                 : { type: "moveTabToPane", tab: found.tab.id, area: action.area, index: action.index }, registry);
         } else if (route.kind === "annexItem") {
             layout = reduceLayout(state.layout, { type: "openTab", area: action.area, container: pageKindId(route.path) }, registry);
-            if (layout !== state.layout) {
-                const pane = layout.panes[action.area];
-                const tabs = pane.tabs.map((tab): PaneTab => tab.id === pane.active
+            const added = layout === state.layout ? undefined : addedTab(state.layout, layout);
+            if (added !== undefined) {
+                const pane = layout.panes[added.area];
+                const tabs = pane.tabs.map((tab): PaneTab => tab.id === added.tab.id
                     ? { ...tab, item: { type: action.itemType, id: action.id } } : tab);
-                layout = { ...layout, panes: { ...layout.panes, [action.area]: { ...pane, tabs } } };
+                layout = { ...layout, panes: { ...layout.panes, [added.area]: { ...pane, tabs } } };
             }
         } else layout = openRoute(state.layout, route, registry, action.area);
         if (layout === state.layout) {
             if (found === undefined || found.area !== action.area || activeTab(layout, action.area)?.id !== found.tab.id) return state;
             if (action.index === undefined) return { ...state, focus: { tab: found.tab.id, ...(route.kind === "annexItem" ? { item: true as const } : {}) } };
         }
-        const placed = found?.tab.id ?? activeTab(layout, action.area)?.id;
-        if (action.index !== undefined && placed !== undefined && (found === undefined || found.area === action.area)) {
+        // A project's full center opens a new tab in the right pane, where the drop index means nothing.
+        const opened = found === undefined ? addedTab(state.layout, layout) : undefined;
+        const area = opened?.area ?? action.area;
+        const placed = found?.tab.id ?? activeTab(layout, area)?.id;
+        if (action.index !== undefined && placed !== undefined && area === action.area && (found === undefined || found.area === action.area)) {
             layout = reduceLayout(layout, { type: "moveTab", tab: placed, index: action.index }, registry);
         }
         if (layout === state.layout) return found === undefined ? state : { ...state, focus: { tab: found.tab.id, ...(route.kind === "annexItem" ? { item: true as const } : {}) } };
         const next = syncCenter(state, layout, registry, entries,
             found !== undefined && found.area !== action.area ? "replace" : "navigate");
-        const active = activeTab(layout, action.area);
+        const active = activeTab(layout, area);
         return active === undefined ? next : { ...next, focus: { tab: active.id, ...(route.kind === "annexItem" ? { item: true as const } : {}) } };
     }
     if (action.from === "rightPane") {

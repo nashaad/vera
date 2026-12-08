@@ -774,10 +774,7 @@ function mcpServersEnabled(home: string): boolean {
         const config = loadOptionalVeraConfig({
             path: defaultVeraConfigPath(home),
         });
-        return isIncludedExtensionOn(
-            "vera.mcp",
-            config?.disabled_included_extensions ?? [],
-        );
+        return isIncludedExtensionOn("vera.mcp", config ?? {});
     } catch {
         return true;
     }

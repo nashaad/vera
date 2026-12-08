@@ -1,6 +1,6 @@
 ---
 title: "Edit configuration files"
-description: "Open the right home or project configuration in your editor."
+description: "Open the right home or repo configuration in your editor."
 ---
 
 # Edit configuration files
@@ -24,7 +24,7 @@ already exist; choosing configuration does not create them.
 | --- | --- |
 | Home config | Provider, model, permission, extension, and hook defaults for this home. |
 | TUI preferences | Theme, layout, animation, live reasoning rows, and the `keybindings` block in `tui.json`. |
-| Project config | Configuration in the attached workspace's `.vera/config.json`. |
+| Repo config | Configuration in the attached workspace's `.vera/config.json`. |
 
 `/settings` remains a separate menu of settings controls. For a map of other
 saved data, see [Vera's files and settings](config-reference.md).

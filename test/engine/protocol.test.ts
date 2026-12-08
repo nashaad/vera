@@ -286,6 +286,15 @@ test("attachment IDs remain ordered across commands and transcript projection", 
     }]);
 });
 
+test("client prompt commands cannot set sourceAgentId or forwarded", () => {
+    expect(parseClientCommand({
+        type: "prompt",
+        content: "hello",
+        sourceAgentId: "agent-1",
+        forwarded: { content: "words", from: "source-a" },
+    })).toEqual({ type: "prompt", content: "hello" });
+});
+
 test("queued prompt release commands accept only one or all", () => {
     expect(parseClientCommand({
         type: "release_queued_prompts",
@@ -524,6 +533,7 @@ test("a withdrawn prompt is sequenced and carries its attachments", () => {
         requestId: "r1",
         content: "compare",
         attachmentIds: ["image-1"],
+        sourceAgentId: "agent-1",
     });
     protocol({ type: "prompt_withdrawn", requestId: "r2", content: "plain" });
 
@@ -533,6 +543,7 @@ test("a withdrawn prompt is sequenced and carries its attachments", () => {
             requestId: "r1",
             content: "compare",
             attachmentIds: ["image-1"],
+            sourceAgentId: "agent-1",
             seq: 1,
         },
         { type: "prompt_withdrawn", requestId: "r2", content: "plain", seq: 2 },

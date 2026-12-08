@@ -5,9 +5,9 @@ import type { PermissionRule } from "../engine/permissions.ts";
 import { normalizePermissionRulePath } from "../engine/permission-rules.ts";
 import { checkoutIsNested } from "../engine/workspace-scope.ts";
 import {
-    projectRulesDirectory,
-    projectVeraConfigPath,
-} from "../project-paths.ts";
+    repoRulesDirectory,
+    repoVeraConfigPath,
+} from "../repo-paths.ts";
 import { fencesReads, fixedReadable } from "./read-fence.ts";
 
 export interface SandboxPolicyInput {
@@ -33,11 +33,11 @@ export interface SandboxPolicyInput {
     /** The shared git directory of a linked worktree; absent in a main checkout. */
     readonly sharedGitDir?: string;
     /**
-     * The folder Vera reads the project's `.vera` settings from. It is the
+     * The folder Vera reads the repo's `.vera` settings from. It is the
      * session's working folder, which is also the command's workspace; the
      * input exists so a caller that knows they differ can say so.
      */
-    readonly projectRoot?: string;
+    readonly repoRoot?: string;
     /**
      * Absolute write denies found by a scan at the manager boundary. Linux
      * needs it because srt scans from the folder its own process runs in,
@@ -120,21 +120,21 @@ export function compileSandboxPolicy(input: SandboxPolicyInput): SandboxPolicy {
         }
     }
 
-    // The project's own Vera settings: the config both readers open and the
+    // The repo's own Vera settings: the config both readers open and the
     // rules the loader reads. Everything else under `.vera` stays writable.
-    const protectProject = (root: string) => {
-        addProjectProtected(
+    const protectRepo = (root: string) => {
+        addRepoProtected(
             denyWrite,
-            projectVeraConfigPath(root),
+            repoVeraConfigPath(root),
             input.platform,
         );
-        addProjectProtected(
+        addRepoProtected(
             denyWrite,
-            projectRulesDirectory(root),
+            repoRulesDirectory(root),
             input.platform,
         );
     };
-    protectProject(resolve(input.projectRoot ?? workspace));
+    protectRepo(resolve(input.repoRoot ?? workspace));
 
     for (const scanned of input.scannedWriteDenies ?? []) {
         denyWrite.add(resolve(scanned));
@@ -165,10 +165,10 @@ export function compileSandboxPolicy(input: SandboxPolicyInput): SandboxPolicy {
         // worktree must write.
         if (isUnder(workspace, [checkout])) continue;
         // A worktree nested in the workspace is part of it. Linux denies it
-        // whole, as before; on macOS only its own project settings are denied,
+        // whole, as before; on macOS only its own repo settings are denied,
         // and the rest stays writable for tests and commits there.
         if (input.platform !== "linux" && checkoutIsNested(checkout, workspace)) {
-            protectProject(checkout);
+            protectRepo(checkout);
             continue;
         }
         if (isUnder(checkout, [...allowWrite])) denyWrite.add(checkout);
@@ -238,7 +238,7 @@ function addProtected(
     }
 }
 
-function addProjectProtected(
+function addRepoProtected(
     denyWrite: Set<string>,
     path: string,
     platform: NodeJS.Platform,

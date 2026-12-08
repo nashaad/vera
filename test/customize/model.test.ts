@@ -20,8 +20,22 @@ const measured: VeraClientContextSnapshot = {
 };
 
 test("search matches separate terms across name, scope, and source path", () => {
+    expect(sourceScope(source)).toBe("repo");
+    expect(filterSources([source], "REPO meeting reader", "agents")).toEqual([source]);
     expect(filterSources([source], "PROJECT meeting reader", "agents")).toEqual([source]);
     expect(filterSources([source], "reader", "skills")).toEqual([]);
+    expect(sourceDocument(source, "available")).toStartWith("Scope: repo\n");
+});
+
+test("search keeps raw scope searchable only for repo rows", () => {
+    const userAgent: CustomizationSource = {
+        ...source, id: "agents:lookout", scope: "user", plugin: "sea-chest",
+        name: "lookout", description: "Watch the horizon",
+        path: "/home/.vera/agents/lookout.md",
+    };
+    expect(sourceScope(userAgent)).toBe("plugin sea-chest");
+    expect(filterSources([userAgent], "user", "agents")).toEqual([]);
+    expect(filterSources([userAgent], "sea-chest", "agents")).toEqual([userAgent]);
 });
 
 test("catalog availability does not claim loading before a measurement", () => {

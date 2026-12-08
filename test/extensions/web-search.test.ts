@@ -22,10 +22,10 @@ afterEach(() => {
 });
 
 test("included search uses permissions and returns a visible failure followed by a successful retry", async () => {
-    const configs = includedExtensionConfigs([]).filter((config) =>
+    const configs = includedExtensionConfigs({}).filter((config) =>
         loadExtensionManifest(config.path).manifest.id === "vera.web-search").map((config) => ({ ...config, config: { providers: ["brave"] } }));
     expect(configs).toHaveLength(1);
-    expect(includedExtensionConfigs(["vera.web-search"]).some((config) =>
+    expect(includedExtensionConfigs({ disabled_included_extensions: ["vera.web-search"] }).some((config) =>
         loadExtensionManifest(config.path).manifest.id === "vera.web-search")).toBe(false);
     delete process.env.BRAVE_API_KEY;
     const registry = await startExtensionRegistry({ extensions: configs });
@@ -73,7 +73,7 @@ test("included search uses permissions and returns a visible failure followed by
 });
 
 test("the providers request reports where each key comes from", async () => {
-    const configs = includedExtensionConfigs([]).filter((config) =>
+    const configs = includedExtensionConfigs({}).filter((config) =>
         loadExtensionManifest(config.path).manifest.id === "vera.web-search").map((config) => ({ ...config, config: { providers: ["brave"] } }));
     delete process.env.BRAVE_API_KEY;
     delete process.env.EXA_API_KEY;

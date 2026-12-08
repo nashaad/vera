@@ -115,7 +115,7 @@ export interface ContextEntry {
 
 // What the model sees during the tool-call walkthrough, in the order it arrives.
 export const CONTEXT_ENTRIES: ContextEntry[] = [
-    { role: 'system', text: 'instructions, tools, project rules', lines: 2 },
+    { role: 'system', text: 'instructions, tools, repo rules', lines: 2 },
     { role: 'you', text: 'mark the X in src/map.ts and run the tests' },
     { role: 'model', text: 'asks to read src/map.ts' },
     { role: 'tool', text: 'src/map.ts, 42 lines of code', lines: 3 },
@@ -957,7 +957,7 @@ export const screenSteps: Record<ScreenStepsName, ScreenSteps> = {
             {
                 action: 'Ask to stash the gold.',
                 keys: [],
-                result: 'This project has no rule files.',
+                result: 'This repo has no rule files.',
                 composer: 'stash the gold in the chest',
                 composerFocused: true,
                 conversation: 'rules-start',

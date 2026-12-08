@@ -33,7 +33,7 @@ export function workerAdapterSpecFor(reg: AgentRegistry, store: SessionStore, en
         }
         return reg.options.workerAdapterSpec({
             provider: entry.modelSettings.provider ?? reg.defaultProvider,
-            projectRoot: store.header.cwd,
+            repoRoot: store.header.cwd,
             sessionId: store.header.id,
         });
     }

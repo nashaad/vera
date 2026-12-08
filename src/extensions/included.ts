@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { VeraExtensionConfig } from "../config.ts";
-import { isIncludedExtensionOn } from "./included-state.ts";
+import { isIncludedExtensionOn, type IncludedExtensionSettings } from "./included-state.ts";
 import { EXTENSION_MANIFEST_FILENAME, loadExtensionManifest, parseExtensionManifest } from "./manifest.ts";
 
 declare const __VERA_DESKTOP_MANIFESTS_ONLY__: boolean;
@@ -37,10 +37,10 @@ export function includedExtensionIds(): readonly string[] {
 }
 
 export function includedExtensionConfigs(
-    disabledIds: readonly string[],
+    settings: IncludedExtensionSettings,
 ): readonly VeraExtensionConfig[] {
     return includedExtensions()
-        .filter((extension) => extension.id === undefined || isIncludedExtensionOn(extension.id, disabledIds))
+        .filter((extension) => extension.id === undefined || isIncludedExtensionOn(extension.id, settings))
         .map((extension) => ({ path: extension.path, enabled: true, config: {} }));
 }
 

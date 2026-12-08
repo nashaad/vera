@@ -29,6 +29,7 @@ import { recoverPoolCrashedTurns } from "./crash-scan.ts";
 import type { CrashSessionPath } from "./worker-crash-scan.ts";
 import type { RestartLedger } from "./restart-ledger.ts";
 import type { ManagedProcessObservationSettlement, ManagedProcessObservationStart } from "../../tools/process-runtime.ts";
+import { isIncludedExtensionOn, PROJECTS_EXTENSION_ID } from "../../extensions/included-state.ts";
 
 export interface ProcessWorkerOptions extends InProcessWorkerOptions {
     readonly hostOptions: StartResidentHostOptions;
@@ -97,7 +98,7 @@ export function processWorkerStartOptions(
         blockedDirectory: sessionOptions.blockedDirectory,
         modelFailureLedgerPath: sessionOptions.modelFailureLedgerPath,
         ...(hostOptions.sessionDirectory === undefined ? {} : { sessionDirectory: hostOptions.sessionDirectory }),
-        ...(hostOptions.projectRoot === undefined ? {} : { projectRoot: hostOptions.projectRoot }),
+        ...(hostOptions.projectRoot === undefined ? {} : { repoRoot: hostOptions.projectRoot }),
         ...(hostOptions.permissionPreferencesPath === undefined ? {} : { permissionPreferencesPath: hostOptions.permissionPreferencesPath }),
         ...(hostOptions.eventLogDirectory === undefined ? {} : { eventLogDirectory: hostOptions.eventLogDirectory }),
         ...(hostOptions.importRoots === undefined ? {} : { importRoots: hostOptions.importRoots }),
@@ -286,6 +287,8 @@ export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies
         extraWorkers: slots.slice(1).map(workerOptions),
         keepResidentOwner: true,
         onWorkerChanged: (listener) => { changes.add(listener); return () => { changes.delete(listener); }; },
+        projectContextWarning: (message) => options.sessionOptions.hostLog({ type: "project_context_cursor_warning", level: "warn", message }),
+        projectsEnabled: isIncludedExtensionOn(PROJECTS_EXTENSION_ID, options.sessionOptions.config),
     });
     const notifyChanges = (): void => { for (const listener of [...changes]) listener(); };
     const recoveryFenced = (slot: WorkerSlot): boolean =>

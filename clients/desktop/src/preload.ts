@@ -1,11 +1,13 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
+import type { CenterTabsConfig } from "../../ui/src/layout/center-config.ts";
 import type { LayoutState } from "../../ui/src/layout/model.ts";
 import type { MessageSessionsOrigin, MessageSessionsResult } from "../../ui/src/protocol/message-sessions.ts";
 import type { ContextReportRequest, ContextReportResult } from "../../ui/src/protocol/context-report.ts";
 import type { AssignAllResult, AssignmentChange, AssignmentsResult, AssignmentWriteResult } from "../../ui/src/protocol/assignments.ts";
 import type { IncludedExtensionsResult } from "../../ui/src/protocol/included-extensions.ts";
 import type { SavedPins } from "../../ui/src/protocol/pins.ts";
+import type { ProjectRequestName, ProjectsResult, StartProjectCoordinatorResult } from "../../ui/src/protocol/projects.ts";
 import type { SavedSessionTags, SessionIcon, SessionTagColor } from "../../ui/src/protocol/session-tags.ts";
 import type { MoveSessionOutcome } from "../../ui/src/protocol/sessionMove.ts";
 import type { SidebarSettings } from "../../ui/src/protocol/sidebarSettings.ts";
@@ -87,12 +89,23 @@ const dispatchEvent = (_event: unknown, payload: DesktopEvent): void => {
     }
 };
 
+const projectsOn = ipcRenderer.sendSync(CHANNELS.projectsEnabled) === true;
+const centerTabs = ipcRenderer.sendSync(CHANNELS.centerTabs) as CenterTabsConfig | undefined;
+
 const bridge: DesktopBridge = {
     platform: process.platform,
+    ...(centerTabs === undefined ? {} : { centerTabs }),
     listCutShort: () => ipcRenderer.invoke(CHANNELS.cutShortList),
     dismissAllCutShort: () => ipcRenderer.invoke(CHANNELS.cutShortDismissAll),
     reportCutShortOpened: (agentId) => ipcRenderer.send(CHANNELS.cutShortOpened, agentId),
     arc: async (name, params) => parseArcReply(name, await ipcRenderer.invoke(CHANNELS.arc, name, params)),
+    // Absent when experimental.projects is off, so the window shows no Projects surface.
+    ...(projectsOn ? {
+        projects: async (name: ProjectRequestName, payload: Record<string, unknown>) =>
+            (await ipcRenderer.invoke(CHANNELS.projects, name, payload)) as ProjectsResult<unknown>,
+        startProjectCoordinator: async (projectId: string, workspace: string) =>
+            (await ipcRenderer.invoke(CHANNELS.projectStartCoordinator, projectId, workspace)) as StartProjectCoordinatorResult,
+    } : {}),
     captureFeedback: async () => (await ipcRenderer.invoke(CHANNELS.feedbackCapture)) as string | undefined,
     saveFeedback: async (request: FeedbackSaveRequest) => (await ipcRenderer.invoke(CHANNELS.feedbackSave, request)) as FeedbackSaveResult,
     consumeWindowClose: () => ipcRenderer.sendSync(CHANNELS.windowClosing) === true,
@@ -239,6 +252,8 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.providerSetEnabled, provider, enabled, workspace)) as HostModelsResult,
     operateModel: async (operation: ModelOperationKind, provider: string, model: string, workspace?: string) =>
         (await ipcRenderer.invoke(CHANNELS.modelOperate, operation, provider, model, workspace)) as ModelOperationResult,
+    setContextLimit: async (tokens: number | null, workspace?: string) =>
+        (await ipcRenderer.invoke(CHANNELS.contextLimitSet, tokens, workspace)) as HostModelsResult,
     readAssignments: async () => (await ipcRenderer.invoke(CHANNELS.assignmentsRead)) as AssignmentsResult,
     readIncludedExtensions: async () => (await ipcRenderer.invoke(CHANNELS.includedExtensionsRead)) as IncludedExtensionsResult,
     editAssignment: async (change: AssignmentChange) =>

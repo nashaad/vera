@@ -69,6 +69,42 @@ test("context reports group instruction files and align the occupancy bar", () =
     expect(report.headline).toContain("700 / 1.0k");
 });
 
+test("context displays repo labels without changing retained measurement values", () => {
+    const snapshot = budgetSnapshot([
+        instruction("core.project-instructions", "Project instructions", 4_000, [{
+            id: "agents",
+            displayName: "AGENTS.md",
+            scope: "project",
+            bytes: 17_000,
+            estimatedTokens: 4_000,
+        }]),
+        instruction("core.project-rules", "Project rules", 200),
+        instruction("core.user-rules", "User rules", 100),
+    ]);
+    const before = structuredClone(snapshot);
+    const report = buildContextReport(snapshot, true, 80);
+    expect(report.instructions[0]?.scope).toBe("project");
+    expect(report.instructions[2]?.scope).toBe("user");
+    expect(report.fileWarnings).toContain("AGENTS.md is 17 KB and rides every turn.");
+    for (const width of [120, 80, 60]) {
+        const lines = contextReportMarkdown(snapshot, true, width).split("\n");
+        expect(lines.some((line) => /^repo\s+AGENTS\.md/.test(line))).toBe(true);
+        expect(lines.some((line) => line.includes("Repo rules"))).toBe(true);
+        expect(lines.every((line) => line.length <= width - 2)).toBe(true);
+    }
+    expect(snapshot).toEqual(before);
+
+    const legacy = budgetSnapshot([
+        instruction("core.project-instructions", "Project instructions", 4_000),
+        instruction("core.project-rules", "Project rules", 500),
+        instruction("host.skills", "Project notes", 100),
+    ]);
+    const markdown = contextReportMarkdown(legacy, true, 80);
+    expect(markdown).toContain("Repo instructions");
+    expect(markdown).toContain("Repo rules");
+    expect(markdown).toContain("Project notes");
+});
+
 test("a large tool result is named on the compact context report", () => {
     const snapshot: VeraClientContextSnapshot = {
         availability: "available",

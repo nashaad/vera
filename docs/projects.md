@@ -1,0 +1,519 @@
+---
+title: "Project records"
+description: "Store a project's title, ask, description, sessions and values, and read or change them through host requests."
+---
+
+# Project records
+
+A project record holds one project's title, ask, description, coordinator and
+thread sessions, and named values. It is not a conversation and not a repo. The
+included `vera.projects` extension owns the records in the selected home and
+serves them through host requests, so the terminal, the desktop, scripts and
+other programs read and change the same data. The extension also registers the
+`coordinator` and `thread` agents.
+
+## Turn Projects on
+
+Projects is off by default. Add this to Home config; it takes effect at the next host start. The desktop reads the flag when it starts, so after changing it, restart both the host and the desktop:
+
+```json
+"experimental": { "projects": true }
+```
+
+## Where records live
+
+Records are files under the selected home:
+
+```text
+<home>/extension-data/vera.projects/projects/
+    index.token
+    <project id>/
+        project.json
+        plan.md
+        description.md
+        threads/<session id>/plan.md
+```
+
+`project.json` is the authoritative record. A write goes to a temporary file in
+the same folder and is renamed over `project.json`. Files are readable only by
+the account that runs Vera (0600), and folders are 0700.
+
+Every record write rewrites `index.token` with a random value. `for-session`
+reads the token and the projects folder's stamp to decide whether it can reuse
+a cached non-membership, and a refresh reads the token before it scans the
+folder. The token is not a record: `list`, `get` and the scan ignore it.
+
+`create` makes the project folder, `plan.md`, `description.md`, then
+`project.json` last. If the record write fails, the folder is removed. `plan.md`
+starts with a `# Plan` heading and an `## Open questions` section, and the store
+never rewrites a plan that already exists. `description.md` starts with
+`## Goals`, `## Scope`, `## Budget` and `## Decisions`, in that order, with no
+other text. `add-session` with role `thread` makes
+`threads/<session id>/plan.md` from the same template before writing the
+record. Removing a session keeps its thread folder and plan.
+
+## The record
+
+```json
+{
+    "schema_version": 1,
+    "id": "proj_01J...",
+    "title": "Chart the crow's route",
+    "ask": "Find where the shiny buttons went.",
+    "created_at": 1765000000000,
+    "updated_at": 1765000000000,
+    "sessions": [
+        { "id": "<session id>", "role": "coordinator", "values": {}, "added_at": 1765000000000 }
+    ],
+    "values": {
+        "status": { "value": "reviewing", "by": "my-script", "at": 1765000000000 }
+    }
+}
+```
+
+`id` is `proj_` plus a 26-character Crockford ULID. A project keeps its ID when
+its title changes. Times are epoch milliseconds. `sessions` is a list. A role is
+`coordinator` or `thread`, and a project can have several coordinators, zero
+sessions or zero coordinators. A session also stores `added_at`, the store
+clock when it joined; records written before that field may omit it.
+
+`description_version` is not stored. The description's version is the hash of
+its current text, computed on demand, so a hand edit changes it. A record
+written by an earlier build may still contain a `description_version` field;
+the store ignores it.
+
+Values sit on the project and on each session. A value is
+`{ value, by, at }`: the value is any JSON value except `null`, `by` is the
+caller's label, and `at` is the store's clock. Setting a key overwrites it in
+place and setting it to `null` removes it. No history is kept.
+
+## The description
+
+`description.md` holds the project's markdown description. It sits beside
+`plan.md` in the project folder and is capped at 65,536 bytes of UTF-8. The
+store reads it on demand and never caches it, so a hand edit is visible to the
+next `get-description`.
+
+The description's `version` is the SHA-256 of the bytes in the file, as 64
+lowercase hex characters. The bytes are decoded as UTF-8 for `text`, so a file
+that is not valid UTF-8 shows replacement characters while its version still
+covers the stored bytes. A missing file reads as the template, so its version
+is the template's hash. The version is not stored in `project.json`: a hand
+edit changes the hash, while a counter would keep reporting the old version.
+
+Reading a project whose `description.md` is missing returns the template text
+with the template's hash. A read never writes the file.
+
+`description.md` must be a regular file. A directory, symlink or FIFO in its
+place is refused with 409 and
+`project description is not a regular file <path>`, without opening it. A
+directory is a hand repair: remove it and let a write create the file;
+`set-description` cannot replace it.
+
+`set-description` replaces the whole text. `base_version` is a 64-character
+lowercase hex string. It must equal the hash of the current file, or the
+template's hash when the file is missing. A stale value is refused with status
+409, code `stale_description_version`, and the message
+`stale description version: current description version is <hash>; read the description again and retry`.
+The host socket carries only the message, so a socket caller recognizes a stale
+write by the `stale description version` prefix; the code is carried for
+in-process callers such as the coordinator tools. A `base_version` that is
+neither a 64-character lowercase hex string nor `oversized` is refused with
+400. Text whose UTF-8 bytes hash to the current version writes nothing and
+returns the current version and `updated_at`.
+
+A hand edit that is later reverted restores the earlier hash, so a caller
+holding that hash can write again.
+
+When `description.md` is larger than 65,536 bytes, a hand edit made it so.
+`get-description` refuses with 409 and
+`project description is larger than 65536 bytes` without reading the file.
+The store checks the lstat size, opens the file, checks the descriptor and
+reads at most 65,537 bytes, so a file that grows during the read is still
+refused. `set-description` does the same before hashing the current file. To
+replace such a file, send `base_version: "oversized"`; the string is refused
+with 400 when the file is within the cap, and any 64-character `base_version`
+is refused with 409 while the file is oversized. The replacement text must
+still be at most 65,536 bytes.
+
+A change writes `description.md` first and `project.json` second, and moves
+`updated_at` so the project sorts to the top of `list`. If the text write
+fails, the old text and the old version stay in place. If the record write
+fails after the text is written, the store restores the old text, so a retry
+with the old `base_version` works. An oversized file is held by a hard link
+during the replacement and put back on failure. A crash during that
+replacement can leave a `description.md.<pid>.<token>.old` hard link beside
+the file; it is harmless and left in place.
+
+`list` and `get` never read `description.md`. A list row does not carry the
+version, and `get` has no description field.
+
+## Requests
+
+Every request is available over the selected home's direct host socket to any
+process run by the same user, including the desktop, the terminal, the CLI and
+scripts. Other extensions cannot call these handlers.
+
+| Request | Payload | Reply |
+|---|---|---|
+| `list` | `{ query?, cursor?, limit?, sessions? }` | `{ projects, next_cursor, total }` |
+| `get` | `{ id }` | the project record |
+| `create` | `{ title, ask? }` | `{ id }` |
+| `update` | `{ id, title?, ask? }` | `{ id, title, ask, updated_at }` |
+| `add-session` | `{ project_id, session_id, role }` | `{ session, updated_at }` |
+| `remove-session` | `{ project_id, session_id }` | `{ removed: true, updated_at }` |
+| `set-values` | `{ project_id, session_id?, set }` | `{ values, updated_at }` |
+| `get-description` | `{ project_id }` | `{ text, version, updated_at }` |
+| `set-description` | `{ project_id, text, base_version }` | `{ version, updated_at }` |
+| `for-session` | `{ session_id }` | `{ project: { id, title, role, folder, plan_path } }` or `{ project: null }` |
+| `for-project` | `{ project_id }` | `{ project: { id, title, folder, plan_path } }` or `{ project: null }` |
+| `owned-sessions` | `{ session_ids, within? }` | `{ owned }` |
+
+`list` orders by `updated_at` descending, then `id` descending. The cursor is
+`{ updated_at, id }` and means "after this project". `query` is a
+case-insensitive substring of the title or the ask. `total` counts every match,
+not just the page. A list row holds `{ id, title, created_at, updated_at,
+session_count, coordinator_count }`, without the ask or the values. With
+`sessions: true`, each row also carries `sessions: [{ id, role }]` in record
+order, so one page names a project's sessions without a `get` per project.
+A non-boolean `sessions` is refused with 400.
+
+`update` changes only the fields you send and rejects a call that sends
+neither. It changes `updated_at` only when a value changed.
+
+`add-session` records membership; the session itself may not exist yet. The
+store keeps a session in one project for every write it makes. A hand-edited
+or unreadable record can break that, and the store does not repair it. While a
+record is unreadable, its sessions are not reserved. Adding one that belongs
+to another project is refused, and the error names the owning project.
+
+`set-values` writes one owner per call: the project when `session_id` is
+omitted, or one session when it is present. `set` is
+`{ key: { value, by } }`. Existing keys are overwritten, unknown keys are
+added, and `value: null` removes a key. An unchanged write does not change
+`updated_at`.
+
+`owned-sessions` tells the desktop which of up to 100 session ids a project
+lists, so the sessions list can leave them out. `owned` holds those of
+`session_ids` that are a project's thread or its first coordinator, in request
+order and without repeats. A later coordinator is not listed. `within`, from 1
+to 1000, keeps only sessions of the `within` most recently updated projects.
+More than 100 ids, a non-string id or an invalid `within` is refused with 400.
+
+`for-session` is how a session finds its folder. A coordinator's `plan_path` is
+the project's `plan.md`. A thread's is its own
+`threads/<session id>/plan.md`. An unknown session returns `{ project: null }`.
+`for-project` is the project half: `{ project_id }` returns the project's id,
+title, folder and `plan_path`, or `{ project: null }`.
+
+`get-description` returns the description text, its content hash as `version`,
+and the project's `updated_at`. `set-description` returns the new hash and the
+project's `updated_at`.
+
+## Coordinators and threads
+
+`start_project_coordinator` is a host request, not an extension request:
+`{ project_id, workspace }`, both required. It creates a full session with the
+`coordinator` agent, titled after the project. A second coordinator on the same
+project is titled `<title> 2`, a third `<title> 3`. The session is added to the
+record with role `coordinator`.
+
+The `coordinator` agent has fourteen tools: `start_thread`, `message_thread`,
+`read_thread`, `thread_status`, `close_thread`, `read_description`,
+`write_description`, `read`, `list`, `grep`, `artifact_write`, `artifact_edit`,
+`artifact_read` and `artifact_comments`. It has no skills.
+
+The coordinator's `read_description` and `write_description` act on the caller's
+project and take no project id. `read_description` returns the description text
+and its version. `write_description` takes the whole new text and the
+`base_version` it was read at and returns the new version. Both call the same
+in-process requests as a socket caller, before the socket would drop the code,
+so they map a stale version to `The description changed since you read it. Call
+read_description and apply your change to the current text.`, a text over the
+cap to `The description is over 65536 bytes. Shorten it.`, and an oversized file
+to `The description file is over 65536 bytes, so it was not read. Write a shorter
+replacement with base_version "oversized".` A read never writes.
+
+A thread is a full session with the `thread` agent, not a subagent.
+`start_thread` adds a thread to the project, creates its session in the
+coordinator's workspace or the call's `folder`, and gives it a session
+permission grant to edit and write its `plan.md`. It sends the person's
+forwarded words before the brief in one turn. `message_thread` sends to a live
+thread, or resumes a parked or closed one first, clears its `closed` value and
+sends. `read_thread` returns recent user and assistant text, or one message in
+32 KiB pages. `thread_status` reports each thread's title, status, live flag and
+last update. `close_thread` closes the thread's live tree, keeps its transcript
+and record entry, and sets `closed`.
+
+Forwarded words are accepted only when they are a substring of one of the
+person's last 50 prompts in the coordinator's session; prompts sent by another
+session do not count. The coordinator passes
+them to `start_thread` or `message_thread`; clients show the exact label
+`Forwarded from project chat`.
+
+A thread title is 1 to 200 bytes, a brief is 1 to 32 KiB, and forwarded words
+are at most 32 KiB. `read_thread` returns 20 messages by default, at most 50,
+each at most 4 KiB and 16 KiB in total; one message page is 32 KiB.
+
+`start_thread` appends `Project description: <path>` as the last line of the
+thread's first message, with the absolute path to the project's
+`description.md`. The thread reads it with its normal `read` tool and gets no
+description tool and no write right. A project made before this version may not
+have the file: the path is still sent, and the thread's read returns its normal
+missing-file error.
+
+The same message is stored with a `brief` marker that holds that path as
+`descriptionPath`, and the transcript sends it on the thread's `user` history
+entry and `user_prompt` update. Only the opening message has it: a
+`message_thread` message carries `sourceAgentId` alone. The marker is not part
+of the text the model reads. The desktop shows a message with the marker as a
+card headed `Brief from coordinator`, with the brief text and the path as a
+`Project description` chip that opens the file with the system's default
+application. A thread started before this version shows its opening message as
+an ordinary one.
+
+Thread plans are internal. `plan.md` stays at the project's `plan_path` and no
+prompt mentions it.
+
+## Thread context for coordinators
+
+Every coordinator in a project receives the completed turns of the project's
+thread sessions as hidden user context before its next turn. The host adds this
+context; an extension, a tool call or a coordinator request cannot. A
+coordinator never sees thread tool calls, tool results, files or reasoning.
+
+A completed turn becomes one hidden user message:
+
+```text
+Person in thread "<title>":
+<what the person typed>
+
+Thread "<title>" replied:
+<the thread's reply>
+```
+
+The title is the thread session's title on one line, cut to 80 characters; an
+untitled thread uses its session ID. A delivery-derived user message is not
+person text: only what the person typed is copied. A user-role prompt carrying
+`sourceAgentId` is also not person text: another session sent it, not the
+person. If it also carries forwarded words, the whole prompt is skipped; the
+reply is still copied without a person block. Words forwarded from project
+chat contribute no person text because the coordinator already has them.
+Replies from turns that began with a delivery are copied without a person
+block. In a turn that reaches a final answer, only that final assistant
+message is copied; text before a tool call is not. A turn that ends at a tool
+call or without a final assistant message is copied once a later user prompt
+follows it, with its person text and last text reply, or no reply. A turn with
+no later prompt waits. A hook continuation replaces the earlier assistant
+message, and an empty assistant message does not replace it. A message that
+stops for length is continued only by the next assistant message with text; a
+tool call or a hidden assistant message in between discards the cut text, and
+the final answer replaces it. Several text parts in one message and length
+continuations join with nothing between them.
+
+After the messages the host appends one soft harness line:
+`Caught up with 1 new turn from thread "<title>".` or `... 2 new turns ...`.
+The count is the number of completed turns from which anything was copied.
+
+On a coordinator's first catch-up in a project, each thread's cursor starts at
+its current completed head, so earlier history is not replayed. A thread with
+no completed head, or one that is working or parked at first sight, gets a
+time-only cursor and starts from its next completed turn. A thread added later
+starts from its `added_at` time, so only turns that began after it joined are
+copied; an older entry without `added_at` starts at the moment it is first seen.
+If a cursor's message is no longer on the thread's active branch, its saved time
+restarts the read at the first turn after it. A turn with no later prompt and
+no final assistant message is left for a later pass. A coordinator that is working
+or unavailable is left alone; no cursor advances, and a later pass retries. A
+deleted project leaves the retry set, and a malformed project reply keeps it.
+
+A catch-up copies at most the newest turns whose wrapped text totals 32 KiB, so
+at least one turn always fits. When older copyable turns are left out, a hidden
+note before the copied turns says
+`[Left out <K> earlier turns from thread "<title>". Read them with read_thread.]`.
+The cursor moves to the last completed turn read. If a page cannot be read,
+nothing is applied and a later pass retries.
+
+A single message over 8 KiB keeps its first 4 KiB and last 4 KiB on UTF-8 code
+point boundaries, with `[Cut <n> bytes from the middle. The full message is in
+thread "<title>".]` between them.
+
+Cursors are per coordinator at
+`<home>/runtime/project-context/<coordinator session id>.json`. The file is
+written atomically, holds at most 200 thread entries and 32 KiB, and is deleted
+when the coordinator is trashed. If it is missing or corrupt, the next pass
+treats the project as a first sight and logs one warning. If it cannot be read
+for another reason, that coordinator is skipped and the project stays due for a
+later pass.
+
+## Desktop
+
+When `experimental.projects` is on, the Sessions sidebar shows a Projects group above its session groups. It loads
+the first 50 projects, with their session IDs and roles, and `Show more` adds
+50 at a time up to the 200 project cap. Projects past the 200 most recently
+updated are not listed; the group then ends with `Showing the 200 most recently
+updated of N projects`, where N is the total number of projects. The line is
+plain text, takes no focus and does nothing when clicked. A project returns
+to the list when it is updated. A project's coordinator and threads, and their
+subagents, appear under the project and not in the sessions list, as long as
+the project's row is drawn: while the Projects group is open (a project past
+the loaded pages is reached with `Show more`, up to the 200 project cap) or
+while the project is pinned. With the group closed, an unpinned project's
+sessions appear in the sessions list. Sessions of a project past the 200 cap
+appear there too, and so does a project's second or later coordinator, which
+has no row of its own. A session pinned on its own stays under Pinned with its
+subagents and also shows under its project; only the sessions list leaves it
+out. A pinned project sits under Pinned
+before the pinned sessions and leaves the Projects group. A pinned project
+outside the loaded pages is read by id and still shows under Pinned; one the
+host no longer has is hidden and its pin stays. The group and its `Show more`
+stay while more pages exist, even when every loaded project is pinned. The
+loaded pages reload when the window gains focus (at most once every 30 seconds)
+and when the session list gains a session newer than any seen before (at most
+once a second). A reload reads the pages already open into a local list and
+swaps it in once, so the visible rows do not shrink while it reads and a
+failed reload keeps them. A reload requested during another runs once after
+it. Collapsing the Projects group drops it to the first 50 projects; the
+pinned rows stay, and a reload cancelled by the collapse runs when the group
+opens again. The
+most recently updated project starts expanded. An expanded project shows up to
+25 thread rows, and `Show more` adds 25. Project pins persist; expansion and
+the thread page size last for the window run.
+
+A project row shows the project icon at the left edge, then the title, status,
+time, an expand caret and a Pin or Unpin button. The time sits in the same
+column as a session row's time, and the caret sits right of it. Thread rows sit
+one step in, under the title, with their status and time in the project's
+columns, and never list subagents. Selecting the Projects header's title or its
+caret collapses or expands the group; the caret shows on hover, or while the
+group is closed. A project without a chosen icon shows a generated glyph from
+its project id, as a subagent does. Hovering the row reveals its `…` button over
+the time column; its menu holds Change icon…, which opens the same picker as a session row. The
+chosen emoji or glyph color is kept in the desktop session tags file under
+the project id. Project icons are display state for this desktop only and are
+not part of the project record or any request. Its status is Waiting on you
+when any session waits, otherwise Working when any works, otherwise Idle.
+Thread rows show the session title, status and time, or the first eight
+characters of the session ID when no live row exists.
+Only an expanded project reads the coordinator and thread names for its
+sessions outside the loaded session rows. It reads each visible id once when
+the project expands, asks for newly shown ids when the thread page grows, and
+retries unresolved ids when the list changes (Show more projects, a pin change
+or a reload). An id the host cannot resolve is not asked for again until the
+project collapses and expands, or the list changes. Names stay cached only
+while their project is expanded and on screen; collapsing the project or
+closing the Projects group releases them, except for a pinned project that
+stays visible under Pinned. A project has at most 100 sessions, with or
+without a coordinator, which bounds its expanded thread list. There is no
+polling and no count-based eviction.
+
+The Projects group header has a `+` button that opens New project, including
+when the group lists no projects. The dialog has a Title, an optional Ask that
+becomes the coordinator's first instructions, and a Folder with a Browse
+button. The folder starts filled with the folder remembered for New Chat,
+otherwise the newest folder choice in the session list, otherwise nothing.
+Create stays disabled while the folder is empty or does not exist; an empty
+title is refused on Create. A title is at most 200 bytes and an ask at most
+2 KiB.
+
+Create makes the project first with `vera.projects` `create`, then starts its
+coordinator in the chosen folder with `start_project_coordinator`. A double
+click makes one project because Create is disabled while the request runs. The
+new project joins the Projects group when the coordinator start returns, and a
+successful start opens its coordinator the same way a project row click does:
+Artifacts in the center with `?session=<coordinator session id>` and Chat in
+the right pane. Escape and a click outside the dialog close it without
+creating anything.
+
+A failed request keeps everything typed and shows one message. An empty title,
+a title over 200 bytes, an ask over 2 KiB and a folder that does not exist are
+refused before any create request. If the folder check itself fails, the
+dialog says `Vera could not check the folder. Try again.` and sends no
+request. A folder check that does not answer in 10 seconds does the same. At
+the 1,000 project limit the create request is refused and the dialog says
+`You have reached the 1000 project limit.` A create that times out
+shows `The host did not answer in time.`; any other create failure shows the
+host's message. When create succeeds but the coordinator does not start, the
+project is kept, the Projects group reloads, and the dialog says `The project
+was created, but its coordinator did not start: <host message>.` If the start
+request times out after 20 seconds, the dialog says `The host did not answer
+in time.` With no running host, a start says `The host is not running. Restart
+Vera and try again.` A host whose connection fails, or whose reply is too
+large, says `The host did not answer the project request.`; the raw error goes
+to the log only. Editing or browsing the folder keeps this notice until the next
+start. The primary button becomes `Start coordinator` and retries the start
+with the same project id and the folder shown; it never creates a second
+project.
+
+Clicking a project opens its first coordinator; clicking a thread opens that
+session. Either opens Artifacts in the center with `?session=<session id>` and
+the session's Chat tab in the right pane, which opens if hidden. A tab already
+showing that session is focused instead of duplicated. A Chat tab already open
+in the center stays where it is and is not activated while the Artifacts tab
+is in the center; a Chat tab in the right pane is activated. The Artifacts tab
+opens even when its page is still loading or unavailable, and the page shows
+that state. A project with no coordinator opens nothing.
+
+A session-only Artifacts page asks `session-tabs?newest=1`, replaces the URL
+with the newest artifact's name and shows it. With no artifacts it shows
+`No artifacts yet. An artifact appears here when an agent writes one with
+artifact_write.`
+
+## Limits
+
+| Limit | Value | At the limit |
+|---|---|---|
+| projects | 1,000 | `create` refuses 409 and writes nothing; unreadable records count toward the cap |
+| sessions per project | 100 | `add-session` refuses 409 and creates no folder |
+| value keys per owner | 64 | a new key refuses 409; overwrite and remove still work |
+| one value | 16 KiB of serialized UTF-8 | 413 and nothing is written |
+| key | 64 bytes, `[a-z0-9][a-z0-9_-]{0,63}` | 400 |
+| `by` | 1 to 128 bytes | 400 |
+| title | 1 to 200 bytes, trimmed | 400 |
+| ask | 0 to 2 KiB | 400 or 413 |
+| description | 65,536 bytes of UTF-8 | a larger new text is 400 and nothing is written; a larger file reads 409 until replaced |
+| description `base_version` | 64 lowercase hex characters, or `oversized` for an oversized file | 400 when malformed or when `oversized` does not apply, 409 when stale or the file is oversized |
+| whole record | 2 MiB serialized | 413 and the file is unchanged |
+| list page | 50 by default, 100 maximum | a larger `limit` is clamped to 100 |
+| query | 200 bytes | 400 |
+
+Every limit is checked before the write, so a refused request changes nothing:
+no partial values, no session and no folder. A direct socket call receives the
+refusal message, not the status or code.
+
+A missing or unknown project or session is 404. A malformed `project.json`
+makes `get` fail with 409 and names the file; `list` skips that record.
+The desktop list decoder leaves out a malformed row instead of rejecting the
+page: its id must be 1 to 128 characters from letters, digits, `_` and `-`,
+its title must be a string, its times and counts must be non-negative integers,
+and its `sessions` must be a list of references with valid ids and roles. The
+page's `total` and `next_cursor` are unchanged. Among the records the host
+lists, a project with more than 100 sessions is the one reason a project is
+left out; title, ask and `by` length are not checked. If the host lists 201
+projects and the dropped one is past the loaded 200, the cap line still reads
+`of 201`.
+`list` also refuses a bad query, cursor or limit with 400, and `create`,
+`update`, `add-session`, `set-values` and `set-description` refuse bad fields
+with 400. A stale description `base_version` is 409 with the message
+`stale description version: ...`; an in-process caller also gets the code
+`stale_description_version`, while a socket caller sees only the message. An
+oversized description is 409 with
+`project description is larger than 65536 bytes`.
+
+## Call from a program
+
+Use `requestExtensionThroughHost` from
+`src/host/extension-request-client.ts` with the home's host socket and the
+extension ID `vera.projects`:
+
+```ts
+const project = await requestExtensionThroughHost(
+    socketPath,
+    "vera.projects",
+    "get",
+    { id },
+    signal,
+);
+```
+
+A refused request rejects the promise with its message.

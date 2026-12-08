@@ -71,8 +71,8 @@ function harness(seed?: string): Harness {
     }
     const options = {
         userPath: poolPath,
-        // No project scope: the file the loop writes is the user one.
-        projectPath: join(directory, "absent-project-pool.json"),
+        // No repo scope: the file the loop writes is the user one.
+        repoPath: join(directory, "absent-repo-pool.json"),
         path: poolPath,
         cacheDir: join(directory, "catalog-cache"),
         curated: [],

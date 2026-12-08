@@ -71,7 +71,7 @@ describe("the pick against the folder's list", () => {
         expect(shownAgent(outcome.pick, SHORE)).toBe("default");
     });
 
-    test("a chat offers no project agents, so a project pick falls back there too", () => {
+    test("a chat offers no repo agents, so a repo pick falls back there too", () => {
         const chat = listing(undefined, ["default", "chat", "scout"]);
         expect(reconcilePick("plan", chat).notice).toBe("The plan agent is not offered here. This chat starts on default.");
         expect(reconcilePick("scout", chat)).toEqual({ pick: "scout" });

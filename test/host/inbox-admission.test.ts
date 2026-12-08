@@ -12,7 +12,7 @@ import { join } from "node:path";
 import {
     InboxAdmissionPolicy,
     inboxSourceFamily,
-    loadProjectInboxAdmission,
+    loadRepoInboxAdmission,
 } from "../../src/host/inbox-admission.ts";
 import { loadVeraConfig } from "../../src/config.ts";
 
@@ -54,12 +54,12 @@ describe("inbox admission", () => {
         }
     });
 
-    test("project admission extends existing project config", async () => {
-        const root = mkdtempSync(join(tmpdir(), "vera-inbox-project-"));
+    test("repo admission extends existing repo config", async () => {
+        const root = mkdtempSync(join(tmpdir(), "vera-inbox-repo-"));
         const configDirectory = join(root, ".vera");
         const path = join(configDirectory, "config.json");
         try {
-            // The policy writer must preserve project-owned settings.
+            // The policy writer must preserve repo-owned settings.
             mkdirSync(configDirectory, { recursive: true });
             writeFileSync(path, JSON.stringify({
                 project_name: "vera",
@@ -67,11 +67,11 @@ describe("inbox admission", () => {
             }));
             const policy = new InboxAdmissionPolicy({
                 user: ["arc"],
-                projectRoot: root,
+                repoRoot: root,
             });
             await policy.remember("git", "project");
 
-            expect(loadProjectInboxAdmission(root)).toEqual([
+            expect(loadRepoInboxAdmission(root)).toEqual([
                 "filesystem",
                 "git",
             ]);
@@ -87,8 +87,8 @@ describe("inbox admission", () => {
         }
     });
 
-    test("does not replace a malformed project inbox config", async () => {
-        const root = mkdtempSync(join(tmpdir(), "vera-inbox-project-invalid-"));
+    test("does not replace a malformed repo inbox config", async () => {
+        const root = mkdtempSync(join(tmpdir(), "vera-inbox-repo-invalid-"));
         const configDirectory = join(root, ".vera");
         const path = join(configDirectory, "config.json");
         mkdirSync(configDirectory, { recursive: true });
@@ -97,7 +97,7 @@ describe("inbox admission", () => {
         try {
             const policy = new InboxAdmissionPolicy({
                 user: [],
-                projectRoot: root,
+                repoRoot: root,
             });
 
             await expect(policy.remember("arc", "project")).rejects.toThrow(
@@ -168,8 +168,8 @@ describe("inbox admission", () => {
         }
     });
 
-    test("keeps project admission scoped to the policy workspace", async () => {
-        const root = mkdtempSync(join(tmpdir(), "vera-inbox-project-scope-"));
+    test("keeps repo admission scoped to the policy workspace", async () => {
+        const root = mkdtempSync(join(tmpdir(), "vera-inbox-repo-scope-"));
         const first = join(root, "first");
         const second = join(root, "second");
         mkdirSync(join(first, ".vera"), { recursive: true });
@@ -183,19 +183,19 @@ describe("inbox admission", () => {
         try {
             const firstPolicy = new InboxAdmissionPolicy({
                 user: [],
-                projectRoot: first,
+                repoRoot: first,
             });
             const secondPolicy = new InboxAdmissionPolicy({
                 user: [],
-                projectRoot: second,
+                repoRoot: second,
             });
 
             expect(firstPolicy.allows("filesystem")).toBe(true);
             expect(secondPolicy.allows("filesystem")).toBe(false);
             await secondPolicy.remember("schedule", "project");
 
-            expect(loadProjectInboxAdmission(first)).toEqual(["filesystem"]);
-            expect(loadProjectInboxAdmission(second)).toEqual(["schedule"]);
+            expect(loadRepoInboxAdmission(first)).toEqual(["filesystem"]);
+            expect(loadRepoInboxAdmission(second)).toEqual(["schedule"]);
         } finally {
             rmSync(root, { recursive: true, force: true });
         }

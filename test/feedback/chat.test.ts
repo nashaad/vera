@@ -21,7 +21,7 @@ for (const sessionKind of ["chat", "default"] as const) test(`${sessionKind} rep
     const home = mkdtempSync(join(tmpdir(), "vera-feedback-chat-"));
     const previousHome = process.env.VERA_HOME;
     process.env.VERA_HOME = home;
-    const extensions = await startExtensionRegistry({ extensions: includedExtensionConfigs([]) });
+    const extensions = await startExtensionRegistry({ extensions: includedExtensionConfigs({}) });
     const registry = new AgentRegistry({
         createAdapter: () => new FauxAdapter([reply(true), reply(false)]), model: "faux/test", approvalMode: "ask",
         registeredAgents: extensions.agents(), extensionTools: extensions.tools(),

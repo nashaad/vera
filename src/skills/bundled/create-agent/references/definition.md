@@ -6,11 +6,11 @@ There is no `name` frontmatter field. The body contains the instructions.
 
 ## Scope
 
-- Project: `<project-root>/.vera/agents/<name>.md`.
-- Across projects in the current Vera home: `<current-vera-home>/agents/<name>.md`.
+- Repo: `<repo-root>/.vera/agents/<name>.md`.
+- Across repos in the current Vera home: `<current-vera-home>/agents/<name>.md`.
   Establish the active home before proposing this path. Do not assume `~/.vera`
   during a development instance or another relocated home.
-- Definitions load in order: included, extension, plugin, home, then project.
+- Definitions load in order: included, extension, plugin, home, then repo.
   Later definitions override earlier ones with the same name. The included
   `default`, `explorer`, `chat`, and `help` definitions have system scope and
   load from `src/agents/bundled/<name>.md`. Use a fresh name for a new role.

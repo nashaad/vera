@@ -164,7 +164,7 @@ test("matching is exact, disabled rules are omitted, and blocks sort by id", () 
     target: "turn",
     title: "Standing instructions",
     content:
-      "These are profile preferences. The current user message overrides them when they conflict. They do not override safety, permissions, tool scope, or project instructions.\n\n" +
+      "These are profile preferences. The current user message overrides them when they conflict. They do not override safety, permissions, tool scope, or repo instructions.\n\n" +
       "[concise]\nAnswer directly and concisely. Preserve necessary detail.\n\n" +
       "[teach-go]\nExplain important Go idioms with concise Python comparisons.",
   });

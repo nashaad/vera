@@ -12,10 +12,10 @@ import {
     type MemorySnapshot,
 } from "./memory.ts";
 import {
-    projectInstructionMetadata,
-    type ProjectInstructionMetadata,
-    type ProjectInstructionSnapshot,
-} from "./project-instructions.ts";
+    instructionMetadata,
+    type InstructionMetadata,
+    type InstructionSnapshot,
+} from "./repo-instructions.ts";
 import type { PromptContribution } from "./prompt-contributions.ts";
 import type { RuleSnapshot } from "./rules.ts";
 
@@ -31,14 +31,15 @@ export interface ModelRequestSnapshot {
     readonly notesOffer?: boolean;
     readonly scratchDir?: string;
     readonly date: Date;
-    readonly userInstructions?: ProjectInstructionSnapshot;
-    readonly projectInstructions: ProjectInstructionSnapshot;
+    readonly userInstructions?: InstructionSnapshot;
+    readonly repoInstructions: InstructionSnapshot;
     readonly rules?: RuleSnapshot;
     readonly memory?: MemorySnapshot;
     readonly disabledPromptContributions?: readonly string[];
     readonly promptContributionOrder?: readonly string[];
     readonly additionalContextualContributions?: readonly PromptContribution[];
     readonly agentInstructions?: string;
+    readonly isSubagent?: boolean;
     readonly signal: AbortSignal;
 }
 
@@ -47,7 +48,7 @@ export interface ProjectedModelRequest extends Omit<ModelRequest, "messages"> {
     readonly systemPrompt: string;
     readonly messages: readonly ModelMessage[];
     readonly tools: readonly ModelTool[];
-    readonly projectInstructions: ProjectInstructionMetadata;
+    readonly projectInstructions: InstructionMetadata;
     readonly memory?: MemoryMetadata;
 }
 
@@ -71,8 +72,11 @@ export function projectModelRequest(
             (message): ModelMessage => {
                 if (message.role === "user") {
                     const modelMessage = message.approvalUserText === undefined
+                            && message.forwardedFrom === undefined
+                            && message.sourceAgentId === undefined
+                            && message.brief === undefined
                         ? message
-                        : withoutApprovalUserText(message);
+                        : withoutUserOnlyMetadata(message);
                     return modelMessage.arrivedDuringTurn === true
                         ? wrapArrivedDuringTurn(modelMessage)
                         : modelMessage;
@@ -104,7 +108,7 @@ export function projectModelRequest(
         ...(snapshot.userInstructions === undefined
             ? {}
             : { userInstructions: snapshot.userInstructions }),
-        projectInstructions: snapshot.projectInstructions,
+        projectInstructions: snapshot.repoInstructions,
         ...(snapshot.rules === undefined ? {} : { rules: snapshot.rules }),
         ...(snapshot.memory === undefined ? {} : { memory: snapshot.memory }),
         ...(snapshot.disabledPromptContributions === undefined
@@ -126,6 +130,7 @@ export function projectModelRequest(
         ...(snapshot.agentInstructions === undefined
             ? {}
             : { agentInstructions: snapshot.agentInstructions }),
+        ...(snapshot.isSubagent === true ? { isSubagent: true } : {}),
     });
     const request = Object.freeze({
         ...(snapshot.provider === undefined ? {} : { provider: snapshot.provider }),
@@ -137,8 +142,8 @@ export function projectModelRequest(
         systemPrompt: prompt.systemPrompt,
         messages,
         tools,
-        projectInstructions: projectInstructionMetadata(
-            snapshot.projectInstructions,
+        projectInstructions: instructionMetadata(
+            snapshot.repoInstructions,
         ),
         ...(snapshot.memory === undefined
             ? {}
@@ -151,8 +156,14 @@ export function projectModelRequest(
     });
 }
 
-function withoutApprovalUserText(message: UserMessage): UserMessage {
-    const { approvalUserText: _approvalUserText, ...rest } = message;
+function withoutUserOnlyMetadata(message: UserMessage): UserMessage {
+    const {
+        approvalUserText: _approvalUserText,
+        forwardedFrom: _forwardedFrom,
+        sourceAgentId: _sourceAgentId,
+        brief: _brief,
+        ...rest
+    } = message;
     return rest;
 }
 

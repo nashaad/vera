@@ -11,7 +11,7 @@ test("create-skill is bundled and requires an explicit invocation", async () => 
     const root = await mkdtemp(join(tmpdir(), "vera-create-skill-"));
     try {
         const catalog = await loadSkillCatalog({
-            projectRoot: root,
+            repoRoot: root,
             userDirectory: join(root, "skills"),
             disabledSkills: [],
             extensionRoots: [],

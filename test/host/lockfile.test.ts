@@ -449,7 +449,7 @@ test("the record carries the host build id", async () => {
 test("the record can carry a boot cwd as a diagnostic", async () => {
     const path = temporaryLockPath();
     const lockfile = createTestLockfile(path, {
-        projectRoot: "/checkouts/project-a",
+        repoRoot: "/checkouts/project-a",
     });
 
     const record = await lockfile.publish();
@@ -497,7 +497,7 @@ interface TestLockfileOverrides {
     readonly pid?: number;
     readonly startedAt?: string;
     readonly buildId?: string;
-    readonly projectRoot?: string;
+    readonly repoRoot?: string;
     readonly isProcessAlive?: (pid: number) => boolean;
     readonly inspectSocket?: () => Promise<{
         readonly pid: number;
@@ -520,9 +520,9 @@ function createTestLockfile(
         ...(overrides.buildId === undefined
             ? {}
             : { buildId: overrides.buildId }),
-        ...(overrides.projectRoot === undefined
+        ...(overrides.repoRoot === undefined
             ? {}
-            : { projectRoot: overrides.projectRoot }),
+            : { repoRoot: overrides.repoRoot }),
         ...(overrides.isProcessAlive === undefined
             ? {}
             : { isProcessAlive: overrides.isProcessAlive }),

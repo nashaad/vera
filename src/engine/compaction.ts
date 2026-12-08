@@ -153,10 +153,19 @@ export function promptWords(message: UserMessage): UserMessage | undefined {
         ...(message.arrivedDuringTurn === true
             ? { arrivedDuringTurn: true }
             : {}),
+        ...(message.forwardedFrom === undefined
+            ? {}
+            : { forwardedFrom: message.forwardedFrom }),
+        ...(message.sourceAgentId === undefined
+            ? {}
+            : { sourceAgentId: message.sourceAgentId }),
+        ...(message.brief === undefined
+            ? {}
+            : { brief: { ...message.brief } }),
     };
 }
 
-// Matches the words and the arrival flag; an internal message never counts.
+// Matches the words, the arrival flag and the forwarded label; an internal message never counts.
 export function projectionHoldsPrompt(
     projection: readonly ModelMessage[],
     prompt: UserMessage,
@@ -175,6 +184,8 @@ function promptKey(message: UserMessage): string {
     return JSON.stringify({
         content: words.length > 0 ? words : message.content,
         arrived: message.arrivedDuringTurn === true,
+        forwarded: message.forwardedFrom,
+        sourceAgentId: message.sourceAgentId,
     });
 }
 

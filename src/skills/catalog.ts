@@ -15,7 +15,7 @@ import {
 import { veraProfileDirectory } from "../profile-paths.ts";
 import {
     isSkillDisabled,
-    readProjectSkillSettings,
+    readRepoSkillSettings,
     resolveSkillSources,
     type ExtensionSkillRoot,
 } from "./sources.ts";
@@ -40,12 +40,12 @@ export interface SkillCatalog {
 }
 
 export interface LoadSkillCatalogOptions {
-    // Without a project root only system, extension, plugin and user skills load.
-    readonly projectRoot?: string;
+    // Without a repo root only system, extension, plugin and user skills load.
+    readonly repoRoot?: string;
     readonly systemDirectory?: string;
     readonly userDirectory?: string;
     // These default to the home config, enabled extensions and enabled plugins.
-    // The project's own disabled_skills is always added on top.
+    // The repo's own disabled_skills is always added on top.
     readonly disabledSkills?: readonly string[];
     readonly extensionRoots?: readonly ExtensionSkillRoot[];
     readonly pluginRoots?: readonly PluginRoot[];
@@ -60,8 +60,8 @@ export function defaultUserSkillDirectory(): string {
     return join(veraProfileDirectory(), "skills");
 }
 
-export function projectSkillDirectory(projectRoot: string): string {
-    return join(projectRoot, ".vera", "skills");
+export function repoSkillDirectory(repoRoot: string): string {
+    return join(repoRoot, ".vera", "skills");
 }
 
 export async function loadSkillCatalog(
@@ -84,10 +84,10 @@ export async function loadSkillCatalog(
         warnings.push(...sources.warnings);
         pluginWarnings.push(...sources.pluginWarnings);
     }
-    if (options.projectRoot !== undefined) {
-        const project = readProjectSkillSettings(options.projectRoot);
-        warnings.push(...project.warnings);
-        disabledPatterns = [...disabledPatterns, ...project.disabledSkills];
+    if (options.repoRoot !== undefined) {
+        const repo = readRepoSkillSettings(options.repoRoot);
+        warnings.push(...repo.warnings);
+        disabledPatterns = [...disabledPatterns, ...repo.disabledSkills];
     }
     const roots: readonly {
         readonly scope: SkillScope;
@@ -113,9 +113,9 @@ export async function loadSkillCatalog(
             scope: "user",
             path: options.userDirectory ?? defaultUserSkillDirectory(),
         },
-        ...(options.projectRoot === undefined ? [] : [{
+        ...(options.repoRoot === undefined ? [] : [{
             scope: "project" as const,
-            path: projectSkillDirectory(options.projectRoot),
+            path: repoSkillDirectory(options.repoRoot),
         }]),
     ];
     const byName = new Map<string, CatalogSkill>();

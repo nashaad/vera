@@ -369,7 +369,7 @@ function instructionRows(
         }
         files.push({
             scope: scopeFromComponent(component),
-            displayName: component.displayName,
+            displayName: componentDisplayName(component),
             bytes: 0,
             estimatedTokens: component.estimatedTokens,
             imported: false,
@@ -456,7 +456,7 @@ function formatBreakdownTable(
                 continue;
             }
             entries.push({
-                label: `  ${component.displayName}`,
+                label: `  ${componentDisplayName(component)}`,
                 tokens: component.estimatedTokens,
                 percent: "",
                 share: component.estimatedTokens,
@@ -528,7 +528,8 @@ function formatInstructionTable(
             `${row.imported ? "  " : ""}${row.displayName}`,
             nameWidth,
         ).padEnd(nameWidth);
-        return `${row.scope.padEnd(scopeWidth)}  ${name}  ${
+        const scope = row.scope === "project" ? "repo" : row.scope;
+        return `${scope.padEnd(scopeWidth)}  ${name}  ${
             formatKilobytes(row.bytes).padStart(sizeWidth)
         }  ${formatTokens(row.estimatedTokens).padStart(tokenWidth)}`;
     });
@@ -571,9 +572,24 @@ export function contextReportMarkdown(
     return contextReportLines(report, width, detail).join("\n");
 }
 
+function componentDisplayName(component: VeraClientContextComponent): string {
+    if (component.id === "core.project-instructions"
+        && component.displayName === "Project instructions") {
+        return "Repo instructions";
+    }
+    if (component.id === "core.project-rules"
+        && component.displayName === "Project rules") {
+        return "Repo rules";
+    }
+    return component.displayName;
+}
+
 function scopeFromComponent(component: VeraClientContextComponent): string {
     if (component.id === "core.agent-instructions") return "agent";
     if (component.id === "core.memory") return "memory";
+    if (component.id === "core.user-instructions" || component.id === "core.user-rules") {
+        return "user";
+    }
     if (component.id === "host.skills") return "skill";
     return "project";
 }

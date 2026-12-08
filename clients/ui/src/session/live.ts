@@ -10,7 +10,16 @@ import type { DeliveryMessage, LiveMessage, SubstitutionMessage, ToolFinishedMes
 export function foldLive(live: readonly Block[], message: LiveMessage): readonly Block[] {
     switch (message.type) {
         case "user_prompt":
-            return [...live, { kind: "user", key: keyFor(live), text: message.content, ...(message.attachments === undefined ? {} : { attachments: message.attachments }) }];
+            return [...live, {
+                kind: "user",
+                key: keyFor(live),
+                text: message.content,
+                ...(message.attachments === undefined ? {} : { attachments: message.attachments }),
+                ...(message.forwarded_from === undefined
+                    ? {}
+                    : { forwardedFrom: message.forwarded_from }),
+                ...(message.brief === undefined ? {} : { brief: message.brief }),
+            }];
         case "assistant_thinking":
             return addThinking(live, message.text);
         case "assistant_thinking_progress":

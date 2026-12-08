@@ -647,7 +647,7 @@ describe("inbox arrival notices", () => {
         rmSync(root, { recursive: true, force: true });
     });
 
-    test("project admission is selected per attached workspace", async () => {
+    test("repo admission is selected per attached workspace", async () => {
         const root = mkdtempSync(join(tmpdir(), "vera-inbox-delivery-scope-"));
         const firstRoot = join(root, "first");
         const secondRoot = join(root, "second");
@@ -664,14 +664,14 @@ describe("inbox arrival notices", () => {
         let firstStarts = 0;
         let secondStarts = 0;
         const coordinator = new InboxDeliveryCoordinator(consumers, {
-            admissionFor: (projectRoot) => new InboxAdmissionPolicy({
+            admissionFor: (repoRoot) => new InboxAdmissionPolicy({
                 user: [],
-                projectRoot,
+                repoRoot,
             }),
         });
         coordinator.attach({
             label: "first",
-            projectRoot: firstRoot,
+            repoRoot: firstRoot,
             session: "first-session",
             notify: () => undefined,
             canStartTurn: () => true,
@@ -679,7 +679,7 @@ describe("inbox arrival notices", () => {
         });
         coordinator.attach({
             label: "second",
-            projectRoot: secondRoot,
+            repoRoot: secondRoot,
             session: "second-session",
             notify: () => undefined,
             canStartTurn: () => true,

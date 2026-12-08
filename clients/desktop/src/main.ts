@@ -94,6 +94,7 @@ import { modelArgument, providerArgument } from "./model-arguments.ts";
 import {
     forgetProvider,
     operateModel,
+    setContextLimit,
     operationArgument,
     readModels,
     refreshProvider,
@@ -143,6 +144,9 @@ import { themesDirectory } from "./theme-store.ts";
 import { parseWindowBackground } from "./window-background.ts";
 import { SEARCH_EXTENSION_ID } from "./search-providers.ts";
 import { registerSearchProviderHandlers } from "./search-providers-ipc.ts";
+import { registerProjectHandlers } from "./projects-ipc.ts";
+import { centerTabsIn } from "./center-tabs-config.ts";
+import { projectsFlagIn } from "./projects-flag.ts";
 
 protocol.registerSchemesAsPrivileged([{ scheme: LOCAL_PREVIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 const localPreviews = new LocalPreviewScopes();
@@ -165,6 +169,10 @@ let boot: BootSession | undefined;
 let stopping = false;
 let windowClosing = false;
 let closeGeneration = 0;
+// Read once at startup: the host loads or leaves out vera.projects at its own start, so the window follows the same setting.
+const projectsEnabled = projectsFlagIn(join(selectedVeraHome(), "config.json"));
+// Read once at startup, like the Projects flag.
+const centerTabs = centerTabsIn(join(selectedVeraHome(), "config.json"));
 // The Files editor reports its focus over IPC so Cmd+F can stay local to it.
 let filesEditorFocused = false;
 let activeTheme: ThemeChoice = DEFAULT_THEME;
@@ -604,6 +612,10 @@ ipcMain.on(CHANNELS.browserFindClose, (event, restoreFocus: unknown) => {
     clearBrowserFindFocus(restoreFocus);
 });
 
+ipcMain.on(CHANNELS.centerTabs, (event) => {
+    event.returnValue = fromWindow(event) ? centerTabs : undefined;
+});
+
 ipcMain.on(CHANNELS.windowClosing, (event) => {
     const closing = fromWindow(event) && windowClosing;
     if (closing) windowClosing = false;
@@ -825,6 +837,7 @@ ipcMain.handle(CHANNELS.extensionCommand, async (event, command: unknown, pick: 
     return extensionCommands.run(command, pick);
 });
 registerExtensionHandlers({ service: extensionService, catalog: extensionCatalog, window: () => window, fromWindow });
+registerProjectHandlers({ socketPath: () => hostSocketPath, fromWindow, enabled: projectsEnabled });
 registerSearchProviderHandlers({
     home: () => selectedVeraHome(),
     socketPath: () => hostSocketPath,
@@ -1089,6 +1102,11 @@ ipcMain.handle(CHANNELS.modelOperate, (event, operation: unknown, provider: unkn
         return { ok: false, reason: "That is not a model Vera knows." };
     }
     return operateModel(hostSocketPath, kind, id, name, workspaceArgument(workspace));
+});
+ipcMain.handle(CHANNELS.contextLimitSet, (event, tokens: unknown, workspace: unknown) => {
+    const valid = tokens === null || (typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens > 0);
+    if (!fromWindow(event) || !valid) return { ok: false, reason: "That is not a context limit." };
+    return setContextLimit(hostSocketPath, tokens as number | null, workspaceArgument(workspace));
 });
 ipcMain.handle(CHANNELS.assignmentsRead, (event) =>
     fromWindow(event) ? assignments.read() : { ok: false, reason: "That window cannot read assignments." });

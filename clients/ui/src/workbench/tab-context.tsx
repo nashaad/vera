@@ -23,15 +23,19 @@ function setTitle(tab: string, title: string | undefined): void {
     for (const listener of listeners) listener();
 }
 
+function subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+}
+
 // What the tab strip shows for a tab in place of its kind's title; a view sets it for its own tab.
 export function useTabTitle(tab: string): string | undefined {
-    return useSyncExternalStore(
-        (listener) => {
-            listeners.add(listener);
-            return () => listeners.delete(listener);
-        },
-        () => titles[tab],
-    );
+    return useSyncExternalStore(subscribe, () => titles[tab]);
+}
+
+// Every published title, for strips that label tabs together and so must see all of them.
+export function useTabTitles(): Titles {
+    return useSyncExternalStore(subscribe, () => titles);
 }
 
 export function usePublishTabTitle(title: string | undefined): void {

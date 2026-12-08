@@ -11,6 +11,7 @@ import { completedBranchDelta, copySessionMessageAttachments, createSessionBranc
 import { SessionStore, defaultSessionPath, openSessionForRecovery, readSessionHeader } from "../../store/session-store.ts";
 import { ProviderUnavailableError, UserFacingError } from "../../user-facing-error.ts";
 import { delegationAllows, isSessionIdentity, materializeSessionIdentity, publishBranchAttachments, removePublishedBranchAttachments, type PublishedBranchAttachments } from "./helpers.ts";
+import { appendHiddenContext } from "./context-sync.ts";
 import { LIVE_IDLE_WINDOW_MS, entryIsLive, entryUpdatedAt, resolveAgentWorkspace, type BoundSessionIdentity, type BranchRegisteredAgentOptions, type BranchedRegisteredAgent, type CloseAgentTreeResult, type CloseDescendantTreeResult, type ClosedMember, type CreateRegisteredAgentOptions, type InheritedAgentSettings, type RegisteredAgentEntry, type RegisteredAgentKind, type ResumeRegisteredAgentOptions } from "./support.ts";
 import { ResidentAgent } from "../resident-agent.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
@@ -882,7 +883,8 @@ export async function syncBranchContext(reg: AgentRegistry, targetId: string): P
             target.store,
             additions.map((entry) => entry.message),
         );
-        const appended = await target.inbound.appendContext(
+        const appended = await appendHiddenContext(
+            target,
             additions.map((entry) => entry.message),
             {
                 text: `Caught up with ${turns} new ${turns === 1 ? "turn" : "turns"} from the primary conversation.`,

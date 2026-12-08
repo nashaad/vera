@@ -9,6 +9,7 @@ import type {
     QueuedPrompt,
     RetryState,
     SentImage,
+    ThreadBrief,
     TimelineReply,
     UsageRow,
 } from "./model.ts";
@@ -48,6 +49,7 @@ export interface UserEntry extends EntryBase {
     readonly kind: "user";
     readonly text: string;
     readonly attachments?: readonly SentImage[];
+    readonly brief?: ThreadBrief;
 }
 
 export interface AssistantEntry extends EntryBase {
@@ -193,6 +195,8 @@ export interface UserPromptMessage {
     readonly type: "user_prompt";
     readonly content: string;
     readonly attachments?: readonly SentImage[];
+    readonly forwarded_from?: string;
+    readonly brief?: ThreadBrief;
 }
 
 export interface AssistantDeltaMessage {
@@ -324,6 +328,11 @@ export interface PromptWithdrawnMessage {
     readonly requestId: string;
     readonly content: string;
     readonly attachmentIds?: readonly string[];
+    readonly forwarded?: {
+        readonly content: string;
+        readonly from: string;
+    };
+    readonly sourceAgentId?: string;
 }
 
 // A notice correlated to this window's queued-prompt withdrawal by its request id.
@@ -332,6 +341,11 @@ export interface WithdrawalNoticeMessage {
     readonly requestId: string;
     readonly key: "queue_withdraw_empty" | "queue_withdraw_failed";
     readonly text?: string;
+}
+
+export interface PromptAdmittedMessage {
+    readonly type: "prompt_admitted";
+    readonly requestId: string;
 }
 
 // From `prompt_admission` with status rejected, or from `prompt_rejected`.
@@ -397,6 +411,7 @@ export type SessionMessage =
     | PromptQueueMessage
     | PromptWithdrawnMessage
     | WithdrawalNoticeMessage
+    | PromptAdmittedMessage
     | PromptRefusedMessage
     | ImageReplyMessage
     | UiRequestMessage
@@ -523,13 +538,16 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
         case "prompt_withdrawn": {
             const requestId = str(value.requestId);
             const content = str(value.content);
-            if (requestId === undefined || content === undefined) return undefined;
+            const sourceAgentId = optionalSourceAgentIdOf(value.sourceAgentId);
+            if (requestId === undefined || content === undefined || sourceAgentId === undefined) return undefined;
             const attachmentIds = stringArrayOf(value.attachmentIds);
             return {
                 type: "prompt_withdrawn",
                 requestId,
                 content,
                 ...(attachmentIds === undefined ? {} : { attachmentIds }),
+                ...forwardedOf(value.forwarded),
+                ...sourceAgentId,
             };
         }
         case "notice": {
@@ -543,10 +561,13 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
             const text = str(value.text);
             return { type: "withdrawal_notice", requestId, key, ...(text === undefined ? {} : { text }) };
         }
-        case "prompt_admission":
+        case "prompt_admission": {
+            const requestId = str(value.requestId);
+            if (value.status === "accepted" && requestId !== undefined) return { type: "prompt_admitted", requestId };
             return value.status === "rejected"
-                ? refused(str(value.requestId), str(value.content), str(value.reason))
+                ? refused(requestId, str(value.content), str(value.reason))
                 : undefined;
+        }
         case "prompt_rejected":
             return refused(str(value.requestId), undefined, str(value.reason));
         case "image_attached": {
@@ -683,7 +704,15 @@ function parseLive(type: string, value: Fields): LiveMessage | undefined {
         case "user_prompt": {
             const content = str(value.content);
             const attachments = sentImagesOf(value.attachments);
-            return content === undefined ? undefined : { type: "user_prompt", content, ...(attachments === undefined ? {} : { attachments }) };
+            return content === undefined ? undefined : {
+                type: "user_prompt",
+                content,
+                ...(attachments === undefined ? {} : { attachments }),
+                ...(isForwardedSource(value.forwarded_from)
+                    ? { forwarded_from: value.forwarded_from }
+                    : {}),
+                ...briefOf(value.brief),
+            };
         }
         case "assistant_delta": {
             const text = str(value.text);
@@ -767,7 +796,16 @@ function parseEntry(raw: unknown): WireEntry {
     switch (raw.kind) {
         case "user": {
             const attachments = sentImagesOf(raw.attachments);
-            return body === undefined ? OTHER : { kind: "user", ...base, text: body, ...(attachments === undefined ? {} : { attachments }) };
+            return body === undefined ? OTHER : {
+                kind: "user",
+                ...base,
+                text: body,
+                ...(attachments === undefined ? {} : { attachments }),
+                ...(isForwardedSource(raw.forwarded_from)
+                    ? { forwardedFrom: raw.forwarded_from }
+                    : {}),
+                ...briefOf(raw.brief),
+            };
         }
         case "assistant":
             return body === undefined ? OTHER : { kind: "assistant", ...base, text: body };
@@ -854,11 +892,15 @@ function queueOf(value: unknown): QueuedPrompt[] | undefined {
     const out: QueuedPrompt[] = [];
     for (const item of value) {
         if (!isRecord(item) || typeof item.content !== "string") continue;
+        const sourceAgentId = optionalSourceAgentIdOf(item.sourceAgentId);
+        if (sourceAgentId === undefined) return undefined;
         const attachmentIds = stringArrayOf(item.attachmentIds);
         out.push({
             content: item.content,
             state: item.state === "released" ? "released" : "held",
             ...(attachmentIds === undefined ? {} : { attachmentIds }),
+            ...forwardedOf(item.forwarded),
+            ...sourceAgentId,
         });
     }
     return out;
@@ -868,6 +910,26 @@ function queueOf(value: unknown): QueuedPrompt[] | undefined {
 function stringArrayOf(value: unknown): string[] | undefined {
     if (!Array.isArray(value) || !value.every((item) => typeof item === "string" && item.length > 0)) return undefined;
     return [...value];
+}
+
+function isForwardedSource(value: unknown): value is string {
+    return typeof value === "string" && value.length > 0;
+}
+
+function briefOf(value: unknown): { brief?: ThreadBrief } {
+    if (!isRecord(value) || typeof value.descriptionPath !== "string" || value.descriptionPath.length === 0) return {};
+    return { brief: { descriptionPath: value.descriptionPath } };
+}
+
+function forwardedOf(value: unknown): { forwarded?: { content: string; from: string } } {
+    if (!isRecord(value) || typeof value.content !== "string" || !isForwardedSource(value.from)) return {};
+    return { forwarded: { content: value.content, from: value.from } };
+}
+
+// The host sends a marker only when another session sent the prompt; a malformed one rejects the message.
+function optionalSourceAgentIdOf(value: unknown): { sourceAgentId?: string } | undefined {
+    if (value === undefined) return {};
+    return typeof value === "string" && value.length > 0 ? { sourceAgentId: value } : undefined;
 }
 
 function entriesOf(value: unknown): WireEntry[] | undefined {

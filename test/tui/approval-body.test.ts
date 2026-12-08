@@ -185,7 +185,7 @@ test("a write is shown as its path and size", () => {
 });
 
 test("a nonempty warning follows each tool body in muted rows", () => {
-    const warning = "This is outside the project folder.";
+    const warning = "This is outside the repo folder.";
     const cases: Array<{ name: string; input: JsonObject; lines: TuiApprovalLine[] }> = [
         {
             name: "bash",
@@ -243,7 +243,7 @@ test("a nonempty warning follows each tool body in muted rows", () => {
 
 test("a subagent tool body retains its source and warning", () => {
     const update = approval("write", { path: "/outside/chart.txt", content: "ahoy" });
-    const warning = "This is outside the project folder.";
+    const warning = "This is outside the repo folder.";
     expect(tuiApprovalBody({
         ...update,
         request: { ...update.request, sourceAgentId: "scout", sourceTask: "Review chart", warning },
@@ -277,7 +277,7 @@ test("a shell without a warning renders no extra warning rows", async () => {
 
 test("a write outside the workspace renders its warning", async () => {
     const update = approval("write", { path: "/outside/chart.txt", content: "ahoy" });
-    const warning = "This is outside the project folder.";
+    const warning = "This is outside the repo folder.";
     const setup = await createTestRenderer({ width: 80, height: 20 });
     const view = createTuiApprovalView(setup.renderer);
     setup.renderer.root.add(view.box);
@@ -304,7 +304,7 @@ test("a 30-line write keeps its warning after the clipped body", () => {
         path: "/outside/chart.txt",
         content: Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n"),
     });
-    const warning = "This is outside the project folder.";
+    const warning = "This is outside the repo folder.";
     const warned = { ...update, request: { ...update.request, warning } };
     const capped = tuiApprovalBody(warned);
     const withoutWarning = tuiApprovalBody(update);
@@ -330,7 +330,7 @@ test("a warning does not clip a body at the line limit", () => {
         path: "/outside/chart.txt",
         content: Array.from({ length: 13 }, (_, index) => `line ${index}`).join("\n"),
     });
-    const warning = "This is outside the project folder.";
+    const warning = "This is outside the repo folder.";
     const body = tuiApprovalBody({ ...update, request: { ...update.request, warning } });
     expect(body.hidden).toBe(0);
     expect(body.lines).toHaveLength(TUI_APPROVAL_BODY_LINES + 2);
@@ -346,7 +346,7 @@ test("a long write renders its warning below the folded and expanded body", asyn
         path: "/outside/chart.txt",
         content: Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n"),
     });
-    const warning = "This is outside the project folder.";
+    const warning = "This is outside the repo folder.";
     const warned = { ...update, request: { ...update.request, warning } };
     const setup = await createTestRenderer({ width: 80, height: 24 });
     const view = createTuiApprovalView(setup.renderer);
@@ -382,7 +382,7 @@ test("a capped body includes its warning when expanded", () => {
         path: "/outside/chart.txt",
         content: Array.from({ length: 20 }, (_, index) => `line ${index}`).join("\n"),
     });
-    const warning = "This is outside the project folder.";
+    const warning = "This is outside the repo folder.";
     const warned = { ...update, request: { ...update.request, warning } };
     const capped = tuiApprovalBody(warned);
     expect(capped.hidden).toBeGreaterThan(0);

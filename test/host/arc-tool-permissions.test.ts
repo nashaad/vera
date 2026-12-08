@@ -27,7 +27,7 @@ function decide(mode: string, registered: RegisteredTool, grants: Parameters<typ
 
 describe("structured data tool permissions", () => {
     test("@core task reads and writes use their data operations in every mode", async () => {
-        const extensions = includedExtensionConfigs([]).filter((entry) => entry.path.endsWith("/core-extensions/arc"));
+        const extensions = includedExtensionConfigs({}).filter((entry) => entry.path.endsWith("/core-extensions/arc"));
         const registry = await startExtensionRegistry({ extensions });
         try {
             const tools = registry.tools();

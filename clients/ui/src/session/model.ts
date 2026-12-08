@@ -77,12 +77,19 @@ export interface SentImage {
     readonly name?: string;
 }
 
+// Mirrors the host's ThreadBrief; the shared UI never imports host source.
+export interface ThreadBrief {
+    readonly descriptionPath: string;
+}
+
 export interface UserBlock {
     readonly kind: "user";
     readonly key: string;
     readonly entryId?: string;
     readonly text: string;
     readonly attachments?: readonly SentImage[];
+    readonly forwardedFrom?: string;
+    readonly brief?: ThreadBrief;
     readonly at?: number;
 }
 
@@ -166,6 +173,11 @@ export type AgentRunStatus = "idle" | "working" | "waiting";
 export interface QueuedPrompt {
     readonly content: string;
     readonly attachmentIds?: readonly string[];
+    readonly forwarded?: {
+        readonly content: string;
+        readonly from: string;
+    };
+    readonly sourceAgentId?: string;
     // Held prompts wait for the turn to end; released ones join it at the next tool step.
     readonly state: "held" | "released";
 }
@@ -174,6 +186,11 @@ export interface WithdrawnPrompt {
     readonly requestId: string;
     readonly content: string;
     readonly attachmentIds?: readonly string[];
+    readonly forwarded?: {
+        readonly content: string;
+        readonly from: string;
+    };
+    readonly sourceAgentId?: string;
 }
 
 export interface WithdrawalNotice {
@@ -358,6 +375,7 @@ export interface SessionWatch {
     readonly withdrawalNotices: readonly WithdrawalNotice[];
     // The last prompt the session would not take.
     readonly refused?: RefusedPrompt;
+    readonly admittedPrompt?: string;
     // Answers to this window's image attachments, newest last, capped at MAX_IMAGE_REPLIES.
     readonly images: readonly ImageReply[];
     // Approvals and questions still open, oldest first.

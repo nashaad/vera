@@ -117,7 +117,7 @@ that host and reports the PID and builds. It does not replace the daily host.
 
 A resident host runs from its Vera home folder, whichever folder the client was
 started in. Deleting the folder you launched from does not affect the host.
-Conversations still work in their own project folders.
+Conversations still work in their own repo folders.
 
 The host does not inherit the launching shell's environment. It gets your
 user's `HOME`, `USER`, `LOGNAME`, `SHELL` and `TMPDIR`, then every line of

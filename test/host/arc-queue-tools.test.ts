@@ -30,7 +30,7 @@ async function withQueue(run: (fixture: Fixture) => Promise<void>, failLink = fa
         return { path, account: "crow", place: "ship", store, setPlace() {}, close: () => store.close() };
     });
     const registry = await startExtensionRegistry({
-        extensions: includedExtensionConfigs([]).filter((entry) => entry.path.endsWith("/core-extensions/arc")),
+        extensions: includedExtensionConfigs({}).filter((entry) => entry.path.endsWith("/core-extensions/arc")),
         storageRoots: { profile: dir, machine: dir },
     });
     registry.bindHost({ arcTool: (name, input, sessionId, signal) => executeArcTool(owner, name, input, sessionId, signal) } as ExtensionHostServices);

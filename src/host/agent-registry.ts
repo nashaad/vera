@@ -12,7 +12,7 @@ import type { ContextualContributionContext, PromptContribution } from "../engin
 import type { PoolAdmissionVerdict } from "../engine/events.ts";
 import { BUILT_IN_PERMISSION_MODE_NAMES, type ApprovalMode } from "../engine/permissions.ts";
 import { ProviderUnavailableError, UserFacingError } from "../user-facing-error.ts";
-import { isModelReasoningEffort, startingReasoningEffort, type ModelSettingsPatch, type ModelTurnSettings } from "../engine/model-settings.ts";
+import { isModelReasoningEffort, startingReasoningEffort, type ModelSettingsPatch, type ModelTurnSettings, type OverrideSettingsPatch } from "../engine/model-settings.ts";
 import type { EffectiveCatalogOptions } from "../model/catalog.ts";
 import { runHeadlessLoop } from "../engine/run-turn.ts";
 import { sessionScratchDir } from "../session-scratch.ts";
@@ -56,6 +56,8 @@ import { loadCustomizationCatalog } from "../customize/catalog.ts";
 import { readPluginCatalog, type PluginCatalog } from "../plugins/catalog.ts";
 import type { SessionIdentity, SessionIdentityProvider, VeraInvestigateResult, VeraSessionSendOutcome, VeraSessionTitleOutcome } from "../sdk/extensions.ts";
 import { preCompactPayload } from "./agent-registry/pre-compact.ts";
+import { applyProjectThreadEffect, isProjectThreadEffect } from "./agent-registry/project-threads.ts";
+import { applyProjectDescriptionEffect, isProjectDescriptionEffect } from "./agent-registry/project-description.ts";
 import { contextSizeLevelBaseline, createContextSizeLevelTracker } from "./agent-registry/context-size-levels.ts";
 import { contextSizeLevelPayload, contextSizeTriggerPayload } from "./agent-registry/context-size-trigger.ts";
 import type { SessionEndReason } from "../sdk/hooks.ts";
@@ -196,7 +198,22 @@ export class AgentRegistry {
     async create(
         options: CreateRegisteredAgentOptions,
     ): Promise<ResidentAgent> {
-        return registryLifecycle.create(this, options);
+        const agent = await registryLifecycle.create(this, options);
+        try {
+            if (options.agentName !== undefined) {
+                const selected = await this.applySelectedAgent(agent.id, options.agentName);
+                if (selected === undefined) {
+                    throw new UserFacingError("The session agent is unavailable.");
+                }
+            }
+            if (options.title !== undefined) {
+                await this.updateSessionName(agent.id, options.title);
+            }
+        } catch (error) {
+            await this.closeAgent(agent.id).catch(() => undefined);
+            throw error;
+        }
+        return agent;
     }
 
     async closeAgent(
@@ -457,6 +474,13 @@ export class AgentRegistry {
 
     readHostModelSettings(workspace?: string): ModelTurnSettings {
         return registrySettings.readHostModelSettings(this, workspace);
+    }
+
+    async updateHostOverrides(
+        patch: OverrideSettingsPatch | null,
+        workspace?: string,
+    ): Promise<ModelTurnSettings | undefined> {
+        return registrySettings.updateHostOverrides(this, patch, workspace);
     }
 
     reviewerDefault(): ReviewerModelDefault {
@@ -1112,7 +1136,7 @@ export class AgentRegistry {
         }
         const loadAgents = async (): Promise<readonly AgentDefinition[]> => {
             const catalog = await loadAgentCatalog({
-                projectRoot: store.header.cwd,
+                repoRoot: store.header.cwd,
                 permissionModes: [
                     ...BUILT_IN_PERMISSION_MODE_NAMES,
                     ...Object.keys(this.options.permissionModes ?? {}),
@@ -1297,7 +1321,7 @@ export class AgentRegistry {
                         ...registry.catalog,
                         ...(registry.options.home === undefined
                             ? {} : { userPath: join(registry.options.home, "pool.json") }),
-                        projectRoot: store.header.cwd,
+                        repoRoot: store.header.cwd,
                     },
                 );
             },
@@ -1365,6 +1389,12 @@ export class AgentRegistry {
             if (effect.type === "agent_inbox") {
                 return this.applyAgentInboxEffect(agent.id, effect);
             }
+            if (isProjectThreadEffect(effect)) {
+                return applyProjectThreadEffect(this, agent.id, effect, signal);
+            }
+            if (isProjectDescriptionEffect(effect)) {
+                return applyProjectDescriptionEffect(this, agent.id, effect, signal);
+            }
             return applySubagentEffect(effect, signal, context);
         };
         const applyCommittedToolEffect: ApplyCommittedToolEffect = async (
@@ -1399,6 +1429,13 @@ export class AgentRegistry {
                         "close_subagent",
                         "pool_add",
                         "agent_roster",
+                        "start_thread",
+                        "message_thread",
+                        "read_thread",
+                        "thread_status",
+                        "close_thread",
+                        "read_description",
+                        "write_description",
                         ...(this.options.inboxDelivery === undefined
                             ? []
                             : ["agent_send" as const, "agent_inbox" as const]),
@@ -1487,7 +1524,7 @@ export class AgentRegistry {
                                 ...this.catalog,
                                 ...(this.options.home === undefined
                                     ? {} : { userPath: join(this.options.home, "pool.json") }),
-                                projectRoot: store.header.cwd,
+                                repoRoot: store.header.cwd,
                             },
                         );
                     return {
@@ -1717,7 +1754,7 @@ export class AgentRegistry {
             const inbox = inboxDelivery.attach({
                 label: agent.id,
                 actor: this.options.inboxActorForSession?.(agent.id) ?? null,
-                projectRoot: agent.workspace,
+                repoRoot: agent.workspace,
                 session: entry.identity?.name ?? agent.id,
                 notify: (notice) => {
                     if (!agent.closed && !agent.failed) {

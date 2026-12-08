@@ -29,7 +29,7 @@ export function createTuiChildApprovalDependencies(): TuiDependencies {
             },
             reason:
                 "Permission mode ask requires ask: write outside workspace (ask.default).",
-            warning: "This is outside the project folder.",
+            warning: "This is outside the repo folder.",
             sourceAgentId: "5a5d7460-1234-5678-9abc-def012345678",
             sourceTask: "Write the child approval marker",
         },

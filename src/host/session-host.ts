@@ -23,6 +23,7 @@ import {
 import { defaultEventLogPath, eventLogRoot } from "../engine/events.ts";
 import { createReviewLogger, defaultReviewLogPath } from "../engine/review-log.ts";
 import { workerExtensionConfigs } from "../extensions/host-set.ts";
+import { isIncludedExtensionOn, PROJECTS_EXTENSION_ID, PROJECTS_OFF_MESSAGE } from "../extensions/included-state.ts";
 import { readPluginSnapshot, workerPluginSnapshot } from "../plugins/catalog.ts";
 import { createExtensionConfigWatch } from "./extension-config-watch.ts";
 import { adapterCacheFingerprint } from "../providers/routing.ts";
@@ -98,6 +99,8 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         },
     };
     let startupConfig = options.config;
+    // The projects extension loads or stays out at host start, so its requests answer from the same startup config.
+    const projectsOn = isIncludedExtensionOn(PROJECTS_EXTENSION_ID, options.config);
     if (options.sessionWorker !== true) {
         try {
             const { pluginStoreMigration } = await import("../migration/index.ts");
@@ -170,7 +173,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
     const createAdapter = options.createAdapter
         ?? ((
             provider?: string,
-            projectRoot?: string,
+            repoRoot?: string,
             captureFailedRequest?: FailedRequestCapture,
         ) => {
             const config = currentConfig();
@@ -183,7 +186,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
                 authStorage,
                 log: hostLog,
                 openRouterAllowanceGuard,
-                ...scoped(projectRoot),
+                ...(repoRoot === undefined ? {} : { projectRoot: repoRoot }),
                 ...(captureFailedRequest === undefined
                     ? {}
                     : { captureFailedRequest }),
@@ -197,7 +200,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
     const processObservations = options.workerGlobals === undefined && options.processObservations === undefined
         ? new ProcessObservationCoordinator(services.inboxDelivery.store, services.inboxDelivery, {
             formatProcessOutcome(extensionId, outcome, signal) {
-                if (currentConfig().disabled_included_extensions?.includes(extensionId) === true) {
+                if (!isIncludedExtensionOn(extensionId, currentConfig())) {
                     return Promise.resolve(undefined);
                 }
                 return extensions.formatProcessOutcome(extensionId, outcome, signal);
@@ -300,7 +303,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
             : {
                 workerAdapterSpec: (context: {
                     readonly provider: string;
-                    readonly projectRoot: string;
+                    readonly repoRoot: string;
                     readonly sessionId: string;
                 }) => ({
                     module: WORKER_ADAPTER_MODULE,
@@ -361,6 +364,10 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         extensionTools,
         extensionToolsForSession: (sessionId, isActive) =>
             bindArcSessionTools(extensionTools, arcTools, sessionId, isActive),
+        projectRequest: (name, payload, signal) =>
+            projectsOn
+                ? extensions.handleRequest(PROJECTS_EXTENSION_ID, name, payload, signal)
+                : Promise.reject(new Error(PROJECTS_OFF_MESSAGE)),
         ...(extensionConfigWatch === undefined
             ? {}
             : { readExtensionConfigDrift: () => extensionConfigWatch.drift() }),
@@ -425,6 +432,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
     });
     const handlers = createSessionHandlers({
         registry, showHub, extensions, extensionLoadFailures, sessionDirectory, blockedDirectory,
+        projectsEnabled: projectsOn,
         ...(options.remoteExtensions === undefined ? {} : { remoteExtensions: options.remoteExtensions }),
         modelFailureLedgerPath, storedSessionIndex, storedSessions, eventLogPathForId,
         importRoots: options.importRoots,
@@ -501,10 +509,6 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
             }
         },
     };
-}
-
-function scoped(projectRoot?: string): { readonly projectRoot?: string } {
-    return projectRoot === undefined ? {} : { projectRoot };
 }
 
 const WORKER_ADAPTER_MODULE = isCompiledRelease() ? "vera:worker-adapter" : runtimePath(fileURLToPath(

@@ -814,7 +814,7 @@ async function catalogDefinition(
     config: VeraConfig,
 ): Promise<AgentDefinition> {
     const catalog = await loadAgentCatalog({
-        projectRoot: workspace,
+        repoRoot: workspace,
         userDirectory: join(profileDirectory, "agents"),
         permissionModes: permissionModeNames(config),
         interactive: false,
@@ -834,7 +834,7 @@ function defaultPair(
     if (definition.defaultPair === undefined) return undefined;
     const pool = loadPoolFile({
         userPath: join(profileDirectory, "pool.json"),
-        projectRoot: workspace,
+        repoRoot: workspace,
     }).merged;
     const id = resolvePoolRef(pool, definition.defaultPair.name);
     if (id === undefined) return undefined;

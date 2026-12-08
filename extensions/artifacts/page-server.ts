@@ -40,7 +40,7 @@ export function activatePage(page: VeraAnnexPageApi): void {
         if (!isSessionId(session)) return json({ error: "unknown session" }, 400);
         const selected = url.searchParams.get("artifact");
         if (selected !== null && !isArtifactName(selected)) return json({ error: "unknown artifact" }, 400);
-        return json(tabCache.tabs(root(), session, selected ?? undefined));
+        return json(tabCache.tabs(root(), session, selected ?? undefined, url.searchParams.get("newest") === "1"));
     });
 
     page.route("artifacts", (_request, url) => {

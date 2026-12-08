@@ -31,7 +31,7 @@ export async function listFolderCustomizations(
     const agentCatalog = await loadAgentCatalogFor(reg, folder, pluginCatalog);
     const [skills, sources] = await Promise.all([
         loadSkillCommandCatalog({
-            ...(folder === undefined ? {} : { projectRoot: folder }),
+            ...(folder === undefined ? {} : { repoRoot: folder }),
             pluginCatalog,
         }),
         loadCustomizationCatalog({

@@ -61,6 +61,19 @@ export interface RouterProviderProps {
     readonly children: ReactNode;
 }
 
+function closesTab(action: WorkbenchAction): boolean {
+    return action.type === "layout" && (action.action.type === "closeActiveTab"
+        || (action.action.type === "closeTab" && action.action.automatic !== true));
+}
+
+// An open or move into a full center drops a tab to make room; it is offered for reopen like a closed one.
+// Layout actions that hide a kind drop tabs too, and those are not.
+function replacesTab(action: WorkbenchAction): boolean {
+    if (action.type === "pageVisit") return false;
+    if (action.type !== "layout") return true;
+    return action.action.type === "openTab" || action.action.type === "restoreTab" || action.action.type === "moveTabToPane";
+}
+
 export function RouterProvider({ commands, loaded, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, children }: RouterProviderProps) {
     const restored = useRef<string | undefined>(undefined);
     const initialized = useRef(false);
@@ -82,10 +95,7 @@ export function RouterProvider({ commands, loaded, workbench, restoredSessionId,
     }, []);
     const apply = useCallback((action: WorkbenchAction) => {
         if (action.type === "router" && action.action.type === "navigate") restored.current = undefined;
-        if (action.type === "layout" && (action.action.type === "closeActiveTab"
-            || (action.action.type === "closeTab" && action.action.automatic !== true))) {
-            closedTabs.record(getWorkbench(), proposeWorkbench(action));
-        }
+        if (closesTab(action) || replacesTab(action)) closedTabs.record(getWorkbench(), proposeWorkbench(action));
         dispatchWorkbench(action);
     }, [closedTabs, dispatchWorkbench, getWorkbench, proposeWorkbench]);
     const request = useCallback((action: WorkbenchAction) => {

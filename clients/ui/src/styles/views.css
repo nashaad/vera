@@ -254,7 +254,8 @@
     font-size: var(--vera-font-size-label);
 }
 
-.group-head[data-kind="pinned"] {
+.group-head[data-kind="pinned"],
+.group-head[data-kind="projects"] {
     padding-left: calc(var(--vera-space) * 2);
 }
 
@@ -282,7 +283,8 @@
     font-weight: 600;
 }
 
-.group-title[data-kind="pinned"] {
+.group-title[data-kind="pinned"],
+.group-title[data-kind="projects"] {
     padding-left: 0;
     color: var(--vera-text);
     font-weight: 600;
@@ -304,7 +306,8 @@
     opacity: 0;
 }
 
-.session-group:hover .group-disclose,
+.session-group:not([data-kind="projects"]):hover .group-disclose,
+.group-head[data-kind="projects"]:hover .group-disclose,
 .session-group[data-open="false"] .group-disclose,
 .group-disclose:focus-visible {
     opacity: 1;
@@ -345,7 +348,7 @@
     cursor: default;
 }
 
-.group-title:hover {
+button.group-title:hover {
     color: var(--vera-text-muted);
     background: var(--vera-surface-hover);
 }

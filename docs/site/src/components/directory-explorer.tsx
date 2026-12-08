@@ -261,7 +261,7 @@ export function DirectoryExplorer() {
     return (
         <figure className="directory-explorer not-prose">
             {hydrated ? <Explorer /> : <StaticTables />}
-            <figcaption>{hydrated ? 'Choose a file or directory to see what it holds and when Vera reads it.' : 'The files Vera reads and writes, in your home and in a project.'}</figcaption>
+            <figcaption>{hydrated ? 'Choose a file or directory to see what it holds and when Vera reads it.' : 'The files Vera reads and writes, in your home and in a repo.'}</figcaption>
         </figure>
     );
 }

@@ -6,13 +6,13 @@ import { join } from "node:path";
 import { Lexer } from "marked";
 
 import {
-    loadProjectInstructions,
-    projectInstructionMetadata,
-} from "../../src/engine/project-instructions.ts";
+    loadRepoInstructions,
+    instructionMetadata,
+} from "../../src/engine/repo-instructions.ts";
 import { assembleSystemPrompt } from "../../src/engine/assemble.ts";
 
 test("@core cached imports match a cold parse and follow file and symlink changes", async () => {
-    const root = await mkdtemp(join(tmpdir(), "vera-project-cache-"));
+    const root = await mkdtemp(join(tmpdir(), "vera-repo-cache-"));
     const lexer = spyOn(Lexer.prototype, "lex");
     const time = new Date("2020-01-01T00:00:00.000Z");
     try {
@@ -24,7 +24,7 @@ test("@core cached imports match a cold parse and follow file and symlink change
         await utimes(instruction, time, time);
         await utimes(join(root, "two.md"), time, time);
 
-        const cold = await loadProjectInstructions(root);
+        const cold = await loadRepoInstructions(root);
         const realRoot = await realpath(root);
         const expectedFile = (name: string, content: string) => ({
             name,
@@ -42,7 +42,7 @@ test("@core cached imports match a cold parse and follow file and symlink change
         });
         const coldCalls = lexer.mock.calls.length;
         expect(coldCalls).toBe(2);
-        expect(await loadProjectInstructions(root)).toEqual(cold);
+        expect(await loadRepoInstructions(root)).toEqual(cold);
         expect(lexer.mock.calls.length).toBe(coldCalls);
 
         const previous = await stat(instruction);
@@ -50,7 +50,7 @@ test("@core cached imports match a cold parse and follow file and symlink change
         await utimes(instruction, time, time);
         const changed = await stat(instruction);
         expect([changed.size, changed.mtimeMs]).toEqual([previous.size, previous.mtimeMs]);
-        const switched = await loadProjectInstructions(root);
+        const switched = await loadRepoInstructions(root);
         expect(switched).toEqual({
             files: [
                 expectedFile("AGENTS.md", `${body}\n\n@two.md\n`),
@@ -61,7 +61,7 @@ test("@core cached imports match a cold parse and follow file and symlink change
         expect(switched.files.map((file) => file.name)).toEqual(["AGENTS.md", "two.md"]);
         expect(switched.files[1]?.content).toBe("other chart\n");
         expect(lexer.mock.calls.length).toBe(coldCalls + 2);
-        expect(await loadProjectInstructions(root)).toEqual(switched);
+        expect(await loadRepoInstructions(root)).toEqual(switched);
 
         const imported = join(root, "two.md");
         const importedBefore = await stat(imported);
@@ -70,37 +70,37 @@ test("@core cached imports match a cold parse and follow file and symlink change
         const importedAfter = await stat(imported);
         expect([importedAfter.size, importedAfter.mtimeMs])
             .toEqual([importedBefore.size, importedBefore.mtimeMs]);
-        const changedImport = await loadProjectInstructions(root);
+        const changedImport = await loadRepoInstructions(root);
         expect(changedImport.files[1]?.content).toBe("later chart\n");
         expect(lexer.mock.calls.length).toBe(coldCalls + 3);
-        expect(await loadProjectInstructions(root)).toEqual(changedImport);
+        expect(await loadRepoInstructions(root)).toEqual(changedImport);
 
         await unlink(imported);
-        const missing = await loadProjectInstructions(root);
+        const missing = await loadRepoInstructions(root);
         expect(missing.files.map((file) => file.name)).toEqual(["AGENTS.md"]);
         expect(missing.warnings).toHaveLength(1);
         await writeFile(imported, "later chart\n");
         await utimes(imported, time, time);
-        expect(await loadProjectInstructions(root)).toEqual(changedImport);
+        expect(await loadRepoInstructions(root)).toEqual(changedImport);
 
         await unlink(imported);
         await writeFile(join(root, "target.md"), "linked chart\n");
         await symlink("target.md", imported);
-        const linked = await loadProjectInstructions(root);
+        const linked = await loadRepoInstructions(root);
         expect(linked.files.map((file) => file.name)).toEqual(["AGENTS.md", "target.md"]);
         expect(linked.files[1]?.content).toBe("linked chart\n");
-        expect(await loadProjectInstructions(root)).toEqual(linked);
+        expect(await loadRepoInstructions(root)).toEqual(linked);
 
         const callsBeforeMtime = lexer.mock.calls.length;
         const later = new Date("2020-01-02T00:00:00.000Z");
         await utimes(instruction, later, later);
-        expect(await loadProjectInstructions(root)).toEqual(linked);
+        expect(await loadRepoInstructions(root)).toEqual(linked);
         expect(lexer.mock.calls.length).toBe(callsBeforeMtime + 1);
         await appendFile(instruction, "\nAnother chart.\n");
-        const appended = await loadProjectInstructions(root);
+        const appended = await loadRepoInstructions(root);
         expect(appended.files[0]?.content).toEndWith("Another chart.\n");
         expect(appended.files[1]?.content).toBe("linked chart\n");
-        expect(await loadProjectInstructions(root)).toEqual(appended);
+        expect(await loadRepoInstructions(root)).toEqual(appended);
     } finally {
         lexer.mockRestore();
         await rm(root, { recursive: true, force: true });
@@ -108,16 +108,16 @@ test("@core cached imports match a cold parse and follow file and symlink change
 });
 
 test("evicted import entries reparse to the same snapshot", async () => {
-    const root = await mkdtemp(join(tmpdir(), "vera-project-cache-"));
+    const root = await mkdtemp(join(tmpdir(), "vera-repo-cache-"));
     const lexer = spyOn(Lexer.prototype, "lex");
     try {
         const names = Array.from({ length: 68 }, (_, index) => `map-${index}.md`);
         await writeFile(join(root, "AGENTS.md"), names.map((name) => `@${name}`).join("\n"));
         for (const name of names) await writeFile(join(root, name), `Chart ${name}\n`);
-        const cold = await loadProjectInstructions(root);
+        const cold = await loadRepoInstructions(root);
         const calls = lexer.mock.calls.length;
         expect(cold.files).toHaveLength(69);
-        expect(await loadProjectInstructions(root)).toEqual(cold);
+        expect(await loadRepoInstructions(root)).toEqual(cold);
         expect(lexer.mock.calls.length).toBeGreaterThan(calls);
     } finally {
         lexer.mockRestore();
@@ -125,13 +125,13 @@ test("evicted import entries reparse to the same snapshot", async () => {
     }
 });
 
-test("project instructions load in public then private order with hashes", async () => {
-    const root = await mkdtemp(join(tmpdir(), "vera-project-instructions-"));
+test("repo instructions load in public then private order with hashes", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-repo-instructions-"));
     try {
         await writeFile(join(root, "AGENTS.md"), "public guidance\n");
         await writeFile(join(root, "AGENTS.local.md"), "private guidance\n");
 
-        const snapshot = await loadProjectInstructions(root);
+        const snapshot = await loadRepoInstructions(root);
         expect(snapshot.files.map((file) => file.name)).toEqual([
             "AGENTS.md",
             "AGENTS.local.md",
@@ -141,7 +141,7 @@ test("project instructions load in public then private order with hashes", async
             "private guidance\n",
         ]);
         expect(snapshot.warnings).toEqual([]);
-        expect(projectInstructionMetadata(snapshot)).toEqual({
+        expect(instructionMetadata(snapshot)).toEqual({
             files: snapshot.files.map(({ name, bytes, sha256 }) => ({
                 name,
                 bytes,
@@ -154,10 +154,10 @@ test("project instructions load in public then private order with hashes", async
     }
 });
 
-test("missing project instructions are ordinary absence", async () => {
-    const root = await mkdtemp(join(tmpdir(), "vera-project-instructions-"));
+test("missing repo instructions are ordinary absence", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-repo-instructions-"));
     try {
-        const snapshot = await loadProjectInstructions(root);
+        const snapshot = await loadRepoInstructions(root);
         expect(snapshot.files).toEqual([]);
         expect(snapshot.warnings).toEqual([]);
         expect(assembleSystemPrompt({
@@ -165,27 +165,27 @@ test("missing project instructions are ordinary absence", async () => {
             workspace: root,
             date: new Date("2026-07-20T00:00:00.000Z"),
             projectInstructions: snapshot,
-        })).not.toContain("Project instructions");
+        })).not.toContain("Repo instructions");
     } finally {
         await rm(root, { recursive: true, force: true });
     }
 });
 
-test("project instruction content is visible at the contextual prompt edge", async () => {
-    const root = await mkdtemp(join(tmpdir(), "vera-project-instructions-"));
+test("repo instruction content is visible at the contextual prompt edge", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-repo-instructions-"));
     try {
         await writeFile(join(root, "AGENTS.md"), "Use the repository tests.\n");
-        const snapshot = await loadProjectInstructions(root);
+        const snapshot = await loadRepoInstructions(root);
         const prompt = assembleSystemPrompt({
             tools: [],
             workspace: root,
             date: new Date("2026-07-20T00:00:00.000Z"),
             projectInstructions: snapshot,
         });
-        expect(prompt).toContain("## Project instructions");
+        expect(prompt).toContain("## Repo instructions");
         expect(prompt).toContain("### AGENTS.md\nUse the repository tests.");
         expect(prompt.indexOf("## Identity")).toBeLessThan(
-            prompt.indexOf("## Project instructions"),
+            prompt.indexOf("## Repo instructions"),
         );
     } finally {
         await rm(root, { recursive: true, force: true });
@@ -193,11 +193,11 @@ test("project instruction content is visible at the contextual prompt edge", asy
 });
 
 test("oversized and invalid-UTF8 instructions produce diagnostics", async () => {
-    const root = await mkdtemp(join(tmpdir(), "vera-project-instructions-"));
+    const root = await mkdtemp(join(tmpdir(), "vera-repo-instructions-"));
     try {
         await writeFile(join(root, "AGENTS.md"), "x".repeat(128 * 1024 + 1));
         await writeFile(join(root, "AGENTS.local.md"), Buffer.from([0xff, 0xfe]));
-        const snapshot = await loadProjectInstructions(root);
+        const snapshot = await loadRepoInstructions(root);
         expect(snapshot.files).toEqual([]);
         expect(snapshot.warnings).toEqual([
             expect.stringContaining("AGENTS.md"),
@@ -209,19 +209,19 @@ test("oversized and invalid-UTF8 instructions produce diagnostics", async () => 
 });
 
 test("instruction discovery does not crawl nested files", async () => {
-    const root = await mkdtemp(join(tmpdir(), "vera-project-instructions-"));
+    const root = await mkdtemp(join(tmpdir(), "vera-repo-instructions-"));
     try {
         await mkdir(join(root, "nested"));
         await writeFile(join(root, "nested", "AGENTS.md"), "nested guidance");
-        const snapshot = await loadProjectInstructions(root);
+        const snapshot = await loadRepoInstructions(root);
         expect(snapshot.files).toEqual([]);
     } finally {
         await rm(root, { recursive: true, force: true });
     }
 });
 
-test("project instructions import referenced files in encounter order", async () => {
-    const root = await mkdtemp(join(tmpdir(), "vera-project-instructions-"));
+test("repo instructions import referenced files in encounter order", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-repo-instructions-"));
     try {
         await mkdir(join(root, "rules"));
         await writeFile(
@@ -234,7 +234,7 @@ test("project instructions import referenced files in encounter order", async ()
         );
         await writeFile(join(root, "AGENTS.local.md"), "private guidance\n");
 
-        const snapshot = await loadProjectInstructions(root);
+        const snapshot = await loadRepoInstructions(root);
 
         expect(snapshot.files.map((file) => file.name)).toEqual([
             "AGENTS.md",
@@ -248,8 +248,8 @@ test("project instructions import referenced files in encounter order", async ()
     }
 });
 
-test("project instruction imports recurse once per resolved file", async () => {
-    const root = await mkdtemp(join(tmpdir(), "vera-project-instructions-"));
+test("repo instruction imports recurse once per resolved file", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-repo-instructions-"));
     try {
         await mkdir(join(root, "rules"));
         await writeFile(
@@ -265,7 +265,7 @@ test("project instruction imports recurse once per resolved file", async () => {
             "@one.md\nsecond\n",
         );
 
-        const snapshot = await loadProjectInstructions(root);
+        const snapshot = await loadRepoInstructions(root);
 
         expect(snapshot.files.map((file) => file.name)).toEqual([
             "AGENTS.md",
@@ -278,8 +278,8 @@ test("project instruction imports recurse once per resolved file", async () => {
     }
 });
 
-test("project instruction imports ignore code and comments", async () => {
-    const root = await mkdtemp(join(tmpdir(), "vera-project-instructions-"));
+test("repo instruction imports ignore code and comments", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-repo-instructions-"));
     try {
         await writeFile(
             join(root, "AGENTS.md"),
@@ -298,7 +298,7 @@ test("project instruction imports ignore code and comments", async () => {
         await writeFile(join(root, "comment.md"), "comment\n");
         await writeFile(join(root, "loaded.md"), "loaded\n");
 
-        const snapshot = await loadProjectInstructions(root);
+        const snapshot = await loadRepoInstructions(root);
 
         expect(snapshot.files.map((file) => file.name)).toEqual([
             "AGENTS.md",
@@ -310,15 +310,15 @@ test("project instruction imports ignore code and comments", async () => {
     }
 });
 
-test("project instruction imports do not escape the workspace", async () => {
-    const parent = await mkdtemp(join(tmpdir(), "vera-project-instructions-"));
+test("repo instruction imports do not escape the workspace", async () => {
+    const parent = await mkdtemp(join(tmpdir(), "vera-repo-instructions-"));
     const root = join(parent, "workspace");
     try {
         await mkdir(root);
         await writeFile(join(parent, "outside.md"), "outside\n");
         await writeFile(join(root, "AGENTS.md"), "@../outside.md\n");
 
-        const snapshot = await loadProjectInstructions(root);
+        const snapshot = await loadRepoInstructions(root);
 
         expect(snapshot.files.map((file) => file.name)).toEqual(["AGENTS.md"]);
         expect(snapshot.warnings).toEqual([
@@ -329,8 +329,8 @@ test("project instruction imports do not escape the workspace", async () => {
     }
 });
 
-test("project instruction imports stop after four hops", async () => {
-    const root = await mkdtemp(join(tmpdir(), "vera-project-instructions-"));
+test("repo instruction imports stop after four hops", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-repo-instructions-"));
     try {
         await writeFile(join(root, "AGENTS.md"), "@one.md\n");
         await writeFile(join(root, "one.md"), "@two.md\n");
@@ -339,7 +339,7 @@ test("project instruction imports stop after four hops", async () => {
         await writeFile(join(root, "four.md"), "@five.md\n");
         await writeFile(join(root, "five.md"), "too deep\n");
 
-        const snapshot = await loadProjectInstructions(root);
+        const snapshot = await loadRepoInstructions(root);
 
         expect(snapshot.files.map((file) => file.name)).toEqual([
             "AGENTS.md",

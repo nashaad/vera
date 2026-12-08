@@ -8,7 +8,7 @@ import type { ProviderSignInService } from "../providers/provider-sign-in.ts";
 import type { JsonValue, SessionEndReason } from "../sdk/hooks.ts";
 import { OVERVIEW_RESPONSE_MAX_BYTES, type ExtensionLoadFailure, type ModelOperationRequest } from "./protocol.ts";
 import type { ModelOperationResult, ModelOperationStep } from "../model/model-operations.ts";
-import type { ModelTurnSettings } from "../engine/model-settings.ts";
+import type { ModelTurnSettings, OverrideSettingsPatch } from "../engine/model-settings.ts";
 import { sessionScratchDir } from "../session-scratch.ts";
 import { createServer, type Server, type Socket } from "node:net";
 import { timingSafeEqual } from "node:crypto";
@@ -55,6 +55,9 @@ import {
     type UnblockSessionRequest,
     type MessageSessionResult,
     type MessageSessionsRequest,
+    type StartProjectCoordinatorRequest,
+    type AgentReadyResponse,
+    type AgentStartFailedResponse,
 } from "./protocol.ts";
 import type { StopWaitEvent, StopWhenIdleControl } from "./stop-when-idle.ts";
 import type {
@@ -209,6 +212,7 @@ function isHostOnlyRequest(request: HostRequest): boolean {
     switch (request.type) {
         case "message_sessions":
         case "create_agent":
+        case "start_project_coordinator":
         case "resume_agent":
         case "list_agents":
         case "get_work_rows":
@@ -231,6 +235,7 @@ function isHostOnlyRequest(request: HostRequest): boolean {
         case "model_operation":
         case "model_settings":
         case "catalog_refresh":
+        case "override_settings_update":
         case "refresh_catalogs":
         case "annex_url":
         case "extension_load_failures":
@@ -276,7 +281,7 @@ export interface StartHostServerOptions {
     readonly buildId?: string;
     readonly log?: (entry: HostLogEntry) => void;
     readonly poolWorkerCount?: number;
-    readonly projectRoot?: string;
+    readonly repoRoot?: string;
     readonly startupClaimPath?: string;
     readonly startupClaim?: HostStartupClaim;
     readonly publishBeforeWorkers?: boolean;
@@ -327,6 +332,11 @@ export interface StartHostServerOptions {
         workspace?: string,
     ) => Promise<ModelTurnSettings | undefined>;
     readonly refreshCatalogs?: () => Promise<readonly CatalogRefreshOutcome[]>;
+    /** Writes the override patch (null clears every lever) and answers with the settings after it; rejects when the write is refused. */
+    readonly updateOverrides?: (
+        patch: OverrideSettingsPatch | null,
+        workspace?: string,
+    ) => Promise<ModelTurnSettings | undefined>;
     readonly handleExtensionRequest?: ExtensionRequestHandler;
     readonly annexExtensionCalls?: AnnexExtensionCalls;
     readonly providerSignIn?: ProviderSignInService;
@@ -378,9 +388,12 @@ export interface StartHostServerOptions {
     readonly createAgent?: (
         options: Pick<
             CreateRegisteredAgentOptions,
-            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots"
+            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title"
         >,
     ) => Promise<Pick<ResidentAgent, "id" | "workspace">>;
+    readonly startProjectCoordinator?: (
+        request: StartProjectCoordinatorRequest,
+    ) => Promise<AgentReadyResponse | AgentStartFailedResponse>;
     readonly resumeAgent?: (sessionPath: string) => Promise<Pick<ResidentAgent, "id" | "workspace">>;
     readonly branchAgent?: (
         options: BranchRegisteredAgentOptions,
@@ -682,6 +695,7 @@ async function startListener(
             options.createAgent ?? (() => Promise.reject(
                 new Error("Agent creation is unavailable"),
             )),
+            options.startProjectCoordinator,
             options.resumeAgent ?? (() => Promise.reject(
                 new Error("Agent resume is unavailable"),
             )),
@@ -729,6 +743,7 @@ async function startListener(
             options.readModelSettings ?? (() => undefined),
             options.refreshCatalog,
             options.refreshCatalogs,
+            options.updateOverrides,
             options.operateModels,
             options.forgetProvider,
             options.setProviderEnabled,
@@ -820,9 +835,9 @@ async function startListener(
                 role: "host" as const,
                 workerCount: options.poolWorkerCount,
             }),
-            ...(options.projectRoot === undefined
+            ...(options.repoRoot === undefined
                 ? {}
-                : { projectRoot: options.projectRoot }),
+                : { repoRoot: options.repoRoot }),
         }).publish() : Promise.resolve(undefined);
         let lock: HostLockRecord | undefined;
         if (worker === undefined && options.publishBeforeWorkers === true) {
@@ -997,6 +1012,7 @@ function receiveConnection(
             "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots"
         >,
     ) => Promise<Pick<ResidentAgent, "id" | "workspace">>,
+    startProjectCoordinator: StartHostServerOptions["startProjectCoordinator"],
     resumeAgent: (sessionPath: string) => Promise<Pick<ResidentAgent, "id" | "workspace">>,
     branchAgent: (
         options: BranchRegisteredAgentOptions,
@@ -1069,6 +1085,7 @@ function receiveConnection(
         workspace?: string,
     ) => Promise<ModelTurnSettings | undefined>) | undefined,
     refreshCatalogs: (() => Promise<readonly CatalogRefreshOutcome[]>) | undefined,
+    updateOverrides: StartHostServerOptions["updateOverrides"],
     operateModels: StartHostServerOptions["operateModels"],
     forgetProvider: StartHostServerOptions["forgetProvider"],
     setProviderEnabled: StartHostServerOptions["setProviderEnabled"],
@@ -2159,6 +2176,27 @@ function receiveConnection(
             ).then(() => socket.end(), () => socket.destroy());
             return;
         }
+        if (request?.type === "override_settings_update") {
+            clearDeadline();
+            finished = true;
+            if (updateOverrides === undefined) {
+                void send({
+                    type: "override_settings_update_failed",
+                    reason: "unavailable",
+                }).then(() => socket.end(), () => socket.destroy());
+                return;
+            }
+            const updateRequest = request;
+            void updateOverrides(updateRequest.patch, updateRequest.workspace).then(
+                (settings) => send(
+                    settings === undefined
+                        ? { type: "override_settings_update_failed", reason: "unavailable" }
+                        : { type: "override_settings_update", settings },
+                ),
+                () => send({ type: "override_settings_update_failed", reason: "invalid" }),
+            ).then(() => socket.end(), () => socket.destroy());
+            return;
+        }
         if (request?.type === "refresh_catalogs") {
             clearDeadline();
             finished = true;
@@ -2437,6 +2475,30 @@ function receiveConnection(
                 (error) => send({
                     type: "schedule_failed",
                     reason: userFacingMessage(error) ?? "Schedule operation failed",
+                }),
+            ).then(() => socket.end(), () => socket.destroy())
+                .finally(operationClosed);
+            return;
+        }
+        if (request?.type === "start_project_coordinator") {
+            clearDeadline();
+            finished = true;
+            const start = startProjectCoordinator;
+            if (start === undefined) {
+                void send({
+                    type: "agent_start_failed",
+                    operation: "create",
+                    reason: "The coordinator could not be started.",
+                }).then(() => socket.end(), () => socket.destroy());
+                return;
+            }
+            const operationClosed = operationOpened();
+            void start(request).then(
+                (reply) => send(reply),
+                () => send({
+                    type: "agent_start_failed",
+                    operation: "create",
+                    reason: "The coordinator could not be started.",
                 }),
             ).then(() => socket.end(), () => socket.destroy())
                 .finally(operationClosed);

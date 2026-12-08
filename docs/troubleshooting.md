@@ -191,7 +191,7 @@ shown in the warnings.
 Edit the named fields in Home config and run `vera doctor --config` again.
 `vera doctor --config --yes` explicitly sets invalid entries aside, without
 asking, after saving a timestamped backup next to the file. It acts only on the
-home's `config.json`. A failure in a project's `.vera/config.json` names that
+home's `config.json`. A failure in a repo's `.vera/config.json` names that
 file for you to edit.
 
 If Home config is not JSON, has a missing or unsupported `schema_version`, or
@@ -334,7 +334,7 @@ the details and images you provide, plus version, platform and session metadata.
 Vera does not upload the report.
 
 Session files, request captures, and classifier logs can contain private
-conversation and project material. Review them before sharing.
+conversation and repo material. Review them before sharing.
 
 Logs under `~/.vera/runtime/logs/`, including request captures and classifier
 logs, are deleted once they are more than seven days old. The host checks when

@@ -17,7 +17,7 @@ import {
 import { veraProfileDirectory } from "../profile-paths.ts";
 import { readRegularFileTextSync } from "../store/regular-file.ts";
 
-export type PoolScope = "user" | "project";
+export type PoolScope = "user" | "repo";
 
 export interface ScopedPoolIssue extends PoolFileIssue {
     readonly scope: PoolScope;
@@ -27,14 +27,14 @@ export interface ScopedPoolIssue extends PoolFileIssue {
 export interface LoadedPoolFile {
     readonly merged: PoolFile;
     readonly user: PoolFile;
-    readonly project: PoolFile;
+    readonly repo: PoolFile;
     readonly issues: readonly ScopedPoolIssue[];
 }
 
 export interface LoadPoolFileOptions {
     readonly userPath?: string;
-    readonly projectPath?: string;
-    readonly projectRoot?: string;
+    readonly repoPath?: string;
+    readonly repoRoot?: string;
 }
 
 export function poolFileIssueNotices(
@@ -62,8 +62,8 @@ export function userPoolFilePath(): string {
     return join(veraProfileDirectory(), "pool.json");
 }
 
-export function projectPoolFilePath(projectRoot: string): string {
-    return join(projectRoot, ".vera", "pool.json");
+export function repoPoolFilePath(repoRoot: string): string {
+    return join(repoRoot, ".vera", "pool.json");
 }
 
 const mergedPoolCache = createReadCache<LoadedPoolFile>();
@@ -78,16 +78,16 @@ export function loadPoolFile(
         "user",
         issues,
     );
-    const projectPath = options.projectPath
-        ?? (options.projectRoot === undefined
+    const repoPath = options.repoPath
+        ?? (options.repoRoot === undefined
             ? undefined
-            : projectPoolFilePath(options.projectRoot));
-    const project = projectPath === undefined
+            : repoPoolFilePath(options.repoRoot));
+    const repo = repoPath === undefined
         ? EMPTY_POOL_FILE
-        : readScope(projectPath, "project", issues);
+        : readScope(repoPath, "repo", issues);
 
-    return mergedPoolCache(JSON.stringify([userPath, projectPath]), [user, project, JSON.stringify(issues)],
-        () => ({ merged: mergePoolFiles(user, project), user, project, issues }));
+    return mergedPoolCache(JSON.stringify([userPath, repoPath]), [user, repo, JSON.stringify(issues)],
+        () => ({ merged: mergePoolFiles(user, repo), user, repo, issues }));
 }
 
 export function mergePoolFiles(under: PoolFile, over: PoolFile): PoolFile {

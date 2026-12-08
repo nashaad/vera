@@ -67,7 +67,7 @@ On macOS, a command can write a worktree nested under the workspace, such as
 `.vera/config.json` and `.vera/rules/`, even when they do not exist yet. On
 Linux, a sandboxed command still cannot write a worktree nested under the
 workspace, as before; the `write` and `edit` tools still write there without
-asking. The project's own `.vera/config.json` and `.vera/rules/` are protected
+asking. The repo's own `.vera/config.json` and `.vera/rules/` are protected
 too. The rest of `.vera/` stays writable for a command, and the `write` and
 `edit` tools are not affected. Renaming `.vera` to replace them is refused
 too. A folder that has neither `.git` nor `.vera` cannot gain either from a

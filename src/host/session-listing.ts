@@ -43,7 +43,7 @@ function filterSessionListing(
     return agents.filter((agent) => {
         const workspace = agent.workspace.replace(/[\\/]+$/u, "");
         const folder = workspace.split(/[\\/]/u).at(-1) ?? "";
-        const fields = [agent.title, agent.name, folder]
+        const fields = [agent.id, agent.title, agent.name, folder]
             .filter((value): value is string => typeof value === "string")
             .map((value) => value.toLowerCase());
         return words.every((word) => fields.some((field) => field.includes(word)));

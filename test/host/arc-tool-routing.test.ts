@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 function configs(disabled: readonly string[] = []) {
-    return includedExtensionConfigs(disabled).filter((entry) => entry.path.endsWith("/core-extensions/arc"));
+    return includedExtensionConfigs({ disabled_included_extensions: disabled }).filter((entry) => entry.path.endsWith("/core-extensions/arc"));
 }
 
 function context(id: string) {

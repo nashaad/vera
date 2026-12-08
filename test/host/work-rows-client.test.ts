@@ -15,6 +15,18 @@ test("work row requests serialize distinct session ids", async () => {
     expect((await second).sessions.second?.branch).toBe("main");
 });
 
+test("work rows carry the thread facts a project view reads", async () => {
+    const frames: string[] = [];
+    const client = new HostProtocolClient((frame) => frames.push(frame));
+    const rows = client.getWorkRows(["thread"]);
+    client.feed(`${JSON.stringify({ type: "work_rows", sessions: { thread: {
+        name: "Thread title", workspace: "/tmp/project", status: "waiting", updated_at: 1234, live: true, chat: false,
+    } } })}\n`);
+    expect((await rows).sessions.thread).toEqual({
+        name: "Thread title", workspace: "/tmp/project", status: "waiting", updated_at: 1234, live: true, chat: false,
+    });
+});
+
 test("an older host can reject Work details without blocking the session list", async () => {
     const frames: string[] = [];
     const client = new HostProtocolClient((frame) => frames.push(frame));

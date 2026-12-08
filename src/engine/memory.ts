@@ -8,7 +8,7 @@ import {
     MEMORY_INDEX_MAX_BYTES,
     MEMORY_INDEX_WARN_BYTES,
     MEMORY_TOPIC_MAX_BYTES,
-    projectMemoryDir,
+    repoMemoryDir,
     userMemoryDir,
 } from "./memory-paths.ts";
 
@@ -81,7 +81,7 @@ export interface MemoryMetadata {
 /** Where each scope's index lives. Defaulted from `memory-paths`; passed explicitly only by callers that must not read the real home directory. */
 export interface MemoryDirectories {
     readonly user: string;
-    readonly project: string;
+    readonly repo: string;
 }
 
 export interface MemorySnapshot {
@@ -102,7 +102,7 @@ export async function loadMemory(
     instructionRoot: InstructionRoot | undefined,
     directories: MemoryDirectories = {
         user: userMemoryDir(),
-        project: projectMemoryDir(instructionRoot?.path ?? ""),
+        repo: repoMemoryDir(instructionRoot?.path ?? ""),
     },
     options: LoadMemoryOptions = {},
 ): Promise<MemorySnapshot> {
@@ -114,7 +114,7 @@ export async function loadMemory(
     if (instructionRoot !== undefined && rootMissing) {
         warnings.push(
             `the instruction root ${instructionRoot.path} does not exist, `
-                + "so no project memory was loaded",
+                + "so no repo memory was loaded",
         );
     }
 
@@ -122,7 +122,7 @@ export async function loadMemory(
         { scope: "user", dir: directories.user },
         ...(instructionRoot === undefined || rootMissing
             ? []
-            : [{ scope: "project" as const, dir: directories.project }]),
+            : [{ scope: "project" as const, dir: directories.repo }]),
     ];
 
     for (const { scope, dir } of scopes) {
@@ -137,7 +137,7 @@ export async function loadMemory(
         && files.some((file) => file.scope === "project")
     ) {
         warnings.push(
-            `project memory is keyed on ${instructionRoot.path}, which is `
+            `repo memory is keyed on ${instructionRoot.path}, which is `
                 + "not a git repository",
         );
     }

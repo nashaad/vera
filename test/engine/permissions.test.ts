@@ -349,6 +349,43 @@ test("explicit inbox reads are recognized routine operations", () => {
     ).behavior).toBe("allow");
 });
 
+test("agent operations are routine allows for extension tools in ask and auto", () => {
+    const operations = [
+        "agent.spawn",
+        "agent.message",
+        "agent.roster",
+        "agent.close",
+    ];
+    const agentTools: RegisteredTool[] = operations.map((permissionOperation, index) => ({
+        definition: {
+            name: `agent_tool_${index}`,
+            description: "Work with another agent.",
+            inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        },
+        permissionOperation,
+        async execute() {
+            return { kind: "output", output: "", isError: false };
+        },
+    }));
+    for (const [index, operation] of operations.entries()) {
+        const name = `agent_tool_${index}`;
+        expect(CORE_PERMISSION_OPERATIONS.has(operation)).toBe(true);
+        for (const mode of ["ask", "auto"] as const) {
+            expect(decideToolPermission(mode, toolCall(name, {}), workspace, [], {
+                homeDirectory,
+                extensionTools: agentTools,
+            })).toEqual({
+                behavior: "allow",
+                actions: [{
+                    action: { tool: name, verb: "unknown", operation },
+                    outcome: "allow",
+                    rule: `routine.${operation.replace(".", "_")}`,
+                }],
+            });
+        }
+    }
+});
+
 test("2>&1 duplicates an fd rather than writing to a file named 1", () => {
     expect(
         extractPermissionActions({

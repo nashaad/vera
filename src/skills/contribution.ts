@@ -7,10 +7,10 @@ import {
 const MAX_CATALOG_CHARACTERS = 8_000;
 
 export async function loadSkillContribution(
-    projectRoot: string,
+    repoRoot: string,
     allowedSkills?: readonly string[],
 ): Promise<readonly PromptContribution[]> {
-    const loaded = await loadSkillCatalog({ projectRoot });
+    const loaded = await loadSkillCatalog({ repoRoot });
     const catalog: SkillCatalog = allowedSkills === undefined ? loaded : {
         ...loaded,
         skills: loaded.skills.filter((skill) =>

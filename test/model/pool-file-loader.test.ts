@@ -21,20 +21,20 @@ test("a missing file at either scope loads as empty", () => {
 
     const loaded = loadPoolFile({
         userPath: join(root, "absent.json"),
-        projectPath: join(root, "also-absent.json"),
+        repoPath: join(root, "also-absent.json"),
     });
 
     expect(loaded.merged).toEqual({ defaults: {}, models: {} });
     expect(loaded.issues).toEqual([]);
 });
 
-test("the project file wins per field and keeps unmentioned user fields", () => {
+test("the repo file wins per field and keeps unmentioned user fields", () => {
     const userPath = writePool({
         defaults: { subagent: "self", allow: ["*"], deny: ["a/b"] },
     });
-    const projectPath = writePool({ defaults: { deny: ["c/d"] } });
+    const repoPath = writePool({ defaults: { deny: ["c/d"] } });
 
-    const loaded = loadPoolFile({ userPath, projectPath });
+    const loaded = loadPoolFile({ userPath, repoPath });
 
     expect(loaded.merged.defaults).toEqual({
         subagent: "self",
@@ -53,13 +53,13 @@ test("model entries merge field by field, and effort keys merge individually", (
             },
         },
     });
-    const projectPath = writePool({
+    const repoPath = writePool({
         models: {
             "bedrock/claude-sonnet-5": { efforts: { high: null } },
         },
     });
 
-    const loaded = loadPoolFile({ userPath, projectPath });
+    const loaded = loadPoolFile({ userPath, repoPath });
 
     expect(loaded.merged.models["bedrock/claude-sonnet-5"]).toEqual({
         family: "claude",
@@ -68,30 +68,31 @@ test("model entries merge field by field, and effort keys merge individually", (
     });
 });
 
-test("a model only the project declares is added to the merge", () => {
+test("a model only the repo declares is added to the merge", () => {
     const userPath = writePool({ models: { "openai/gpt-5": { tools: true } } });
-    const projectPath = writePool({
+    const repoPath = writePool({
         models: { "openai/gpt-5-mini": { tools: false } },
     });
 
-    const loaded = loadPoolFile({ userPath, projectPath });
+    const loaded = loadPoolFile({ userPath, repoPath });
 
     expect(Object.keys(loaded.merged.models).sort())
         .toEqual(["openai/gpt-5", "openai/gpt-5-mini"]);
 });
 
-test("a broken project file reports its scope and leaves the user file intact", () => {
+test("a broken repo file reports its scope and leaves the user file intact", () => {
     const userPath = writePool({ defaults: { allow: ["*"] } });
-    const projectPath = writeText("{ broken");
+    const repoPath = writeText("{ broken");
 
-    const loaded = loadPoolFile({ userPath, projectPath });
+    const loaded = loadPoolFile({ userPath, repoPath });
 
     expect(loaded.merged.defaults.allow).toEqual(["*"]);
     expect(loaded.issues).toHaveLength(1);
-    expect(loaded.issues[0]?.scope).toBe("project");
+    expect(loaded.issues[0]?.scope).toBe("repo");
+    expect(poolFileIssueNotices(loaded.issues)[0]).toStartWith("Pool error: repo pool file");
 });
 
-test("a project root resolves the project file under .vera", () => {
+test("a repo root resolves the repo file under .vera", () => {
     const root = makeDirectory();
     mkdirSync(join(root, ".vera"));
     writeFileSync(
@@ -101,7 +102,7 @@ test("a project root resolves the project file under .vera", () => {
 
     const loaded = loadPoolFile({
         userPath: join(root, "absent.json"),
-        projectRoot: root,
+        repoRoot: root,
     });
 
     expect(loaded.merged.defaults.deny).toEqual(["openrouter/*:free"]);

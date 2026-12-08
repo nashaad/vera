@@ -1,7 +1,18 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { NO_SESSION_TAGS, setTagColor, setTagIcon } from "../../clients/ui/src/protocol/session-tags.ts";
 import { currentToasts } from "../../clients/ui/src/overlays/toasts.ts";
-import { setSessionTagColor, setSessionTagIcon } from "../../clients/ui/src/state/useSessionTags.ts";
+import { resetSessionTags, setSessionTagColor, setSessionTagIcon } from "../../clients/ui/src/state/useSessionTags.ts";
+
+afterEach(() => { resetSessionTags(); });
+
+test("session and project ids keep separate tag entries", () => {
+    const sessionIcon = { kind: "emoji", emoji: "🦜" } as const;
+    const projectIcon = { kind: "glyph", glyph: 9, color: "green" } as const;
+    const tags = setTagIcon(setTagIcon(NO_SESSION_TAGS, "crow", sessionIcon), "proj_01j9z6v8m3", projectIcon);
+    expect(tags.sessions.crow?.icon).toEqual(sessionIcon);
+    expect(tags.sessions["proj_01j9z6v8m3"]?.icon).toEqual(projectIcon);
+    expect(setTagIcon(tags, "proj_01j9z6v8m3", undefined).sessions.crow?.icon).toEqual(sessionIcon);
+});
 
 test("session tag early edits wait in order and continue after a failed write", async () => {
     let releaseLoad!: (value: typeof NO_SESSION_TAGS) => void;

@@ -1,7 +1,7 @@
 import { addSessionModelUsage, summarizeSessionModelUsage, type SessionModelUsage } from "../model/session-usage.ts";
 export { summarizeSessionModelUsage } from "../model/session-usage.ts";
 export type { SessionModelUsage, SessionModelUsageRow } from "../model/session-usage.ts";
-import { isStopCause, type HookContextPhase, type TurnTiming } from "../model/types.ts";
+import { isStopCause, type HookContextPhase, type ThreadBrief, type TurnTiming } from "../model/types.ts";
 import type { DeliveryFacts, NoticeFacts } from "./notice-facts.ts";
 import type {
     ConfigurationRequiredUiRequest,
@@ -75,6 +75,10 @@ export interface UserTranscriptEntry {
     readonly kind: "user";
     readonly text: string;
     readonly attachments?: readonly AttachmentRef[];
+    /** Set when another person's words were forwarded into this session. */
+    readonly forwarded_from?: string;
+    /** Set on a project thread's opening brief. */
+    readonly brief?: ThreadBrief;
 }
 
 export interface AssistantTranscriptEntry {
@@ -213,6 +217,15 @@ export interface PromptCommand {
     readonly content: string;
     readonly attachmentIds?: readonly string[];
     readonly requestId?: string;
+    /** The person's words to commit as their own user message before this prompt. */
+    readonly forwarded?: {
+        readonly content: string;
+        readonly from: string;
+    };
+    /** The session that sent this prompt rather than the person typing it. */
+    readonly sourceAgentId?: string;
+    /** Marks this prompt as a project thread's opening brief. */
+    readonly brief?: ThreadBrief;
 }
 
 export interface AppendHarnessMessageCommand {
@@ -634,6 +647,11 @@ export interface PromptWithdrawnUpdate {
     readonly requestId: string;
     readonly content: string;
     readonly attachmentIds?: readonly string[];
+    readonly forwarded?: {
+        readonly content: string;
+        readonly from: string;
+    };
+    readonly sourceAgentId?: string;
     readonly seq: number;
 }
 
@@ -729,6 +747,10 @@ export interface UserPromptUpdate {
     readonly type: "user_prompt";
     readonly content: string;
     readonly attachments?: readonly AttachmentRef[];
+    /** Set when another person's words were forwarded into this session. */
+    readonly forwarded_from?: string;
+    /** Set on a project thread's opening brief. */
+    readonly brief?: ThreadBrief;
     readonly seq: number;
 }
 
@@ -1901,6 +1923,12 @@ export function createProtocolEncoder(
                 ...(event.attachmentIds === undefined
                     ? {}
                     : { attachmentIds: [...event.attachmentIds] }),
+                ...(event.forwarded === undefined
+                    ? {}
+                    : { forwarded: { ...event.forwarded } }),
+                ...(event.sourceAgentId === undefined
+                    ? {}
+                    : { sourceAgentId: event.sourceAgentId }),
                 seq,
             });
             return;
@@ -1911,6 +1939,12 @@ export function createProtocolEncoder(
                 type: "user_prompt",
                 content: textContent(event.message.content),
                 ...attachmentRefs(event.message.content, attachmentName),
+                ...(event.message.role === "user" && event.message.forwardedFrom !== undefined
+                    ? { forwarded_from: event.message.forwardedFrom }
+                    : {}),
+                ...(event.message.role === "user" && event.message.brief !== undefined
+                    ? { brief: { ...event.message.brief } }
+                    : {}),
                 seq,
             });
             return;
@@ -2794,6 +2828,12 @@ export function projectTranscript(
                 kind: "user",
                 text: textContent(message.content),
                 ...attachmentRefs(message.content, attachmentName),
+                ...(message.forwardedFrom === undefined
+                    ? {}
+                    : { forwarded_from: message.forwardedFrom }),
+                ...(message.brief === undefined
+                    ? {}
+                    : { brief: { ...message.brief } }),
             });
             appendHarnessMessages(index + 1);
             continue;

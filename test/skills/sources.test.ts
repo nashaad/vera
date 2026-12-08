@@ -30,9 +30,9 @@ function writeSkillExtension(directory: string, id: string): void {
     }));
 }
 
-test("a home extension contributes its skill directories and a project one does not", () => {
+test("a home extension contributes its skill directories and a repo one does not", () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "vera-skill-home-")));
-    const projectRoot = realpathSync(mkdtempSync(join(tmpdir(), "vera-skill-project-")));
+    const repoRoot = realpathSync(mkdtempSync(join(tmpdir(), "vera-skill-repo-")));
     const homeExtension = join(home, "extensions", "kernel");
     writeSkillExtension(homeExtension, "acme.kernel");
     writeFileSync(join(home, "config.json"), JSON.stringify({
@@ -40,7 +40,7 @@ test("a home extension contributes its skill directories and a project one does 
         provider: "openrouter",
         model: "test/model",
     }));
-    writeSkillExtension(join(projectRoot, ".vera", "extensions", "cloned"), "acme.cloned");
+    writeSkillExtension(join(repoRoot, ".vera", "extensions", "cloned"), "acme.cloned");
     const previousHome = process.env.VERA_HOME;
     process.env.VERA_HOME = home;
     try {

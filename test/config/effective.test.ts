@@ -43,6 +43,30 @@ test("@core invalid ordinary entries are ignored without changing the source", (
     expect(result.diagnostics.map((item) => item.field)).toEqual(["context_limit", "cut_short_max_age_days"]);
 });
 
+test("@core an invalid desktop.centerTabs value falls back to its default and is reported, not refused", () => {
+    const cases: ReadonlyArray<readonly [unknown, { max?: number; projectMax?: number } | undefined, string]> = [
+        [{ max: 99, projectMax: 2 }, { projectMax: 2 }, "desktop.centerTabs.max"],
+        [{ max: 3, projectMax: "1" }, { max: 3 }, "desktop.centerTabs.projectMax"],
+        [{ max: 0 }, {}, "desktop.centerTabs.max"],
+        [{ projectMax: 2.5 }, {}, "desktop.centerTabs.projectMax"],
+        [4, undefined, "desktop.centerTabs"],
+    ];
+    for (const [centerTabs, kept, field] of cases) {
+        const result = effectiveVeraConfigValue("/home/config.json", { ...GOOD, desktop: { centerTabs } });
+        expect(result.setupRequired).toBe(false);
+        expect(result.config.model).toBe(GOOD.model);
+        expect(result.config.desktop?.centerTabs).toEqual(kept);
+        expect(result.diagnostics).toEqual([{ field, reason: "invalid_setting", detail: expect.stringMatching(/^expected /) }]);
+    }
+    const whole = effectiveVeraConfigValue("/home/config.json", { ...GOOD, desktop: [] });
+    expect(whole.setupRequired).toBe(false);
+    expect(whole.config.desktop).toBeUndefined();
+    expect(whole.diagnostics.map((item) => item.field)).toEqual(["desktop"]);
+    const valid = effectiveVeraConfigValue("/home/config.json", { ...GOOD, desktop: { centerTabs: { max: 16, projectMax: 1 } } });
+    expect(valid.diagnostics).toEqual([]);
+    expect(valid.config.desktop?.centerTabs).toEqual({ max: 16, projectMax: 1 });
+});
+
 function permission(config: VeraConfig, mode: string, name: string, input: JsonObject): string {
     return decideToolPermission(mode, { id: "call", name, input }, "/workspace", [], {
         homeDirectory: "/home/test",

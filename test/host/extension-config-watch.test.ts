@@ -254,3 +254,17 @@ async function until(predicate: () => boolean, timeoutMs = 2_000): Promise<void>
         await Bun.sleep(10);
     }
 }
+
+test("@core turning experimental.projects on is a config change the drift notice names", () => {
+    const plugins = emptyPluginSnapshot();
+    const off = extensionConfigEntries({ disabled_included_extensions: [], extensions: [] }, plugins);
+    const on = extensionConfigEntries({
+        disabled_included_extensions: [],
+        extensions: [],
+        experimental: { projects: true },
+    }, plugins);
+    expect(off.has("vera.projects")).toBe(false);
+    expect(on.has("vera.projects")).toBe(true);
+    const changes = diffExtensionConfigEntries(off, on, off);
+    expect(changes.map((change) => change.id)).toContain("vera.projects");
+});

@@ -21,6 +21,7 @@ export type MenuEntry =
         // The same wording for assistive technology when a tooltip is not enough.
         readonly description?: string;
         readonly swatch?: string;
+        readonly icon?: "quote" | "rewind";
     };
 
 const SEPARATOR: MenuEntry = { kind: "separator" };

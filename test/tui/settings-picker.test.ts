@@ -1399,22 +1399,22 @@ test("escape closes the settings picker", () => {
 
 test("configure picker lists concrete files by scope without search", async () => {
     const files = [{
-        label: "Profile config",
+        label: "Home config",
         path: "/home/nash/.vera/profiles/dev/config.json",
         displayPath: "~/.vera/profiles/dev/config.json",
-        scope: "Profile",
+        scope: "Home",
         createIfMissing: true,
     }, {
         label: "TUI preferences",
         path: "/home/nash/.vera/profiles/dev/tui.json",
         displayPath: "~/.vera/profiles/dev/tui.json",
-        scope: "Profile",
+        scope: "Home",
         createIfMissing: false,
     }, {
-        label: "Project config",
+        label: "Repo config",
         path: "/work/vera/.vera/config.json",
         displayPath: ".vera/config.json",
-        scope: "Project",
+        scope: "Repo",
         createIfMissing: false,
     }] as const;
     const picker = startTuiConfigurePicker(files);
@@ -1424,9 +1424,9 @@ test("configure picker lists concrete files by scope without search", async () =
         option.description,
         option.group,
     ])).toEqual([
-        ["Profile config", "~/.vera/profiles/dev/config.json", "Profile"],
-        ["TUI preferences", "~/.vera/profiles/dev/tui.json", "Profile"],
-        ["Project config", ".vera/config.json", "Project"],
+        ["Home config", "~/.vera/profiles/dev/config.json", "Home"],
+        ["TUI preferences", "~/.vera/profiles/dev/tui.json", "Home"],
+        ["Repo config", ".vera/config.json", "Repo"],
     ]);
     expect(pickerFooter(picker)).toBe("↑↓ move · ⏎ edit · esc close");
 
@@ -1439,8 +1439,8 @@ test("configure picker lists concrete files by scope without search", async () =
     expect(frame).toContain(
         "These files are the daily Vera home.",
     );
-    expect(frame).toContain("Profile");
-    expect(frame).toContain("Project");
+    expect(frame).toContain("Home");
+    expect(frame).toContain("Repo");
     expect(frame).not.toContain("Search");
 
     const moved = handleTuiSettingsPickerKey(picker, { name: "down" });

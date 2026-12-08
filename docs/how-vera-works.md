@@ -99,7 +99,7 @@ To change the list, open `/configure`, choose Home config, and add a top-level
 Each entry must be an absolute folder path or start with `~/`. This list
 replaces the platform defaults, so include any default folders you still want
 to skip. Use `"skip_folders": []` to skip none, or remove `skip_folders` to
-restore the defaults. Project config cannot set this list. Changes apply to the
+restore the defaults. Repo config cannot set this list. Changes apply to the
 next search in an existing session without restarting the host.
 
 If the setting is invalid, Vera uses the defaults and leaves the invalid value
@@ -171,7 +171,7 @@ Each request includes the conversation's working context. Instructions, tool
 results, and other loaded sources use space in the model's context window.
 Open `/context` to inspect that usage and its sources.
 
-You can provide project instructions, reusable skills, standing instructions,
+You can provide repo instructions, reusable skills, standing instructions,
 and extensions. `/plugins` lets you browse their sources. Start with
 [Plugins](customize.md) and [Vera's files and settings](config-reference.md).
 

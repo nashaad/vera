@@ -50,6 +50,7 @@ test("@core packaged defaults hide the developer group and keep shipped behavior
     expect(packaged.showReasoning).toBe("off");
     expect(packaged.browser).toBe("on");
     expect(packaged.discover).toBe("off");
+    expect(packaged.diagnostics).toBe("on");
     for (const key of ["search", "work", "customize", "arc", "review", "changes", "plan", "files", "output", "contextPill", "doctor"] as const) {
         expect(packaged[key]).toBe("auto");
     }
@@ -103,6 +104,7 @@ test("Arc offers Auto, On and Off and Auto stays hidden without a source", () =>
 test("a flag spec is found by key", () => {
     expect(flagSpec("browser").auto).toBe(false);
     expect(flagSpec("review").auto).toBe(true);
+    expect(flagSpec("diagnostics")).toMatchObject({ group: "window", auto: false, packaged: "on" });
 });
 
 test("@core a patch names known flags with values their part offers", () => {

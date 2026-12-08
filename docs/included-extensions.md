@@ -35,7 +35,7 @@ core       vera.arc, vera.command-hooks, vera.context, vera.customize,
            vera.help, vera.monitor, vera.reasoning-cycle,
            vera.session-identity, vera.view-image, vera.web-search
 included   vera.artifacts, vera.btw, vera.budget, vera.cache, vera.diff,
-           vera.feedback, vera.mcp, vera.notes, vera.titles
+           vera.feedback, vera.mcp, vera.notes, vera.projects, vera.titles
 ```
 
 ## BTW and Pair
@@ -100,6 +100,12 @@ conversation and opens and focuses it even when a file is selected.
 
 `@sidekick`, `@peer`, and `@vera` address the currently visible conversation;
 `@all` addresses both visible conversations.
+
+## Project records
+
+The included `vera.projects` extension stores project records and serves them
+through host requests. It is off unless `experimental.projects` is `true` in Home
+config. See [Project records](projects.md).
 
 ## Inspect changes and context
 
@@ -281,7 +287,7 @@ add a `config.json` `extensions` entry whose path is the absolute path of
 | `compose_suggestion: true` | Offer to switch from the composer. Off by default. |
 | `skills` | List allowed skills. Omit for installed skills, or use `[]` for none. |
 
-A home or project `plan.md` overrides the extension's definition. Restart
+A home or repo `plan.md` overrides the extension's definition. Restart
 the host and client after changing its configuration.
 
 ### Telemetry

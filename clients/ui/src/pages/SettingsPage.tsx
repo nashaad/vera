@@ -4,6 +4,7 @@ import { SearchIcon } from "../components/Icons.tsx";
 import { AgentsSection } from "./settings/AgentsSection.tsx";
 import { BrowserSection } from "./settings/BrowserSection.tsx";
 import { AppearanceSection } from "./settings/AppearanceSection.tsx";
+import { ContextSection } from "./settings/ContextSection.tsx";
 import { DataSection } from "./settings/DataSection.tsx";
 import { ApprovalsSection } from "./settings/ApprovalsSection.tsx";
 import { DevicesSection } from "./settings/DevicesSection.tsx";
@@ -196,6 +197,7 @@ export function SettingsPage({ visible = true }: { readonly visible?: boolean })
                         {current?.id === "approvals" ? <ApprovalsSection /> : null}
                         {current?.id === "providers" ? <ProvidersSection /> : null}
                         {current?.id === "models" ? <ModelsSection visible={visible} onProviders={() => pick("providers")} /> : null}
+                        {current?.id === "context" ? <ContextSection /> : null}
                         {current?.id === "search" ? <SearchProvidersSection /> : null}
                         {current?.id === "workspaces" ? <WorkspacesSection /> : null}
                         {current?.id === "git" ? <GitSection /> : null}

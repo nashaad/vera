@@ -301,7 +301,7 @@ Allow once and Don't allow. A subagent's prompt and a classifier denial have
 no line to tell Vera what to do instead.
 
 A prompt warns `Deleted files don't go to the Trash.` when the call includes a
-delete action, and `This is outside the project folder.` when it includes a
+delete action, and `This is outside the repo folder.` when it includes a
 write outside the workspace. A delete outside the workspace alone gets only
 the first warning; both appear only when separate actions include a delete and
 an outside write.

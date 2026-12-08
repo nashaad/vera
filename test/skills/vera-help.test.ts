@@ -12,7 +12,7 @@ import {
 const root = mkdtempSync(join(tmpdir(), "vera-bundled-"));
 
 const shipped = await loadSkillCatalog({
-    projectRoot: join(root, "project"),
+    repoRoot: join(root, "repo"),
     userDirectory: join(root, "user"),
 });
 

@@ -10,7 +10,7 @@ and plugin-owned extensions, their contributions, and their state. The same
 screen is available from **Manage extensions** in Ctrl+P.
 
 Installed plugins live in the Vera home. Vera does not load extensions from a
-project folder; a `.vera/extensions` directory in a workspace is ignored.
+repo folder; a `.vera/extensions` directory in a workspace is ignored.
 
 A plugin is the package you install. It can hold an extension together with
 skills, agents, and MCP servers. See [Plugins](plugins.md).

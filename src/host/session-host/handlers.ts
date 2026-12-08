@@ -1,3 +1,4 @@
+import { PROJECTS_EXTENSION_ID, PROJECTS_OFF_MESSAGE } from "../../extensions/included-state.ts";
 import { sessionScratchDir, sessionScratchPath } from "../../session-scratch.ts";
 import { backgroundCommands as readBackgroundCommands } from "../background-commands.ts";
 import { titlesFromSessionIndex } from "../session-titles.ts";
@@ -32,6 +33,7 @@ import {
     type RegisteredAgentSummary,
 } from "../agent-registry.ts";
 import type { MoveSessionInput, MoveSessionOutcome } from "../agent-registry/move.ts";
+import { sessionSummary } from "../agent-registry/roster-summary.ts";
 import type { ClosedMember } from "../agent-registry/support.ts";
 import type { ExtensionLoadFailure } from "../protocol.ts";
 import type { ResidentAgent } from "../resident-agent.ts";
@@ -66,6 +68,7 @@ export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     | "handleExtensionRequest"
     | "readModelSettings"
     | "refreshCatalog"
+    | "updateOverrides"
     | "readExtensionLoadFailures"
     | "readNewSessionAgents"
     | "readFolderCustomizations"
@@ -129,6 +132,8 @@ interface SessionHandlerOptions {
     readonly registry: AgentRegistry;
     readonly showHub: SessionShowHub;
     readonly extensions: ExtensionRegistry;
+    /** Projects requests are refused with the off message unless this is true. */
+    readonly projectsEnabled?: boolean;
     readonly remoteExtensions?: WorkerExtensionServices;
     readonly extensionLoadFailures: readonly ExtensionLoadFailure[];
     readonly sessionDirectory: string;
@@ -309,7 +314,9 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
         readAgentTree: (agentId) => registry.ownedTreeIds(agentId),
         readBackgroundCommandCount: (agentId) => registry.backgroundCommandCount(agentId),
         handleExtensionRequest: (extensionId, name, payload, signal) =>
-            extensions.handleRequest(extensionId, name, payload, signal),
+            extensionId === PROJECTS_EXTENSION_ID && options.projectsEnabled !== true
+                ? Promise.reject(new Error(PROJECTS_OFF_MESSAGE))
+                : extensions.handleRequest(extensionId, name, payload, signal),
         readModelSettings: (workspace) =>
             registry.readHostModelSettings(workspace),
         refreshCatalog: async (provider, workspace) => {
@@ -317,6 +324,8 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             if (refreshed === undefined) return undefined;
             return registry.readHostModelSettings(workspace);
         },
+        updateOverrides: (patch, workspace) =>
+            registry.updateHostOverrides(patch, workspace),
         readExtensionLoadFailures: () => extensionLoadFailures,
         readNewSessionAgents: (workspace) =>
             registry.listNewSessionAgents(workspace),
@@ -337,9 +346,21 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
                 const entry = registry.agents.get(id);
                 const stored = storedSessionIndex.get(id);
                 if (entry === undefined && stored === undefined) return;
-                const workspace = entry?.agent.workspace ?? stored?.workspace;
-                const branch = workspace === undefined ? undefined : await branchCache.read(workspace);
-                rows[id] = { ...entry?.agent.workRowFacts, ...(branch === undefined ? {} : { branch }) };
+                const summary = entry === undefined ? stored : sessionSummary(entry);
+                if (summary === undefined) return;
+                const branch = await branchCache.read(summary.workspace);
+                const updatedAt = summary.updated_at === undefined ? Number.NaN : Date.parse(summary.updated_at);
+                const name = summary.title ?? summary.name;
+                rows[id] = {
+                    ...entry?.agent.workRowFacts,
+                    ...(name === undefined ? {} : { name }),
+                    workspace: summary.workspace,
+                    ...(summary.status === undefined ? {} : { status: workRowStatus(summary.status) }),
+                    ...(Number.isFinite(updatedAt) ? { updated_at: updatedAt } : {}),
+                    live: summary.live === true,
+                    chat: summary.chat === true,
+                    ...(branch === undefined ? {} : { branch }),
+                };
             }));
             return rows;
         },
@@ -470,6 +491,12 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             ...hostErrorFields(error),
         }),
     };
+}
+
+function workRowStatus(status: RegisteredAgentSummary["status"]): import("../protocol.ts").WorkRowStatus {
+    return status === "idle" || status === "working" || status === "waiting" || status === "completed"
+        ? status
+        : "other";
 }
 
 function hostErrorFields(error: unknown): Record<string, unknown> {

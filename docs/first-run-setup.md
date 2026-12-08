@@ -171,5 +171,5 @@ start copies every exported `*_API_KEY` into that file; after that, add a key
 to the file and restart the host. See
 [Where the host runs and what it sees](runtime-and-worktrees.md#where-the-host-runs-and-what-it-sees).
 
-A key entered through the provider screen is stored by Vera, outside project
+A key entered through the provider screen is stored by Vera, outside repo
 configuration.

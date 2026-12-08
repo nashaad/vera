@@ -35,7 +35,7 @@ const CONTRIBUTIONS: Readonly<Record<string, ExecutableProviderContribution>> = 
         behaviorId: "openrouter",
         createAdapter: (provider, options) => {
             const pool = createPoolEffortPool(
-                options.projectRoot === undefined ? {} : { projectRoot: options.projectRoot },
+                options.projectRoot === undefined ? {} : { repoRoot: options.projectRoot },
             );
             const key = requiredApiKey(provider, options);
             return createOpenRouterAdapter({

@@ -14,7 +14,7 @@ export function sourceScope(source: CustomizationSource): string {
     if (source.plugin !== undefined && source.category !== "plugins") {
         return `plugin ${source.plugin}`;
     }
-    return source.scope;
+    return source.scope === "project" ? "repo" : source.scope;
 }
 
 export function sourceWasLoaded(source: CustomizationSource, context: VeraClientContextSnapshot): boolean {
@@ -33,8 +33,15 @@ export function sourceStatus(source: CustomizationSource, context: VeraClientCon
     return source.status === "memory loading disabled" ? source.status : "available; not in last measured request";
 }
 
+function sourceSearchText(source: CustomizationSource): string {
+    const scope = source.scope === "project"
+        ? `${sourceScope(source)} ${source.scope}`
+        : sourceScope(source);
+    return `${source.name} ${source.description} ${scope} ${source.path ?? ""}`.toLocaleLowerCase();
+}
+
 export function filterSources(sources: readonly CustomizationSource[], query: string, category?: SourceCategory): readonly CustomizationSource[] {
     const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
     return sources.filter((source) => (category === undefined || source.category === category)
-        && terms.every((term) => `${source.name} ${source.description} ${sourceScope(source)} ${source.path ?? ""}`.toLocaleLowerCase().includes(term)));
+        && terms.every((term) => sourceSearchText(source).includes(term)));
 }

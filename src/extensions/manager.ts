@@ -34,6 +34,7 @@ import {
 } from "../config.ts";
 import { loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../config/effective.ts";
 import { includedExtensionIds, includedExtensions } from "./included.ts";
+import { isIncludedExtensionOn } from "./included-state.ts";
 import { installPlugin, listPlugins, removePluginForExtension, type PluginInstallPreview } from "../plugins/manager.ts";
 import { loadExtensionManifest } from "./manifest.ts";
 import { installedExtensionIdsIn, veraProfileDirectory } from "../profile-paths.ts";
@@ -226,12 +227,11 @@ export function removeExtension(
 export function listIncludedExtensions(options: ExtensionManagerOptions = {}): readonly ExtensionListEntry[] {
     const home = veraProfileDirectory(process.env, options.home);
     const config = loadOptionalVeraConfig({ path: join(home, "config.json") });
-    const disabled = new Set(config?.disabled_included_extensions ?? []);
     return includedExtensions().map((extension) => {
         try {
             const manifest = loadExtensionManifest(extension.path).manifest;
             return {
-                id: manifest.id, version: manifest.version, enabled: !disabled.has(manifest.id),
+                id: manifest.id, version: manifest.version, enabled: isIncludedExtensionOn(manifest.id, config ?? {}),
                 included: true, core: extension.core, managed: false, path: extension.path,
                 source: extension.core ? "Core" : "Included", capabilities: manifest.capabilities,
             };

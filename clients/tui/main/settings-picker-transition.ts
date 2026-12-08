@@ -1022,7 +1022,7 @@ function verifiesBeforeAssigning(
     model: string,
 ): boolean {
     if (loadOptionalVeraConfig()?.verify_model_assignments !== true
-        || eligibleForDefault(loadPoolFile({ projectRoot: process.cwd() }).merged, { provider, model }, { requireVerified: true })) {
+        || eligibleForDefault(loadPoolFile({ repoRoot: process.cwd() }).merged, { provider, model }, { requireVerified: true })) {
         return false;
     }
     const operate = rt.dependencies.operateModels;
@@ -1046,7 +1046,7 @@ function verifiesBeforeAssigning(
         if (current === undefined || current.kind === "extension" || current.verificationId !== verificationId) return;
         const restored = { ...current, loading: previousPicker.loading, subtitle: previousPicker.subtitle, verificationId: undefined };
         rt.settingsPicker = restored;
-        if (passed && eligibleForDefault(loadPoolFile({ projectRoot: process.cwd() }).merged, { provider, model }, { requireVerified: true })) applySettingsPickerTransition(rt, transition);
+        if (passed && eligibleForDefault(loadPoolFile({ repoRoot: process.cwd() }).merged, { provider, model }, { requireVerified: true })) applySettingsPickerTransition(rt, transition);
         else {
             if (passed) reason = "Verification could not be confirmed or the model is not permitted. The default was not changed.";
             rt.settingsPicker = { ...restored, subtitle: reason };

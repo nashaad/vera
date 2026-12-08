@@ -50,6 +50,7 @@ interface ArtifactListing {
 interface SessionTabs {
     readonly artifacts: readonly { readonly name: string; readonly title: string }[];
     readonly total: number;
+    readonly newest?: string;
 }
 
 interface Draft {
@@ -64,6 +65,7 @@ interface Context {
     readonly page: string;
     readonly desktop: {
         setContextProvider(provider: (() => Promise<{ readonly label: string; readonly text: string } | undefined>) | undefined): void;
+        recordVisit(query: Readonly<Record<string, string>>, options?: { readonly replace?: boolean }): void;
     };
 }
 
@@ -76,6 +78,7 @@ const EMBED_MAX_HEIGHT = 1200;
 const EMBED_SHIM = `<style>:root{color-scheme:light dark}</style><script>(()=>{const post=()=>parent.postMessage({artifactsEmbedHeight:document.documentElement.scrollHeight},"*");new ResizeObserver(post).observe(document.documentElement);addEventListener("load",post);})();</script>`;
 const STYLE_ID = "artifacts-page-style";
 const MODE_KEY = "artifacts-comment-mode";
+const NO_ARTIFACTS = "No artifacts yet. An artifact appears here when an agent writes one with artifact_write.";
 
 const ICON_COMMENT = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M3 2.5h10A1.5 1.5 0 0 1 14.5 4v6a1.5 1.5 0 0 1-1.5 1.5H7.2L4 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5Z"/></svg>`;
 const ICON_CHEVRON = `<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="m4 6 4 4 4-4"/></svg>`;
@@ -90,15 +93,31 @@ export function mount(root: HTMLElement, context: Context): () => void {
         const params = new URLSearchParams(window.location.search);
         const session = params.get("session");
         const artifact = params.get("artifact");
-        view = session === null || artifact === null
+        view = session === null
             ? new ArtifactList(root, context)
-            : new ArtifactView(root, context, session, artifact, navigate);
+            : artifact === null
+                ? new ArtifactSession(root, context, session, replace)
+                : new ArtifactView(root, context, session, artifact, navigate);
         view.start();
+        reportPlace(session, artifact);
+    };
+    // The desktop labels this tab by the artifact or session it shows, so every place change is reported.
+    const reportPlace = (session: string | null, artifact: string | null): void => {
+        const place: Record<string, string> = {};
+        if (session !== null) place.session = session;
+        if (session !== null && artifact !== null) place.artifact = artifact;
+        context.desktop.recordVisit(place, { replace: true });
     };
     const navigate = (name: string): void => {
         const url = new URL(window.location.href);
         url.searchParams.set("artifact", name);
         window.history.pushState(null, "", url);
+        show();
+    };
+    const replace = (name: string): void => {
+        const url = new URL(window.location.href);
+        url.searchParams.set("artifact", name);
+        window.history.replaceState(null, "", url);
         show();
     };
     window.addEventListener("popstate", show);
@@ -108,6 +127,44 @@ export function mount(root: HTMLElement, context: Context): () => void {
         view?.stop();
         root.replaceChildren();
     };
+}
+
+// A session with no artifact named in the URL opens its newest one, or says it has none.
+class ArtifactSession {
+    private stopped = false;
+
+    constructor(
+        private readonly root: HTMLElement,
+        private readonly context: Context,
+        private readonly session: string,
+        private readonly replace: (name: string) => void,
+    ) {}
+
+    start(): void {
+        void this.resolve();
+    }
+
+    stop(): void {
+        this.stopped = true;
+    }
+
+    private async resolve(): Promise<void> {
+        try {
+            const response = await fetch(`${this.context.api}session-tabs?session=${encodeURIComponent(this.session)}&newest=1`);
+            if (!response.ok) return;
+            const tabs = await response.json() as SessionTabs;
+            if (this.stopped) return;
+            if (typeof tabs.newest === "string" && tabs.newest.length > 0) {
+                this.replace(tabs.newest);
+                return;
+            }
+            const wrap = el("div", "artifacts");
+            wrap.append(el("p", "artifacts-empty", NO_ARTIFACTS));
+            this.root.replaceChildren(wrap);
+        } catch {
+            // The page stays empty while the annex is unavailable.
+        }
+    }
 }
 
 class ArtifactList {
@@ -144,7 +201,7 @@ class ArtifactList {
         this.root.replaceChildren();
         const wrap = el("div", "artifacts");
         if (artifacts.length === 0) {
-            wrap.append(el("p", "artifacts-empty", "No artifacts yet. An artifact appears here when an agent writes one with artifact_write."));
+            wrap.append(el("p", "artifacts-empty", NO_ARTIFACTS));
             this.root.append(wrap);
             return;
         }

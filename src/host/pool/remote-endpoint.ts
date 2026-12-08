@@ -1,3 +1,8 @@
+import {
+    PROJECT_CONTEXT_DELTA_BYTES,
+    PROJECT_CONTEXT_DELTA_MESSAGES,
+    projectContextMessageFits,
+} from "../agent-registry/project-context-text.ts";
 import type { SessionEndpoint } from "./session-endpoint.ts";
 import type { ControlPeer } from "./control.ts";
 
@@ -44,6 +49,78 @@ export async function serveSessionEndpoint(
         if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) throw new Error("Invalid work rows request");
         return endpoint.workRows(ids.slice(0, 100));
     }
+    validateProjectContextRequest(method, args[2]);
+    if (method === "applyBranchSync") validateProjectContextDelta(args[1]);
     const invoke = endpoint[method as keyof SessionEndpoint] as (...values: unknown[]) => Promise<unknown>;
     return await invoke.apply(endpoint, method === "askSession" || method === "investigate" ? [...args, signal] : [...args]);
+}
+
+function validateProjectContextRequest(method: string, value: unknown): void {
+    if (method !== "branchSyncDelta" && method !== "applyBranchSync") return;
+    if (value === undefined) return;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new Error("Invalid project context request");
+    }
+    const project = (value as { project?: unknown }).project;
+    if (project === undefined) return;
+    if (typeof project !== "object" || project === null || Array.isArray(project)) {
+        throw new Error("Invalid project context request");
+    }
+    const fields = project as Record<string, unknown>;
+    if (typeof fields.title !== "string"
+        || (fields.firstSight !== undefined && fields.firstSight !== true)
+        || (fields.afterTimestamp !== undefined && typeof fields.afterTimestamp !== "string")) {
+        throw new Error("Invalid project context request");
+    }
+}
+
+function validateProjectContextDelta(value: unknown): void {
+    if (value === undefined) return;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new Error("Invalid project context delta");
+    }
+    const delta = value as Record<string, unknown>;
+    const project = delta.project;
+    if (project === undefined) return;
+    if (typeof project !== "object" || project === null || Array.isArray(project)) {
+        throw new Error("Invalid project context delta");
+    }
+    const fields = project as Record<string, unknown>;
+    if (typeof fields.title !== "string") {
+        throw new Error("Invalid project context delta");
+    }
+    if (delta.status !== "ready"
+        || (delta.cursor !== null && typeof delta.cursor !== "string")
+        || typeof delta.nextCursor !== "string"
+        || (delta.nextTimestamp !== undefined && typeof delta.nextTimestamp !== "string")
+        || !Number.isSafeInteger(delta.turns) || (delta.turns as number) < 0
+        || !Array.isArray(delta.messages) || delta.messages.length > PROJECT_CONTEXT_DELTA_MESSAGES) {
+        throw new Error("Invalid project context delta");
+    }
+    if (Array.isArray(delta.attachments) && delta.attachments.length > 0) {
+        throw new Error("Invalid project context delta");
+    }
+    let pageBytes = 0;
+    for (const message of delta.messages) {
+        if (typeof message !== "object" || message === null || Array.isArray(message)) {
+            throw new Error("Invalid project context delta");
+        }
+        const entry = message as Record<string, unknown>;
+        if (entry.role !== "user" || entry.internal !== true
+            || !Array.isArray(entry.content) || entry.content.length === 0) {
+            throw new Error("Invalid project context delta");
+        }
+        let text = "";
+        for (const part of entry.content) {
+            if (typeof part !== "object" || part === null || Array.isArray(part)
+                || (part as Record<string, unknown>).type !== "text"
+                || typeof (part as Record<string, unknown>).text !== "string") {
+                throw new Error("Invalid project context delta");
+            }
+            text += (part as { readonly text: string }).text;
+        }
+        if (!projectContextMessageFits(text, fields.title)) throw new Error("Invalid project context delta");
+        pageBytes += Buffer.byteLength(text, "utf8");
+    }
+    if (pageBytes > PROJECT_CONTEXT_DELTA_BYTES) throw new Error("Invalid project context delta");
 }

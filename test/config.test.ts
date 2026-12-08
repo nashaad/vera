@@ -747,6 +747,79 @@ test("Vera config rejects a non-boolean Outrider onboarding flag", () => {
     expect(() => loadVeraConfig({ path })).toThrow();
 });
 
+test("@core Vera config reads the experimental Projects flag as true or false", () => {
+    for (const value of [true, false]) {
+        const path = temporaryConfigPath();
+        writeFileSync(path, JSON.stringify({
+            schema_version: 1,
+            model: "anthropic/example-model",
+            experimental: { projects: value },
+        }));
+        expect(loadVeraConfig({ path }).experimental?.projects).toBe(value);
+    }
+});
+
+test("@core Vera config rejects a non-boolean experimental Projects flag", () => {
+    for (const value of ["yes", 1, null]) {
+        const path = temporaryConfigPath();
+        writeFileSync(path, JSON.stringify({
+            schema_version: 1,
+            model: "anthropic/example-model",
+            experimental: { projects: value },
+        }));
+        expect(() => loadVeraConfig({ path })).toThrow("experimental.projects");
+    }
+});
+
+test("@core Vera config reads desktop.centerTabs limits from 1 to 16", () => {
+    for (const centerTabs of [{ max: 1 }, { projectMax: 16 }, { max: 6, projectMax: 2 }, {}]) {
+        const path = temporaryConfigPath();
+        writeFileSync(path, JSON.stringify({
+            schema_version: 1,
+            model: "anthropic/example-model",
+            desktop: { centerTabs },
+        }));
+        expect(loadVeraConfig({ path }).desktop).toEqual({ centerTabs });
+    }
+    const absent = temporaryConfigPath();
+    writeFileSync(absent, JSON.stringify({ schema_version: 1, model: "anthropic/example-model" }));
+    expect(loadVeraConfig({ path: absent }).desktop).toBeUndefined();
+});
+
+test("@core the strict config reader names a desktop.centerTabs limit that is not a whole number from 1 to 16", () => {
+    const cases: ReadonlyArray<readonly [unknown, string]> = [
+        [{ max: 0 }, "desktop.centerTabs.max"],
+        [{ max: 17 }, "desktop.centerTabs.max"],
+        [{ max: 2.5 }, "desktop.centerTabs.max"],
+        [{ projectMax: "1" }, "desktop.centerTabs.projectMax"],
+        [{ projectMax: null }, "desktop.centerTabs.projectMax"],
+        [4, "desktop.centerTabs"],
+    ];
+    for (const [centerTabs, key] of cases) {
+        const path = temporaryConfigPath();
+        writeFileSync(path, JSON.stringify({
+            schema_version: 1,
+            model: "anthropic/example-model",
+            desktop: { centerTabs },
+        }));
+        expect(() => loadVeraConfig({ path })).toThrow(key);
+    }
+    const path = temporaryConfigPath();
+    writeFileSync(path, JSON.stringify({ schema_version: 1, model: "anthropic/example-model", desktop: [] }));
+    expect(() => loadVeraConfig({ path })).toThrow("desktop");
+});
+
+test("@core updating a config default keeps desktop.centerTabs", () => {
+    const path = temporaryConfigPath();
+    writeFileSync(path, JSON.stringify({
+        schema_version: 1,
+        model: "anthropic/example-model",
+        desktop: { centerTabs: { max: 6, projectMax: 2 } },
+    }));
+    updateVeraConfigDefaults({ approval_mode: "ask" }, { path });
+    expect(JSON.parse(readFileSync(path, "utf8")).desktop).toEqual({ centerTabs: { max: 6, projectMax: 2 } });
+});
+
 test("Vera config reads source-family inbox admission", () => {
     const path = temporaryConfigPath();
     writeFileSync(path, JSON.stringify({

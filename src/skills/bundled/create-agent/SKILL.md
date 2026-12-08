@@ -20,8 +20,8 @@ in this session; this skill grants no additional access.
 1. Use the request and conversation to identify the job, expected result, and
    boundaries. Ask only about missing choices that change the result or access.
    Choose routine details such as a short name yourself and show them in the draft.
-2. Check available definition names and the intended destination. Propose project
-   scope unless the user requests reuse across projects. Never overwrite a file
+2. Check available definition names and the intended destination. Propose repo
+   scope unless the user requests reuse across repos. Never overwrite a file
    or shadow an existing definition without pointing it out and getting approval.
 3. Draft a lowercase, hyphenated name; a one-sentence description of when to use
    it; focused instructions; explicit tool and skill lists; and any needed

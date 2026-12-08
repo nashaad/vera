@@ -35,7 +35,7 @@ describe("Arc tool descriptions", () => {
     });
 
     test("keeps definitions under the byte budget", async () => {
-        const extensions = includedExtensionConfigs([]).filter((entry) => entry.path.endsWith("/core-extensions/arc"));
+        const extensions = includedExtensionConfigs({}).filter((entry) => entry.path.endsWith("/core-extensions/arc"));
         const registry = await startExtensionRegistry({ extensions });
         try {
             const tools = registry.tools();

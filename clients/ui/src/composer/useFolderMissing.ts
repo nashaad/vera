@@ -10,7 +10,11 @@ interface Checked {
 // True once the shell has said the session's folder no longer exists. The folder is checked when
 // it is opened and each time the window is shown or focused again, not on a timer. A chat has no
 // folder of its own to lose, and a failed check says nothing.
-export function useFolderMissing(bridge: DesktopBridge, folder: string | undefined, chat: boolean): boolean {
+export function useFolderMissing(
+    bridge: Pick<DesktopBridge, "existingFolders" | "onEvent">,
+    folder: string | undefined,
+    chat: boolean,
+): boolean {
     const [checked, setChecked] = useState<Checked | undefined>(undefined);
     const watched = chat ? undefined : folder;
     useEffect(() => {

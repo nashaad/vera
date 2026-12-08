@@ -183,6 +183,7 @@ export function ArcShellPage({ route, onOpenTask, onOpenTasks }: { readonly rout
     const reason = !starting && availability?.state === "unavailable" ? availability.reason : undefined;
     const label = route.kind === "arcTasks" ? "Tasks" : route.kind === "arcProjects" ? "Projects"
         : route.kind === "arcTodos" ? "Todos" : "Task";
+    const heading = route.kind === "arcProjects" ? "Arc projects" : label;
     const pending = route.kind === "arcTask" ? "Task data is not loaded."
         : route.kind === "arcTasks" && route.savedFilterId !== undefined ? "Loading saved filter..."
             : `${label} not loaded.`;
@@ -195,7 +196,7 @@ export function ArcShellPage({ route, onOpenTask, onOpenTasks }: { readonly rout
             <button type="button" className="ghost-btn" onClick={sources.dismissStoreNotice}>Dismiss</button>
         </div> : null}
         {waiting ? <div className="arc-page-scroll"><main className="arc-page">
-            <h1>{label}</h1>
+            <h1>{heading}</h1>
             <div className="arc-empty" role={reason ? "alert" : "status"}>
                 {starting ? "Starting the host..." : reason ?? pending}
             </div>

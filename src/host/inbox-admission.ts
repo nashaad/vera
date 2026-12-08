@@ -12,7 +12,7 @@ import {
     updateVeraConfigDefaults,
     type VeraConfig,
 } from "../config.ts";
-import { projectVeraConfigPath } from "../project-paths.ts";
+import { repoVeraConfigPath } from "../repo-paths.ts";
 import type { InboxEntry } from "../store/inbox.ts";
 import { readRegularFileTextSync } from "../store/regular-file.ts";
 
@@ -22,65 +22,65 @@ export type InboxAdmissionScope = "user" | "project";
 
 export interface InboxAdmissionPolicyOptions {
     readonly user: readonly string[];
-    readonly projectRoot?: string;
-    readonly project?: readonly string[];
+    readonly repoRoot?: string;
+    readonly repo?: readonly string[];
     readonly userConfigPath?: string;
     readonly rememberUser?: (sourceFamily: string) => Promise<void>;
-    readonly rememberProject?: (sourceFamily: string, projectRoot: string) => Promise<void>;
+    readonly rememberRepo?: (sourceFamily: string, repoRoot: string) => Promise<void>;
     readonly onUserWrite?: () => void;
 }
 
 export class InboxAdmissionPolicy {
     private readonly user = new Set<string>();
-    private readonly project = new Set<string>();
-    private readonly projectRoot: string | undefined;
+    private readonly repo = new Set<string>();
+    private readonly repoRoot: string | undefined;
     private readonly userConfigPath: string;
     private readonly rememberUser?: (sourceFamily: string) => Promise<void>;
-    private readonly rememberProject?: (sourceFamily: string, projectRoot: string) => Promise<void>;
+    private readonly rememberRepo?: (sourceFamily: string, repoRoot: string) => Promise<void>;
     private readonly onUserWrite?: () => void;
 
     constructor(options: InboxAdmissionPolicyOptions) {
         addFamilies(this.user, options.user);
         addFamilies(
-            this.project,
-            options.project
-                ?? (options.projectRoot === undefined
+            this.repo,
+            options.repo
+                ?? (options.repoRoot === undefined
                     ? []
-                    : loadProjectInboxAdmission(options.projectRoot)),
+                    : loadRepoInboxAdmission(options.repoRoot)),
         );
-        this.projectRoot = options.projectRoot;
+        this.repoRoot = options.repoRoot;
         this.userConfigPath = options.userConfigPath
             ?? defaultVeraConfigPath();
         this.rememberUser = options.rememberUser;
-        this.rememberProject = options.rememberProject;
+        this.rememberRepo = options.rememberRepo;
         this.onUserWrite = options.onUserWrite;
     }
 
     static fromConfig(
         config: Pick<VeraConfig, "inbox">,
-        projectRoot?: string,
+        repoRoot?: string,
         userConfigPath?: string,
         rememberUser?: (sourceFamily: string) => Promise<void>,
         onUserWrite?: () => void,
-        rememberProject?: (sourceFamily: string, projectRoot: string) => Promise<void>,
+        rememberRepo?: (sourceFamily: string, repoRoot: string) => Promise<void>,
     ): InboxAdmissionPolicy {
         return new InboxAdmissionPolicy({
             user: config.inbox?.admit ?? [],
-            ...(projectRoot === undefined ? {} : { projectRoot }),
+            ...(repoRoot === undefined ? {} : { repoRoot }),
             ...(userConfigPath === undefined ? {} : { userConfigPath }),
             ...(rememberUser === undefined ? {} : { rememberUser }),
             ...(onUserWrite === undefined ? {} : { onUserWrite }),
-            ...(rememberProject === undefined ? {} : { rememberProject }),
+            ...(rememberRepo === undefined ? {} : { rememberRepo }),
         });
     }
 
     allows(sourceFamily: string): boolean {
         this.refreshFromDisk();
-        return this.user.has(sourceFamily) || this.project.has(sourceFamily);
+        return this.user.has(sourceFamily) || this.repo.has(sourceFamily);
     }
 
     canRemember(scope: InboxAdmissionScope): boolean {
-        return scope === "user" || this.projectRoot !== undefined;
+        return scope === "user" || this.repoRoot !== undefined;
     }
 
     userFamilies(): readonly string[] {
@@ -88,9 +88,9 @@ export class InboxAdmissionPolicy {
         return [...this.user];
     }
 
-    projectFamilies(): readonly string[] {
+    repoFamilies(): readonly string[] {
         this.refreshFromDisk();
-        return [...this.project];
+        return [...this.repo];
     }
 
     remember(
@@ -100,25 +100,25 @@ export class InboxAdmissionPolicy {
         assertSourceFamily(sourceFamily);
         if (!this.canRemember(scope)) {
             return Promise.reject(
-                new Error("Project inbox admission is unavailable without a workspace"),
+                new Error("Repo inbox admission is unavailable without a workspace"),
             );
         }
         const path = scope === "user"
             ? this.userConfigPath
-            : this.projectRoot === undefined
+            : this.repoRoot === undefined
                 ? undefined
-                : projectInboxConfigPath(this.projectRoot);
+                : repoInboxConfigPath(this.repoRoot);
         if (path === undefined) {
             return Promise.reject(
-                new Error("Project inbox admission is unavailable without a workspace"),
+                new Error("Repo inbox admission is unavailable without a workspace"),
             );
         }
 
         if (scope === "user" && this.rememberUser !== undefined) {
             return this.rememberUser(sourceFamily).then(() => this.refreshFromDisk());
         }
-        if (scope === "project" && this.rememberProject !== undefined && this.projectRoot !== undefined) {
-            return this.rememberProject(sourceFamily, this.projectRoot).then(() => this.refreshFromDisk());
+        if (scope === "project" && this.rememberRepo !== undefined && this.repoRoot !== undefined) {
+            return this.rememberRepo(sourceFamily, this.repoRoot).then(() => this.refreshFromDisk());
         }
 
         return enqueueAdmissionWrite(path, () => {
@@ -134,24 +134,24 @@ export class InboxAdmissionPolicy {
                 return;
             }
 
-            const projectRoot = this.projectRoot;
-            if (projectRoot === undefined) {
+            const repoRoot = this.repoRoot;
+            if (repoRoot === undefined) {
                 throw new Error(
-                    "Project inbox admission is unavailable without a workspace",
+                    "Repo inbox admission is unavailable without a workspace",
                 );
             }
-            const next = writeProjectInboxAdmission(projectRoot, sourceFamily);
-            replaceSet(this.project, next);
+            const next = writeRepoInboxAdmission(repoRoot, sourceFamily);
+            replaceSet(this.repo, next);
         });
     }
 
     private refreshFromDisk(): void {
         const user = readUserInboxAdmission(this.userConfigPath);
         if (user !== undefined) replaceSet(this.user, user);
-        if (this.projectRoot !== undefined) {
+        if (this.repoRoot !== undefined) {
             replaceSet(
-                this.project,
-                loadProjectInboxAdmission(this.projectRoot),
+                this.repo,
+                loadRepoInboxAdmission(this.repoRoot),
             );
         }
     }
@@ -199,14 +199,14 @@ export function parseInboxAdmissionList(
     return families;
 }
 
-export function projectInboxConfigPath(projectRoot: string): string {
-    return projectVeraConfigPath(resolve(projectRoot));
+export function repoInboxConfigPath(repoRoot: string): string {
+    return repoVeraConfigPath(resolve(repoRoot));
 }
 
-export function loadProjectInboxAdmission(
-    projectRoot: string,
+export function loadRepoInboxAdmission(
+    repoRoot: string,
 ): readonly string[] {
-    const path = projectInboxConfigPath(projectRoot);
+    const path = repoInboxConfigPath(repoRoot);
     if (!existsSync(path)) return [];
 
     let value: unknown;
@@ -220,23 +220,23 @@ export function loadProjectInboxAdmission(
     return parseInboxAdmissionList(inbox?.admit) ?? [];
 }
 
-function writeProjectInboxAdmission(
-    projectRoot: string,
+function writeRepoInboxAdmission(
+    repoRoot: string,
     sourceFamily: string,
 ): readonly string[] {
-    const path = projectInboxConfigPath(projectRoot);
+    const path = repoInboxConfigPath(repoRoot);
     const raw = readJsonRecord(path);
     const currentInbox = raw.inbox === undefined
         ? {}
         : asRecord(raw.inbox);
     if (currentInbox === undefined) {
-        throw new Error(`Project Vera config at ${path} has invalid inbox config`);
+        throw new Error(`Repo Vera config at ${path} has invalid inbox config`);
     }
     const current = currentInbox.admit === undefined
         ? []
         : parseInboxAdmissionList(currentInbox.admit);
     if (current === undefined) {
-        throw new Error(`Project Vera config at ${path} has invalid inbox admission`);
+        throw new Error(`Repo Vera config at ${path} has invalid inbox admission`);
     }
     const families = uniqueFamilies([...current, sourceFamily]);
     const next = {
@@ -274,11 +274,11 @@ function readJsonRecord(path: string): Record<string, unknown> {
     try {
         value = JSON.parse(readRegularFileTextSync(path));
     } catch {
-        throw new Error(`Project Vera config at ${path} is not valid JSON`);
+        throw new Error(`Repo Vera config at ${path} is not valid JSON`);
     }
     const record = asRecord(value);
     if (record === undefined) {
-        throw new Error(`Project Vera config at ${path} must be an object`);
+        throw new Error(`Repo Vera config at ${path} must be an object`);
     }
     return record;
 }

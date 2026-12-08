@@ -17,7 +17,7 @@ import {
     type HistoryPageInfo,
     type TranscriptEntry,
 } from "../engine/protocol.ts";
-import type { ModelTurnSettings } from "../engine/model-settings.ts";
+import { isOverrideSettingsPatch, type ModelTurnSettings, type OverrideSettingsPatch } from "../engine/model-settings.ts";
 import type { SessionFactName } from "../store/session-facts.ts";
 import type { SessionImportTool } from "../store/session-import-provenance.ts";
 import type { RegisteredAgentSummary } from "./agent-registry.ts";
@@ -163,6 +163,30 @@ export interface CatalogRefreshResponse {
     readonly settings: ModelTurnSettings;
 }
 
+/**
+ * Change the global context levers without a session attached.
+ *
+ * The levers live in the host's config, not in any conversation, and
+ * `update_model_settings` reaches them only through a running session. A
+ * `null` patch drops every lever back to its shipped default. The answer is
+ * the settings as `model_settings` reads them after the write.
+ */
+export interface OverrideSettingsUpdateRequest {
+    readonly type: "override_settings_update";
+    readonly patch: OverrideSettingsPatch | null;
+    readonly workspace?: string;
+}
+
+export interface OverrideSettingsUpdateResponse {
+    readonly type: "override_settings_update";
+    readonly settings: ModelTurnSettings;
+}
+
+export interface OverrideSettingsUpdateFailedResponse {
+    readonly type: "override_settings_update_failed";
+    readonly reason: "invalid" | "unavailable";
+}
+
 export interface ExtensionRequestResponse {
     readonly type: "extension_response";
     readonly value: JsonValue;
@@ -212,7 +236,15 @@ export interface RefreshCatalogsFailedResponse {
     readonly reason: string;
 }
 
+export type WorkRowStatus = "idle" | "working" | "waiting" | "completed" | "other";
+
 export interface WorkRowFacts {
+    readonly name?: string;
+    readonly workspace?: string;
+    readonly status?: WorkRowStatus;
+    readonly updated_at?: number;
+    readonly live?: boolean;
+    readonly chat?: boolean;
     readonly turn_started_at?: number;
     readonly waiting_started_at?: number;
     readonly last_tool?: { readonly name: string; readonly at: number };
@@ -295,7 +327,7 @@ export interface ExtensionLoadFailuresResponse {
  * The agents a new session would offer, read without starting one.
  *
  * A folder reads that folder's own agents beside the home's and the extensions'.
- * Without a folder the session is a chat, which has no project agents.
+ * Without a folder the session is a chat, which has no repo agents.
  */
 export interface NewSessionAgentsRequest {
     readonly type: "new_session_agents";
@@ -441,6 +473,12 @@ export interface CreateAgentRequest {
     readonly write_roots?: readonly string[];
     // Absolute directories the session may read as if they were inside its workspace. Fixed for the life of the session.
     readonly read_roots?: readonly string[];
+}
+
+export interface StartProjectCoordinatorRequest {
+    readonly type: "start_project_coordinator";
+    readonly project_id: string;
+    readonly workspace: string;
 }
 
 export interface ResumeAgentRequest {
@@ -1235,6 +1273,7 @@ export type HostRequest =
     | HostIdentityRequest
     | ModelSettingsRequest
     | CatalogRefreshRequest
+    | OverrideSettingsUpdateRequest
     | ExtensionRequest
     | ExtensionPageRequest
     | ExtensionCall
@@ -1251,6 +1290,7 @@ export type HostRequest =
     | RestartRecordsRequest
     | RestartRecordDismissRequest
     | CreateAgentRequest
+    | StartProjectCoordinatorRequest
     | ResumeAgentRequest
     | BranchAgentRequest
     | CommitAgentBranchRequest
@@ -1307,6 +1347,8 @@ export type HostResponse =
     | ModelSettingsResponse
     | CatalogRefreshResponse
     | CatalogRefreshFailedResponse
+    | OverrideSettingsUpdateResponse
+    | OverrideSettingsUpdateFailedResponse
     | ExtensionRequestResponse
     | ExtensionRequestFailedResponse
     | RefreshCatalogsResultResponse
@@ -1573,6 +1615,19 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
         };
     }
     if (
+        value?.type === "override_settings_update"
+        && (value.patch === null || isOverrideSettingsPatch(value.patch))
+    ) {
+        const workspace = value.workspace;
+        return {
+            type: "override_settings_update",
+            patch: value.patch as OverrideSettingsPatch | null,
+            ...(typeof workspace === "string" && workspace.length > 0
+                ? { workspace }
+                : {}),
+        };
+    }
+    if (
         value?.type === "extension_request"
         && typeof value.extensionId === "string"
         && value.extensionId.length > 0
@@ -1783,6 +1838,19 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             requester_protocol_version:
                 value.requester_protocol_version as number,
             ...(requester === undefined ? {} : { requester }),
+        };
+    }
+    if (
+        value?.type === "start_project_coordinator"
+        && typeof value.project_id === "string"
+        && value.project_id.length > 0
+        && typeof value.workspace === "string"
+        && value.workspace.length > 0
+    ) {
+        return {
+            type: "start_project_coordinator",
+            project_id: value.project_id as string,
+            workspace: value.workspace as string,
         };
     }
     if (
@@ -2324,6 +2392,67 @@ function isAgentLocationFailureReason(
     return value === "not_found"
         || value === "starting"
         || value === "worker_unavailable";
+}
+
+export function requestStartProjectCoordinator(
+    socketPath: string,
+    projectId: string,
+    workspace: string,
+    signal?: AbortSignal,
+): Promise<AgentReadyResponse | AgentStartFailedResponse | undefined> {
+    return new Promise((resolve) => {
+        let socket: Socket;
+        try {
+            socket = createConnection(socketPath);
+        } catch {
+            resolve(undefined);
+            return;
+        }
+        let finished = false;
+        let buffered = "";
+        const deadline = setTimeout(() => finish(undefined), 20_000);
+        const onAbort = (): void => finish(undefined);
+        const finish = (reply: AgentReadyResponse | AgentStartFailedResponse | undefined): void => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(deadline);
+            signal?.removeEventListener("abort", onAbort);
+            socket.destroy();
+            resolve(reply);
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
+        socket.setEncoding("utf8");
+        socket.once("connect", () => {
+            socket.write(`${JSON.stringify({
+                type: "start_project_coordinator",
+                project_id: projectId,
+                workspace,
+            })}\n`);
+        });
+        socket.on("data", (chunk: string) => {
+            buffered += chunk;
+            if (buffered.length > 65_536) {
+                finish(undefined);
+                return;
+            }
+            const newline = buffered.indexOf("\n");
+            if (newline !== -1) finish(parseAgentStartReply(buffered.slice(0, newline)));
+        });
+        socket.once("error", () => finish(undefined));
+        socket.once("end", () => finish(undefined));
+        socket.once("close", () => finish(undefined));
+    });
+}
+
+function parseAgentStartReply(line: string): AgentReadyResponse | AgentStartFailedResponse | undefined {
+    try {
+        const value = JSON.parse(line) as { type?: unknown };
+        return value.type === "agent_ready" || value.type === "agent_start_failed"
+            ? value as AgentReadyResponse | AgentStartFailedResponse
+            : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 export function requestHostIdentity(

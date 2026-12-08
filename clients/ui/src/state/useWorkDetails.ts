@@ -35,6 +35,12 @@ function sameDetails(left: WorkDetails, right: WorkDetails): boolean {
         const a = left[id];
         const b = right[id];
         return a !== undefined && b !== undefined
+            && a.name === b.name
+            && a.workspace === b.workspace
+            && a.status === b.status
+            && a.updated_at === b.updated_at
+            && a.live === b.live
+            && a.chat === b.chat
             && a.turn_started_at === b.turn_started_at
             && a.waiting_started_at === b.waiting_started_at
             && a.branch === b.branch

@@ -159,7 +159,7 @@ function imageLookup(
         return {};
     }
     const pool = createPoolEffortPool(
-        options.projectRoot === undefined ? {} : { projectRoot: options.projectRoot },
+        options.projectRoot === undefined ? {} : { repoRoot: options.projectRoot },
     );
     return {
         imageSupport: poolImageSupport({ provider, pool }),

@@ -327,6 +327,37 @@ test("model, title, ask, send and investigate calls are capability-gated, wait f
     await expect(api.agents.investigate(hunch)).rejects.toThrow("closed");
 });
 
+test("@core extension session handle cannot apply project context", async () => {
+    const extension = createExtension("boundary.extension", `
+        export function activate(vera) {
+            globalThis.__boundaryApi = vera;
+        }
+    `);
+    const registry = await startExtensionRegistry({
+        extensions: [configured(extension)],
+    });
+    let reached = 0;
+    registry.bindHost({
+        async oneshot() { return { text: "", model: "crow-mini" }; },
+        async showInSession() { return { window: 0, terminal: 0, terminalCannot: 0 }; },
+        async setSessionTitle() { return "set"; },
+        async askSession() { return { text: "", model: "crow-large" }; },
+        async sendToSession() { return "queued"; },
+        async investigate() { return { outcome: "answered", text: "" }; },
+        async applyProjectContext() {
+            reached += 1;
+        },
+    } as unknown as ExtensionHostServices);
+    const api = globals().__boundaryApi as HostApi;
+    const sessions = api.sessions as unknown as Record<string, unknown>;
+
+    expect(Object.hasOwn(sessions, "applyProjectContext")).toBe(false);
+    expect(sessions.applyProjectContext).toBeUndefined();
+    expect(() => (sessions.applyProjectContext as () => void)()).toThrow();
+    expect(reached).toBe(0);
+    await registry.close();
+});
+
 test("bad oneshot, title, ask and investigate requests are refused before reaching the host", async () => {
     const extension = createExtension("strict.extension", `
         export function activate(vera) {

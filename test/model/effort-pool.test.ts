@@ -114,28 +114,28 @@ test("a declared level survives a learned rejection of it", () => {
     expect(resolved.providerEffort).toBe("xhigh");
 });
 
-test("a project pool file overrides the user's declared level", () => {
+test("a repo pool file overrides the user's declared level", () => {
     const directory = mkdtempSync(join(tmpdir(), "vera-effort-pool-project-"));
     directories.push(directory);
     const userPath = join(directory, "pool.json");
     writeFileSync(userPath, JSON.stringify({
         models: { "cerebras/m": { efforts: { high: "high", xhigh: "xhigh" } } },
     }));
-    const projectRoot = join(directory, "checkout");
-    mkdirSync(join(projectRoot, ".vera"), { recursive: true });
+    const repoRoot = join(directory, "checkout");
+    mkdirSync(join(repoRoot, ".vera"), { recursive: true });
     writeFileSync(
-        join(projectRoot, ".vera", "pool.json"),
+        join(repoRoot, ".vera", "pool.json"),
         JSON.stringify({ models: { "cerebras/m": { efforts: { xhigh: null } } } }),
     );
 
-    const pool = createPoolEffortPool({ userPath, path: userPath, projectRoot });
+    const pool = createPoolEffortPool({ userPath, path: userPath, repoRoot });
 
     expect(pool.resolveEffort(REF, "xhigh").providerEffort).toBeUndefined();
     expect(pool.resolveEffort(REF, "xhigh").efforts.xhigh).toBeNull();
     expect(pool.resolveEffort(REF, "high").providerEffort).toBe("high");
 });
 
-test("without a project root the project overlay is not read", () => {
+test("without a repo root the repo overlay is not read", () => {
     const directory = mkdtempSync(join(tmpdir(), "vera-effort-pool-scope-"));
     directories.push(directory);
     const userPath = join(directory, "pool.json");

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { chatTabs, restoreChatTabs } from "../chat/store.ts";
+import { chatTabs } from "../chat/store.ts";
 import { visibleBrowserTab } from "../browser/visibility.ts";
 import { CommandRegistry } from "../commands/registry.ts";
 import { registerReloadPage } from "../commands/reload-page.ts";
@@ -10,13 +10,18 @@ import { registerThemeCommands } from "../commands/theme-commands.ts";
 import { registerExtensionCommands } from "../extensions/commands.ts";
 import { runExtensionCommand } from "../extensions/run-command.ts";
 import { useDesktopExtensions } from "../extensions/useExtensionOn.ts";
+import { useLoadedProjects } from "../projects/store.ts";
+import { projectCoordinatorIds } from "../projects/threadRows.ts";
 import { ContributionRegistry } from "../registry/contributions.ts";
 import { registerCoreContributions, registerPaneKind, type PaneKind } from "../registry/core.ts";
 import { switchTheme } from "../theme/activate.ts";
 import { showToast } from "../overlays/toasts.ts";
 import { useImportedThemes } from "../theme/useImportedThemes.ts";
+import { parseCenterTabsConfig } from "./center-config.ts";
+import { centerTabsPolicy } from "./center-tabs.ts";
 import { defaultLayout, type LayoutState } from "./model.ts";
 import { createLayoutSaver } from "./persist.ts";
+import { restoreSavedLayout } from "./restore.ts";
 import { forSave } from "./saved.ts";
 import { type LayoutAction } from "./reducer.ts";
 import { initialWorkbenchState, reduceWorkbench, type WorkbenchAction, type WorkbenchState } from "../workbench/state.ts";
@@ -79,6 +84,13 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
     const baseline = useRef<LayoutState>(state.layout);
     const chatEntries = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
     const baselineChats = useRef(chatEntries);
+    const centerConfig = useMemo(() => parseCenterTabsConfig(window.veraDesktop?.centerTabs), []);
+    const loadedProjects = useLoadedProjects();
+    // In a project while the center shows a project's coordinator chat. Only projects the sidebar has loaded are known.
+    const centerTab = state.layout.panes.center.tabs.find((tab) => tab.id === state.layout.panes.center.active);
+    const centerAgent = centerTab === undefined ? undefined : chatEntries.get(centerTab.id)?.agentId ?? centerTab.session?.agentId;
+    const inProject = centerAgent !== undefined && projectCoordinatorIds(loadedProjects).has(centerAgent);
+    useLayoutEffect(() => contributions.setCenterTabs(centerTabsPolicy(centerConfig, inProject)), [contributions, centerConfig, inProject]);
     // What was last written, so a change that saving leaves out, such as opening a Browser tab, writes nothing.
     const written = useRef<string | undefined>(undefined);
     const saver = useMemo(
@@ -93,7 +105,8 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
         read.catch(() => undefined).then((saved) => {
             if (cancelled) return;
             const session = readStoredSessionRoute();
-            const layout = restoreChatTabs(saved ?? defaultLayout());
+            // A saved center is cut to the larger of the two limits, so a project never loses a tab it may keep.
+            const layout = restoreSavedLayout(saved ?? defaultLayout(), Math.max(centerConfig.max, centerConfig.projectMax));
             const restored = initialWorkbenchState(layout, session, contributions.snapshot(), chatTabs.snapshot());
             baseline.current = restored.layout;
             baselineChats.current = chatTabs.snapshot();
@@ -107,7 +120,7 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
         return () => {
             cancelled = true;
         };
-    }, [contributions]);
+    }, [contributions, centerConfig]);
 
     useEffect(() => {
         if (!loaded || (state.layout === baseline.current && chatEntries === baselineChats.current)) return;

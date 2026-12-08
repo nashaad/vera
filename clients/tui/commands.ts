@@ -1447,7 +1447,7 @@ export function createConfiguredBuiltinTuiCommandRegistry(
         palette: {
             name: "configure",
             label: "Configure files",
-            description: "choose a profile or project config file to edit",
+            description: "choose a profile or repo config file to edit",
             group: "Settings",
             slashName: "configure",
             action: { type: "open_configure" },

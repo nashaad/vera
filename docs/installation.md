@@ -195,7 +195,7 @@ The first command should identify `~/.local/bin/vera`. If it names another
 installation, correct PATH before continuing. Help needs no provider or
 running host.
 
-Change to your project directory, run `vera`, and follow
+Change to your repo directory, run `vera`, and follow
 [Getting started](getting-started.md).
 
 ## Uninstall

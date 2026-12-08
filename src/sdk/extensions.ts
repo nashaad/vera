@@ -251,7 +251,7 @@ export interface VeraExtensionTools {
 /**
  * Agents an extension ships.
  *
- * The lowest-precedence source: a file of the same name in the project or the
+ * The lowest-precedence source: a file of the same name in the repo or the
  * user's profile shadows it, and the `[d]` writer refuses it, because there is
  * no file of the extension's to write into.
  */
@@ -1299,7 +1299,7 @@ export interface VeraClientSession {
     readonly id: string;
     readonly title?: string;
     readonly workspace: string;
-    /** Present when the session works in its own folder rather than a project folder. */
+    /** Present when the session works in its own folder rather than a repo folder. */
     readonly chat?: true;
     readonly kind: "interactive" | "background";
     readonly status:

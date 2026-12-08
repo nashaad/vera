@@ -126,7 +126,7 @@ test("@core the checks word provider status and load failures within their caps"
 });
 
 async function helpRegistry(shown: string[] = []) {
-    const configs = includedExtensionConfigs([]).filter((config) =>
+    const configs = includedExtensionConfigs({}).filter((config) =>
         loadExtensionManifest(config.path).manifest.id === "vera.help");
     expect(configs).toHaveLength(1);
     const registry = await startExtensionRegistry({ extensions: configs });

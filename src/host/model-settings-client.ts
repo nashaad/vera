@@ -1,3 +1,4 @@
+import type { OverrideSettingsPatch } from "../engine/model-settings.ts";
 import type { HostModelCatalogSettings } from "./model-catalog-settings.ts";
 import { connectHost } from "./connection.ts";
 
@@ -52,6 +53,39 @@ export async function refreshCatalogThroughHost(
             ? response as Record<string, unknown>
             : undefined;
         if (record?.type !== "catalog_refresh") {
+            return undefined;
+        }
+        const settings = record.settings;
+        return typeof settings === "object" && settings !== null
+            ? settings as HostModelCatalogSettings
+            : undefined;
+    } finally {
+        connection.close();
+    }
+}
+
+/** Undefined when the host refuses the patch or cannot write it. */
+export async function updateOverridesThroughHost(
+    socketPath: string,
+    patch: OverrideSettingsPatch | null,
+    workspace?: string,
+    responseTimeoutMs = 10_000,
+): Promise<HostModelCatalogSettings | undefined> {
+    const connection = await connectHost({ socketPath });
+    try {
+        await connection.send({
+            type: "override_settings_update",
+            patch,
+            ...(workspace === undefined ? {} : { workspace }),
+        });
+        const response = await connection.receiveWithin(
+            responseTimeoutMs,
+            "Host override update deadline exceeded",
+        );
+        const record = typeof response === "object" && response !== null
+            ? response as Record<string, unknown>
+            : undefined;
+        if (record?.type !== "override_settings_update") {
             return undefined;
         }
         const settings = record.settings;

@@ -9,8 +9,8 @@ A rule is a markdown file holding instructions Vera should follow. Rules live
 in two places:
 
 ```text
-~/.vera/rules/       your rules, for every project
-<project>/.vera/rules/   the project's rules
+~/.vera/rules/       your rules, for every repo
+<repo>/.vera/rules/   the repo's rules
 ```
 
 Both directories are flat. Vera does not look in subdirectories, and it does
@@ -29,7 +29,7 @@ Write plain sentences. Conclusion first.
 ```
 
 Always-on rules render in this order: `~/.vera/AGENTS.md`, then your rules,
-then the project's `AGENTS.md` and `AGENTS.local.md`, then the project's rules.
+then the repo's `AGENTS.md` and `AGENTS.local.md`, then the repo's rules.
 Within a directory, rules sort by file name.
 
 ## Rules scoped to paths
@@ -50,7 +50,7 @@ paths:
 Every chest gets a decoy lid.
 ```
 
-Globs match paths relative to the project root. `*` matches within one path
+Globs match paths relative to the repo root. `*` matches within one path
 segment, `**/` matches any number of leading directories, and a trailing `**`
 matches the rest of the path.
 

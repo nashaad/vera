@@ -5552,8 +5552,8 @@ test("the pool is built from the agent's own workspace", async () => {
         createAdapter: () => new FauxAdapter([textResponse("done")]),
         model: "faux/test",
         approvalMode: "auto",
-        createEffortPool: (projectRoot) => {
-            roots.push(projectRoot);
+        createEffortPool: (repoRoot) => {
+            roots.push(repoRoot);
             return {
                 resolveEffort: (_ref, requested) => ({ requested, efforts: {} }),
                 resolveImageSupport: () => undefined,
@@ -5581,8 +5581,8 @@ test("an adapter is built for the agent's own workspace", async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "vera-agent-cwd-")));
     const workspaces: (string | undefined)[] = [];
     const registry = new AgentRegistry({
-        createAdapter: (_provider, projectRoot) => {
-            workspaces.push(projectRoot);
+        createAdapter: (_provider, repoRoot) => {
+            workspaces.push(repoRoot);
             return new FauxAdapter([]);
         },
         model: "faux/test",

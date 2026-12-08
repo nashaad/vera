@@ -144,6 +144,21 @@ describe("context segments", () => {
         const segments = contextSegments(context({ tokens: 800 }));
         expect(segments.map((segment) => segment.label)).toEqual(["Skills", "System tools", "Messages", "System prompt"]);
     });
+
+    test("older measurements with the old titles show the repo words", () => {
+        const segments = contextSegments({
+            tokens: 150,
+            estimated: false,
+            components: [
+                { kind: "prompt_contribution", id: "core.project-instructions", source: "core", displayName: "Project instructions", estimatedTokens: 100 },
+                { kind: "prompt_contribution", id: "core.project-rules", source: "core", displayName: "Project rules", estimatedTokens: 50 },
+            ],
+        });
+        expect(segments.map((segment) => [segment.label, segment.tokens])).toEqual([
+            ["Repo instructions", 100],
+            ["Repo rules", 50],
+        ]);
+    });
 });
 
 describe("drafts", () => {

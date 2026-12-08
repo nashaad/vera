@@ -3,9 +3,9 @@ import { join } from "node:path";
 import type { AgentCatalog } from "../agents/catalog.ts";
 import { loadSkillCatalog, type CatalogSkill } from "../skills/catalog.ts";
 import {
-    loadProjectInstructions,
+    loadRepoInstructions,
     loadUserInstructions,
-} from "../engine/project-instructions.ts";
+} from "../engine/repo-instructions.ts";
 import { loadMemory, MEMORY_ENABLED, type InstructionRoot } from "../engine/memory.ts";
 import { loadRules, ruleDirectories } from "../engine/rules.ts";
 import { listExtensions } from "../extensions/manager.ts";
@@ -72,7 +72,7 @@ export async function loadCustomizationCatalog(options: {
         });
     }
     const skills = await loadSkillCatalog({
-        ...(options.workspace === undefined ? {} : { projectRoot: options.workspace }),
+        ...(options.workspace === undefined ? {} : { repoRoot: options.workspace }),
         pluginCatalog,
         pluginRoots: pluginCatalog.skill_roots,
     });
@@ -109,12 +109,12 @@ export async function loadCustomizationCatalog(options: {
     }
     const instructions = options.workspace === undefined
         ? { files: [], warnings: [] }
-        : await loadProjectInstructions(options.workspace);
+        : await loadRepoInstructions(options.workspace);
     warnings.push(...instructions.warnings);
     for (const file of instructions.files) {
         await add({
             id: `instructions:${file.path}`, category: "instructions",
-            name: file.name, description: "Project instructions and imports",
+            name: file.name, description: "Repo instructions and imports",
             scope: "project", path: file.path, editable: true,
             content: file.content, contextIds: [file.path],
         });
@@ -126,8 +126,8 @@ export async function loadCustomizationCatalog(options: {
             id: `instructions:${rule.path}`, category: "instructions",
             name: rule.displayPath,
             description: rule.paths.length === 0
-                ? `${rule.scope === "user" ? "User" : "Project"} rule, always on`
-                : `${rule.scope === "user" ? "User" : "Project"} rule for ${rule.paths.join(", ")}`,
+                ? `${rule.scope === "user" ? "User" : "Repo"} rule, always on`
+                : `${rule.scope === "user" ? "User" : "Repo"} rule for ${rule.paths.join(", ")}`,
             scope: rule.scope, path: rule.path, editable: true,
             content: rule.body, contextIds: [rule.path],
         });

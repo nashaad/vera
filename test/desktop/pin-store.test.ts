@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { PinStore, pinsPath } from "../../clients/desktop/src/pin-store.ts";
-import { MAX_PINS, NO_PINS, parsePins, togglePin } from "../../clients/ui/src/protocol/pins.ts";
+import { MAX_PINS, NO_PINS, parsePins, togglePin, toggleProjectPin } from "../../clients/ui/src/protocol/pins.ts";
 
 const homes: string[] = [];
 
@@ -25,13 +25,13 @@ test("@core pins live in the desktop directory of the home and read back from a 
     const store = new PinStore(path);
     expect(store.load()).toBeUndefined();
     expect(existsSync(join(home, "machine"))).toBe(false);
-    expect(store.save({ sessions: ["crow-1", "crow-2"] })).toBe(true);
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ sessions: ["crow-1", "crow-2"] });
-    expect(new PinStore(path).load()).toEqual({ sessions: ["crow-1", "crow-2"] });
+    expect(store.save({ sessions: ["crow-1", "crow-2"], projects: [] })).toBe(true);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ sessions: ["crow-1", "crow-2"], projects: [] });
+    expect(new PinStore(path).load()).toEqual({ sessions: ["crow-1", "crow-2"], projects: [] });
 });
 
 test("@core a damaged pins file is kept aside and a later pin still saves", () => {
-    for (const text of ["{ not json", "[]", JSON.stringify({ sessions: "crow-1" }), JSON.stringify({ sessions: [""] })]) {
+    for (const text of ["{ not json", "[]", JSON.stringify({ sessions: "crow-1" }), JSON.stringify({ sessions: ["crow-1"], projects: "" })]) {
         const home = trialHome();
         const path = pinsPath(home);
         mkdirSync(join(home, "machine", "desktop"), { recursive: true });
@@ -40,16 +40,26 @@ test("@core a damaged pins file is kept aside and a later pin still saves", () =
         expect(store.load()).toBeUndefined();
         expect(readFileSync(`${path}.bad`, "utf8")).toBe(text);
         expect(store.save(togglePin(NO_PINS, "crow-1"))).toBe(true);
-        expect(store.load()).toEqual({ sessions: ["crow-1"] });
+        expect(store.load()).toEqual({ sessions: ["crow-1"], projects: [] });
     }
 });
 
 test("a save of something that is not a pin list writes nothing", () => {
     const home = trialHome();
     const store = new PinStore(pinsPath(home));
-    expect(store.save({ sessions: [42] })).toBe(false);
+    expect(store.save({ sessions: [42], projects: [] })).toBe(false);
+    expect(store.save({ sessions: [], projects: [42] })).toBe(false);
     expect(store.save(null)).toBe(false);
     expect(existsSync(pinsPath(home))).toBe(false);
+});
+
+test("a pins file from before project pins stays readable", () => {
+    const home = trialHome();
+    const path = pinsPath(home);
+    mkdirSync(join(home, "machine", "desktop"), { recursive: true });
+    writeFileSync(path, JSON.stringify({ sessions: ["crow-1"] }));
+    expect(new PinStore(path).load()).toEqual({ sessions: ["crow-1"], projects: [] });
+    expect(toggleProjectPin(NO_PINS, "vera").projects).toEqual(["vera"]);
 });
 
 test("pinning appends, unpinning removes, and past the cap the oldest pin goes", () => {
@@ -63,11 +73,16 @@ test("pinning appends, unpinning removes, and past the cap the oldest pin goes",
     expect(over.sessions).toHaveLength(MAX_PINS);
     expect(over.sessions[0]).toBe("s1");
     expect(over.sessions.at(-1)).toBe("newest");
+    const withProject = toggleProjectPin(two, "vera");
+    expect(withProject.sessions).toEqual(["a", "b"]);
+    expect(withProject.projects).toEqual(["vera"]);
+    expect(toggleProjectPin(withProject, "vera").projects).toEqual([]);
 });
 
 test("a read drops repeats and keeps only the newest pins", () => {
-    expect(parsePins({ sessions: ["a", "b", "a"] })).toEqual({ sessions: ["a", "b"] });
+    expect(parsePins({ sessions: ["a", "b", "a"], projects: ["p", "p"] })).toEqual({ sessions: ["a", "b"], projects: ["p"] });
     const many = Array.from({ length: MAX_PINS + 5 }, (_, index) => `s${index}`);
     expect(parsePins({ sessions: many })?.sessions).toEqual(many.slice(-MAX_PINS));
+    expect(parsePins({ sessions: many })?.projects).toEqual([]);
     expect(parsePins({ sessions: ["x".repeat(257)] })).toBeUndefined();
 });

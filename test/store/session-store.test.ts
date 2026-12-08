@@ -2958,6 +2958,99 @@ async function countedStore(
     });
 }
 
+test("@core recent reads stop at their bounds and forwarded words are not person prompts", async () => {
+    const directory = temporaryDirectory();
+    const store = await SessionStore.create(join(directory, "recent.jsonl"), {
+        sessionId: "recent",
+        cwd: "/work/vera",
+    });
+    for (let index = 0; index < 60; index += 1) {
+        await store.appendMessage(userMessage(`prompt ${index}`));
+        await store.appendMessage(assistantMessage(`answer ${index}`));
+    }
+    const marked = await store.appendMessage({
+        role: "user",
+        content: [{ type: "text", text: "the coordinator briefed this" }],
+        sourceAgentId: "coordinator-9",
+    });
+    const forwarded = await store.appendMessage({
+        role: "user",
+        content: [{ type: "text", text: "the coordinator quoted this" }],
+        forwardedFrom: "project_chat",
+    });
+
+    const recent = await store.readRecentSessionMessages(50, 500, 1_000_000);
+    expect(recent[0]?.text).toBe("prompt 10");
+    expect(recent.some((entry) => entry.forwardedFrom === "project_chat")).toBe(true);
+    expect(recent.filter((entry) => entry.role === "user").at(-1)?.text)
+        .toBe("the coordinator quoted this");
+
+    const capped = await store.readRecentSessionMessages(50, 500, 20, ["user", "assistant"], 1_000);
+    expect(capped).toHaveLength(1);
+    expect(capped[0]?.text).toBe("the coordinator quoted this");
+
+    const prompts = await store.recentPersonPrompts(50, 500);
+    expect(prompts).toHaveLength(50);
+    expect(prompts[0]).toBe("prompt 59");
+    expect(prompts.at(-1)).toBe("prompt 10");
+    expect(prompts).not.toContain("the coordinator quoted this");
+    expect(prompts).not.toContain("the coordinator briefed this");
+
+    expect((await store.readActiveMessageEntry(marked.id))?.message).toMatchObject({
+        role: "user",
+        sourceAgentId: "coordinator-9",
+    });
+    expect((await store.readActiveMessageEntry(forwarded.id))?.message).toMatchObject({
+        role: "user",
+        forwardedFrom: "project_chat",
+    });
+    expect(await store.readActiveMessageEntry("missing-message")).toBeUndefined();
+});
+
+test("@core malformed source agent markers are rejected on append and replay", async () => {
+    const directory = temporaryDirectory();
+    const store = await SessionStore.create(join(directory, "marker.jsonl"), {
+        sessionId: "marker",
+        cwd: directory,
+    });
+    const malformed = ["", 7] as const;
+    for (const marker of malformed) {
+        await expect(store.appendMessage({
+            role: "user",
+            content: [{ type: "text", text: "Carry on." }],
+            sourceAgentId: marker,
+        } as unknown as ModelMessage)).rejects.toThrow("Cannot append an invalid model message");
+        await expect(store.appendQueuedPrompt(`bad-${String(marker)}`, {
+            content: "Carry on.",
+            sourceAgentId: marker,
+        } as never)).rejects.toThrow("Cannot append an invalid queued prompt");
+    }
+    expect(store.queuedPrompts()).toEqual([]);
+
+    for (const marker of malformed) {
+        const messagePath = sessionFile([
+            message("message-1", null, {
+                role: "user",
+                content: [{ type: "text", text: "Carry on." }],
+                sourceAgentId: marker,
+            } as unknown as ModelMessage),
+        ]);
+        await expect(SessionStore.open(messagePath)).rejects.toThrow(
+            "line 2 is not a valid message entry",
+        );
+        const queuePath = sessionFile([{
+            type: "queued_prompt",
+            id: "queued-1",
+            timestamp: TIMESTAMP,
+            content: "Carry on.",
+            sourceAgentId: marker,
+        }]);
+        await expect(SessionStore.open(queuePath)).rejects.toThrow(
+            "line 2 is not a valid queued prompt",
+        );
+    }
+});
+
 function userMessage(text: string): ModelMessage {
     return { role: "user", content: [{ type: "text", text }] };
 }

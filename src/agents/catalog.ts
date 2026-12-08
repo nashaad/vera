@@ -44,15 +44,15 @@ export function userAgentDirectory(): string {
     return join(veraProfileDirectory(), "agents");
 }
 
-export function projectAgentDirectory(projectRoot: string): string {
-    return join(projectRoot, ".vera", "agents");
+export function repoAgentDirectory(repoRoot: string): string {
+    return join(repoRoot, ".vera", "agents");
 }
 
 export interface LoadAgentCatalogOptions extends ParseAgentOptions {
-    readonly projectRoot?: string;
+    readonly repoRoot?: string;
     readonly systemDirectory?: string;
     readonly userDirectory?: string;
-    readonly projectDirectory?: string;
+    readonly repoDirectory?: string;
     readonly registered?: readonly AgentDefinition[];
     readonly pluginRoots?: readonly PluginRoot[];
     readonly pluginCatalog?: PluginCatalog;
@@ -103,19 +103,19 @@ export async function loadAgentCatalog(
             byName.set(agent.definition.name, agent);
         }
     }
-    const projectPath = options.projectDirectory
-        ?? (options.projectRoot === undefined
+    const repoPath = options.repoDirectory
+        ?? (options.repoRoot === undefined
             ? undefined
-            : projectAgentDirectory(options.projectRoot));
+            : repoAgentDirectory(options.repoRoot));
     for (
         const root of [
             {
                 scope: "user" as const,
                 path: options.userDirectory ?? userAgentDirectory(),
             },
-            ...(projectPath === undefined
+            ...(repoPath === undefined
                 ? []
-                : [{ scope: "project" as const, path: projectPath }]),
+                : [{ scope: "project" as const, path: repoPath }]),
         ]
     ) {
         for (const agent of await readRoot(root.path, root.scope, notices, options)) {
@@ -125,7 +125,7 @@ export async function loadAgentCatalog(
                     ? previous.scope
                     : `plugin ${previous.plugin}`;
                 notices.push(
-                    `agent ${agent.definition.name}: ${root.scope} definition shadows the ${previousLabel} one`,
+                    `agent ${agent.definition.name}: ${root.scope === "project" ? "repo" : root.scope} definition shadows the ${previousLabel} one`,
                 );
             }
             byName.set(agent.definition.name, agent);

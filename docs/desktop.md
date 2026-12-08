@@ -171,7 +171,7 @@ window.
   you pick another, and lists no chats. The page asks the host to read the
   folder, so it needs no session: a stopped session is not started and no
   message is sent. With no folder picked it lists what a new chat loads from the
-  home, and no project items. If the host was started before this request existed, the page says
+  home, and no repo items. If the host was started before this request existed, the page says
   `Vera needs a restart to read what this folder loads.` with Retry.
   The toolbar has a search box, a kind control for Plugins, Extensions and
   Skills, an icon-only Reload button, and Add. On Skills, Add offers Create
@@ -260,6 +260,15 @@ window.
     terminal, `vera -p` and the web client never offer notes.
   - Approvals is described under Approvals and questions. Providers and Models
     are described under Models.
+  - Context has the Context limit control, the same global `context_limit` in
+    `config.json` that `/settings` > Overrides > Context limit changes in the
+    terminal. A list offers Auto, 8k, 16k, 32k, 64k, 128k, 200k, 256k and 512k,
+    and a limit already in `config.json` that is not one of those is listed
+    too. Default removes the override, so each model's maximum applies; it is
+    disabled while no override is set. Under the control the page says the
+    current value, whether it is set by you or the shipped default, and whether
+    the engine reads it or not, with the reason when it does not. A change
+    saves at once, with no session open. See Context limits and compaction.
   - Web search lists the web search services Vera tries, in fallback order, or
     says none are connected. Each connected row shows where its key comes from
     (Key saved, Key from the
@@ -312,7 +321,7 @@ window.
 The sidebar's top rows are the page rows: New Chat, Search, Work and Plugins.
 New Chat is always there; the others show when their part of the window is shown.
 A page an extension gives a pane adds a row under these. The Arc section follows
-when Arc is shown and holds Tasks, Todos, Projects and saved task filters. Select
+when Arc is shown and holds Tasks, Todos, Arc projects and saved task filters. Select
 its heading to collapse or expand those rows without leaving the current page.
 The section starts expanded, and the desktop remembers the choice per home. If
 a saved filter is created while the section is collapsed and focus is still in
@@ -483,7 +492,8 @@ Escape closes only the dialog on top.
   200 bytes, and a session that cannot be renamed, and the sheet says which.
 - Session Diagnostics lists the open session's facts (id, title, folder, model,
   queued prompts, open requests; a chat's folder reads `Chat`) and the host's (connection, process id, build,
-  protocol, home, platform). Copy puts them on the clipboard as text.
+  protocol, home, platform). Copy puts them on the clipboard as text. The
+  session menu opens it for the session on screen.
 - Check Vera's Health checks the connection, the protocol version, the session
   list, extensions and providers from what this window knows, with Run again.
   For a full check it suggests `vera doctor` in a terminal and copies it.
@@ -524,8 +534,9 @@ launcher, the tab strip and the saved layout all follow it. The top row holds th
 tabs, a `+` button, and at the right the button that closes the pane. A tab shows
 its kind's icon and title, or the page's title for a Browser tab, and has a close
 button that shows while the pointer is over the tab and on the active tab. The
-same kind can be open multiple times. Chat tabs have no count limit. Other kinds
-are subject to the 16-tab pane limit. Kind limits are shared across both panes:
+same kind can be open multiple times. The right pane has no count limit on Chat
+tabs, and its other kinds are subject to the 16-tab pane limit. The center holds
+a limited number of tabs, Chat tabs included; see Center tab limit. Kind limits are shared across both panes:
 12 Browser tabs, one Subagents tab and up to 3 tabs of an extension page with its
 own pane. A dedicated page kind is titled with the page's label and has the page icon, and its tile and launcher row open the page's list. Generic page tabs open from page links and addresses, not from a tile or launcher row. The Chat kind's
 tile and launcher row are titled Help and start a new Help chat. With no tabs the
@@ -594,6 +605,76 @@ Nine views ship with the app:
   then `Folder` and `None`; the chosen one has a check. Folder groups the list by
   folder. The choice is kept per home in `machine/desktop/sidebar.json` and
   survives a restart.
+
+  When `experimental.projects` is true in Home config, a Projects group sits
+  above the session groups and lists the most recently updated
+  projects with their project icons, titles, status, time, an expand caret and
+  Pin or Unpin buttons. Select the header's title or caret to collapse or
+  expand the group. Its `+` button opens New project, which asks for a title, an
+  optional ask and a folder, creates the project and starts its coordinator in
+  that folder. A failed start keeps the project and the dialog offers Start
+  coordinator with the same project id and the folder shown. A project without
+  a chosen icon shows a generated glyph from its
+  project id, as a subagent does. Hovering a project row reveals its `…`
+  button; its menu holds Change icon…, which opens the same picker as a session
+  row, and the chosen emoji or glyph color is kept in
+  `machine/desktop/session-tags.json` under the project id. Project icons are
+  local to the desktop and are not part of the project record.
+
+  Its first 50 projects load with their session IDs and roles, and
+  `Show more` adds 50 at a time up to 200 projects. Projects past the 200 most
+  recently updated are not listed; the group then ends with `Showing the 200
+  most recently updated of N projects`, where N is the total number of
+  projects. The line is plain text, takes no focus and does nothing when
+  clicked. A project returns to the list when it is updated. A project's
+  coordinator and threads, and their subagents, appear under it and not in the
+  sessions list while its row is drawn: with Projects open (a project past the
+  loaded pages is reached with Show more) or while it is pinned. With Projects
+  closed, an unpinned project's sessions appear in the sessions list, as do
+  those of a project past the 200 cap and a second or later coordinator. A
+  session you pinned yourself stays under Pinned, with its subagents, and also
+  shows under its project; only the sessions list leaves it out. A
+  project with more than 100 sessions is left out of the list, pinned
+  included. A pinned project outside the loaded pages is read by id and still
+  shows under Pinned; one the host no longer has is hidden and its pin stays.
+  The group and its `Show more` stay while more pages exist, even when every
+  loaded project is pinned. The loaded pages reload when the window gains
+  focus, at most once every 30 seconds, and when the session list gains a
+  session newer than the newest row seen, once a second. A reload reads the
+  open pages, including a `Show more` still in flight, builds one list and
+  swaps it in, so the rows stay while it reads, and a failed reload keeps them.
+  A reload asked for during another runs once after it. Collapsing the
+  Projects group drops it to the first 50 projects and cancels a reload; the
+  pinned rows stay, and a reload the collapse cancelled runs when the group
+  opens again. The most recently updated project starts expanded. An expanded
+  project shows up to 25 thread rows, and `Show more` adds 25. A project is
+  Waiting on you when any of its sessions waits, otherwise Working when any
+  works, otherwise Idle. Thread rows show the session title, status and time,
+  or the first eight characters of the session ID when the session has no live
+  row. A thread or coordinator missing from the loaded session rows is read by
+  id, so its title still shows. Each visible id is read once per expansion; an
+  unresolved id is retried when the list changes (Show more projects, a pin
+  change or a reload), and after the project collapses and expands. Names
+  stay only while their project is expanded and on screen, except that a
+  pinned project keeps its names when the Projects group closes. Project pins
+  are kept like session pins; expansion and thread page size last while the
+  window is open.
+
+  Clicking a project opens its first coordinator, and clicking a thread opens
+  that session. Either opens Artifacts in the center for the session and its
+  Chat tab in the right pane, opening the pane if it was hidden. A tab already
+  showing that session is focused instead of duplicated. A Chat tab already
+  open in the center stays where it sits and is not brought to the front,
+  while one in the right pane is. Artifacts opens even when the window has no
+  Artifacts page yet, and the frame shows its own state: loading, not available
+  with the reason, or not found. A project with no coordinator opens nothing. A thread's opening message from
+  its coordinator is a card headed `Brief from coordinator` that holds the
+  brief text and a `Project description` chip; the chip opens the project's
+  `description.md` with the system's default application. Long words in a
+  message wrap, and the chat does not scroll sideways. A session-only Artifacts page shows the session's
+  newest artifact and switches among that session's artifacts; with none it
+  shows `No artifacts yet. An artifact appears here when an agent writes one
+  with artifact_write.`
 
   Under Folder, a group's heading is the last segment of the folder path, or
   `No folder` when a session has none. Hovering the heading shows the full path.
@@ -786,6 +867,51 @@ old center content the active center tab, even above kind limits. A tab saved fo
 a kind that is not registered is ignored, and a tab list that cannot be read is
 dropped.
 
+### Center tab limit
+
+The center holds at most 4 tabs, and 1 tab while the center shows a project's
+coordinator. Chat tabs count. Set the limits in Home config, as whole numbers from
+1 to 16:
+
+```json
+"desktop": { "centerTabs": { "max": 4, "projectMax": 1 } }
+```
+
+`max` is the limit outside a project and `projectMax` the limit in one. A value
+that is missing or is not a whole number from 1 to 16 takes its default. The host
+starts anyway and names the field in a config warning, and the desktop uses the
+default for that key. The desktop reads the setting when it starts.
+
+A full center is not a refusal. A new tab, a navigation to another page or session,
+a reopened tab or a tab moved in from the right pane takes the place of the least
+recently used tab that is not shown, at its position. Cmd+Shift+T reopens the
+replaced tab like a closed one. A tab moved in from the right pane swaps with that
+tab, which goes to the pane the moved tab came from. With a limit of 1, the new tab replaces the only
+tab. The right pane is not governed by these limits, and a kind's own limit still
+applies. Browser pages that a site opens go to the right pane while the center is full.
+When `projectMax` is larger than `max`, a center that kept more tabs in a project
+is cut down to `max` by the first open or move into it outside a project, which
+replaces its least recently used tabs; Cmd+Shift+T reopens them.
+
+Some kinds have their own limit across both panes: 12 Browser tabs, one Subagents
+tab, and up to 3 tabs of an extension page with its own pane. That limit is separate
+from the center limit and does not replace tabs. When a kind is at its limit, no new
+tab of that kind opens, even with room in the center, until you close one of that
+kind. For Browser, the tile and launcher row are disabled and a page a site tries to
+open is refused. Close a tab of that kind to open another.
+
+The window counts as in a project while the center shows the coordinator chat of a
+project that the sidebar has loaded. There, once the center holds its limit, a new tab
+or navigation opens in the right pane, opening it if it was hidden, and the center
+keeps its page. Settings opens only in the center, so it takes the place of the
+center tab. Moving a tab to a full project center does nothing.
+
+When the center limit is 1 and the center holds one tab, the center shows no tab
+strip and no `+` button. A saved layout whose center still holds more tabs than the
+larger of the two limits, once chat tabs that cannot be restored are gone, keeps the
+shown tab and the most recently used others when the window opens; the next change to
+the layout saves it.
+
 ## Showing parts of the window
 
 Optional parts of the window have one setting each, in Settings > Show. A
@@ -840,10 +966,11 @@ something to show. They offer On and Off, and an `auto` in the file for one of
 them reads as its default:
 
 - Browser, On by default.
+- Session Diagnostics, On by default.
 - Reasoning, Off by default; see Showing reasoning.
-- For developers: Devices, Tour, Coverage, Session Diagnostics, Model Failures,
-  Configuration Files, Standing Nudges, Extensions and Host build. Each is Off in
-  the packaged app and On when the window runs from a source checkout.
+- For developers: Devices, Tour, Coverage, Model Failures, Configuration Files,
+  Standing Nudges, Extensions and Host build. Each is Off in the packaged app
+  and On when the window runs from a source checkout.
 
 ## Session view
 
@@ -920,6 +1047,30 @@ right. Under each message:
   composer as a Markdown quote with the caret under it, and `Rewind or Fork…`,
   which opens the same sheet as the session menu. A subagent's conversation in
   the Subagents tab has no `…` button.
+
+Your saved prompts have `Fork from here`, `Rewind to here` and `Edit` actions,
+including prompts loaded by scrolling back. Fork opens a new conversation before
+that prompt, with its text in the composer; the original conversation is not
+changed. Images on that prompt are not copied to the new composer.
+
+Rewind previews how many messages stay and are set aside, then asks for
+confirmation. The selected prompt is added to the composer without replacing
+an existing draft. Edit opens the prompt in place and shows how many later
+messages will be set aside. Save or Enter asks `Rewind and send this edit?`,
+then rewinds and sends the edited text; Shift+Enter adds a line in the editor,
+and Cancel or Escape leaves the conversation unchanged. Checking `Don't show
+again` in that confirmation sends later edits without asking; the choice is
+kept in the window's local storage under `vera.edit-confirm`, and removing
+that key in developer tools turns the confirmation back on. If the
+conversation changes before Save, the editor checks again and shows the new
+count before another Save. You can type while the preview is loading. If it
+fails, the editor keeps your text and offers `Retry preview`; a failed rewind
+preview shows a notice.
+Rewind and Edit do not roll back files, and are unavailable for prompts with
+images. All three actions wait while a turn, queued prompt or request is pending.
+If an edited message cannot be confirmed as sent after rewinding, its text is
+added to that session's composer with a notice. This recovery is kept in memory
+and does not survive an app restart.
 
 The page stays at the bottom as new steps arrive unless you have scrolled up.
 It opens with the newest page of history; `Show earlier messages` at the top
@@ -1202,7 +1353,7 @@ own title instead of a question, or for a script that shows in full. The
 classifier's risk and any warning stay above the answers.
 
 A card warns `Deleted files don't go to the Trash.` when the call includes a
-delete action, and `This is outside the project folder.` when it includes a
+delete action, and `This is outside the repo folder.` when it includes a
 write outside the workspace. A delete outside the workspace alone gets only
 the first warning; both appear only when separate actions include a delete and
 an outside write.
@@ -1654,6 +1805,8 @@ The session menu (the `…` button) has:
   `Compact` while one runs does nothing.
 - `Subagents`, which shows the Subagents tab in the right pane and opens the
   pane if it is closed. The tab is described below.
+- `Session Diagnostics…`, which opens the Session Diagnostics sheet for the
+  session on screen. Copy puts the report on the clipboard.
 
 The session's subagents pill shows how many subagents and background agents are
 running. It opens the Subagents sheet, which lists the subagents with their

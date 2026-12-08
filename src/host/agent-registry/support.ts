@@ -335,7 +335,7 @@ export interface AgentRegistryOptions {
     readonly modelMiddleware?: readonly import("../../sdk/model-middleware.ts").SourcedModelMiddleware[];
     readonly createAdapter: (
         provider?: string,
-        projectRoot?: string,
+        repoRoot?: string,
         captureFailedRequest?: FailedRequestCapture,
     ) => ModelAdapter;
     readonly createFailedRequestCapture?: (
@@ -344,7 +344,7 @@ export interface AgentRegistryOptions {
     readonly credentialFingerprint?: (provider: string) => string | undefined;
     readonly workerAdapterSpec?: (context: {
         readonly provider: string;
-        readonly projectRoot: string;
+        readonly repoRoot: string;
         readonly sessionId: string;
     }) => WorkerAdapterSpec;
     readonly maxConcurrentWorkers?: number;
@@ -355,7 +355,7 @@ export interface AgentRegistryOptions {
     readonly approvalMode: ApprovalMode;
     readonly maxConcurrentBackgroundAgents?: number;
     readonly modelFallback?: ModelFallbackPolicy;
-    readonly createEffortPool?: (projectRoot: string) => EffortPool;
+    readonly createEffortPool?: (repoRoot: string) => EffortPool;
     readonly reviewer?: ToolReviewerSettings;
     readonly readReviewer?: () => ToolReviewerSettings | undefined;
     readonly reviewers?: Readonly<Record<string, ToolReviewerSettings>>;
@@ -392,7 +392,7 @@ export interface AgentRegistryOptions {
     readonly refreshCatalog?: (
         provider: string,
     ) => Promise<readonly SuggestedModel[] | undefined>;
-    readonly readPool?: (projectRoot?: string) => readonly PooledModel[];
+    readonly readPool?: (repoRoot?: string) => readonly PooledModel[];
     readonly sessionPathForId?: (agentId: string) => string;
     readonly eventLogPathForId?: (agentId: string, cwd: string) => string;
     readonly modelFailureLedger?: ModelFailureLedger;
@@ -421,16 +421,22 @@ export interface AgentRegistryOptions {
     readonly namePoolEntry?: (
         entry: { readonly provider: string; readonly model: string },
         name: string | null,
-        projectRoot: string,
+        repoRoot: string,
     ) => boolean | Promise<boolean>;
     readonly movePoolEntry?: (
         entry: { readonly provider: string; readonly model: string },
         delta: number,
-        projectRoot: string,
+        repoRoot: string,
     ) => boolean | Promise<boolean>;
     readonly updateApprovalDefault?: (mode: ApprovalMode) => unknown;
     readonly trashSessionArtifacts?: (artifacts: SessionArtifacts) => Promise<void>;
     readonly extensionTools?: readonly RegisteredTool[];
+    /** Calls one of the projects extension's requests from the host that runs the session. */
+    readonly projectRequest?: (
+        name: string,
+        payload: import("../../sdk/json.ts").JsonValue,
+        signal: AbortSignal,
+    ) => Promise<import("../../sdk/json.ts").JsonValue>;
     readonly extensionToolsForSession?: (
         sessionId: string,
         isActive: () => boolean,
@@ -459,7 +465,7 @@ export interface AgentRegistryOptions {
         context: { readonly sessionId: string; readonly workspace: string },
     ) => PrepareModelRequest;
     readonly subagentModel?: SpawnModelDefault;
-    readonly readPolicy?: (projectRoot?: string) => SubagentPoolPolicy;
+    readonly readPolicy?: (repoRoot?: string) => SubagentPoolPolicy;
     readonly cacheDir?: string;
     /** The catalog options in force now, so a setup draft is read before it is saved. */
     readonly catalogOptions?: () => EffectiveCatalogOptions;
@@ -492,6 +498,10 @@ export type CloseDescendantTreeResult =
 
 export interface CreateRegisteredAgentOptions {
     readonly id?: string;
+    /** Selects this agent before the first prompt, for sessions the host starts itself. */
+    readonly agentName?: string;
+    /** The session name to write, for sessions the host starts itself. */
+    readonly title?: string;
     /** Omitted for a chat: the session works in its own folder beside the session file. */
     readonly workspace?: string;
     readonly sessionPath?: string;

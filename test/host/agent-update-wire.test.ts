@@ -76,6 +76,18 @@ test("history and pages skip unknown entries but reject malformed known entries"
         .toBeUndefined();
 });
 
+test("host wire carries a thread brief on a user prompt and a user history entry", () => {
+    const brief = { descriptionPath: "/home/crow/description.md" };
+    const prompt = { type: "user_prompt" as const, content: "Do the work.", brief, seq: 3 };
+    expect(parseAgentUpdate(prompt)).toEqual(prompt);
+    expect(parseAgentUpdate({ ...prompt, brief: { descriptionPath: "" } })).toBeUndefined();
+    expect(parseAgentUpdate({ ...prompt, brief: "path" })).toBeUndefined();
+    const history = { type: "history" as const, seq: 1, entries: [{ kind: "user" as const, text: "Do the work.", brief }] };
+    expect(parseAgentUpdate(history)).toEqual(history);
+    expect(parseAgentUpdate({ ...history, entries: [{ kind: "user", text: "Do the work.", brief: {} }] }))
+        .toBeUndefined();
+});
+
 test("host wire carries streamed reasoning and rejects a missing text field", () => {
     const thinking = {
         type: "assistant_thinking" as const,
@@ -199,6 +211,17 @@ test("host wire validates withdrawn prompts", () => {
     expect(parseAgentUpdate({ ...withdrawn, content: 4 })).toBeUndefined();
     expect(parseAgentUpdate({ ...withdrawn, attachmentIds: [""] })).toBeUndefined();
     expect(parseAgentUpdate({ ...withdrawn, attachmentIds: "image-1" })).toBeUndefined();
+    const forwarded = { content: "the tide turns at noon", from: "project_chat" as const };
+    const withForwarded = { ...withdrawn, forwarded };
+    expect(parseAgentUpdate(withForwarded)).toEqual(withForwarded);
+    const withSource = { ...withForwarded, sourceAgentId: "coordinator-1" };
+    expect(parseAgentUpdate(withSource)).toEqual(withSource);
+    expect(parseAgentUpdate({ ...withForwarded, sourceAgentId: "" })).toBeUndefined();
+    expect(parseAgentUpdate({ ...withdrawn, forwarded: { content: "words" } })).toBeUndefined();
+    expect(parseAgentUpdate({
+        ...withdrawn,
+        forwarded: { content: 4, from: "project_chat" },
+    })).toBeUndefined();
 });
 
 test("@core withdrawal notices carry a valid request ID across the wire", () => {

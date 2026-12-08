@@ -37,7 +37,7 @@ test.each(["async_subagent", "subagent"] as const)("@core %s uses its host-known
         return { path, account: "bird", place: "ship", fileIdentity: { device: 0, inode: 0 }, store, setPlace() {}, close: () => store.close() };
     });
     const extensions = await startExtensionRegistry({
-        extensions: includedExtensionConfigs([]).filter((entry) => entry.path.endsWith("/core-extensions/arc")),
+        extensions: includedExtensionConfigs({}).filter((entry) => entry.path.endsWith("/core-extensions/arc")),
         storageRoots: { profile: home, machine: home },
     });
     extensions.bindHost({ arcTool: (name, input, id, signal) => executeArcTool(owner, name, input, id, signal) } as ExtensionHostServices);

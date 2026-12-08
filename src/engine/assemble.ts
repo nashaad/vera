@@ -1,6 +1,6 @@
 import type { ModelTool } from "../model/types.ts";
 import type { MemorySnapshot } from "./memory.ts";
-import type { ProjectInstructionSnapshot } from "./project-instructions.ts";
+import type { InstructionSnapshot } from "./repo-instructions.ts";
 import type { RuleSnapshot } from "./rules.ts";
 import {
     collectBuiltInPromptContributions,
@@ -17,8 +17,8 @@ export interface AssembleSystemPromptInput {
     readonly notesOffer?: boolean;
     readonly scratchDir?: string;
     readonly date: Date;
-    readonly userInstructions?: ProjectInstructionSnapshot;
-    readonly projectInstructions?: ProjectInstructionSnapshot;
+    readonly userInstructions?: InstructionSnapshot;
+    readonly projectInstructions?: InstructionSnapshot;
     readonly rules?: RuleSnapshot;
     readonly memory?: MemorySnapshot;
     readonly disabledContributions?: readonly string[];
@@ -26,6 +26,7 @@ export interface AssembleSystemPromptInput {
     readonly contributionOrder?: readonly string[];
     readonly additionalContextualContributions?: readonly PromptContribution[];
     readonly agentInstructions?: string;
+    readonly isSubagent?: boolean;
 }
 
 export interface AssembleStableSystemPromptInput {
@@ -38,12 +39,13 @@ export interface AssembleStableSystemPromptInput {
     /** Which contributions render, and in what order. Absent uses the built-in order. */
     readonly contributionOrder?: readonly string[];
     readonly agentInstructions?: string;
+    readonly isSubagent?: boolean;
 }
 
 export interface AssembleContextualSystemPromptInput {
     readonly date: Date;
-    readonly userInstructions?: ProjectInstructionSnapshot;
-    readonly projectInstructions?: ProjectInstructionSnapshot;
+    readonly userInstructions?: InstructionSnapshot;
+    readonly projectInstructions?: InstructionSnapshot;
     readonly rules?: RuleSnapshot;
     readonly memory?: MemorySnapshot;
     readonly disabledContributions?: readonly string[];

@@ -1,14 +1,20 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-import { NO_PINS, parsePins, togglePin, type SavedPins } from "../protocol/pins.ts";
+import { NO_PINS, parsePins, togglePin, toggleProjectPin as toggleProjectPinInSaved, type SavedPins } from "../protocol/pins.ts";
+
+interface EarlyToggle {
+    readonly list: "sessions" | "projects";
+    readonly id: string;
+}
 
 let pins: SavedPins = NO_PINS;
 let loading: Promise<void> | undefined;
 // Toggles made before the file is read are replayed over what it holds.
-let early: string[] = [];
+let early: EarlyToggle[] = [];
 let loaded = false;
 // The row whose Pin the sidebar moves focus to once the change renders.
 let focusAfter: string | undefined;
+let focusAfterProject: string | undefined;
 const listeners = new Set<() => void>();
 
 function publish(next: SavedPins): void {
@@ -33,7 +39,12 @@ function load(): void {
         .then((saved) => parsePins(saved) ?? NO_PINS, () => NO_PINS)
         .then((saved) => {
             loaded = true;
-            const replayed = early.reduce(togglePin, saved);
+            const replayed = early.reduce(
+                (current, toggle) => toggle.list === "projects"
+                    ? toggleProjectPinInSaved(current, toggle.id)
+                    : togglePin(current, toggle.id),
+                saved,
+            );
             if (early.length > 0) bridge.savePins(replayed);
             early = [];
             publish(replayed);
@@ -44,10 +55,22 @@ export function isPinned(id: string): boolean {
     return pins.sessions.includes(id);
 }
 
+export function isProjectPinned(id: string): boolean {
+    return pins.projects.includes(id);
+}
+
 export function toggleSessionPin(id: string): void {
     const next = togglePin(pins, id);
     focusAfter = id;
-    if (!loaded) early.push(id);
+    if (!loaded) early.push({ list: "sessions", id });
+    else window.veraDesktop?.savePins(next);
+    publish(next);
+}
+
+export function toggleProjectPin(id: string): void {
+    const next = toggleProjectPinInSaved(pins, id);
+    focusAfterProject = id;
+    if (!loaded) early.push({ list: "projects", id });
     else window.veraDesktop?.savePins(next);
     publish(next);
 }
@@ -59,7 +82,18 @@ export function takePinFocus(): string | undefined {
     return id;
 }
 
+export function takeProjectPinFocus(): string | undefined {
+    const id = focusAfterProject;
+    focusAfterProject = undefined;
+    return id;
+}
+
 export function usePinnedSessions(): readonly string[] {
     useEffect(load, []);
     return useSyncExternalStore(subscribe, () => pins.sessions);
+}
+
+export function usePinnedProjects(): readonly string[] {
+    useEffect(load, []);
+    return useSyncExternalStore(subscribe, () => pins.projects);
 }

@@ -1,11 +1,11 @@
 import { basename } from "node:path";
 
 import {
-    PROJECT_INSTRUCTION_FILENAMES,
+    REPO_INSTRUCTION_FILENAMES,
     USER_INSTRUCTION_FILENAMES,
-} from "./project-instructions.ts";
+} from "./repo-instructions.ts";
 import type { MemorySnapshot } from "./memory.ts";
-import type { ProjectInstructionSnapshot } from "./project-instructions.ts";
+import type { InstructionSnapshot } from "./repo-instructions.ts";
 import { alwaysOnRules, type RuleScope, type RuleSnapshot } from "./rules.ts";
 
 export type ContextPartScope =
@@ -33,8 +33,8 @@ export interface ContextProjectionPart {
 }
 
 export function contextContributionParts(input: {
-    readonly userInstructions?: ProjectInstructionSnapshot;
-    readonly projectInstructions?: ProjectInstructionSnapshot;
+    readonly userInstructions?: InstructionSnapshot;
+    readonly repoInstructions?: InstructionSnapshot;
     readonly rules?: RuleSnapshot;
     readonly memory?: MemorySnapshot;
     readonly agentName?: string;
@@ -49,13 +49,13 @@ export function contextContributionParts(input: {
     if (user.length > 0) {
         parts["core.user-instructions"] = user;
     }
-    const project = instructionParts(
-        input.projectInstructions,
+    const repo = instructionParts(
+        input.repoInstructions,
         "project",
-        PROJECT_INSTRUCTION_FILENAMES,
+        REPO_INSTRUCTION_FILENAMES,
     );
-    if (project.length > 0) {
-        parts["core.project-instructions"] = project;
+    if (repo.length > 0) {
+        parts["core.project-instructions"] = repo;
     }
     for (const scope of ["user", "project"] as const) {
         const seeds = ruleParts(input.rules, scope);
@@ -100,7 +100,7 @@ export function apportionPartTokens(
 }
 
 function instructionParts(
-    snapshot: ProjectInstructionSnapshot | undefined,
+    snapshot: InstructionSnapshot | undefined,
     scope: "user" | "project",
     rootNames: readonly string[],
 ): readonly ContextPartSeed[] {

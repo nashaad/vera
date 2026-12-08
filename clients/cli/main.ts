@@ -1417,7 +1417,7 @@ export async function runHostlessPrint(request: {
     let provider: string | undefined;
     let model: string | undefined;
     if (request.model !== undefined) {
-        const pool = loadPoolFile({ projectRoot: request.workspace }).merged;
+        const pool = loadPoolFile({ repoRoot: request.workspace }).merged;
         const bound = resolveBoundModelRef(pool, request.model);
         if (bound === undefined) {
             return {
@@ -2022,7 +2022,7 @@ function closeRejectionText(
 }
 
 async function listPool(workspace: string): Promise<string> {
-    const pool = loadPoolFile({ projectRoot: workspace }).merged;
+    const pool = loadPoolFile({ repoRoot: workspace }).merged;
     return Object.entries(pool.models)
         .filter(([, entry]) => isCuratedPoolEntry(entry))
         .map(([id, entry]) => {
@@ -2078,7 +2078,7 @@ function poolAdmissionStep(step: PoolAdmissionStep): string {
 }
 
 async function removePoolRef(workspace: string, ref: string): Promise<void> {
-    const pool = loadPoolFile({ projectRoot: workspace }).merged;
+    const pool = loadPoolFile({ repoRoot: workspace }).merged;
     const id = resolvePoolRef(pool, ref);
     if (id === undefined) {
         throw new Error(`Model "${ref}" is not in your library`);

@@ -168,7 +168,7 @@ export function ArcProjectsPage<Key, Filter, Query>({
     return <div ref={pageRoot} className="arc-page-scroll">
         <main className="arc-page">
             <header className="arc-heading">
-                <h1 ref={heading} tabIndex={-1}>Projects</h1>
+                <h1 ref={heading} tabIndex={-1}>Arc projects</h1>
                 <div className="actions">
                     <ArcDisplay page="projects" value={display} onChange={onDisplayChange} queryUnavailableReason={unavailable} boardUnavailableReason={boardUnavailableReason} />
                     <button

@@ -1,5 +1,6 @@
 import type { ArcOperationParams, ArcOperationErrorCode } from "../../../../packages/arc/src/index.ts";
 import type { VeraPageArea } from "../../../../src/sdk/annex-page-open.ts";
+import type { CenterTabsConfig } from "../layout/center-config.ts";
 import type { DesktopArcOperation } from "./arc-operations.ts";
 import type {
     ArtifactListResult,
@@ -21,6 +22,7 @@ import type { IncludedExtensionsResult } from "./included-extensions.ts";
 import type { DesktopFlags, FlagPatch } from "../state/desktopFlags.ts";
 import type { SessionPane } from "./panes.ts";
 import type { SavedPins } from "./pins.ts";
+import type { ProjectRequestName, ProjectsResult, StartProjectCoordinatorResult } from "./projects.ts";
 import type { SavedSessionTags, SessionIcon, SessionTagColor } from "./session-tags.ts";
 import type { MoveSessionOutcome } from "./sessionMove.ts";
 import type { SidebarSettings } from "./sidebarSettings.ts";
@@ -398,6 +400,12 @@ export interface DesktopBridge {
     dismissAllCutShort(): Promise<boolean>;
     reportCutShortOpened(agentId: string): void;
     arc<N extends DesktopArcOperation>(name: N, params: ArcOperationParams[N]): Promise<DesktopArcResult<N>>;
+    // The host's project records; the page parses the reply.
+    // Absent when experimental.projects is off.
+    // `desktop.centerTabs` from Home config, read when the desktop started.
+    readonly centerTabs?: CenterTabsConfig;
+    projects?(name: ProjectRequestName, payload: Record<string, unknown>): Promise<ProjectsResult<unknown>>;
+    startProjectCoordinator?(projectId: string, workspace: string): Promise<StartProjectCoordinatorResult>;
     captureFeedback(): Promise<string | undefined>;
     saveFeedback(request: FeedbackSaveRequest): Promise<FeedbackSaveResult>;
     readonly platform: string;
@@ -453,6 +461,8 @@ export interface DesktopBridge {
     setProviderEnabled(provider: string, enabled: boolean, workspace?: string): Promise<HostModelsResult>;
     // Adds a model to the shortlist, removes it, or probes it with a live request.
     operateModel(operation: ModelOperationKind, provider: string, model: string, workspace?: string): Promise<ModelOperationResult>;
+    // Sets the global context limit in tokens, or removes the override with null. The answer is the host's settings after the write.
+    setContextLimit(tokens: number | null, workspace?: string): Promise<HostModelsResult>;
     // The home's model assignments, read from its config.json by the shell rather than the host.
     readAssignments(): Promise<AssignmentsResult>;
     // Which included extensions config.json turns off. Each call runs one short task process.
