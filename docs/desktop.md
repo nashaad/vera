@@ -1057,7 +1057,9 @@ an existing draft. Edit opens the prompt in place and shows how many later
 messages will be set aside. Save or Enter asks `Rewind and send this edit?`,
 then rewinds and sends the edited text; Shift+Enter adds a line in the editor,
 and Cancel or Escape leaves the conversation unchanged. Checking `Don't show
-again` in that confirmation sends later edits without asking. If the
+again` in that confirmation sends later edits without asking; the choice is
+kept in the window's local storage under `vera.edit-confirm`, and removing
+that key in developer tools turns the confirmation back on. If the
 conversation changes before Save, the editor checks again and shows the new
 count before another Save. You can type while the preview is loading. If it
 fails, the editor keeps your text and offers `Retry preview`; a failed rewind
