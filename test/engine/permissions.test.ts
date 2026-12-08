@@ -3095,7 +3095,7 @@ test("a custom mode can deny a host and allow its subdomains", () => {
     ).behavior).toBe("deny");
 });
 
-test("@core auto allows a write in a worktree nested under the workspace and still asks for a sibling", () => {
+test("@core auto allows a write in a worktree nested under the workspace and sends a sibling to the reviewer", () => {
     const repo = repository();
     const nested = addWorktree(repo, "nested");
     const session = addWorktree(repo, "session");
@@ -3114,8 +3114,8 @@ test("@core auto allows a write in a worktree nested under the workspace and sti
         );
 
     expect(write(repo, join(nested, "src", "new.ts")).behavior).toBe("allow");
-    expect(write(session, join(nested, "src", "new.ts")).behavior).toBe("ask");
-    expect(write(repo, join(outside, "src", "new.ts")).behavior).toBe("ask");
+    expect(write(session, join(nested, "src", "new.ts")).behavior).toBe("review");
+    expect(write(repo, join(outside, "src", "new.ts")).behavior).toBe("review");
 });
 
 test("web fetch is allowed in ask and auto and refused in readonly", () => {

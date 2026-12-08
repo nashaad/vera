@@ -39,7 +39,7 @@ beforeAll(async () => {
 
 afterEach(removeGitRepositories);
 
-test("@core auto asks, not the reviewer, for a write from a worktree session into the main checkout", () => {
+test("@core auto sends a write from a worktree session into the main checkout to the reviewer", () => {
     const repo = repository();
     const session = addWorktree(repo, "a");
     const sibling = addWorktree(repo, "b");
@@ -50,13 +50,13 @@ test("@core auto asks, not the reviewer, for a write from a worktree session int
     );
 
     expect(write("auto", session, join(session, "src", "new.ts"))).toBe("allow");
-    expect(write("auto", session, join(repo, "src", "new.ts"))).toBe("ask");
-    expect(write("auto", session, join(sibling, "src", "new.ts"))).toBe("ask");
+    expect(write("auto", session, join(repo, "src", "new.ts"))).toBe("review");
+    expect(write("auto", session, join(sibling, "src", "new.ts"))).toBe("review");
     expect(write("auto", repo, join(repo, "src", "new.ts"))).toBe("allow");
     expect(write("auto", repo, join(sibling, "src", "new.ts"))).toBe("allow");
-    expect(write("auto", repo, join(outside, "src", "new.ts"))).toBe("ask");
-    expect(write("auto", session, join(outside, "src", "new.ts"))).toBe("ask");
-    expect(write("auto", session, join(repo, "src", "a.ts"), "edit")).toBe("ask");
+    expect(write("auto", repo, join(outside, "src", "new.ts"))).toBe("review");
+    expect(write("auto", session, join(outside, "src", "new.ts"))).toBe("review");
+    expect(write("auto", session, join(repo, "src", "a.ts"), "edit")).toBe("review");
 });
 
 test("@core a write into another worktree asks under ask and is still allowed in full_access", () => {
@@ -90,7 +90,7 @@ test("@core a write into a worktree nested under the workspace is a workspace wr
     expect(write("full_access", repo, target)).toBe("allow");
     expect(write("readonly", repo, target)).toBe("deny");
     expect(write("auto", nested, target)).toBe("allow");
-    expect(write("auto", nested, join(repo, "src", "a.ts"))).toBe("ask");
+    expect(write("auto", nested, join(repo, "src", "a.ts"))).toBe("review");
 });
 
 test("@core a shell write into another worktree follows the same rule as a file write", () => {
@@ -106,18 +106,18 @@ test("@core a shell write into another worktree follows the same rule as a file 
     const redirect = (mode: Mode, workspace: string, target: string) =>
         shell(mode, workspace, `printf x > ${target}`);
 
-    expect(redirect("auto", session, join(repo, "out.txt"))).toBe("ask");
-    expect(redirect("auto", session, join(sibling, "out.txt"))).toBe("ask");
+    expect(redirect("auto", session, join(repo, "out.txt"))).toBe("review");
+    expect(redirect("auto", session, join(sibling, "out.txt"))).toBe("review");
     expect(redirect("auto", repo, join(nested, "out.txt"))).toBe("allow");
-    expect(redirect("auto", repo, join(outside, "out.txt"))).toBe("ask");
+    expect(redirect("auto", repo, join(outside, "out.txt"))).toBe("review");
     expect(redirect("auto", session, join(session, "out.txt"))).toBe("allow");
     expect(redirect("auto", session, join(repo, "..", "elsewhere", "out.txt"))).toBe("review");
     expect(redirect("ask", session, join(repo, "out.txt"))).toBe("ask");
     expect(redirect("full_access", session, join(repo, "out.txt"))).toBe("allow");
     expect(shell("auto", session, "printf x > out.txt")).toBe("allow");
-    expect(shell("auto", session, `rm ${join(repo, "src", "a.ts")}`)).toBe("ask");
+    expect(shell("auto", session, `rm ${join(repo, "src", "a.ts")}`)).toBe("review");
     expect(shell("auto", repo, `rm ${join(nested, "src", "a.ts")}`)).toBe("review");
-    expect(shell("auto", repo, `rm ${join(outside, "src", "a.ts")}`)).toBe("ask");
+    expect(shell("auto", repo, `rm ${join(outside, "src", "a.ts")}`)).toBe("review");
     expect(shell("auto", session, `rm ${join(repo, "..", "elsewhere", "a.ts")}`)).toBe("review");
     expect(shell("auto", session, `cat ${join(repo, "src", "a.ts")}`)).toBe("allow");
 });
@@ -188,7 +188,7 @@ test("@core a symlink under the workspace that points to a worktree elsewhere st
     const target = join(repo, ".worktrees", "escape", "src", "a.ts");
 
     expect(workspaceScope(target, repo)).toBe("outside_workspace");
-    expect(write("auto", repo, join(dirname(target), "new.ts"))).toBe("ask");
+    expect(write("auto", repo, join(dirname(target), "new.ts"))).toBe("review");
 });
 
 test("@core a path in a nested worktree through .. follows its resolved location", () => {
@@ -223,7 +223,7 @@ test("@core worktree names that share a prefix are separate checkouts", () => {
     const fix2 = addWorktreeAt(repo, "fix2", join(repo, ".worktrees", "fix2"));
 
     expect(workspaceScope(fix2, fix)).toBe("outside_workspace");
-    expect(write("auto", fix, join(fix2, "src", "new.ts"))).toBe("ask");
+    expect(write("auto", fix, join(fix2, "src", "new.ts"))).toBe("review");
     expect(write("auto", repo, join(fix, "src", "new.ts"))).toBe("allow");
     expect(write("auto", repo, join(fix2, "src", "new.ts"))).toBe("allow");
 });
@@ -240,7 +240,7 @@ test("@core a worktree nested inside a linked worktree is inside from that workt
     expect(workspaceScope(inner, sibling)).toBe("outside_workspace");
     expect(write("auto", repo, target)).toBe("allow");
     expect(write("auto", outer, target)).toBe("allow");
-    expect(write("auto", sibling, target)).toBe("ask");
+    expect(write("auto", sibling, target)).toBe("review");
 });
 
 test("@core a relative path resolves against the workspace root", () => {
@@ -298,11 +298,11 @@ test("@core a workspace subfolder keeps its own checkout inside and the others o
     expect(workspaceScope(join(folder, "a.ts"), folder)).toBe("workspace");
     expect(workspaceScope(join(session, "other.ts"), folder)).toBe("outside_workspace");
     expect(write("auto", folder, join(session, "other.ts"))).toBe("review");
-    expect(write("auto", folder, join(repo, "src", "new.ts"))).toBe("ask");
+    expect(write("auto", folder, join(repo, "src", "new.ts"))).toBe("review");
     expect(workspaceScope(nested, folder)).toBe("workspace");
     expect(write("auto", folder, join(nested, "src", "new.ts"))).toBe("allow");
     expect(workspaceScope(checkoutOnly, folder)).toBe("outside_workspace");
-    expect(write("auto", folder, join(checkoutOnly, "src", "new.ts"))).toBe("ask");
+    expect(write("auto", folder, join(checkoutOnly, "src", "new.ts"))).toBe("review");
 });
 
 test("@core reviewer path facts keep a worktree nested in the workspace inside", async () => {
@@ -323,25 +323,21 @@ test("@core reviewer path facts keep a worktree nested in the workspace inside",
     expect(facts[0]?.scope).toBe("workspace");
 });
 
-test("the auto rule travels in the permission inspection", () => {
+test("the auto inspection carries no other-worktree ask rule", () => {
     const inspection = inspectPermissions("auto");
 
     expect(isPermissionInspection(inspection)).toBe(true);
-    expect(inspection?.selected.rules).toContainEqual({
-        name: "routine.other_worktree_write",
-        when: { verb: "write", otherWorktree: true },
-        then: "ask",
-    });
-    expect(inspection?.selected.rules).toContainEqual({
-        name: "routine.other_worktree_delete",
-        when: { verb: "delete", otherWorktree: true },
-        then: "ask",
-    });
-    expect(BUILT_IN_PERMISSION_MODES.ask.rules.map((rule) => rule.name))
-        .not.toContain("routine.other_worktree_write");
+    expect(inspection?.selected.rules).toEqual(
+        BUILT_IN_PERMISSION_MODES.auto.rules,
+    );
+    for (const mode of ["ask", "auto"] as const) {
+        const names = BUILT_IN_PERMISSION_MODES[mode].rules.map((rule) => rule.name);
+        expect(names).not.toContain("routine.other_worktree_write");
+        expect(names).not.toContain("routine.other_worktree_delete");
+    }
 });
 
-test("a broad rule allow does not lift the other-worktree ask", () => {
+test("a broad rule allow does not skip the other-worktree review in auto and ask still asks", () => {
     const repo = repository();
     const session = addWorktree(repo, "a");
     const sibling = addWorktree(repo, "b");
@@ -352,9 +348,8 @@ test("a broad rule allow does not lift the other-worktree ask", () => {
         then: "allow",
     }];
 
-    for (const mode of ["ask", "auto"] as const) {
-        expect(decideWithRules(mode, session, target, broad)).toBe("ask");
-    }
+    expect(decideWithRules("ask", session, target, broad)).toBe("ask");
+    expect(decideWithRules("auto", session, target, broad)).toBe("review");
 
     // Always on that prompt still covers the path it named.
     const always: readonly PermissionPreference[] = [{
@@ -363,9 +358,10 @@ test("a broad rule allow does not lift the other-worktree ask", () => {
         createdAt: "2026-11-14T00:00:00.000Z",
     }];
     expect(decideWithRules("auto", session, target, broad, always)).toBe("allow");
+    expect(decideWithRules("ask", session, target, broad, always)).toBe("allow");
 });
 
-test("no rule allow lifts the other-worktree ask", () => {
+test("a rule allow does not skip the other-worktree review in auto and ask still asks", () => {
     const repo = repository();
     const session = addWorktree(repo, "a");
     const sibling = addWorktree(repo, "b");
@@ -376,10 +372,17 @@ test("no rule allow lifts the other-worktree ask", () => {
         then: "allow",
     }];
 
-    expect(write("auto", session, target)).toBe("ask");
-    for (const mode of ["ask", "auto"] as const) {
-        expect(decideWithRules(mode, session, target, exact)).toBe("ask");
-    }
+    expect(write("auto", session, target)).toBe("review");
+    expect(decideWithRules("ask", session, target, exact)).toBe("ask");
+    expect(decideWithRules("auto", session, target, exact)).toBe("review");
+
+    // Always on that prompt still covers the path it named.
+    const always: readonly PermissionPreference[] = [{
+        id: "preference-1",
+        when: { verb: "write", path: target },
+        createdAt: "2026-11-14T00:00:00.000Z",
+    }];
+    expect(decideWithRules("auto", session, target, exact, always)).toBe("allow");
 });
 
 test("@core a declared write root lifts a file-tool write from review and ask but never a shell write", () => {
@@ -434,13 +437,13 @@ test("@core explicit deny and ask rules win over a write root", () => {
         .toBe("deny");
 });
 
-test("a write root inside another worktree does not lift its ask", () => {
+test("a write root inside another worktree goes to review in auto and still asks in ask", () => {
     const repo = repository();
     const session = addWorktree(repo, "a");
     const sibling = addWorktree(repo, "b");
     const target = join(sibling, "src", "new.ts");
 
-    expect(write("auto", session, target, "write", [sibling])).toBe("ask");
+    expect(write("auto", session, target, "write", [sibling])).toBe("review");
     expect(write("ask", session, target, "write", [sibling])).toBe("ask");
 });
 

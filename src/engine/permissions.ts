@@ -311,7 +311,8 @@ const ROUTINE_RULES: readonly PermissionRule[] = [
     },
 ];
 
-// A write or delete in another worktree of the session's repository is never left to the reviewer.
+// A write or delete in another worktree of the session's repository is
+// checked ahead of a person's allow rule: ask asks, auto sends it to review.
 const OTHER_WORKTREE_RULES: readonly PermissionRule[] = [
     {
         name: "routine.other_worktree_write",
@@ -381,7 +382,6 @@ export const BUILT_IN_PERMISSION_MODES: Readonly<
         rules: [
             ...ROUTINE_RULES,
             { name: "routine.data_write", when: { operation: "data.write" }, then: "allow" },
-            ...OTHER_WORKTREE_RULES,
         ],
         defaultOutcome: "review",
         reviewerProfile: "default",
@@ -1116,14 +1116,14 @@ export function evaluateAction(
                 liftable: false,
             };
         }
-        const otherWorktreeAsk = OTHER_WORKTREE_RULES.find((rule) =>
+        const otherWorktreeRule = OTHER_WORKTREE_RULES.find((rule) =>
             permissionPredicateMatches(rule.when, action)
         );
-        if (otherWorktreeAsk !== undefined) {
+        if (otherWorktreeRule !== undefined) {
             return applyPermissionSafetyNets({
                 action,
-                outcome: "ask",
-                rule: otherWorktreeAsk.name,
+                outcome: mode.name === "auto" ? "review" : "ask",
+                rule: otherWorktreeRule.name,
             }, preferences, grants);
         }
         const userAllow = matchingUserRule(

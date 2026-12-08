@@ -305,13 +305,19 @@ test("B1 an SDK agent does not run at full access", async () => {
     }
 });
 
-test("B1b a headless auto run is refused, not reviewed, for a write into another worktree", async () => {
+test("B1b a headless auto run sends a write into another worktree to the reviewer", async () => {
     const repo = repository();
     const session = addWorktree(repo, "a");
     const target = join(repo, "src", "new.ts");
     const requests: ModelRequest[] = [];
     const vera = await scriptedVera([
         toolCall("write", { path: target, content: "no" }),
+        answer(JSON.stringify({
+            risk_level: "high",
+            user_authorization: "unknown",
+            outcome: "deny",
+            rationale: "The worktree belongs to another task.",
+        })),
         answer("write was refused"),
     ], requests, {
         workspace: session,
@@ -328,9 +334,9 @@ test("B1b a headless auto run is refused, not reviewed, for a write into another
         const result = await vera.agent(definition).run("write it");
 
         expect(existsSync(target)).toBe(false);
-        expect(requests).toHaveLength(2);
-        expect(JSON.stringify(requests[1]?.messages)).toContain(
-            "Tool use was denied by the user",
+        expect(requests).toHaveLength(3);
+        expect(JSON.stringify(requests[2]?.messages)).toContain(
+            "The worktree belongs to another task.",
         );
         expect(result).toMatchObject({
             outcome: "completed",

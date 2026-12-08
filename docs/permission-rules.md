@@ -44,15 +44,15 @@ disk, including one whose root is reached through a symlink under the
 workspace. Submodules, nested clones and the worktrees of other repositories
 stay inside.
 
-In auto, a write or delete in a worktree that is not under the workspace root
-asks you instead of going to the classifier. That covers the file tools and
-shell targets such as `printf x > ~/proj/out.txt` or `rm ~/proj/old.txt`. A
-write or delete in a worktree under the workspace root is an ordinary
-workspace action: a write is allowed, and a delete follows the mode, which
-means review in auto and ask in ask. Other writes outside the workspace still
-go to the classifier, ask asks for all of them, `full_access` allows and
-readonly refuses. A run with nobody to answer, such as `vera -p` or an SDK
-agent, refuses a write that asks, so in auto the write does not happen.
+A write or delete in a worktree that is not under the workspace root goes to
+the classifier in auto and asks in ask. A `permission_rules` allow does not
+skip that review or ask. That covers the file tools and shell targets such as
+`printf x > ~/proj/out.txt` or `rm ~/proj/old.txt`. A write or delete in a
+worktree under the workspace root is a workspace action: a write is allowed,
+and a delete follows the mode, which means review in auto and ask in ask.
+Other writes outside the workspace follow the ordinary rule. `full_access`
+allows and readonly refuses. A run with nobody to answer refuses an action
+that asks.
 
 Shell write and delete targets are checked where they really land. Vera follows
 symlinks in the path, so `printf x > hold/map.txt`, with `hold` linking to a
@@ -156,8 +156,9 @@ A root changes the file tools only. `write` and `edit` under it run as if it
 were inside the workspace; `bash` commands that write there still follow the
 mode and the [sandbox](sandbox.md), and reads, deletes, and other tools are
 unchanged. A custom mode keeps its own rules, so a root adds no allow there.
-A worktree of the same repository that is not under the workspace root still
-asks.
+A worktree of the same repository that is not under the workspace root is
+outside every root: in auto a write there goes to the classifier, and in ask
+it asks. A `permission_rules` allow does not skip either.
 
 A rooted write still counts as outside the workspace for every rule. A deny
 or ask in `permission_rules` that names the path wins, and so does anything
@@ -264,8 +265,8 @@ from a variable, a command substitution, or a relative path after `cd` is not
 seen.
 
 An allow here does not override Vera's built-in deny for secret files such as
-`.env` and `id_rsa`, or its ask for a write or delete in a worktree that is not
-under the workspace root.
+`.env` and `id_rsa`, or its review or ask for a write or delete in a worktree
+that is not under the workspace root.
 
 A mistake in any entry stops the whole config from loading. Each `then` must
 be `allow`, `ask` or `deny`, and a `path` must be absolute or start with `~/`.
