@@ -1054,11 +1054,14 @@ changed. Images on that prompt are not copied to the new composer.
 Rewind previews how many messages stay and are set aside, then asks for
 confirmation. The selected prompt is added to the composer without replacing
 an existing draft. Edit opens the prompt in place and shows how many later
-messages will be set aside. Save rewinds and sends the edited text; Cancel or
-Escape leaves the conversation unchanged. If the conversation changes before
-Save, the editor checks again and shows the new count before another Save. You
-can type while the preview is loading. If it fails, the editor keeps your text
-and offers `Retry preview`; a failed rewind preview shows a notice.
+messages will be set aside. Save or Enter asks `Rewind and send this edit?`,
+then rewinds and sends the edited text; Shift+Enter adds a line in the editor,
+and Cancel or Escape leaves the conversation unchanged. Checking `Don't show
+again` in that confirmation sends later edits without asking. If the
+conversation changes before Save, the editor checks again and shows the new
+count before another Save. You can type while the preview is loading. If it
+fails, the editor keeps your text and offers `Retry preview`; a failed rewind
+preview shows a notice.
 Rewind and Edit do not roll back files, and are unavailable for prompts with
 images. All three actions wait while a turn, queued prompt or request is pending.
 If an edited message cannot be confirmed as sent after rewinding, its text is

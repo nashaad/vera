@@ -12,7 +12,7 @@ import { MessageActionDialog, UserMessage } from "./UserMessage.tsx";
 import type { MessageActionControls } from "./useMessageActions.ts";
 import { parseSessionLine } from "./wire.ts";
 
-const controls: MessageActionControls = { start() {}, cancel() {}, confirm() {}, changeText() {}, confirmEdit() {}, retryPreview() {} };
+const controls: MessageActionControls = { start() {}, cancel() {}, confirm() {}, changeText() {}, requestEdit() {}, confirmEdit() {}, dismissEditConfirm() {}, retryPreview() {} };
 const prompt: UserBlock = { kind: "user", key: "one", entryId: "stored#0", text: "Find the crow" };
 const plan: TimelinePlan = { planId: "plan", boundary: { userMessageId: "stored", prompt: prompt.text, position: 0, hasImages: false }, keptMessageCount: 4, setAsideMessageCount: 3 };
 
@@ -58,6 +58,8 @@ test("edit and rewind describe the shown plan and preserve drafts", () => {
     const editor = renderToStaticMarkup(<UserMessage block={prompt} first={false} busy={false} actionPending controls={controls} state={state} />);
     expect(editor).toContain("2 later messages will be set aside.");
     expect(editor).toContain("Files are not rolled back.");
+    expect(editor).toContain("Enter saves. Shift+Enter adds a line. 2 later messages will be set aside. Files are not rolled back.");
+    expect(editor).toContain(">Save</button>");
     const rewind = renderToStaticMarkup(<MessageActionDialog actions={{ controls, state: { ...state, kind: "rewind", stage: "confirming" } }} busy={false} />);
     expect(rewind).toContain("Keeps 4 messages and sets aside 3 messages");
     expect(rewind).toContain("any existing draft stays");
@@ -79,6 +81,19 @@ test("single preview counts use singular nouns", () => {
     expect(unavailable).toContain("The later message count is unavailable.");
     const rewind = renderToStaticMarkup(<MessageActionDialog actions={{ controls, state: { ...state, kind: "rewind", stage: "confirming", plan: { ...one, setAsideMessageCount: 1 } } }} busy={false} />);
     expect(rewind).toContain("Keeps 1 message and sets aside 1 message.");
+});
+
+test("the edit confirmation describes the rewind and offers Don't show again", () => {
+    const state = { kind: "edit" as const, stage: "confirming" as const, block: prompt, boundaryId: "stored", text: "New text", plan };
+    const html = renderToStaticMarkup(<MessageActionDialog actions={{ controls, state }} busy={false} />);
+    expect(html).toContain("Rewind and send this edit?");
+    expect(html).toContain("Your edit replaces the original message and takes everything after it out of the conversation. This can&#x27;t be undone.");
+    expect(html).toContain("Don&#x27;t show again");
+    expect(html).toContain('type="checkbox"');
+    expect(html).not.toContain('checked=""');
+    expect(html).toContain('aria-labelledby="message-edit-confirm-title"');
+    expect(html).toContain("Cancel");
+    expect(html).toContain("Rewind and send");
 });
 
 test("turns without reply text retain the reply menu without a copy button", () => {

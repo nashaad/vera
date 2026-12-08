@@ -164,36 +164,173 @@ body:has(.message-action:hover) .message-action:focus-visible:not(:hover) .messa
 }
 
 .message-editor {
-    margin: calc(var(--vera-space) * 4) 0;
-    padding: calc(var(--vera-space) * 3);
-    background: var(--vera-surface-panel);
-    border: thin solid var(--vera-border);
-    border-radius: var(--vera-radius-lg);
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 2.5);
+    width: fit-content;
+    min-width: calc(var(--vera-space) * 37);
+    max-width: 78%;
+    margin: calc(var(--vera-space) * 4) 0 calc(var(--vera-space) * 4) auto;
 }
 
 .message-editor textarea {
     box-sizing: border-box;
-    width: 100%;
-    min-height: calc(var(--vera-space) * 24);
-    resize: vertical;
+    width: auto;
+    min-height: calc(var(--vera-space) * 17);
+    max-height: calc(var(--vera-space) * 55);
+    padding: calc(var(--vera-space) * 2.5) calc(var(--vera-space) * 3.5);
+    overflow-y: auto;
+    resize: none;
+    field-sizing: content;
     color: var(--vera-text);
     font: inherit;
-    background: transparent;
-    border: 0;
+    background: var(--vera-surface);
+    border: thin solid var(--vera-focus);
+    border-radius: var(--vera-radius-xl);
+    box-shadow: 0 0 0 calc(var(--vera-space) * 0.5) color-mix(in srgb, var(--vera-focus) 22%, transparent);
+    outline: none;
 }
 
 .message-editor-footer {
     display: flex;
     flex-wrap: wrap;
-    gap: calc(var(--vera-space) * 2);
+    gap: calc(var(--vera-space) * 1.5);
     align-items: center;
     justify-content: flex-end;
     color: var(--vera-text-muted);
-    font-size: var(--vera-font-size-body);
+    font-size: var(--vera-font-size-chat);
 }
 
-.message-editor-footer span {
-    flex: 1 1 auto;
+.message-editor-footer .message-editor-hint {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--vera-space) * 5);
+    height: calc(var(--vera-space) * 5);
+    color: var(--vera-text-dim);
+    border-radius: 50%;
+    cursor: default;
+}
+
+.message-editor-hint svg {
+    width: calc(var(--vera-space) * 4);
+    height: calc(var(--vera-space) * 4);
+}
+
+.message-editor-hint:focus-visible {
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) / 2);
+}
+
+.message-editor-text {
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2);
+    color: var(--vera-text);
+    font: inherit;
+    font-size: var(--vera-font-size-chat);
+    border-radius: var(--vera-radius);
+    cursor: pointer;
+}
+
+.message-editor-text:hover:not(:disabled) {
+    background: var(--vera-surface-hover);
+}
+
+.message-editor-save {
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 3);
+    color: var(--vera-surface);
+    font: inherit;
+    font-size: var(--vera-font-size-chat);
+    background: var(--vera-text);
+    border-radius: var(--vera-radius-lg);
+    cursor: pointer;
+}
+
+.message-editor-save:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.sheet.edit-confirm {
+    width: min(calc(var(--vera-space) * 130), 92%);
+    padding: calc(var(--vera-space) * 5);
+    background: var(--vera-surface-raised);
+    border-radius: var(--vera-radius-xl);
+}
+
+.edit-confirm-title {
+    margin: 0;
+    color: var(--vera-text);
+    font-size: var(--vera-font-size-body);
+    font-weight: 600;
+}
+
+.edit-confirm-text {
+    margin: calc(var(--vera-space) * 2) 0 0;
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+    line-height: 1.5;
+}
+
+.edit-confirm-foot {
+    display: flex;
+    gap: calc(var(--vera-space) * 2);
+    align-items: center;
+    margin-top: calc(var(--vera-space) * 4);
+}
+
+.edit-confirm-check {
+    display: flex;
+    flex: 0 0 auto;
+    gap: calc(var(--vera-space) * 2);
+    align-items: center;
+    margin-right: auto;
+    color: var(--vera-text);
+    font-size: var(--vera-font-size-label);
+}
+
+.edit-confirm-check input {
+    width: calc(var(--vera-space) * 4.5);
+    height: calc(var(--vera-space) * 4.5);
+    margin: 0;
+    accent-color: var(--vera-accent);
+}
+
+.edit-confirm-cancel,
+.edit-confirm-action {
+    padding: var(--vera-space) calc(var(--vera-space) * 2.5);
+    font: inherit;
+    font-size: var(--vera-font-size-label);
+    border-radius: var(--vera-radius);
+    cursor: pointer;
+}
+
+.edit-confirm-cancel {
+    color: var(--vera-text);
+    background: transparent;
+    border: thin solid var(--vera-border-input);
+}
+
+.edit-confirm-cancel:hover {
+    background: var(--vera-surface-hover);
+}
+
+.edit-confirm-cancel:focus-visible,
+.edit-confirm-action:focus-visible {
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) / 2);
+}
+
+.edit-confirm-action {
+    color: var(--vera-surface);
+    font-weight: 500;
+    background: var(--vera-text);
+    border: 0;
+}
+
+.edit-confirm-action:disabled {
+    opacity: 0.55;
+    cursor: default;
 }
 
 .sent-image-cards {

@@ -5,6 +5,7 @@ import { useRouter } from "../pages/router.tsx";
 import { showToast } from "../overlays/toasts.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { offerDraft } from "./drafts.ts";
+import { readEditConfirmation, storeEditConfirmation } from "./edit-confirm.ts";
 import { messageActionsBusy, messageBoundaryId } from "./message-action-rules.ts";
 import type { SessionWatch, TimelinePlan, UserBlock } from "./model.ts";
 import { applyTimelineCommand, previewRewindCommand } from "./wireTools.ts";
@@ -172,10 +173,25 @@ export function useMessageActions(bridge: DesktopBridge, agentId: string, title:
             set({ ...pending, stage: "applying", requestId });
             send(applyTimelineCommand(requestId, pending.plan.planId));
         };
-        const confirmEdit = (): void => {
+        const confirmEdit = (dontShowAgain = false): void => {
             const pending = current.current;
-            if (pending?.kind !== "edit" || pending.stage !== "editing" || pending.plan === undefined || pending.text.trim() === "") return;
+            if (pending?.kind !== "edit" || (pending.stage !== "editing" && pending.stage !== "confirming") || pending.plan === undefined || pending.text.trim() === "") return;
+            if (pending.stage === "confirming" && dontShowAgain) storeEditConfirmation(false);
             apply(pending);
+        };
+        const requestEdit = (): void => {
+            const pending = current.current;
+            if (pending?.kind !== "edit" || pending.stage !== "editing" || pending.plan === undefined || pending.text.trim() === "" || messageActionsBusy(latest.current.watch)) return;
+            if (!readEditConfirmation()) {
+                apply(pending);
+                return;
+            }
+            set({ ...pending, stage: "confirming" });
+        };
+        const dismissEditConfirm = (): void => {
+            const pending = current.current;
+            if (pending?.kind !== "edit" || pending.stage !== "confirming") return;
+            set({ ...pending, stage: "editing" });
         };
         const confirm = (): void => {
             const pending = current.current;
@@ -189,7 +205,7 @@ export function useMessageActions(bridge: DesktopBridge, agentId: string, title:
             set({ ...pending, stage: "previewing", requestId, error: undefined });
             latest.current.send(previewRewindCommand(requestId, pending.boundaryId));
         };
-        return { start, cancel, changeText, confirmEdit, confirm, retryPreview };
+        return { start, cancel, changeText, requestEdit, confirmEdit, dismissEditConfirm, confirm, retryPreview };
     }, []);
     return useMemo(() => ({ state, controls }), [state, controls]);
 }

@@ -200,13 +200,22 @@ try {
         }
     }
 
+    const editDialog = () => page.getByRole("dialog", { name: "Rewind and send this edit?" });
+    const confirmEdit = async () => {
+        const dialog = editDialog();
+        await dialog.waitFor({ timeout: 45_000 });
+        const text = await dialog.innerText();
+        if (!text.includes("Your edit replaces the original message and takes everything after it out of the conversation.") || !text.includes("Don't show again")) throw new Error(`Incomplete edit confirmation: ${text}`);
+        await dialog.getByRole("button", { name: "Rewind and send", exact: true }).click();
+    };
+
     for (let index = 0; index < prompts.length; index += 1) {
         await forkAndRebuild(index);
         const editedId = await session().getAttribute("data-session");
         await row(prompts[index]).getByRole("button", { name: "Edit", exact: true }).click();
         const editor = page.getByRole("textbox", { name: "Edit message" });
         await editor.waitFor({ timeout: 45_000 });
-        const save = page.getByRole("button", { name: "Save and send" });
+        const save = page.getByRole("button", { name: "Save", exact: true });
         await until("edit preview", async () => await save.isEnabled(), 45_000);
         if (index === 1) {
             await editor.fill("Cancelled edit");
@@ -227,8 +236,25 @@ try {
             if (editStats.renders !== 0) throw new Error(`An earlier turn re-rendered ${editStats.renders} times while typing in the editor.`);
         }
         const edited = `Edited ${prompts[index]}`;
-        await editor.fill(edited);
-        await save.click();
+        if (index === 0) {
+            await editor.fill("Edited line one");
+            await editor.press("Shift+Enter");
+            await editor.type("edited line two");
+            if (await editor.inputValue() !== "Edited line one\nedited line two") throw new Error("Shift+Enter did not add a line in the edit editor.");
+            await editor.fill(edited);
+            await editor.press("Enter");
+            await editDialog().waitFor({ timeout: 45_000 });
+            await editDialog().screenshot({ path: join(shots, "message-actions-edit-confirmation.png") });
+            await editDialog().getByRole("button", { name: "Cancel", exact: true }).click();
+            await editDialog().waitFor({ state: "detached" });
+            await editor.waitFor();
+            if (await editor.inputValue() !== edited) throw new Error("Cancel in the edit confirmation changed the text.");
+            await editor.press("Enter");
+        } else {
+            await editor.fill(edited);
+            await save.click();
+        }
+        await confirmEdit();
         await until("edited prompt sent", async () => requests.some((text) => text.includes(edited)), 45_000);
         await row(edited).waitFor({ timeout: 45_000 });
         await idle();
@@ -242,6 +268,28 @@ try {
             if (await row(prompts[later]).count() !== 0) throw new Error(`Reopened edit retained ${prompts[later]}.`);
         }
     }
+
+    // Don't show again suppresses the next edit confirmation from the same window.
+    await row("Edited Last crow sails").getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("textbox", { name: "Edit message" }).waitFor({ timeout: 45_000 });
+    await until("suppressed edit preview", async () => await page.getByRole("button", { name: "Save", exact: true }).isEnabled(), 45_000);
+    await page.getByRole("textbox", { name: "Edit message" }).fill("Suppressed edit");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await editDialog().waitFor({ timeout: 45_000 });
+    await editDialog().getByRole("checkbox", { name: "Don't show again" }).check();
+    await editDialog().getByRole("button", { name: "Rewind and send", exact: true }).click();
+    await until("suppressed edit sent", async () => requests.some((text) => text.includes("Suppressed edit")), 45_000);
+    await row("Suppressed edit").waitFor({ timeout: 45_000 });
+    await idle();
+    await row("Suppressed edit").getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("textbox", { name: "Edit message" }).waitFor({ timeout: 45_000 });
+    await until("second suppressed edit preview", async () => await page.getByRole("button", { name: "Save", exact: true }).isEnabled(), 45_000);
+    await page.getByRole("textbox", { name: "Edit message" }).fill("Second suppressed edit");
+    await page.getByRole("textbox", { name: "Edit message" }).press("Enter");
+    await until("second suppressed edit sent", async () => requests.some((text) => text.includes("Second suppressed edit")), 45_000);
+    if (await editDialog().count() !== 0) throw new Error("Don't show again did not suppress the next edit confirmation.");
+    await row("Second suppressed edit").waitFor({ timeout: 45_000 });
+    await page.evaluate(() => localStorage.removeItem("vera.edit-confirm"));
 
     await returnOriginal();
     await page.locator(".turn-actions").first().getByRole("button", { name: "Reply menu" }).click();
@@ -285,7 +333,7 @@ try {
     if (await pendingEditor.inputValue() !== "Typing during preview") throw new Error("Preview timeout lost typed text.");
     await restorePreviews();
     await page.getByRole("button", { name: "Retry preview" }).click();
-    await until("retried preview", async () => await page.getByRole("button", { name: "Save and send" }).isEnabled(), 45_000);
+    await until("retried preview", async () => await page.getByRole("button", { name: "Save", exact: true }).isEnabled(), 45_000);
     if (await pendingEditor.inputValue() !== "Typing during preview") throw new Error("Retry changed typed text.");
     await pendingEditor.press("Escape");
     await dropPreviews();
