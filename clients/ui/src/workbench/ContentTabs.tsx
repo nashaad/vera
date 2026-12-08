@@ -1,19 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { visibleBrowserTab } from "../browser/visibility.ts";
 import { MOVE_TAB_TO_CENTER, MOVE_TAB_TO_SIDE, tabMenu } from "../commands/menus.ts";
 import { XIcon } from "../components/Icons.tsx";
 import type { ContentAreaId } from "../layout/model.ts";
 import type { ResolvedTab } from "../layout/resolve.ts";
-import { routeTitle } from "../pages/routes.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
+import { chatTabs } from "../chat/store.ts";
+import { useViewEnvironment } from "../views/env.tsx";
+import { pageTabs } from "../pagepane/store.ts";
 import { useRouter } from "../pages/router.tsx";
 import { ContainerIcon } from "./ContainerIcon.tsx";
 import { contentElementId } from "./content-id.ts";
 import { useIsShown, useWorkbench } from "./context.tsx";
 import { canDropInLocation, draggedContainer, dropIndex, useDrag, useDropTarget } from "./drag.tsx";
 import { rightPaneAllowed } from "./state.ts";
-import { useTabTitle } from "./tab-context.tsx";
+import { useTabTitles } from "./tab-context.tsx";
+import { baseTabLabel, distinctTabLabels } from "./tab-labels.ts";
 import { useTabDot } from "./tabDots.ts";
 
 interface Marker {
@@ -24,6 +27,15 @@ interface Marker {
 export function ContentTabs({ area }: { readonly area: ContentAreaId }) {
     const { layout, dispatch } = useWorkbench();
     const router = useRouter();
+    const { connection } = useViewEnvironment();
+    const chats = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
+    useSyncExternalStore(pageTabs.subscribe, pageTabs.revision);
+    const published = useTabTitles();
+    const saved = new Map(router.workbench.layout.panes.center.tabs.concat(router.workbench.layout.panes.rightPane.tabs).map((tab) => [tab.id, tab.session] as const));
+    const labels = distinctTabLabels(layout.panes[area].tabs.map((tab) => ({
+        id: tab.id,
+        label: baseTabLabel(tab, { published, place: pageTabs.place, chats, saved, rows: connection.sessionRows ?? [] }),
+    })));
     const rightShown = useIsShown("rightPane") && rightPaneAllowed(router.workbench);
     const { payload } = useDrag();
     const ref = useRef<HTMLDivElement>(null);
@@ -71,13 +83,14 @@ export function ContentTabs({ area }: { readonly area: ContentAreaId }) {
             drop.props.onDragLeave?.(event);
             if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setMarker(undefined);
         }}>
-        {pane.tabs.map((tab) => <ContentTab key={tab.id} tab={tab} area={area}
+        {pane.tabs.map((tab) => <ContentTab key={tab.id} tab={tab} area={area} title={labels.get(tab.id) ?? tab.container.title}
             active={pane.activeTab?.id === tab.id && (tab.container.id !== CORE_CONTAINERS.browser || browserTab === tab.id)} marker={marker?.id === tab.id ? marker.side : undefined} />)}
     </div>;
 }
 
-function ContentTab({ tab, area, active, marker }: {
+function ContentTab({ tab, area, title, active, marker }: {
     readonly tab: ResolvedTab;
+    readonly title: string;
     readonly area: ContentAreaId;
     readonly active: boolean;
     readonly marker: Marker["side"] | undefined;
@@ -85,7 +98,6 @@ function ContentTab({ tab, area, active, marker }: {
     const { layout, openMenu } = useWorkbench();
     const router = useRouter();
     const { start } = useDrag();
-    const title = useTabTitle(tab.id) ?? (tab.route === undefined ? tab.container.title : routeTitle(tab.route));
     const changed = useTabDot(tab.container.id) && !active;
     const destination = area === "center" ? "rightPane" : "center";
     const canMove = router.canDropItem({ type: "pane.tab", id: tab.id }, destination);

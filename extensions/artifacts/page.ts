@@ -65,6 +65,7 @@ interface Context {
     readonly page: string;
     readonly desktop: {
         setContextProvider(provider: (() => Promise<{ readonly label: string; readonly text: string } | undefined>) | undefined): void;
+        recordVisit(query: Readonly<Record<string, string>>, options?: { readonly replace?: boolean }): void;
     };
 }
 
@@ -98,6 +99,14 @@ export function mount(root: HTMLElement, context: Context): () => void {
                 ? new ArtifactSession(root, context, session, replace)
                 : new ArtifactView(root, context, session, artifact, navigate);
         view.start();
+        reportPlace(session, artifact);
+    };
+    // The desktop labels this tab by the artifact or session it shows, so every place change is reported.
+    const reportPlace = (session: string | null, artifact: string | null): void => {
+        const place: Record<string, string> = {};
+        if (session !== null) place.session = session;
+        if (session !== null && artifact !== null) place.artifact = artifact;
+        context.desktop.recordVisit(place, { replace: true });
     };
     const navigate = (name: string): void => {
         const url = new URL(window.location.href);
