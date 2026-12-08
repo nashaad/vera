@@ -118,15 +118,13 @@ export interface StartThreadEffect {
     readonly type: "start_thread";
     readonly title: string;
     readonly brief: string;
-    readonly forwarded?: string;
     readonly folder?: string;
 }
 
 export interface MessageThreadEffect {
     readonly type: "message_thread";
     readonly threadId: string;
-    readonly message?: string;
-    readonly forwarded?: string;
+    readonly message: string;
 }
 
 export interface ReadThreadEffect {

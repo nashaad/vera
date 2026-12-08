@@ -31,6 +31,7 @@ import { dirname, isAbsolute, join } from "node:path";
 
 import type { AgentSnapshot } from "../agents/snapshot.ts";
 import type { AssistantMessage, ModelMessage, ModelUsage, StopCause, ThreadBrief } from "../model/types.ts";
+import type { ForwardedPrompt } from "../model/forwarded-source.ts";
 import { assertToolCallsPaired } from "../model/tool-pairing.ts";
 import {
     assembleAgedToolResults,
@@ -146,10 +147,7 @@ export interface SessionTurnStartEntry extends Omit<SessionMessageEntry, "type">
 export interface UnsentPrompt {
     readonly content: string;
     readonly attachmentIds?: readonly string[];
-    readonly forwarded?: {
-        readonly content: string;
-        readonly from: string;
-    };
+    readonly forwarded?: ForwardedPrompt;
     readonly sourceAgentId?: string;
     readonly brief?: ThreadBrief;
 }
@@ -1152,20 +1150,10 @@ export class SessionStore {
         return messages.reverse();
     }
 
-    async recentPersonPrompts(
-        maxPrompts: number,
-        maxEntries: number,
-    ): Promise<readonly string[]> {
-        const head = this.projection.leafId;
-        if (head === null) return [];
-        const prompts: string[] = [];
-        let entries = 0;
-        for await (const entry of this.walkMessageAncestors(head)) {
-            entries += 1;
-            if (isPersonPrompt(entry.message)) prompts.push(messageText(entry.message));
-            if (entries >= maxEntries || prompts.length >= maxPrompts) break;
-        }
-        return prompts;
+    async readOpenTurnStartMessage(): Promise<SessionMessageEntry | undefined> {
+        const id = this.projection.openTurnStartId;
+        if (id === undefined) return undefined;
+        return await this.readMessageEntry(id);
     }
 
     async readApplicableCompaction(): Promise<SessionCompactionEntry | undefined> {
@@ -1563,7 +1551,10 @@ export class SessionStore {
             if (this.projection.knownQueuedPromptIds.has(entry.id)) {
                 throw new Error("Cannot append an invalid or duplicate queued prompt");
             }
-            for (const attachmentId of entry.attachmentIds ?? []) {
+            for (const attachmentId of [
+                ...(entry.attachmentIds ?? []),
+                ...(entry.forwarded?.attachmentIds ?? []),
+            ]) {
                 if (!this.projection.knownAttachmentIds.has(attachmentId)) {
                     throw new Error(`Image attachment ${attachmentId} is not in this session`);
                 }
@@ -1648,8 +1639,15 @@ export class SessionStore {
                 const message = entry.message;
                 if (message.role !== "user" || message.internal === true) continue;
                 const content = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("");
+                const attachmentIds = message.content.flatMap((part) =>
+                    part.type === "image_attachment" ? [part.attachmentId] : []
+                );
                 if (message.forwardedFrom !== undefined) {
-                    const words = { content, from: message.forwardedFrom };
+                    const words = {
+                        content,
+                        from: message.forwardedFrom,
+                        ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
+                    };
                     if (entry.queuedPromptId !== undefined) {
                         // A forwarded-only prompt was complete when it committed; the next prompt is someone else's.
                         unansweredPrompts.push({
@@ -1670,9 +1668,6 @@ export class SessionStore {
                     unansweredPrompts.push({ prompt: { content: "", forwarded } });
                     forwarded = undefined;
                 }
-                const attachmentIds = message.content.flatMap((part) =>
-                    part.type === "image_attachment" ? [part.attachmentId] : []
-                );
                 unansweredPrompts.push({
                     prompt: {
                         content,
@@ -3762,7 +3757,8 @@ export function ingestSessionRecord(
         if (typeof value.id !== "string" || value.id.length === 0
             || typeof value.timestamp !== "string" || !isUnsentPrompt(value)
             || state.knownQueuedPromptIds.has(value.id)
-            || (value.attachmentIds ?? []).some((id) => !knownAttachmentIds.has(id))) {
+            || (value.attachmentIds ?? []).some((id) => !knownAttachmentIds.has(id))
+            || (value.forwarded?.attachmentIds ?? []).some((id) => !knownAttachmentIds.has(id))) {
             throw invalidSession(path, `line ${lineNumber} is not a valid queued prompt`);
         }
         const entry = value as unknown as SessionQueuedPromptEntry;
@@ -4796,7 +4792,11 @@ function isUnsentPrompt(value: unknown): value is UnsentPrompt {
             || (isRecord(value.forwarded)
                 && typeof value.forwarded.content === "string"
                 && typeof value.forwarded.from === "string"
-                && value.forwarded.from.length > 0))
+                && value.forwarded.from.length > 0
+                && (value.forwarded.attachmentIds === undefined
+                    || (Array.isArray(value.forwarded.attachmentIds)
+                        && value.forwarded.attachmentIds.every((id) =>
+                            typeof id === "string" && id.length > 0)))))
         && (value.brief === undefined || isThreadBrief(value.brief))
         && (value.sourceAgentId === undefined
             || (typeof value.sourceAgentId === "string"
@@ -4844,7 +4844,7 @@ function messageMatchesQueuedPrompt(message: ModelMessage, prompt: UnsentPrompt)
     if (prompt.content.length === 0 && prompt.forwarded !== undefined) {
         return message.forwardedFrom === prompt.forwarded.from
             && text === prompt.forwarded.content
-            && JSON.stringify(attachments) === JSON.stringify(prompt.attachmentIds ?? [])
+            && JSON.stringify(attachments) === JSON.stringify(prompt.forwarded.attachmentIds ?? [])
             && message.sourceAgentId === prompt.sourceAgentId;
     }
     return message.forwardedFrom === undefined

@@ -1,10 +1,9 @@
+import type { ForwardedPrompt } from "../model/forwarded-source.ts";
+
 export interface PromptQueueItem {
     readonly content: string;
     readonly attachmentIds?: readonly string[];
-    readonly forwarded?: {
-        readonly content: string;
-        readonly from: string;
-    };
+    readonly forwarded?: ForwardedPrompt;
     readonly sourceAgentId?: string;
     readonly state: "held" | "released";
 }

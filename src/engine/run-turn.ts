@@ -1221,7 +1221,13 @@ export async function runTurn(
                 userMessageEntries.push({
                     message: {
                         role: "user",
-                        content: [{ type: "text", text: prompt.forwarded.content }],
+                        content: [
+                            { type: "text", text: prompt.forwarded.content },
+                            ...(prompt.forwarded.attachmentIds ?? []).map((attachmentId) => ({
+                                type: "image_attachment" as const,
+                                attachmentId,
+                            })),
+                        ],
                         forwardedFrom: prompt.forwarded.from,
                     },
                     ...(forwardedOnly && prompt.queuedPromptId !== undefined
@@ -2253,7 +2259,8 @@ export async function runTurn(
             const joined = stepSignal.aborted
                 ? []
                 : state.inbound.takeHeldPrompts((prompt) =>
-                    (prompt.attachmentIds ?? []).length === 0
+                    ((prompt.attachmentIds ?? []).length === 0
+                        && (prompt.forwarded?.attachmentIds ?? []).length === 0)
                     || acceptsImageInput(
                         adapter,
                         turnSettings.provider,
@@ -2269,7 +2276,13 @@ export async function runTurn(
                 if (prompt.forwarded !== undefined) {
                     const forwardedMessage: UserMessage = {
                         role: "user",
-                        content: [{ type: "text", text: prompt.forwarded.content }],
+                        content: [
+                            { type: "text", text: prompt.forwarded.content },
+                            ...(prompt.forwarded.attachmentIds ?? []).map((attachmentId) => ({
+                                type: "image_attachment" as const,
+                                attachmentId,
+                            })),
+                        ],
                         forwardedFrom: prompt.forwarded.from,
                         arrivedDuringTurn: true,
                     };

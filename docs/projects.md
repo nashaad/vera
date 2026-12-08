@@ -255,7 +255,8 @@ running. A running thread holds no `start_thread` grant for the folder; its
 session grant covers its plan only. Removal neither stops a thread running in
 that folder nor changes its access.
 
-The `coordinator` agent has fourteen tools: `start_thread`, `message_thread`,
+A coordinator works over a long horizon and does as much as it can through
+threads. It has fourteen tools: `start_thread`, `message_thread`,
 `read_thread`, `thread_status`, `close_thread`, `read_description`,
 `write_description`, `read`, `list`, `grep`, `artifact_write`, `artifact_edit`,
 `artifact_read` and `artifact_comments`. It has no skills.
@@ -280,22 +281,24 @@ coordinator; project-owned permissions are not involved. With no `folder`, a
 thread runs in the coordinator's workspace, the project's first listed folder
 or its `files/` directory, and needs no approval. With no listed folders, a
 thread runs in the project's `files/` directory. The thread gets a session
-permission grant to edit and write its `plan.md`. It sends the person's
-forwarded words before the brief in one turn. `message_thread` sends to a live
-thread, or resumes a parked or closed one first, clears its `closed` value and
-sends. `read_thread` returns recent user and assistant text, or one message in
-32 KiB pages. `thread_status` reports each thread's title, status, live flag and
-last update. `close_thread` closes the thread's live tree, keeps its transcript
-and record entry, and sets `closed`.
+permission grant to edit and write its `plan.md`. The host attaches the
+person's message from the coordinator's current turn ahead of the brief in the
+same turn. `message_thread` sends to a live thread, or resumes a parked or closed
+one first, clears its `closed` value and sends. `read_thread` returns recent
+user and assistant text, or one message in 32 KiB pages. `thread_status`
+reports each thread's title, status, live flag and last update. `close_thread`
+closes the thread's live tree, keeps its transcript and record entry, and sets
+`closed`.
 
-Forwarded words are accepted only when they are a substring of one of the
-person's last 50 prompts in the coordinator's session; prompts sent by another
-session do not count. The coordinator passes
-them to `start_thread` or `message_thread`; clients show the exact label
-`Forwarded from project chat`.
+The person's message is the first person message of the turn the call runs in,
+attached byte for byte with its image attachments. The coordinator cannot alter
+or omit it, and it never writes the person's words itself. A turn with no person
+message, such as one that reacts to a thread report, forwards nothing. A thread
+receives each person message once per turn, including the message that started
+it. Clients show the exact label `Forwarded from project chat`.
 
-A thread title is 1 to 200 bytes, a brief is 1 to 32 KiB, and forwarded words
-are at most 32 KiB. `read_thread` returns 20 messages by default, at most 50,
+A thread title is 1 to 200 bytes and a brief is 1 to 32 KiB. `read_thread`
+returns 20 messages by default, at most 50,
 each at most 4 KiB and 16 KiB in total; one message page is 32 KiB.
 
 `start_thread` appends `Project description: <path>` as the last line of the

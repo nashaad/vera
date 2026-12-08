@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
+import { ImageAttachmentService, readSessionImageContent } from "../../src/attachments/service.ts";
+import { IMAGE_ATTACHMENT_LIMITS } from "../../src/attachments/image.ts";
 import { EngineEventBus } from "../../src/engine/events.ts";
 import { ToolHooks } from "../../src/engine/hooks.ts";
 import { InboundCommandRouter, type InboundTurn } from "../../src/engine/inbound-command-router.ts";
@@ -13,8 +18,18 @@ import {
     type ModelRequest,
 } from "../../src/model/types.ts";
 import { ToolRuntime } from "../../src/tools/runtime.ts";
+import { SessionStore } from "../../src/store/session-store.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
 import { InMemorySessionStore } from "../support/in-memory-session-store.ts";
+
+const PNG_BYTES = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+);
+const RED_PNG_BYTES = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+);
 
 test("@core forwarded words commit as a marked user message before the prompt", async () => {
     const { channel, state, requests, adapter } = setup();
@@ -45,6 +60,67 @@ test("@core forwarded words commit as a marked user message before the prompt", 
         { type: "user_prompt", content: "The person's exact words.", forwarded_from: "source-a" },
         { type: "user_prompt", content: "Carry on with the thread." },
     ]);
+});
+
+test("@core forwarded image attachments commit on the forwarded message", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-forwarded-images-"));
+    try {
+        const store = await SessionStore.create(join(root, "session.jsonl"), {
+            sessionId: "forwarded-images",
+            cwd: root,
+        });
+        const first = await new ImageAttachmentService(store, IMAGE_ATTACHMENT_LIMITS)
+            .attach(PNG_BYTES, "crow.png");
+        const second = await new ImageAttachmentService(store, IMAGE_ATTACHMENT_LIMITS)
+            .attach(RED_PNG_BYTES, "gate.png");
+        const { channel, state, requests, adapter } = setup(
+            store,
+            (attachmentId) => readSessionImageContent(store, attachmentId),
+        );
+        channel.client.send({
+            type: "prompt",
+            content: "Carry on with the thread.",
+            forwarded: {
+                content: "Here is the crow.",
+                from: "source-a",
+                attachmentIds: [first.id, second.id],
+            },
+        });
+        const updates = await runOneTurn(channel, state, adapter);
+
+    expect(state.messages.filter((message) => message.role === "user")).toEqual([
+        {
+            role: "user",
+            content: [
+                { type: "text", text: "Here is the crow." },
+                { type: "image_attachment", attachmentId: first.id },
+                { type: "image_attachment", attachmentId: second.id },
+            ],
+            forwardedFrom: "source-a",
+        },
+        {
+            role: "user",
+            content: [{ type: "text", text: "Carry on with the thread." }],
+        },
+    ]);
+    const requested = requests[0]?.messages.filter((message) => message.role === "user") ?? [];
+    expect(requested.map((message) => message.content.map((part) => part.type))).toEqual([
+        ["text", "image", "image"],
+        ["text"],
+    ]);
+    expect(requested[0]?.content[0]).toEqual({ type: "text", text: "Here is the crow." });
+    expect(updates.filter((update) => update.type === "user_prompt")).toMatchObject([
+        {
+            type: "user_prompt",
+            content: "Here is the crow.",
+            forwarded_from: "source-a",
+            attachments: [{ id: first.id }, { id: second.id }],
+        },
+        { type: "user_prompt", content: "Carry on with the thread." },
+    ]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });
 
 test("@core an empty prompt sends only the forwarded words, marked", async () => {
@@ -131,7 +207,10 @@ test("@core a forwarded-only prompt ignores a sourceAgentId and commits without 
     ]);
 });
 
-function setup(): {
+function setup(
+    store: RunTurnState["store"] = new InMemorySessionStore(),
+    readImageContent?: RunTurnState["readImageContent"],
+): {
     readonly channel: ReturnType<typeof createInProcessChannel>;
     readonly state: RunTurnState;
     readonly requests: ModelRequest[];
@@ -150,7 +229,8 @@ function setup(): {
     events.subscribe(createProtocolEncoder(channel.engine as AgentUpdateSender));
     const state: RunTurnState = {
         messages: [],
-        store: new InMemorySessionStore(),
+        store,
+        ...(readImageContent === undefined ? {} : { readImageContent }),
         toolRuntime: new ToolRuntime("/work/vera"),
         inbound: new InboundCommandRouter(channel.engine, events),
         events,
