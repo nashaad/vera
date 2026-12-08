@@ -120,6 +120,13 @@ export const SETTINGS_ROWS: readonly SettingsRowEntry[] = [
         terms: "model provider failure fallback",
     },
     {
+        sectionId: "context",
+        rowId: "context.context-limit",
+        name: "Context limit",
+        description: "Caps the context window Vera uses with every model. Auto uses each model's maximum. Default removes your setting.",
+        terms: "context window tokens compact compaction auto default override config",
+    },
+    {
         sectionId: "updates",
         rowId: "updates.new-versions",
         name: "New versions",

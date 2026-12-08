@@ -89,6 +89,19 @@ export function readHostModelSettings(reg: AgentRegistry, workspace?: string): M
         );
     }
 
+/** Writes the global context levers and reads the host settings back; undefined when this host cannot write them. */
+export async function updateHostOverrides(
+    reg: AgentRegistry,
+    patch: OverrideSettingsPatch | null,
+    workspace?: string,
+): Promise<ModelTurnSettings | undefined> {
+        if (reg.options.updateOverrides === undefined) {
+            return undefined;
+        }
+        await reg.options.updateOverrides(patch === null ? clearedOverrides() : patch);
+        return readHostModelSettings(reg, workspace);
+    }
+
 export function reviewerDefault(reg: AgentRegistry): ReviewerModelDefault {
         return reviewerDefaultOf(reg.readReviewer());
     }

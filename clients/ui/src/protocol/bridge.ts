@@ -461,6 +461,8 @@ export interface DesktopBridge {
     setProviderEnabled(provider: string, enabled: boolean, workspace?: string): Promise<HostModelsResult>;
     // Adds a model to the shortlist, removes it, or probes it with a live request.
     operateModel(operation: ModelOperationKind, provider: string, model: string, workspace?: string): Promise<ModelOperationResult>;
+    // Sets the global context limit in tokens, or removes the override with null. The answer is the host's settings after the write.
+    setContextLimit(tokens: number | null, workspace?: string): Promise<HostModelsResult>;
     // The home's model assignments, read from its config.json by the shell rather than the host.
     readAssignments(): Promise<AssignmentsResult>;
     // Which included extensions config.json turns off. Each call runs one short task process.

@@ -8,7 +8,7 @@ import type { ProviderSignInService } from "../providers/provider-sign-in.ts";
 import type { JsonValue, SessionEndReason } from "../sdk/hooks.ts";
 import { OVERVIEW_RESPONSE_MAX_BYTES, type ExtensionLoadFailure, type ModelOperationRequest } from "./protocol.ts";
 import type { ModelOperationResult, ModelOperationStep } from "../model/model-operations.ts";
-import type { ModelTurnSettings } from "../engine/model-settings.ts";
+import type { ModelTurnSettings, OverrideSettingsPatch } from "../engine/model-settings.ts";
 import { sessionScratchDir } from "../session-scratch.ts";
 import { createServer, type Server, type Socket } from "node:net";
 import { timingSafeEqual } from "node:crypto";
@@ -235,6 +235,7 @@ function isHostOnlyRequest(request: HostRequest): boolean {
         case "model_operation":
         case "model_settings":
         case "catalog_refresh":
+        case "override_settings_update":
         case "refresh_catalogs":
         case "annex_url":
         case "extension_load_failures":
@@ -331,6 +332,11 @@ export interface StartHostServerOptions {
         workspace?: string,
     ) => Promise<ModelTurnSettings | undefined>;
     readonly refreshCatalogs?: () => Promise<readonly CatalogRefreshOutcome[]>;
+    /** Writes the override patch (null clears every lever) and answers with the settings after it; rejects when the write is refused. */
+    readonly updateOverrides?: (
+        patch: OverrideSettingsPatch | null,
+        workspace?: string,
+    ) => Promise<ModelTurnSettings | undefined>;
     readonly handleExtensionRequest?: ExtensionRequestHandler;
     readonly annexExtensionCalls?: AnnexExtensionCalls;
     readonly providerSignIn?: ProviderSignInService;
@@ -737,6 +743,7 @@ async function startListener(
             options.readModelSettings ?? (() => undefined),
             options.refreshCatalog,
             options.refreshCatalogs,
+            options.updateOverrides,
             options.operateModels,
             options.forgetProvider,
             options.setProviderEnabled,
@@ -1078,6 +1085,7 @@ function receiveConnection(
         workspace?: string,
     ) => Promise<ModelTurnSettings | undefined>) | undefined,
     refreshCatalogs: (() => Promise<readonly CatalogRefreshOutcome[]>) | undefined,
+    updateOverrides: StartHostServerOptions["updateOverrides"],
     operateModels: StartHostServerOptions["operateModels"],
     forgetProvider: StartHostServerOptions["forgetProvider"],
     setProviderEnabled: StartHostServerOptions["setProviderEnabled"],
@@ -2165,6 +2173,27 @@ function receiveConnection(
                         }
                         : { type: "catalog_refresh", settings },
                 ),
+            ).then(() => socket.end(), () => socket.destroy());
+            return;
+        }
+        if (request?.type === "override_settings_update") {
+            clearDeadline();
+            finished = true;
+            if (updateOverrides === undefined) {
+                void send({
+                    type: "override_settings_update_failed",
+                    reason: "unavailable",
+                }).then(() => socket.end(), () => socket.destroy());
+                return;
+            }
+            const updateRequest = request;
+            void updateOverrides(updateRequest.patch, updateRequest.workspace).then(
+                (settings) => send(
+                    settings === undefined
+                        ? { type: "override_settings_update_failed", reason: "unavailable" }
+                        : { type: "override_settings_update", settings },
+                ),
+                () => send({ type: "override_settings_update_failed", reason: "invalid" }),
             ).then(() => socket.end(), () => socket.destroy());
             return;
         }

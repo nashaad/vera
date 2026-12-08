@@ -766,6 +766,53 @@ socketTest(
 );
 
 socketTest(
+    "host answers an override update with the settings, or says why it cannot",
+    async () => {
+        const directory = temporaryHostDirectory();
+        const socketPath = join(directory, "host.sock");
+        const seen: unknown[] = [];
+        const server = await startHostServer({
+            socketPath,
+            lockPath: join(directory, "host.json"),
+            updateOverrides: async (patch, workspace) => {
+                seen.push([patch, workspace]);
+                return patch !== null && patch.contextLimit === 7 ? undefined : { model: "m" };
+            },
+        });
+        try {
+            const first = await connectHost({ socketPath });
+            await first.send({ type: "override_settings_update", patch: { contextLimit: 65_536 }, workspace: "/w" });
+            expect(await first.receive()).toEqual({ type: "override_settings_update", settings: { model: "m" } });
+            first.close();
+            const second = await connectHost({ socketPath });
+            await second.send({ type: "override_settings_update", patch: { contextLimit: 7 } });
+            expect(await second.receive()).toEqual({ type: "override_settings_update_failed", reason: "unavailable" });
+            second.close();
+            expect(seen).toEqual([[{ contextLimit: 65_536 }, "/w"], [{ contextLimit: 7 }, undefined]]);
+        } finally {
+            await server.close();
+        }
+    },
+);
+
+socketTest(
+    "host says unavailable for an override update when it has no writer",
+    async () => {
+        const directory = temporaryHostDirectory();
+        const socketPath = join(directory, "host.sock");
+        const server = await startHostServer({ socketPath, lockPath: join(directory, "host.json") });
+        const connection = await connectHost({ socketPath });
+        try {
+            await connection.send({ type: "override_settings_update", patch: null });
+            expect(await connection.receive()).toEqual({ type: "override_settings_update_failed", reason: "unavailable" });
+        } finally {
+            connection.close();
+            await server.close();
+        }
+    },
+);
+
+socketTest(
     "host creates and resumes agents through one ready response shape",
     async () => {
         const directory = temporaryHostDirectory();

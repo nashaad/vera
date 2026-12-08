@@ -68,6 +68,7 @@ export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     | "handleExtensionRequest"
     | "readModelSettings"
     | "refreshCatalog"
+    | "updateOverrides"
     | "readExtensionLoadFailures"
     | "readNewSessionAgents"
     | "readFolderCustomizations"
@@ -323,6 +324,8 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             if (refreshed === undefined) return undefined;
             return registry.readHostModelSettings(workspace);
         },
+        updateOverrides: (patch, workspace) =>
+            registry.updateHostOverrides(patch, workspace),
         readExtensionLoadFailures: () => extensionLoadFailures,
         readNewSessionAgents: (workspace) =>
             registry.listNewSessionAgents(workspace),

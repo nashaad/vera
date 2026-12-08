@@ -160,6 +160,18 @@ Each change saves only that setting. Choose **Default** in its value screen
 to remove your override. The pane tunes the numbers around the ladder; it does
 not edit `compaction.ladder`.
 
+### Change the context limit in the desktop
+
+Desktop **Settings > Context** has one control, **Context limit**. It is the
+same setting as **Context limit** in the terminal's **Overrides** screen. A
+list offers Auto and 8k, 16k, 32k, 64k, 128k, 200k, 256k and 512k, and
+**Default** removes your override so each model's own maximum applies. A limit
+already in `config.json` that is not one of those values is listed too, so the
+list can show it. Beneath the control, the window shows the current value, set
+or default, and live or inert, in the same words as the status columns below.
+The desktop control covers the context limit only; the other levers are changed
+in the terminal.
+
 ### Read the status columns
 
 ```text

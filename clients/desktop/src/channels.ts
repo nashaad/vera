@@ -71,6 +71,7 @@ export const CHANNELS = {
     providerForget: "vera:provider-forget",
     providerSetEnabled: "vera:provider-set-enabled",
     modelOperate: "vera:model-operate",
+    contextLimitSet: "vera:context-limit-set",
     assignmentsRead: "vera:assignments-read",
     includedExtensionsRead: "vera:included-extensions-read",
     assignmentsEdit: "vera:assignments-edit",

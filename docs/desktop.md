@@ -260,6 +260,15 @@ window.
     terminal, `vera -p` and the web client never offer notes.
   - Approvals is described under Approvals and questions. Providers and Models
     are described under Models.
+  - Context has the Context limit control, the same global `context_limit` in
+    `config.json` that `/settings` > Overrides > Context limit changes in the
+    terminal. A list offers Auto, 8k, 16k, 32k, 64k, 128k, 200k, 256k and 512k,
+    and a limit already in `config.json` that is not one of those is listed
+    too. Default removes the override, so each model's maximum applies; it is
+    disabled while no override is set. Under the control the page says the
+    current value, whether it is set by you or the shipped default, and whether
+    the engine reads it or not, with the reason when it does not. A change
+    saves at once, with no session open. See Context limits and compaction.
   - Web search lists the web search services Vera tries, in fallback order, or
     says none are connected. Each connected row shows where its key comes from
     (Key saved, Key from the

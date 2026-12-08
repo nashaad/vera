@@ -252,6 +252,8 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.providerSetEnabled, provider, enabled, workspace)) as HostModelsResult,
     operateModel: async (operation: ModelOperationKind, provider: string, model: string, workspace?: string) =>
         (await ipcRenderer.invoke(CHANNELS.modelOperate, operation, provider, model, workspace)) as ModelOperationResult,
+    setContextLimit: async (tokens: number | null, workspace?: string) =>
+        (await ipcRenderer.invoke(CHANNELS.contextLimitSet, tokens, workspace)) as HostModelsResult,
     readAssignments: async () => (await ipcRenderer.invoke(CHANNELS.assignmentsRead)) as AssignmentsResult,
     readIncludedExtensions: async () => (await ipcRenderer.invoke(CHANNELS.includedExtensionsRead)) as IncludedExtensionsResult,
     editAssignment: async (change: AssignmentChange) =>

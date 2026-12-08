@@ -17,7 +17,7 @@ import {
     type HistoryPageInfo,
     type TranscriptEntry,
 } from "../engine/protocol.ts";
-import type { ModelTurnSettings } from "../engine/model-settings.ts";
+import { isOverrideSettingsPatch, type ModelTurnSettings, type OverrideSettingsPatch } from "../engine/model-settings.ts";
 import type { SessionFactName } from "../store/session-facts.ts";
 import type { SessionImportTool } from "../store/session-import-provenance.ts";
 import type { RegisteredAgentSummary } from "./agent-registry.ts";
@@ -161,6 +161,30 @@ export interface CatalogRefreshRequest {
 export interface CatalogRefreshResponse {
     readonly type: "catalog_refresh";
     readonly settings: ModelTurnSettings;
+}
+
+/**
+ * Change the global context levers without a session attached.
+ *
+ * The levers live in the host's config, not in any conversation, and
+ * `update_model_settings` reaches them only through a running session. A
+ * `null` patch drops every lever back to its shipped default. The answer is
+ * the settings as `model_settings` reads them after the write.
+ */
+export interface OverrideSettingsUpdateRequest {
+    readonly type: "override_settings_update";
+    readonly patch: OverrideSettingsPatch | null;
+    readonly workspace?: string;
+}
+
+export interface OverrideSettingsUpdateResponse {
+    readonly type: "override_settings_update";
+    readonly settings: ModelTurnSettings;
+}
+
+export interface OverrideSettingsUpdateFailedResponse {
+    readonly type: "override_settings_update_failed";
+    readonly reason: "invalid" | "unavailable";
 }
 
 export interface ExtensionRequestResponse {
@@ -1249,6 +1273,7 @@ export type HostRequest =
     | HostIdentityRequest
     | ModelSettingsRequest
     | CatalogRefreshRequest
+    | OverrideSettingsUpdateRequest
     | ExtensionRequest
     | ExtensionPageRequest
     | ExtensionCall
@@ -1322,6 +1347,8 @@ export type HostResponse =
     | ModelSettingsResponse
     | CatalogRefreshResponse
     | CatalogRefreshFailedResponse
+    | OverrideSettingsUpdateResponse
+    | OverrideSettingsUpdateFailedResponse
     | ExtensionRequestResponse
     | ExtensionRequestFailedResponse
     | RefreshCatalogsResultResponse
@@ -1582,6 +1609,19 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
         return {
             type: "catalog_refresh",
             provider: value.provider,
+            ...(typeof workspace === "string" && workspace.length > 0
+                ? { workspace }
+                : {}),
+        };
+    }
+    if (
+        value?.type === "override_settings_update"
+        && (value.patch === null || isOverrideSettingsPatch(value.patch))
+    ) {
+        const workspace = value.workspace;
+        return {
+            type: "override_settings_update",
+            patch: value.patch as OverrideSettingsPatch | null,
             ...(typeof workspace === "string" && workspace.length > 0
                 ? { workspace }
                 : {}),

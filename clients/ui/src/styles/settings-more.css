@@ -304,3 +304,10 @@
 .appearance-import-note[data-import-ok="false"] {
     color: var(--vera-danger);
 }
+
+.context-limit-controls {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+}

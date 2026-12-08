@@ -94,6 +94,7 @@ import { modelArgument, providerArgument } from "./model-arguments.ts";
 import {
     forgetProvider,
     operateModel,
+    setContextLimit,
     operationArgument,
     readModels,
     refreshProvider,
@@ -1101,6 +1102,11 @@ ipcMain.handle(CHANNELS.modelOperate, (event, operation: unknown, provider: unkn
         return { ok: false, reason: "That is not a model Vera knows." };
     }
     return operateModel(hostSocketPath, kind, id, name, workspaceArgument(workspace));
+});
+ipcMain.handle(CHANNELS.contextLimitSet, (event, tokens: unknown, workspace: unknown) => {
+    const valid = tokens === null || (typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens > 0);
+    if (!fromWindow(event) || !valid) return { ok: false, reason: "That is not a context limit." };
+    return setContextLimit(hostSocketPath, tokens as number | null, workspaceArgument(workspace));
 });
 ipcMain.handle(CHANNELS.assignmentsRead, (event) =>
     fromWindow(event) ? assignments.read() : { ok: false, reason: "That window cannot read assignments." });

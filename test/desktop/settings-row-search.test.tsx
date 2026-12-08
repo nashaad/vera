@@ -6,6 +6,7 @@ import { AgentsSection } from "../../clients/ui/src/pages/settings/AgentsSection
 import { AppearanceSection } from "../../clients/ui/src/pages/settings/AppearanceSection.tsx";
 import { ApprovalsSection } from "../../clients/ui/src/pages/settings/ApprovalsSection.tsx";
 import { BrowserSection } from "../../clients/ui/src/pages/settings/BrowserSection.tsx";
+import { ContextSection } from "../../clients/ui/src/pages/settings/ContextSection.tsx";
 import { DataSection } from "../../clients/ui/src/pages/settings/DataSection.tsx";
 import { DevicesSection } from "../../clients/ui/src/pages/settings/DevicesSection.tsx";
 import { GitSection } from "../../clients/ui/src/pages/settings/GitSection.tsx";
@@ -183,6 +184,7 @@ describe("settings rows and their rendering", () => {
         approvals: (rowId) => withEnvironment(highlight(rowId, createElement(ApprovalsSection))),
         providers: (rowId) => withHighlight(rowId, createElement("div", null, createElement(ProvidersSection), providerCards())),
         models: (rowId) => withHighlight(rowId, createElement(ModelsSection, { onProviders: () => undefined })),
+        context: (rowId) => withHighlight(rowId, createElement(ContextSection)),
         search: (rowId) => withHighlight(rowId, createElement(SearchProvidersSection)),
         workspaces: (rowId) => withEnvironment(highlight(rowId, createElement(WorkspacesSection))),
         git: (rowId) => withEnvironment(highlight(rowId, createElement(GitSection))),

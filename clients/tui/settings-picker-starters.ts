@@ -1,3 +1,5 @@
+import { CONTEXT_LIMIT_CHOICES } from "../../src/engine/context-limit-options.ts";
+import { overrideStatus } from "../../src/engine/override-status.ts";
 import type { TuiLiveReasoningRows } from "./theme-preference.ts";
 import type { TuiAnimationLevel } from "./activity-bar.ts";
 import type { ImportableSessionEntry } from "../../src/host/protocol.ts";
@@ -538,17 +540,11 @@ export function startTuiLiveReasoningRowsPicker(rows: TuiLiveReasoningRows): Tui
     };
 }
 
-export const CONTEXT_LIMIT_OPTIONS: readonly TuiSettingsPickerOption[] = [
-    { value: "auto", label: "Auto", description: "use each model's maximum" },
-    { value: "8192", label: "8k", description: "compacts within a few turns" },
-    { value: "16384", label: "16k", description: "compacts within a short session" },
-    { value: "32768", label: "32k", description: "compacts after real work" },
-    { value: "65536", label: "64k", description: "the smallest window a model is happy in" },
-    { value: "131072", label: "128k", description: "smaller, more frequent summaries" },
-    { value: "204800", label: "200k", description: "balanced context ceiling" },
-    { value: "262144", label: "256k", description: "extended context" },
-    { value: "524288", label: "512k", description: "large context" },
-];
+export const CONTEXT_LIMIT_OPTIONS: readonly TuiSettingsPickerOption[] = CONTEXT_LIMIT_CHOICES.map((choice) => ({
+    value: choice.tokens === null ? "auto" : String(choice.tokens),
+    label: choice.label,
+    description: choice.description,
+}));
 
 export function startTuiContextLimitPicker(
     current: number | undefined,
@@ -773,8 +769,9 @@ function overrideColumns(
     caution: string | undefined,
 ): string {
     const value = displayedValue === undefined ? "none" : row.format(displayedValue);
-    const source = fact?.source === "configured" ? "set" : "default";
-    const reads = fact?.inert !== undefined ? "inert" : caution === undefined ? "live" : "caution";
+    const status = overrideStatus(fact);
+    const source = status.source;
+    const reads = status.reads === "live" && caution !== undefined ? "caution" : status.reads;
     return row.label.padEnd(OVERRIDE_LABEL_WIDTH)
         + value.padEnd(OVERRIDE_VALUE_WIDTH)
         + source.padEnd(OVERRIDE_SOURCE_WIDTH)
