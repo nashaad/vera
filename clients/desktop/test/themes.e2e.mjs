@@ -160,7 +160,7 @@ function expectEqual(actual, expected, label) {
 const BUILTIN_THEMES = [
     "dark", "light", "high-contrast", "default", "vera-purple", "muted-blue", "onyx", "palenight",
     "synthwave", "nightowl", "github", "github-light", "gruvbox-dark-hard", "gruvbox-light-hard",
-    "midnight-blue", "midnight-blue-ii", "norton-commander", "nc-navy", "windows-31", "vera-orange",
+    "midnight-blue", "midnight-blue-ii", "norton-commander", "nc-navy", "windows-31", "vera-orange", "misanthropic", "bsod-blue",
 ];
 const CONTACT_SHEET = process.env.VERA_DESKTOP_THEME_CONTACT_SHEET ?? join(builtinTrial.trialRoot, "desktop-themes.png");
 
@@ -246,8 +246,7 @@ async function builtinJourney() {
             const transcript = page.locator(".transcript-scroll").first();
             await transcript.waitFor({ timeout: 10_000 });
             await until(`the real conversation for ${name}`, async () => (await transcript.innerText()).includes("The crow settles on the branch."));
-            const labels = JSON.parse(readFileSync(join(builtinTrial.root, "config", "tui-themes.json"), "utf8")).themes;
-            const label = ({ dark: "Dark", light: "Light", "high-contrast": "High contrast" })[name] ?? labels[name]?.label ?? name;
+            const label = await app.evaluate(({ Menu }, id) => Menu.getApplicationMenu().getMenuItemById(id)?.label, name === "high-contrast" ? "theme.highContrast" : `theme.${name}`);
             const path = join(builtinTrial.trialRoot, `${name}.png`);
             await page.screenshot({ path });
             shots.push({ name, label, path });
@@ -323,6 +322,15 @@ async function builtinJourney() {
         await page.waitForSelector('main[data-page="tour"]', { timeout: 10_000 });
         await selectTheme("synthwave", () => page.locator(".tour-select").selectOption("synthwave"));
         await capture("synthwave");
+
+        await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById("theme.choose").click());
+        const search = page.getByLabel("Search themes");
+        await search.fill("Misanthropic");
+        await until("the Misanthropic preview", async () => (await colorState()).theme === "misanthropic");
+        await search.press("Enter");
+        await until("the stored Misanthropic theme", async () => (await page.evaluate(() => localStorage.getItem("vera.theme"))) === "misanthropic");
+        await search.press("Escape");
+        await capture("misanthropic");
 
         for (const name of BUILTIN_THEMES) {
             if (shots.some((shot) => shot.name === name)) continue;

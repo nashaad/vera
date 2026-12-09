@@ -32,11 +32,11 @@ function surfaceLuminance(hex: string): number {
 }
 
 test("@core the built-in registry includes every TUI theme with the same text", () => {
-    expect(THEME_NAMES).toHaveLength(20);
+    expect(THEME_NAMES).toHaveLength(22);
     expect(new Set(THEME_NAMES).size).toBe(THEME_NAMES.length);
     expect(THEME_NAMES.slice(0, 3)).toEqual(["dark", "light", "high-contrast"]);
     expect(THEME_NAMES.slice(10, 14).map((name) => String(name))).toEqual(["github", "github-light", "gruvbox-dark-hard", "gruvbox-light-hard"]);
-    expect(THEME_NAMES.slice(-4)).toEqual(["norton-commander", "nc-navy", "windows-31", "vera-orange"]);
+    expect(THEME_NAMES.slice(-6)).toEqual(["norton-commander", "nc-navy", "windows-31", "vera-orange", "misanthropic", "bsod-blue"]);
     expect(DEFAULT_THEME).toBe("dark");
     expect(isThemeName("missing-crow")).toBe(false);
     for (const [name, theme] of Object.entries(tuiThemes.themes)) {

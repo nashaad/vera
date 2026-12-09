@@ -26,6 +26,8 @@ export const BUILTIN_THEME_REGISTRY = [
     { name: "nc-navy", label: "NC Navy", description: "deep navy panels, cyan bars", colorScheme: "dark" },
     { name: "windows-31", label: "retro31", description: "navy windows on teal", colorScheme: "light" },
     { name: "vera-orange", label: "Vera Orange", description: "near-black, warm white and orange", colorScheme: "dark" },
+    { name: "misanthropic", label: "Misanthropic", description: "warm charcoal and terracotta", colorScheme: "dark" },
+    { name: "bsod-blue", label: "BSOD Blue", description: "cobalt blue with ice-white text", colorScheme: "dark" },
 ] as const satisfies readonly BuiltinTheme[];
 
 export type ThemeName = (typeof BUILTIN_THEME_REGISTRY)[number]["name"];
