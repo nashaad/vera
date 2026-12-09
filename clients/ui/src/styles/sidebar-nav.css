@@ -50,6 +50,17 @@
     outline-offset: calc(var(--vera-space) / -2);
 }
 
+[data-theme="misanthropic"] .nav-row {
+    height: calc(var(--vera-row-height) + var(--vera-space) * 0.75);
+    color: var(--vera-text);
+    font-size: calc(var(--vera-font-size) * 14 / 13);
+}
+
+[data-theme="misanthropic"] .nav-group-title {
+    color: var(--vera-text-dim);
+    font-size: calc(var(--vera-font-size) * 12 / 13);
+}
+
 .nav-icon {
     flex: 0 0 auto;
 }

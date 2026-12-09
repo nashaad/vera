@@ -73,6 +73,12 @@
     border-radius: calc(var(--vera-radius-lg) + var(--vera-space) * 0.75);
 }
 
+[data-theme="misanthropic"] .user-turn {
+    padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4);
+    background: color-mix(in srgb, var(--vera-link) 10%, var(--vera-surface));
+    border-radius: var(--vera-radius-xl);
+}
+
 .user-bubble-row {
     display: flex;
     justify-content: flex-end;
@@ -95,6 +101,12 @@
     overflow-wrap: anywhere;
     background: var(--vera-surface-raised);
     border-radius: calc(var(--vera-radius-lg) + var(--vera-space));
+}
+
+[data-theme="misanthropic"] .user-bubble {
+    padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4);
+    background: color-mix(in srgb, var(--vera-link) 10%, var(--vera-surface));
+    border-radius: var(--vera-radius-xl);
 }
 
 .user-message {
@@ -502,6 +514,10 @@ body:has(.message-action:hover) .message-action:focus-visible:not(:hover) .messa
     min-width: 0;
 }
 
+[data-theme="misanthropic"] .assistant-text {
+    line-height: 1.45;
+}
+
 .assistant-text p {
     margin: 0 0 calc(var(--vera-space) * 3);
 }
@@ -523,6 +539,13 @@ body:has(.message-action:hover) .message-action:focus-visible:not(:hover) .messa
 .assistant-text ol {
     margin: 0 0 calc(var(--vera-space) * 3);
     padding-left: calc(var(--vera-space) * 5.5);
+}
+
+/* Equal specificity to the base margins, so the last-child and nested resets still win. */
+:where([data-theme="misanthropic"]) .assistant-text p,
+:where([data-theme="misanthropic"]) .assistant-text ul,
+:where([data-theme="misanthropic"]) .assistant-text ol {
+    margin-bottom: calc(var(--vera-space) * 2);
 }
 
 .assistant-text li {
@@ -599,6 +622,11 @@ body:has(.message-action:hover) .message-action:focus-visible:not(:hover) .messa
     font-size: calc(var(--vera-font-size) * 13 / 13);
     background: var(--vera-surface-raised);
     border-radius: var(--vera-radius-sm);
+}
+
+[data-theme="misanthropic"] .assistant-text code {
+    color: var(--vera-text-muted);
+    font-size: calc(var(--vera-font-size) * 14 / 13);
 }
 
 .assistant-text strong {

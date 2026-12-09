@@ -295,6 +295,11 @@
     border-radius: var(--vera-radius-xl);
 }
 
+[data-theme="misanthropic"] .composer {
+    padding: calc(var(--vera-space) * 3.5) calc(var(--vera-space) * 3.5) calc(var(--vera-space) * 2.5);
+    background: var(--vera-surface-raised);
+}
+
 .composer:focus-within {
     border-color: color-mix(in srgb, var(--vera-border-input) 60%, var(--vera-text-disabled));
 }
