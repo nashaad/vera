@@ -298,7 +298,8 @@ export async function startControlledWorker(
         const reloadCatalog = globals.hasCatalog();
         void globals.changed(kind).then(async () => {
             if (kind !== "preferences" && reloadCatalog) await globals.ensureCatalog();
-            host.registry.notifyModelCatalogChanged();
+            if (kind === "config") host.registry.applyConfigChange(currentConfig());
+            else host.registry.notifyModelCatalogChanged();
         }).catch(() => {});
     };
     peer.setEventHandler((event, value) => {

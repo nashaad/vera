@@ -313,6 +313,7 @@ export function settingsForClient(
     repoRoot?: string,
     refreshableProviders?: readonly string[],
     providerCatalogs?: readonly ProviderCatalogState[],
+    contextScope?: "coordinator" | "global",
 ): HostModelCatalogSettings {
     const modelContextWindow = contextWindowForModel(
         provider,
@@ -329,7 +330,7 @@ export function settingsForClient(
         pooled,
         catalog,
     );
-    const { reasoningEffort, ...rest } = settings;
+    const { reasoningEffort, contextLimit: _storedContextLimit, ...rest } = settings;
     const asked = reasoningEffort !== undefined
             && !efforts.includes(reasoningEffort)
         ? [...efforts, reasoningEffort]
@@ -375,6 +376,7 @@ export function settingsForClient(
                 budgetContextWindow(modelContextWindow, contextLimit),
             ),
         },
+        ...(contextScope === undefined ? {} : { contextScope }),
     };
 }
 
@@ -452,15 +454,41 @@ export function subagentResolutionLabel(
         : `${model} (${resolution.reasoningEffort})`;
 }
 
-export function loopStateOf(services: RunHeadlessLoopServices): LoopState {
+export interface LoopStateInputs {
+    readonly modelSettings?: ModelTurnSettings;
+    readonly subagentWindowSettings?: Pick<
+        ModelTurnSettings,
+        "availableModels" | "contextLimit"
+    >;
+}
+
+export function loopStateOf(
+    services: RunHeadlessLoopServices,
+    inputs?: LoopStateInputs,
+): LoopState {
     const compaction = loopCompactionState(
         services.compaction?.rungs[0].diagnostics,
     );
+    // A caller that already resolved these passes them in, so one push does not
+    // resolve the same session settings twice.
+    const modelSettings = inputs?.modelSettings ?? services.readModelSettings?.();
+    const subagentWindowSettings = inputs?.subagentWindowSettings
+        ?? services.readSubagentWindowSettings?.();
+    // A spawned child already reads modelSettings, so only a differing context
+    // limit is pushed. The catalog is not repeated in the worker state.
+    const subagentWindowDiffers = (inputs?.subagentWindowSettings !== undefined
+            || services.readSubagentWindowSettings !== undefined)
+        && subagentWindowSettings?.contextLimit !== modelSettings?.contextLimit;
     return {
         policy: services.readPolicy?.() ?? {},
-        ...(services.readModelSettings === undefined ? {} : {
-            modelSettings: services.readModelSettings(),
-        }),
+        ...(modelSettings === undefined ? {} : { modelSettings }),
+        ...(subagentWindowDiffers
+            ? {
+                subagentWindowSettings: subagentWindowSettings?.contextLimit === undefined
+                    ? {}
+                    : { contextLimit: subagentWindowSettings.contextLimit },
+            }
+            : {}),
         ...(services.readSelectedAgent === undefined ? {} : {
             selectedAgent: services.readSelectedAgent(),
         }),

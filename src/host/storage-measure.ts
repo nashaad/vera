@@ -178,7 +178,8 @@ function sessionArtifactId(name: string): string | undefined {
     if (suffix === marker
         || suffix === `${marker}.attachments`
         || suffix === `${marker}.files`
-        || suffix === `${marker}.metadata.json`) {
+        || suffix === `${marker}.metadata.json`
+        || suffix === `${marker}.project-role.json`) {
         return name.slice(0, at);
     }
     return undefined;

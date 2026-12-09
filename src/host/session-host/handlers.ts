@@ -317,15 +317,15 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             extensionId === PROJECTS_EXTENSION_ID && options.projectsEnabled !== true
                 ? Promise.reject(new Error(PROJECTS_OFF_MESSAGE))
                 : extensions.handleRequest(extensionId, name, payload, signal),
-        readModelSettings: (workspace) =>
-            registry.readHostModelSettings(workspace),
+        readModelSettings: (workspace, sessionId) =>
+            registry.readHostModelSettingsForSession(workspace, sessionId),
         refreshCatalog: async (provider, workspace) => {
             const refreshed = await registry.refreshHostCatalog(provider);
             if (refreshed === undefined) return undefined;
             return registry.readHostModelSettings(workspace);
         },
-        updateOverrides: (patch, workspace) =>
-            registry.updateHostOverrides(patch, workspace),
+        updateOverrides: (patch, workspace, sessionId) =>
+            registry.updateHostOverrides(patch, workspace, sessionId),
         readExtensionLoadFailures: () => extensionLoadFailures,
         readNewSessionAgents: (workspace) =>
             registry.listNewSessionAgents(workspace),

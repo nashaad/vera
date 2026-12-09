@@ -149,6 +149,7 @@ async function startThread(
             id: threadId,
             workspace: folder,
             agentName: "thread",
+            projectRole: "thread",
             title: effect.title,
         });
         const plan = await projectRequest(registry, "for-session", {

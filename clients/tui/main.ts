@@ -14,6 +14,7 @@ import { hostRequester } from "../../src/host/requester.ts";
 import { forgetProviderThroughHost } from "../../src/host/provider-forget-client.ts";
 import { setProviderEnabledThroughHost, type ProviderEnabledOutcome } from "../../src/host/provider-set-enabled-client.ts";
 import { operateModelsThroughHost } from "../../src/host/model-operation-client.ts";
+import type { HostModelCatalogSettings } from "../../src/host/model-catalog-settings.ts";
 import type { ModelOperation, ModelOperationResult, ModelOperationStep } from "../../src/model/model-operations.ts";
 import { BoxRenderable, CliRenderEvents, decodePasteBytes, MarkdownRenderable, ScrollBoxRenderable, stripAnsiSequences, TextRenderable, createCliRenderer, KeyEvent, type PasteEvent, RGBA, type CliRenderer, type Selection, type MouseEvent } from "@opentui/core";
 import { randomUUID } from "node:crypto";
@@ -606,7 +607,8 @@ export interface TuiDependencies {
     readonly operateModels?: (operation: ModelOperation, onResult: (result: ModelOperationResult) => void, workspace?: string, onStep?: (step: ModelOperationStep) => void) => Promise<ModelTurnSettings | undefined>;
     readonly readHostModelSettings?: (
         workspace: string,
-    ) => Promise<ModelTurnSettings | undefined>;
+        sessionId?: string,
+    ) => Promise<HostModelCatalogSettings | undefined>;
     readonly refreshHostCatalog?: (
         provider: string,
         workspace: string,
@@ -941,8 +943,8 @@ export async function startConfiguredTui(
                 await pairedSocket(), notes, hostRequester("tui", "ask stop wait wrap up"),
             ),
             operateModels: async (operation, onResult, workspace, onStep) => operateModelsThroughHost(await pairedSocket(), operation, onResult, workspace, onStep),
-            readHostModelSettings: async (workspace) =>
-                readModelSettingsThroughHost(await pairedSocket(), workspace),
+            readHostModelSettings: async (workspace, sessionId) =>
+                readModelSettingsThroughHost(await pairedSocket(), workspace, sessionId),
             refreshHostCatalog: async (provider, workspace) =>
                 refreshCatalogThroughHost(await pairedSocket(), provider, workspace),
             listHostExtensionCommands: listExtensionCommands,

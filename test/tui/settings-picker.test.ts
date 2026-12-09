@@ -69,6 +69,7 @@ import {
     MODEL_ASSIGNMENT_SELF_VALUE,
     startTuiModelAssignmentPicker,
     tuiModelAssignmentOptions,
+    CONTEXT_LIMIT_VALUE,
 } from "../../clients/tui/settings-picker.ts";
 import {
     MODEL_ARROW_HINT,
@@ -4321,6 +4322,25 @@ test("the Defaults row reports the subagent assignment instead of generic set", 
     expect(assignmentNote(fallback)).toContain("spawning session's model");
     expect(assignmentRunsFact(row([]))).toBe("not configured");
     expect(assignmentNote(row([]))).toContain("spawns are refused");
+});
+
+test("the model picker names the context ceiling by the session's role", () => {
+    const contextRow = (scope: "coordinator" | "global", limit?: number) =>
+        tuiModelAssignmentOptions([], undefined, undefined, limit, scope)
+            .find((option) => option.value === CONTEXT_LIMIT_VALUE);
+
+    expect(contextRow("global", 131_072)).toMatchObject({
+        group: "Global",
+        detailTitle: "context limit",
+    });
+    expect(contextRow("global", 131_072)?.note).toContain("global ceiling");
+    expect(contextRow("coordinator")).toMatchObject({
+        group: "Coordinator",
+        detailTitle: "coordinator context limit",
+    });
+    expect(contextRow("coordinator")?.note).toContain("coordinator ceiling");
+    expect(contextRow("coordinator")?.detailFacts)
+        .toContainEqual(["Limit", "Auto (project default)"]);
 });
 
 test("the verify-favorites action asks how much of the collection it covers", () => {

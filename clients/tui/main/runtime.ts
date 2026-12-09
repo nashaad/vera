@@ -220,6 +220,8 @@ export interface TuiRuntime {
     timelinePicker: TuiTimelinePickerState | undefined;
     settingsPicker: TuiAnySettingsPickerState | undefined;
     settingsPickerAgent: TuiAgentClient | undefined;
+    // Which ceiling each attached chat resolves with, filled from the host's model settings.
+    contextScopes?: Map<string, "coordinator" | "global">;
     pendingExtensionPicker: {
         readonly resolve: (result: VeraClientPickerResult) => void;
         readonly reject: (error: unknown) => void;

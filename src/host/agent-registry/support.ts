@@ -146,6 +146,7 @@ import {
     type SessionDelegation,
     type SessionSettingOrigin,
 } from "../../store/session-store.ts";
+import type { SessionProjectRole } from "../../store/session-metadata.ts";
 import {
     findCatalogAgent,
     loadAgentCatalog,
@@ -398,7 +399,11 @@ export interface AgentRegistryOptions {
     readonly modelFailureLedger?: ModelFailureLedger;
     readonly updateModelDefaults?: (settings: ModelTurnSettings) => unknown;
     readonly contextLimit?: () => number | undefined;
+    /** The coordinator ceiling from `projects.coordinator_context_limit`, in tokens; absent means the 400000 default. */
+    readonly coordinatorContextLimit?: () => number | undefined;
     readonly updateContextLimit?: (limit: number | null) => unknown;
+    /** Writes `projects.coordinator_context_limit`; used when a coordinator session's Context row changes. */
+    readonly updateCoordinatorContextLimit?: (limit: number | null) => unknown;
     readonly configuredOverrides?: () => ConfiguredOverrides;
     readonly updateOverrides?: (patch: OverrideSettingsPatch) => unknown;
     readonly admitToPool?: (
@@ -498,6 +503,8 @@ export type CloseDescendantTreeResult =
 
 export interface CreateRegisteredAgentOptions {
     readonly id?: string;
+    /** The projects role for a session the host starts on a project's behalf. */
+    readonly projectRole?: SessionProjectRole;
     /** Selects this agent before the first prompt, for sessions the host starts itself. */
     readonly agentName?: string;
     /** The session name to write, for sessions the host starts itself. */
@@ -861,6 +868,8 @@ export interface RegisteredAgentEntry {
     requestedReasoningEffort?: ModelReasoningEffort;
     approvalMode: ApprovalMode;
     selectedAgent?: AgentSnapshot;
+    /** The role fixed when the session started or migrated on resume. */
+    projectRole?: SessionProjectRole;
     inbound?: InboundCommandRouter;
     workerOwnerRouter?: InboundCommandRouter;
     /** Settles once the loop listens for events, so a question raised after it reaches the client. */
@@ -894,6 +903,8 @@ export interface RegisteredAgentEntry {
     sessionEnded?: boolean;
     /** The last session_updated payload sent, as JSON. */
     lastSessionUpdate?: string;
+    /** The config inputs behind the last state pushed to this entry's worker. */
+    pushedStateKey?: string;
     spawnSubagent?: SpawnSubagent;
 }
 

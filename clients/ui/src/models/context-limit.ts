@@ -61,8 +61,9 @@ export function contextLimitFromValue(value: string): number | null | undefined 
     return Number.isSafeInteger(tokens) && tokens > 0 ? tokens : undefined;
 }
 
-export function contextLimitNow(state: ContextLimitState): string {
-    return state.tokens === undefined ? "Auto, each model's maximum" : formatContextLimit(state.tokens);
+export function contextLimitNow(state: ContextLimitState, scope: "coordinator" | "global" = "global"): string {
+    if (state.tokens !== undefined) return formatContextLimit(state.tokens);
+    return scope === "coordinator" ? "Auto, the project default" : "Auto, each model's maximum";
 }
 
 export function contextLimitStatus(state: ContextLimitState): string {

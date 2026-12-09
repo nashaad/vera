@@ -27,10 +27,21 @@ export function operationArgument(value: unknown): ModelOperationKind | undefine
     return OPERATIONS.find((operation) => operation === value);
 }
 
-export async function readModels(socketPath: string | undefined, workspace: string | undefined): Promise<HostModelsResult> {
+export function sessionIdArgument(value: unknown): string | undefined {
+    return typeof value === "string" && value.length > 0 && value.length <= 256
+        && !value.includes("\0")
+        ? value
+        : undefined;
+}
+
+export async function readModels(
+    socketPath: string | undefined,
+    workspace: string | undefined,
+    sessionId?: string,
+): Promise<HostModelsResult> {
     if (socketPath === undefined) return NOT_RUNNING;
     return withHost(socketPath, "The host did not answer in time.", async (connection): Promise<HostModelsResult> => {
-        await connection.send({ type: "model_settings", ...workspaceField(workspace) });
+        await connection.send({ type: "model_settings", ...workspaceField(workspace), ...sessionField(sessionId) });
         const reply = record(await connection.receiveWithin(READ_TIMEOUT_MS, "The host did not answer in time."));
         return reply?.type === "model_settings" && isFields(reply.settings)
             ? { ok: true, settings: reply.settings }
@@ -92,10 +103,11 @@ export async function setContextLimit(
     socketPath: string | undefined,
     tokens: number | null,
     workspace: string | undefined,
+    sessionId?: string,
 ): Promise<HostModelsResult> {
     if (socketPath === undefined) return NOT_RUNNING;
     return withHost(socketPath, "The host could not change the context limit.", async (connection): Promise<HostModelsResult> => {
-        await connection.send({ type: "override_settings_update", patch: { contextLimit: tokens }, ...workspaceField(workspace) });
+        await connection.send({ type: "override_settings_update", patch: { contextLimit: tokens }, ...workspaceField(workspace), ...sessionField(sessionId) });
         const reply = record(await connection.receiveWithin(READ_TIMEOUT_MS, "The host did not answer in time."));
         if (reply?.type === "override_settings_update" && isFields(reply.settings)) return { ok: true, settings: reply.settings };
         if (reply?.type === "override_settings_update_failed") {
@@ -159,6 +171,10 @@ function parseCheck(value: unknown): ModelCheck | undefined {
 
 function workspaceField(workspace: string | undefined): { workspace?: string } {
     return workspace === undefined ? {} : { workspace };
+}
+
+function sessionField(sessionId: string | undefined): { sessionId?: string } {
+    return sessionId === undefined ? {} : { sessionId };
 }
 
 function record(value: unknown): Fields | undefined {

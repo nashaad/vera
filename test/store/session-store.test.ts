@@ -16,6 +16,7 @@ import {
     readIndexedLiveContext,
     SessionStore,
 } from "../../src/store/session-store.ts";
+import { sessionProjectRolePath } from "../../src/store/session-metadata.ts";
 import type { PermissionGrant } from "../../src/engine/permission-grants.ts";
 import type { ModelTurnSettings } from "../../src/engine/model-settings.ts";
 import { emptyUsage, type ModelMessage } from "../../src/model/types.ts";
@@ -274,8 +275,48 @@ test("the notes offer persists in the session header, is copied to a branch, and
     }
 });
 
-test("old startupProfile header field still loads as context assembly mode", async () => {
+test("a header project role from a later build reads as absent and is not rewritten", async () => {
     const directory = temporaryDirectory();
+    const path = join(directory, "future-role.jsonl");
+    const created = await SessionStore.create(path, { sessionId: "future-role", cwd: "/work/vera" });
+    await created.materialize();
+    const header = JSON.parse(readFileSync(path, "utf8").split("\n")[0]!);
+    for (const role of ["future-role", 42]) {
+        writeFileSync(path, `${JSON.stringify({ ...header, projectRole: role })}\n`, { mode: 0o600 });
+        const store = await SessionStore.open(path);
+        expect(store.header.projectRole).toBeUndefined();
+        expect(store.projectRole()).toBeUndefined();
+        expect(store.header.id).toBe("future-role");
+        expect(JSON.parse(readFileSync(path, "utf8").split("\n")[0]!).projectRole).toBe(role);
+    }
+});
+
+test("a damaged project role file opens and resumes as an absent role", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "damaged-role.jsonl");
+    const created = await SessionStore.create(path, { sessionId: "damaged-role", cwd: "/work/vera" });
+    await created.materialize();
+    const rolePath = sessionProjectRolePath(path);
+    // Invalid JSON, an extra key, an unknown role, and a body past the byte cap.
+    const damaged = [
+        "{",
+        JSON.stringify({ role: "coordinator", extra: true }),
+        JSON.stringify({ role: "future-role" }),
+        JSON.stringify({ role: "coordinator", padding: "x".repeat(128) }),
+    ];
+    for (const text of damaged) {
+        writeFileSync(rolePath, text, { mode: 0o600 });
+        const opened = await SessionStore.open(path);
+        expect(opened.header.id).toBe("damaged-role");
+        expect(opened.projectRole()).toBeUndefined();
+        const resumed = await SessionStore.open(path);
+        expect(resumed.header.id).toBe("damaged-role");
+        expect(resumed.projectRole()).toBeUndefined();
+        expect(readFileSync(rolePath, "utf8")).toBe(text);
+    }
+});
+
+test("old startupProfile header field still loads as context assembly mode", async () => {    const directory = temporaryDirectory();
     const path = join(directory, "legacy.jsonl");
     writeFileSync(
         path,

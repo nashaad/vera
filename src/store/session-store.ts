@@ -10,7 +10,14 @@ import { randomUUID } from "node:crypto";
 import { scanSessionLines, readSessionLine, SESSION_SCAN_CHUNK_BYTES } from "./session-lines.ts";
 import { SessionRecordIndex, type SessionCompactionAnchor } from "./session-record-index.ts";
 import { scanSessionIndex } from "./session-index-scan.ts";
-import { readSessionArchived, sessionMetadataPath, writeSessionArchived } from "./session-metadata.ts";
+import {
+    clearSessionMetadata,
+    readSessionMetadata,
+    readSessionProjectRole,
+    writeSessionArchived,
+    writeSessionProjectRole,
+    type SessionProjectRole,
+} from "./session-metadata.ts";
 import { isSessionRoots } from "./session-roots.ts";
 import { contextMeasurementHeader } from "./session-record-header.ts";
 import { measurementComponentsCanonical } from "./session-measurement-fields.ts";
@@ -106,6 +113,11 @@ export interface SessionHeader {
     // Fixed at creation: the prompt prefix must not change when a setting does.
     readonly notesOffer?: true;
     readonly importedFrom?: SessionImportProvenance;
+    /**
+     * The projects role fixed at creation. `null` means the session is not in a
+     * project, which keeps resumes from asking the projects extension.
+     */
+    readonly projectRole?: SessionProjectRole | null;
     // Canonical absolute directories; fixed at creation.
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
@@ -403,6 +415,7 @@ export interface CreateSessionStoreOptions {
     readonly importedFrom?: SessionImportProvenance;
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
+    readonly projectRole?: SessionProjectRole | null;
     readonly deferFile?: boolean;
     readonly now?: () => Date;
     readonly createId?: () => string;
@@ -793,6 +806,7 @@ export class SessionStore {
     private pendingSetupBytes = 0;
     private readonlySnapshot = false;
     private archivedState = false;
+    private projectRoleState: SessionProjectRole | null | undefined;
     private onRecordAppended?: (
         lineNumber: number,
         record: Record<string, unknown>,
@@ -851,6 +865,9 @@ export class SessionStore {
             ...(options.importedFrom === undefined
                 ? {}
                 : { importedFrom: options.importedFrom }),
+            ...(options.projectRole === undefined
+                ? {}
+                : { projectRole: options.projectRole }),
             ...(options.writeRoots === undefined || options.writeRoots.length === 0
                 ? {}
                 : { writeRoots: validSessionRoots(options.writeRoots, "write") }),
@@ -885,7 +902,7 @@ export class SessionStore {
                 } finally {
                     await file.close();
                 }
-                await rm(sessionMetadataPath(path), { force: true });
+                await clearSessionMetadata(path);
             } catch (error) {
                 if (created) {
                     await rm(path, { force: true }).catch(() => {});
@@ -928,7 +945,12 @@ export class SessionStore {
         const loaded = await scanIndexedSessionFile(path, true);
         await chmod(path, 0o600);
         const store = new SessionStore(path, loaded.header, loaded.state, options, loaded.lineCount, loaded.index);
-        store.archivedState = await readSessionArchived(path);
+        const [metadata, role] = await Promise.all([
+            readSessionMetadata(path),
+            readSessionProjectRole(path),
+        ]);
+        store.archivedState = metadata.archived;
+        store.projectRoleState = role === undefined ? metadata.projectRole : role;
         return store;
     }
 
@@ -937,7 +959,12 @@ export class SessionStore {
         try {
             const loaded = await scanIndexedSessionFile(path, false, file);
             const store = new SessionStore(path, loaded.header, loaded.state, {}, loaded.lineCount, loaded.index);
-            store.archivedState = await readSessionArchived(path);
+            const [metadata, role] = await Promise.all([
+                readSessionMetadata(path),
+                readSessionProjectRole(path),
+            ]);
+            store.archivedState = metadata.archived;
+            store.projectRoleState = role === undefined ? metadata.projectRole : role;
             store.readSource = file;
             store.readonlySnapshot = true;
             return store;
@@ -1478,6 +1505,28 @@ export class SessionStore {
 
     archived(): boolean {
         return this.archivedState;
+    }
+
+    /**
+     * The fixed creation role, a migrated role, `null` when the projects record
+     * was consulted and had none, or `undefined` for a session that predates
+     * the header field and has not been migrated yet.
+     */
+    projectRole(): SessionProjectRole | null | undefined {
+        return this.header.projectRole !== undefined
+            ? this.header.projectRole
+            : this.projectRoleState;
+    }
+
+    setProjectRole(projectRole: SessionProjectRole | null): Promise<void> {
+        const result = this.pendingAppend.then(async () => {
+            if (this.readonlySnapshot) throw new Error(`Session snapshot ${this.path} cannot write metadata`);
+            await this.materializePending();
+            await writeSessionProjectRole(this.path, projectRole);
+            this.projectRoleState = projectRole;
+        });
+        this.pendingAppend = result.then(() => undefined, () => undefined);
+        return result;
     }
 
     setArchived(archived: boolean): Promise<void> {
@@ -2996,7 +3045,7 @@ export class SessionStore {
             await link(temporary, this.path);
             this.pendingSetupLines = undefined;
             this.pendingSetupBytes = 0;
-            await rm(sessionMetadataPath(this.path), { force: true }).catch(() => {});
+            await clearSessionMetadata(this.path).catch(() => {});
         } finally {
             if (created) await rm(temporary, { force: true }).catch(() => {});
         }
@@ -3125,7 +3174,7 @@ export async function readSessionIndexMetadata(
             pending = Buffer.concat([pending, buffer.subarray(0, bytesRead)]);
         }
         const title = name ?? firstPrompt;
-        const archived = await readSessionArchived(path);
+        const archived = (await readSessionMetadata(path)).archived;
         return {
             header,
             hasUserContent,
@@ -4671,6 +4720,7 @@ function headerFromRecord(value: Record<string, unknown>): SessionHeader {
     const {
         startupProfile: _legacyStartupProfile,
         contextAssemblyMode: _rawMode,
+        projectRole,
         ...rest
     } = value;
     const mode = storedContextAssemblyModeValue(value);
@@ -4678,6 +4728,13 @@ function headerFromRecord(value: Record<string, unknown>): SessionHeader {
         ...(rest as unknown as SessionHeader),
         ...(typeof mode === "string" && mode !== "default"
             ? { contextAssemblyMode: mode as Exclude<ContextAssemblyMode, "default"> }
+            : {}),
+        // A role written by a later build is unknown here, so it reads as
+        // absent while every other header field still loads.
+        ...(projectRole === null
+            || projectRole === "coordinator"
+            || projectRole === "thread"
+            ? { projectRole }
             : {}),
     };
 }

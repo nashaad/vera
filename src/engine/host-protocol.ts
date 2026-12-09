@@ -115,6 +115,15 @@ export function loopCompactionState(
 export interface LoopState {
     readonly policy: LoopPolicy;
     readonly modelSettings?: ModelTurnSettings;
+    /**
+     * The window a spawned child derives its own limits from. Present only when
+     * it differs from the parent's; its context limit replaces the parent's
+     * rather than filling a gap.
+     */
+    readonly subagentWindowSettings?: Pick<
+        ModelTurnSettings,
+        "availableModels" | "contextLimit"
+    >;
     readonly selectedAgent?: AgentSnapshot;
     readonly approvalMode?: ApprovalMode;
     readonly permissionPreferences?: readonly PermissionPreference[];

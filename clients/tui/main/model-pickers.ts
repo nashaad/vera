@@ -103,6 +103,7 @@ export function openModelPicker(rt: TuiRuntime, parent?: TuiSettingsPickerState)
             targetState.modelSettings?.model,
             targetState.modelSettings?.reasoningEffort,
             targetState.modelSettings?.contextLimit,
+            focusedContextScope(rt),
         ),
         actionOptions: modelPickerActionOptions(rt, targetState.modelSettings),
         providerCatalogs: providerCatalogsOf(targetState.modelSettings),
@@ -125,8 +126,45 @@ export function openModelPicker(rt: TuiRuntime, parent?: TuiSettingsPickerState)
         browseSort: preferences.sort,
     }, "browse");
     requestAgentSettings(rt, focusedAgentClient(rt));
+    requestContextScope(rt, focusedAgentClient(rt));
     renderState(rt);
     focusActiveSurface(rt);
+}
+
+function focusedContextScope(rt: TuiRuntime): "coordinator" | "global" {
+    const agentId = focusedAgentClient(rt).agentId;
+    if (agentId === undefined) return "global";
+    return rt.contextScopes?.get(agentId) ?? "global";
+}
+
+// The session push loses the scope, so the host is asked once per chat and the open
+// picker is relabelled when the answer arrives.
+function requestContextScope(rt: TuiRuntime, client: ReturnType<typeof focusedAgentClient>): void {
+    const agentId = client.agentId;
+    const workspace = client.workspace;
+    const read = rt.dependencies.readHostModelSettings;
+    if (agentId === undefined || workspace === undefined || read === undefined) return;
+    void read(workspace, agentId).then((settings) => {
+        const scope = settings?.contextScope;
+        if (scope === undefined) return;
+        const scopes = rt.contextScopes ?? (rt.contextScopes = new Map());
+        if (scopes.get(agentId) === scope) return;
+        scopes.set(agentId, scope);
+        const picker = rt.settingsPicker;
+        if (picker?.kind !== "model" || rt.settingsPickerAgent?.agentId !== agentId) return;
+        const state = focusedAgentState(rt);
+        rt.settingsPicker = {
+            ...picker,
+            assignmentOptions: tuiModelAssignmentOptions(
+                currentModelAssignmentRows(rt),
+                state.modelSettings?.model,
+                state.modelSettings?.reasoningEffort,
+                state.modelSettings?.contextLimit,
+                scope,
+            ),
+        };
+        renderState(rt);
+    }, () => undefined);
 }
 
 export function modelRequestOptionsFacts(rt: TuiRuntime): Pick<

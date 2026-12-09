@@ -38,6 +38,7 @@ import type { AgentInboxEffect, AgentSendEffect, AppliedToolEffectOutput, ApplyC
 import { toolOpenToAgent } from "../tools/agent-scope.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
 import { SessionStore, defaultSessionPath, type SessionDeliveryEntry, type SessionSettingOrigin } from "../store/session-store.ts";
+import type { SessionProjectRole } from "../store/session-metadata.ts";
 import { findCatalogAgent, loadAgentCatalog, type AgentCatalog } from "../agents/catalog.ts";
 import { type AgentDefinition } from "../agents/definition.ts";
 import { agentAllowsTool, agentSnapshotDrift, resolveAgentSnapshot, type AgentSnapshot } from "../agents/snapshot.ts";
@@ -46,7 +47,7 @@ import type { EmittedScheduleRun } from "../scheduler/types.ts";
 import { copySessionMessageAttachments, createSessionBranch } from "../store/session-branch.ts";
 import { disabledContributionsForProfile } from "../startup-profile.ts";
 import { loopCompactionState, type LoopState } from "../engine/host-protocol.ts";
-import type { VeraExtensionConfig } from "../config.ts";
+import type { VeraConfig, VeraExtensionConfig } from "../config.ts";
 import {
     EXTENSION_CONFIG_NOTICE_KEY,
     extensionConfigNoticeText,
@@ -77,7 +78,7 @@ import { trashSessionArtifacts, type SessionArtifacts } from "./session-trash.ts
 import { PEER_MESSAGE_KIND, VERA_INBOX_SOURCE, parsePeerMessage, type PeerMessagePayload } from "./local-participation.ts";
 
 import { IMAGE_ATTACHMENT_LIMITS, resolveInstructionRoot, type RegisteredAgentKind, type RegisteredAgentSummary, type AgentRegistryOptions, type CloseAgentTreeResult, type CloseDescendantTreeResult, type ClosedMember, type CreateRegisteredAgentOptions, type ResumeRegisteredAgentOptions, type BranchRegisteredAgentOptions, type BranchedRegisteredAgent, type RenameSessionOutcome, type InheritedAgentSettings, type BoundSessionIdentity, type RegisteredAgentEntry, type PendingSubagentLaunch, type PendingSubagentConfigurationBatch } from "./agent-registry/support.ts";
-import { ReportedWorkerFailure, supportedModelSettings, settingsForClient, oneshotModelMessage, delegatedSubagentPolicy } from "./agent-registry/helpers.ts";
+import { ReportedWorkerFailure, supportedModelSettings, oneshotModelMessage, delegatedSubagentPolicy } from "./agent-registry/helpers.ts";
 import * as registryLifecycle from "./agent-registry/lifecycle.ts";
 import * as registryMove from "./agent-registry/move.ts";
 import type { MoveSessionInput, MoveSessionOutcome } from "./agent-registry/move.ts";
@@ -90,6 +91,7 @@ import * as registryRoster from "./agent-registry/roster.ts";
 import type { PeerCaller, PeerRosterEntry, PeerSessionServices, StoredPeerSessions } from "./agent-registry/peer-services.ts";
 import type { SubagentAdmission, SubagentSessionServices } from "./agent-registry/subagent-services.ts";
 import * as registrySubagent from "./agent-registry/subagent.ts";
+import { applyConfigDefaults } from "./pool/config-defaults.ts";
 import { trustNoticeSubscriber } from "./trust-notice.ts";
 import { blockedSessionMessage, isSessionBlockedSync } from "./session-block.ts";
 import { createSessionBlockLatch, type SessionBlockLatch } from "./session-block-latch.ts";
@@ -144,6 +146,7 @@ export class AgentRegistry {
     }
 
     private readonly baseCatalog: EffectiveCatalogOptions;
+    private readonly builtInModels: readonly SuggestedModel[];
     private readonly readAvailableModels: () => readonly SuggestedModel[];
     readonly rosterListeners = new Set<() => void>();
     readonly processRegistry: ManagedProcessRegistry;
@@ -181,6 +184,8 @@ export class AgentRegistry {
         this.baseCatalog = options.cacheDir === undefined
             ? {}
             : { cacheDir: options.cacheDir };
+        // The bundled catalog is constant, so read it once rather than on every compaction bind.
+        this.builtInModels = availableModels();
     }
 
     get availableModels(): readonly SuggestedModel[] {
@@ -472,15 +477,20 @@ export class AgentRegistry {
         return registryLifecycle.claimSessionIdentityKey(this, sessionId, key);
     }
 
-    readHostModelSettings(workspace?: string): ModelTurnSettings {
-        return registrySettings.readHostModelSettings(this, workspace);
+    readHostModelSettings(workspace?: string, sessionId?: string): ModelTurnSettings {
+        return registrySettings.readHostModelSettings(this, workspace, sessionId);
+    }
+
+    readHostModelSettingsForSession(workspace?: string, sessionId?: string): Promise<ModelTurnSettings> {
+        return registrySettings.readHostModelSettingsForSession(this, workspace, sessionId);
     }
 
     async updateHostOverrides(
         patch: OverrideSettingsPatch | null,
         workspace?: string,
+        sessionId?: string,
     ): Promise<ModelTurnSettings | undefined> {
-        return registrySettings.updateHostOverrides(this, patch, workspace);
+        return registrySettings.updateHostOverrides(this, patch, workspace, sessionId);
     }
 
     reviewerDefault(): ReviewerModelDefault {
@@ -873,6 +883,12 @@ export class AgentRegistry {
         }
     }
 
+    /** Applies a changed config and pushes fresh limits to the live workers they change. */
+    applyConfigChange(config: VeraConfig): void {
+        applyConfigDefaults(this, config);
+        registrySubagent.pushChangedWorkerState(this);
+    }
+
     announceSessionUpdated(entry: RegisteredAgentEntry): void {
         if (this.options.onSessionUpdated === undefined) {
             return;
@@ -923,6 +939,7 @@ export class AgentRegistry {
         pendingPublication = false,
         sessionStartReason: "start" | "resume" = "start",
         ownershipTransfer = false,
+        projectRole?: SessionProjectRole,
     ): Promise<ResidentAgent> {
         const identity = await this.bindSessionIdentity(store);
         const setupUnavailable = this.options.turnStartRefusal?.(store.header.id) !== undefined;
@@ -1015,6 +1032,12 @@ export class AgentRegistry {
         const instructionRoot = resolveInstructionRoot(store.header.cwd);
         const storedSettings = store.modelSettings();
         const loopReady = Promise.withResolvers<void>();
+        const resolvedProjectRole = await registrySettings.resolveProjectRole(this, store, {
+            ...(projectRole === undefined ? {} : { projectRole }),
+            ...(parentId === undefined ? {} : { parentId }),
+            ephemeral,
+            sessionStartReason,
+        });
         const entry: RegisteredAgentEntry = {
             agent,
             store,
@@ -1027,6 +1050,7 @@ export class AgentRegistry {
             ...(parentId === undefined
                 ? {}
                 : { parentId }),
+            ...(resolvedProjectRole === undefined ? {} : { projectRole: resolvedProjectRole }),
             ...(adapter === undefined ? {} : { adapter }),
             ...(setupUnavailable && (storedSettings === undefined || storedSettings.provider === undefined)
                 ? { setupFallback: { provider: storedSettings?.provider === undefined, model: storedSettings === undefined } }
@@ -1174,21 +1198,9 @@ export class AgentRegistry {
             };
         });
         const readModelSettings = (): ModelTurnSettings =>
-            settingsForClient(
-                entry.modelSettings,
-                entry.modelSettings.provider ?? this.defaultProvider,
-                this.catalog,
-                this.modelsForClient(),
-                this.options.readPool?.(store.header.cwd),
-                registrySettings.subagentDefault(this, store.header.cwd),
-                entry.requestedReasoningEffort,
-                this.reviewerDefault(),
-                this.options.contextLimit?.(),
-                this.options.configuredOverrides?.(),
-                store.header.cwd,
-                this.options.refreshableProviders?.(),
-                this.options.providerCatalogs?.(),
-            );
+            registrySettings.modelSettingsForSession(this, entry);
+        const readSubagentWindowSettings = () =>
+            registrySettings.subagentWindowSettings(this, readModelSettings());
         const hooks = startupProfile === "default"
             ? this.options.createToolHooks?.() ?? new ToolHooks()
             : new ToolHooks();
@@ -1209,7 +1221,7 @@ export class AgentRegistry {
             ...(this.options.readToolOptions === undefined ? {} : { readToolOptions: this.options.readToolOptions }),
             adapter,
             hooks,
-            readWindowSettings: readModelSettings,
+            readWindowSettings: readSubagentWindowSettings,
             // The child's own model summarizes its session unless compaction slots name another.
             bindCompaction: (route) => bindCompaction(
                 this.options.compaction,
@@ -1220,7 +1232,7 @@ export class AgentRegistry {
                 this.options.compactionOverrides,
                 [
                     ...this.availableModels.filter((model) => model.contextWindow !== undefined),
-                    ...availableModels(),
+                    ...this.builtInModels,
                 ],
             ),
             ...(this.options.toolResults === undefined
@@ -1356,7 +1368,7 @@ export class AgentRegistry {
                 this.options.compactionOverrides,
                 [
                     ...this.availableModels.filter((model) => model.contextWindow !== undefined),
-                    ...availableModels(),
+                    ...this.builtInModels,
                 ],
             );
         const applyToolEffect: ApplyToolEffect = (effect, signal, context) => {
@@ -1568,6 +1580,7 @@ export class AgentRegistry {
                     };
                 },
                 readModelSettings,
+                readSubagentWindowSettings,
                 readSelectedAgent: () => entry.selectedAgent,
                 loadAgents,
                 readApprovalMode: () => entry.approvalMode,

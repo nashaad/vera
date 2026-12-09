@@ -139,6 +139,8 @@ export interface ModelSettingsRequest {
     readonly type: "model_settings";
     /** Which workspace's shortlist to read. Defaults to the host's own. */
     readonly workspace?: string;
+    /** A chat whose role chooses the context ceiling. Absent reads the global levers. */
+    readonly sessionId?: string;
 }
 
 export interface ModelSettingsResponse {
@@ -175,6 +177,8 @@ export interface OverrideSettingsUpdateRequest {
     readonly type: "override_settings_update";
     readonly patch: OverrideSettingsPatch | null;
     readonly workspace?: string;
+    /** A chat whose role routes a contextLimit patch to its project key. */
+    readonly sessionId?: string;
 }
 
 export interface OverrideSettingsUpdateResponse {
@@ -1597,6 +1601,7 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             ...(typeof workspace === "string" && workspace.length > 0
                 ? { workspace }
                 : {}),
+            ...(isSessionIdText(value.sessionId) ? { sessionId: value.sessionId } : {}),
         };
     }
     if (
@@ -1624,6 +1629,7 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             ...(typeof workspace === "string" && workspace.length > 0
                 ? { workspace }
                 : {}),
+            ...(isSessionIdText(value.sessionId) ? { sessionId: value.sessionId } : {}),
         };
     }
     if (
@@ -2981,4 +2987,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isRequestId(value: unknown): value is string {
     return typeof value === "string" && value.length > 0;
+}
+
+function isSessionIdText(value: unknown): value is string {
+    return typeof value === "string"
+        && value.length <= 256
+        && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(value);
 }

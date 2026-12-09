@@ -59,6 +59,7 @@ test("@core start_project_coordinator runs in the first project folder", async (
         workspace: "/projects/crow",
         agentName: "coordinator",
         title: "Crow chart",
+        projectRole: "coordinator",
     }]);
 });
 
@@ -75,7 +76,7 @@ test("@core start_project_coordinator uses and creates the files folder when no 
             },
         }));
         expect(reply).toMatchObject({ type: "agent_ready", workspace: files });
-        expect(seen).toEqual([{ workspace: files, agentName: "coordinator", title: "Crow chart" }]);
+        expect(seen).toEqual([{ workspace: files, agentName: "coordinator", title: "Crow chart", projectRole: "coordinator" }]);
         expect(statSync(files).isDirectory()).toBe(true);
     } finally {
         rmSync(root, { recursive: true, force: true });

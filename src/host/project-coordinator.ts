@@ -22,6 +22,7 @@ export interface ProjectCoordinatorServices {
         readonly workspace: string;
         readonly agentName: "coordinator";
         readonly title: string;
+        readonly projectRole: "coordinator";
     }): Promise<{ readonly id: string; readonly workspace: string }>;
     addSession(projectId: string, sessionId: string): Promise<void>;
     grantFolders?(sessionId: string, folders: readonly string[]): Promise<void>;
@@ -62,6 +63,7 @@ export async function startProjectCoordinator(
             workspace,
             agentName: "coordinator",
             title,
+            projectRole: "coordinator",
         });
     } catch (error) {
         const message = error instanceof Error ? error.message : "";

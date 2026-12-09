@@ -96,6 +96,13 @@ export function createLocalHostBoundary(
         get modelSettings(): ModelTurnSettings | undefined {
             return services.readModelSettings?.();
         },
+        get subagentWindowSettings() {
+            const settings = services.readSubagentWindowSettings?.();
+            if (settings === undefined) return undefined;
+            return settings.contextLimit === services.readModelSettings?.()?.contextLimit
+                ? undefined
+                : settings;
+        },
         get selectedAgent(): AgentSnapshot | undefined {
             return services.readSelectedAgent?.();
         },

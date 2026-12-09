@@ -501,6 +501,9 @@ async function startHostRuntime(
     let announceGlobalChange: (kind: GlobalChange) => void = () => {};
     const readConfig = createLiveEffectiveVeraConfigReader(options.config, {
         path: configPath,
+        ...(options.processWorker === true
+            ? {}
+            : { onChange: () => announceGlobalChange("config") }),
     });
     const projectsOn = isIncludedExtensionOn(PROJECTS_EXTENSION_ID, options.config);
     const currentConfig = options.processWorker !== true ? readConfig : () => {
@@ -1192,8 +1195,13 @@ async function startHostRuntime(
                         announceGlobalChange("config");
                     },
                     contextLimit: () => currentConfig().context_limit,
+                    coordinatorContextLimit: () => currentConfig().projects?.coordinator_context_limit,
                     updateContextLimit: (limit) => {
                         updateVeraConfigDefaults({ context_limit: limit }, options.processWorker === true ? { path: configPath } : {});
+                        announceGlobalChange("config");
+                    },
+                    updateCoordinatorContextLimit: (limit) => {
+                        updateVeraConfigDefaults({ projects: { coordinator_context_limit: limit } }, options.processWorker === true ? { path: configPath } : {});
                         announceGlobalChange("config");
                     },
                     updateApprovalDefault: (mode) => {
@@ -1290,6 +1298,20 @@ async function startHostRuntime(
     };
     const sessionHost = await startSessionHost(sessionOptions);
     const { registry, extensions, createAdapter } = sessionHost;
+    // The process-worker transport installs its own announcement; here a config
+    // change has to reach live turn workers directly.
+    let applyingConfigChange = false;
+    if (options.processWorker !== true) {
+        announceGlobalChange = (kind) => {
+            if (kind !== "config" || applyingConfigChange) return;
+            applyingConfigChange = true;
+            try {
+                registry.applyConfigChange(currentConfig());
+            } finally {
+                applyingConfigChange = false;
+            }
+        };
+    }
     const removeScratchIfUnowned = (
         id: string,
         detach: GuardedScratchDetach,

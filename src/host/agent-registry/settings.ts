@@ -1,19 +1,22 @@
-import { isVeraProviderId } from "../../config.ts";
-import { modelSelectionCleared } from "../model-catalog-settings.ts";
+import { DEFAULT_COORDINATOR_CONTEXT_LIMIT, isVeraProviderId } from "../../config.ts";
+import { modelSelectionCleared, type HostModelCatalogSettings } from "../model-catalog-settings.ts";
 import type { PoolAdmissionVerdict } from "../../engine/events.ts";
 import { isModelReasoningEffort, publishedReasoningLevels, startingReasoningEffort, type ModelSettingsPatch, type ModelTurnSettings, type ReviewerModelDefault, type ReviewerSettingsPatch, type SubagentModelDefault } from "../../engine/model-settings.ts";
 import type { ToolReviewerSettings } from "../../engine/reviewer.ts";
-import { admittedEffortIds } from "../../model/catalog-view.ts";
+import { admittedEffortIds, type PooledModel } from "../../model/catalog-view.ts";
 import { isSessionOnlyEffort } from "../../model/effort-ladder.ts";
+import type { ProviderCatalogState } from "../../providers/catalog-state.ts";
+import type { SubagentPoolPolicy } from "../../engine/subagent.ts";
 import { inferReasoningSelection } from "../../model/reasoning-effort.ts";
 import type { SuggestedModel } from "../../model/supported-models.ts";
 import type { ModelReasoningEffort } from "../../model/types.ts";
-import type { SessionSettingOrigin } from "../../store/session-store.ts";
+import { readSessionHeader, type SessionSettingOrigin, type SessionStore } from "../../store/session-store.ts";
+import { readSessionProjectRole, type SessionProjectRole } from "../../store/session-metadata.ts";
 import type { ToolOutput } from "../../tools/types.ts";
 import { delegationAllows, reviewerDefaultOf, settingsForClient, subagentDefaultOf, supportedModelSettings } from "./helpers.ts";
 import { samePair, type AgentRegistryOptions, type RegisteredAgentEntry } from "./support.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
-import { OVERRIDE_KEYS, type OverrideKey } from "../../engine/override-rows.ts";
+import { OVERRIDE_KEYS, type ConfiguredOverrides, type OverrideKey } from "../../engine/override-rows.ts";
 import type { OverrideSettingsPatch } from "../../engine/model-settings.ts";
 
 /** A patch that returns every lever to its shipped default. */
@@ -23,6 +26,191 @@ function clearedOverrides(): OverrideSettingsPatch {
         cleared[key] = null;
     }
     return cleared;
+}
+
+/** The configured overrides carrying a coordinator's ceiling, for a row-based read. */
+function overridesWithContextLimit(
+    configured: ConfiguredOverrides | undefined,
+    contextLimit: number | undefined,
+): ConfiguredOverrides {
+    const { contextLimit: _previous, ...rest } = configured ?? {};
+    return contextLimit === undefined ? rest : { ...rest, contextLimit };
+}
+
+export interface SessionContextInputs {
+    readonly configured: ConfiguredOverrides | undefined;
+    readonly contextLimit: number | undefined;
+    readonly coordinatorContextLimit: number | undefined;
+}
+
+/** One read of the registry-wide context levers, for a caller resolving many sessions. */
+export function readSessionContextInputs(reg: AgentRegistry): SessionContextInputs {
+    return {
+        configured: reg.options.configuredOverrides?.(),
+        contextLimit: reg.options.contextLimit?.(),
+        coordinatorContextLimit: reg.options.coordinatorContextLimit?.(),
+    };
+}
+
+/**
+ * The context ceiling one role resolves with. A project coordinator reads
+ * `projects.coordinator_context_limit` (default 400000) and never the global
+ * `context_limit`; every other session reads the global pair. The configured
+ * overrides stay global so the Overrides screen shows and writes the global
+ * key; `contextScope` tells a caller which ceiling it is displaying.
+ */
+export function contextArgsForRole(
+    reg: AgentRegistry,
+    projectRole: SessionProjectRole | undefined,
+    inputs: SessionContextInputs = readSessionContextInputs(reg),
+): {
+    readonly contextLimit: number | undefined;
+    /** The key's own value, absent while Auto is in effect. */
+    readonly contextConfigured: number | undefined;
+    readonly configured: ConfiguredOverrides | undefined;
+    readonly contextScope: "coordinator" | "global";
+} {
+    if (projectRole !== "coordinator") {
+        return {
+            contextLimit: inputs.contextLimit,
+            contextConfigured: inputs.contextLimit,
+            configured: inputs.configured,
+            contextScope: "global",
+        };
+    }
+    return {
+        contextLimit: inputs.coordinatorContextLimit ?? DEFAULT_COORDINATOR_CONTEXT_LIMIT,
+        contextConfigured: inputs.coordinatorContextLimit,
+        configured: inputs.configured,
+        contextScope: "coordinator",
+    };
+}
+
+/** The context ceiling and configured overrides one session resolves with. */
+export function sessionContextArgs(
+    reg: AgentRegistry,
+    entry: RegisteredAgentEntry,
+    inputs: SessionContextInputs = readSessionContextInputs(reg),
+): ReturnType<typeof contextArgsForRole> {
+    return contextArgsForRole(reg, entry.projectRole, inputs);
+}
+
+/**
+ * The role the projects record gives a session. Undefined when the projects
+ * extension is unavailable or the session belongs to no project.
+ */
+export interface ProjectRoleLookup {
+    readonly role?: SessionProjectRole;
+    /** False when the projects extension could not answer, so the result is not final. */
+    readonly definitive: boolean;
+}
+
+export async function readProjectRole(
+    reg: AgentRegistry,
+    sessionId: string,
+): Promise<ProjectRoleLookup> {
+    const request = reg.options.projectRequest;
+    if (request === undefined) return { definitive: false };
+    try {
+        const reply = await request(
+            "for-session",
+            { session_id: sessionId },
+            AbortSignal.timeout(5_000),
+        ) as { readonly project?: { readonly role?: unknown } | null };
+        const project = reply.project;
+        if (project === undefined) return { definitive: false };
+        if (project === null) return { definitive: true };
+        if (project.role === "coordinator" || project.role === "thread") {
+            return { role: project.role, definitive: true };
+        }
+        return { definitive: true };
+    } catch {
+        return { definitive: false };
+    }
+}
+
+/**
+ * The projects role a session keeps for its whole life. The role is written to
+ * the session when it is created; sessions created before that field existed
+ * are asked about on resume, and a definitive answer (including no project)
+ * is stored so later starts never ask. A failed lookup stores nothing, so a
+ * later resume can still find the role.
+ */
+export async function resolveProjectRole(
+    reg: AgentRegistry,
+    store: SessionStore,
+    options: {
+        readonly projectRole?: SessionProjectRole;
+        readonly parentId?: string;
+        readonly ephemeral: boolean;
+        readonly sessionStartReason: "start" | "resume";
+    },
+): Promise<SessionProjectRole | undefined> {
+    if (options.projectRole !== undefined) return options.projectRole;
+    if (options.parentId !== undefined || options.ephemeral) return undefined;
+    const stored = store.projectRole();
+    if (stored !== undefined) return stored ?? undefined;
+    if (options.sessionStartReason !== "resume") return undefined;
+    const lookup = await readProjectRole(reg, store.header.id);
+    if (lookup.definitive) await store.setProjectRole(lookup.role ?? null);
+    return lookup.role;
+}
+
+/**
+ * What a spawned subagent derives its own window from. A child follows the
+ * global `context_limit` even when its parent is a coordinator.
+ */
+export function subagentWindowSettings(
+    reg: AgentRegistry,
+    settings: ModelTurnSettings,
+    contextLimit = reg.options.contextLimit?.(),
+): Pick<ModelTurnSettings, "availableModels" | "contextLimit"> {
+    return {
+        ...(settings.availableModels === undefined
+            ? {}
+            : { availableModels: settings.availableModels }),
+        ...(contextLimit === undefined ? {} : { contextLimit }),
+    };
+}
+
+export interface SessionSettingsInputs {
+    readonly context?: SessionContextInputs;
+    readonly models?: readonly SuggestedModel[];
+    readonly reviewer?: ReviewerModelDefault;
+    readonly pool?: readonly PooledModel[];
+    readonly subagentDefault?: SubagentModelDefault;
+    readonly refreshableProviders?: readonly string[];
+    readonly providerCatalogs?: readonly ProviderCatalogState[];
+}
+
+/**
+ * The settings one session resolves from the current config. A caller that
+ * resolves many sessions at once passes the registry-wide inputs in, so they
+ * are read once rather than once per session.
+ */
+export function modelSettingsForSession(
+    reg: AgentRegistry,
+    entry: RegisteredAgentEntry,
+    inputs: SessionSettingsInputs = {},
+): ModelTurnSettings {
+    const cwd = entry.store.header.cwd;
+    const context = sessionContextArgs(reg, entry, inputs.context);
+    return settingsForClient(
+        entry.modelSettings,
+        entry.modelSettings.provider ?? reg.defaultProvider,
+        reg.catalog,
+        inputs.models ?? modelsForClient(reg),
+        inputs.pool ?? reg.options.readPool?.(cwd),
+        inputs.subagentDefault ?? subagentDefault(reg, cwd),
+        entry.requestedReasoningEffort,
+        inputs.reviewer ?? reviewerDefault(reg),
+        context.contextLimit,
+        context.configured,
+        cwd,
+        inputs.refreshableProviders ?? reg.options.refreshableProviders?.(),
+        inputs.providerCatalogs ?? reg.options.providerCatalogs?.(),
+        context.contextScope,
+    );
 }
 
 /**
@@ -56,8 +244,64 @@ export function isKnownProvider(reg: AgentRegistry, provider: string): boolean {
             || reg.options.customProviderIds?.().includes(provider) === true;
     }
 
-export function readHostModelSettings(reg: AgentRegistry, workspace?: string): ModelTurnSettings {
+function residentProjectRole(
+    reg: AgentRegistry,
+    sessionId: string | undefined,
+): SessionProjectRole | undefined {
+    return sessionId === undefined ? undefined : reg.agents.get(sessionId)?.projectRole;
+}
+
+async function storedProjectRole(
+    reg: AgentRegistry,
+    sessionId: string | undefined,
+): Promise<SessionProjectRole | undefined> {
+    if (sessionId === undefined) return undefined;
+    const entry = reg.agents.get(sessionId);
+    if (entry !== undefined) return entry.projectRole;
+    // A worker-owned session is not in this registry, so its role comes from the session file.
+    const sessionPath = reg.options.sessionPathForId?.(sessionId);
+    if (sessionPath === undefined) return undefined;
+    try {
+        const header = await readSessionHeader(sessionPath);
+        if (header.projectRole !== undefined) return header.projectRole ?? undefined;
+        return (await readSessionProjectRole(sessionPath)) ?? undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/** The client-facing settings for one live session, with its role's ceiling. */
+function sessionClientSettings(
+    reg: AgentRegistry,
+    entry: RegisteredAgentEntry,
+    models: readonly SuggestedModel[],
+): ModelTurnSettings {
+    const context = sessionContextArgs(reg, entry);
+    return settingsForClient(
+        entry.modelSettings,
+        entry.modelSettings.provider ?? reg.defaultProvider,
+        reg.catalog,
+        models,
+        reg.options.readPool?.(entry.store.header.cwd),
+        subagentDefault(reg, entry.store.header.cwd),
+        entry.requestedReasoningEffort,
+        reg.reviewerDefault(),
+        context.contextLimit,
+        context.configured,
+        entry.store.header.cwd,
+        reg.options.refreshableProviders?.(),
+        reg.options.providerCatalogs?.(),
+        context.contextScope,
+    );
+}
+
+function clientSettingsForRole(
+    reg: AgentRegistry,
+    workspace: string | undefined,
+    role: SessionProjectRole | undefined,
+): ModelTurnSettings {
         const pooled = reg.options.readPool?.(workspace);
+        const context = contextArgsForRole(reg, role);
         return settingsForClient(
             {
                 provider: reg.defaultProvider,
@@ -81,25 +325,65 @@ export function readHostModelSettings(reg: AgentRegistry, workspace?: string): M
             subagentDefault(reg, workspace),
             undefined,
             reg.reviewerDefault(),
-            reg.options.contextLimit?.(),
-            reg.options.configuredOverrides?.(),
+            context.contextLimit,
+            // The Settings row reads an override row, so a coordinator read carries
+            // the project key's own value while the session push keeps rows global.
+            role === "coordinator"
+                ? overridesWithContextLimit(context.configured, context.contextConfigured)
+                : context.configured,
             workspace,
             reg.options.refreshableProviders?.(),
             reg.options.providerCatalogs?.(),
+            context.contextScope,
         );
     }
 
-/** Writes the global context levers and reads the host settings back; undefined when this host cannot write them. */
+export function readHostModelSettings(
+    reg: AgentRegistry,
+    workspace?: string,
+    sessionId?: string,
+): HostModelCatalogSettings {
+    return clientSettingsForRole(reg, workspace, residentProjectRole(reg, sessionId));
+}
+
+/** The Settings read on the wire; it also resolves a worker-owned session's stored role. */
+export async function readHostModelSettingsForSession(
+    reg: AgentRegistry,
+    workspace?: string,
+    sessionId?: string,
+): Promise<HostModelCatalogSettings> {
+    return clientSettingsForRole(reg, workspace, await storedProjectRole(reg, sessionId));
+}
+
 export async function updateHostOverrides(
     reg: AgentRegistry,
     patch: OverrideSettingsPatch | null,
     workspace?: string,
+    sessionId?: string,
 ): Promise<ModelTurnSettings | undefined> {
+        const role = await storedProjectRole(reg, sessionId);
+        if (role === "coordinator"
+            && patch !== null
+            && patch.contextLimit !== undefined) {
+            const update = reg.options.updateCoordinatorContextLimit;
+            if (update === undefined) return undefined;
+            const { contextLimit, ...rest } = patch;
+            const limit = contextLimit === null || typeof contextLimit === "number"
+                ? contextLimit
+                : undefined;
+            if (limit === undefined) return undefined;
+            await update(limit);
+            if (Object.keys(rest).length > 0) {
+                if (reg.options.updateOverrides === undefined) return undefined;
+                await reg.options.updateOverrides(rest);
+            }
+            return clientSettingsForRole(reg, workspace, role);
+        }
         if (reg.options.updateOverrides === undefined) {
             return undefined;
         }
         await reg.options.updateOverrides(patch === null ? clearedOverrides() : patch);
-        return readHostModelSettings(reg, workspace);
+        return clientSettingsForRole(reg, workspace, role);
     }
 
 export function reviewerDefault(reg: AgentRegistry): ReviewerModelDefault {
@@ -259,46 +543,23 @@ export async function applyModelSettings(reg: AgentRegistry, id: string, patch: 
             && patch.reasoningEffort === undefined
             && patch.reviewer === undefined
         ) {
-            return settingsForClient(
-                entry.modelSettings,
-                entry.modelSettings.provider ?? reg.defaultProvider,
-                reg.catalog,
-                reg.modelsForClient(),
-                reg.options.readPool?.(entry.store.header.cwd),
-                subagentDefault(reg, entry.store.header.cwd),
-                entry.requestedReasoningEffort,
-                reg.reviewerDefault(),
-                reg.options.contextLimit?.(),
-                reg.options.configuredOverrides?.(),
-                entry.store.header.cwd,
-                reg.options.refreshableProviders?.(),
-            reg.options.providerCatalogs?.(),
-            );
+            return sessionClientSettings(reg, entry, reg.modelsForClient());
         }
         if (patch.contextLimit !== undefined) {
-            if (reg.options.updateContextLimit === undefined) return undefined;
-            await reg.options.updateContextLimit(patch.contextLimit);
+            // The Settings > Context row edits the ceiling this session actually
+            // runs with: a coordinator's own key, everyone else's global one.
+            const update = entry.projectRole === "coordinator"
+                ? reg.options.updateCoordinatorContextLimit
+                : reg.options.updateContextLimit;
+            if (update === undefined) return undefined;
+            await update(patch.contextLimit);
             if (
                 patch.provider === undefined
                 && patch.model === undefined
                 && patch.reasoningEffort === undefined
                 && patch.reviewer === undefined
             ) {
-                return settingsForClient(
-                    entry.modelSettings,
-                    entry.modelSettings.provider ?? reg.defaultProvider,
-                    reg.catalog,
-                    reg.modelsForClient(),
-                    reg.options.readPool?.(entry.store.header.cwd),
-                    subagentDefault(reg, entry.store.header.cwd),
-                    entry.requestedReasoningEffort,
-                    reg.reviewerDefault(),
-                    reg.options.contextLimit?.(),
-                    reg.options.configuredOverrides?.(),
-                    entry.store.header.cwd,
-                    reg.options.refreshableProviders?.(),
-            reg.options.providerCatalogs?.(),
-                );
+                return sessionClientSettings(reg, entry, reg.modelsForClient());
             }
         }
         if (patch.reviewer !== undefined) {
@@ -310,21 +571,7 @@ export async function applyModelSettings(reg: AgentRegistry, id: string, patch: 
                 && patch.model === undefined
                 && patch.reasoningEffort === undefined
             ) {
-                return settingsForClient(
-                    entry.modelSettings,
-                    entry.modelSettings.provider ?? reg.defaultProvider,
-                    reg.catalog,
-                    reg.modelsForClient(),
-                    reg.options.readPool?.(entry.store.header.cwd),
-                    subagentDefault(reg, entry.store.header.cwd),
-                    entry.requestedReasoningEffort,
-                    reg.reviewerDefault(),
-                    reg.options.contextLimit?.(),
-                    reg.options.configuredOverrides?.(),
-                    entry.store.header.cwd,
-                    reg.options.refreshableProviders?.(),
-            reg.options.providerCatalogs?.(),
-                );
+                return sessionClientSettings(reg, entry, reg.modelsForClient());
             }
         }
         const resolved = reg.resolveModelPatch(entry, patch);
@@ -344,21 +591,7 @@ export async function applyModelSettings(reg: AgentRegistry, id: string, patch: 
         entry.modelSettings = settings;
         entry.requestedReasoningEffort = resolved.requestedReasoningEffort;
         reg.announceSessionUpdated(entry);
-        return settingsForClient(
-            entry.modelSettings,
-            entry.modelSettings.provider ?? reg.defaultProvider,
-            reg.catalog,
-            reg.modelsForClient(),
-            reg.options.readPool?.(entry.store.header.cwd),
-            subagentDefault(reg, entry.store.header.cwd),
-            entry.requestedReasoningEffort,
-            reg.reviewerDefault(),
-            reg.options.contextLimit?.(),
-            reg.options.configuredOverrides?.(),
-            entry.store.header.cwd,
-            reg.options.refreshableProviders?.(),
-            reg.options.providerCatalogs?.(),
-        );
+        return sessionClientSettings(reg, entry, reg.modelsForClient());
     }
 
 export function effectiveDefaultPair(reg: AgentRegistry, entry: RegisteredAgentEntry): ModelTurnSettings {
@@ -403,21 +636,7 @@ export async function applySessionModelSettings(reg: AgentRegistry, id: string, 
         entry.requestedReasoningEffort = resolved.requestedReasoningEffort;
         reg.announceSessionUpdated(entry);
         return {
-            settings: settingsForClient(
-                entry.modelSettings,
-                entry.modelSettings.provider ?? reg.defaultProvider,
-                reg.catalog,
-                reg.modelsForClient(),
-                reg.options.readPool?.(entry.store.header.cwd),
-                subagentDefault(reg, entry.store.header.cwd),
-                entry.requestedReasoningEffort,
-                reg.reviewerDefault(),
-                reg.options.contextLimit?.(),
-                reg.options.configuredOverrides?.(),
-                entry.store.header.cwd,
-                reg.options.refreshableProviders?.(),
-            reg.options.providerCatalogs?.(),
-            ),
+            settings: sessionClientSettings(reg, entry, reg.modelsForClient()),
             origin,
         };
     }
@@ -462,21 +681,7 @@ export async function poolAdd(reg: AgentRegistry, id: string, entry: { readonly 
         }
         return {
             ...outcome,
-            settings: settingsForClient(
-                agentEntry.modelSettings,
-                agentEntry.modelSettings.provider ?? reg.defaultProvider,
-                reg.catalog,
-                reg.modelsForClient(),
-                reg.options.readPool?.(agentEntry.store.header.cwd),
-                subagentDefault(reg, agentEntry.store.header.cwd),
-                agentEntry.requestedReasoningEffort,
-                reg.reviewerDefault(),
-                reg.options.contextLimit?.(),
-                reg.options.configuredOverrides?.(),
-                agentEntry.store.header.cwd,
-                reg.options.refreshableProviders?.(),
-            reg.options.providerCatalogs?.(),
-            ),
+            settings: sessionClientSettings(reg, agentEntry, reg.modelsForClient()),
         };
     }
 
@@ -540,21 +745,7 @@ export async function refreshCatalog(reg: AgentRegistry, id: string, provider: s
         if (refreshed === undefined) {
             return undefined;
         }
-        return settingsForClient(
-            agentEntry.modelSettings,
-            agentEntry.modelSettings.provider ?? reg.defaultProvider,
-            reg.catalog,
-            reg.availableModels,
-            reg.options.readPool?.(agentEntry.store.header.cwd),
-            subagentDefault(reg, agentEntry.store.header.cwd),
-            agentEntry.requestedReasoningEffort,
-            reg.reviewerDefault(),
-            reg.options.contextLimit?.(),
-            reg.options.configuredOverrides?.(),
-            agentEntry.store.header.cwd,
-            reg.options.refreshableProviders?.(),
-            reg.options.providerCatalogs?.(),
-        );
+        return sessionClientSettings(reg, agentEntry, reg.availableModels);
     }
 
 export async function poolRemove(reg: AgentRegistry, id: string, entry: { readonly provider: string; readonly model: string }): Promise<ModelTurnSettings | undefined> {
@@ -571,21 +762,7 @@ export async function poolRemove(reg: AgentRegistry, id: string, entry: { readon
             provider: entry.provider.trim(),
             model: entry.model.trim(),
         });
-        return settingsForClient(
-            agentEntry.modelSettings,
-            agentEntry.modelSettings.provider ?? reg.defaultProvider,
-            reg.catalog,
-            reg.modelsForClient(),
-            reg.options.readPool?.(agentEntry.store.header.cwd),
-            subagentDefault(reg, agentEntry.store.header.cwd),
-            agentEntry.requestedReasoningEffort,
-            reg.reviewerDefault(),
-            reg.options.contextLimit?.(),
-            reg.options.configuredOverrides?.(),
-            agentEntry.store.header.cwd,
-            reg.options.refreshableProviders?.(),
-            reg.options.providerCatalogs?.(),
-        );
+        return sessionClientSettings(reg, agentEntry, reg.modelsForClient());
     }
 
 export async function poolName(reg: AgentRegistry, id: string, entry: { readonly provider: string; readonly model: string }, name: string | null): Promise<ModelTurnSettings | undefined> {
@@ -605,21 +782,7 @@ export async function poolName(reg: AgentRegistry, id: string, entry: { readonly
         if (!named) {
             return undefined;
         }
-        return settingsForClient(
-            agentEntry.modelSettings,
-            agentEntry.modelSettings.provider ?? reg.defaultProvider,
-            reg.catalog,
-            reg.modelsForClient(),
-            reg.options.readPool?.(agentEntry.store.header.cwd),
-            subagentDefault(reg, agentEntry.store.header.cwd),
-            agentEntry.requestedReasoningEffort,
-            reg.reviewerDefault(),
-            reg.options.contextLimit?.(),
-            reg.options.configuredOverrides?.(),
-            agentEntry.store.header.cwd,
-            reg.options.refreshableProviders?.(),
-            reg.options.providerCatalogs?.(),
-        );
+        return sessionClientSettings(reg, agentEntry, reg.modelsForClient());
     }
 
 export async function poolMove(reg: AgentRegistry, id: string, entry: { readonly provider: string; readonly model: string }, delta: number): Promise<ModelTurnSettings | undefined> {
@@ -639,26 +802,16 @@ export async function poolMove(reg: AgentRegistry, id: string, entry: { readonly
         if (!moved) {
             return undefined;
         }
-        return settingsForClient(
-            agentEntry.modelSettings,
-            agentEntry.modelSettings.provider ?? reg.defaultProvider,
-            reg.catalog,
-            reg.modelsForClient(),
-            reg.options.readPool?.(agentEntry.store.header.cwd),
-            subagentDefault(reg, agentEntry.store.header.cwd),
-            agentEntry.requestedReasoningEffort,
-            reg.reviewerDefault(),
-            reg.options.contextLimit?.(),
-            reg.options.configuredOverrides?.(),
-            agentEntry.store.header.cwd,
-            reg.options.refreshableProviders?.(),
-            reg.options.providerCatalogs?.(),
-        );
+        return sessionClientSettings(reg, agentEntry, reg.modelsForClient());
     }
 
-export function subagentDefault(reg: AgentRegistry, repoRoot?: string): SubagentModelDefault {
+export function subagentDefault(
+    reg: AgentRegistry,
+    repoRoot?: string,
+    policy: SubagentPoolPolicy | undefined = reg.options.readPolicy?.(repoRoot),
+): SubagentModelDefault {
     return subagentDefaultOf(
-        reg.options.readPolicy?.(repoRoot) ?? { allowSelf: true },
+        policy ?? { allowSelf: true },
         reg.options.subagentModel,
     );
 }
