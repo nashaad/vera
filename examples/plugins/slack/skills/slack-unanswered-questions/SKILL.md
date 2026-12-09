@@ -19,3 +19,4 @@ Return a short list. For each question:
 Leave out rhetorical questions and anything the channel later resolved. Sort
 oldest first. If everything is answered, say so and give the window you read.
 Do not reply in the channel.
+If the Slack tools are not in this chat's toolset, stop and ask the person to reconnect the host. Do not read the Slack token store and do not call Slack's API directly.

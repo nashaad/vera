@@ -17,3 +17,4 @@ Attribute every item to a person. Quote the wording where the exact phrasing
 matters. Link the thread. If the thread is still running, say so and name the
 last message you read. Do not add a recommendation unless the person asks for
 one, and do not post a summary into the thread.
+If the Slack tools are not in this chat's toolset, stop and ask the person to reconnect the host. Do not read the Slack token store and do not call Slack's API directly.

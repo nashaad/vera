@@ -25,3 +25,4 @@ when a link is available. Put anything addressed to the person at the end under
 Finish with `Open questions` only when the channel leaves something unresolved.
 If the channel is quiet, say how many messages you read and over what window.
 Do not post anything.
+If the Slack tools are not in this chat's toolset, stop and ask the person to reconnect the host. Do not read the Slack token store and do not call Slack's API directly.

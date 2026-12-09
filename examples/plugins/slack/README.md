@@ -29,6 +29,9 @@ the host once more so the Slack tools load into a chat.
 
 ## Skills
 
+If the Slack tools are not in the chat toolset, reconnect the host. Do not read the token store or call Slack's API directly.
+
+
 - `slack-channel-digest` summarises recent channel activity.
 - `slack-find-decision` finds where something was decided and cites messages.
 - `slack-people-lookup` finds who knows about a topic.
