@@ -290,6 +290,12 @@
     font-weight: 600;
 }
 
+:where([data-theme="misanthropic"]) .group-title[data-kind="pinned"],
+:where([data-theme="misanthropic"]) .group-title[data-kind="projects"] {
+    color: var(--vera-text-dim);
+    font-size: calc(var(--vera-font-size) * 12 / 13);
+}
+
 /* The caret's slot is always there so the title never shifts; it only draws on hover or while shut. */
 .group-disclose {
     display: flex;
@@ -384,6 +390,11 @@ button.group-title:hover {
     border-radius: var(--vera-radius);
 }
 
+:where([data-theme="misanthropic"]) .session-row {
+    color: var(--vera-text);
+    font-size: calc(var(--vera-font-size) * 14 / 13);
+}
+
 .session-tag-slot {
     display: inline-flex;
     flex: 0 0 calc(var(--vera-space) * 2.25);
@@ -445,6 +456,10 @@ svg[data-session-icon="glyph"] {
     padding-left: calc(var(--vera-space) * 2);
 }
 .session-line-spacer { flex: 1 1 auto; }
+
+[data-theme="misanthropic"] .session-line-spacer {
+    min-width: var(--vera-space);
+}
 
 /* The folder guide and the tree's branch columns, drawn at the left of a row. */
 .session-branch {

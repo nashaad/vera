@@ -513,6 +513,10 @@
     border-radius: var(--vera-radius-lg);
 }
 
+[data-theme="misanthropic"] .inbox-banner {
+    padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 3.5);
+}
+
 .inbox-icon {
     flex: 0 0 auto;
     width: calc(var(--vera-space) * 3.75);
