@@ -353,6 +353,12 @@ export function pinnedProjectList(
     return result;
 }
 
+// Every project summary the sidebar holds now, loaded pages first, then pinned ones read by id.
+export function knownProjects(): readonly ProjectSummary[] {
+    const pinned = [...state.pinnedProjects.values()].filter((project): project is ProjectSummary => project !== null);
+    return [...state.projects, ...pinned];
+}
+
 // What the sidebar has loaded so far, with no load or reset of its own.
 export function useLoadedProjects(): ProjectsState {
     return useSyncExternalStore(subscribe, snapshot, snapshot);
