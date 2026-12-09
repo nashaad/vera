@@ -12,6 +12,7 @@ import type {
     HistoryPageInfo,
     TranscriptEntry,
 } from "../engine/protocol.ts";
+import { isDeliverySourceKind } from "../store/session-store.ts";
 import type { PermissionInspection } from "../engine/permissions.ts";
 import {
     isApprovalMode,
@@ -339,7 +340,7 @@ function parseKnownAgentUpdate(
                     || update.kind === "attention"
                     || update.kind === "completion"
                     || update.kind === "peer")
-                && (update.sourceKind === undefined || update.sourceKind === "extension")
+                && (update.sourceKind === undefined || isDeliverySourceKind(update.sourceKind))
                 && (update.facts === undefined || isDeliveryFacts(update.facts))
             ? value as AgentUpdate
             : undefined;
@@ -1119,7 +1120,7 @@ function isTranscriptEntry(value: unknown): value is TranscriptEntry {
             && (entry.deliveryKind === "attention"
                 || entry.deliveryKind === "completion"
                 || entry.deliveryKind === "peer")
-            && (entry.sourceKind === undefined || entry.sourceKind === "extension")
+            && (entry.sourceKind === undefined || isDeliverySourceKind(entry.sourceKind))
             && (entry.facts === undefined || isDeliveryFacts(entry.facts));
     }
     if (entry?.kind === "user") {

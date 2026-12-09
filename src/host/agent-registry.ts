@@ -58,6 +58,7 @@ import { readPluginCatalog, type PluginCatalog } from "../plugins/catalog.ts";
 import type { SessionIdentity, SessionIdentityProvider, VeraInvestigateResult, VeraSessionSendOutcome, VeraSessionTitleOutcome } from "../sdk/extensions.ts";
 import { preCompactPayload } from "./agent-registry/pre-compact.ts";
 import { applyProjectThreadEffect, isProjectThreadEffect } from "./agent-registry/project-threads.ts";
+import { onProjectThreadTurnFinished } from "./agent-registry/project-thread-wake.ts";
 import { applyProjectDescriptionEffect, isProjectDescriptionEffect } from "./agent-registry/project-description.ts";
 import { contextSizeLevelBaseline, createContextSizeLevelTracker } from "./agent-registry/context-size-levels.ts";
 import { contextSizeLevelPayload, contextSizeTriggerPayload } from "./agent-registry/context-size-trigger.ts";
@@ -1000,11 +1001,19 @@ export class AgentRegistry {
                     this.announceSessionUpdated(current);
                 }
             },
-            ...(ephemeral || this.options.onTurnFinished === undefined
+            ...(ephemeral
                 ? {}
                 : {
-                    onTurnFinished: (update: TurnFinishedUpdate) =>
-                        this.options.onTurnFinished?.(turnFinishedPayload(store, update)),
+                    onTurnFinished: (update: TurnFinishedUpdate) => {
+                        // Read synchronously: a queued prompt can move the head before async work starts.
+                        const headId = store.activeHeadId();
+                        if (kind === "interactive") {
+                            onProjectThreadTurnFinished(this, store, update, headId);
+                        }
+                        if (this.options.onTurnFinished !== undefined) {
+                            this.options.onTurnFinished(turnFinishedPayload(store, update));
+                        }
+                    },
                 }),
             ...(ephemeral || this.options.onPreCompact === undefined
                 ? {}

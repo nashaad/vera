@@ -17,6 +17,12 @@ function clockTime(at: number): string {
     return new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+// The delivery's first line names the thread, which is all the card has when its session row is not loaded.
+function projectThreadTitle(text: string): string | undefined {
+    const first = text.split("\n", 1)[0] ?? "";
+    return /^Thread "(.*)" (?:finished its turn\.|stopped with an error:)/.exec(first)?.[1];
+}
+
 export function SubstitutionRow({ block }: { readonly block: SubstitutionBlock }) {
     return (
         <div className="substitution" data-scope={block.scope}>
@@ -65,11 +71,18 @@ export function DeliveryRow({ block }: { readonly block: DeliveryBlock }) {
         ? connection.sessionRows?.find((candidate) => candidate.id === block.sourceAgentId)
         : originId === undefined ? undefined : connection.sessionRows?.find((candidate) => candidate.id === originId);
     const sender = deliverySender(block, row?.name);
+    const threadTitle = block.fromProjectThread
+        ? row?.name ?? projectThreadTitle(block.text) ?? "Untitled"
+        : undefined;
     return (
         <div className="inbox-banner" data-kind={block.deliveryKind}>
             <InboxIcon className="inbox-icon" />
             <div className="inbox-body">
-                <div className="inbox-title">{block.messageAll === undefined ? <>{row?.parentId === undefined ? null : <SessionIconView sessionId={row.id} subagent />} {sender} has something for you</> : messageAllTitle(block.messageAll, openSession)}</div>
+                <div className="inbox-title">{block.messageAll === undefined
+                    ? block.fromProjectThread
+                        ? `Thread "${threadTitle}" has something for you`
+                        : <>{row?.parentId === undefined ? null : <SessionIconView sessionId={row.id} subagent />} {sender} has something for you</>
+                    : messageAllTitle(block.messageAll, openSession)}</div>
                 <DeliveryText text={block.text} />
             </div>
             {block.messageAll !== undefined ? originId === undefined || originId === openSession ? null : (

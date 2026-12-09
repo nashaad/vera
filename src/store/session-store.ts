@@ -181,13 +181,22 @@ export interface SessionQueuedPromptEntry extends UnsentPrompt {
     readonly timestamp: string;
 }
 
+// Beyond a subagent or peer message; a client shows an extension notice or a thread report without agent wording.
+export type DeliverySourceKind = "extension" | "project_thread";
+
+export function isDeliverySourceKind(value: unknown): value is DeliverySourceKind {
+    return value === "extension" || value === "project_thread";
+}
+
 export interface PendingDelivery {
     readonly id: string;
     readonly sourceAgentId: string;
     readonly content: string;
     readonly kind?: "attention" | "completion" | "peer";
-    /** Set when an extension sent it, so a client shows its text without agent wording. */
-    readonly sourceKind?: "extension";
+    /** Set when an extension or a project thread sent it, so a client shows its text without agent wording. */
+    readonly sourceKind?: DeliverySourceKind;
+    /** Hops from the person this report travelled, so a wake turn counts the hop its next send carries. */
+    readonly hop?: number;
     readonly peer?: PeerDeliveryFacts;
     readonly facts?: DeliveryFacts;
     readonly modelEnvelope?: { readonly prefix: string; readonly suffix: string };
@@ -1207,6 +1216,34 @@ export class SessionStore {
                 yield parseMessageEntry(this.path, number + 1, value);
                 number = this.recordIndex.parent(number);
             }
+        } finally {
+            if (source === undefined) await file.close();
+        }
+    }
+
+    // The record that started the turn ending at this branch's last assistant message, if any.
+    async turnStartAncestor(headId: string): Promise<SessionMessageEntry | undefined> {
+        await this.ensureMessageIndexed(headId);
+        let number = this.recordIndex.messageRecord(headId);
+        if (number === undefined) return undefined;
+        const source = this.readSource;
+        const file = source ?? await open(this.path, "r");
+        let afterAssistant = false;
+        try {
+            while (number !== undefined) {
+                const location = this.recordIndex.location(number)!;
+                const value = parseJsonObject(this.path, number + 1,
+                    await readSessionLine(this.path, location.offset, location.length, file));
+                const entry = parseMessageEntry(this.path, number + 1, value);
+                const kind = this.recordIndex.kind(number);
+                if (!afterAssistant) {
+                    if (entry.message.role === "assistant") afterAssistant = true;
+                } else if (kind === "turn_start") {
+                    return { ...entry, turnStartRecord: true };
+                }
+                number = this.recordIndex.parent(number);
+            }
+            return undefined;
         } finally {
             if (source === undefined) await file.close();
         }
@@ -2769,8 +2806,8 @@ export class SessionStore {
         if (kind !== "attention" && kind !== "completion" && kind !== "peer") {
             throw new Error("delivery kind must be attention, completion or peer");
         }
-        if (delivery.sourceKind !== undefined && delivery.sourceKind !== "extension") {
-            throw new Error("delivery source kind must be extension");
+        if (delivery.sourceKind !== undefined && !isDeliverySourceKind(delivery.sourceKind)) {
+            throw new Error("delivery source kind must be extension or project_thread");
         }
         if (delivery.peer !== undefined && (kind !== "peer" || !isPeerDeliveryFacts(delivery.peer))) {
             throw new Error("delivery peer facts need kind peer, a sender label and a message ID");
@@ -4927,7 +4964,7 @@ function parseDeliveryEntry(
             && value.kind !== "completion"
             && value.kind !== "peer"
         )
-        || (value.sourceKind !== undefined && value.sourceKind !== "extension")
+        || (value.sourceKind !== undefined && !isDeliverySourceKind(value.sourceKind))
         || (value.peer !== undefined && (value.kind !== "peer" || !isPeerDeliveryFacts(value.peer)))
         || !isDeliveryMetadata(value)
         || typeof value.timestamp !== "string"
@@ -4945,16 +4982,18 @@ function isDeliveryMetadata(value: Record<string, unknown> | PendingDelivery): b
     const envelope = value.modelEnvelope;
     return (facts === undefined || isDeliveryFacts(facts))
         && (envelope === undefined || (isRecord(envelope) && typeof envelope.prefix === "string" && typeof envelope.suffix === "string"))
+        && (value.hop === undefined || (Number.isSafeInteger(value.hop) && (value.hop as number) >= 1))
         && (value.reviewAsUser === undefined || value.reviewAsUser === true)
         && (value.deliverDuringTurn === undefined || value.deliverDuringTurn === true);
 }
 
-function deliveryMetadata(value: PendingDelivery): Pick<PendingDelivery, "facts" | "modelEnvelope" | "reviewAsUser" | "deliverDuringTurn"> {
+function deliveryMetadata(value: PendingDelivery): Pick<PendingDelivery, "facts" | "modelEnvelope" | "hop" | "reviewAsUser" | "deliverDuringTurn"> {
     return {
         ...(value.facts === undefined ? {} : { facts: Object.fromEntries(
             Object.entries(value.facts).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0),
         ) }),
         ...(value.modelEnvelope === undefined ? {} : { modelEnvelope: { prefix: value.modelEnvelope.prefix, suffix: value.modelEnvelope.suffix } }),
+        ...(value.hop === undefined ? {} : { hop: value.hop }),
         ...(value.reviewAsUser === true ? { reviewAsUser: true } : {}),
         ...(value.deliverDuringTurn === true ? { deliverDuringTurn: true } : {}),
     };

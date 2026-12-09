@@ -370,6 +370,61 @@ an ordinary one.
 Thread plans are internal. `plan.md` stays at the project's `plan_path` and no
 prompt mentions it.
 
+## Thread wakes
+
+A coordinator is told when a thread it started or messaged finishes a turn. The
+host decides this from the project record and the thread's turn start: a turn
+that began with the coordinator's prompt ends with a report in the coordinator's
+session, and a restart between the send and the turn's end changes nothing. A
+failed send records nothing.
+
+A reported turn that ends with text records a report in the coordinator's session
+and starts a turn for it, so the coordinator tells the person what the thread did.
+The report text is:
+
+```text
+Thread "<title>" finished its turn.
+Reply:
+<the thread's reply, cut in the middle at 8 KiB>
+
+Tell the person in a sentence or two what this thread did
+and what comes next, if anything.
+```
+
+A thread that files a report adds a `Report: <status>, <summary>` line after the
+first line; this version files no thread reports, so the line is absent.
+
+A turn that ends without a text reply wakes nothing. A turn that ends with an
+error wakes with `Thread "<title>" stopped with an error: <message>` and asks
+the coordinator to say whether it will retry. A turn the person stops wakes with
+`Thread "<title>" was stopped before it finished.` and tells the coordinator not
+to restart it unless asked. A person's own turn in the thread wakes nothing:
+only a turn containing the coordinator's prompt is reported. `message_thread`
+sent during a wake turn therefore keeps the loop going only as far as the hop
+limit allows.
+
+Threads whose turns finish within 250 ms of each other produce one wake, with one
+report per thread in the order they finished. Reports are delivered at the start
+of the coordinator's next turn. A working coordinator, or one waiting on an
+approval, is not interrupted: the report waits for the turn after. A parked or
+closed coordinator is reopened, and the report runs as a turn at once. A stored
+report still wakes the coordinator the next time its session opens. A report is
+stored when its turn ends, before the 250 ms delay, so a restart inside the
+window does not lose it.
+
+A wake carries the lowest hop among the reports waiting for that turn. A
+`message_thread` call during a wake turn starts the
+next hop, and a report above the third hop is stored without starting a turn. A
+coordinator gets at most six wakes in any 60 seconds, the same limit as peer
+messages. A report held back by either limit is delivered with the coordinator's
+next turn.
+
+The desktop shows a report as a card headed
+`Thread "<title>" has something for you`.
+
+The hidden catch-up context below is separate: a wake turn may also carry the
+same thread turn as hidden context.
+
 ## Thread context for coordinators
 
 Every coordinator in a project receives the completed turns of the project's

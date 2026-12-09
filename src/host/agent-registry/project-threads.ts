@@ -24,6 +24,7 @@ import type {
     ThreadStatusEffect,
 } from "../../tools/types.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
+import { isPersonTurnStart, rememberProjectThreadHop } from "./project-thread-wake.ts";
 import type { RegisteredAgentSummary } from "./support.ts";
 
 const RECENT_MESSAGE_LIMIT = 50;
@@ -182,6 +183,9 @@ async function startThread(
         const forwarded = person === undefined
             ? undefined
             : await forwardedPrompt(person, callerEntry.store, entry.store, threadId, signal);
+        // Stored before the prompt, so a turn that finishes at once still carries the hop its prompt travelled.
+        await rememberProjectThreadHop(registry, caller.id, threadId, callerId, callerEntry.peerHop + 1)
+            .catch(() => undefined);
         entry.agent.sendPrompt(
             firstMessage,
             false,
@@ -242,6 +246,9 @@ async function messageThread(
         forwarded = person === undefined
             ? undefined
             : await forwardedPrompt(person, callerEntry.store, entry.store, effect.threadId, signal);
+        // Stored before the prompt, so a turn that finishes at once still carries the hop its prompt travelled.
+        await rememberProjectThreadHop(registry, caller.id, effect.threadId, callerId, callerEntry.peerHop + 1)
+            .catch(() => undefined);
         entry.agent.sendPrompt(
             effect.message,
             false,
@@ -502,18 +509,6 @@ async function personTurnMessage(store: SessionStore): Promise<PersonTurnMessage
         throw new Error(PERSON_MESSAGE_FAILURE);
     }
     return { id: entry.id, content, attachmentIds };
-}
-
-function isPersonTurnStart(entry: SessionMessageEntry): boolean {
-    const message = entry.message;
-    return entry.deliveryId === undefined
-        && message.role === "user"
-        && message.internal !== true
-        && message.approvalUserText === undefined
-        && message.contextSource === undefined
-        && message.forwardedFrom === undefined
-        && message.sourceAgentId === undefined
-        && message.arrivedDuringTurn !== true;
 }
 
 async function forwardedPrompt(

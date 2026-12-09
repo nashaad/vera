@@ -30,6 +30,7 @@ import {
     type SessionDeliveryEntry,
 } from "../../src/store/session-store.ts";
 import { ToolRuntime } from "../../src/tools/runtime.ts";
+import type { RegisteredTool } from "../../src/tools/types.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
 import { InMemorySessionStore } from "../support/in-memory-session-store.ts";
 import {
@@ -433,3 +434,108 @@ function values<T>(...items: T[]): () => T {
         return item;
     };
 }
+
+test("a project thread report waits for the next turn instead of joining the running one", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-delivery-project-thread-"));
+    const path = join(root, "coordinator.jsonl");
+    const store = await SessionStore.create(path, {
+        sessionId: "coordinator-1",
+        cwd: root,
+    });
+    await store.recordDelivery({
+        id: "project-thread:thread-1:1",
+        sourceAgentId: "thread-1",
+        content: "PROJECT-THREAD-REPORT",
+        kind: "completion",
+        sourceKind: "project_thread",
+    });
+    await store.recordDelivery({
+        id: "background-1",
+        sourceAgentId: "background-1",
+        content: "PLAIN-COMPLETION",
+    });
+    // The reports arrive after the turn starts, as they do when a thread finishes during it.
+    let calls = 0;
+    const appended: string[] = [];
+    const deliveryInbox = {
+        pendingDeliveries: () => {
+            calls += 1;
+            return calls === 1 ? [] : store.pendingDeliveries();
+        },
+        appendDeliveryMessage: async (
+            id: string,
+            message: Parameters<SessionStore["appendDeliveryMessage"]>[1],
+            options?: { turnStart?: true },
+        ) => {
+            appended.push(id);
+            return await store.appendDeliveryMessage(id, message, options);
+        },
+    };
+    const tool: RegisteredTool = {
+        definition: {
+            name: "test_call",
+            description: "Record that the turn reached a tool.",
+            inputSchema: { type: "object", properties: {} },
+        },
+        execute: async () => ({ kind: "output", output: "Called", isError: false }),
+    };
+    const faux = new FauxAdapter([
+        {
+            role: "assistant",
+            content: [{ type: "tool_call", id: "call-1", name: "test_call", input: {} }],
+            source: { provider: "faux", api: "scripted", model: "test" },
+            usage: emptyUsage(),
+            stopReason: "tool_use",
+        },
+        {
+            role: "assistant",
+            content: [{ type: "text", text: "Turn finished." }],
+            source: { provider: "faux", api: "scripted", model: "test" },
+            usage: emptyUsage(),
+            stopReason: "stop",
+        },
+    ]);
+    const requests: ModelRequest[] = [];
+    const adapter: ModelAdapter = {
+        stream(request) {
+            requests.push(request);
+            return faux.stream(request);
+        },
+    };
+    const channel = createInProcessChannel();
+    const events = new EngineEventBus();
+    events.subscribe(createProtocolEncoder(channel.engine));
+    const state = {
+        messages: [],
+        store,
+        deliveryInbox,
+        toolRuntime: new ToolRuntime(root),
+        inbound: new InboundCommandRouter(channel.engine, events),
+        events,
+        hooks: new ToolHooks(),
+        approvalMode: "auto",
+        reviewToolCall: async () => ({
+            decision: "allow", reason: "Allowed for the test", riskLevel: "low", userAuthorization: "unknown",
+        }),
+        extensionTools: [tool],
+    } satisfies RunTurnState;
+
+    try {
+        const turn = runTurn(adapter, "test", state);
+        channel.client.send({ type: "prompt", content: "Do the work." });
+        while ((await channel.client.receive()).type !== "turn_finished") {
+            // Drain protocol updates until the prompted turn completes.
+        }
+        await turn;
+
+        expect(requests).toHaveLength(2);
+        expect(JSON.stringify(requests[1]!.messages)).toContain("PLAIN-COMPLETION");
+        expect(JSON.stringify(requests[1]!.messages)).not.toContain("PROJECT-THREAD-REPORT");
+        expect(appended).toEqual(["background-1"]);
+        expect(store.pendingDeliveries().map((delivery) => delivery.id)).toEqual([
+            "project-thread:thread-1:1",
+        ]);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});

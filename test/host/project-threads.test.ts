@@ -48,10 +48,13 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
     ];
     let projectFolders: string[] = [root];
     const filesFolder = join(root, "files");
+    const attachCalls: string[] = [];
     const agents = new Map<string, {
         store: SessionStore;
+        peerHop: number;
         agent: {
             sendPrompt: (content: string, release?: boolean, forwarded?: SentPrompt["forwarded"], sourceAgentId?: string, brief?: SentPrompt["brief"]) => void;
+            attach: () => { receive: () => Promise<never>; detach: () => void };
             failed: boolean;
             status: string;
             closed: boolean;
@@ -152,6 +155,7 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
         sent.set(id, prompts);
         agents.set(id, {
             store,
+            peerHop: 0,
             agent: {
                 sendPrompt: (content, _release, forwarded, sourceAgentId, brief) => {
                     beforeSend?.();
@@ -161,6 +165,10 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
                         ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
                         ...(brief === undefined ? {} : { brief }),
                     });
+                },
+                attach: () => {
+                    attachCalls.push(id);
+                    return { receive: () => new Promise<never>(() => {}), detach: () => {} };
                 },
                 failed: false,
                 status: "idle",
@@ -221,6 +229,7 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
                 sent.set(id, prompts);
                 agents.set(id, {
                     store,
+                    peerHop: 0,
                     agent: {
                         sendPrompt: (content, _release, forwarded, sourceAgentId, brief) => {
                             beforeSend?.();
@@ -230,6 +239,10 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
                                 ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
                                 ...(brief === undefined ? {} : { brief }),
                             });
+                        },
+                        attach: () => {
+                            attachCalls.push(id);
+                            return { receive: () => new Promise<never>(() => {}), detach: () => {} };
                         },
                         failed: false,
                         status: "idle",
@@ -250,6 +263,7 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
         order,
         requestSignals,
         hostLogs,
+        attachCalls,
         registry: registry as unknown as AgentRegistry,
         projectRequest,
         setBeforeSend: (hook: (() => void) | undefined) => { beforeSend = hook; },
@@ -272,8 +286,13 @@ async function addCoordinator(harnessValue: ReturnType<typeof harness>): Promise
     harnessValue.setCoordinatorStore(store);
     harnessValue.agents.set(harnessValue.coordinatorId, {
         store,
+        peerHop: 0,
         agent: {
             sendPrompt: () => {},
+            attach: () => {
+                harnessValue.attachCalls.push(harnessValue.coordinatorId);
+                return { receive: () => new Promise<never>(() => {}), detach: () => {} };
+            },
             failed: false,
             status: "idle",
             closed: false,
@@ -557,6 +576,47 @@ test("@core a thread receives the person's message once per turn including the o
     ]);
 });
 
+test("@core start_thread records the wake hop on the new thread", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const started = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+    }, new AbortController().signal));
+    const threadId = (JSON.parse(started.output) as { thread_id: string }).thread_id;
+    expect(h.sessions.find((session) => session.id === threadId)?.values.wake_hop?.value).toEqual({
+        coordinator: h.coordinatorId,
+        hop: 1,
+    });
+    expect(h.attachCalls).toEqual([]);
+});
+
+test("@core message_thread records the hop the next prompt carries", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const started = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+    }, new AbortController().signal));
+    const threadId = (JSON.parse(started.output) as { thread_id: string }).thread_id;
+    h.agents.get(h.coordinatorId)!.peerHop = 2;
+    for (const message of ["First note.", "Second note."]) {
+        const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+            type: "message_thread",
+            threadId,
+            message,
+        }, new AbortController().signal));
+        expect(result.isError).toBe(false);
+    }
+    expect(h.sessions.find((session) => session.id === threadId)?.values.wake_hop?.value).toEqual({
+        coordinator: h.coordinatorId,
+        hop: 3,
+    });
+    expect(h.attachCalls).toEqual([]);
+});
+
 test("@core message_thread forwards the person's message again when the first send fails", async () => {
     const h = harness();
     const coordinator = await addCoordinator(h);
@@ -693,7 +753,10 @@ test("@core message_thread clears closed with its own signal and logs a failed c
     expect(result.isError).toBe(false);
     expect(h.sent.get(threadId)?.[0]?.content).toBe("Carry on.");
     expect(h.requestSignals.filter((request) => request.name === "set-values"))
-        .toEqual([{ name: "set-values", aborted: false }]);
+        .toEqual([
+            { name: "set-values", aborted: false },
+            { name: "set-values", aborted: false },
+        ]);
     expect(h.hostLogs).toContainEqual(expect.objectContaining({
         type: "project_thread_closed_clear_failed",
         level: "warn",

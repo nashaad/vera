@@ -820,6 +820,32 @@ test("host wire carries an extension's delivery live and in history", () => {
         .toBeUndefined();
 });
 
+test("@core host wire carries a project thread report live and in history", () => {
+    const notice = {
+        type: "task_notification",
+        deliveryId: "project-thread:thread-1:1",
+        sourceAgentId: "thread-1",
+        content: 'Thread "Crow fix" finished its turn.',
+        kind: "completion",
+        sourceKind: "project_thread",
+        seq: 4,
+    } as const;
+    expect(parseAgentUpdate(notice)).toEqual(notice);
+    expect(parseAgentUpdate({ ...notice, sourceKind: "parrot" })).toBeUndefined();
+
+    const entry = {
+        id: "m1#0",
+        kind: "delivery",
+        deliveryId: "project-thread:thread-1:1",
+        sourceAgentId: "thread-1",
+        deliveryKind: "completion",
+        content: 'Thread "Crow fix" finished its turn.',
+        sourceKind: "project_thread",
+    } as const;
+    expect(parseAgentUpdate({ type: "history", entries: [entry], seq: 5 }))
+        .toEqual({ type: "history", entries: [entry], seq: 5 });
+});
+
 test("host wire validates bounded-data notices", () => {
     const notice = {
         type: "notice" as const,

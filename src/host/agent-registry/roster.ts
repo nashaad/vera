@@ -302,6 +302,18 @@ async function sendToStoredPeer(reg: AgentRegistry, caller: PeerCaller, effect: 
     });
 }
 
+// One wake against the same window a peer message uses, for a wake that no agent_send triggered.
+// Returns false when the recipient is at the limit or the tracking table is full.
+export function takePeerWakeSlot(reg: AgentRegistry, id: string, now = Date.now()): boolean {
+    const wakes = recentPeerWakes(reg, id, now);
+    if (wakes === undefined || wakes.length >= MAX_PEER_WAKES_PER_WINDOW) return false;
+    const next = [...wakes, now];
+    peerWakeHistory.get(reg)!.set(id, next);
+    const entry = reg.agents.get(id);
+    if (entry !== undefined) entry.peerWakes = next;
+    return true;
+}
+
 export async function wakeForPeerMessage(reg: AgentRegistry, caller: PeerCaller, recipient: RegisteredAgentEntry, seq: number): Promise<{
         readonly delivered: boolean;
         readonly reason?:
