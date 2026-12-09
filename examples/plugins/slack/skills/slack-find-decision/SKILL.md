@@ -22,3 +22,4 @@ confirmed. Return:
 If two decisions conflict, show both in date order and say which one came
 later. If you find nothing, say which phrases you tried and what you saw. Do
 not present a proposal as a decision.
+If the Slack tools are not in this chat's toolset, stop and ask the person to reconnect the host. Do not read the Slack token store and do not call Slack's API directly.

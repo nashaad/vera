@@ -16,3 +16,4 @@ candidate, say:
 
 Rank at most five people, most relevant first. Say when the evidence is thin or
 old. Do not guess from a job title alone, and do not message anyone.
+If the Slack tools are not in this chat's toolset, stop and ask the person to reconnect the host. Do not read the Slack token store and do not call Slack's API directly.
