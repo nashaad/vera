@@ -1,10 +1,12 @@
 # slack
 
-Vera's Slack plugin. It carries four skills and one MCP server, Slack's hosted
+Vera's Slack plugin. It carries six skills and one MCP server, Slack's hosted
 server at `https://mcp.slack.com/mcp`. The server needs a Slack internal app
 with PKCE turned on and the MCP feature enabled. Its client ID is the only
 value the package holds; the token is stored by the `vera.mcp` extension after
-sign-in.
+sign-in. Slack's discovery advertises `oauth/v2_user/authorize`, which rejects
+PKCE for a loopback redirect, so `mcp.json` overrides the authorization endpoint
+to `https://slack.com/oauth/v2/authorize`.
 
 ## Install
 
@@ -15,15 +17,21 @@ Restart the resident host after install so the server joins `vera.mcp`.
 
 ## Sign in
 
+Use **Sign in to Slack** on the plugin page, or:
+
     /mcp-login slack
 
-The browser opens Slack's consent page. The token is stored under the Vera
-home in `machine/extension-data/vera.mcp/tokens.json`, never in this package.
-Restart the host once more so the Slack tools load into a chat.
+The detail page runs the same login in a task process with a five-minute
+timeout, so it works before the host has restarted. The browser opens Slack's
+consent page. The token is stored under the Vera home in
+`machine/extension-data/vera.mcp/tokens.json`, never in this package. Restart
+the host once more so the Slack tools load into a chat.
 
 ## Skills
 
 - `slack-channel-digest` summarises recent channel activity.
 - `slack-find-decision` finds where something was decided and cites messages.
+- `slack-people-lookup` finds who knows about a topic.
 - `slack-thread-recap` turns a thread into decisions, owners and open questions.
+- `slack-unanswered-questions` lists questions nobody answered.
 - `slack-post-update` drafts a channel update and posts it after approval.

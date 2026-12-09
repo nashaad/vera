@@ -162,7 +162,9 @@ export function PluginsPage() {
             if (result.ok) {
                 const notes = pluginRestartNotes(result.result.preview);
                 setReport({ ok: true, message: [`Installed ${result.result.preview.name}.`, ...notes].join(" ") });
-                setSlackRecord({ name: result.result.preview.name, version: result.result.preview.version, enabled: true });
+                if (result.result.preview.name === SLACK_LISTING.id) {
+                    setSlackRecord({ name: result.result.preview.name, version: result.result.preview.version, enabled: true });
+                }
                 setReload((current) => current + 1);
             } else {
                 setReport({ ok: false, message: result.reason });

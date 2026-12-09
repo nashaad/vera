@@ -13,7 +13,6 @@ import { dismissRestartRecordThroughHost, listRestartRecordsThroughHost } from "
 import { checkFile, prepareFiles } from "../../../src/attachments/files.ts";
 import { FILE_COUNT_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { selectedVeraHome } from "../../../src/profile-paths.ts";
-import { listPlugins, removePlugin, setPluginEnabled } from "../../../src/plugins/manager.ts";
 import { findDesktopPackage } from "../../../src/release/desktop-packages.ts";
 import { runningDesktopShell } from "../../../src/release/desktop-shell.ts";
 import { desktopBuildPackagesDirectory } from "../../../src/release/layout.ts";
@@ -67,6 +66,7 @@ import { QuitRequestTracker } from "./quit-request-tracker.ts";
 import { CATALOG_TASK_FILE, CATALOG_TASK_SERVICE, parseCatalogReply, type CatalogTask } from "./extension-catalog/task-protocol.ts";
 import { EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE, parseInstallReply, type InstallTask } from "./extension-install/task-protocol.ts";
 import { PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE, parsePluginInstallTaskReply, type PluginInstallTask } from "./plugin-install/task-protocol.ts";
+import { MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE, parseMcpLoginTaskReply, type McpLoginTask } from "./mcp-login/task-protocol.ts";
 import { catalogAddress } from "./extensions/catalog-address.ts";
 import { ExtensionCatalogService } from "./extensions/catalog-service.ts";
 import { registerExtensionHandlers } from "./extensions/ipc.ts";
@@ -254,6 +254,7 @@ const MAX_EXTENSION_LOG_CHARS = 8_192;
 const themeService = new ThemeService(extensionStore, themesDirectory(selectedVeraHome()), () => installMenu());
 const installTasks = new TaskRunner(() => startTaskProcess<InstallTask>(EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE), parseInstallReply);
 const pluginInstallTasks = new TaskRunner(() => startTaskProcess<PluginInstallTask>(PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE), parsePluginInstallTaskReply);
+const mcpLoginTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE), parseMcpLoginTaskReply, 300_000);
 const pluginInstallSources = new Map<string, { readonly source: string; readonly expiresAt: number }>();
 const PLUGIN_INSTALL_TOKEN_TTL_MS = 10 * 60_000;
 
@@ -887,50 +888,55 @@ ipcMain.handle(CHANNELS.pluginInstallConfirm, async (event, token: unknown): Pro
         return { ok: false, reason: "Vera could not install that plugin." };
     }
 });
-ipcMain.handle(CHANNELS.pluginState, (event, name: unknown): PluginStateResult => {
+ipcMain.handle(CHANNELS.pluginState, async (event, name: unknown): Promise<PluginStateResult> => {
     if (!fromWindow(event) || typeof name !== "string" || name.length === 0 || name.length > 256) {
         return { ok: false, reason: "That is not a plugin." };
     }
     try {
-        const entry = listPlugins().plugins.find((plugin) => plugin.record.name === name);
-        if (entry === undefined) return { ok: true, record: null };
-        return {
-            ok: true,
-            record: {
-                name: entry.record.name,
-                ...(entry.record.version === undefined ? {} : { version: entry.record.version }),
-                ...(entry.record.description === undefined ? {} : { description: entry.record.description }),
-                enabled: entry.record.enabled,
-            },
-        };
+        const reply = await pluginInstallTasks.run({ kind: "state", name });
+        return reply.ok ? { ok: true, record: reply.state ?? null } : { ok: false, reason: reply.reason };
     } catch {
         return { ok: false, reason: "Vera could not read its plugin list." };
     }
 });
-ipcMain.handle(CHANNELS.pluginSetEnabled, (event, name: unknown, enabled: unknown): PluginActionAnswer => {
+ipcMain.handle(CHANNELS.pluginSetEnabled, async (event, name: unknown, enabled: unknown): Promise<PluginActionAnswer> => {
     if (!fromWindow(event) || typeof name !== "string" || name.length === 0 || name.length > 256 || typeof enabled !== "boolean") {
         return { ok: false, reason: "That is not a plugin change." };
     }
     try {
-        const record = setPluginEnabled(name, enabled);
+        const reply = await pluginInstallTasks.run({ kind: "enable", name, enabled });
+        if (!reply.ok) return { ok: false, reason: reply.reason };
+        if (reply.action === undefined) return { ok: false, reason: "Vera could not change that plugin." };
         return {
             ok: true,
-            enabled: record.enabled,
-            message: `${record.name} is ${record.enabled ? "on" : "off"}. Restart the host to apply it to running tools.`,
+            message: reply.action.message,
+            ...(reply.action.enabled === undefined ? {} : { enabled: reply.action.enabled }),
         };
-    } catch (error) {
-        return { ok: false, reason: error instanceof Error ? error.message : "Vera could not change that plugin." };
+    } catch {
+        return { ok: false, reason: "Vera could not change that plugin." };
     }
 });
-ipcMain.handle(CHANNELS.pluginRemove, (event, name: unknown): PluginActionAnswer => {
+ipcMain.handle(CHANNELS.pluginRemove, async (event, name: unknown): Promise<PluginActionAnswer> => {
     if (!fromWindow(event) || typeof name !== "string" || name.length === 0 || name.length > 256) {
         return { ok: false, reason: "That is not a plugin." };
     }
     try {
-        removePlugin(name);
-        return { ok: true, message: `Removed ${name}. Restart the host to unload its tools.` };
-    } catch (error) {
-        return { ok: false, reason: error instanceof Error ? error.message : "Vera could not remove that plugin." };
+        const reply = await pluginInstallTasks.run({ kind: "remove", name });
+        if (!reply.ok) return { ok: false, reason: reply.reason };
+        if (reply.action === undefined) return { ok: false, reason: "Vera could not remove that plugin." };
+        return { ok: true, message: reply.action.message };
+    } catch {
+        return { ok: false, reason: "Vera could not remove that plugin." };
+    }
+});
+ipcMain.handle(CHANNELS.mcpLogin, async (event, server: unknown) => {
+    if (!fromWindow(event) || typeof server !== "string" || server.length === 0 || server.length > 256) {
+        return { ok: false, reason: "That is not an MCP server." };
+    }
+    try {
+        return await mcpLoginTasks.run({ kind: "login", server });
+    } catch {
+        return { ok: false, reason: "Slack sign-in failed." };
     }
 });
 ipcMain.handle(CHANNELS.mcpLoginState, (event, server: unknown): McpLoginState => {

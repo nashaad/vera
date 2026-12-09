@@ -67,6 +67,7 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
     const [menu, setMenu] = useState<{ readonly x: number; readonly y: number } | undefined>(undefined);
     const [skillsExpanded, setSkillsExpanded] = useState(false);
     const [reload, setReload] = useState(0);
+    const [signingIn, setSigningIn] = useState(false);
 
     const supported = id === SLACK_LISTING.id;
     const skills = slackSkillRows();
@@ -175,16 +176,34 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
         navigate({ kind: "home" });
     }
 
-    function startSignIn(): void {
-        requestNewChatPrefill(`/mcp-login ${SLACK_LISTING.mcp[0]?.name ?? "slack"}`);
-        navigate({ kind: "home" });
+    async function startSignIn(): Promise<void> {
+        if (bridge === undefined || signingIn) return;
+        setSigningIn(true);
+        setReport(undefined);
+        try {
+            const result = await bridge.mcpLogin(SLACK_LISTING.mcp[0]?.name ?? "slack");
+            if (result.ok) {
+                setLogin({ signedIn: true });
+                setReport({ ok: true, message: "Signed in to Slack. Restart the host to load its tools." });
+            } else {
+                setReport({ ok: false, message: result.reason });
+            }
+        } catch {
+            setReport({ ok: false, message: "Slack sign-in failed." });
+        } finally {
+            setSigningIn(false);
+        }
     }
 
     const entries: readonly MenuEntry[] = [
-        { kind: "item", label: enabled ? "Turn off" : "Turn on", command: "toggle" },
-        { kind: "item", label: "Remove", command: "remove" },
-        { kind: "separator" },
-        { kind: "item", label: "Open folder", command: "reveal", disabled: previewData === undefined },
+        ...(installed ? [
+            { kind: "item" as const, label: enabled ? "Turn off" : "Turn on", command: "toggle" },
+            { kind: "item" as const, label: "Remove", command: "remove" },
+            { kind: "separator" as const },
+        ] : []),
+        ...(previewData === undefined ? [] : [
+            { kind: "item" as const, label: "Open folder", command: "reveal" },
+        ]),
     ];
 
     return (
@@ -258,8 +277,14 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
                         <div className="plugin-login" data-signed-in={login?.signedIn === true}>
                             <span>{login?.signedIn === true ? "Slack is signed in." : "Slack is not signed in."}</span>
                             {signIn && login?.signedIn !== true ? (
-                                <button type="button" className="catalog-add" data-plugin-sign-in onClick={startSignIn}>
-                                    Sign in to Slack
+                                <button
+                                    type="button"
+                                    className="catalog-add"
+                                    data-plugin-sign-in
+                                    disabled={signingIn || bridge === undefined}
+                                    onClick={() => { void startSignIn(); }}
+                                >
+                                    {signingIn ? "Waiting for Slack..." : "Sign in to Slack"}
                                 </button>
                             ) : null}
                         </div>

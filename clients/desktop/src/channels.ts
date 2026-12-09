@@ -28,6 +28,7 @@ export const CHANNELS = {
     pluginSetEnabled: "vera:plugin-set-enabled",
     pluginRemove: "vera:plugin-remove",
     mcpLoginState: "vera:mcp-login-state",
+    mcpLogin: "vera:mcp-login",
     openUrl: "vera:open-url",
     extensionCatalogOpen: "vera:extension-catalog-open",
     extensionCatalogPreview: "vera:extension-catalog-preview",
