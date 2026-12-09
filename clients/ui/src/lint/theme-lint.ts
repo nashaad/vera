@@ -146,6 +146,7 @@ function checkFile(
         if (stylesheetOnly === true && !stylesheet) continue;
         for (const match of text.matchAll(pattern)) {
             if (rule === "color" && isFixedFindHighlightColor(relativePath, text, match.index)) continue;
+            if (rule === "color" && relativePath === "clients/desktop/src/window-background.ts" && match[0] === "#00000000") continue;
             add(rule, match.index);
         }
     }

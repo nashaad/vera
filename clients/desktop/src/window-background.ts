@@ -26,3 +26,37 @@ function fromHexDigits(digits: string): string {
 function toHex(channels: readonly number[]): string {
     return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
+
+type WindowBackdrop = "transparent" | "acrylic";
+
+interface WindowBackgroundTarget {
+    setBackgroundColor(color: string): void;
+    setBackgroundMaterial(material: "acrylic" | "auto"): void;
+}
+
+export function windowBackdrop(platform: string, version: string): WindowBackdrop | undefined {
+    if (platform === "darwin") return "transparent";
+    const [major, , build] = version.split(".").map(Number);
+    if (platform === "win32" && (major ?? 0) >= 10 && (build ?? 0) >= 22621) return "acrylic";
+    return undefined;
+}
+
+const acrylicWindows = new WeakSet<WindowBackgroundTarget>();
+
+export function applyWindowBackground(
+    window: WindowBackgroundTarget,
+    backdrop: WindowBackdrop | undefined,
+    color: unknown,
+    requested: unknown,
+): void {
+    const solid = parseWindowBackground(color);
+    if (solid === undefined) return;
+
+    const translucent = backdrop !== undefined && requested === true;
+    if (backdrop === "acrylic" && translucent !== acrylicWindows.has(window)) {
+        window.setBackgroundMaterial(translucent ? "acrylic" : "auto");
+        if (translucent) acrylicWindows.add(window);
+        else acrylicWindows.delete(window);
+    }
+    window.setBackgroundColor(translucent ? "#00000000" : solid);
+}

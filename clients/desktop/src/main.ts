@@ -141,7 +141,7 @@ import { browserFrame, PageCommandService } from "./extension-commands/page.ts";
 import { parseCommandReply, type CommandReply, type CommandTask } from "./extension-commands/task-protocol.ts";
 import { ThemeService } from "./theme-service.ts";
 import { themesDirectory } from "./theme-store.ts";
-import { parseWindowBackground } from "./window-background.ts";
+import { applyWindowBackground, windowBackdrop } from "./window-background.ts";
 import { SEARCH_EXTENSION_ID } from "./search-providers.ts";
 import { registerSearchProviderHandlers } from "./search-providers-ipc.ts";
 import { registerProjectHandlers } from "./projects-ipc.ts";
@@ -519,7 +519,11 @@ function createWindow(): BrowserWindow {
         title: "Vera",
         // The page draws its own header on macOS; other platforms keep the system title bar.
         ...(process.platform === "darwin"
-            ? { titleBarStyle: "hidden" as const, trafficLightPosition: trafficLightPosition(TITLE_BAR_HEIGHT_INITIAL) }
+            ? {
+                titleBarStyle: "hidden" as const,
+                trafficLightPosition: trafficLightPosition(TITLE_BAR_HEIGHT_INITIAL),
+                transparent: true,
+            }
             : {}),
         webPreferences: {
             preload: join(import.meta.dirname, "preload.cjs"),
@@ -1335,10 +1339,13 @@ ipcMain.handle(CHANNELS.browser, async (event, command: unknown, value: unknown)
         ...(opened === undefined ? {} : { opened }),
     };
 });
-ipcMain.on(CHANNELS.windowBackground, (event, value: unknown) => {
-    if (!fromWindow(event)) return;
-    const color = parseWindowBackground(value);
-    if (color !== undefined) window?.setBackgroundColor(color);
+const backdrop = windowBackdrop(process.platform, process.getSystemVersion());
+ipcMain.on(CHANNELS.windowTranslucencySupported, (event) => {
+    event.returnValue = fromWindow(event) && event.senderFrame === event.sender.mainFrame && backdrop !== undefined;
+});
+ipcMain.on(CHANNELS.windowBackground, (event, color: unknown, translucent: unknown) => {
+    if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || window === undefined) return;
+    applyWindowBackground(window, backdrop, color, translucent);
 });
 
 app.on("will-quit", shutdown);

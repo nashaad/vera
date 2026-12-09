@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { parseWindowBackground } from "../../clients/desktop/src/window-background.ts";
+import { applyWindowBackground, parseWindowBackground, windowBackdrop } from "../../clients/desktop/src/window-background.ts";
 
 test("@core the window background accepts hex and functional colors as opaque hex", () => {
     expect(parseWindowBackground("#131313")).toBe("#131313");
@@ -35,4 +35,33 @@ test("@core the window background rejects anything that is not a plain color", (
         `#${"1".repeat(200)}`,
     ];
     for (const value of rejected) expect(parseWindowBackground(value)).toBeUndefined();
+});
+
+test("@core window translucency is available on macOS and Windows 11 22H2 or newer", () => {
+    expect(windowBackdrop("darwin", "26.1.0")).toBe("transparent");
+    expect(windowBackdrop("win32", "10.0.22621")).toBe("acrylic");
+    expect(windowBackdrop("win32", "10.0.22620")).toBeUndefined();
+    expect(windowBackdrop("win32", "unknown")).toBeUndefined();
+    expect(windowBackdrop("linux", "6.12.0")).toBeUndefined();
+});
+
+test("@core native backdrop follows the switch and the latest opaque theme color", () => {
+    const calls: unknown[] = [];
+    const window = {
+        setBackgroundColor: (color: string) => void calls.push(color),
+        setBackgroundMaterial: (material: string) => void calls.push(material),
+    };
+
+    applyWindowBackground(window, "transparent", "#131313", false);
+    applyWindowBackground(window, "transparent", "#131313", true);
+    applyWindowBackground(window, "transparent", "#ededed", true);
+    applyWindowBackground(window, "transparent", "#ededed", false);
+    expect(calls).toEqual(["#131313", "#00000000", "#00000000", "#ededed"]);
+
+    calls.length = 0;
+    applyWindowBackground(window, "acrylic", "#131313", true);
+    applyWindowBackground(window, "acrylic", "invalid", false);
+    applyWindowBackground(window, "acrylic", "#ededed", false);
+    applyWindowBackground(window, undefined, "#131313", true);
+    expect(calls).toEqual(["acrylic", "#00000000", "auto", "#ededed", "#131313"]);
 });

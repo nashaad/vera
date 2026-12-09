@@ -94,6 +94,7 @@ const centerTabs = ipcRenderer.sendSync(CHANNELS.centerTabs) as CenterTabsConfig
 
 const bridge: DesktopBridge = {
     platform: process.platform,
+    windowTranslucencySupported: ipcRenderer.sendSync(CHANNELS.windowTranslucencySupported) === true,
     ...(centerTabs === undefined ? {} : { centerTabs }),
     listCutShort: () => ipcRenderer.invoke(CHANNELS.cutShortList),
     dismissAllCutShort: () => ipcRenderer.invoke(CHANNELS.cutShortDismissAll),
@@ -121,7 +122,7 @@ const bridge: DesktopBridge = {
     updateState: async () => (await ipcRenderer.invoke(CHANNELS.updateState)) as UpdateState | undefined,
     updateAct: (action: UpdateAction) => ipcRenderer.send(CHANNELS.update, action),
     setTitleBarHeight: (height: number) => ipcRenderer.send(CHANNELS.titleBar, height),
-    setWindowBackground: (color: string) => ipcRenderer.send(CHANNELS.windowBackground, color),
+    setWindowBackground: (color, translucent) => ipcRenderer.send(CHANNELS.windowBackground, color, translucent),
     setTheme: (choice: ThemeChoice) => ipcRenderer.send(CHANNELS.theme, choice),
     loadImportedThemes: async () => (await ipcRenderer.invoke(CHANNELS.themesLoad)) as readonly ImportedThemeSummary[],
     runExtensionCommand: async (command: string, pick?: string, onProgress?: (result: ExtensionCommandResult) => void, frameName?: string) => {

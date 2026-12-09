@@ -30,6 +30,20 @@ export type SettingsSearchHit =
 export const SETTINGS_ROWS: readonly SettingsRowEntry[] = [
     {
         sectionId: "appearance",
+        rowId: "appearance.translucent-window",
+        name: "Translucent window",
+        description: "Lets the desktop show through the window background.",
+        terms: "translucency transparency blur acrylic",
+    },
+    {
+        sectionId: "appearance",
+        rowId: "appearance.translucency-amount",
+        name: "Translucency amount",
+        description: "Adjusts how much of the desktop shows through.",
+        terms: "transparency opacity slider",
+    },
+    {
+        sectionId: "appearance",
         rowId: "appearance.text-size",
         name: "Text size",
         description: "Scales the text of the interface in this window.",

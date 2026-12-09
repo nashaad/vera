@@ -11,6 +11,7 @@ export const CHANNELS = {
     sessionShown: "vera:session-shown",
     titleBar: "vera:title-bar",
     windowBackground: "vera:window-background",
+    windowTranslucencySupported: "vera:window-translucency-supported",
     windowClosing: "vera:window-closing",
     theme: "vera:theme",
     themesLoad: "vera:themes-load",

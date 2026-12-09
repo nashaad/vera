@@ -22,11 +22,16 @@ function fakeRoot() {
 test("@core appearance round-trips through storage and falls back field by field", () => {
     const storage = memoryStorage();
     expect(readAppearance(storage)).toEqual(DEFAULT_APPEARANCE);
-    const chosen = { textSize: "large", codeSize: "small", density: "compact", reduceMotion: true, pastApprovals: true } as const;
+    const chosen = { textSize: "large", codeSize: "small", density: "compact", reduceMotion: true, translucentWindow: true, translucencyAmount: 9, pastApprovals: true } as const;
     storeAppearance(chosen, storage);
     expect(readAppearance(storage)).toEqual(chosen);
     expect(readAppearance(memoryStorage("{\"textSize\":\"huge\",\"density\":\"comfortable\"}")))
         .toEqual({ ...DEFAULT_APPEARANCE, density: "comfortable" });
+    expect(readAppearance(memoryStorage("{\"translucentWindow\":true}")))
+        .toEqual({ ...DEFAULT_APPEARANCE, translucentWindow: true });
+    expect(readAppearance(memoryStorage("{\"translucencyAmount\":70}")))
+        .toEqual({ ...DEFAULT_APPEARANCE, translucencyAmount: 12 });
+    expect(readAppearance(memoryStorage("{\"translucencyAmount\":-1}"))).toEqual(DEFAULT_APPEARANCE);
     expect(readAppearance(memoryStorage("not json"))).toEqual(DEFAULT_APPEARANCE);
 });
 
@@ -38,6 +43,7 @@ test("the default appearance leaves the theme's values as they are", () => {
     expect(root.properties.get("--vera-space")).toBe(values.space);
     expect(root.properties.get("--vera-motion")).toBe(values.motion);
     expect(root.attributes.get("data-density")).toBe("default");
+    expect(root.properties.get("--window-translucency")).toBe("6%");
 });
 
 test("larger text, compact density and reduced motion scale the theme's own values", () => {

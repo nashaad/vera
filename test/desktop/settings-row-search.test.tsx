@@ -144,6 +144,8 @@ describe("settings search matching", () => {
         expect(ordered).toEqual([
             "section:appearance",
             "row:data.appearance",
+            "row:appearance.translucent-window",
+            "row:appearance.translucency-amount",
             "row:appearance.text-size",
             "row:appearance.code-size",
             "row:appearance.density",

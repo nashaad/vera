@@ -69,6 +69,22 @@ button {
     background: var(--vera-surface);
 }
 
+:root[data-window-translucent="true"] body,
+:root[data-window-translucent="true"] .app:has(> .workbench > .stage),
+:root[data-window-translucent="true"] .settings-rail {
+    background: transparent;
+}
+
+:root[data-window-translucent="true"] .app,
+:root[data-window-translucent="true"] .stage,
+:root[data-window-translucent="true"] .location[data-location="rightPane"] {
+    background: color-mix(in srgb, var(--vera-surface) calc(100% - var(--window-translucency)), transparent);
+}
+
+:root[data-window-translucent="true"] .location[data-location="sidebar"] {
+    background: color-mix(in srgb, var(--vera-surface-sidebar) calc(100% - var(--window-translucency)), transparent);
+}
+
 .spacer {
     flex: 1 1 auto;
     min-width: 0;

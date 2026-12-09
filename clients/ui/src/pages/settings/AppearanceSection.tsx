@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { switchTheme } from "../../theme/activate.ts";
 import { useImportedThemes } from "../../theme/useImportedThemes.ts";
-import { changeAppearance, DENSITIES, readAppearance, SCALES, type Appearance } from "../../theme/preferences.ts";
+import { changeAppearance, DENSITIES, MAX_TRANSLUCENCY_AMOUNT, readAppearance, SCALES, type Appearance } from "../../theme/preferences.ts";
 import { importedThemeId, THEME_NAMES, type ThemeChoice } from "../../theme/tokens.ts";
 import { DENSITY_LABELS, SCALE_LABELS, themeFromAttribute, themeLabel, themeSwatch } from "./appearance.ts";
 import { Segmented } from "./Segmented.tsx";
@@ -47,6 +47,7 @@ export function AppearanceSection() {
     const [appearance, setAppearance] = useState<Appearance>(() => readAppearance());
     const activeTheme = useActiveTheme();
     const imported = useImportedThemes();
+    const translucencySupported = window.veraDesktop?.windowTranslucencySupported === true;
 
     function save(next: Appearance): void {
         changeAppearance(next);
@@ -67,6 +68,40 @@ export function AppearanceSection() {
                 })}
             </div>
             <ExtensionRows />
+            <SettingRow
+                id="appearance.translucent-window"
+                name="Translucent window"
+                description="Lets the desktop show through the window background."
+            >
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked={translucencySupported && appearance.translucentWindow}
+                    aria-label="Translucent window"
+                    className="appearance-switch"
+                    disabled={!translucencySupported}
+                    title={translucencySupported ? undefined : "Unavailable on this system."}
+                    onClick={() => save({ ...appearance, translucentWindow: !appearance.translucentWindow })}
+                >
+                    <span className="appearance-switch-knob" />
+                </button>
+            </SettingRow>
+            <SettingRow id="appearance.translucency-amount" name="Translucency amount" description="Adjusts how much of the desktop shows through.">
+                <div className="appearance-range">
+                    <input
+                        type="range"
+                        min={0}
+                        max={MAX_TRANSLUCENCY_AMOUNT}
+                        step={1}
+                        value={appearance.translucencyAmount}
+                        aria-label="Translucency amount"
+                        aria-valuetext={`${appearance.translucencyAmount}%`}
+                        disabled={!translucencySupported || !appearance.translucentWindow}
+                        onChange={(event) => save({ ...appearance, translucencyAmount: event.currentTarget.valueAsNumber })}
+                    />
+                    <span aria-hidden="true">{appearance.translucencyAmount}%</span>
+                </div>
+            </SettingRow>
             <SettingRow id="appearance.text-size" name="Text size" description="Scales the text of the interface in this window.">
                 <Segmented
                     label="Text size"

@@ -409,6 +409,7 @@ export interface DesktopBridge {
     captureFeedback(): Promise<string | undefined>;
     saveFeedback(request: FeedbackSaveRequest): Promise<FeedbackSaveResult>;
     readonly platform: string;
+    readonly windowTranslucencySupported?: boolean;
     consumeWindowClose(): boolean;
     start(): void;
     reconnect(): void;
@@ -545,7 +546,7 @@ export interface DesktopBridge {
     // Tells the shell how tall the drawn title bar is so native window controls can center in it.
     setTitleBarHeight(height: number): void;
     // Tells the shell the page surface color so the native window matches it while it resizes.
-    setWindowBackground(color: string): void;
+    setWindowBackground(color: string, translucent: boolean): void;
     // Tells the shell which theme is active so the View menu can check it.
     setTheme(choice: ThemeChoice): void;
     // The imported themes saved under the home, read again from disk.

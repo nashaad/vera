@@ -2267,6 +2267,15 @@ NC Navy, retro31, Vera Orange, Misanthropic and BSOD Blue.
 They are available without installing anything from the catalog.
 Dark remains the default.
 
+Settings > Appearance > Translucent window lets the desktop show through the
+window background. macOS shows the content behind the window directly, and
+Windows 11 22H2 or later uses Acrylic. The switch starts off, applies
+across themes, and is saved with the other appearance settings. The Translucency
+amount slider starts at 6% and adjusts the background from 0% to 12%. Turning
+the switch off disables the effect and keeps the selected amount. The controls
+are disabled on unsupported systems. Menus and content panels retain their theme
+colors.
+
 View > Theme, View > Choose Theme… and Settings > Appearance list built-in
 themes before the themes of enabled desktop extensions. The command palette
 finds both as `Theme: <label>` when searched.

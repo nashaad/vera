@@ -365,12 +365,61 @@ async function builtinJourney() {
         await sharp({ create: { width: columns * width, height: rows * height, channels: 4, background: "#111" } }).composite(composites).png().toFile(CONTACT_SHEET);
         expectEqual(shots.length, BUILTIN_THEMES.length, "the captured builtin themes");
 
-        await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById("theme.vera-orange").click());
-        await until("the stored vera-orange theme", async () => (await page.evaluate(() => localStorage.getItem("vera.theme"))) === "vera-orange");
+        await openAppearance(app, page, false);
+        const translucency = page.getByRole("switch", { name: "Translucent window" });
+        const amount = page.getByRole("slider", { name: "Translucency amount" });
+        await translucency.waitFor();
+        expectEqual(await amount.inputValue(), "6", "default translucency amount");
+        expectEqual(await amount.isDisabled(), true, "the amount is disabled when the switch is off");
+        const supportsTranslucency = await page.evaluate(() => window.veraDesktop.windowTranslucencySupported);
+        expectEqual(await translucency.getAttribute("aria-checked"), "false", "translucency starts off");
+
+        function sidebarAlpha(currentApp) {
+            return currentApp.evaluate(async ({ BrowserWindow }) => {
+                const host = BrowserWindow.getAllWindows()[0];
+                const image = await host.webContents.capturePage({ x: 5, y: 150, width: 1, height: 1 });
+                return image.toBitmap()[3];
+            });
+        }
+
+        if (supportsTranslucency) {
+            await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById("theme.misanthropic").click());
+            await translucency.click();
+            await until("the default translucent sidebar", async () => {
+                const alpha = await sidebarAlpha(app);
+                return alpha >= 238 && alpha <= 242;
+            });
+            await amount.press("Home");
+            await until("the opaque slider endpoint", async () => (await sidebarAlpha(app)) === 255);
+            await amount.press("End");
+            await until("the most translucent sidebar", async () => {
+                const alpha = await sidebarAlpha(app);
+                return alpha >= 222 && alpha <= 226;
+            });
+            await translucency.click();
+            expectEqual(await amount.isDisabled(), true, "turning translucency off disables the amount");
+            await translucency.click();
+            expectEqual(await amount.inputValue(), "12", "turning translucency back on restores the amount");
+        } else {
+            expectEqual(await translucency.isDisabled(), true, "translucency is disabled on unsupported systems");
+        }
+
+        await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById("theme.bsod-blue").click());
+        await until("the stored BSOD Blue theme", async () => (await page.evaluate(() => localStorage.getItem("vera.theme"))) === "bsod-blue");
         await app.close();
         app = await builtinTrial.launch();
         const relaunched = await ready(app);
-        await until("the persisted builtin theme", async () => (await relaunched.evaluate(() => document.documentElement.getAttribute("data-theme"))) === "vera-orange");
+        await until("the persisted builtin theme", async () => (await relaunched.evaluate(() => document.documentElement.getAttribute("data-theme"))) === "bsod-blue");
+        if (supportsTranslucency) {
+            await until("the persisted translucent backdrop", async () => (await sidebarAlpha(app)) < 255);
+            await openAppearance(app, relaunched, false);
+            const restoredSwitch = relaunched.getByRole("switch", { name: "Translucent window" });
+            expectEqual(await restoredSwitch.getAttribute("aria-checked"), "true", "translucency survives a theme change and relaunch");
+            const restoredAmount = relaunched.getByRole("slider", { name: "Translucency amount" });
+            expectEqual(await restoredAmount.inputValue(), "12", "the amount survives a theme change and relaunch");
+            await restoredSwitch.click();
+            await until("the restored opaque background", async () => (await sidebarAlpha(app)) === 255);
+        }
         await app.close();
         app = await builtinTrial.launch();
         const invalid = await ready(app);

@@ -99,6 +99,30 @@
     background: var(--vera-surface-selected);
 }
 
+.appearance-range {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+    color: var(--vera-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.appearance-range input {
+    width: calc(var(--vera-space) * 32);
+    margin: 0;
+    accent-color: var(--vera-accent);
+}
+
+.appearance-range input:focus-visible {
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) / 2);
+}
+
+.appearance-range span {
+    min-width: calc(var(--vera-space) * 8);
+    text-align: end;
+}
+
 .appearance-switch {
     position: relative;
     flex: 0 0 auto;
@@ -109,6 +133,11 @@
     border: thin solid var(--vera-border-input);
     border-radius: var(--vera-radius-xl);
     cursor: pointer;
+}
+
+.appearance-switch:disabled {
+    opacity: 0.5;
+    cursor: default;
 }
 
 .appearance-switch[aria-checked="true"] {
