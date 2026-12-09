@@ -56,6 +56,6 @@ export function ProjectPanel({ view, panel }: { readonly view: ProjectView; read
     return <div className="project-panel" data-project-panel={panel}>
         {panel === "threads"
             ? <ThreadsPanel project={view.project} />
-            : <ContextPanel project={view.project} />}
+            : <ContextPanel project={view.project} coordinatorId={view.coordinatorId} />}
     </div>;
 }

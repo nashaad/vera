@@ -71,6 +71,55 @@ export interface ListProjectsResult {
     readonly total: number;
 }
 
+export type ProjectFileKind = "file" | "folder";
+
+export interface ProjectFileEntry {
+    readonly name: string;
+    readonly kind: ProjectFileKind;
+    readonly size: number;
+    readonly modified_at: number;
+}
+
+export interface ProjectFileCursor {
+    readonly modified_at: number;
+    readonly name: string;
+}
+
+export type ProjectFileRootKind = "folder" | "files";
+
+export interface ProjectFileRoot {
+    // The root's basename, shown as its row label.
+    readonly name: string;
+    // The absolute path, shown on hover.
+    readonly path: string;
+    readonly kind: ProjectFileRootKind;
+}
+
+export interface ListProjectRootsResult {
+    readonly roots: readonly ProjectFileRoot[];
+}
+
+export interface ListProjectFilesInput {
+    readonly projectId: string;
+    // Absolute folder to list. Omit for the project's own files folder.
+    readonly folder?: string;
+    readonly cursor?: ProjectFileCursor;
+    readonly limit?: number;
+}
+
+export interface ListProjectFilesResult {
+    // The listed folder, absolute.
+    readonly folder: string;
+    // The project root that contains it; file reads must stay inside it.
+    readonly root: string;
+    readonly files: readonly ProjectFileEntry[];
+    // Entries considered, at most MAX_FILE_ENTRIES.
+    readonly total: number;
+    readonly next_cursor: ProjectFileCursor | null;
+    // True when the folder holds more entries than the scan cap.
+    readonly truncated: boolean;
+}
+
 export interface SetValueInput {
     readonly value: JsonValue | null;
     readonly by: string;

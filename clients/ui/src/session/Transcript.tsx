@@ -1,4 +1,4 @@
-import { Fragment, memo, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Fragment, memo, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 import { SESSION_COMMANDS } from "../commands/session-commands.ts";
 import { CheckIcon, ChevronRightIcon, CopyIcon, MoreIcon } from "../components/Icons.tsx";
@@ -56,9 +56,11 @@ export interface TranscriptProps {
     readonly messageActionsBusy?: boolean;
     // The project thread list's name for a thread, or undefined when the list has none.
     readonly threadTitle?: (threadId: string) => string | undefined;
+    // Opens a project thread the answer or relay label names.
+    readonly onOpenThread?: (title: string) => void;
 }
 
-export function Transcript({ sessionId, blocks, running, folder, status = "working", retry, replyMenu = false, compaction, messageActions, messageActionsBusy = false, threadTitle }: TranscriptProps) {
+export function Transcript({ sessionId, blocks, running, folder, status = "working", retry, replyMenu = false, compaction, messageActions, messageActionsBusy = false, threadTitle, onOpenThread }: TranscriptProps) {
     const reasoning = useDesktopFlags().showReasoning === "on";
     const kept = useRef<ReadonlyMap<string, TurnRender>>(new Map());
     const renders = useMemo<readonly TurnRender[]>(() => {
@@ -76,6 +78,7 @@ export function Transcript({ sessionId, blocks, running, folder, status = "worki
                         turn={render.turn}
                         sessionId={sessionId}
                         threadTitle={threadTitle}
+                        onOpenThread={onOpenThread}
                         rollups={render.rollups}
                         runs={render.runs}
                         folder={folder}
@@ -100,6 +103,7 @@ interface TurnViewProps {
     readonly turn: Turn;
     readonly sessionId: string | undefined;
     readonly threadTitle: ((threadId: string) => string | undefined) | undefined;
+    readonly onOpenThread: ((title: string) => void) | undefined;
     readonly rollups: ReadonlyMap<number, readonly FileChange[]>;
     readonly runs: ReadonlyMap<number, Run>;
     readonly folder?: string;
@@ -121,7 +125,7 @@ function writtenCharacters(turn: Turn): number {
     return turn.work.reduce((total, block) => total + (block.kind === "text" ? block.text.length : 0), answer) + turn.thoughtCharacters;
 }
 
-const TurnView = memo(function TurnView({ turn, sessionId, threadTitle, rollups, runs, folder, first, live, waiting, retry, compaction, replyMenu, messageActionControls, messageActionState, messageActionPending, messageActionsBusy }: TurnViewProps) {
+const TurnView = memo(function TurnView({ turn, sessionId, threadTitle, onOpenThread, rollups, runs, folder, first, live, waiting, retry, compaction, replyMenu, messageActionControls, messageActionState, messageActionPending, messageActionsBusy }: TurnViewProps) {
     const [open, setOpen] = useState(true);
     const seconds = turnSeconds(turn);
     const showWork = open || live;
@@ -131,6 +135,12 @@ const TurnView = memo(function TurnView({ turn, sessionId, threadTitle, rollups,
     const checklist = live ? latestChecklist(turn.work) : undefined;
     const projectView = useProjectView();
     const relay = threadRelayLabel(turn, sessionId, projectView, threadTitle);
+    const knownThread = (title: string): boolean => projectView !== undefined
+        && projectThreads(projectView.project).some((entry) =>
+            (threadTitle?.(entry.id) ?? shortProjectSessionId(entry.id)) === title);
+    const ready = turn.answer === undefined || onOpenThread === undefined
+        ? undefined
+        : readyThreadNotice(turn.answer.text, knownThread, onOpenThread);
     return (
         <div className="turn">
             {turn.user === undefined ? null : turn.user.brief !== undefined ? (
@@ -158,8 +168,11 @@ const TurnView = memo(function TurnView({ turn, sessionId, threadTitle, rollups,
                 );
             }) : null}
             {turn.answer === undefined ? null : <>
-                {relay === undefined ? null : <div className="user-forwarded user-forwarded-thread" title={relay}>{`> ${relay}`}</div>}
-                <Markdown text={turn.answer.text} entryId={turn.answer.entryId} fade={live} />
+                {relay === undefined ? null : onOpenThread !== undefined && knownThread(relay)
+                    ? <button type="button" className="user-forwarded user-forwarded-thread thread-link" title={relay}
+                        onClick={() => onOpenThread(relay)}>{`> ${relay}`}</button>
+                    : <div className="user-forwarded user-forwarded-thread" title={relay}>{`> ${relay}`}</div>}
+                {ready ?? <Markdown text={turn.answer.text} entryId={turn.answer.entryId} fade={live} />}
             </>}
             {checklist === undefined ? null : <TaskCard checklist={checklist} />}
             {live ? (
@@ -202,6 +215,18 @@ export function threadRelayLabel(
         }
     }
     return undefined;
+}
+
+// The answer a coordinator posts when a new thread starts. Only the whole-answer form is linked,
+// so a notice inside a longer reply keeps its Markdown.
+function readyThreadNotice(text: string, known: (title: string) => boolean, onOpen: (title: string) => void): ReactNode | undefined {
+    const match = /^\s*The new thread is ready:\s*\*\*(.+?)\*\*\.?\s*$/.exec(text);
+    const title = match?.[1];
+    if (title === undefined || !known(title)) return undefined;
+    return <div className="thread-ready">
+        {"The new thread is ready: "}
+        <button type="button" className="thread-link" onClick={() => onOpen(title)}>{title}</button>.
+    </div>;
 }
 
 const BlockView = memo(function BlockView({ block, next }: { readonly block: Block; readonly next?: Block }) {

@@ -12,6 +12,8 @@ export const PROJECT_REQUESTS = [
     "set-description",
     "for-session",
     "for-project",
+    "list-roots",
+    "list-files",
     "owned-sessions",
 ] as const;
 

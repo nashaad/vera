@@ -63,6 +63,35 @@
     margin-bottom: var(--vera-space);
 }
 
+.files-roots {
+    display: flex;
+    flex: 0 0 auto;
+    gap: var(--vera-space);
+    margin: 0 calc(var(--vera-space) * 2) var(--vera-space);
+    overflow-x: auto;
+}
+
+.files-root {
+    flex: none;
+    padding: calc(var(--vera-space) * 0.5) var(--vera-space);
+    color: var(--vera-text-dim);
+    font: inherit;
+    font-size: var(--vera-font-size-label);
+    background: transparent;
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius-sm);
+    cursor: pointer;
+}
+
+.files-root[data-on="true"] {
+    color: var(--vera-text);
+    background: var(--vera-surface-hover);
+}
+
+.files-root:hover {
+    color: var(--vera-text);
+}
+
 .files-tree-body {
     display: flex;
     flex: 1 1 auto;

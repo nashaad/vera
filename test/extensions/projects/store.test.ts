@@ -77,6 +77,16 @@ function failure(run: () => unknown): ProjectRefusal {
     throw new Error("Expected a ProjectRefusal");
 }
 
+async function failureAsync(run: () => unknown | Promise<unknown>): Promise<ProjectRefusal> {
+    try {
+        await run();
+    } catch (error) {
+        if (error instanceof ProjectRefusal) return error;
+        throw error;
+    }
+    throw new Error("Expected a ProjectRefusal");
+}
+
 function create(h: Harness, title: string, ask = ""): string {
     return request<{ id: string }>(h, "create", { title, ask }).id;
 }
@@ -724,6 +734,240 @@ test("@core projects: for-project returns the project plan, and no project for a
     });
     expect(request<ProjectPlanResult>(h, "for-project", { project_id: "proj_00000000000000000000000000" }))
         .toEqual({ project: null });
+});
+
+test("@core projects: list-files sorts by modified time and pages with a cursor", async () => {
+    const h = harness();
+    const id = create(h, "Crow chart");
+    const files = join(h.root, id, "files");
+    writeFileSync(join(files, "a.md"), "a");
+    writeFileSync(join(files, "b.md"), "bb");
+    writeFileSync(join(files, ".DS_Store"), "junk");
+    mkdirSync(join(files, "notes"));
+    utimesSync(join(files, "a.md"), new Date(1_700_000_000_000), new Date(1_700_000_000_000));
+    utimesSync(join(files, "notes"), new Date(1_700_000_100_000), new Date(1_700_000_100_000));
+    utimesSync(join(files, "b.md"), new Date(1_700_000_200_000), new Date(1_700_000_200_000));
+
+    const first = await request<{
+        folder: string;
+        root: string;
+        files: { name: string; kind: string; size: number; modified_at: number }[];
+        total: number;
+        next_cursor: { modified_at: number; name: string } | null;
+        truncated: boolean;
+    }>(h, "list-files", { project_id: id, limit: 2 });
+    expect(first.folder).toBe(files);
+    expect(first.root).toBe(files);
+    expect(first.files.map((entry) => [entry.name, entry.kind])).toEqual([["b.md", "file"], ["notes", "folder"]]);
+    expect(first.total).toBe(3);
+    expect(first.next_cursor).toEqual({ modified_at: 1_700_000_100_000, name: "notes" });
+    expect(first.truncated).toBe(false);
+
+    const second = await request<{ files: { name: string }[]; next_cursor: unknown }>(h, "list-files", {
+        project_id: id,
+        limit: 2,
+        cursor: first.next_cursor!,
+    });
+    expect(second.files.map((entry) => entry.name)).toEqual(["a.md"]);
+    expect(second.next_cursor).toBeNull();
+});
+
+test("@core projects: list-files caps the scan at 20,000 entries and pages what it scanned", async () => {
+    const h = harness();
+    const id = create(h, "Crow chart");
+    const files = join(h.root, id, "files");
+    for (let index = 0; index <= 20_000; index += 1) {
+        writeFileSync(join(files, `f${String(index).padStart(5, "0")}.md`), "x");
+    }
+    const started = performance.now();
+    const first = await request<{
+        files: { name: string }[];
+        total: number;
+        next_cursor: { modified_at: number; name: string } | null;
+        truncated: boolean;
+    }>(h, "list-files", { project_id: id, limit: 1_000 });
+    const elapsed = performance.now() - started;
+    expect(first.total).toBe(20_000);
+    expect(first.files).toHaveLength(100);
+    expect(first.truncated).toBe(true);
+    expect(elapsed).toBeLessThan(2_000);
+
+    const second = await request<{ files: { name: string }[]; next_cursor: typeof first.next_cursor }>(h, "list-files", {
+        project_id: id,
+        limit: 100,
+        cursor: first.next_cursor,
+    });
+    expect(second.files).toHaveLength(100);
+    expect(second.files[0]!.name).not.toBe(first.files[0]!.name);
+});
+
+test("@core projects: list-files reads a missing folder as empty and refuses an unreadable one", async () => {
+    const h = harness();
+    const id = create(h, "Crow chart");
+    const files = join(h.root, id, "files");
+    rmSync(files, { recursive: true, force: true });
+    expect(await request<{
+        folder: string;
+        root: string;
+        files: unknown[];
+        total: number;
+        next_cursor: unknown;
+        truncated: boolean;
+    }>(h, "list-files", { project_id: id })).toEqual({
+        folder: files,
+        root: files,
+        files: [],
+        total: 0,
+        next_cursor: null,
+        truncated: false,
+    });
+
+    mkdirSync(files);
+    writeFileSync(join(files, "a.md"), "a");
+    chmodSync(files, 0o000);
+    try {
+        const refused = await failureAsync(() => request(h, "list-files", { project_id: id }));
+        expect(refused.status).toBe(409);
+        expect(refused.message).toContain("project files folder could not be read");
+    } finally {
+        chmodSync(files, 0o700);
+    }
+});
+
+test("@core projects: list-files validates the project, cursor and limit", async () => {
+    const h = harness();
+    const id = create(h, "Crow chart");
+    expect((await failureAsync(() => request(h, "list-files", { project_id: "bad id" }))).status).toBe(400);
+    expect((await failureAsync(() => request(h, "list-files", { project_id: "proj_00000000000000000000000000" }))).status)
+        .toBe(404);
+    expect((await failureAsync(() => request(h, "list-files", {
+        project_id: id,
+        cursor: { modified_at: -1, name: "a.md" },
+    }))).status).toBe(400);
+    expect((await failureAsync(() => request(h, "list-files", {
+        project_id: id,
+        cursor: { modified_at: 1, name: "a/b.md" },
+    }))).status).toBe(400);
+    expect((await failureAsync(() => request(h, "list-files", {
+        project_id: id,
+        cursor: { modified_at: 1, name: "." },
+    }))).status).toBe(400);
+    expect((await failureAsync(() => request(h, "list-files", {
+        project_id: id,
+        cursor: { modified_at: 1, name: ".." },
+    }))).status).toBe(400);
+    expect((await failureAsync(() => request(h, "list-files", {
+        project_id: id,
+        cursor: { modified_at: 1, name: "a\\b.md" },
+    }))).status).toBe(400);
+    expect((await failureAsync(() => request(h, "list-files", {
+        project_id: id,
+        cursor: { modified_at: 1, name: "a\0b.md" },
+    }))).status).toBe(400);
+    expect((await failureAsync(() => request(h, "list-files", {
+        project_id: id,
+        cursor: { modified_at: Date.now() + 60_000, name: "a.md" },
+    }))).status).toBe(400);
+    expect((await failureAsync(() => request(h, "list-files", { project_id: id, folder: "relative" }))).status).toBe(400);
+    const outside = existingFolder(h, "outside");
+    expect((await failureAsync(() => request(h, "list-files", { project_id: id, folder: outside }))).status).toBe(400);
+    expect((await failureAsync(() => request(h, "list-files", { project_id: id, folder: join(h.dir, "missing") }))).status)
+        .toBe(409);
+    expect((await failureAsync(() => request(h, "list-files", { project_id: id, limit: 0 }))).status).toBe(400);
+    expect((await failureAsync(() => request(h, "list-files", { project_id: id, limit: "many" }))).status).toBe(400);
+});
+
+test("@core projects: list-roots names each project folder and adds files only when it has entries", async () => {
+    const h = harness();
+    const id = create(h, "Crow chart");
+    const files = join(h.root, id, "files");
+    const filesRoot = realpathSync(files);
+    expect(await request<{ roots: unknown[] }>(h, "list-roots", { project_id: id })).toEqual({ roots: [] });
+
+    writeFileSync(join(files, "notes.md"), "x");
+    expect(await request<{ roots: unknown[] }>(h, "list-roots", { project_id: id })).toEqual({
+        roots: [{ name: "files", path: filesRoot, kind: "files" }],
+    });
+
+    const outside = existingFolder(h, "crow-outside");
+    writeFileSync(join(outside, "secret.md"), "secret");
+    symlinkSync(join(outside, "secret.md"), join(files, "escape.md"));
+    rmSync(join(files, "notes.md"));
+    expect(await request<{ roots: unknown[] }>(h, "list-roots", { project_id: id })).toEqual({ roots: [] });
+    writeFileSync(join(files, "notes.md"), "x");
+
+    const web = existingFolder(h, "crow-web");
+    const docs = existingFolder(h, "crow-docs");
+    request(h, "add-folder", { project_id: id, folder: web });
+    request(h, "add-folder", { project_id: id, folder: docs });
+    expect((await request<{ roots: { name: string; path: string; kind: string }[] }>(h, "list-roots", { project_id: id })).roots)
+        .toEqual([
+            { name: "crow-web", path: web, kind: "folder" },
+            { name: "crow-docs", path: docs, kind: "folder" },
+            { name: "files", path: filesRoot, kind: "files" },
+        ]);
+    expect((await failureAsync(() => request(h, "list-roots", { project_id: "bad id" }))).status).toBe(400);
+    expect((await failureAsync(() => request(h, "list-roots", { project_id: "proj_00000000000000000000000000" }))).status)
+        .toBe(404);
+});
+
+test("@core projects: list-files walks a project folder one level at a time", async () => {
+    const h = harness();
+    const id = create(h, "Crow chart");
+    const web = existingFolder(h, "crow-web");
+    mkdirSync(join(web, "src"));
+    writeFileSync(join(web, "src", "main.ts"), "main");
+    writeFileSync(join(web, "plan.md"), "plan");
+    mkdirSync(join(web, "empty"));
+    request(h, "add-folder", { project_id: id, folder: web });
+
+    const top = await request<{ folder: string; root: string; files: { name: string; kind: string }[]; total: number }>(
+        h, "list-files", { project_id: id, folder: web },
+    );
+    expect(top.folder).toBe(web);
+    expect(top.root).toBe(web);
+    expect(top.total).toBe(3);
+    expect(top.files.map((entry) => [entry.name, entry.kind]).sort())
+        .toEqual([["empty", "folder"], ["plan.md", "file"], ["src", "folder"]]);
+
+    const inner = await request<{ folder: string; root: string; files: { name: string }[]; total: number }>(
+        h, "list-files", { project_id: id, folder: join(web, "src") },
+    );
+    expect(inner.folder).toBe(join(web, "src"));
+    expect(inner.root).toBe(web);
+    expect(inner.files.map((entry) => entry.name)).toEqual(["main.ts"]);
+
+    const empty = await request<{ folder: string; root: string; files: unknown[]; total: number; next_cursor: unknown; truncated: boolean }>(
+        h, "list-files", { project_id: id, folder: join(web, "empty") },
+    );
+    expect(empty).toEqual({ folder: join(web, "empty"), root: web, files: [], total: 0, next_cursor: null, truncated: false });
+});
+
+test.skipIf(process.platform === "win32")("@core projects: symlinks leaving a root are skipped and links inside are kept", async () => {
+    const h = harness();
+    const id = create(h, "Crow chart");
+    const web = existingFolder(h, "crow-web");
+    const outside = existingFolder(h, "crow-outside");
+    writeFileSync(join(outside, "secret.md"), "secret");
+    writeFileSync(join(web, "inside.md"), "inside");
+    mkdirSync(join(web, "inside-dir"));
+    writeFileSync(join(web, "inside-dir", "inner.md"), "inner");
+    symlinkSync(outside, join(web, "escape-dir"));
+    symlinkSync(join(outside, "secret.md"), join(web, "escape-file.md"));
+    symlinkSync(join(web, "inside-dir"), join(web, "inside-dir-link"));
+    symlinkSync(join(web, "inside.md"), join(web, "inside-file-link.md"));
+    request(h, "add-folder", { project_id: id, folder: web });
+
+    const listed = await request<{ files: { name: string; kind: string }[] }>(
+        h, "list-files", { project_id: id, folder: web, limit: 100 },
+    );
+    const names = listed.files.map((entry) => entry.name).sort();
+    expect(names).toEqual(["inside-dir", "inside-dir-link", "inside-file-link.md", "inside.md"]);
+    expect(names).not.toContain("escape-dir");
+    expect(names).not.toContain("escape-file.md");
+
+    expect((await failureAsync(() => request(h, "list-files", { project_id: id, folder: join(web, "escape-dir") }))).status)
+        .toBe(400);
 });
 
 test("@core projects: the coordinator has fourteen project and artifact tools and the thread has no list", () => {

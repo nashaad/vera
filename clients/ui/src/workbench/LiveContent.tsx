@@ -159,11 +159,14 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
     const shieldRight = rightBodyVisible && payload?.kind === "item" && sourceArea !== "rightPane";
     const rightTarget = right.activeTab?.container.id === CORE_CONTAINERS.browser ? boxes.rightHeader : boxes.rightTarget;
     const browserTab = visibleBrowserTab(layout, shown && rightVisible);
+    // A closed right pane unmounts its views; a chat stays mounted because its watch outlives the pane.
+    const rightPaneOpen = shown && rightVisible;
     const items: LiveItem[] = [];
     for (const area of CONTENT_AREAS) {
         const pane = layout.panes[area];
         const stored = router.workbench.layout.panes[area];
         for (const resolved of pane.tabs) {
+            if (area === "rightPane" && !rightPaneOpen && resolved.container.id !== CORE_CONTAINERS.chat) continue;
             const tab = stored.tabs.find((candidate) => candidate.id === resolved.id);
             if (tab === undefined) continue;
             items.push({ tab, container: resolved.container, placement: area,

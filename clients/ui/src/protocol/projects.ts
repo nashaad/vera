@@ -6,8 +6,10 @@ export const MAX_PROJECT_SESSIONS = 100;
 export const MAX_PROJECT_VALUES = 64;
 export const MAX_PROJECT_FOLDERS = 32;
 export const MAX_OWNED_LOOKUP_IDS = 100;
+export const MAX_PROJECT_FILE_PAGE = 100;
+export const MAX_PROJECT_FILE_ENTRIES = 20_000;
 
-export type ProjectRequestName = "list" | "get" | "create" | "add-folder" | "remove-folder" | "owned-sessions" | "get-description";
+export type ProjectRequestName = "list" | "get" | "create" | "add-folder" | "remove-folder" | "owned-sessions" | "get-description" | "list-roots" | "list-files";
 export type ProjectRole = "coordinator" | "thread";
 
 export interface ProjectSessionRef {
@@ -87,6 +89,45 @@ export interface ProjectDescription {
     readonly text: string;
     readonly version: string;
     readonly updated_at: number;
+}
+
+export interface ProjectFoldersResult {
+    readonly folders: readonly string[];
+    readonly updated_at: number;
+}
+
+export type ProjectFileKind = "file" | "folder";
+export type ProjectFileRootKind = "folder" | "files";
+
+export interface ProjectFileRoot {
+    readonly name: string;
+    readonly path: string;
+    readonly kind: ProjectFileRootKind;
+}
+
+export interface ProjectRootsPage {
+    readonly roots: readonly ProjectFileRoot[];
+}
+
+export interface ProjectFileEntry {
+    readonly name: string;
+    readonly kind: ProjectFileKind;
+    readonly size: number;
+    readonly modified_at: number;
+}
+
+export interface ProjectFileCursor {
+    readonly modified_at: number;
+    readonly name: string;
+}
+
+export interface ProjectFilesPage {
+    readonly folder: string;
+    readonly root: string;
+    readonly files: readonly ProjectFileEntry[];
+    readonly total: number;
+    readonly next_cursor: ProjectFileCursor | null;
+    readonly truncated: boolean;
 }
 
 export interface ProjectCreateResult {
@@ -216,6 +257,69 @@ export function parseProjectDescription(value: unknown): ProjectDescription | un
     if (typeof value.version !== "string" || value.version.length > 128) return undefined;
     if (!count(value.updated_at)) return undefined;
     return { text: value.text, version: value.version, updated_at: value.updated_at };
+}
+
+export function parseProjectFolders(value: unknown): ProjectFoldersResult | undefined {
+    if (!plain(value) || !Object.hasOwn(value, "folders")) return undefined;
+    const folders = folderList(value.folders, undefined);
+    if (folders === undefined || !count(value.updated_at)) return undefined;
+    return { folders, updated_at: value.updated_at };
+}
+
+export function parseProjectRoots(value: unknown): ProjectRootsPage | undefined {
+    if (!plain(value) || !Array.isArray(value.roots) || value.roots.length > MAX_PROJECT_FOLDERS + 1) return undefined;
+    const roots: ProjectFileRoot[] = [];
+    for (const row of value.roots) {
+        if (!plain(row) || typeof row.name !== "string" || row.name.length === 0 || row.name.length > 1_024) return undefined;
+        if (typeof row.path !== "string" || !isAbsolutePath(row.path) || row.path.length > 4_096) return undefined;
+        if (row.kind !== "folder" && row.kind !== "files") return undefined;
+        roots.push({ name: row.name, path: row.path, kind: row.kind });
+    }
+    return { roots };
+}
+
+export function parseProjectFiles(value: unknown): ProjectFilesPage | undefined {
+    if (!plain(value) || typeof value.folder !== "string" || !isAbsolutePath(value.folder)) return undefined;
+    if (typeof value.root !== "string" || !isAbsolutePath(value.root)) return undefined;
+    if (!Array.isArray(value.files) || value.files.length > MAX_PROJECT_FILE_PAGE) return undefined;
+    const files: ProjectFileEntry[] = [];
+    for (const row of value.files) {
+        const entry = fileEntry(row);
+        if (entry === undefined) return undefined;
+        files.push(entry);
+    }
+    if (!count(value.total) || value.total > MAX_PROJECT_FILE_ENTRIES || value.total < files.length) return undefined;
+    let next: ProjectFileCursor | null = null;
+    if (value.next_cursor !== null) {
+        const cursor = fileCursor(value.next_cursor);
+        if (cursor === undefined) return undefined;
+        next = cursor;
+    }
+    if (typeof value.truncated !== "boolean") return undefined;
+    return { folder: value.folder, root: value.root, files, total: value.total, next_cursor: next, truncated: value.truncated };
+}
+
+function fileEntry(value: unknown): ProjectFileEntry | undefined {
+    if (!plain(value) || !fileName(value.name)) return undefined;
+    if (value.kind !== "file" && value.kind !== "folder") return undefined;
+    if (!count(value.size) || !count(value.modified_at)) return undefined;
+    return { name: value.name, kind: value.kind, size: value.size, modified_at: value.modified_at };
+}
+
+function fileCursor(value: unknown): ProjectFileCursor | undefined {
+    if (!plain(value) || !count(value.modified_at) || !fileName(value.name)) return undefined;
+    return { modified_at: value.modified_at, name: value.name };
+}
+
+function fileName(value: unknown): value is string {
+    return typeof value === "string"
+        && value.length > 0
+        && value !== "."
+        && value !== ".."
+        && value.length <= 1_024
+        && !value.includes("/")
+        && !value.includes("\\")
+        && !value.includes("\0");
 }
 
 export function parseProjectRecord(value: unknown): ProjectRecord | undefined {

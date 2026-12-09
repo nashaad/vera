@@ -1,19 +1,42 @@
 import { constants } from "node:fs";
-import { open, type FileHandle } from "node:fs/promises";
+import { open, realpath, type FileHandle } from "node:fs/promises";
+import { isAbsolute, relative, sep } from "node:path";
 
 import { MAX_FILE_PREVIEW_BYTES, type FilePreview } from "../../ui/src/protocol/bridge.ts";
 
 const NUL = 0x00;
 const NEWLINE = 0x0a;
 const UNREADABLE = "This file could not be read.";
+const OUTSIDE = "This file is outside this project's folder.";
+
+function inside(root: string, target: string): boolean {
+    const rel = relative(root, target);
+    return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
 
 // O_NONBLOCK keeps a named pipe from holding the open until something writes to it.
-export async function readFilePreview(path: string): Promise<FilePreview> {
+// O_NOFOLLOW applies only when a root confines the read, so a link swapped in after the check is refused.
+export async function readFilePreview(path: string, root?: string): Promise<FilePreview> {
+    const confined = root !== undefined;
+    let target = path;
+    if (root !== undefined) {
+        let resolvedRoot: string;
+        let resolvedPath: string;
+        try {
+            [resolvedRoot, resolvedPath] = await Promise.all([realpath(root), realpath(path)]);
+        } catch (error) {
+            return { ok: false, reason: missing(error) ? "This file is gone." : UNREADABLE };
+        }
+        if (!inside(resolvedRoot, resolvedPath)) return { ok: false, reason: OUTSIDE };
+        target = resolvedPath;
+    }
     let handle: FileHandle;
     try {
-        handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+        handle = await open(target, constants.O_RDONLY | constants.O_NONBLOCK
+            | (confined ? (constants.O_NOFOLLOW ?? 0) : 0));
     } catch (error) {
-        return { ok: false, reason: missing(error) ? "This file is gone." : UNREADABLE };
+        const code = error instanceof Error && "code" in error ? error.code : undefined;
+        return { ok: false, reason: confined && code === "ELOOP" ? OUTSIDE : missing(error) ? "This file is gone." : UNREADABLE };
     }
     try {
         const info = await handle.stat();

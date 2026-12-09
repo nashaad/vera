@@ -7,7 +7,9 @@ import { searchResultFindReady } from "../find/search-result.ts";
 import { useNoticePage } from "../pagepane/useNoticePage.ts";
 import { EmptyTranscript } from "../projects/ProjectStart.tsx";
 import { useOpenThreadTitles } from "../projects/names.ts";
+import { openProjectThread } from "../projects/open.ts";
 import { useProjectView } from "../projects/selection.ts";
+import { projectThreads, shortProjectSessionId } from "../projects/threadRows.ts";
 import type { DesktopBridge, SessionPane } from "../protocol/bridge.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
@@ -68,7 +70,8 @@ export interface ConversationProps {
 export function Conversation({ bridge, agentId, contentId, pane, primary = pane === "main", center = pane === "main", visible = true, title: fallbackTitle, workspace, chat: fallbackChat, rail, onState, onHelpSelected }: ConversationProps) {
     const { connection, refreshSessions, getWorkRows } = useViewEnvironment();
     const connected = connection.phase === "attached";
-    const { run, layout } = useWorkbench();
+    const workbench = useWorkbench();
+    const { run, layout } = workbench;
     const discoverShown = layout.locations.rightPane.visible
         && layout.locations.rightPane.activeTab?.container.id === pageKindId(DISCOVER_PAGE_PATH);
     // The host asks the window to open a screen; an id it does not know is ignored.
@@ -102,6 +105,16 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
     });
     const folder = row === undefined || row.workspace.length === 0 ? workspace : row.workspace;
     const chat = row?.chat ?? fallbackChat;
+    const openThreadByTitle = useCallback((title: string) => {
+        const project = projectView?.project;
+        if (project === undefined) return;
+        const thread = projectThreads(project).find((entry) =>
+            threadTitle(entry.id) === title
+            || shortProjectSessionId(entry.id) === title);
+        if (thread === undefined) return;
+        const rows = { get: (id: string) => connection.sessionRows?.find((candidate) => candidate.id === id) };
+        openProjectThread(workbench, project, thread, rows);
+    }, [projectView, threadTitle, workbench, connection.sessionRows]);
     const scroller = usePinnedScroll();
     const blocks = useMemo(() => [...watch.history, ...watch.live], [watch.history, watch.live]);
     const running = watch.status !== "idle";
@@ -173,6 +186,7 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
                                 blocks={blocks}
                                 running={running}
                                 threadTitle={threadTitle}
+                                onOpenThread={openThreadByTitle}
                                 status={watch.status !== "idle" && holdsTurn(watch.requests) ? "waiting" : watch.status}
                                 {...(watch.retry === undefined ? {} : { retry: watch.retry })}
                                 {...(folder === undefined ? {} : { folder })}

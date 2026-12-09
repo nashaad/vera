@@ -663,14 +663,13 @@ Nine views ship with the app:
   are kept like session pins; expansion and thread page size last while the
   window is open.
 
-  Clicking a project opens its first coordinator, and clicking a thread opens
-  that session. Either opens Artifacts in the center for the session and its
-  Chat tab in the right pane, opening the pane if it was hidden. A tab already
-  showing that session is focused instead of duplicated. A Chat tab already
-  open in the center stays where it sits and is not brought to the front,
-  while one in the right pane is. Artifacts opens even when the window has no
-  Artifacts page yet, and the frame shows its own state: loading, not available
-  with the reason, or not found. A project with no coordinator opens nothing. A thread's opening message from
+  Clicking a project opens its first coordinator in the center, with the
+  project's Threads and Context tabs in the right pane. Clicking a thread
+  opens that thread's Chat in the right pane beside the coordinator. A tab
+  already showing that session is focused instead of duplicated. A Chat tab
+  already open in the center stays where it sits and is not brought to the
+  front, while one in the right pane is. A project with no coordinator opens
+  nothing. A thread's opening message from
   its coordinator is a card headed `Brief from coordinator` that holds the
   brief text and a `Project description` chip; the chip opens the project's
   `description.md` with the system's default application. Long words in a
@@ -1942,7 +1941,13 @@ file opens its displayed path in the system's default application. Files shows
 the session's folder (`Chat` for a chat) as a tree. On New Chat, Files shows the
 folder picked in the composer without starting a session. With no folder picked,
 it asks you to pick one. Changing folders changes the tree; starting a session
-opens that session's Files view with its own tabs. In a Git repository the
+opens that session's Files view with its own tabs. When the session belongs to a
+project, a row of the project's file roots sits above the tree: each listed
+folder and, when it holds something, the project's own `files/` folder. Picking
+a root points the tree at it, and the tree then walks that root one level at a
+time. Preview reads stay inside the root they were opened under; a path whose
+real target leaves that root is refused. Editing still needs the file to be in
+the session's own folder. In a Git repository the
 tree includes tracked and untracked files and ignored entries; opening an
 ignored folder reads its children from disk. Outside a repository, or when Git
 cannot provide the list, folders are read as they open, up to 500 entries at a

@@ -7,6 +7,9 @@ import { FILES_FIND_COMMAND, FILES_SAVE_COMMAND } from "../commands/keys.ts";
 import { useNewChatFolder } from "../composer/newChatFolder.ts";
 import { useRouter } from "../pages/router.tsx";
 import { useProjectSession } from "../projects/followSession.ts";
+import { useProjectFolders } from "../projects/folders.ts";
+import { useProjectRoots, type ProjectRootsState } from "../projects/roots.ts";
+import { useProjectView } from "../projects/selection.ts";
 import { subscribeFileOpen } from "../session/fileOpen.ts";
 import { windowsAbsolutePath } from "../session/windows-paths.ts";
 import { FilesTree, type FilesTreeModel } from "../session/FilesTree.tsx";
@@ -21,7 +24,7 @@ import { useWorkbench } from "../workbench/context.tsx";
 import type { FileEditRead, FileEditSave } from "../protocol/bridge.ts";
 import type { ViewProps } from "./env.tsx";
 import { FilePreview, type FileEditNotice } from "./FilePreview.tsx";
-import { pathUnder } from "./files.ts";
+import { pathUnder, previewFolderFor } from "./files.ts";
 import { filesSource, type FolderFilesSource } from "./files-source.ts";
 import { FileTabsBar } from "./FileTabsBar.tsx";
 import { registerFocusedTabClose } from "../commands/focused-tab-close.ts";
@@ -60,16 +63,23 @@ export function FilesView({ visible }: ViewProps) {
     const session = useProjectSession();
     const newChat = useNewChatFolder();
     const rightPane = useWorkbench().layout.locations.rightPane;
+    const projectView = useProjectView();
+    const project = projectView !== undefined && session?.agentId !== undefined
+        && (projectView.project.sessions ?? []).some((entry) => entry.id === session.agentId)
+        ? projectView.project
+        : undefined;
+    const roots = useProjectRoots(project?.id, (useProjectFolders(project?.id).folders ?? []).join("\n"));
     const source = filesSource(route, session, newChat, rightPane);
     if (source.kind === "empty") return <p className="view-empty">{source.reason}</p>;
     const key = source.kind === "session" ? `${source.session.agentId}:${source.folder}` : JSON.stringify(["new-chat", source.folder]);
-    return <FolderFiles key={key} source={source} draftKey={key} visible={visible} />;
+    return <FolderFiles key={key} source={source} draftKey={key} visible={visible} roots={roots} />;
 }
 
 interface FolderFilesProps {
     readonly source: FolderFilesSource;
     readonly draftKey: string;
     readonly visible: boolean;
+    readonly roots: ProjectRootsState;
 }
 
 interface Closing {
@@ -90,11 +100,13 @@ function collapseAll(model: FilesTreeModel | undefined): void {
     }
 }
 
-function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
+function FolderFiles({ source, draftKey, visible, roots }: FolderFilesProps) {
     const viewMenu = useViewMenu();
     const { bridge, folder } = source;
     const session = source.kind === "session" ? source.session : undefined;
-    const draftSession = fileDraftSession(draftKey, session?.agentId, folder);
+    const [activeRoot, setActiveRoot] = useState(folder);
+    const effectiveFolder = activeRoot;
+    const draftSession = fileDraftSession(draftKey, session?.agentId, effectiveFolder);
     const fileTabs = useSyncExternalStore(subscribeFileDrafts, () => fileTabsSnapshot(draftSession));
     const [settings, setSettings] = useState(DEFAULT_FILE_MENU_SETTINGS);
     const [target, setTarget] = useState<{ readonly path: string; readonly line: number; readonly request: number }>();
@@ -294,7 +306,14 @@ function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
     };
 
     const labels = fileTabLabels(fileTabs.tabs.map((tab) => tab.path));
-    const labelFor = (path: string): string => labels.find((entry) => entry.path === path)?.label ?? pathUnder(folder, path);
+    const labelFor = (path: string): string => labels.find((entry) => entry.path === path)?.label ?? pathUnder(effectiveFolder, path);
+    // A file opened from another project folder keeps its own root so the read is confined there.
+    const previewRoot = previewFolderFor({
+        opened,
+        folder: effectiveFolder,
+        roots: roots.roots,
+        rootsLoaded: roots.loaded,
+    });
 
     const collapseTree = (): void => {
         collapseAll(treeModel);
@@ -314,7 +333,7 @@ function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
             />
             {fileTabs.notice === undefined ? null : <p className="file-preview-note" role="status">{fileTabs.notice}</p>}
             <div className="file-preview-bar" data-view-menu-header draggable={viewMenu?.headerDraggable === true}>
-                <span className="file-preview-path" title={opened}>{opened ? pathUnder(folder, opened) : "Files"}</span>
+                <span className="file-preview-path" title={opened}>{opened ? pathUnder(effectiveFolder, opened) : "Files"}</span>
                 <button
                     type="button"
                     className="icon-button"
@@ -347,10 +366,12 @@ function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
             </div>
             <div className="files-split" data-tree-position={settings.treePosition} ref={split}>
                 <div className="files-editor">
-                    {opened === undefined ? null : <FilePreview
+                    {opened === undefined ? null : previewRoot === undefined
+                        ? <p className="file-preview-note" role="status">Loading file.</p>
+                        : <FilePreview
                         key={opened}
                         bridge={bridge}
-                        folder={folder}
+                        folder={previewRoot}
                         path={opened}
                         sessionId={session?.agentId}
                         visible={visible}
@@ -387,11 +408,16 @@ function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
                     {session?.chat ? (
                         <p className="right-path">{CHAT_FOLDER_LABEL}</p>
                     ) : (
-                        <p className="right-path" title={folder}>{shortenPath(folder)}</p>
+                        <p className="right-path" title={effectiveFolder}>{shortenPath(effectiveFolder)}</p>
                     )}
+                    {roots.roots.length > 0 ? <div className="files-roots" role="group" aria-label="Project folders">
+                        {roots.roots.map((root) => <button key={root.path} type="button" className="files-root"
+                            data-on={root.path === effectiveFolder} title={root.path}
+                            onClick={() => setActiveRoot(root.path)}>{root.name}</button>)}
+                    </div> : null}
                     <FilesTree
                         bridge={bridge}
-                        root={folder}
+                        root={effectiveFolder}
                         visible={visible && treeShown}
                         running={running}
                         selected={opened}
@@ -410,17 +436,17 @@ function FolderFiles({ source, draftKey, visible }: FolderFilesProps) {
                     y={treeMenu.y}
                     entries={treeActionEntries(
                         windowsAbsolutePath(treeMenu.path) ? treeMenu.path :
-                        treeMenu.path.startsWith("/") ? treeMenu.path : `${folder.replace(/[\\/]$/, "")}/${treeMenu.path}`,
+                        treeMenu.path.startsWith("/") ? treeMenu.path : `${effectiveFolder.replace(/[\\/]$/, "")}/${treeMenu.path}`,
                         treeMenu.path,
                     )}
                     onClose={() => setTreeMenu(undefined)}
                     onRun={(command) => {
                         if (windowsAbsolutePath(treeMenu.path)) {
-                            runTreeAction(command, treeMenu.path, pathUnder(folder, treeMenu.path), bridge);
+                            runTreeAction(command, treeMenu.path, pathUnder(effectiveFolder, treeMenu.path), bridge);
                             return;
                         }
-                        const absolute = treeMenu.path.startsWith("/") ? treeMenu.path : `${folder.replace(/[\\/]$/, "")}/${treeMenu.path}`;
-                        runTreeAction(command, absolute, pathUnder(folder, absolute), bridge);
+                        const absolute = treeMenu.path.startsWith("/") ? treeMenu.path : `${effectiveFolder.replace(/[\\/]$/, "")}/${treeMenu.path}`;
+                        runTreeAction(command, absolute, pathUnder(effectiveFolder, absolute), bridge);
                     }}
                 />
             )}

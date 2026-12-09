@@ -350,3 +350,24 @@ test("@core a center session opens without closing existing Chat tabs", async ()
         expect(window.document.querySelector(`[data-live-content="${id}"] .chat-view`)).not.toBeNull();
     }, false, undefined, initial);
 });
+
+test("@core closing the right pane unmounts its non-chat tabs and keeps chat tabs mounted", async () => {
+    await fixture(async ({ dispatch, open, window }) => {
+        await act(async () => dispatch({
+            type: "layout",
+            action: { type: "openTab", container: "core.files", tab: "files-1" },
+        }));
+        let chat: string | undefined;
+        await act(async () => { chat = open({ ...seed("crow-help"), kind: "help" }); });
+        expect(chat).toBeDefined();
+        const chatNode = window.document.querySelector(`[data-live-content="${chat}"]`);
+        expect(window.document.querySelector('[data-live-content="files-1"]')).not.toBeNull();
+        expect(chatNode).not.toBeNull();
+        await act(async () => dispatch({
+            type: "layout",
+            action: { type: "setLocationVisible", location: "rightPane", visible: false },
+        }));
+        expect(window.document.querySelector('[data-live-content="files-1"]')).toBeNull();
+        expect(window.document.querySelector(`[data-live-content="${chat}"]`)).toBe(chatNode);
+    });
+});

@@ -988,10 +988,12 @@ ipcMain.on(CHANNELS.previewClose, (event, token: unknown) => {
         localPreviews.release(token);
     }
 });
-ipcMain.handle(CHANNELS.fileRead, async (event, file: unknown): Promise<FilePreview> => {
+ipcMain.handle(CHANNELS.fileRead, async (event, file: unknown, root: unknown): Promise<FilePreview> => {
     const path = pathArgument(file);
-    if (!fromWindow(event) || path === undefined) return { ok: false, reason: "That is not a file path." };
-    return readFilePreview(path);
+    if (!fromWindow(event) || path === undefined || (root !== undefined && typeof root !== "string")) {
+        return { ok: false, reason: "That is not a file path." };
+    }
+    return readFilePreview(path, root as string | undefined);
 });
 
 function sessionWorkspace(agentId: string): string | undefined {

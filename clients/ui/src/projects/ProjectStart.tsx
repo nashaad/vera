@@ -1,5 +1,9 @@
+import { Fragment, useState } from "react";
+
 import { composerDraft } from "../composer/draft-state.ts";
+import { MAX_PROJECT_FOLDERS } from "../protocol/projects.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
+import { addProjectFolder, useProjectFolders } from "./folders.ts";
 import { useProjectView } from "./selection.ts";
 import { projectThreads } from "./threadRows.ts";
 
@@ -20,20 +24,54 @@ function fillComposer(button: HTMLButtonElement, agentId: string, contentId: str
     input?.focus();
 }
 
-// A project whose coordinator has not had a turn yet: a greeting and starters that only fill the composer.
+// A project whose coordinator has not had a turn yet: a greeting and starters for the first move.
 export function ProjectStart({ project, agentId, contentId }: {
     readonly project: ProjectSummary;
     readonly agentId: string;
     readonly contentId: string | undefined;
 }) {
+    const [adding, setAdding] = useState(false);
+    const [failure, setFailure] = useState<string>();
+    const folderState = useProjectFolders(project.id);
+    const folders = folderState.folders ?? [];
+    const atFolderLimit = folders.length >= MAX_PROJECT_FOLDERS;
+    const addFolder = async (): Promise<void> => {
+        const bridge = window.veraDesktop;
+        if (bridge?.chooseFolder === undefined) {
+            setFailure("The folder picker is not available.");
+            return;
+        }
+        setFailure(undefined);
+        let picked: string | undefined;
+        try {
+            picked = await bridge.chooseFolder();
+        } catch {
+            setFailure("The folder picker could not open.");
+            return;
+        }
+        if (picked === undefined) return;
+        setAdding(true);
+        const result = await addProjectFolder(project.id, picked);
+        setAdding(false);
+        if (!result.ok) setFailure(result.reason);
+    };
     return <div className="project-start" data-project-start={project.id}>
         <h2 className="project-start-greeting">What should we work on in {project.title}?</h2>
         <div className="project-start-actions">
-            {STARTERS.map((starter) => <button key={starter.label} type="button" className="project-start-action"
-                onClick={(event) => fillComposer(event.currentTarget, agentId, contentId, starter.text)}>
-                {starter.label}
-            </button>)}
+            {STARTERS.map((starter, index) => <Fragment key={starter.label}>
+                <button type="button" className="project-start-action"
+                    onClick={(event) => fillComposer(event.currentTarget, agentId, contentId, starter.text)}>
+                    {starter.label}
+                </button>
+                {index === 0 ? <button type="button" className="project-start-action"
+                    disabled={adding || atFolderLimit}
+                    title={atFolderLimit ? `A project lists at most ${MAX_PROJECT_FOLDERS} folders.` : undefined}
+                    onClick={() => void addFolder()}>
+                    {adding ? "Adding folder..." : "Add a folder"}
+                </button> : null}
+            </Fragment>)}
         </div>
+        {failure !== undefined ? <p className="project-start-error" role="alert">{failure}</p> : null}
     </div>;
 }
 

@@ -8,6 +8,7 @@ import {
     lstatSync,
     mkdirSync,
     openSync,
+    promises as fsp,
     readdirSync,
     readFileSync,
     readSync,
@@ -17,8 +18,9 @@ import {
     statSync,
     utimesSync,
     writeFileSync,
+    type Dirent,
 } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { JsonValue } from "../../src/sdk/json.ts";
 import { isProjectId, isSessionId, newProjectId } from "./ids.ts";
@@ -27,6 +29,7 @@ import {
     MAX_ASK_BYTES,
     MAX_BY_BYTES,
     MAX_DESCRIPTION_BYTES,
+    MAX_FILE_ENTRIES,
     MAX_FOLDER_BYTES,
     MAX_FOLDERS,
     MAX_PAGE_SIZE,
@@ -40,9 +43,14 @@ import {
 } from "./limits.ts";
 import { ProjectRefusal } from "./store/refusal.ts";
 import type {
+    ListProjectFilesInput,
+    ListProjectFilesResult,
+    ListProjectRootsResult,
     ListProjectsInput,
     ListProjectsResult,
     ProjectDescription,
+    ProjectFileEntry,
+    ProjectFileRoot,
     ProjectRecord,
     ProjectSession,
     ProjectPlanResult,
@@ -535,6 +543,56 @@ export class ProjectStore {
         };
     }
 
+    async listRoots(input: { readonly projectId: string }): Promise<ListProjectRootsResult> {
+        const projectId = requireProjectId(input.projectId);
+        this.refresh();
+        const project = this.projects.get(projectId);
+        if (project === undefined) {
+            throw new ProjectRefusal(`unknown project ${projectId}`, 404);
+        }
+        const roots: ProjectFileRoot[] = project.folders.map((folder) => ({
+            name: basename(folder),
+            path: folder,
+            kind: "folder",
+        }));
+        const files = this.filesFolder(projectId);
+        const filesRoot = canonicalFolder(files);
+        if (filesRoot !== undefined && await hasVisibleEntry(files, filesRoot)) {
+            roots.push({ name: basename(files), path: filesRoot, kind: "files" });
+        }
+        return { roots };
+    }
+
+    async listFiles(input: ListProjectFilesInput): Promise<ListProjectFilesResult> {
+        const projectId = requireProjectId(input.projectId);
+        this.refresh();
+        const project = this.projects.get(projectId);
+        if (project === undefined) {
+            throw new ProjectRefusal(`unknown project ${projectId}`, 404);
+        }
+        const located = locateRoot(project.folders, this.filesFolder(projectId), input.folder);
+        const scanned = await scanFileEntries(located.folder, located.root);
+        scanned.entries.sort(compareFileEntries);
+        let start = 0;
+        if (input.cursor !== undefined) {
+            const found = scanned.entries.findIndex((entry) => compareFileEntries(entry, input.cursor!) > 0);
+            start = found === -1 ? scanned.entries.length : found;
+        }
+        const limit = Math.min(input.limit ?? DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
+        const files = scanned.entries.slice(start, start + limit);
+        const last = files[files.length - 1];
+        return {
+            folder: located.folder,
+            root: located.root,
+            files,
+            total: scanned.entries.length,
+            next_cursor: last !== undefined && start + files.length < scanned.entries.length
+                ? { modified_at: last.modified_at, name: last.name }
+                : null,
+            truncated: scanned.truncated,
+        };
+    }
+
     forSession(sessionId: string): SessionPlan {
         requireSessionId(sessionId);
         const cold = !this.scanned;
@@ -956,6 +1014,200 @@ function jsonEqual(left: JsonValue, right: JsonValue): boolean {
 function isAfter(summary: ProjectSummary, cursor: { readonly updated_at: number; readonly id: string }): boolean {
     return summary.updated_at < cursor.updated_at
         || (summary.updated_at === cursor.updated_at && compareText(summary.id, cursor.id) < 0);
+}
+
+function compareFileEntries(
+    left: { readonly modified_at: number; readonly name: string },
+    right: { readonly modified_at: number; readonly name: string },
+): number {
+    if (left.modified_at !== right.modified_at) return right.modified_at - left.modified_at;
+    return compareText(left.name, right.name);
+}
+
+const SCAN_BATCH = 256;
+
+// Streams the folder in batches and holds at most MAX_FILE_ENTRIES entries, so no
+// synchronous slice covers the whole directory. A missing folder reads as empty.
+async function scanFileEntries(
+    folder: string,
+    root: string,
+): Promise<{ entries: ProjectFileEntry[]; truncated: boolean }> {
+    let dir;
+    try {
+        dir = await fsp.opendir(folder);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return { entries: [], truncated: false };
+        throw new ProjectRefusal(`project files folder could not be read: ${folder}`, 409);
+    }
+    const entries: ProjectFileEntry[] = [];
+    let truncated = false;
+    try {
+        for (;;) {
+            const batch = await readBatch(dir, folder);
+            const resolved = await Promise.all(batch.map((entry) => resolveFileEntry(entry, folder, root)));
+            for (const entry of resolved) {
+                if (entry === undefined) continue;
+                if (entries.length >= MAX_FILE_ENTRIES) {
+                    truncated = true;
+                    break;
+                }
+                entries.push(entry);
+            }
+            if (truncated || batch.length < SCAN_BATCH) break;
+        }
+    } finally {
+        try {
+            await dir.close();
+        } catch {
+            // A directory that failed mid-read may already be closed.
+        }
+    }
+    return { entries, truncated };
+}
+
+// A short batch yields between stat rounds; fewer entries means the directory ended.
+async function readBatch(dir: Awaited<ReturnType<typeof fsp.opendir>>, folder: string): Promise<Dirent[]> {
+    const batch: Dirent[] = [];
+    while (batch.length < SCAN_BATCH) {
+        let entry;
+        try {
+            entry = await dir.read();
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") break;
+            throw new ProjectRefusal(`project files folder could not be read: ${folder}`, 409);
+        }
+        if (entry === null) break;
+        if (entry.name === ".DS_Store") continue;
+        batch.push(entry);
+    }
+    return batch;
+}
+
+async function resolveFileEntry(
+    entry: Dirent,
+    folder: string,
+    root: string,
+): Promise<ProjectFileEntry | undefined> {
+    const path = join(folder, entry.name);
+    let target = path;
+    if (await isLinkAsync(entry, path)) {
+        try {
+            target = await fsp.realpath(path);
+        } catch {
+            return undefined;
+        }
+        if (!insidePath(root, target)) return undefined;
+    }
+    let stat;
+    try {
+        stat = await fsp.stat(target);
+    } catch {
+        return undefined;
+    }
+    const kind = kindOf(stat);
+    if (kind === undefined) return undefined;
+    return {
+        name: entry.name,
+        kind,
+        size: stat.size,
+        modified_at: Math.max(0, Math.floor(stat.mtimeMs)),
+    };
+}
+
+// A dirent can carry no type on filesystems that do not record one; ask the path then.
+async function isLinkAsync(
+    entry: { isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean },
+    path: string,
+): Promise<boolean> {
+    if (entry.isSymbolicLink()) return true;
+    if (entry.isFile() || entry.isDirectory()) return false;
+    try {
+        return (await fsp.lstat(path)).isSymbolicLink();
+    } catch {
+        return false;
+    }
+}
+
+function kindOf(stat: { isDirectory(): boolean; isFile(): boolean }): "file" | "folder" | undefined {
+    return stat.isDirectory() ? "folder" : stat.isFile() ? "file" : undefined;
+}
+
+function insidePath(root: string, target: string): boolean {
+    const rel = relative(root, target);
+    return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+// The files folder is listed when no folder is asked for; any listed project folder is a root too.
+function locateRoot(
+    folders: readonly string[],
+    files: string,
+    requested: string | undefined,
+): { folder: string; root: string } {
+    if (requested === undefined) {
+        // A files folder that does not exist yet reads as empty, not as a refusal.
+        return { folder: files, root: canonicalFolder(files) ?? resolve(files) };
+    }
+    if (typeof requested !== "string" || !isAbsolute(requested)) {
+        throw new ProjectRefusal("folder must be an absolute path", 400);
+    }
+    const folder = resolve(requested);
+    requireFolderLength(folder);
+    const real = canonicalFolder(folder);
+    if (real === undefined) {
+        throw new ProjectRefusal(`project folder could not be read: ${folder}`, 409);
+    }
+    for (const candidate of [files, ...folders]) {
+        const root = canonicalFolder(candidate);
+        if (root !== undefined && insidePath(root, real)) return { folder, root };
+    }
+    throw new ProjectRefusal("folder is not part of this project", 400);
+}
+
+// Whether a folder would show at least one row: not .DS_Store, not a link leaving the root.
+// Stops at the first row and examines at most MAX_FILE_ENTRIES; past that it reads as empty.
+async function hasVisibleEntry(folder: string, root: string): Promise<boolean> {
+    let dir;
+    try {
+        dir = await fsp.opendir(folder);
+    } catch {
+        return false;
+    }
+    let examined = 0;
+    try {
+        for (;;) {
+            const batch = await readBatch(dir, folder);
+            for (const entry of batch) {
+                examined += 1;
+                const path = join(folder, entry.name);
+                let target = path;
+                if (await isLinkAsync(entry, path)) {
+                    try {
+                        target = await fsp.realpath(path);
+                    } catch {
+                        if (examined >= MAX_FILE_ENTRIES) return false;
+                        continue;
+                    }
+                    if (!insidePath(root, target)) {
+                        if (examined >= MAX_FILE_ENTRIES) return false;
+                        continue;
+                    }
+                }
+                try {
+                    if (kindOf(await fsp.stat(target)) !== undefined) return true;
+                } catch {
+                    // A missing or unreadable entry cannot show a row.
+                }
+                if (examined >= MAX_FILE_ENTRIES) return false;
+            }
+            if (batch.length < SCAN_BATCH) return false;
+        }
+    } finally {
+        try {
+            await dir.close();
+        } catch {
+            // A directory that failed mid-read may already be closed.
+        }
+    }
 }
 
 function compareText(left: string, right: string): number {

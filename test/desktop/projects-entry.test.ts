@@ -8,7 +8,7 @@ import { reduceLayout, type LayoutAction } from "../../clients/ui/src/layout/red
 import { resolveLayout } from "../../clients/ui/src/layout/resolve.ts";
 import { currentRoute, type Route } from "../../clients/ui/src/pages/routes.ts";
 import type { ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
-import { openProject, syncProjectForRoute, type ProjectRouteResult } from "../../clients/ui/src/projects/open.ts";
+import { openProject, openProjectThread, syncProjectForRoute, type ProjectRouteResult } from "../../clients/ui/src/projects/open.ts";
 import { clearProjectView, projectPanelState, projectSessionRole, projectViewState } from "../../clients/ui/src/projects/selection.ts";
 import { followedProjectThread } from "../../clients/ui/src/projects/selection.ts";
 import { threadTitleLookup } from "../../clients/ui/src/projects/threadRows.ts";
@@ -149,6 +149,20 @@ test("@core a thread route from those places opens its project with the thread i
     expect(thread).toBeDefined();
     expect(layout.panes.rightPane.activeTab?.id).toBe(thread!.id);
     expect(followedProjectThread()).toMatchObject({ coordinatorId: "coordinator-1", threadId: "thread-abcdefgh" });
+});
+
+test("@core a thread link opens that thread's chat in the right pane", () => {
+    const snapshot = registry(false);
+    const held = hostFor(HOME, snapshot);
+    const thread = project().sessions![1]!;
+    openProjectThread(held.host, project(), thread, new Map());
+    const layout = resolveLayout(held.state.layout, snapshot);
+    expect(chatTabs.snapshot().get(layout.panes.center.activeTab!.id)?.agentId).toBe("coordinator-1");
+    expect(layout.locations.rightPane.visible).toBe(true);
+    const open = layout.panes.rightPane.tabs.find((tab) => chatTabs.snapshot().get(tab.id)?.agentId === thread.id);
+    expect(open).toBeDefined();
+    expect(layout.panes.rightPane.activeTab?.id).toBe(open!.id);
+    expect(followedProjectThread()).toMatchObject({ coordinatorId: "coordinator-1", threadId: thread.id });
 });
 
 test("@core a chat outside the project takes the center and leaves the project", () => {
