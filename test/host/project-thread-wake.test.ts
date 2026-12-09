@@ -602,6 +602,31 @@ test("@core the wake text keeps the report line for a thread that filed one", ()
     ].join("\n"));
 });
 
+test("@core a wake carries the report the thread filed this turn and not an older one", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-wake-"));
+    roots.push(root);
+    const h = harness();
+    h.addProject("proj-1", "coordinator-1", [{ id: "thread-1", hop: 1 }]);
+    const coordinator = await coordinatorStore(root, "coordinator-1");
+    const thread = await threadStore(root, "thread-1");
+    h.agents.set("coordinator-1", h.entry("coordinator-1", coordinator));
+    h.agents.set("thread-1", h.entry("thread-1", thread));
+    const session = h.projects.get("proj-1")!.sessions.find((candidate) => candidate.id === "thread-1")!;
+    Object.assign(session, { status: "working", summary: "Started on the crow", reported_at: 0 });
+
+    const stale = await finishTurn(thread, "coordinator-1", "Looked around.");
+    endTurn(h.registry, thread, stale);
+    await h.settle();
+
+    const turn = await finishTurn(thread, "coordinator-1", "Fixed the crow.");
+    Object.assign(session, { status: "done", summary: "Crow fixed", reported_at: Date.now() });
+    endTurn(h.registry, thread, turn);
+    await h.settle();
+
+    const contents = threadReports(coordinator).map((delivery) => delivery.content.split("\n")[1]);
+    expect(contents).toEqual(["Reply:", "Report: done, Crow fixed"]);
+});
+
 test("@core the stopped text names the error or says the turn did not finish", () => {
     expect(projectThreadStoppedText("Crow fix", "provider exploded")).toBe(
         'Thread "Crow fix" stopped with an error: provider exploded\n'

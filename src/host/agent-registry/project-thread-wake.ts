@@ -24,6 +24,9 @@ interface ProjectThreadRecord {
         readonly id: string;
         readonly role: "coordinator" | "thread";
         readonly values?: Readonly<Record<string, { readonly value: unknown }>>;
+        readonly status?: string;
+        readonly summary?: string;
+        readonly reported_at?: number;
     }[];
 }
 
@@ -141,7 +144,7 @@ async function handleTurnFinished(
     if (coordinator === undefined) return;
     const title = projectContextTitle(store.name(), store.header.id);
     const content = update.outcome === undefined
-        ? await finishedText(store, headId, title)
+        ? await finishedText(store, headId, title, turnReport(project, store.header.id, start.timestamp))
         : update.outcome === "aborted"
             ? projectThreadAbortedText(title)
             : projectThreadStoppedText(title, update.error);
@@ -187,10 +190,24 @@ async function coordinatorPrompt(
         && entry.deliveryId === undefined);
 }
 
-async function finishedText(store: SessionStore, headId: string, title: string): Promise<string | undefined> {
+async function finishedText(
+    store: SessionStore,
+    headId: string,
+    title: string,
+    report: ProjectThreadReport | undefined,
+): Promise<string | undefined> {
     const reply = await lastAssistantText(store, headId);
     if (reply === undefined || reply.length === 0) return undefined;
-    return projectThreadFinishedText({ title, reply });
+    return projectThreadFinishedText({ title, reply, ...(report === undefined ? {} : { report }) });
+}
+
+// A report filed before this turn started was already carried by an earlier wake.
+function turnReport(record: ProjectThreadRecord, threadId: string, turnStartedAt: string): ProjectThreadReport | undefined {
+    const session = record.sessions.find((candidate) => candidate.id === threadId);
+    if (session?.status === undefined || session.summary === undefined || session.reported_at === undefined) return undefined;
+    const started = Date.parse(turnStartedAt);
+    if (!Number.isFinite(started) || session.reported_at < started) return undefined;
+    return { status: session.status, summary: session.summary };
 }
 
 async function lastAssistantText(store: SessionStore, headId: string): Promise<string | undefined> {

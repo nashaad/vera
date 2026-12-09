@@ -418,8 +418,9 @@ Tell the person in a sentence or two what this thread did
 and what comes next, if anything.
 ```
 
-A thread that files a report adds a `Report: <status>, <summary>` line after the
-first line; this version files no thread reports, so the line is absent.
+When the thread filed a report with its `report` tool during that turn, a
+`Report: <status>, <summary>` line follows the first line. A report filed in an
+earlier turn is not repeated.
 
 A turn that ends without a text reply wakes nothing. A turn that ends with an
 error wakes with `Thread "<title>" stopped with an error: <message>` and asks
