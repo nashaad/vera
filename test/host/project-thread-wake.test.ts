@@ -226,7 +226,7 @@ async function coordinatorStore(root: string, id: string): Promise<SessionStore>
 
 interface FinishedTurn {
     headId: string;
-    turnCount: number;
+    turnStartId: string;
 }
 
 async function finishTurn(
@@ -234,14 +234,14 @@ async function finishTurn(
     fromCoordinator: string | undefined,
     reply: string,
 ): Promise<FinishedTurn> {
-    await store.appendMessage(
+    const start = await store.appendMessage(
         fromCoordinator === undefined ? user("Person typed this.") : user("Do the work.", fromCoordinator),
         { turnStart: true },
     );
     await store.appendMessage(assistant(reply));
     const headId = store.activeHeadId();
     if (headId === null) throw new Error("turn has no head");
-    return { headId, turnCount: store.turnCount() };
+    return { headId, turnStartId: start.id };
 }
 
 function endTurn(
@@ -250,7 +250,7 @@ function endTurn(
     turn: FinishedTurn,
     update = turnFinished(),
 ): void {
-    onProjectThreadTurnFinished(reg, store, update, turn.headId, turn.turnCount);
+    onProjectThreadTurnFinished(reg, store, update, turn.headId);
 }
 
 function threadReports(store: SessionStore): readonly {
@@ -280,7 +280,7 @@ test("@core a thread turn that ends with a reply records the report and wakes th
     expect(h.triggers).toEqual(["coordinator-1"]);
     const pending = threadReports(coordinator);
     expect(pending).toHaveLength(1);
-    expect(pending[0]!.id).toBe("project-thread:thread-1:1");
+    expect(pending[0]!.id).toBe(`project-thread:thread-1:${turn.headId}`);
     expect(pending[0]!.hop).toBe(1);
     expect(pending[0]!.sourceAgentId).toBe("thread-1");
     expect(pending[0]!.content).toBe([
@@ -321,8 +321,8 @@ test("@core each coordinator prompt reports the hop stored for that prompt, and 
 
     expect(h.triggers).toEqual(["coordinator-1", "coordinator-1"]);
     expect(threadReports(coordinator).map((delivery) => delivery.id)).toEqual([
-        "project-thread:thread-1:1",
-        "project-thread:thread-1:2",
+        `project-thread:thread-1:${first.headId}`,
+        `project-thread:thread-1:${second.headId}`,
     ]);
     expect(threadReports(coordinator).map((delivery) => delivery.hop)).toEqual([1, 2]);
 
@@ -372,6 +372,28 @@ test("@core a failed thread turn wakes with the failure text", async () => {
     );
 });
 
+test("@core a thread turn the person stops wakes with the stopped text, not the failure text", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-wake-"));
+    roots.push(root);
+    const h = harness();
+    h.addProject("proj-1", "coordinator-1", [{ id: "thread-1", hop: 1 }]);
+    const coordinator = await coordinatorStore(root, "coordinator-1");
+    const thread = await threadStore(root, "thread-1");
+    h.agents.set("coordinator-1", h.entry("coordinator-1", coordinator));
+    h.agents.set("thread-1", h.entry("thread-1", thread));
+
+    const turn = await finishTurn(thread, "coordinator-1", "Halfway");
+    endTurn(h.registry, thread, turn, turnFinished({ outcome: "aborted" }));
+    await h.settle();
+
+    expect(h.triggers).toEqual(["coordinator-1"]);
+    expect(threadReports(coordinator)[0]?.content).toBe(
+        'Thread "Crow fix" was stopped before it finished.\n'
+        + "Tell the person in a sentence. Do not restart it\n"
+        + "unless they ask.",
+    );
+});
+
 test("@core threads finishing together share one wake", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-project-wake-"));
     roots.push(root);
@@ -383,18 +405,20 @@ test("@core threads finishing together share one wake", async () => {
     const coordinator = await coordinatorStore(root, "coordinator-1");
     h.agents.set("coordinator-1", h.entry("coordinator-1", coordinator));
 
+    const heads = new Map<string, string>();
     for (const id of ["thread-1", "thread-2"]) {
         const thread = await threadStore(root, id, id);
         h.agents.set(id, h.entry(id, thread));
         const turn = await finishTurn(thread, "coordinator-1", `${id} done`);
+        heads.set(id, turn.headId);
         endTurn(h.registry, thread, turn);
     }
     await h.settle();
 
     expect(h.triggers).toEqual(["coordinator-1"]);
     expect(threadReports(coordinator).map((delivery) => delivery.id)).toEqual([
-        "project-thread:thread-1:1",
-        "project-thread:thread-2:1",
+        `project-thread:thread-1:${heads.get("thread-1")}`,
+        `project-thread:thread-2:${heads.get("thread-2")}`,
     ]);
 });
 
@@ -463,7 +487,7 @@ test("@core a parked coordinator is resumed and runs the delivery turn", async (
     const resumed = h.agents.get("coordinator-1");
     expect(resumed).toBeDefined();
     expect(resumed?.store.pendingDeliveries().map((delivery) => delivery.id)).toEqual([
-        "project-thread:thread-1:1",
+        `project-thread:thread-1:${turn.headId}`,
     ]);
 });
 
@@ -479,7 +503,7 @@ test("@core a stored report from an earlier run is not delivered twice", async (
 
     const turn = await finishTurn(thread, "coordinator-1", "Fixed the crow.");
     await coordinator.recordDelivery({
-        id: "project-thread:thread-1:1",
+        id: `project-thread:thread-1:${turn.headId}`,
         sourceAgentId: "thread-1",
         content: projectThreadFinishedText({ title: "Crow fix", reply: "Fixed the crow." }),
         kind: "completion",
@@ -493,6 +517,38 @@ test("@core a stored report from an earlier run is not delivered twice", async (
     expect(h.triggers).toEqual([]);
     expect(threadReports(coordinator)).toHaveLength(1);
     expect(h.notifications).toEqual([]);
+});
+
+test("@core a rewound thread turn is reported again as a distinct delivery", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-wake-"));
+    roots.push(root);
+    const h = harness();
+    h.addProject("proj-1", "coordinator-1", [{ id: "thread-1", hop: 1 }]);
+    const coordinator = await coordinatorStore(root, "coordinator-1");
+    const thread = await threadStore(root, "thread-1");
+    h.agents.set("coordinator-1", h.entry("coordinator-1", coordinator));
+    h.agents.set("thread-1", h.entry("thread-1", thread));
+
+    const first = await finishTurn(thread, "coordinator-1", "First answer.");
+    endTurn(h.registry, thread, first);
+    await h.settle();
+
+    await thread.rewindBefore(first.turnStartId);
+    const rerun = await finishTurn(thread, "coordinator-1", "Second answer.");
+    endTurn(h.registry, thread, rerun);
+    await h.settle();
+
+    const reports = threadReports(coordinator);
+    expect(reports.map((delivery) => delivery.id)).toEqual([
+        `project-thread:thread-1:${first.headId}`,
+        `project-thread:thread-1:${rerun.headId}`,
+    ]);
+    expect(reports.map((delivery) => delivery.content)).toEqual([
+        projectThreadFinishedText({ title: "Crow fix", reply: "First answer." }),
+        projectThreadFinishedText({ title: "Crow fix", reply: "Second answer." }),
+    ]);
+    expect(h.logs.some((line) => line.type === "project_thread_delivery_failed")).toBe(false);
+    expect(h.triggers).toEqual(["coordinator-1", "coordinator-1"]);
 });
 
 test("@core one failing report does not drop another thread's report", async () => {
@@ -513,17 +569,19 @@ test("@core one failing report does not drop another thread's report", async () 
     } as unknown as SessionStore;
     h.agents.set("coordinator-1", h.entry("coordinator-1", wrapper));
 
+    const heads = new Map<string, string>();
     for (const id of ["thread-broken", "thread-good"]) {
         const thread = await threadStore(root, id, id);
         h.agents.set(id, h.entry(id, thread));
         const turn = await finishTurn(thread, "coordinator-1", `${id} done`);
+        heads.set(id, turn.headId);
         endTurn(h.registry, thread, turn);
     }
     await h.settle();
 
     expect(h.triggers).toEqual(["coordinator-1"]);
     expect(threadReports(coordinator).map((delivery) => delivery.id)).toEqual([
-        "project-thread:thread-good:1",
+        `project-thread:thread-good:${heads.get("thread-good")}`,
     ]);
     expect(h.logs.some((line) => line.type === "project_thread_delivery_failed")).toBe(true);
 });

@@ -1007,9 +1007,8 @@ export class AgentRegistry {
                     onTurnFinished: (update: TurnFinishedUpdate) => {
                         // Read synchronously: a queued prompt can move the head before async work starts.
                         const headId = store.activeHeadId();
-                        const turnCount = store.turnCount();
                         if (kind === "interactive") {
-                            onProjectThreadTurnFinished(this, store, update, headId, turnCount);
+                            onProjectThreadTurnFinished(this, store, update, headId);
                         }
                         if (this.options.onTurnFinished !== undefined) {
                             this.options.onTurnFinished(turnFinishedPayload(store, update));

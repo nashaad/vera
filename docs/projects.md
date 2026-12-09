@@ -395,9 +395,10 @@ A thread that files a report adds a `Report: <status>, <summary>` line after the
 first line; this version files no thread reports, so the line is absent.
 
 A turn that ends without a text reply wakes nothing. A turn that ends with an
-error, or is interrupted, wakes with
-`Thread "<title>" stopped with an error: <message>` and asks the coordinator to
-say whether it will retry. A person's own turn in the thread wakes nothing:
+error wakes with `Thread "<title>" stopped with an error: <message>` and asks
+the coordinator to say whether it will retry. A turn the person stops wakes with
+`Thread "<title>" was stopped before it finished.` and tells the coordinator not
+to restart it unless asked. A person's own turn in the thread wakes nothing:
 only a turn containing the coordinator's prompt is reported. `message_thread`
 sent during a wake turn therefore keeps the loop going only as far as the hop
 limit allows.

@@ -78,6 +78,12 @@ export function projectThreadStoppedText(title: string, detail: string | undefin
         + "Tell the person, and say whether you will retry.";
 }
 
+export function projectThreadAbortedText(title: string): string {
+    return `Thread "${title}" was stopped before it finished.\n`
+        + "Tell the person in a sentence. Do not restart it\n"
+        + "unless they ask.";
+}
+
 // Stored before the prompt is sent, so a turn that finishes at once reads the hop its prompt carried.
 export async function rememberProjectThreadHop(
     reg: AgentRegistry,
@@ -102,17 +108,16 @@ export async function rememberProjectThreadHop(
 // loses only the trigger: the reports are already in the coordinator's session.
 const wakeTimers = new WeakMap<AgentRegistry, Map<string, ReturnType<typeof setTimeout>>>();
 
-// Called from the registry's turn-end listener for an interactive session, with the head and
-// turn count read at the moment the turn ended.
+// Called from the registry's turn-end listener for an interactive session, with the head read at
+// the moment the turn ended.
 export function onProjectThreadTurnFinished(
     reg: AgentRegistry,
     store: SessionStore,
     update: TurnFinishedUpdate,
     headId: string | null,
-    turnCount: number,
 ): void {
     if (headId === null) return;
-    track(reg, handleTurnFinished(reg, store, update, headId, turnCount));
+    track(reg, handleTurnFinished(reg, store, update, headId));
 }
 
 async function handleTurnFinished(
@@ -120,7 +125,6 @@ async function handleTurnFinished(
     store: SessionStore,
     update: TurnFinishedUpdate,
     headId: string,
-    turnCount: number,
 ): Promise<void> {
     const start = await store.turnStartAncestor(headId);
     if (start === undefined || start.deliveryId !== undefined) return;
@@ -138,7 +142,9 @@ async function handleTurnFinished(
     const title = projectContextTitle(store.name(), store.header.id);
     const content = update.outcome === undefined
         ? await finishedText(store, headId, title)
-        : projectThreadStoppedText(title, update.error);
+        : update.outcome === "aborted"
+            ? projectThreadAbortedText(title)
+            : projectThreadStoppedText(title, update.error);
     if (content === undefined) return;
     const entry = await wakeTarget(reg, coordinatorId);
     if (entry === undefined) {
@@ -149,7 +155,7 @@ async function handleTurnFinished(
     let recorded;
     try {
         recorded = await recordDeliveryAndNotify(entry.store, entry.events, {
-            id: `project-thread:${store.header.id}:${turnCount}`,
+            id: `project-thread:${store.header.id}:${headId}`,
             sourceAgentId: store.header.id,
             content,
             kind: "completion",
