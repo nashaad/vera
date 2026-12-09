@@ -1,11 +1,13 @@
 import { useSyncExternalStore } from "react";
 
-import type { ProjectSummary } from "../protocol/projects.ts";
+import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
 
 // The project whose fixed right-pane tabs are showing. `project` is the summary the row opened with.
 export interface ProjectView {
     readonly project: ProjectSummary;
     readonly coordinatorId: string;
+    // The project's thread ids when the view was selected; absent on hand-built test views.
+    readonly knownThreadIds?: ReadonlySet<string>;
 }
 
 // The right pane's fixed project tabs. The panel is undefined while a layout tab is in front.
@@ -34,7 +36,14 @@ function changed(): void {
 }
 
 export function selectProjectView(project: ProjectSummary, coordinatorId: string): void {
-    projectView = { project, coordinatorId };
+    projectView = { project, coordinatorId, knownThreadIds: new Set(projectThreadIds(project)) };
+    changed();
+}
+
+// Takes every thread the project lists now into the open view's baseline, so none of them opens again.
+export function rememberProjectThreads(project: ProjectSummary): void {
+    if (projectView?.project.id !== project.id) return;
+    projectView = { ...projectView, project, knownThreadIds: new Set(projectThreadIds(project)) };
     changed();
 }
 
@@ -82,6 +91,18 @@ export function clearProjectView(): void {
     panelState = undefined;
     followedThread = undefined;
     changed();
+}
+
+function projectThreadIds(project: ProjectSummary): readonly string[] {
+    return (project.sessions ?? []).filter((session) => session.role === "thread").map((session) => session.id);
+}
+
+// Threads the project gained since its view opened, in project order. The view refreshes its summary without
+// resetting the baseline, so a thread the coordinator starts is detected exactly once.
+export function unseenProjectThreads(view: ProjectView | undefined, project: ProjectSummary): readonly ProjectSessionRef[] {
+    const seen = view?.knownThreadIds;
+    if (seen === undefined) return [];
+    return (project.sessions ?? []).filter((session) => session.role === "thread" && !seen.has(session.id));
 }
 
 // The panel stays in front only while the tab it opened over is still the active one.

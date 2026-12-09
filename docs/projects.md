@@ -550,8 +550,11 @@ only that coordinator's chat: a coordinator chat already open in the right pane
 moves to the center, other center tabs close, and any other pane opened for the
 project goes to the right pane. Opening one of the project's threads from those
 places opens the project with that thread selected beside the coordinator.
-Opening a session that belongs to no project leaves the project: the chat takes
-the center under the normal tab limit and the fixed project tabs go away.
+Opening a project closes the right pane's Chat tabs for other projects'
+sessions, including tabs restored at startup; chats that belong to no project,
+such as Help, stay. Opening a session that belongs to no project leaves the
+project: the chat takes the center under the normal tab limit and the fixed
+project tabs go away.
 Return to the project from the sidebar. A project with no coordinator opens
 nothing.
 
@@ -560,11 +563,13 @@ and Context, before the usual `+` launcher. Threads groups the project's
 thread sessions as Working, Waiting on you, Ready for review and Idle, and a
 group with no rows is left out. Each row shows a state icon, title,
 one-line summary, age and an unread dot; hovering a row shows its actions. The
-summary is the thread's state. Clicking a row opens that thread's Chat as a right
-pane tab, and a `< Threads` control returns to the list. A Chat tab already showing
-that thread is focused instead of duplicated. `+` opens the pane picker, and
-those panes follow the selected thread, or the coordinator when no thread is
-selected; a `Following: <title>` line says which.
+summary is the thread's state. Clicking a row opens that thread's Chat as a
+right pane tab, and a `< Threads` control returns to the list. A Chat tab
+already showing that thread is focused instead of duplicated. When the
+coordinator starts a thread, that thread's Chat opens as the active right pane
+tab; threads started together each get a tab, with the newest active. `+` opens
+the pane picker, and those panes follow the selected thread, or the coordinator
+when no thread is selected; a `Following: <title>` line says which.
 
 Context shows the project description as an Instructions card, then Folders.
 Each folder row shows the path shortened with the home folder as `~` and the

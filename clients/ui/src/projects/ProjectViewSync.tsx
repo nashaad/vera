@@ -5,16 +5,21 @@ import { chatTabs } from "../chat/store.ts";
 import { CONTENT_AREAS } from "../layout/model.ts";
 import type { ResolvedLayout } from "../layout/resolve.ts";
 import { useRouter } from "../pages/router.tsx";
+import type { SessionRow } from "../protocol/sessions.ts";
+import { useViewEnvironment } from "../views/env.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { syncProjectForRoute } from "./open.ts";
 import { useLoadedProjects } from "./store.ts";
 import { clearProjectView, refreshProjectView, useProjectView } from "./selection.ts";
 import type { ProjectRowLookup } from "./threadRows.ts";
 
-// What an entry that has no session list row to read still knows about a session.
-function rowsFromOpenTabs(layout: ResolvedLayout, chats: ReadonlyMap<string, ChatEntry>): ProjectRowLookup {
+// A session list row names the session; an open tab or chat entry stands in for one not in the list.
+function rowsForSync(layout: ResolvedLayout, chats: ReadonlyMap<string, ChatEntry>, sessionRows: readonly SessionRow[]): ProjectRowLookup {
+    const listed = new Map(sessionRows.map((row) => [row.id, row] as const));
     return {
         get: (id) => {
+            const row = listed.get(id);
+            if (row !== undefined) return row;
             for (const area of CONTENT_AREAS) {
                 const session = layout.panes[area].tabs.find((tab) => tab.session?.agentId === id)?.session;
                 if (session !== undefined) return {
@@ -35,6 +40,8 @@ function rowsFromOpenTabs(layout: ResolvedLayout, chats: ReadonlyMap<string, Cha
 export function ProjectViewSync() {
     const { layout, dispatch } = useWorkbench();
     const router = useRouter();
+    const { connection } = useViewEnvironment();
+    const sessionRows = connection.sessionRows;
     const center = layout.panes.center.activeTab;
     const chats = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
     const centerAgent = center === undefined ? undefined : chats.get(center.id)?.agentId ?? center.session?.agentId;
@@ -52,7 +59,7 @@ export function ProjectViewSync() {
             host: { layout, dispatch },
             route: router.route,
             projects: loaded.projects,
-            rows: rowsFromOpenTabs(layout, chats),
+            rows: rowsForSync(layout, chats, sessionRows ?? []),
             chats,
             view: stored,
         });
@@ -61,7 +68,7 @@ export function ProjectViewSync() {
         if (result.kind === "thread" && route.kind === "session" && result.coordinator.id !== route.agentId) {
             router.navigate({ kind: "session", agentId: result.coordinator.id, title: result.project.title });
         }
-    }, [layout, dispatch, router, loaded.projects, chats, stored]);
+    }, [layout, dispatch, router, loaded.projects, chats, stored, sessionRows]);
     useEffect(() => {
         if (stored === undefined || project === undefined || project === stored.project) return;
         refreshProjectView(project);
