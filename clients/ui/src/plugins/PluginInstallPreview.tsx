@@ -58,7 +58,7 @@ export function PluginInstallPreview({ preview, busy, onCancel, onInstall }: Plu
                     <dt>Version</dt><dd>{preview.version ?? "-"}</dd>
                     <dt>Skills</dt><dd>{names(preview.skills)}</dd>
                     <dt>Agents</dt><dd>{names(preview.agents)}</dd>
-                    <dt>MCP servers</dt><dd>{names(preview.mcp.servers.map((server) => `${server.name} (${server.transport})`))}</dd>
+                    <dt>MCP servers</dt><dd>{names(preview.mcp.servers.map((server) => `${server.name} (${server.transport}${server.auth === "oauth" ? ", needs sign-in" : ""})`))}</dd>
                     <dt>MCP status</dt><dd>{preview.mcp_enabled ? "Enabled" : "Disabled"}</dd>
                     <dt>Host extension</dt><dd>{preview.host_extension_id ?? "None"}</dd>
                     <dt>Desktop extension</dt><dd>{preview.desktop_extension_id ?? "None"}</dd>

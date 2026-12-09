@@ -404,6 +404,10 @@ export type PluginActionAnswer =
 export interface McpLoginState {
     readonly signedIn: boolean;
 }
+
+export type McpLoginResult =
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: string };
 export interface CutShortRecord {
     readonly session_id: string;
     readonly cause: "stop" | "update" | "crash";
@@ -578,6 +582,8 @@ export interface DesktopBridge {
     removePlugin(name: string): Promise<PluginActionAnswer>;
     // Whether the MCP token store has a token for this server.
     readMcpLogin(server: string): Promise<McpLoginState>;
+    // Runs the OAuth login for an installed plugin server in a task process and writes the vera.mcp token store.
+    mcpLogin(server: string): Promise<McpLoginResult>;
     // Opens a public http(s) address in the system browser; false when the address is refused.
     openUrl(url: string): Promise<boolean>;
     setDesktopExtensionEnabled(id: string, enabled: boolean): Promise<ExtensionChangeResult>;

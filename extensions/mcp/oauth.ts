@@ -1,8 +1,7 @@
 import { spawn } from "node:child_process";
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import { join } from "node:path";
-import { urlOpenerCommand } from "../../src/url-opener.ts";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { dirname, join } from "node:path";
 
 export interface AuthorizationEndpoints {
     readonly authorizationEndpoint: string;
@@ -36,6 +35,7 @@ export class TokenStore {
     }
 
     write(server: string, token: StoredToken): void {
+        mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
         const all = this.readAll();
         all[server] = token;
         writeFileSync(this.path, `${JSON.stringify(all, null, 2)}\n`);
@@ -122,6 +122,9 @@ export interface LoginOptions {
     readonly serverUrl: string;
     readonly store: TokenStore;
     readonly clientId?: string;
+    readonly authorizationEndpoint?: string;
+    readonly userScope?: readonly string[];
+    readonly redirectUri?: string;
     readonly openUrl?: (url: string) => void | Promise<void>;
     readonly timeoutMs?: number;
     readonly signal?: AbortSignal;
@@ -132,16 +135,19 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
         options.serverUrl,
         options.signal,
     );
-    const { server, redirectUri, code } = await waitForCallback(
+    const { servers, redirectUri, code } = await waitForCallback(
         options.timeoutMs ?? 300_000,
+        options.redirectUri,
     );
     try {
         const clientId = options.clientId
             ?? await registerClient(endpoints, redirectUri, options.signal);
         const verifier = randomToken();
         const state = randomToken();
-        const authorizeUrl = new URL(endpoints.authorizationEndpoint);
-        authorizeUrl.search = new URLSearchParams({
+        const authorizeUrl = new URL(
+            options.authorizationEndpoint ?? endpoints.authorizationEndpoint,
+        );
+        const params: Record<string, string> = {
             response_type: "code",
             client_id: clientId,
             redirect_uri: redirectUri,
@@ -149,7 +155,12 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
             code_challenge: await pkceChallenge(verifier),
             code_challenge_method: "S256",
             resource: endpoints.resource,
-        }).toString();
+        };
+        if (options.userScope !== undefined && options.userScope.length > 0) {
+            params.scope = "";
+            params.user_scope = options.userScope.join(",");
+        }
+        authorizeUrl.search = new URLSearchParams(params).toString();
         await (options.openUrl ?? openInBrowser)(authorizeUrl.toString());
         const callback = await code;
         if (callback.state !== state) {
@@ -166,7 +177,7 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
         options.store.write(options.serverName, token);
         return token;
     } finally {
-        server.close();
+        for (const server of servers) server.close();
     }
 }
 
@@ -252,8 +263,9 @@ async function exchangeToken(
         signal: signal ?? null,
     });
     if (!response.ok) {
+        const detail = await response.text().catch(() => "");
         throw new McpOAuthError(
-            `token request failed with HTTP ${response.status}`,
+            `token request failed with HTTP ${response.status}${detail.length === 0 ? "" : `: ${detail.slice(0, 500)}`}`,
         );
     }
     const body = await response.json() as {
@@ -296,62 +308,107 @@ async function firstJson(
 }
 
 interface CallbackWaiter {
-    readonly server: Server;
+    readonly servers: readonly Server[];
     readonly redirectUri: string;
     readonly code: Promise<{ code: string; state: string }>;
 }
 
-function waitForCallback(timeoutMs: number): Promise<CallbackWaiter> {
-    return new Promise((resolveWaiter, rejectWaiter) => {
-        let settle: (result: { code: string; state: string }) => void;
-        let fail: (error: Error) => void;
-        const code = new Promise<{ code: string; state: string }>(
-            (resolve, reject) => {
-                settle = resolve;
-                fail = reject;
-            },
-        );
-        const server = createServer((request, response) => {
-            const url = new URL(request.url ?? "/", "http://127.0.0.1");
-            if (url.pathname !== "/callback") {
-                response.writeHead(404).end();
-                return;
-            }
-            const authCode = url.searchParams.get("code");
-            const state = url.searchParams.get("state");
-            if (authCode === null || state === null) {
-                response.writeHead(400).end("Missing code or state.");
-                fail(new McpOAuthError(
-                    url.searchParams.get("error_description")
-                        ?? url.searchParams.get("error")
-                        ?? "authorization was denied",
-                ));
-                return;
-            }
-            response
-                .writeHead(200, { "content-type": "text/plain" })
-                .end("Login complete. You can close this tab.");
-            settle({ code: authCode, state });
-        });
-        const timer = setTimeout(() => {
-            fail(new McpOAuthError("login timed out"));
-            server.close();
-        }, timeoutMs);
-        code.finally(() => clearTimeout(timer)).catch(() => {});
-        server.on("error", rejectWaiter);
-        server.listen(0, "127.0.0.1", () => {
-            const address = server.address();
-            if (address === null || typeof address === "string") {
-                rejectWaiter(new McpOAuthError("loopback listener failed"));
-                return;
-            }
-            resolveWaiter({
-                server,
-                redirectUri: `http://127.0.0.1:${address.port}/callback`,
-                code,
+async function waitForCallback(
+    timeoutMs: number,
+    configured?: string,
+): Promise<CallbackWaiter> {
+    const callback = new URL(configured ?? "http://127.0.0.1:0/callback");
+    const host = callback.hostname.startsWith("[") && callback.hostname.endsWith("]")
+        ? callback.hostname.slice(1, -1)
+        : callback.hostname;
+    if (callback.protocol !== "http:" || !isLoopbackHost(host)) {
+        throw new McpOAuthError("redirectUri must be an http loopback URL");
+    }
+    const path = callback.pathname;
+    let settle: (result: { code: string; state: string }) => void;
+    let fail: (error: Error) => void;
+    const code = new Promise<{ code: string; state: string }>(
+        (resolve, reject) => {
+            settle = resolve;
+            fail = reject;
+        },
+    );
+    const servers: Server[] = [];
+    const closeAll = (): void => {
+        for (const server of servers) server.close();
+    };
+    const handler = (request: IncomingMessage, response: ServerResponse): void => {
+        const url = new URL(request.url ?? "/", "http://127.0.0.1");
+        if (url.pathname !== path) {
+            response.writeHead(404).end();
+            return;
+        }
+        const authCode = url.searchParams.get("code");
+        const state = url.searchParams.get("state");
+        if (authCode === null || state === null) {
+            response.writeHead(400).end("Missing code or state.");
+            fail(new McpOAuthError(
+                url.searchParams.get("error_description")
+                    ?? url.searchParams.get("error")
+                    ?? "authorization was denied",
+            ));
+            return;
+        }
+        response
+            .writeHead(200, { "content-type": "text/plain" })
+            .end("Login complete. You can close this tab.");
+        settle({ code: authCode, state });
+    };
+    const timer = setTimeout(() => {
+        fail(new McpOAuthError("login timed out"));
+        closeAll();
+    }, timeoutMs);
+    code.finally(() => clearTimeout(timer)).catch(() => {});
+
+    if (configured === undefined) {
+        const server = createServer(handler);
+        servers.push(server);
+        await new Promise<void>((resolve, reject) => {
+            server.once("error", reject);
+            server.listen(0, "127.0.0.1", () => {
+                server.off("error", reject);
+                resolve();
             });
         });
-    });
+        const address = server.address();
+        if (address === null || typeof address === "string") {
+            closeAll();
+            throw new McpOAuthError("loopback listener failed");
+        }
+        return {
+            servers,
+            redirectUri: `http://127.0.0.1:${address.port}/callback`,
+            code,
+        };
+    }
+
+    const port = Number(callback.port || "80");
+    // "localhost" can resolve to either family, so listen on both.
+    const hosts = host === "localhost" ? ["127.0.0.1", "::1"] : [host];
+    const attempts = hosts.map((listenHost) => new Promise<Server | undefined>((resolve) => {
+        const server = createServer(handler);
+        server.once("error", () => resolve(undefined));
+        server.listen(port, listenHost, () => resolve(server));
+    }));
+    for (const server of await Promise.all(attempts)) {
+        if (server !== undefined) servers.push(server);
+    }
+    if (servers.length === 0) {
+        closeAll();
+        throw new McpOAuthError(`could not listen on ${configured}`);
+    }
+    return { servers, redirectUri: configured, code };
+}
+
+function isLoopbackHost(host: string): boolean {
+    return host === "localhost"
+        || host === "::1"
+        || (host.includes(".") && host.startsWith("127."));
 }
 
 export function openInBrowser(
@@ -365,7 +422,7 @@ export function openInBrowser(
 ): void {
     if (platform === "win32") {
         try {
-            run(urlOpenerCommand(url, { platform }));
+            run(["rundll32", "url.dll,FileProtocolHandler", url]);
         } catch {
             return;
         }

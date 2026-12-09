@@ -331,7 +331,7 @@ test("@core plugin MCP http needs https unless the host is loopback", () => {
     }
 });
 
-test("plugin MCP sse and OAuth servers are skipped with a reason", () => {
+test("plugin MCP sse servers are skipped and OAuth fields map or are refused", () => {
     const root = temporaryRoot();
     try {
         const directory = agentPackage(root, {
@@ -351,15 +351,38 @@ test("plugin MCP sse and OAuth servers are skipped with a reason", () => {
                 url: "https://example.test/mcp",
                 clientId: "abc",
             },
+            full: {
+                type: "http",
+                url: "https://example.test/mcp",
+                auth: "oauth",
+                clientId: "abc",
+                authorizationEndpoint: "https://slack.com/oauth/v2/authorize",
+                userScope: ["channels:read"],
+                redirectUri: "http://localhost:53682/callback",
+            },
+            badRedirect: {
+                type: "http",
+                url: "https://example.test/mcp",
+                auth: "oauth",
+                redirectUri: "https://example.com/callback",
+            },
         });
         const mapping = mapPackage(directory, root);
         expect(reasons(mapping)).toEqual({
             sse: "sse transport is not supported",
-            auth: "OAuth is not supported for plugin MCP servers",
-            oauth: "OAuth is not supported for plugin MCP servers",
-            client: "OAuth is not supported for plugin MCP servers",
+            oauth: "auth must be \"oauth\" when any OAuth field is present",
+            client: "auth must be \"oauth\" when any OAuth field is present",
+            badRedirect: "redirectUri must be an http URL on a loopback host",
         });
-        expect(mapping.servers).toEqual([]);
+        expect(mapping.servers.map((server) => server.name)).toEqual(["auth", "full"]);
+        expect(mapping.servers[0]?.config).toMatchObject({ auth: "oauth" });
+        expect(mapping.servers[1]?.config).toMatchObject({
+            auth: "oauth",
+            clientId: "abc",
+            authorizationEndpoint: "https://slack.com/oauth/v2/authorize",
+            userScope: ["channels:read"],
+            redirectUri: "http://localhost:53682/callback",
+        });
     } finally {
         cleanup();
     }

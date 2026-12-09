@@ -131,6 +131,15 @@ function registerLoginCommand(
                 ...(server.clientId === undefined
                     ? {}
                     : { clientId: server.clientId }),
+                ...(server.authorizationEndpoint === undefined
+                    ? {}
+                    : { authorizationEndpoint: server.authorizationEndpoint }),
+                ...(server.userScope === undefined
+                    ? {}
+                    : { userScope: server.userScope }),
+                ...(server.redirectUri === undefined
+                    ? {}
+                    : { redirectUri: server.redirectUri }),
             }).then(
                 () => console.error(
                     `[vera.mcp] login for ${server.name} complete; `
