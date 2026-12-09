@@ -144,6 +144,14 @@ export interface CloseThreadEffect {
     readonly threadId: string;
 }
 
+export type ThreadReportStatus = "working" | "needs_you" | "ready_for_review" | "done";
+
+export interface ReportThreadEffect {
+    readonly type: "report_thread";
+    readonly status: ThreadReportStatus;
+    readonly summary: string;
+}
+
 export interface ReadDescriptionEffect {
     readonly type: "read_description";
 }
@@ -161,7 +169,8 @@ export type ProjectThreadEffect =
     | MessageThreadEffect
     | ReadThreadEffect
     | ThreadStatusEffect
-    | CloseThreadEffect;
+    | CloseThreadEffect
+    | ReportThreadEffect;
 
 export type ToolEffect =
     | SpawnSubagentEffect

@@ -36,11 +36,13 @@ import {
     MAX_PROJECTS,
     MAX_RECORD_BYTES,
     MAX_SESSIONS,
+    MAX_SUMMARY_CHARS,
     MAX_TITLE_BYTES,
     MAX_VALUE_BYTES,
     MAX_VALUE_KEYS,
     VALUE_KEY,
 } from "./limits.ts";
+import { isThreadReportStatus, type ThreadReportStatus } from "./status.ts";
 import { ProjectRefusal } from "./store/refusal.ts";
 import type {
     ListProjectFilesInput,
@@ -59,6 +61,7 @@ import type {
     SessionRole,
     SetValueInput,
     StoredValue,
+    ThreadReport,
     Values,
 } from "./types.ts";
 
@@ -144,6 +147,39 @@ export interface SetValuesInput {
     readonly projectId: string;
     readonly sessionId?: string;
     readonly set: Readonly<Record<string, SetValueInput>>;
+}
+
+export interface ReportThreadInput {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly status: ThreadReportStatus;
+    readonly summary: string;
+}
+
+export interface ReportThreadResult {
+    readonly report: ThreadReport;
+    readonly updated_at: number;
+}
+
+export interface MarkThreadReadInput {
+    readonly projectId: string;
+    readonly sessionId: string;
+}
+
+export interface MarkThreadReadResult {
+    readonly read_at: number;
+    readonly updated_at: number;
+}
+
+export interface SetThreadResolvedInput {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly resolved: boolean;
+}
+
+export interface SetThreadResolvedResult {
+    readonly resolved: boolean;
+    readonly updated_at: number;
 }
 
 export interface SetDescriptionInput {
@@ -401,6 +437,69 @@ export class ProjectStore {
         }
         this.writeRecord(next);
         return { values, updated_at: at };
+    }
+
+    reportThread(input: ReportThreadInput): ReportThreadResult {
+        const projectId = requireProjectId(input.projectId);
+        const sessionId = requireSessionId(input.sessionId);
+        if (!isThreadReportStatus(input.status)) {
+            throw new ProjectRefusal("invalid thread status", 400);
+        }
+        const summary = normalizeSummary(input.summary);
+        const record = this.readRecord(projectId);
+        const index = this.threadIndex(record, projectId, sessionId);
+        const at = this.now();
+        const report: ThreadReport = { status: input.status, summary, reported_at: at };
+        const sessions = record.sessions.map((session, current) => current === index
+            ? { ...session, ...report }
+            : session);
+        this.writeRecord({ ...record, sessions, updated_at: at });
+        return { report, updated_at: at };
+    }
+
+    markThreadRead(input: MarkThreadReadInput): MarkThreadReadResult {
+        const projectId = requireProjectId(input.projectId);
+        const sessionId = requireSessionId(input.sessionId);
+        const record = this.readRecord(projectId);
+        const index = this.threadIndex(record, projectId, sessionId);
+        const session = record.sessions[index]!;
+        const readAt = Math.max(session.read_at ?? 0, this.now());
+        if (session.read_at === readAt) {
+            return { read_at: readAt, updated_at: record.updated_at };
+        }
+        const sessions = record.sessions.map((entry, current) => current === index
+            ? { ...entry, read_at: readAt }
+            : entry);
+        this.writeRecord({ ...record, sessions });
+        return { read_at: readAt, updated_at: record.updated_at };
+    }
+
+    setThreadResolved(input: SetThreadResolvedInput): SetThreadResolvedResult {
+        const projectId = requireProjectId(input.projectId);
+        const sessionId = requireSessionId(input.sessionId);
+        const record = this.readRecord(projectId);
+        const index = this.threadIndex(record, projectId, sessionId);
+        const session = record.sessions[index]!;
+        if ((session.resolved ?? false) === input.resolved) {
+            return { resolved: input.resolved, updated_at: record.updated_at };
+        }
+        const at = this.now();
+        const sessions = record.sessions.map((entry, current) => current === index
+            ? { ...entry, resolved: input.resolved }
+            : entry);
+        this.writeRecord({ ...record, sessions, updated_at: at });
+        return { resolved: input.resolved, updated_at: at };
+    }
+
+    private threadIndex(record: ProjectRecord, projectId: string, sessionId: string): number {
+        const index = record.sessions.findIndex((session) => session.id === sessionId);
+        if (index === -1) {
+            throw new ProjectRefusal(`session ${sessionId} is not in project ${projectId}`, 404);
+        }
+        if (record.sessions[index]!.role !== "thread") {
+            throw new ProjectRefusal(`session ${sessionId} is not a thread in project ${projectId}`, 400);
+        }
+        return index;
     }
 
     getDescription(projectId: string): ProjectDescription {
@@ -948,12 +1047,34 @@ function decodeRecord(text: string, id: string): ProjectRecord {
             || (raw.added_at !== undefined && !isTimestamp(raw.added_at))) {
             throw new Error("invalid project session");
         }
+        let report: ThreadReport | undefined;
+        if (raw.status !== undefined || raw.summary !== undefined || raw.reported_at !== undefined) {
+            if (!isThreadReportStatus(raw.status)
+                || typeof raw.summary !== "string"
+                || !summaryFits(raw.summary)
+                || !isTimestamp(raw.reported_at)) {
+                throw new Error("invalid project session");
+            }
+            report = { status: raw.status, summary: raw.summary, reported_at: raw.reported_at };
+        }
+        if (report !== undefined && raw.role !== "thread") {
+            throw new Error("invalid project session");
+        }
+        if (raw.read_at !== undefined && (!isTimestamp(raw.read_at) || raw.role !== "thread")) {
+            throw new Error("invalid project session");
+        }
+        if (raw.resolved !== undefined && (typeof raw.resolved !== "boolean" || raw.role !== "thread")) {
+            throw new Error("invalid project session");
+        }
         seen.add(raw.id);
         sessions.push({
             id: raw.id,
             role: raw.role,
             values: decodeValues(raw.values),
             ...(raw.added_at === undefined ? {} : { added_at: raw.added_at }),
+            ...(report === undefined ? {} : report),
+            ...(raw.read_at === undefined ? {} : { read_at: raw.read_at }),
+            ...(raw.resolved === undefined ? {} : { resolved: raw.resolved }),
         });
     }
     return {
@@ -1329,6 +1450,19 @@ function normalizeTitle(value: string): string {
         throw new ProjectRefusal(`title must be 1 to ${MAX_TITLE_BYTES} bytes`, 400);
     }
     return title;
+}
+
+function normalizeSummary(value: string): string {
+    const summary = value.trim().replace(/\s+/g, " ");
+    if (!summaryFits(summary)) {
+        throw new ProjectRefusal(`summary must be 1 to ${MAX_SUMMARY_CHARS} characters`, 400);
+    }
+    return summary;
+}
+
+function summaryFits(value: string): boolean {
+    const length = Array.from(value).length;
+    return length >= 1 && length <= MAX_SUMMARY_CHARS;
 }
 
 function normalizeAsk(value: string): string {

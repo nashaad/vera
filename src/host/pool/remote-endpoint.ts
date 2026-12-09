@@ -125,6 +125,8 @@ function validateProjectContextDelta(value: unknown): void {
         || typeof delta.nextCursor !== "string"
         || (delta.nextTimestamp !== undefined && typeof delta.nextTimestamp !== "string")
         || !Number.isSafeInteger(delta.turns) || (delta.turns as number) < 0
+        || (delta.reports !== undefined
+            && (!Number.isSafeInteger(delta.reports) || (delta.reports as number) < 0))
         || !Array.isArray(delta.messages) || delta.messages.length > PROJECT_CONTEXT_DELTA_MESSAGES) {
         throw new Error("Invalid project context delta");
     }

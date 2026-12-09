@@ -13,6 +13,10 @@ import type {
 } from "../../src/host/agent-registry/context-sync.ts";
 import type { RegisteredAgentSummary } from "../../src/host/agent-registry/support.ts";
 import { ProjectContextFeeder, type ProjectContextTransport } from "../../src/host/pool/project-context.ts";
+import {
+    PROJECT_CONTEXT_DELTA_BYTES,
+    PROJECT_CONTEXT_DELTA_MESSAGES,
+} from "../../src/host/agent-registry/project-context-text.ts";
 import { ProjectMembershipReader } from "../../src/host/pool/project-membership.ts";
 import type { JsonValue } from "../../src/sdk/json.ts";
 import { ProjectContextCursorStore } from "../../src/store/project-context-cursors.ts";
@@ -648,6 +652,365 @@ test("@core a later thread starts at its added time", async () => {
     expect(applied[0]?.turns).toBe(1);
     expect((await cursors.read("coordinator")).projects["project-1"]?.["thread-b"]?.messageId)
         .toBe("thread-b-next");
+});
+
+test("@core a thread report reaches the coordinator once and advances its cursor", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const cursors = new ProjectContextCursorStore(join(root, "cursors"));
+    const rows = [row("coordinator", "idle", true), row("thread", "idle", true)];
+    const reportAt = Date.parse("2026-01-02T00:00:00.000Z");
+    let reportedAt = reportAt;
+    let laterPage = false;
+    const applied: BranchSyncDelta[] = [];
+    const makeFeeder = () => new ProjectContextFeeder({
+        list: () => rows,
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async (name) => (name === "get"
+            ? {
+                id: "project-1",
+                title: "Project",
+                sessions: [
+                    { id: "coordinator", role: "coordinator" },
+                    {
+                        id: "thread",
+                        role: "thread",
+                        status: "needs_you",
+                        summary: "Pick a token.",
+                        reported_at: reportedAt,
+                    },
+                ],
+            }
+            : { project: { id: "project-1", title: "Project", role: "thread" } }) as JsonValue),
+        transport: {
+            async projectContextPage(id, cursor, request): Promise<BranchSyncPrepared> {
+                if (request.project?.firstSight === true) {
+                    return ready(cursor, "thread-head", "2026-01-01T00:00:00.000Z");
+                }
+                if (laterPage) return ready(cursor, "thread-next", "2026-01-03T00:00:00.000Z");
+                return { status: "unchanged" };
+            },
+            async applyProjectContext(_id, delta): Promise<BranchSyncOutcome> {
+                applied.push(delta);
+                return { status: "synced", turns: delta.turns };
+            },
+        },
+        cursors,
+    });
+
+    await makeFeeder().syncOnce();
+    expect(applied).toHaveLength(1);
+    expect(applied[0]?.turns).toBe(0);
+    expect(applied[0]?.reports).toBe(1);
+    expect(applied[0]?.messages).toEqual([{
+        role: "user",
+        internal: true,
+        content: [{ type: "text", text: 'Thread "thread" reported needs_you:\nPick a token.' }],
+    }]);
+    let cursor = (await cursors.read("coordinator")).projects["project-1"]?.["thread"];
+    expect(cursor?.messageId).toBe("thread-head");
+    expect(cursor?.reportAt).toBe(reportAt);
+
+    laterPage = true;
+    reportedAt = reportAt + 500;
+    await makeFeeder().syncOnce();
+    expect(applied).toHaveLength(2);
+    expect(applied[1]?.nextTimestamp).toBe("2026-01-03T00:00:00.000Z");
+    cursor = (await cursors.read("coordinator")).projects["project-1"]?.["thread"];
+    expect(cursor?.reportAt).toBe(reportedAt);
+
+    await makeFeeder().syncOnce();
+    expect(applied).toHaveLength(2);
+
+    reportedAt += 1_000;
+    await makeFeeder().syncOnce();
+    expect(applied).toHaveLength(3);
+    cursor = (await cursors.read("coordinator")).projects["project-1"]?.["thread"];
+    expect(cursor?.reportAt).toBe(reportedAt);
+});
+
+test("@core a failed report append keeps the report due", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const cursors = new ProjectContextCursorStore(join(root, "cursors"));
+    const rows = [row("coordinator", "idle", true), row("thread", "idle", true)];
+    const reportAt = Date.parse("2026-01-02T00:00:00.000Z");
+    let outcome: BranchSyncOutcome = { status: "busy", turns: 0 };
+    const applied: BranchSyncDelta[] = [];
+    const makeFeeder = () => new ProjectContextFeeder({
+        list: () => rows,
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async (name) => (name === "get"
+            ? {
+                id: "project-1",
+                title: "Project",
+                sessions: [
+                    { id: "coordinator", role: "coordinator" },
+                    {
+                        id: "thread",
+                        role: "thread",
+                        status: "done",
+                        summary: "Finished.",
+                        reported_at: reportAt,
+                    },
+                ],
+            }
+            : { project: { id: "project-1", title: "Project", role: "thread" } }) as JsonValue),
+        transport: {
+            async projectContextPage(id, cursor, request): Promise<BranchSyncPrepared> {
+                if (request.project?.firstSight === true) {
+                    return ready(cursor, "thread-head", "2026-01-01T00:00:00.000Z");
+                }
+                return { status: "unchanged" };
+            },
+            async applyProjectContext(_id, delta): Promise<BranchSyncOutcome> {
+                applied.push(delta);
+                return outcome;
+            },
+        },
+        cursors,
+    });
+
+    await makeFeeder().syncOnce();
+    expect(applied).toHaveLength(1);
+    expect((await cursors.read("coordinator")).projects["project-1"]?.["thread"]?.reportAt).toBe(0);
+
+    outcome = { status: "synced", turns: 0 };
+    await makeFeeder().syncOnce();
+    expect(applied).toHaveLength(2);
+    expect((await cursors.read("coordinator")).projects["project-1"]?.["thread"]?.reportAt).toBe(reportAt);
+});
+
+test("@core a report older than the thread head is delivered at first sight", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const cursors = new ProjectContextCursorStore(join(root, "cursors"));
+    const rows = [row("coordinator", "idle", true), row("thread", "idle", true)];
+    const reportAt = Date.parse("2025-12-31T00:00:00.000Z");
+    const applied: BranchSyncDelta[] = [];
+    const feeder = new ProjectContextFeeder({
+        list: () => rows,
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async (name) => (name === "get"
+            ? {
+                id: "project-1",
+                title: "Project",
+                sessions: [
+                    { id: "coordinator", role: "coordinator" },
+                    {
+                        id: "thread",
+                        role: "thread",
+                        status: "working",
+                        summary: "Still going.",
+                        reported_at: reportAt,
+                    },
+                ],
+            }
+            : { project: { id: "project-1", title: "Project", role: "thread" } }) as JsonValue),
+        transport: {
+            async projectContextPage(id, cursor, request): Promise<BranchSyncPrepared> {
+                if (request.project?.firstSight === true) {
+                    return ready(cursor, "thread-head", "2026-01-01T00:00:01.000Z");
+                }
+                return { status: "unchanged" };
+            },
+            async applyProjectContext(_id, delta): Promise<BranchSyncOutcome> {
+                applied.push(delta);
+                return { status: "synced", turns: delta.turns };
+            },
+        },
+        cursors,
+    });
+
+    await feeder.syncOnce();
+    expect(applied).toHaveLength(1);
+    expect(applied[0]?.reports).toBe(1);
+    expect(applied[0]?.messages).toEqual([{
+        role: "user",
+        internal: true,
+        content: [{ type: "text", text: 'Thread "thread" reported working:\nStill going.' }],
+    }]);
+    expect((await cursors.read("coordinator")).projects["project-1"]?.["thread"]?.reportAt).toBe(reportAt);
+
+    await feeder.syncOnce();
+    expect(applied).toHaveLength(1);
+});
+
+test("@core a working thread's report at first sight is delivered when it goes idle", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const cursors = new ProjectContextCursorStore(join(root, "cursors"));
+    const rows = [row("coordinator", "idle", true), row("thread", "working", true)];
+    const reportAt = Date.parse("2026-01-01T00:00:00.500Z");
+    const applied: BranchSyncDelta[] = [];
+    const feeder = new ProjectContextFeeder({
+        list: () => rows,
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async (name) => (name === "get"
+            ? {
+                id: "project-1",
+                title: "Project",
+                sessions: [
+                    { id: "coordinator", role: "coordinator" },
+                    {
+                        id: "thread",
+                        role: "thread",
+                        status: "needs_you",
+                        summary: "Pick a token.",
+                        reported_at: reportAt,
+                    },
+                ],
+            }
+            : { project: { id: "project-1", title: "Project", role: "thread" } }) as JsonValue),
+        transport: {
+            async projectContextPage(id, cursor, request): Promise<BranchSyncPrepared> {
+                if (request.project?.firstSight === true) return { status: "busy" };
+                return { status: "unchanged" };
+            },
+            async applyProjectContext(_id, delta): Promise<BranchSyncOutcome> {
+                applied.push(delta);
+                return { status: "synced", turns: delta.turns };
+            },
+        },
+        cursors,
+    });
+
+    await feeder.syncOnce();
+    expect(applied).toHaveLength(0);
+
+    rows[1] = row("thread", "idle", true);
+    await feeder.syncOnce();
+    expect(applied).toHaveLength(1);
+    expect(applied[0]?.reports).toBe(1);
+    expect(applied[0]?.messages).toEqual([{
+        role: "user",
+        internal: true,
+        content: [{ type: "text", text: 'Thread "thread" reported needs_you:\nPick a token.' }],
+    }]);
+    expect((await cursors.read("coordinator")).projects["project-1"]?.["thread"]?.reportAt).toBe(reportAt);
+});
+
+test("@core a missing cursor file delivers the latest report on first sight", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const cursors = new ProjectContextCursorStore(join(root, "cursors"));
+    const rows = [row("coordinator", "idle", true), row("thread", "idle", true)];
+    let reportAt: number | undefined;
+    const applied: BranchSyncDelta[] = [];
+    const feeder = new ProjectContextFeeder({
+        list: () => rows,
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async (name) => (name === "get"
+            ? {
+                id: "project-1",
+                title: "Project",
+                sessions: [
+                    { id: "coordinator", role: "coordinator" },
+                    {
+                        id: "thread",
+                        role: "thread",
+                        ...(reportAt === undefined
+                            ? {}
+                            : { status: "done", summary: "Finished.", reported_at: reportAt }),
+                    },
+                ],
+            }
+            : { project: { id: "project-1", title: "Project", role: "thread" } }) as JsonValue),
+        transport: {
+            async projectContextPage(id, cursor, request): Promise<BranchSyncPrepared> {
+                if (request.project?.firstSight === true) {
+                    return ready(cursor, "thread-head", "2026-01-01T00:00:01.000Z");
+                }
+                return { status: "unchanged" };
+            },
+            async applyProjectContext(_id, delta): Promise<BranchSyncOutcome> {
+                applied.push(delta);
+                return { status: "synced", turns: delta.turns };
+            },
+        },
+        cursors,
+    });
+
+    await feeder.syncOnce();
+    expect(applied).toHaveLength(0);
+    await cursors.remove("coordinator");
+
+    reportAt = Date.parse("2025-12-31T00:00:00.000Z");
+    rows[1] = row("thread", "working", true);
+    await feeder.syncOnce();
+    rows[1] = row("thread", "idle", true);
+    await feeder.syncOnce();
+    expect(applied).toHaveLength(1);
+    expect(applied[0]?.reports).toBe(1);
+    expect(applied[0]?.messages.at(-1)?.content).toEqual([{
+        type: "text",
+        text: 'Thread "thread" reported done:\nFinished.',
+    }]);
+});
+
+test("@core a delta at the message cap keeps room for the report", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-feeder-"));
+    const cursors = new ProjectContextCursorStore(join(root, "cursors"));
+    const rows = [row("coordinator", "idle", true), row("thread", "idle", true)];
+    const reportAt = Date.parse("2026-01-02T00:00:00.000Z");
+    const turns = Array.from({ length: PROJECT_CONTEXT_DELTA_MESSAGES }, (_, index) => ({
+        role: "user" as const,
+        internal: true as const,
+        content: [{ type: "text" as const, text: `turn ${index}` }],
+    }));
+    const applied: BranchSyncDelta[] = [];
+    const feeder = new ProjectContextFeeder({
+        list: () => rows,
+        onChanged: () => () => {},
+        membership: new ProjectMembershipReader(async (name) => (name === "get"
+            ? {
+                id: "project-1",
+                title: "Project",
+                sessions: [
+                    { id: "coordinator", role: "coordinator" },
+                    {
+                        id: "thread",
+                        role: "thread",
+                        status: "ready_for_review",
+                        summary: "Please look.",
+                        reported_at: reportAt,
+                    },
+                ],
+            }
+            : { project: { id: "project-1", title: "Project", role: "thread" } }) as JsonValue),
+        transport: {
+            async projectContextPage(id, cursor, request): Promise<BranchSyncPrepared> {
+                if (request.project?.firstSight === true) {
+                    return ready(cursor, "head-0", "2026-01-01T00:00:00.000Z");
+                }
+                if (cursor === "head-0") {
+                    return {
+                        status: "ready",
+                        cursor,
+                        nextCursor: "head-1",
+                        nextTimestamp: "2026-01-01T00:00:01.000Z",
+                        turns: turns.length,
+                        messages: turns,
+                        attachments: [],
+                    };
+                }
+                return { status: "unchanged" };
+            },
+            async applyProjectContext(_id, delta): Promise<BranchSyncOutcome> {
+                applied.push(delta);
+                return { status: "synced", turns: delta.turns };
+            },
+        },
+        cursors,
+    });
+
+    await feeder.syncOnce();
+    expect(applied).toHaveLength(1);
+    const delta = applied[0]!;
+    expect(delta.messages).toHaveLength(PROJECT_CONTEXT_DELTA_MESSAGES);
+    expect(delta.messages[0]?.content[0]?.type).toBe("text");
+    expect((delta.messages[0]?.content[0] as { text: string }).text)
+        .toContain("Left out 2 earlier turns");
+    expect((delta.messages.at(-1)?.content[0] as { text: string }).text)
+        .toBe('Thread "thread" reported ready_for_review:\nPlease look.');
+    const bytes = delta.messages.reduce((total, message) => total
+        + message.content.reduce((sum, part) => sum + (part.type === "text" ? Buffer.byteLength(part.text, "utf8") : 0), 0), 0);
+    expect(bytes).toBeLessThanOrEqual(PROJECT_CONTEXT_DELTA_BYTES);
 });
 
 const unusedTransport: ProjectContextTransport = {

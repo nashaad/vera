@@ -1455,6 +1455,7 @@ export class AgentRegistry {
                         "read_thread",
                         "thread_status",
                         "close_thread",
+                        "report_thread",
                         "read_description",
                         "write_description",
                         ...(this.options.inboxDelivery === undefined

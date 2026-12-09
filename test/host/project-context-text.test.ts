@@ -9,6 +9,7 @@ import {
     projectContextMessageFits,
     projectContextMessageLimit,
     projectContextReplyHeader,
+    projectContextReportText,
     projectContextSoftLine,
     projectContextTitle,
     projectContextTurnText,
@@ -26,6 +27,21 @@ test("@core the project context wrapper and soft line use the approved wording",
     );
     expect(projectContextSoftLine(2, "Fix login")).toBe(
         'Caught up with 2 new turns from thread "Fix login".',
+    );
+});
+
+test("project context report text names the thread, status and summary", () => {
+    expect(projectContextReportText("Fix login", "needs_you", "Pick a token.")).toBe(
+        'Thread "Fix login" reported needs_you:\nPick a token.',
+    );
+    expect(projectContextSoftLine(0, "Fix login", 1)).toBe(
+        'Caught up with 1 new report from thread "Fix login".',
+    );
+    expect(projectContextSoftLine(2, "Fix login", 1)).toBe(
+        'Caught up with 2 new turns and 1 new report from thread "Fix login".',
+    );
+    expect(projectContextSoftLine(0, "Fix login", 2)).toBe(
+        'Caught up with 2 new reports from thread "Fix login".',
     );
 });
 

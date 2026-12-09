@@ -30,6 +30,7 @@ import type {
     ProjectPlanResult,
     ProjectSummary,
     SessionPlan,
+    ThreadReport,
     Values,
 } from "../../../extensions/projects/types.ts";
 import type { JsonValue } from "../../../src/sdk/json.ts";
@@ -102,6 +103,21 @@ function addSession(
         session_id: sessionId,
         role,
     }).session;
+}
+
+function reportThread(
+    h: Harness,
+    projectId: string,
+    sessionId: string,
+    status: string,
+    summary: string,
+): { report: ThreadReport; updated_at: number } {
+    return request(h, "report-thread", {
+        project_id: projectId,
+        session_id: sessionId,
+        status,
+        summary,
+    });
 }
 
 function setValues(
@@ -1171,6 +1187,211 @@ test("@core projects: sessions keep roles, limits and thread plans", () => {
         role: "owner",
     })).status).toBe(400);
     expect(failure(() => addSession(h, id, "bad session id")).status).toBe(400);
+});
+
+test("@core projects: a thread report stores its status, summary and time", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "coordinator-1", "coordinator");
+    addSession(h, id, "thread-1");
+    const at = h.clock.now;
+    expect(reportThread(h, id, "thread-1", "ready_for_review", "  The API and\n tests are done.  "))
+        .toEqual({
+            report: {
+                status: "ready_for_review",
+                summary: "The API and tests are done.",
+                reported_at: at,
+            },
+            updated_at: at,
+        });
+    const record = request<ProjectRecord>(h, "get", { id });
+    expect(record.updated_at).toBe(at);
+    expect(record.sessions.find((session) => session.id === "thread-1")).toMatchObject({
+        status: "ready_for_review",
+        summary: "The API and tests are done.",
+        reported_at: at,
+    });
+    expect(record.sessions.find((session) => session.id === "coordinator-1")).not.toHaveProperty("status");
+    expect(JSON.parse(readFileSync(join(h.root, id, "project.json"), "utf8")))
+        .toMatchObject({ sessions: [{ id: "coordinator-1" }, { id: "thread-1", status: "ready_for_review" }] });
+
+    h.clock.now += 100;
+    expect(reportThread(h, id, "thread-1", "needs_you", "Which token should the client use?"))
+        .toEqual({
+            report: {
+                status: "needs_you",
+                summary: "Which token should the client use?",
+                reported_at: h.clock.now,
+            },
+            updated_at: h.clock.now,
+        });
+    expect(request<ProjectRecord>(h, "get", { id }).sessions.find((session) => session.id === "thread-1"))
+        .toMatchObject({ status: "needs_you", summary: "Which token should the client use?", reported_at: h.clock.now });
+
+    for (const [status, summary] of [
+        ["done", "a".repeat(200)],
+        ["working", "x".repeat(1)],
+    ] as const) {
+        expect(reportThread(h, id, "thread-1", status, summary).report.status).toBe(status);
+    }
+});
+
+test("@core projects: a thread report refuses bad roles, ids, statuses and summaries", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "coordinator-1", "coordinator");
+    addSession(h, id, "thread-1");
+    const before = request<ProjectRecord>(h, "get", { id });
+
+    const role = failure(() => reportThread(h, id, "coordinator-1", "done", "finished"));
+    expect(role.status).toBe(400);
+    expect(role.message).toContain("is not a thread");
+    expect(failure(() => reportThread(h, id, "missing-thread", "done", "finished")).status).toBe(404);
+    for (const status of ["blocked", "DONE", "", 1, null]) {
+        expect(failure(() => reportThread(h, id, "thread-1", status as string, "finished")).status).toBe(400);
+    }
+    for (const summary of ["", "   ", "\n\t", "a".repeat(201), 1, null]) {
+        expect(failure(() => reportThread(h, id, "thread-1", "done", summary as string)).status).toBe(400);
+    }
+    expect(request<ProjectRecord>(h, "get", { id })).toEqual(before);
+});
+
+test("@core projects: a report survives a store reopen", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    const at = h.clock.now;
+    reportThread(h, id, "thread-1", "working", "Reading the record store.");
+    h.runtime.dispose();
+
+    const reopened = openProjects(join(h.dir, "profile"), { now: () => h.clock.now + 1_000 });
+    const runtime = { ...h, runtime: reopened };
+    expect(request<ProjectRecord>(runtime, "get", { id }).sessions[0]).toMatchObject({
+        status: "working",
+        summary: "Reading the record store.",
+        reported_at: at,
+    });
+    reopened.dispose();
+});
+
+test("@core projects: mark-thread-read and set-thread-resolved set per-thread fields", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    addSession(h, id, "coordinator-1", "coordinator");
+    const created = request<ProjectRecord>(h, "get", { id });
+
+    const first = request<{ read_at: number; updated_at: number }>(h, "mark-thread-read", {
+        project_id: id,
+        session_id: "thread-1",
+    });
+    expect(first).toEqual({ read_at: h.clock.now, updated_at: created.updated_at });
+    expect(request<ProjectRecord>(h, "get", { id }).updated_at).toBe(created.updated_at);
+
+    h.clock.now += 100;
+    expect(request<{ read_at: number }>(h, "mark-thread-read", {
+        project_id: id,
+        session_id: "thread-1",
+    }).read_at).toBe(h.clock.now);
+    const readLater = request<{ read_at: number }>(h, "mark-thread-read", {
+        project_id: id,
+        session_id: "thread-1",
+    }).read_at;
+    expect(readLater).toBe(h.clock.now);
+
+    h.clock.now += 100;
+    const resolved = request<{ resolved: boolean; updated_at: number }>(h, "set-thread-resolved", {
+        project_id: id,
+        session_id: "thread-1",
+        resolved: true,
+    });
+    expect(resolved).toEqual({ resolved: true, updated_at: h.clock.now });
+    h.clock.now += 100;
+    expect(request<{ updated_at: number }>(h, "set-thread-resolved", {
+        project_id: id,
+        session_id: "thread-1",
+        resolved: true,
+    }).updated_at).toBe(resolved.updated_at);
+    expect(request<{ resolved: boolean }>(h, "set-thread-resolved", {
+        project_id: id,
+        session_id: "thread-1",
+        resolved: false,
+    }).resolved).toBe(false);
+
+    expect(request<ProjectRecord>(h, "get", { id }).sessions.find((session) => session.id === "thread-1"))
+        .toMatchObject({ read_at: readLater, resolved: false });
+    expect(failure(() => request(h, "mark-thread-read", {
+        project_id: id,
+        session_id: "coordinator-1",
+    })).status).toBe(400);
+    expect(failure(() => request(h, "mark-thread-read", {
+        project_id: id,
+        session_id: "missing",
+    })).status).toBe(404);
+    for (const resolved of ["yes", 1, null]) {
+        expect(failure(() => request(h, "set-thread-resolved", {
+            project_id: id,
+            session_id: "thread-1",
+            resolved,
+        })).status).toBe(400);
+    }
+
+    h.runtime.dispose();
+    const reopened = openProjects(join(h.dir, "profile"), { now: () => h.clock.now });
+    const runtime = { ...h, runtime: reopened };
+    expect(request<ProjectRecord>(runtime, "get", { id }).sessions.find((session) => session.id === "thread-1"))
+        .toMatchObject({ read_at: readLater, resolved: false });
+    reopened.dispose();
+});
+
+test("@core projects: a list leaves report fields on the record only", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    reportThread(h, id, "thread-1", "done", "Finished.");
+    const listed = request<{ projects: ProjectSummary[] }>(h, "list", { sessions: true });
+    expect(listed.projects[0]?.sessions).toEqual([{ id: "thread-1", role: "thread" }]);
+});
+
+test("@core projects: the record decoder refuses malformed thread report fields", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    const path = join(h.root, id, "project.json");
+    const base = JSON.parse(readFileSync(path, "utf8")) as ProjectRecord;
+    const thread = base.sessions[0]!;
+    const write = (session: Record<string, unknown>): void => {
+        writeFileSync(path, `${JSON.stringify({ ...base, sessions: [session] }, null, 2)}\n`);
+    };
+
+    write({ ...thread, status: "done", summary: "finished", reported_at: 1 });
+    expect(request<ProjectRecord>(h, "get", { id }).sessions[0]).toMatchObject({
+        status: "done",
+        summary: "finished",
+        reported_at: 1,
+    });
+    write({ ...thread, read_at: 2, resolved: true });
+    expect(request<ProjectRecord>(h, "get", { id }).sessions[0]).toMatchObject({ read_at: 2, resolved: true });
+
+    for (const broken of [
+        { status: "done" },
+        { status: "done", summary: "finished" },
+        { summary: "finished", reported_at: 1 },
+        { status: "blocked", summary: "finished", reported_at: 1 },
+        { status: "done", summary: "", reported_at: 1 },
+        { status: "done", summary: "a".repeat(201), reported_at: 1 },
+        { status: "done", summary: "finished", reported_at: "now" },
+        { read_at: "now" },
+        { resolved: "yes" },
+    ]) {
+        write({ ...thread, ...broken });
+        expect(failure(() => request(h, "get", { id })).status).toBe(409);
+    }
+
+    write({ ...thread, role: "coordinator", status: "done", summary: "finished", reported_at: 1 });
+    expect(failure(() => request(h, "get", { id })).status).toBe(409);
+    write({ ...thread, role: "coordinator", read_at: 1 });
+    expect(failure(() => request(h, "get", { id })).status).toBe(409);
 });
 
 test("@core projects: removing a session keeps its thread plan", () => {

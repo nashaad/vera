@@ -154,6 +154,43 @@ socketAndLoopbackTest("@core direct host socket requests create and save project
         expect(await request("list", { sessions: true })).toMatchObject({
             projects: [{ sessions: [{ id: "host-session", role: "thread" }] }],
         });
+        expect(await request("report-thread", {
+            project_id: created.id,
+            session_id: "host-session",
+            status: "ready_for_review",
+            summary: "The socket path works.",
+        })).toEqual({
+            report: {
+                status: "ready_for_review",
+                summary: "The socket path works.",
+                reported_at: expect.any(Number),
+            },
+            updated_at: expect.any(Number),
+        });
+        expect(await request("mark-thread-read", {
+            project_id: created.id,
+            session_id: "host-session",
+        })).toEqual({ read_at: expect.any(Number), updated_at: expect.any(Number) });
+        expect(await request("set-thread-resolved", {
+            project_id: created.id,
+            session_id: "host-session",
+            resolved: true,
+        })).toEqual({ resolved: true, updated_at: expect.any(Number) });
+        expect(await request("get", { id: created.id })).toMatchObject({
+            sessions: [{
+                id: "host-session",
+                status: "ready_for_review",
+                summary: "The socket path works.",
+                read_at: expect.any(Number),
+                resolved: true,
+            }],
+        });
+        await expect(request("report-thread", {
+            project_id: created.id,
+            session_id: "host-session",
+            status: "blocked",
+            summary: "Not a status.",
+        })).rejects.toThrow("invalid thread status");
         expect(await request("remove-session", {
             project_id: created.id,
             session_id: "host-session",

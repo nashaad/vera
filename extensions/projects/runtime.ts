@@ -13,6 +13,7 @@ import {
     VALUE_KEY,
 } from "./limits.ts";
 import { isProjectId, isSessionId } from "./ids.ts";
+import { isThreadReportStatus } from "./status.ts";
 
 type ProjectsHandler = (payload: JsonValue | undefined) => JsonValue | Promise<JsonValue>;
 
@@ -110,6 +111,36 @@ export function openProjects(profile: string, options: ProjectStoreOptions = {})
             : sessionIdField(input, "session_id");
         const set = setOf(input.set);
         return store.setValues({ projectId, sessionId, set }) as unknown as JsonValue;
+    });
+    register("report-thread", (payload) => {
+        const input = inputOf(payload);
+        const projectId = projectIdField(input, "project_id");
+        const sessionId = sessionIdField(input, "session_id");
+        const status = stringField(input, "status");
+        if (!isThreadReportStatus(status)) {
+            throw new ProjectRefusal("invalid thread status", 400);
+        }
+        const summary = stringField(input, "summary");
+        return store.reportThread({ projectId, sessionId, status, summary }) as unknown as JsonValue;
+    });
+    register("mark-thread-read", (payload) => {
+        const input = inputOf(payload);
+        return store.markThreadRead({
+            projectId: projectIdField(input, "project_id"),
+            sessionId: sessionIdField(input, "session_id"),
+        }) as unknown as JsonValue;
+    });
+    register("set-thread-resolved", (payload) => {
+        const input = inputOf(payload);
+        const resolved = input.resolved;
+        if (typeof resolved !== "boolean") {
+            throw new ProjectRefusal("invalid resolved", 400);
+        }
+        return store.setThreadResolved({
+            projectId: projectIdField(input, "project_id"),
+            sessionId: sessionIdField(input, "session_id"),
+            resolved,
+        }) as unknown as JsonValue;
     });
     register("get-description", (payload) => {
         const projectId = projectIdField(inputOf(payload), "project_id");

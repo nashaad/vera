@@ -41,7 +41,17 @@ export function projectContextTurnText(title: string, turn: ProjectContextTurn):
     return blocks.join("\n\n");
 }
 
-export function projectContextSoftLine(turns: number, title: string): string {
+export function projectContextReportText(title: string, status: string, summary: string): string {
+    return `Thread "${title}" reported ${status}:\n${summary}`;
+}
+
+export function projectContextSoftLine(turns: number, title: string, reports = 0): string {
+    if (reports > 0) {
+        const caught = `${reports} new ${reports === 1 ? "report" : "reports"}`;
+        return turns === 0
+            ? `Caught up with ${caught} from thread "${title}".`
+            : `Caught up with ${turns} new ${turns === 1 ? "turn" : "turns"} and ${caught} from thread "${title}".`;
+    }
     return `Caught up with ${turns} new ${turns === 1 ? "turn" : "turns"} from thread "${title}".`;
 }
 
