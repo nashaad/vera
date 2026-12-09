@@ -476,8 +476,93 @@
 }
 
 .project-pinned,
+.project-folders,
 .project-files {
     margin-top: calc(var(--vera-space) * 3);
+}
+
+.project-folder-list {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.project-folder {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--vera-space));
+    min-width: 0;
+}
+
+.project-folder-path {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    padding: 0;
+    color: var(--vera-text);
+    font: inherit;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.project-folder-path:hover {
+    text-decoration: underline;
+}
+
+.project-folder-path:focus-visible {
+    outline: thin solid var(--vera-focus);
+}
+
+.project-folder-remove {
+    flex: none;
+    color: var(--vera-text-dim);
+}
+
+.project-folder-remove:hover:not(:disabled) {
+    color: var(--vera-danger);
+}
+
+.project-folder-confirm {
+    margin-top: calc(var(--vera-space) * 1.5);
+    padding: calc(var(--vera-space) * 1.5);
+    font-size: var(--vera-font-size-label);
+    background: var(--vera-surface);
+    border: thin solid color-mix(in srgb, var(--vera-danger) 40%, var(--vera-border));
+    border-radius: var(--vera-radius);
+}
+
+.project-folder-confirm p {
+    margin: 0 0 calc(var(--vera-space) * 1.5);
+    color: var(--vera-text-dim);
+    line-height: 1.45;
+}
+
+.project-folder-confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: calc(var(--vera-space));
+}
+
+.project-folder-confirm-remove {
+    color: var(--vera-danger);
+}
+
+.project-folder-controls {
+    margin-top: calc(var(--vera-space) * 1.5);
+}
+
+.context-error {
+    margin: calc(var(--vera-space)) 0 0;
+    color: var(--vera-danger);
+    font-size: var(--vera-font-size-label);
+    line-height: 1.4;
 }
 
 .project-pinned-drop {
@@ -500,6 +585,25 @@
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
     border-bottom: thin solid var(--vera-border);
+}
+
+.project-files-location {
+    display: flex;
+    gap: calc(var(--vera-space));
+    align-items: center;
+    padding: 0 calc(var(--vera-space) * 1.5) calc(var(--vera-space));
+    font-size: var(--vera-font-size-label);
+}
+
+.project-files-back {
+    flex: none;
+}
+
+.project-files-breadcrumb {
+    overflow: hidden;
+    color: var(--vera-text-dim);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .project-file-list {
@@ -563,6 +667,50 @@
     white-space: nowrap;
 }
 
+.project-files-pager {
+    display: flex;
+    border-bottom: thin solid var(--vera-border);
+}
+
+.project-files-page {
+    flex: 1;
+    padding: calc(var(--vera-space) * 1.25);
+    color: var(--vera-text-dim);
+    font: inherit;
+    font-size: var(--vera-font-size-label);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+
+.project-files-page + .project-files-page {
+    border-left: thin solid var(--vera-border);
+}
+
+.project-files-page:hover:not(:disabled) {
+    color: var(--vera-text);
+    background: var(--vera-surface-hover);
+}
+
+.project-files-page:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.project-files-note {
+    line-height: 1.45;
+}
+
+.project-files-link {
+    padding: 0;
+    color: var(--vera-text);
+    font: inherit;
+    text-decoration: underline;
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
 .context-muted {
     margin: calc(var(--vera-space)) 0;
     color: var(--vera-text-dim);
@@ -606,6 +754,39 @@
     outline: thin solid var(--vera-focus);
 }
 
+.project-start-error {
+    margin: calc(var(--vera-space) * 1.5) 0 0;
+    color: var(--vera-danger);
+    font-size: var(--vera-font-size-label);
+}
+
 .turn > .user-forwarded-thread {
     margin: calc(var(--vera-space) * 2.5) 0 calc(var(--vera-space) * 0.5);
+}
+
+/* The relay label and the ready notice are buttons; they keep the label's look. */
+button.user-forwarded-thread,
+.thread-link {
+    padding: 0;
+    font: inherit;
+    font-size: inherit;
+    text-align: left;
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+button.user-forwarded-thread:hover,
+.thread-link:hover {
+    text-decoration: underline;
+}
+
+button.user-forwarded-thread:focus-visible,
+.thread-link:focus-visible {
+    outline: thin solid var(--vera-focus);
+}
+
+.thread-ready .thread-link {
+    color: var(--vera-text);
+    font-weight: 600;
 }

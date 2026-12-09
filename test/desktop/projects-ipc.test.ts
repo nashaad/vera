@@ -4,7 +4,18 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { parseOwnedSessions, parseProjectCreate, parseProjectDescription, parseProjectList, parseProjectRecord, type ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
+import {
+    parseOwnedSessions,
+    parseProjectCreate,
+    parseProjectDescription,
+    parseProjectFiles,
+    parseProjectFolders,
+    parseProjectList,
+    parseProjectRecord,
+    parseProjectRoots,
+    type ProjectFilesPage,
+    type ProjectSummary,
+} from "../../clients/ui/src/protocol/projects.ts";
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
 const listeners = new Map<string, (...args: unknown[]) => unknown>();
@@ -87,7 +98,7 @@ async function hostSocket(respond: (request: Record<string, unknown>, socket: So
     };
 }
 
-test("@core project requests accept list, get, create, add-folder, remove-folder, owned-sessions, get-description and a small plain body", () => {
+test("@core project requests accept list, get, create, add-folder, remove-folder, owned-sessions, get-description, list-files and a small plain body", () => {
     expect(isProjectRequest("owned-sessions", { session_ids: ["a"], within: 200 })).toBe(true);
     expect(isProjectRequest("get-description", { project_id: "project-1" })).toBe(true);
     expect(isProjectRequest("owned-sessions", [])).toBe(false);
@@ -96,6 +107,13 @@ test("@core project requests accept list, get, create, add-folder, remove-folder
     expect(isProjectRequest("create", { title: "Crow chart", ask: "Plot the route", folders: ["/tmp/crow"] })).toBe(true);
     expect(isProjectRequest("add-folder", { project_id: "project-1", folder: "/tmp/crow" })).toBe(true);
     expect(isProjectRequest("remove-folder", { project_id: "project-1", folder: "/tmp/crow" })).toBe(true);
+    expect(isProjectRequest("list-files", { project_id: "project-1", limit: 50 })).toBe(true);
+    expect(isProjectRequest("list-files", {
+        project_id: "project-1",
+        folder: "/tmp/crow/web",
+        cursor: { modified_at: 7, name: "plan.md" },
+    })).toBe(true);
+    expect(isProjectRequest("list-roots", { project_id: "project-1" })).toBe(true);
     expect(isProjectRequest("delete", { id: "project-1" })).toBe(false);
     expect(isProjectRequest("list", [])).toBe(false);
     expect(isProjectRequest("list", { query: "x".repeat(70 * 1024) })).toBe(false);
@@ -136,6 +154,65 @@ test("@core project description parser bounds text, version and time", () => {
     expect(parseProjectDescription({ text: "x", version: "v".repeat(129), updated_at: 0 })).toBeUndefined();
     expect(parseProjectDescription({ text: "x", version: "v", updated_at: -1 })).toBeUndefined();
     expect(parseProjectDescription(null)).toBeUndefined();
+});
+
+test("@core project folders parser keeps the list bounded and absolute", () => {
+    expect(parseProjectFolders({ folders: ["/tmp/crow"], updated_at: 5 }))
+        .toEqual({ folders: ["/tmp/crow"], updated_at: 5 });
+    expect(parseProjectFolders({ folders: ["/tmp/crow", "/tmp/crow"], updated_at: 5 }))
+        .toEqual({ folders: ["/tmp/crow"], updated_at: 5 });
+    expect(parseProjectFolders({ folders: ["relative"], updated_at: 5 })).toBeUndefined();
+    expect(parseProjectFolders({ folders: Array.from({ length: 33 }, (_, index) => `/tmp/${index}`), updated_at: 5 }))
+        .toBeUndefined();
+    expect(parseProjectFolders({ updated_at: 5 })).toBeUndefined();
+    expect(parseProjectFolders({ folders: ["/tmp/crow"] })).toBeUndefined();
+    expect(parseProjectFolders(null)).toBeUndefined();
+});
+
+test("@core project files parser bounds entries, names and cursors", () => {
+    const page: ProjectFilesPage = {
+        folder: "/Users/nash/Lab",
+        root: "/Users/nash/Lab",
+        files: [
+            { name: "notes", kind: "folder", size: 0, modified_at: 10 },
+            { name: "plan.md", kind: "file", size: 12, modified_at: 9 },
+        ],
+        total: 2,
+        next_cursor: { modified_at: 9, name: "plan.md" },
+        truncated: false,
+    };
+    expect(parseProjectFiles(page)).toEqual(page);
+    expect(parseProjectFiles({ ...page, folder: "relative" })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, root: undefined })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, files: [{ ...page.files[1], kind: "link" }] })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, files: [{ ...page.files[1], name: "a/b.md" }] })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, files: [{ ...page.files[1], name: "a\\b.md" }] })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, files: [{ ...page.files[1], name: "." }] })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, files: [{ ...page.files[1], name: ".." }] })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, files: [{ ...page.files[1], name: "a\0.md" }] })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, files: [{ ...page.files[1], size: -1 }] })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, files: Array.from({ length: 101 }, () => page.files[1]) })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, total: 20_001 })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, total: 1 })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, next_cursor: { modified_at: -1, name: "plan.md" } })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, next_cursor: { modified_at: 1, name: "a/b.md" } })).toBeUndefined();
+    expect(parseProjectFiles({ ...page, truncated: "no" })).toBeUndefined();
+    expect(parseProjectFiles(null)).toBeUndefined();
+});
+
+test("@core project roots parser keeps names and absolute paths", () => {
+    expect(parseProjectRoots({ roots: [
+        { name: "web", path: "/Users/nash/Projects/crow/web", kind: "folder" },
+        { name: "files", path: "/Users/nash/Projects/crow/files", kind: "files" },
+    ] })).toEqual({ roots: [
+        { name: "web", path: "/Users/nash/Projects/crow/web", kind: "folder" },
+        { name: "files", path: "/Users/nash/Projects/crow/files", kind: "files" },
+    ] });
+    expect(parseProjectRoots({ roots: [{ name: "web", path: "relative", kind: "folder" }] })).toBeUndefined();
+    expect(parseProjectRoots({ roots: [{ name: "web", path: "/tmp/web", kind: "link" }] })).toBeUndefined();
+    expect(parseProjectRoots({ roots: [{ name: "", path: "/tmp/web", kind: "folder" }] })).toBeUndefined();
+    expect(parseProjectRoots({ roots: Array.from({ length: 34 }, (_, index) => ({ name: `r${index}`, path: `/tmp/${index}`, kind: "folder" })) })).toBeUndefined();
+    expect(parseProjectRoots(null)).toBeUndefined();
 });
 
 test("@core coordinator start IPC maps ready, failure, and missing host replies", async () => {

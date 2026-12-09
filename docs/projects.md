@@ -47,7 +47,8 @@ folder. The token is not a record: `list`, `get` and the scan ignore it.
 `create` makes the project folder, `files/`, `plan.md`, `description.md`, then
 `project.json` last. If the record write fails, the folder is removed. `files/`
 is where the project works when it lists no folders, and where its own files
-live. `plan.md`
+live. It is also a file root in the desktop: each listed folder is a root, and
+`files/` is one only while it holds something. `plan.md`
 starts with a `# Plan` heading and an `## Open questions` section, and the store
 never rewrites a plan that already exists. `description.md` starts with
 `## Goals`, `## Scope`, `## Budget` and `## Decisions`, in that order, with no
@@ -183,6 +184,8 @@ scripts. Other extensions cannot call these handlers.
 | `set-description` | `{ project_id, text, base_version }` | `{ version, updated_at }` |
 | `for-session` | `{ session_id }` | `{ project: { id, title, role, folder, files, folders, plan_path } }` or `{ project: null }` |
 | `for-project` | `{ project_id }` | `{ project: { id, title, folder, files, folders, plan_path } }` or `{ project: null }` |
+| `list-roots` | `{ project_id }` | `{ roots: [{ name, path, kind }] }` |
+| `list-files` | `{ project_id, folder?, cursor?, limit? }` | `{ folder, root, files, total, next_cursor, truncated }` |
 | `owned-sessions` | `{ session_ids, within? }` | `{ owned }` |
 
 `list` orders by `updated_at` descending, then `id` descending. The cursor is
@@ -234,6 +237,39 @@ unknown session returns `{ project: null }`.
 `for-project` is the project half: `{ project_id }` returns the project's id,
 title, folder, `files`, `folders` and `plan_path`, or `{ project: null }`.
 
+`list-roots` lists each listed folder in the order it is stored, named by its
+basename, with `kind: "folder"`, then the project's own `files/` directory as
+`kind: "files"` only when that directory holds at least one entry other than
+`.DS_Store`. The check reads at most 20,000 entries and stops there, so a
+directory past that reads as empty. The Context table sorts the roots by name
+after the artifacts, because a root has no edited time. `path` is absolute and
+canonical. Two folders with the same basename appear as two roots with the same
+name and different paths.
+
+`list-files` reads one root. Without `folder` it reads the project's own
+`files/` directory. With `folder`, it reads that directory when it is inside a
+listed folder or inside `files/`; any other path is refused with 400, and a
+missing path with 409. `root` in the reply is the project root that contains
+the listed folder, so a caller can pass it to a file read for containment.
+Each row holds `{ name, kind, size, modified_at }`, where `kind` is `file` or
+`folder`. The store reads the directory in the order it returns entries and
+keeps the first 20,000 listable entries. It stops there, sorts those by
+`modified_at` descending and then name ascending, and pages from that list. The
+order is newest first among the entries read: an entry the scan never reached
+is not listed, so a directory above the cap can hide a newer entry that the
+directory returned later. `limit` is 50 by default and clamped to 100.
+`truncated` is true when more listable entries remained after the stop; `total`
+then counts the 20,000 entries read. The scan still reads the rest of the
+directory to set `truncated`, but entries past the stop are never listed. `next_cursor` is `{ modified_at, name }` for the next page or
+null. `.DS_Store` and entries that are neither a regular file nor a directory
+are left out. An entry whose real path leaves the root is skipped: a symlink to
+a file or folder outside the root is not listed, while a symlink whose target
+stays inside the root is listed normally. A listed folder that is itself a
+symlink to an outside directory is refused with 400. A missing `files/`
+directory reads as empty; one the host cannot read is 409. An unknown project
+is 404. A cursor whose name is `.`, `..`, contains `/`, `\` or NUL, or whose
+timestamp is in the future is refused with 400.
+
 `get-description` returns the description text, its content hash as `version`,
 and the project's `updated_at`. `set-description` returns the new hash and the
 project's `updated_at`.
@@ -244,7 +280,9 @@ project's `updated_at`.
 `{ project_id }`. It creates a full session with the
 `coordinator` agent, titled after the project, and runs it in the project's
 first listed folder. A project with no folders runs its coordinator in the
-project's `files/` directory, which the host creates if needed. A second
+project's `files/` directory, which the host creates if needed. The workspace is
+chosen when the session starts: adding or removing a folder later does not move
+an existing coordinator, and no migration moves one. A second
 coordinator on the same project is titled `<title> 2`, a third `<title> 3`. The session is added to the
 record with role `coordinator`, and the coordinator's session gets a permission
 grant for each listed folder, so `start_thread` needs no approval for a listed
@@ -517,15 +555,39 @@ that thread is focused instead of duplicated. `+` opens the pane picker, and
 those panes follow the selected thread, or the coordinator when no thread is
 selected; a `Following: <title>` line says which.
 
-Context shows the project description as an Instructions card, a Pinned area
-marked `Drop files to pin`, which does not accept files yet, and a table of the
-project's artifacts with name and last edited time. Opening an artifact opens
-its page in the right pane. The project's folders are not listed.
+Context shows the project description as an Instructions card, then Folders.
+Each folder row shows the path shortened with the home folder as `~` and the
+full path on hover; clicking the path reveals the folder in Finder. Remove asks
+for confirmation and says that the project's permission to start threads there
+is revoked now, running threads are not stopped, and new threads there need
+approval. Add folder opens the folder picker and adds the result. With no
+folders, the section says the project works in its own files folder and offers
+Add folder. A failed add or remove shows the message in the section. The list
+holds up to 32 folders.
+
+Below a Pinned area marked `Drop files to pin`, which does not accept files
+yet, the table lists the project's artifacts and then one row per file root:
+each listed folder, named by its basename with the full path on hover, and the
+project's own `files/` folder only when it holds something. Clicking a root
+reads that folder one level at a time; a folder row inside it goes one level
+deeper, and Back returns one level, then to the root list. The table holds one
+page of up to 50 entries at a time; Next page and Previous page replace it and
+read that page again. Rows are newest first among the entries read. A directory
+with more than 20,000 entries ends its last page with `The list is partial: this
+folder has more than 20,000 entries. Only the first 20,000 read are listed,
+newest first among them.` and a link that reveals the folder in Finder. A missing
+folder reads as empty, and an unreadable one shows a message in the table.
+Clicking an artifact opens its page in the right pane. Clicking a file opens it
+in the Files pane.
 
 A coordinator message that starts or messages a thread carries a small
-`> <thread>` label. A project with no thread yet shows a greeting, `Make a
-plan` and `Pick up recent work` starter buttons that fill the composer without
-sending, and a `No threads yet.` empty state in Threads.
+`> <thread>` label; clicking it opens that thread in the right pane, as does
+the bold thread name in `The new thread is ready: **X**.`. A project with no
+thread yet shows a greeting, `Make a
+plan`, `Add a folder` and `Pick up recent work` starters. The first and third
+fill the composer without sending. `Add a folder` opens the folder picker, adds
+the folder to the project and leaves the composer alone; a failed add shows its
+message under the starters. The right pane shows `No threads yet.` in Threads.
 
 A session-only Artifacts page asks `session-tabs?newest=1`, replaces the URL
 with the newest artifact's name and shows it. With no artifacts it shows
@@ -550,6 +612,9 @@ artifact_write.`
 | description `base_version` | 64 lowercase hex characters, or `oversized` for an oversized file | 400 when malformed or when `oversized` does not apply, 409 when stale or the file is oversized |
 | whole record | 2 MiB serialized | 413 and the file is unchanged |
 | list page | 50 by default, 100 maximum | a larger `limit` is clamped to 100 |
+| file list page | 50 by default, 100 maximum | a larger `limit` is clamped to 100 |
+| project files scan | 20,000 entries per directory | `truncated` is true when more remain; entries past the stop are never listed, and the sort is newest first among the first 20,000 read |
+| file cursor name | 1 to 1,024 characters, no `/`, `\` or NUL | 400; a future timestamp is also 400 |
 | query | 200 bytes | 400 |
 
 Every limit is checked before the write, so a refused request changes nothing:
@@ -568,7 +633,7 @@ left out; title, ask and `by` length are not checked. If the host lists 201
 projects and the dropped one is past the loaded 200, the cap line still reads
 `of 201`.
 `list` also refuses a bad query, cursor or limit with 400, and `create`,
-`update`, `add-folder`, `remove-folder`, `add-session`, `set-values` and `set-description` refuse bad fields
+`update`, `add-folder`, `remove-folder`, `add-session`, `set-values`, `list-roots`, `list-files` and `set-description` refuse bad fields
 with 400. A stale description `base_version` is 409 with the message
 `stale description version: ...`; an in-process caller also gets the code
 `stale_description_version`, while a socket caller sees only the message. An

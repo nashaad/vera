@@ -186,7 +186,7 @@ export function useHostConnection(log: OutputLog): HostConnection {
                 if (restoreTailLength > 0) {
                     restoreTailLengthRef.current = restoreTailLength;
                 }
-                void bridge.readFilePreview(sessionCachePath(event.home)).then((file) => {
+                void bridge.readFilePreview(sessionCachePath(event.home), event.home).then((file) => {
                     if (generationRef.current !== generation || !file.ok || file.cut) return;
                     try {
                         const rows = parseSessionCache(JSON.parse(file.text));

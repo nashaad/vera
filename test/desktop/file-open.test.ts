@@ -5,9 +5,18 @@ import { reduceLayout, type LayoutAction } from "../../clients/ui/src/layout/red
 import { resolveLayout } from "../../clients/ui/src/layout/resolve.ts";
 import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
 import { CORE_CONTAINERS, registerCoreContributions } from "../../clients/ui/src/registry/core.ts";
+import {
+    clearProjectView,
+    projectPanelState,
+    selectProjectPanel,
+    selectProjectView,
+} from "../../clients/ui/src/projects/selection.ts";
 import { clearFileOpenForTest, firstNewSideLine, openFileInFiles, requestFileOpen, subscribeFileOpen } from "../../clients/ui/src/session/fileOpen.ts";
 
-afterEach(() => clearFileOpenForTest());
+afterEach(() => {
+    clearFileOpenForTest();
+    clearProjectView();
+});
 
 describe("file open requests", () => {
     test("delivers the requested path and line to current subscribers", () => {
@@ -65,6 +74,31 @@ describe("file open requests", () => {
         expect(state.panes.rightPane.active).toBe(filesTab);
         expect(actions.at(-1)).toEqual({ type: "activateContainer", container: CORE_CONTAINERS.files });
         unsubscribe();
+    });
+
+    test("closes the project panel so a file click is not hidden behind it", () => {
+        selectProjectView({
+            id: "proj_00000000000000000000000000",
+            title: "Crow chart",
+            created_at: 0,
+            updated_at: 0,
+            session_count: 1,
+            coordinator_count: 1,
+        }, "coordinator-a");
+        selectProjectPanel("coordinator-a", "context", "tab-a");
+        expect(projectPanelState()).toBeDefined();
+
+        const registry = new ContributionRegistry();
+        registerCoreContributions(registry);
+        const contributions = registry.snapshot();
+        const state = reduceLayout(defaultLayout(), { type: "openTab", container: CORE_CONTAINERS.files }, contributions);
+
+        openFileInFiles({
+            layout: resolveLayout(state, contributions),
+            dispatch: () => {},
+        }, "coordinator-a", "/repo/file.ts");
+
+        expect(projectPanelState()).toBeUndefined();
     });
 
     test("targets the first hunk with new-side lines", () => {

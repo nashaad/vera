@@ -13,6 +13,8 @@ export const MAX_RECORD_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 100;
 export const MAX_QUERY_BYTES = 200;
+export const MAX_FILE_ENTRIES = 20_000;
+export const MAX_FILE_NAME_BYTES = 1_024;
 
 export const VALUE_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const MAX_OWNED_LOOKUP_IDS = 100;

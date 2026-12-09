@@ -534,7 +534,8 @@ export interface DesktopBridge {
     // One level of a folder on this machine, read by the window rather than the host.
     listFolder(folder: string): Promise<FolderListing>;
     // The start of a text file on this machine, read by the window rather than the host.
-    readFilePreview(path: string): Promise<FilePreview>;
+    // With a root, a path whose real path leaves it is refused.
+    readFilePreview(path: string, root?: string): Promise<FilePreview>;
     // Reads a whole file for editing only when the host says it belongs to this session.
     readFileForEdit(agentId: string, path: string): Promise<FileEditRead>;
     // Saves a draft when the disk revision still matches; never overwrites a changed file.

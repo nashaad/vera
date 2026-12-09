@@ -1,4 +1,5 @@
 import { CORE_CONTAINERS } from "../registry/core.ts";
+import { clearProjectPanel } from "../projects/selection.ts";
 import type { WorkbenchApi } from "../workbench/context.tsx";
 import { revealContainer } from "../workbench/reveal.ts";
 
@@ -37,6 +38,9 @@ export function openFileInFiles(
     path: string,
     line?: number,
 ): void {
+    // The project panel sits over the pane at the tab it was opened from; a file click that
+    // activates that same tab would leave the panel in front and look like nothing happened.
+    clearProjectPanel();
     requestFileOpen(sessionId, path, line);
     revealContainer(workbench, CORE_CONTAINERS.files);
 }

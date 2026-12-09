@@ -81,7 +81,7 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
         if (!visible || editing) return;
         let current = true;
         void Promise.all([
-            bridge.readFilePreview(path),
+            bridge.readFilePreview(path, folder),
             bridge.readFileChanges(folder, pathUnder(folder, path)).catch(() => null),
         ]).then(([preview, changes]) => {
             if (current) setShown({ path, preview, changes: changes ?? [] });

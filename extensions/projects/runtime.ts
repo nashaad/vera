@@ -2,14 +2,22 @@ import type { JsonValue } from "../../src/sdk/json.ts";
 import type { ProjectsRequestName } from "./request-names.ts";
 import { ProjectStore, isJsonValue, type ProjectStoreOptions } from "./store.ts";
 import { ProjectRefusal } from "./store/refusal.ts";
-import type { ProjectCursor, SessionRole, SetValueInput } from "./types.ts";
-import { MAX_BY_BYTES, MAX_FOLDERS, MAX_OWNED_LOOKUP_IDS, MAX_PROJECTS, MAX_QUERY_BYTES, VALUE_KEY } from "./limits.ts";
+import type { ProjectCursor, ProjectFileCursor, SessionRole, SetValueInput } from "./types.ts";
+import {
+    MAX_BY_BYTES,
+    MAX_FILE_NAME_BYTES,
+    MAX_FOLDERS,
+    MAX_OWNED_LOOKUP_IDS,
+    MAX_PROJECTS,
+    MAX_QUERY_BYTES,
+    VALUE_KEY,
+} from "./limits.ts";
 import { isProjectId, isSessionId } from "./ids.ts";
 
-type ProjectsHandler = (payload: JsonValue | undefined) => JsonValue;
+type ProjectsHandler = (payload: JsonValue | undefined) => JsonValue | Promise<JsonValue>;
 
 export interface ProjectsRuntime {
-    handle(name: ProjectsRequestName, payload: JsonValue | undefined): JsonValue;
+    handle(name: ProjectsRequestName, payload: JsonValue | undefined): JsonValue | Promise<JsonValue>;
     dispose(): void;
 }
 
@@ -122,6 +130,36 @@ export function openProjects(profile: string, options: ProjectStoreOptions = {})
         const projectId = projectIdField(inputOf(payload), "project_id");
         return store.forProject(projectId) as unknown as JsonValue;
     });
+    register("list-roots", async (payload) => {
+        const projectId = projectIdField(inputOf(payload), "project_id");
+        return await store.listRoots({ projectId }) as unknown as JsonValue;
+    });
+    register("list-files", async (payload) => {
+        const input = inputOf(payload);
+        const projectId = projectIdField(input, "project_id");
+        let folder: string | undefined;
+        if (input.folder !== undefined && input.folder !== null) {
+            if (typeof input.folder !== "string") throw new ProjectRefusal("invalid folder", 400);
+            folder = input.folder;
+        }
+        let cursor: ProjectFileCursor | undefined;
+        if (input.cursor !== undefined && input.cursor !== null) {
+            const value = record(input.cursor);
+            if (!isTimestamp(value.modified_at) || !isFileName(value.name)
+                || value.modified_at > Date.now()) {
+                throw new ProjectRefusal("invalid file cursor", 400);
+            }
+            cursor = { modified_at: value.modified_at, name: value.name };
+        }
+        let limit: number | undefined;
+        if (input.limit !== undefined && input.limit !== null) {
+            if (typeof input.limit !== "number" || !Number.isSafeInteger(input.limit) || input.limit < 1) {
+                throw new ProjectRefusal("invalid limit", 400);
+            }
+            limit = input.limit;
+        }
+        return await store.listFiles({ projectId, folder, cursor, limit }) as unknown as JsonValue;
+    });
     register("owned-sessions", (payload) => {
         const input = inputOf(payload);
         const ids = input.session_ids;
@@ -223,4 +261,15 @@ function folderList(value: unknown): readonly string[] | undefined {
 
 function isTimestamp(value: unknown): value is number {
     return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isFileName(value: unknown): value is string {
+    return typeof value === "string"
+        && value.length > 0
+        && value !== "."
+        && value !== ".."
+        && !value.includes("/")
+        && !value.includes("\\")
+        && !value.includes("\0")
+        && byteLength(value) <= MAX_FILE_NAME_BYTES;
 }

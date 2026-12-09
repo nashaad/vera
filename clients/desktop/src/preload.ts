@@ -229,7 +229,7 @@ const bridge: DesktopBridge = {
         return changes === null || Array.isArray(changes) ? changes as FileLineChange[] | null : null;
     },
     listFolder: async (folder: string) => (await ipcRenderer.invoke(CHANNELS.folderList, folder)) as FolderListing,
-    readFilePreview: async (path: string) => (await ipcRenderer.invoke(CHANNELS.fileRead, path)) as FilePreview,
+    readFilePreview: async (path: string, root?: string) => (await ipcRenderer.invoke(CHANNELS.fileRead, path, root)) as FilePreview,
     readFileForEdit: async (agentId: string, path: string) =>
         (await ipcRenderer.invoke(CHANNELS.fileEditRead, agentId, path)) as FileEditRead,
     saveFileEdit: async (agentId: string, path: string, revision: string, text: string) =>
