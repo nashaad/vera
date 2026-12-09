@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { WorkRowFacts } from "../protocol/client.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
+import type { SessionRow } from "../protocol/sessions.ts";
 import { fetchWorkDetails, type GetWorkRows, type WorkDetails } from "../state/useWorkDetails.ts";
-import { PROJECT_THREAD_PAGE, projectCoordinator, projectThreads } from "./threadRows.ts";
+import type { ProjectView } from "./selection.ts";
+import { PROJECT_THREAD_PAGE, projectCoordinator, projectThreads, threadTitleLookup } from "./threadRows.ts";
 
 interface CachedName {
     readonly projectId: string;
@@ -155,4 +157,54 @@ export function useProjectNames(input: ProjectNamesInput): WorkDetails {
     }, [projects, expanded, threadLimits, loaded, attached, request]);
 
     return details;
+}
+
+const NO_DETAILS: WorkDetails = {};
+
+export interface OpenThreadTitlesInput {
+    readonly view: ProjectView | undefined;
+    readonly coordinatorId: string;
+    readonly rows: readonly SessionRow[] | undefined;
+    readonly attached: boolean;
+    readonly request: GetWorkRows;
+}
+
+// Names for the open coordinator's threads. The loaded rows cover most of them; the rest are read
+// once per project so a relay label can show a title from a page the sidebar has not loaded.
+export function useOpenThreadTitles(input: OpenThreadTitlesInput): (threadId: string) => string | undefined {
+    const { view, coordinatorId, rows, attached, request } = input;
+    const missing = useMemo(() => {
+        if (view === undefined || view.coordinatorId !== coordinatorId) return [];
+        const name = new Map((rows ?? []).map((row) => [row.id, row.name] as const));
+        return projectThreads(view.project)
+            .map((thread) => thread.id)
+            .filter((id) => {
+                const loaded = name.get(id);
+                return loaded === undefined || loaded === "";
+            });
+    }, [view, coordinatorId, rows]);
+    const idsKey = JSON.stringify(missing);
+    const [details, setDetails] = useState<WorkDetails>(NO_DETAILS);
+    useEffect(() => {
+        if (!attached || idsKey === "[]") {
+            setDetails((current) => Object.keys(current).length === 0 ? current : NO_DETAILS);
+            return;
+        }
+        const requested = JSON.parse(idsKey) as string[];
+        let active = true;
+        const controller = new AbortController();
+        void (async () => {
+            try {
+                const next = await fetchWorkDetails(requested, request, () => active, controller.signal);
+                if (active) setDetails(next);
+            } catch {
+                if (active) setDetails(NO_DETAILS);
+            }
+        })();
+        return () => {
+            active = false;
+            controller.abort();
+        };
+    }, [idsKey, attached, request]);
+    return useMemo(() => threadTitleLookup(rows ?? [], details), [rows, details]);
 }

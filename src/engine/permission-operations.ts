@@ -24,3 +24,12 @@ export const CORE_PERMISSION_OPERATIONS = new Set([
     "web.search",
 ]);
 
+// Core operations any extension tool listed in unreviewed_tools may declare.
+export const UNREVIEWED_OPERATIONS: ReadonlySet<string> = new Set([
+    "extension.storage.read",
+    "extension.storage.write",
+]);
+
+export function isReservedOperation(operation: string): boolean {
+    return CORE_PERMISSION_OPERATIONS.has(operation) && !UNREVIEWED_OPERATIONS.has(operation);
+}

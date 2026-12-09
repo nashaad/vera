@@ -18,9 +18,9 @@ interface UserMessageProps {
 }
 
 export function forwardedLabel(from: string | undefined): ReactNode {
-    return from === PROJECT_CHAT_FORWARDED_SOURCE
-        ? <div className="user-forwarded">Forwarded from project chat</div>
-        : null;
+    if (from === PROJECT_CHAT_FORWARDED_SOURCE) return <div className="user-forwarded">Forwarded from project chat</div>;
+    // Any other source names the thread a relayed message came from.
+    return from === undefined || from === "" ? null : <div className="user-forwarded user-forwarded-thread" title={from}>{`> ${from}`}</div>;
 }
 
 export function UserMessage({ block, first, busy, controls, state: current, actionPending }: UserMessageProps) {

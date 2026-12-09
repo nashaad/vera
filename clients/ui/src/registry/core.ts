@@ -50,7 +50,7 @@ export interface PaneKind {
 export const PANE_KINDS: readonly PaneKind[] = [
     { id: ROUTE_PANE_KIND, title: "Page", icon: "files" },
     { id: SETTINGS_PANE_KIND, title: "Settings", icon: "settings", maxTabs: 1 },
-    { id: CORE_CONTAINERS.context, title: "Context", icon: "context", maxTabs: 1 },
+    { id: CORE_CONTAINERS.context, title: "Context window", icon: "context", maxTabs: 1 },
     { id: CORE_CONTAINERS.review, title: "Review", icon: "review" },
     { id: CORE_CONTAINERS.changes, title: "Changes", icon: "changes" },
     { id: CORE_CONTAINERS.plan, title: "Plan", icon: "plan" },

@@ -22,6 +22,8 @@ export interface ProjectRecord {
     readonly id: string;
     readonly title: string;
     readonly ask: string;
+    // Absolute paths, deduped, in the order they were added.
+    readonly folders: readonly string[];
     readonly created_at: number;
     readonly updated_at: number;
     readonly sessions: readonly ProjectSession[];
@@ -79,7 +81,11 @@ export interface SessionPlan {
         readonly id: string;
         readonly title: string;
         readonly role: SessionRole;
+        // The project's storage folder inside the Vera home.
         readonly folder: string;
+        // Where a project with no folders keeps its own files.
+        readonly files: string;
+        readonly folders: readonly string[];
         readonly plan_path: string;
     } | null;
 }
@@ -88,6 +94,8 @@ export interface ProjectPlan {
     readonly id: string;
     readonly title: string;
     readonly folder: string;
+    readonly files: string;
+    readonly folders: readonly string[];
     readonly plan_path: string;
 }
 

@@ -1,9 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { isAbsolute, join, resolve } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 import type { ModelMessage } from "../../model/types.ts";
-import { PROJECT_CHAT_FORWARDED_SOURCE } from "../../model/forwarded-source.ts";
-import { SessionStore } from "../../store/session-store.ts";
+import {
+    PROJECT_CHAT_FORWARDED_SOURCE,
+    type ForwardedPrompt,
+} from "../../model/forwarded-source.ts";
+import { SessionStore, type SessionMessageEntry } from "../../store/session-store.ts";
+import {
+    ImageAttachmentService,
+    readSessionImageContent,
+} from "../../attachments/service.ts";
+import { IMAGE_ATTACHMENT_LIMITS } from "../../attachments/image.ts";
 import { canonicalPermissionPath } from "../../engine/workspace-scope.ts";
 import type { ToolOutput } from "../../tools/types.ts";
 import type {
@@ -23,13 +32,27 @@ const RECENT_ENTRY_LIMIT = 500;
 const RECENT_TEXT_BYTES = 4_096;
 const RECENT_TOTAL_BYTES = 16_384;
 const MESSAGE_PAGE_BYTES = 32_768;
-const MAX_FORWARDED_BYTES = 32_768;
+const PERSON_MESSAGE_FAILURE = "The person's message could not be attached.";
+
+interface PersonTurnMessage {
+    readonly id: string;
+    readonly content: string;
+    readonly attachmentIds: readonly string[];
+}
+
+// A person message is forwarded to a thread once per turn, however many times the coordinator writes to it.
+const forwardedTurns = new WeakMap<SessionStore, {
+    readonly messageId: string;
+    readonly threads: Set<string>;
+}>();
 
 interface ProjectSessionPlan {
     readonly id: string;
     readonly title: string;
     readonly role: "coordinator" | "thread";
     readonly folder: string;
+    readonly files: string;
+    readonly folders: readonly string[];
     readonly plan_path: string;
 }
 
@@ -90,18 +113,20 @@ async function startThread(
     const caller = await coordinatorPlan(registry, callerId, signal);
     const callerEntry = registry.agents.get(callerId);
     if (callerEntry === undefined) return failure("This session is not a project coordinator.");
-    const forwarded = await checkedForwarded(
-        callerEntry.store,
-        effect.forwarded,
-    );
-    if (forwarded === false) {
-        return failure("forwarded must be the person's exact words from this conversation.");
+    let person: PersonTurnMessage | undefined;
+    try {
+        person = await personTurnMessage(callerEntry.store);
+    } catch {
+        return failure(PERSON_MESSAGE_FAILURE);
     }
+    const folders = caller.folders ?? [];
+    const files = caller.files ?? callerEntry.store.header.cwd;
     const folder = effect.folder === undefined
-        ? callerEntry.store.header.cwd
-        : isAbsolute(effect.folder)
-            ? effect.folder
-            : resolve(callerEntry.store.header.cwd, effect.folder);
+        ? folders[0] ?? files
+        : resolve(callerEntry.store.header.cwd, effect.folder);
+    if (effect.folder === undefined && folders.length === 0) {
+        mkdirSync(folder, { recursive: true, mode: 0o700 });
+    }
     const threadId = randomUUID();
     // The caller's turn may have been cancelled; cleanup still has to run.
     const cleanup = new AbortController().signal;
@@ -153,15 +178,19 @@ async function startThread(
         const firstMessage = effect.brief.endsWith("\n")
             ? `${effect.brief}Project description: ${descriptionPath}`
             : `${effect.brief}\nProject description: ${descriptionPath}`;
+        const forwarded = person === undefined
+            ? undefined
+            : await forwardedPrompt(person, callerEntry.store, entry.store, threadId, signal);
         entry.agent.sendPrompt(
             firstMessage,
             false,
-            forwarded === undefined
-                ? undefined
-                : { content: forwarded, from: PROJECT_CHAT_FORWARDED_SOURCE },
+            forwarded,
             callerId,
             { descriptionPath },
         );
+        if (person !== undefined && forwarded !== undefined) {
+            markForwarded(callerEntry.store, person.id, threadId);
+        }
         return success(JSON.stringify({
             thread_id: threadId,
             plan_path: planPath,
@@ -174,7 +203,9 @@ async function startThread(
             session_id: threadId,
         }, cleanup).catch(() => undefined);
         return failure(
-            error instanceof Error && error.message.startsWith("Session workspace is unavailable:")
+            error instanceof Error
+                && (error.message.startsWith("Session workspace is unavailable:")
+                    || error.message === PERSON_MESSAGE_FAILURE)
                 ? error.message
                 : "The thread could not be started.",
         );
@@ -190,17 +221,13 @@ async function messageThread(
     const caller = await coordinatorPlan(registry, callerId, signal);
     const target = await threadPlan(registry, caller.id, effect.threadId, signal);
     if (target === undefined) return failure(`No thread ${effect.threadId} in this project.`);
-    if (effect.message === undefined && effect.forwarded === undefined) {
-        return failure("Give message or forwarded.");
-    }
     const callerEntry = registry.agents.get(callerId);
     if (callerEntry === undefined) return failure("This session is not a project coordinator.");
-    const forwarded = await checkedForwarded(callerEntry.store, effect.forwarded);
-    if (forwarded === false) {
-        return failure("forwarded must be the person's exact words from this conversation.");
-    }
-    if (effect.message === undefined && forwarded === undefined) {
-        return failure("Give message or forwarded.");
+    let person: PersonTurnMessage | undefined;
+    try {
+        person = await personTurnMessage(callerEntry.store);
+    } catch {
+        return failure(PERSON_MESSAGE_FAILURE);
     }
     let entry = registry.agents.get(effect.threadId);
     if (entry === undefined) {
@@ -209,17 +236,26 @@ async function messageThread(
         entry = registry.agents.get(effect.threadId);
         if (entry === undefined) return failure("The thread could not be resumed.");
     }
+    let forwarded: ForwardedPrompt | undefined;
     try {
+        forwarded = person === undefined
+            ? undefined
+            : await forwardedPrompt(person, callerEntry.store, entry.store, effect.threadId, signal);
         entry.agent.sendPrompt(
-            effect.message ?? "",
+            effect.message,
             false,
-            forwarded === undefined
-                ? undefined
-                : { content: forwarded, from: PROJECT_CHAT_FORWARDED_SOURCE },
-            effect.message === undefined ? undefined : callerId,
+            forwarded,
+            callerId,
         );
-    } catch {
-        return failure("The message could not be sent.");
+        if (person !== undefined && forwarded !== undefined) {
+            markForwarded(callerEntry.store, person.id, effect.threadId);
+        }
+    } catch (error) {
+        return failure(
+            error instanceof Error && error.message === PERSON_MESSAGE_FAILURE
+                ? error.message
+                : "The message could not be sent.",
+        );
     }
     // A closed value on a thread that just accepted a message is stale; clearing it is bookkeeping after the send.
     const cleanup = new AbortController().signal;
@@ -454,18 +490,87 @@ async function threadPlan(
         : undefined;
 }
 
-async function checkedForwarded(
-    store: SessionStore,
-    forwarded: string | undefined,
-): Promise<string | undefined | false> {
-    if (forwarded === undefined) return undefined;
-    if (Buffer.byteLength(forwarded, "utf8") > MAX_FORWARDED_BYTES) {
-        throw new Error(`forwarded must be at most ${MAX_FORWARDED_BYTES} bytes.`);
+async function personTurnMessage(store: SessionStore): Promise<PersonTurnMessage | undefined> {
+    const entry: SessionMessageEntry | undefined = await store.readOpenTurnStartMessage();
+    if (entry === undefined || !isPersonTurnStart(entry)) return undefined;
+    const content = messageText(entry.message);
+    const attachmentIds = entry.message.content.flatMap((part) =>
+        part.type === "image_attachment" ? [part.attachmentId] : []
+    );
+    if (content.length === 0 && attachmentIds.length === 0) {
+        throw new Error(PERSON_MESSAGE_FAILURE);
     }
-    const trimmed = forwarded.trim();
-    if (trimmed.length === 0) return false;
-    const prompts = await store.recentPersonPrompts(RECENT_PROMPT_LIMIT, RECENT_ENTRY_LIMIT);
-    return prompts.some((prompt) => prompt.includes(trimmed)) ? trimmed : false;
+    return { id: entry.id, content, attachmentIds };
+}
+
+function isPersonTurnStart(entry: SessionMessageEntry): boolean {
+    const message = entry.message;
+    return entry.deliveryId === undefined
+        && message.role === "user"
+        && message.internal !== true
+        && message.approvalUserText === undefined
+        && message.contextSource === undefined
+        && message.forwardedFrom === undefined
+        && message.sourceAgentId === undefined
+        && message.arrivedDuringTurn !== true;
+}
+
+async function forwardedPrompt(
+    person: PersonTurnMessage,
+    from: SessionStore,
+    to: SessionStore,
+    threadId: string,
+    signal: AbortSignal,
+): Promise<ForwardedPrompt | undefined> {
+    const current = forwardedTurns.get(from);
+    if (current?.messageId === person.id && current.threads.has(threadId)) return undefined;
+    let attachmentIds: readonly string[];
+    try {
+        attachmentIds = await copyPersonAttachments(from, to, person.attachmentIds, signal);
+    } catch {
+        throw new Error(PERSON_MESSAGE_FAILURE);
+    }
+    return {
+        content: person.content,
+        from: PROJECT_CHAT_FORWARDED_SOURCE,
+        ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
+    };
+}
+
+// Recorded only after the send succeeds, so a failed send can retry with the person's message.
+function markForwarded(from: SessionStore, messageId: string, threadId: string): void {
+    const current = forwardedTurns.get(from);
+    const state = current?.messageId === messageId
+        ? current
+        : { messageId, threads: new Set<string>() };
+    forwardedTurns.set(from, state);
+    state.threads.add(threadId);
+}
+
+async function copyPersonAttachments(
+    from: SessionStore,
+    to: SessionStore,
+    attachmentIds: readonly string[],
+    signal: AbortSignal,
+): Promise<readonly string[]> {
+    if (attachmentIds.length === 0) return [];
+    const known = new Set(to.attachmentRecords().map((record) => record.id));
+    const service = new ImageAttachmentService(to, IMAGE_ATTACHMENT_LIMITS);
+    const copied: string[] = [];
+    for (const id of attachmentIds) {
+        if (known.has(id)) {
+            copied.push(id);
+            continue;
+        }
+        const record = from.attachmentRecords().find((candidate) => candidate.id === id);
+        if (record === undefined) throw new Error(`Image attachment ${id} is not in this session`);
+        const content = await readSessionImageContent(from, id);
+        signal.throwIfAborted();
+        const stored = await service.attach(content.data, record.name, signal, record.source);
+        known.add(stored.id);
+        copied.push(stored.id);
+    }
+    return copied;
 }
 
 async function readSummary(

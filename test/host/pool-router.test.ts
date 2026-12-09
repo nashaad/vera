@@ -75,6 +75,8 @@ function endpoint(sessions: Map<string, RoutedSession>): SessionEndpoint {
         branchSyncDelta: async () => ({ status: "not_found" }),
         applyBranchSync: async () => ({ status: "not_found", turns: 0 }),
         facts: async (rows) => rows,
+        appendFolderGrants: async () => {},
+        revokeFolderGrant: async () => 0,
         search: async () => ({ results: [], truncated: false }),
         searchShard: async () => ({ results: [], truncated: false }),
         flush: async () => {},
@@ -1241,6 +1243,38 @@ test("the roster prefers each owner and omits stale copies", () => {
         (id) => id === "host" ? "host" : "w0",
     );
     expect(merged.map((item) => [item.id, item.live])).toEqual([["host", true], ["worker", true]]);
+});
+
+test("@core folder grant requests route each session to its owner", async () => {
+    const hostSessions = new Map([["coordinator", {
+        id: "coordinator", workspace: "/work", sessionPath: "/sessions/coordinator.jsonl",
+    }]]);
+    const workerSessions = new Map([["thread", {
+        id: "thread", workspace: "/work", sessionPath: "/sessions/thread.jsonl",
+    }]]);
+    const host = endpoint(hostSessions);
+    const worker = endpoint(workerSessions);
+    const calls: string[] = [];
+    host.appendFolderGrants = async (id, folders) => { calls.push(`host:grant:${id}:${folders.join(",")}`); };
+    worker.appendFolderGrants = async (id, folders) => { calls.push(`worker:grant:${id}:${folders.join(",")}`); };
+    host.revokeFolderGrant = async (id, folder) => { calls.push(`host:revoke:${id}:${folder}`); return 2; };
+    worker.revokeFolderGrant = async (id, folder) => { calls.push(`worker:revoke:${id}:${folder}`); return 3; };
+    const router = new HostRouter({
+        host, worker, hostSocket: "/host.sock", workerSocket: "/w0.sock", buildId: "test", keepResidentOwner: true,
+    });
+    router.observe("host", [...hostSessions.values()]);
+    router.observe("w0", [...workerSessions.values()]);
+
+    await router.appendFolderGrants("thread", ["/work/one", "/work/two"]);
+    await router.appendFolderGrants("coordinator", ["/work"]);
+    expect(await router.revokeFolderGrant("thread", "/work/one")).toBe(3);
+    expect(await router.revokeFolderGrant("coordinator", "/work")).toBe(2);
+    expect(calls).toEqual([
+        "worker:grant:thread:/work/one,/work/two",
+        "host:grant:coordinator:/work",
+        "worker:revoke:thread:/work/one",
+        "host:revoke:coordinator:/work",
+    ]);
 });
 
 test("project context requests route each session to its owner", async () => {

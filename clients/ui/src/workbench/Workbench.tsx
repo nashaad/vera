@@ -3,6 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "
 import { TitleBar } from "../components/TitleBar.tsx";
 import { ArcTaskTitleContext, arcTaskTitleFallback } from "../pages/arc/task/ArcTaskTitleContext.ts";
 import { useRouter } from "../pages/router.tsx";
+import { ProjectViewSync } from "../projects/ProjectViewSync.tsx";
 import { routeTitle, sameRoute } from "../pages/routes.ts";
 import { useActiveSession } from "../session/activeSession.ts";
 import { LOCATION_SIZES, MAIN_MIN_WIDTH, type LocationId } from "../layout/model.ts";
@@ -77,6 +78,7 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
     return (
         <ArcTaskTitleContext.Provider value={updateArcTitle}><div className="workbench" ref={setRoot}>
             <ContentMoveCommands />
+            <ProjectViewSync />
             {sidebar ? (
                 <>
                     <LocationPane location="sidebar" />

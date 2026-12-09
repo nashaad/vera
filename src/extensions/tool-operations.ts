@@ -2,13 +2,11 @@ import { realpathSync } from "node:fs";
 import { relative, isAbsolute } from "node:path";
 
 import { CORE_PERMISSION_OPERATIONS } from "../engine/permissions.ts";
+import { UNREVIEWED_OPERATIONS } from "../engine/permission-operations.ts";
 import { CORE_EXTENSIONS_DIRECTORY, SHIPPED_EXTENSIONS_DIRECTORY } from "./included.ts";
 import type { LoadedExtensionManifest } from "./manifest.ts";
 
-export const UNREVIEWED_OPERATIONS: ReadonlySet<string> = new Set([
-    "extension.storage.read",
-    "extension.storage.write",
-]);
+export { UNREVIEWED_OPERATIONS };
 
 // Throws when an extension tool claims an operation it may not.
 export function checkToolOperation(

@@ -1,23 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 
-import { PlusIcon } from "../components/Icons.tsx";
-import { rememberedNewChatFolder } from "../composer/newChatFolder.ts";
-import { useExistingFolders } from "../composer/useExistingFolders.ts";
-import { useFolderMissing } from "../composer/useFolderMissing.ts";
+import { PlusIcon, XIcon } from "../components/Icons.tsx";
 import { OverlaySheet } from "../overlays/OverlaySheet.tsx";
-import type { HomeRoute } from "../pages/routes.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
-import type { ProjectSummary } from "../protocol/projects.ts";
-import type { SessionRow } from "../protocol/sessions.ts";
-import { createProjectRunner, defaultProjectFolder, MISSING_FOLDER_ERROR, problemAfterFolderEdit, projectCreateClientOf, projectFolderCandidates, type CreatedProjectRef, type ProjectCreationRunner } from "./create.ts";
+import { MAX_PROJECT_FOLDERS, type ProjectSummary } from "../protocol/projects.ts";
+import { createProjectRunner, FOLDER_LIMIT_ERROR, normalizeProjectFolders, projectCreateClientOf, type CreatedProjectRef, type ProjectCreationRunner } from "./create.ts";
 import { reloadProjects } from "./store.ts";
-
-const NO_FOLDER_BRIDGE = { existingFolders: async () => [], onEvent: () => () => {} };
 
 export interface NewProjectDialogProps {
     readonly bridge: DesktopBridge | undefined;
-    readonly rows: readonly SessionRow[];
-    readonly draftRoute: HomeRoute | undefined;
     readonly onCreated: (project: ProjectSummary, agentId: string, workspace: string) => void;
     readonly onClose: () => void;
     readonly onProjectsChanged?: () => void;
@@ -25,18 +16,13 @@ export interface NewProjectDialogProps {
 
 export function NewProjectDialog({
     bridge,
-    rows,
-    draftRoute,
     onCreated,
     onClose,
     onProjectsChanged = reloadProjects,
 }: NewProjectDialogProps) {
-    const startFolder = draftRoute?.folder;
-    const remembered = useMemo(() => rememberedNewChatFolder(draftRoute, startFolder), [draftRoute, startFolder]);
     const [title, setTitle] = useState("");
     const [ask, setAsk] = useState("");
-    const [folder, setFolder] = useState(() => remembered ?? "");
-    const [folderTouched, setFolderTouched] = useState(false);
+    const [folders, setFolders] = useState<readonly string[]>([]);
     const [problem, setProblem] = useState<string | undefined>(undefined);
     const [busy, setBusy] = useState(false);
     const [createdProject, setCreatedProject] = useState<CreatedProjectRef | undefined>(undefined);
@@ -61,46 +47,50 @@ export function NewProjectDialog({
         return () => { mounted.current = false; };
     }, []);
 
-    const candidates = useMemo(
-        () => projectFolderCandidates(folder, remembered, rows),
-        [folder, remembered, rows],
-    );
-
-    const existing = useExistingFolders(bridge ?? NO_FOLDER_BRIDGE, candidates);
-    const fallbackFolder = useMemo(
-        () => defaultProjectFolder({ draftRoute, startFolder, rows, existing }),
-        [draftRoute, startFolder, rows, existing],
-    );
-
-    useEffect(() => {
-        if (remembered !== undefined || folderTouched || fallbackFolder === "") return;
-        setFolder(fallbackFolder);
-    }, [remembered, folderTouched, fallbackFolder]);
-
-    const folderReady = folder.length > 0 && existing.has(folder);
-    const folderMissing = useFolderMissing(bridge ?? NO_FOLDER_BRIDGE, folder, false);
-
-    const closeIfIdle = useCallback(() => {
+    const closeIfIdle = (): void => {
         if (!busyRef.current) onClose();
-    }, [onClose]);
+    };
 
-    const browseFolder = async (): Promise<void> => {
-        if (bridge === undefined || busyRef.current) return;
+    const addFolders = (paths: readonly string[]): void => {
+        const next = normalizeProjectFolders([...folders, ...paths]);
+        if (next.length > MAX_PROJECT_FOLDERS) {
+            setProblem(FOLDER_LIMIT_ERROR);
+            return;
+        }
+        setFolders(next);
+        setProblem(undefined);
+    };
+
+    const addFolder = async (): Promise<void> => {
+        if (bridge === undefined || busyRef.current || createdProject !== undefined) return;
         const picked = await bridge.chooseFolder();
         if (!mounted.current || picked === undefined) return;
-        setFolderTouched(true);
-        setFolder(picked);
-        setProblem((current) => problemAfterFolderEdit(createdProject, current));
+        addFolders([picked]);
+    };
+
+    const removeFolder = (folder: string): void => {
+        if (busyRef.current || createdProject !== undefined) return;
+        setFolders(folders.filter((entry) => entry !== folder));
+        setProblem(undefined);
+    };
+
+    const dropFolders = (event: DragEvent<HTMLDivElement>): void => {
+        event.preventDefault();
+        if (bridge === undefined || busyRef.current || createdProject !== undefined) return;
+        const paths = Array.from(event.dataTransfer.files)
+            .map((file) => bridge.pathForFile(file))
+            .filter((path): path is string => path !== undefined && path.length > 0);
+        if (paths.length > 0) addFolders(paths);
     };
 
     const submit = async (): Promise<void> => {
         const runner = runnerRef.current;
-        if (runner === undefined || busyRef.current || !folderReady) return;
+        if (runner === undefined || busyRef.current) return;
         busyRef.current = true;
         setBusy(true);
         setProblem(undefined);
         try {
-            const outcome = await runner.submit({ title, ask, folder });
+            const outcome = await runner.submit({ title, ask, folders });
             if (outcome.ok) {
                 busyRef.current = false;
                 if (mounted.current) onClose();
@@ -122,6 +112,7 @@ export function NewProjectDialog({
         void submit();
     };
 
+    const editing = !busy && createdProject === undefined;
     const actionLabel = createdProject === undefined ? "Create" : "Start coordinator";
 
     return (
@@ -144,7 +135,7 @@ export function NewProjectDialog({
                     <button
                         type="button"
                         className="session-button session-button-primary"
-                        disabled={busy || !folderReady}
+                        disabled={busy}
                         aria-busy={busy || undefined}
                         onClick={() => void submit()}
                     >
@@ -153,9 +144,9 @@ export function NewProjectDialog({
                 </>
             }
         >
-            <div className="project-dialog-form">
+            <div className="project-dialog-form" onDragOver={(event) => event.preventDefault()} onDrop={dropFolders}>
                 <label className="project-dialog-field">
-                    <span className="request-label">Title</span>
+                    <span className="request-label">Name</span>
                     <input
                         ref={titleRef}
                         className="request-input"
@@ -171,7 +162,7 @@ export function NewProjectDialog({
                     />
                 </label>
                 <label className="project-dialog-field">
-                    <span className="request-label">Ask</span>
+                    <span className="request-label">Goal</span>
                     <textarea
                         className="request-textarea project-dialog-ask"
                         rows={4}
@@ -185,36 +176,39 @@ export function NewProjectDialog({
                     />
                 </label>
                 <div className="project-dialog-field">
-                    <label className="request-label" htmlFor="project-dialog-folder">Folder</label>
-                    <div className="project-dialog-folder-row">
-                        <input
-                            id="project-dialog-folder"
-                            className="request-input"
-                            type="text"
-                            placeholder="Choose a folder"
-                            value={folder}
-                            disabled={busy}
-                            onChange={(event) => {
-                                setFolderTouched(true);
-                                setFolder(event.target.value);
-                                setProblem((current) => problemAfterFolderEdit(createdProject, current));
-                            }}
-                            onKeyDown={submitOnEnter}
-                        />
-                        <button
-                            type="button"
-                            className="session-button"
-                            disabled={busy || bridge === undefined}
-                            onClick={() => void browseFolder()}
-                        >
-                            Browse…
-                        </button>
-                    </div>
+                    <span className="request-label">Folders</span>
+                    {folders.length === 0 ? (
+                        <p className="project-dialog-folders-empty">No folders. The project works in its own storage folder.</p>
+                    ) : (
+                        <ul className="project-dialog-folders">
+                            {folders.map((folder) => (
+                                <li className="project-dialog-folder" key={folder}>
+                                    <span className="project-dialog-folder-path" title={folder}>{folder}</span>
+                                    <button
+                                        type="button"
+                                        className="project-dialog-folder-remove"
+                                        aria-label={`Remove ${folder}`}
+                                        disabled={!editing}
+                                        onClick={() => removeFolder(folder)}
+                                    >
+                                        <XIcon className="project-dialog-folder-remove-icon" />
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    <button
+                        type="button"
+                        className="session-button project-dialog-add-folder"
+                        disabled={!editing || bridge === undefined || folders.length >= MAX_PROJECT_FOLDERS}
+                        onClick={() => void addFolder()}
+                    >
+                        <PlusIcon className="project-dialog-add-folder-icon" />
+                        Add folder
+                    </button>
                 </div>
                 {problem !== undefined ? (
                     <p className="session-notice session-notice-error" role="alert">{problem}</p>
-                ) : folderMissing ? (
-                    <p className="session-notice session-notice-error" role="status" data-folder-problem="true">{MISSING_FOLDER_ERROR}</p>
                 ) : null}
             </div>
         </OverlaySheet>

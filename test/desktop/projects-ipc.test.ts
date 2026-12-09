@@ -4,7 +4,7 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { parseOwnedSessions, parseProjectCreate, parseProjectList, parseProjectRecord, type ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
+import { parseOwnedSessions, parseProjectCreate, parseProjectDescription, parseProjectList, parseProjectRecord, type ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
 const listeners = new Map<string, (...args: unknown[]) => unknown>();
@@ -87,12 +87,15 @@ async function hostSocket(respond: (request: Record<string, unknown>, socket: So
     };
 }
 
-test("@core project requests accept list, get, create, owned-sessions and a small plain body", () => {
+test("@core project requests accept list, get, create, add-folder, remove-folder, owned-sessions, get-description and a small plain body", () => {
     expect(isProjectRequest("owned-sessions", { session_ids: ["a"], within: 200 })).toBe(true);
+    expect(isProjectRequest("get-description", { project_id: "project-1" })).toBe(true);
     expect(isProjectRequest("owned-sessions", [])).toBe(false);
     expect(isProjectRequest("list", { limit: 50, sessions: true })).toBe(true);
     expect(isProjectRequest("get", { id: "project-1" })).toBe(true);
-    expect(isProjectRequest("create", { title: "Crow chart", ask: "Plot the route" })).toBe(true);
+    expect(isProjectRequest("create", { title: "Crow chart", ask: "Plot the route", folders: ["/tmp/crow"] })).toBe(true);
+    expect(isProjectRequest("add-folder", { project_id: "project-1", folder: "/tmp/crow" })).toBe(true);
+    expect(isProjectRequest("remove-folder", { project_id: "project-1", folder: "/tmp/crow" })).toBe(true);
     expect(isProjectRequest("delete", { id: "project-1" })).toBe(false);
     expect(isProjectRequest("list", [])).toBe(false);
     expect(isProjectRequest("list", { query: "x".repeat(70 * 1024) })).toBe(false);
@@ -108,14 +111,12 @@ test("@core owned-sessions replies keep only the ids that were asked about", () 
     expect(parseOwnedSessions(null, ["a"])).toBeUndefined();
 });
 
-test("@core coordinator start requests require an id and an absolute folder", () => {
-    expect(isStartProjectCoordinatorRequest("proj_01J00000000000000000000001", "/tmp/crow")).toBe(true);
-    expect(isStartProjectCoordinatorRequest("project-1", "/tmp/crow")).toBe(true);
-    expect(isStartProjectCoordinatorRequest("", "/tmp/crow")).toBe(false);
-    expect(isStartProjectCoordinatorRequest("bad id", "/tmp/crow")).toBe(false);
-    expect(isStartProjectCoordinatorRequest("project-1", "")).toBe(false);
-    expect(isStartProjectCoordinatorRequest("project-1", "relative/path")).toBe(false);
-    expect(isStartProjectCoordinatorRequest("project-1", `/${"a".repeat(4100)}`)).toBe(false);
+test("@core coordinator start requests require an id", () => {
+    expect(isStartProjectCoordinatorRequest("proj_01J00000000000000000000001")).toBe(true);
+    expect(isStartProjectCoordinatorRequest("project-1")).toBe(true);
+    expect(isStartProjectCoordinatorRequest("")).toBe(false);
+    expect(isStartProjectCoordinatorRequest("bad id")).toBe(false);
+    expect(isStartProjectCoordinatorRequest(7)).toBe(false);
 });
 
 test("@core project create reply parser accepts a valid id", () => {
@@ -127,32 +128,38 @@ test("@core project create reply parser accepts a valid id", () => {
     expect(parseProjectCreate(null)).toBeUndefined();
 });
 
+test("@core project description parser bounds text, version and time", () => {
+    expect(parseProjectDescription({ text: "## Goals\nShip", version: "abc", updated_at: 5 }))
+        .toEqual({ text: "## Goals\nShip", version: "abc", updated_at: 5 });
+    expect(parseProjectDescription({ text: "x".repeat(64 * 1024), version: "v", updated_at: 0 })).toBeDefined();
+    expect(parseProjectDescription({ text: "x".repeat(64 * 1024 + 1), version: "v", updated_at: 0 })).toBeUndefined();
+    expect(parseProjectDescription({ text: "x", version: "v".repeat(129), updated_at: 0 })).toBeUndefined();
+    expect(parseProjectDescription({ text: "x", version: "v", updated_at: -1 })).toBeUndefined();
+    expect(parseProjectDescription(null)).toBeUndefined();
+});
+
 test("@core coordinator start IPC maps ready, failure, and missing host replies", async () => {
     expect(await startProjectCoordinatorThroughIpc(
         "/tmp/host.sock",
         "project-1",
-        "/tmp/crow",
         async () => ({ type: "agent_ready", agent_id: "coord-1", workspace: "/tmp/crow" }),
     )).toEqual({ ok: true, agentId: "coord-1", workspace: "/tmp/crow" });
 
     expect(await startProjectCoordinatorThroughIpc(
         "/tmp/host.sock",
         "project-1",
-        "/tmp/crow",
         async () => ({ type: "agent_start_failed", operation: "create", reason: "Session workspace is unavailable: /tmp/crow" }),
     )).toEqual({ ok: false, reason: "Session workspace is unavailable: /tmp/crow" });
 
     expect(await startProjectCoordinatorThroughIpc(
         "/tmp/host.sock",
         "project-1",
-        "/tmp/crow",
         async () => ({ type: "agent_start_failed", operation: "create" }),
     )).toEqual({ ok: false, reason: "The coordinator could not be started." });
 
     expect(await startProjectCoordinatorThroughIpc(
         "/tmp/host.sock",
         "project-1",
-        "/tmp/crow",
         async () => undefined,
     )).toEqual({ ok: false, reason: "The host did not answer the project request." });
 });
@@ -176,11 +183,11 @@ test("@core registered project IPC handlers check window origin, request shape, 
         ok: false,
         reason: "That window cannot access projects.",
     });
-    expect(await coordinatorHandler(wrongFrame, "project-1", "/tmp/crow")).toEqual({
+    expect(await coordinatorHandler(wrongFrame, "project-1")).toEqual({
         ok: false,
         reason: "That window cannot access projects.",
     });
-    expect(await coordinatorHandler(validEvent, "project-1", "relative")).toEqual({
+    expect(await coordinatorHandler(validEvent, "bad id")).toEqual({
         ok: false,
         reason: "Invalid project coordinator request.",
     });
@@ -188,7 +195,7 @@ test("@core registered project IPC handlers check window origin, request shape, 
         ok: false,
         reason: "The host is not running. Restart Vera and try again.",
     });
-    expect(await coordinatorHandler(validEvent, "project-1", "/tmp/crow")).toEqual({
+    expect(await coordinatorHandler(validEvent, "project-1")).toEqual({
         ok: false,
         reason: "The host is not running. Restart Vera and try again.",
     });
@@ -287,6 +294,7 @@ test("@core project record parsing bounds sessions and values", () => {
         id: "project-1",
         title: "Crow chart",
         ask: "Where did the buttons go?",
+        folders: ["/tmp/crow"],
         created_at: 1,
         updated_at: 2,
         sessions: [{
@@ -319,6 +327,17 @@ test("@core project record parsing bounds sessions and values", () => {
     expect(parseProjectRecord({ ...record, values: { note: { value: "x", by: overBy, at: 1 } } })?.values.note?.by).toBe(overBy);
     const longBy = "b".repeat(201);
     expect(parseProjectRecord({ ...record, values: { note: { value: "x", by: longBy, at: 1 } } })?.values.note?.by).toBe(longBy);
+    expect(parsed?.folders).toEqual(["/tmp/crow"]);
+    expect(parseProjectRecord({ ...record, folders: undefined, folder: "/tmp/old" })?.folders).toEqual(["/tmp/old"]);
+    expect(parseProjectRecord({ ...record, folders: ["/tmp/crow", "/tmp/crow"] })?.folders).toEqual(["/tmp/crow"]);
+    expect(parseProjectRecord({ ...record, folders: ["relative"] })).toBeUndefined();
+    expect(parseProjectRecord({ ...record, folders: ["C:\\work", "\\\\server\\share"] })?.folders)
+        .toEqual(["C:\\work", "\\\\server\\share"]);
+    expect(parseProjectRecord({ ...record, folders: undefined, folder: "C:\\work" })?.folders)
+        .toEqual(["C:\\work"]);
+    expect(parseProjectRecord({ ...record, folders: [7] })).toBeUndefined();
+    expect(parseProjectRecord({ ...record, folders: Array.from({ length: 33 }, (_, index) => `/tmp/${index}`) }))
+        .toBeUndefined();
     const hundred = Array.from({ length: 100 }, (_, index) => ({ id: `s-${index}`, role: "thread" as const, values: {} }));
     expect(parseProjectRecord({ ...record, sessions: hundred })?.sessions).toHaveLength(100);
     expect(parseProjectRecord({ ...record, sessions: [...hundred, { id: "s-100", role: "thread" as const, values: {} }] }))
@@ -348,7 +367,7 @@ test("@core registered project handlers reach a real host socket for create and 
             ok: true,
             value: { id: projectId },
         });
-        expect(await coordinatorHandler(event, projectId, "/tmp/crow")).toEqual({
+        expect(await coordinatorHandler(event, projectId)).toEqual({
             ok: true,
             agentId: "coord-21",
             workspace: "/tmp/crow",
@@ -362,7 +381,6 @@ test("@core registered project handlers reach a real host socket for create and 
         expect(harness.requests[1]).toEqual({
             type: "start_project_coordinator",
             project_id: projectId,
-            workspace: "/tmp/crow",
         });
     } finally {
         await harness.close();
@@ -386,7 +404,7 @@ test("@core registered project handlers report a broken host connection for crea
         const createResult = await projectsHandler(event, "create", { title: "Crow" }) as { ok: boolean; reason: string };
         expect(createResult.ok).toBe(false);
         expect(createResult.reason).toContain("host connection closed");
-        const startResult = await coordinatorHandler(event, "project-1", "/tmp/crow") as { ok: boolean; reason: string };
+        const startResult = await coordinatorHandler(event, "project-1") as { ok: boolean; reason: string };
         expect(startResult).toEqual({ ok: false, reason: "The host did not answer the project request." });
         expect(warn.mock.calls.at(-1)?.[0]).toContain("host connection closed");
     } finally {
@@ -401,11 +419,9 @@ test("@core coordinator socket abort maps to plain text and closes its connectio
         const result = await startProjectCoordinatorThroughIpc(
             harness.socketPath,
             "project-1",
-            "/tmp/crow",
-            (socketPath, projectId, workspace) => requestCoordinatorThroughSocket(
+            (socketPath, projectId, _signal) => requestCoordinatorThroughSocket(
                 socketPath,
                 projectId,
-                workspace,
                 AbortSignal.timeout(100),
             ),
         );
@@ -423,14 +439,12 @@ test("@core coordinator timeout and abort errors become plain text, other errors
             expect(await startProjectCoordinatorThroughIpc(
                 "/tmp/host.sock",
                 "project-1",
-                "/tmp/crow",
                 async () => { throw new DOMException("The operation was aborted due to timeout", name); },
             )).toEqual({ ok: false, reason: "The host did not answer in time." });
         }
         expect(await startProjectCoordinatorThroughIpc(
             "/tmp/host.sock",
             "project-1",
-            "/tmp/crow",
             async () => { throw new Error("host connection closed"); },
         )).toEqual({ ok: false, reason: "The host did not answer the project request." });
         expect(warn.mock.calls.at(-1)?.[0]).toBe("Project start_project_coordinator failed: host connection closed");
@@ -455,7 +469,7 @@ test("@core with experimental.projects off, project IPC answers no and the windo
     const coordinatorHandler = handlers.get(CHANNELS.projectStartCoordinator)!;
     const validEvent = { sender: { mainFrame: frame }, senderFrame: frame };
     expect(await projectsHandler(validEvent, "list", {})).toEqual({ ok: false, reason: "Projects are off. Set experimental.projects to true in config.json." });
-    expect(await coordinatorHandler(validEvent, "p", "/tmp")).toEqual({ ok: false, reason: "Projects are off. Set experimental.projects to true in config.json." });
+    expect(await coordinatorHandler(validEvent, "p")).toEqual({ ok: false, reason: "Projects are off. Set experimental.projects to true in config.json." });
 });
 
 test("@core create timeout and abort errors become plain text and other errors keep their message", async () => {
@@ -492,7 +506,6 @@ test("@core coordinator start reply caps the whole reply and both strings", asyn
     expect(await startProjectCoordinatorThroughIpc(
         "/tmp/host.sock",
         "project-1",
-        "/tmp/crow",
         async () => ({ type: "agent_ready", agent_id: hugeAgent, workspace: "/tmp/crow" }),
     )).toEqual({ ok: false, reason: "The host did not answer the project request." });
 
@@ -500,7 +513,6 @@ test("@core coordinator start reply caps the whole reply and both strings", asyn
     expect(await startProjectCoordinatorThroughIpc(
         "/tmp/host.sock",
         "project-1",
-        "/tmp/crow",
         async () => ({ type: "agent_ready", agent_id: "coord-1", workspace: hugeWorkspace }),
     )).toEqual({ ok: false, reason: "The host did not answer the project request." });
 });
@@ -513,7 +525,7 @@ test("@core coordinator socket read stops at the reply cap with a plain failure"
         workspace: "/tmp/crow",
     }));
     try {
-        const result = await startProjectCoordinatorThroughIpc(harness.socketPath, "project-1", "/tmp/crow");
+        const result = await startProjectCoordinatorThroughIpc(harness.socketPath, "project-1");
         expect(result).toEqual({ ok: false, reason: "The host did not answer the project request." });
         expect(warn.mock.calls.at(-1)?.[0]).toContain("line exceeds maximum size");
         await harness.waitForClose();

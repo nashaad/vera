@@ -2,6 +2,7 @@ import { addSessionModelUsage, summarizeSessionModelUsage, type SessionModelUsag
 export { summarizeSessionModelUsage } from "../model/session-usage.ts";
 export type { SessionModelUsage, SessionModelUsageRow } from "../model/session-usage.ts";
 import { isStopCause, type HookContextPhase, type ThreadBrief, type TurnTiming } from "../model/types.ts";
+import type { ForwardedPrompt } from "../model/forwarded-source.ts";
 import type { DeliveryFacts, NoticeFacts } from "./notice-facts.ts";
 import type {
     ConfigurationRequiredUiRequest,
@@ -218,10 +219,7 @@ export interface PromptCommand {
     readonly attachmentIds?: readonly string[];
     readonly requestId?: string;
     /** The person's words to commit as their own user message before this prompt. */
-    readonly forwarded?: {
-        readonly content: string;
-        readonly from: string;
-    };
+    readonly forwarded?: ForwardedPrompt;
     /** The session that sent this prompt rather than the person typing it. */
     readonly sourceAgentId?: string;
     /** Marks this prompt as a project thread's opening brief. */
@@ -647,10 +645,7 @@ export interface PromptWithdrawnUpdate {
     readonly requestId: string;
     readonly content: string;
     readonly attachmentIds?: readonly string[];
-    readonly forwarded?: {
-        readonly content: string;
-        readonly from: string;
-    };
+    readonly forwarded?: ForwardedPrompt;
     readonly sourceAgentId?: string;
     readonly seq: number;
 }
@@ -1925,7 +1920,15 @@ export function createProtocolEncoder(
                     : { attachmentIds: [...event.attachmentIds] }),
                 ...(event.forwarded === undefined
                     ? {}
-                    : { forwarded: { ...event.forwarded } }),
+                    : {
+                        forwarded: {
+                            content: event.forwarded.content,
+                            from: event.forwarded.from,
+                            ...(event.forwarded.attachmentIds === undefined
+                                ? {}
+                                : { attachmentIds: [...event.forwarded.attachmentIds] }),
+                        },
+                    }),
                 ...(event.sourceAgentId === undefined
                     ? {}
                     : { sourceAgentId: event.sourceAgentId }),

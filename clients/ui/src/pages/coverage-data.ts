@@ -147,7 +147,7 @@ export const COVERAGE: readonly CoveragePhase[] = [
             inWindow("Compact runs a compaction on demand and reports the result", "Session menu, Compact"),
             inWindow("The context popover splits the total into its parts"),
             inWindow("Automatic compaction runs near the limit and leaves a notice", "The context popover marks where it starts"),
-            inWindow("Open context view opens the detailed Context tab", "Context pill, Open context view"),
+            inWindow("Open context view opens the detailed Context window tab", "Context pill, Open context view"),
             inTerminal("Overrides refuses a context setting that contradicts another", "/settings, then Overrides"),
         ],
     },

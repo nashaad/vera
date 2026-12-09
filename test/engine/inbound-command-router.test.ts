@@ -208,7 +208,7 @@ test("withdrawing takes back the newest held prompt and leaves the rest queued",
     router.finishTurn();
 });
 
-test("forwarded prompts keep their forwarded words and source through queue state and withdrawal", async () => {
+test("forwarded prompts keep their forwarded words, images and source through queue state and withdrawal", async () => {
     const channel = createInProcessChannel();
     const events = new EngineEventBus();
     const observed: EngineEvent[] = [];
@@ -221,7 +221,11 @@ test("forwarded prompts keep their forwarded words and source through queue stat
     channel.client.send({
         type: "prompt",
         content: "two",
-        forwarded: { content: "the person's words", from: "source-a" },
+        forwarded: {
+            content: "the person's words",
+            from: "source-a",
+            attachmentIds: ["image-1"],
+        },
         sourceAgentId: "agent-1",
     });
     await Bun.sleep(0);
@@ -231,7 +235,11 @@ test("forwarded prompts keep their forwarded words and source through queue stat
     ).at(-1);
     expect(queued).toEqual([{
         content: "two",
-        forwarded: { content: "the person's words", from: "source-a" },
+        forwarded: {
+            content: "the person's words",
+            from: "source-a",
+            attachmentIds: ["image-1"],
+        },
         sourceAgentId: "agent-1",
         state: "held",
     }]);
@@ -242,7 +250,11 @@ test("forwarded prompts keep their forwarded words and source through queue stat
         type: "prompt_withdrawn",
         requestId: "r1",
         content: "two",
-        forwarded: { content: "the person's words", from: "source-a" },
+        forwarded: {
+            content: "the person's words",
+            from: "source-a",
+            attachmentIds: ["image-1"],
+        },
         sourceAgentId: "agent-1",
     }]);
 });
@@ -3513,5 +3525,21 @@ test("queue state changes when only the source agent marker changes", () => {
     expect(samePromptQueueState(base, {
         draining: false,
         prompts: [{ content: "Carry on.", state: "held" }],
+    })).toBe(false);
+    const forwarded: PromptQueueState = {
+        draining: false,
+        prompts: [{
+            content: "Carry on.",
+            forwarded: { content: "words", from: "source-a", attachmentIds: ["image-1"] },
+            state: "held",
+        }],
+    };
+    expect(samePromptQueueState(forwarded, {
+        draining: false,
+        prompts: [{
+            content: "Carry on.",
+            forwarded: { content: "words", from: "source-a", attachmentIds: ["image-2"] },
+            state: "held",
+        }],
     })).toBe(false);
 });

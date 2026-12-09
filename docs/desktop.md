@@ -529,7 +529,7 @@ collapses it. The right pane works differently, described below. The main area
 is not a location for views.
 
 The center and right pane hold tabs. A tab is one open copy of a kind of pane: Review,
-Changes, Plan, Files, Context, Browser, Chat or Subagents, or a page supplied by Vera or an extension. The kinds come from one list, and the tiles, the
+Changes, Plan, Files, Context window, Browser, Chat or Subagents, or a page supplied by Vera or an extension. The kinds come from one list, and the tiles, the
 launcher, the tab strip and the saved layout all follow it. The top row holds the
 tabs, a `+` button, and at the right the button that closes the pane. A tab shows
 its kind's icon and title, or the page's title for a Browser tab, and has a close
@@ -610,10 +610,13 @@ Nine views ship with the app:
   above the session groups and lists the most recently updated
   projects with their project icons, titles, status, time, an expand caret and
   Pin or Unpin buttons. Select the header's title or caret to collapse or
-  expand the group. Its `+` button opens New project, which asks for a title, an
-  optional ask and a folder, creates the project and starts its coordinator in
-  that folder. A failed start keeps the project and the dialog offers Start
-  coordinator with the same project id and the folder shown. A project without
+  expand the group. Its `+` button opens New project, which asks for a name, an
+  optional goal and an optional folder list, creates the project and starts its
+  coordinator in the first listed folder, or in the project's own files folder
+  when the list is empty. Folders are added with Add folder or by dropping them
+  on the dialog, and removed with each row's x button. A failed start keeps the
+  project and the dialog offers Start coordinator with the same project id; the
+  stored folders stay as they were. A project without
   a chosen icon shows a generated glyph from its
   project id, as a subagent does. Hovering a project row reveals its `…`
   button; its menu holds Change icon…, which opens the same picker as a session
@@ -770,7 +773,7 @@ Nine views ship with the app:
   tabs, follow the open session. Files follows the open session or the folder
   picked on New Chat; see Session tools. Each can be shown or hidden in
   Settings > Show.
-- Context, in its own right pane tab, shows the open session's environment and
+- Context window, in its own right pane tab, shows the open session's environment and
   context usage; see Session tools.
 - Browser, in its own container that opens as right pane tabs, holds websites;
   see Browser.
@@ -903,8 +906,10 @@ open is refused. Close a tab of that kind to open another.
 The window counts as in a project while the center shows the coordinator chat of a
 project that the sidebar has loaded. There, once the center holds its limit, a new tab
 or navigation opens in the right pane, opening it if it was hidden, and the center
-keeps its page. Settings opens only in the center, so it takes the place of the
-center tab. Moving a tab to a full project center does nothing.
+keeps its page. A session that belongs to no loaded project leaves the project: it
+takes the center under the normal limit, and the fixed project tabs go away. Settings
+opens only in the center, so it takes the place of the center tab. Moving a tab to a
+full project center does nothing.
 
 When the center limit is 1 and the center holds one tab, the center shows no tab
 strip and no `+` button. A saved layout whose center still holds more tabs than the
@@ -1731,8 +1736,8 @@ category's token count, anything else the total holds (`Other`), free space and
 compaction reserve, a mark for the automatic compaction check, and the token
 count at that mark. The window says when an older host can provide only a
 partial breakdown. A full-width `Open context view` row closes the popover and
-opens the detailed Context tab. The popover has no compact action and no
-lists; `Compact` stays in the Context tab, the session menu and as `/compact`,
+opens the detailed Context window tab. The popover has no compact action and no
+lists; `Compact` stays in the Context window tab, the session menu and as `/compact`,
 and a stopped session keeps the `Start session` strip under its conversation.
 Before the first measurement the popover says `No measurement yet.` and keeps
 the `Open context view` row.
@@ -1759,7 +1764,7 @@ transcript when the overview opens or a page is requested. A rewind or
 compaction is reflected the next time they are read, and a restarted host
 returns the same lists.
 
-The Context tab shows the machine, session folder or Chat, and git branch as
+The Context window tab shows the machine, session folder or Chat, and git branch as
 read-only environment information. Above the bar it shows `NN% used` and the
 used and window token counts. It shows context usage by category, with Skills
 as its own category after Instructions, free space until the

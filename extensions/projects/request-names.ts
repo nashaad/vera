@@ -3,6 +3,8 @@ export const PROJECT_REQUESTS = [
     "get",
     "create",
     "update",
+    "add-folder",
+    "remove-folder",
     "add-session",
     "remove-session",
     "set-values",

@@ -15,6 +15,7 @@ import * as lifecycle from "../agent-registry/lifecycle.ts";
 import { entryUpdatedAt, type RegisteredAgentEntry } from "../agent-registry/support.ts";
 import { canonicalSessionPath } from "./storage.ts";
 import { backgroundCommands } from "../background-commands.ts";
+import { folderGrantProposals, revokeFolderGrant as revokeStoredFolderGrant } from "../project-coordinator.ts";
 
 export function sessionEndpoint(host: SessionHost): SessionEndpoint {
     const closing = new Map<string, RegisteredAgentEntry>();
@@ -210,6 +211,16 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
         branchSyncDelta: (id, cursor, request) => branchSyncDelta(host.registry, id, cursor, request),
         applyBranchSync: (id, delta, request) => applyBranchSync(host.registry, id, delta, request),
         facts: (sessions, include) => host.handlers.readSessionFacts(sessions, include),
+        async appendFolderGrants(id, folders) {
+            const entry = host.registry.agents.get(id);
+            if (entry === undefined) throw new Error("Session is not resident");
+            await entry.store.appendPermissionGrants(folderGrantProposals(folders));
+        },
+        async revokeFolderGrant(id, folder) {
+            const entry = host.registry.agents.get(id);
+            if (entry === undefined) throw new Error("Session is not resident");
+            return await revokeStoredFolderGrant(entry.store, folder);
+        },
         search: (query) => host.handlers.searchSessions(query),
         searchShard: (query, includePaths, excludePaths) => host.handlers.searchShard(query, includePaths, excludePaths),
         async flush() {

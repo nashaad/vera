@@ -42,12 +42,13 @@ export interface ChatTabMatch {
     readonly area: ContentAreaId;
 }
 
-// The first open Chat tab on this session, wherever it sits.
+// The first open Chat tab on this session, wherever it sits. A session route tab carries its id in `session`
+// before the tab has a chat entry.
 export function findChatTab(host: ChatTabHost, agentId: string): ChatTabMatch | undefined {
     for (const area of ["center", "rightPane"] as const) {
         for (const tab of host.layout.panes[area].tabs) {
             if (tab.container.id !== CHAT_CONTAINER) continue;
-            if (chatTabs.get(tab.id)?.agentId === agentId) return { tab: tab.id, area };
+            if ((chatTabs.get(tab.id)?.agentId ?? tab.session?.agentId) === agentId) return { tab: tab.id, area };
         }
     }
     return undefined;

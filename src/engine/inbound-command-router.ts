@@ -887,7 +887,15 @@ export class InboundCommandRouter {
                 : { attachmentIds: [...prompt.attachmentIds] }),
             ...(prompt.forwarded === undefined
                 ? {}
-                : { forwarded: { ...prompt.forwarded } }),
+                : {
+                    forwarded: {
+                        content: prompt.forwarded.content,
+                        from: prompt.forwarded.from,
+                        ...(prompt.forwarded.attachmentIds === undefined
+                            ? {}
+                            : { attachmentIds: [...prompt.forwarded.attachmentIds] }),
+                    },
+                }),
             ...(prompt.sourceAgentId === undefined
                 ? {}
                 : { sourceAgentId: prompt.sourceAgentId }),
@@ -1164,7 +1172,19 @@ export class InboundCommandRouter {
                             }),
                         ...(queued.prompt.forwarded === undefined
                             ? {}
-                            : { forwarded: { ...queued.prompt.forwarded } }),
+                            : {
+                                forwarded: {
+                                    content: queued.prompt.forwarded.content,
+                                    from: queued.prompt.forwarded.from,
+                                    ...(queued.prompt.forwarded.attachmentIds === undefined
+                                        ? {}
+                                        : {
+                                            attachmentIds: [
+                                                ...queued.prompt.forwarded.attachmentIds,
+                                            ],
+                                        }),
+                                },
+                            }),
                         ...(queued.prompt.sourceAgentId === undefined
                             ? {}
                             : { sourceAgentId: queued.prompt.sourceAgentId }),
@@ -2813,6 +2833,12 @@ export function samePromptQueueState(
                 )
                 && prompt.forwarded?.content === other.forwarded?.content
                 && prompt.forwarded?.from === other.forwarded?.from
+                && (prompt.forwarded?.attachmentIds?.length ?? 0)
+                    === (other.forwarded?.attachmentIds?.length ?? 0)
+                && (prompt.forwarded?.attachmentIds ?? []).every(
+                    (id, attachmentIndex) =>
+                        id === other.forwarded?.attachmentIds?.[attachmentIndex],
+                )
                 && prompt.sourceAgentId === other.sourceAgentId;
         });
 }

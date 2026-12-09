@@ -109,6 +109,8 @@ export interface SessionEndpoint extends ExtensionSessionServices, PeerSessionSe
     branchSyncDelta(id: string, cursor: string | null, request?: ProjectContextRequest): Promise<BranchSyncPrepared>;
     applyBranchSync(id: string, delta: BranchSyncDelta, request?: ProjectContextRequest): Promise<BranchSyncOutcome>;
     facts(sessions: readonly RegisteredAgentSummary[], include: readonly SessionFactName[]): Promise<readonly RegisteredAgentSummary[]>;
+    appendFolderGrants(id: string, folders: readonly string[]): Promise<void>;
+    revokeFolderGrant(id: string, folder: string): Promise<number>;
     search(query: SessionSearchQuery): Promise<SessionSearchResults>;
     searchShard(query: SessionSearchQuery, includePaths?: readonly string[], excludePaths?: readonly string[]): Promise<SessionSearchShard>;
     flush(): Promise<void>;

@@ -1199,6 +1199,14 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
         return this.extensionOperation(id, (endpoint) => endpoint.cut(id, reason, stopCause));
     }
 
+    appendFolderGrants(id: string, folders: readonly string[]): Promise<void> {
+        return this.extensionOperation(id, (endpoint) => endpoint.appendFolderGrants(id, folders));
+    }
+
+    revokeFolderGrant(id: string, folder: string): Promise<number> {
+        return this.extensionOperation(id, (endpoint) => endpoint.revokeFolderGrant(id, folder));
+    }
+
     offerWrapUp(id: string, text: string, transcript: string): Promise<boolean> {
         return this.extensionOperation(id, async (endpoint) => await endpoint.offerWrapUp?.(id, text, transcript) ?? false);
     }

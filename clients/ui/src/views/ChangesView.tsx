@@ -7,7 +7,8 @@ import { ArrowLeftIcon, ArrowRightIcon } from "../components/Icons.tsx";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import type { MenuEntry } from "../commands/menus.ts";
 import { copyText } from "../session/copyText.ts";
-import { useActiveSession, type ActiveSession } from "../session/activeSession.ts";
+import { useProjectSession } from "../projects/followSession.ts";
+import { type ActiveSession } from "../session/activeSession.ts";
 import { diffOptions, type DiffStyle, type OverflowMode } from "../session/diff/pierreOptions.ts";
 import { useDiffsFit } from "../session/diff/useDiffsFit.ts";
 import { diffPaneSnapshot } from "../session/diff/pane-snapshot.ts";
@@ -37,7 +38,7 @@ const TREE_DIFF_MIN_WIDTH = 320;
 const TREE_MIN_WIDTH = 160;
 
 export function ChangesView({ visible }: ViewProps) {
-    const session = useActiveSession();
+    const session = useProjectSession();
     const scope = usePaneContextScope();
     const target = changesTabFolder(scope?.tab);
     usePublishTabTitle(target === undefined || target === "" ? undefined : `Changes · ${repoName(target)}`);

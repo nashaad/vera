@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { HostModelCatalogSettings } from "./model-catalog-settings.ts";
 import type { WorkRowFacts } from "./protocol.ts";
 import type { ThreadBrief } from "../model/types.ts";
+import type { ForwardedPrompt } from "../model/forwarded-source.ts";
 
 import { AsyncQueue } from "../engine/async-queue.ts";
 import {
@@ -433,7 +434,7 @@ export class ResidentAgent {
     sendPrompt(
         content: string,
         releaseHeld = false,
-        forwarded?: { readonly content: string; readonly from: string },
+        forwarded?: ForwardedPrompt,
         sourceAgentId?: string,
         brief?: ThreadBrief,
     ): void {

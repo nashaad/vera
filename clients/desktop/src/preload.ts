@@ -103,8 +103,8 @@ const bridge: DesktopBridge = {
     ...(projectsOn ? {
         projects: async (name: ProjectRequestName, payload: Record<string, unknown>) =>
             (await ipcRenderer.invoke(CHANNELS.projects, name, payload)) as ProjectsResult<unknown>,
-        startProjectCoordinator: async (projectId: string, workspace: string) =>
-            (await ipcRenderer.invoke(CHANNELS.projectStartCoordinator, projectId, workspace)) as StartProjectCoordinatorResult,
+        startProjectCoordinator: async (projectId: string) =>
+            (await ipcRenderer.invoke(CHANNELS.projectStartCoordinator, projectId)) as StartProjectCoordinatorResult,
     } : {}),
     captureFeedback: async () => (await ipcRenderer.invoke(CHANNELS.feedbackCapture)) as string | undefined,
     saveFeedback: async (request: FeedbackSaveRequest) => (await ipcRenderer.invoke(CHANNELS.feedbackSave, request)) as FeedbackSaveResult,

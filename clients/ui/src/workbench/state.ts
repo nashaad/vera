@@ -9,6 +9,7 @@ import { reduceLayout, type LayoutAction } from "../layout/reducer.ts";
 import { resolveLayout } from "../layout/resolve.ts";
 import { nextTabId } from "../layout/tabs.ts";
 import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
+import { projectSessionRole, projectViewState } from "../projects/selection.ts";
 import { itemRoute } from "./item-registry.ts";
 import {
     currentRoute, INITIAL_ROUTER, initialRouterState, reduceRouter, sameRoute, serializeSessionRoute,
@@ -72,6 +73,19 @@ export type WorkbenchAction =
 
 export function isMovableContent(container: string): boolean {
     return container !== SETTINGS_PANE_KIND;
+}
+
+// A session route that the open project does not own leaves the project; its tab takes the center under the
+// normal center limit instead of joining the right pane.
+function routeLeavesProject(route: Route): boolean {
+    if (route.kind !== "session") return false;
+    const view = projectViewState();
+    return view !== undefined && projectSessionRole(view, route.agentId) === undefined;
+}
+
+function withoutProjectCenter(registry: RegistrySnapshot): RegistrySnapshot {
+    if (registry.centerTabs === undefined) return registry;
+    return { ...registry, centerTabs: { ...registry.centerTabs, inProject: false } };
 }
 
 function activeTab(layout: LayoutState, area: ContentAreaId): PaneTab | undefined {
@@ -257,13 +271,22 @@ export function reduceWorkbench(
             }
         }
         const route = currentRoute(router);
+        const leaves = routeLeavesProject(route);
         const found = matchingTab(state.layout, route, registry, entries);
         if (found !== undefined) {
+            if (leaves && found.area === "rightPane") {
+                let layout = state.layout;
+                for (const tab of [...layout.panes.center.tabs]) layout = reduceLayout(layout, { type: "closeTab", tab: tab.id }, withoutProjectCenter(registry));
+                layout = reduceLayout(layout, { type: "moveTabToPane", tab: found.tab.id, area: "center" }, withoutProjectCenter(registry));
+                layout = reduceLayout(layout, { type: "activateTab", tab: found.tab.id }, withoutProjectCenter(registry));
+                if (layout === state.layout) return state;
+                return { layout, router, focus: { tab: found.tab.id } };
+            }
             const layout = reduceLayout(state.layout, { type: "activateTab", tab: found.tab.id }, registry);
             if (layout === state.layout && router === state.router && state.focus?.tab === found.tab.id) return state;
             return { layout, router: found.area === "center" ? router : state.router, focus: { tab: found.tab.id } };
         }
-        const layout = openRoute(state.layout, route, registry);
+        const layout = openRoute(state.layout, route, leaves ? withoutProjectCenter(registry) : registry);
         if (layout === state.layout) return state;
         // A project's center sends it to the right pane, so the center keeps its route.
         if (addedTab(state.layout, layout)?.area === "rightPane") return { layout, router: state.router };

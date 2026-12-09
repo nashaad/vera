@@ -1,5 +1,5 @@
 import { centerLimit } from "./center-tabs.ts";
-import type { CenterTabsPolicy, ContentAreaId, LayoutState, LocationId, PaneItem, RegistrySnapshot } from "./model.ts";
+import type { CenterTabsPolicy, ContentAreaId, LayoutState, LocationId, PaneItem, RegistrySnapshot, SavedTabSession } from "./model.ts";
 import { CONTENT_AREAS, LOCATIONS, MAX_TABS } from "./model.ts";
 import { SETTINGS_PANE_KIND, type PaneRoute } from "../pages/pane-route.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
@@ -34,6 +34,8 @@ export interface ResolvedTab {
     readonly container: ResolvedContainer;
     readonly route?: PaneRoute;
     readonly item?: PaneItem;
+    // A session route tab keeps the session it shows until a chat entry exists for it.
+    readonly session?: SavedTabSession;
 }
 
 export interface ResolvedContentPane {
@@ -173,7 +175,7 @@ export function resolveLayout(state: LayoutState, registry: RegistrySnapshot): R
             const container = resolved.get(tab.container);
             if (container === undefined || !container.shown || container.location !== "rightPane") return [];
             return [{ id: tab.id, container, ...(tab.route === undefined ? {} : { route: tab.route }),
-                ...(tab.item === undefined ? {} : { item: tab.item }) }];
+                ...(tab.item === undefined ? {} : { item: tab.item }), ...(tab.session === undefined ? {} : { session: tab.session }) }];
         });
         panes[area] = { tabs, activeTab: tabs.find((tab) => tab.id === saved.active) ?? tabs[0] };
         paneTotals[area] = saved.tabs.length;

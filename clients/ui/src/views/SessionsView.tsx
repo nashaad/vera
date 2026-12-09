@@ -18,11 +18,10 @@ import {
     PinOffIcon,
 } from "../components/Icons.tsx";
 import { useRouter } from "../pages/router.tsx";
-import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { ProjectsGroup, PinnedProjects, PinnedProjectsSection, type ProjectsViewProps } from "../projects/ProjectsGroup.tsx";
 import { NewProjectDialog } from "../projects/NewProjectDialog.tsx";
-import { fallbackProjectSessionRow, latestHomeRoute } from "../projects/create.ts";
-import { artifactsPageFrom, openProject, openProjectSession, openProjectThread } from "../projects/open.ts";
+import { latestHomeRoute } from "../projects/create.ts";
+import { openProject, openProjectThread } from "../projects/open.ts";
 import { useProjectNames } from "../projects/names.ts";
 import { ownershipStamp, useOwnedSessions } from "../projects/owned.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
@@ -468,25 +467,20 @@ export function SessionsView({ visible }: ViewProps) {
         get: (id: string) => projectRowFor(id, rawProjectRows, projectNames),
     }), [rawProjectRows, projectNames]);
     const workbench = useWorkbench();
-    const pageLinks = usePageLinks();
-    const artifactsPage = artifactsPageFrom(pageLinks.annex?.pages ?? []);
-    const openContext = useRef({ rows: projectRows, artifactsPage });
-    openContext.current = { rows: projectRows, artifactsPage };
+    const openContext = useRef({ rows: projectRows });
+    openContext.current = { rows: projectRows };
     const openProjectRow = useCallback((project: Parameters<typeof openProject>[1]) => {
-        openProject(workbench, project, openContext.current.rows, openContext.current.artifactsPage);
-    }, [workbench]);
+        openProject(workbench, project, openContext.current.rows);
+        const coordinator = projectCoordinator(project);
+        if (coordinator !== undefined) router.navigate({ kind: "session", agentId: coordinator.id, title: project.title });
+    }, [workbench, router]);
     const openThreadRow = useCallback((project: Parameters<typeof openProjectThread>[1], thread: Parameters<typeof openProjectThread>[2]) => {
-        openProjectThread(workbench, project, thread, openContext.current.rows, openContext.current.artifactsPage);
+        openProjectThread(workbench, project, thread, openContext.current.rows);
     }, [workbench]);
-    const openCreatedProject = useCallback((project: ProjectSummary, agentId: string, workspace: string) => {
-        openProjectSession(
-            workbench,
-            project,
-            { id: agentId, role: "coordinator" },
-            openContext.current.rows.get(agentId) ?? fallbackProjectSessionRow(project.title, agentId, workspace),
-            openContext.current.artifactsPage,
-        );
-    }, [workbench]);
+    const openCreatedProject = useCallback((project: ProjectSummary, agentId: string) => {
+        openProject(workbench, project, openContext.current.rows);
+        router.navigate({ kind: "session", agentId, title: project.title });
+    }, [workbench, router]);
     const toggleProject = useCallback((id: string) => {
         setExpandedProjects((current) => {
             const next = new Set(current);
@@ -718,8 +712,6 @@ export function SessionsView({ visible }: ViewProps) {
             {createOpen ? createPortal(
                 <NewProjectDialog
                     bridge={window.veraDesktop}
-                    rows={rows}
-                    draftRoute={draftRoute}
                     onCreated={openCreatedProject}
                     onClose={() => setCreateOpen(false)}
                 />,

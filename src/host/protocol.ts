@@ -478,7 +478,6 @@ export interface CreateAgentRequest {
 export interface StartProjectCoordinatorRequest {
     readonly type: "start_project_coordinator";
     readonly project_id: string;
-    readonly workspace: string;
 }
 
 export interface ResumeAgentRequest {
@@ -1844,13 +1843,10 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
         value?.type === "start_project_coordinator"
         && typeof value.project_id === "string"
         && value.project_id.length > 0
-        && typeof value.workspace === "string"
-        && value.workspace.length > 0
     ) {
         return {
             type: "start_project_coordinator",
             project_id: value.project_id as string,
-            workspace: value.workspace as string,
         };
     }
     if (
@@ -2397,7 +2393,6 @@ function isAgentLocationFailureReason(
 export function requestStartProjectCoordinator(
     socketPath: string,
     projectId: string,
-    workspace: string,
     signal?: AbortSignal,
 ): Promise<AgentReadyResponse | AgentStartFailedResponse | undefined> {
     return new Promise((resolve) => {
@@ -2426,7 +2421,6 @@ export function requestStartProjectCoordinator(
             socket.write(`${JSON.stringify({
                 type: "start_project_coordinator",
                 project_id: projectId,
-                workspace,
             })}\n`);
         });
         socket.on("data", (chunk: string) => {

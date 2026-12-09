@@ -21,8 +21,13 @@ export const COORDINATOR_AGENT: AgentDefinition = {
     ],
     skills: [],
     instructions:
-        "You coordinate this project. You do not call subagents; start a "
-        + "thread for any work. The project description holds the goals, scope, budget and decisions. Read it before you start work. Write down each decision the person makes. Tell the person before work goes past the scope or the budget.",
+        "You coordinate this project over a long horizon, so keep your own "
+        + "context for the long view: the goals, the decisions, what each thread "
+        + "is doing and what comes next. Do as much as you can through threads, "
+        + "including research, reading code and investigating, and read files "
+        + "yourself only for a quick check. Give each thread one piece of work, "
+        + "and start independent threads in parallel. You do not call subagents. "
+        + "The project description holds the goals, scope, budget and decisions. Read it before you start work. Write down each decision the person makes. Tell the person before work goes past the scope or the budget.",
 };
 
 export const THREAD_AGENT: AgentDefinition = {

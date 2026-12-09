@@ -1038,6 +1038,9 @@ export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies
                 catch { return true; }
             }))).some(Boolean);
         },
+        appendFolderGrants: (id: string, folders: readonly string[]) =>
+            routed.router.appendFolderGrants(id, folders),
+        revokeFolderGrant: (id: string, folder: string) => routed.router.revokeFolderGrant(id, folder),
         isResident: (id) => routed.router.isResident(id),
         cutSession: (id, reason, stopCause) => routed.router.cut(id, reason, stopCause),
         offerWrapUp: (id, text, transcript) => routed.router.offerWrapUp(id, text, transcript),

@@ -4,6 +4,7 @@ import type {
     BackgroundAgents,
     CompactionState,
     ContextState,
+    ForwardedPrompt,
     ImageReply,
     Presentation,
     QueuedPrompt,
@@ -49,6 +50,7 @@ export interface UserEntry extends EntryBase {
     readonly kind: "user";
     readonly text: string;
     readonly attachments?: readonly SentImage[];
+    readonly forwardedFrom?: string;
     readonly brief?: ThreadBrief;
 }
 
@@ -921,9 +923,16 @@ function briefOf(value: unknown): { brief?: ThreadBrief } {
     return { brief: { descriptionPath: value.descriptionPath } };
 }
 
-function forwardedOf(value: unknown): { forwarded?: { content: string; from: string } } {
+function forwardedOf(value: unknown): { forwarded?: ForwardedPrompt } {
     if (!isRecord(value) || typeof value.content !== "string" || !isForwardedSource(value.from)) return {};
-    return { forwarded: { content: value.content, from: value.from } };
+    const attachmentIds = stringArrayOf(value.attachmentIds);
+    return {
+        forwarded: {
+            content: value.content,
+            from: value.from,
+            ...(attachmentIds === undefined ? {} : { attachmentIds }),
+        },
+    };
 }
 
 // The host sends a marker only when another session sent the prompt; a malformed one rejects the message.

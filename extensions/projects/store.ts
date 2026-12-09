@@ -11,13 +11,14 @@ import {
     readdirSync,
     readFileSync,
     readSync,
+    realpathSync,
     renameSync,
     rmSync,
     statSync,
     utimesSync,
     writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 
 import type { JsonValue } from "../../src/sdk/json.ts";
 import { isProjectId, isSessionId, newProjectId } from "./ids.ts";
@@ -26,6 +27,8 @@ import {
     MAX_ASK_BYTES,
     MAX_BY_BYTES,
     MAX_DESCRIPTION_BYTES,
+    MAX_FOLDER_BYTES,
+    MAX_FOLDERS,
     MAX_PAGE_SIZE,
     MAX_PROJECTS,
     MAX_RECORD_BYTES,
@@ -67,6 +70,7 @@ interface CachedProject {
     readonly size: number;
     readonly summary: ProjectSummary;
     readonly ask: string;
+    readonly folders: readonly string[];
     readonly sessions: readonly CachedSession[];
 }
 
@@ -98,12 +102,23 @@ export interface ProjectStoreOptions {
 export interface CreateProjectInput {
     readonly title: string;
     readonly ask?: string;
+    readonly folders?: readonly string[];
 }
 
 export interface UpdateProjectInput {
     readonly id: string;
     readonly title?: string;
     readonly ask?: string;
+}
+
+export interface ProjectFolderInput {
+    readonly projectId: string;
+    readonly folder: string;
+}
+
+export interface ProjectFoldersResult {
+    readonly folders: readonly string[];
+    readonly updated_at: number;
 }
 
 export interface AddSessionInput {
@@ -192,11 +207,13 @@ export class ProjectStore {
         }
         const title = normalizeTitle(input.title);
         const ask = normalizeAsk(input.ask ?? "");
+        const folders = normalizeFolders(input.folders);
         const id = newProjectId(this.now());
         const folder = this.projectFolder(id);
         mkdirSync(this.root, { recursive: true, mode: 0o700 });
         mkdirSync(folder, { mode: 0o700 });
         try {
+            mkdirSync(this.filesFolder(id), { mode: 0o700 });
             this.writePlan(folder);
             this.writeDescription(folder);
             const at = this.now();
@@ -205,6 +222,7 @@ export class ProjectStore {
                 id,
                 title,
                 ask,
+                folders,
                 created_at: at,
                 updated_at: at,
                 sessions: [],
@@ -228,6 +246,45 @@ export class ProjectStore {
         const next: ProjectRecord = { ...record, title, ask, updated_at: this.now() };
         this.writeRecord(next);
         return { id: next.id, title, ask, updated_at: next.updated_at };
+    }
+
+    addFolder(input: ProjectFolderInput): ProjectFoldersResult {
+        const projectId = requireProjectId(input.projectId);
+        const folder = normalizeNewFolder(input.folder);
+        const record = this.readRecord(projectId);
+        if (record.folders.includes(folder)) {
+            return { folders: record.folders, updated_at: record.updated_at };
+        }
+        if (record.folders.length >= MAX_FOLDERS) {
+            throw new ProjectRefusal(`project ${projectId} has the maximum ${MAX_FOLDERS} folders`, 409);
+        }
+        const next: ProjectRecord = {
+            ...record,
+            folders: [...record.folders, folder],
+            updated_at: this.now(),
+        };
+        this.writeRecord(next);
+        return { folders: next.folders, updated_at: next.updated_at };
+    }
+
+    removeFolder(input: ProjectFolderInput): ProjectFoldersResult {
+        const projectId = requireProjectId(input.projectId);
+        const folder = normalizeFolderPath(input.folder);
+        const record = this.readRecord(projectId);
+        const canonical = canonicalFolder(folder);
+        const listed = record.folders.find((entry) =>
+            entry === folder || (canonical !== undefined && entry === canonical)
+        );
+        if (listed === undefined) {
+            throw new ProjectRefusal(`folder is not in project ${projectId}`, 404);
+        }
+        const next: ProjectRecord = {
+            ...record,
+            folders: record.folders.filter((entry) => entry !== listed),
+            updated_at: this.now(),
+        };
+        this.writeRecord(next);
+        return { folders: next.folders, updated_at: next.updated_at };
     }
 
     addSession(input: AddSessionInput): { session: ProjectSession; updated_at: number } {
@@ -471,6 +528,8 @@ export class ProjectStore {
                 id,
                 title: project.summary.title,
                 folder,
+                files: this.filesFolder(id),
+                folders: project.folders,
                 plan_path: join(folder, "plan.md"),
             },
         };
@@ -550,6 +609,8 @@ export class ProjectStore {
                 title: project.summary.title,
                 role: session.role,
                 folder,
+                files: this.filesFolder(projectId),
+                folders: project.folders,
                 plan_path: session.role === "coordinator"
                     ? join(folder, "plan.md")
                     : join(folder, "threads", sessionId, "plan.md"),
@@ -702,6 +763,7 @@ export class ProjectStore {
                 coordinator_count: record.sessions.filter((session) => session.role === "coordinator").length,
             },
             ask: record.ask,
+            folders: record.folders,
             sessions: record.sessions.map((session) => ({ id: session.id, role: session.role })),
         });
     }
@@ -720,6 +782,10 @@ export class ProjectStore {
 
     private projectFolder(id: string): string {
         return join(this.root, id);
+    }
+
+    private filesFolder(id: string): string {
+        return join(this.projectFolder(id), "files");
     }
 
     private recordPath(id: string): string {
@@ -837,6 +903,7 @@ function decodeRecord(text: string, id: string): ProjectRecord {
         id,
         title: value.title,
         ask: value.ask,
+        folders: decodeFolders(value.folders, value.folder),
         created_at: value.created_at,
         updated_at: value.updated_at,
         sessions,
@@ -922,6 +989,85 @@ function requireBy(value: string): void {
     if (bytes < 1 || bytes > MAX_BY_BYTES) {
         throw new ProjectRefusal(`set by must be 1 to ${MAX_BY_BYTES} bytes`, 400);
     }
+}
+
+function normalizeFolders(value: readonly string[] | undefined): readonly string[] {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) throw new ProjectRefusal("folders must be a list of paths", 400);
+    if (value.length > MAX_FOLDERS) {
+        throw new ProjectRefusal(`a project holds at most ${MAX_FOLDERS} folders`, 409);
+    }
+    const folders: string[] = [];
+    for (const entry of value) {
+        const folder = normalizeNewFolder(entry);
+        if (!folders.includes(folder)) folders.push(folder);
+    }
+    return folders;
+}
+
+function normalizeFolderPath(value: unknown): string {
+    if (typeof value !== "string") throw new ProjectRefusal("folder must be a path", 400);
+    const text = value.trim();
+    if (!isAbsolute(text)) throw new ProjectRefusal("folder must be an absolute path", 400);
+    const folder = resolve(text);
+    requireFolderLength(folder);
+    return folder;
+}
+
+// The stored path is the real path so a symlink and its target are one folder.
+function normalizeNewFolder(value: unknown): string {
+    const folder = normalizeFolderPath(value);
+    const canonical = canonicalFolder(folder);
+    if (canonical === undefined) {
+        throw new ProjectRefusal(`folder does not exist: ${folder}`, 400);
+    }
+    requireFolderLength(canonical);
+    let directory = false;
+    try {
+        directory = statSync(canonical).isDirectory();
+    } catch {
+        directory = false;
+    }
+    if (!directory) {
+        throw new ProjectRefusal(`folder is not a directory: ${folder}`, 400);
+    }
+    return canonical;
+}
+
+function canonicalFolder(folder: string): string | undefined {
+    try {
+        return realpathSync(folder);
+    } catch {
+        return undefined;
+    }
+}
+
+function requireFolderLength(folder: string): void {
+    if (Buffer.byteLength(folder, "utf8") > MAX_FOLDER_BYTES) {
+        throw new ProjectRefusal(`folder exceeds the ${MAX_FOLDER_BYTES}-byte limit`, 400);
+    }
+}
+
+// Older records kept one folder; the next save writes the list shape.
+function decodeFolders(value: unknown, legacy: unknown): readonly string[] {
+    let raw: readonly unknown[];
+    if (value !== undefined) {
+        if (!Array.isArray(value) || value.length > MAX_FOLDERS) throw new Error("invalid project folders");
+        raw = value;
+    } else if (legacy !== undefined) {
+        if (typeof legacy !== "string") throw new Error("invalid project folder");
+        raw = [legacy];
+    } else {
+        raw = [];
+    }
+    const folders: string[] = [];
+    for (const entry of raw) {
+        if (typeof entry !== "string" || !isAbsolute(entry)) throw new Error("invalid project folder");
+        const folder = resolve(entry);
+        if (Buffer.byteLength(folder, "utf8") > MAX_FOLDER_BYTES) throw new Error("invalid project folder");
+        if (!folders.includes(folder)) folders.push(folder);
+    }
+    return folders;
 }
 
 function normalizeTitle(value: string): string {

@@ -23,7 +23,14 @@ import {
 } from "../../src/host/protocol.ts";
 import { socketTest } from "../support/socket-probe.ts";
 
-test("start_project_coordinator requires a project and a workspace", () => {
+test("start_project_coordinator requires a project id and ignores a legacy workspace", () => {
+    expect(parseHostRequest(JSON.stringify({
+        type: "start_project_coordinator",
+        project_id: "p1",
+    }))).toEqual({
+        type: "start_project_coordinator",
+        project_id: "p1",
+    });
     expect(parseHostRequest(JSON.stringify({
         type: "start_project_coordinator",
         project_id: "p1",
@@ -31,15 +38,12 @@ test("start_project_coordinator requires a project and a workspace", () => {
     }))).toEqual({
         type: "start_project_coordinator",
         project_id: "p1",
-        workspace: "/work/project",
     });
     for (const request of [
-        { project_id: "p1" },
+        {},
         { workspace: "/work/project" },
-        { project_id: "", workspace: "/work/project" },
-        { project_id: "p1", workspace: "" },
-        { project_id: 1, workspace: "/work/project" },
-        { project_id: "p1", workspace: 1 },
+        { project_id: "" },
+        { project_id: 1 },
     ]) {
         expect(parseHostRequest(JSON.stringify({ type: "start_project_coordinator", ...request })))
             .toBeUndefined();

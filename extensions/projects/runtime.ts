@@ -3,7 +3,7 @@ import type { ProjectsRequestName } from "./request-names.ts";
 import { ProjectStore, isJsonValue, type ProjectStoreOptions } from "./store.ts";
 import { ProjectRefusal } from "./store/refusal.ts";
 import type { ProjectCursor, SessionRole, SetValueInput } from "./types.ts";
-import { MAX_BY_BYTES, MAX_OWNED_LOOKUP_IDS, MAX_PROJECTS, MAX_QUERY_BYTES, VALUE_KEY } from "./limits.ts";
+import { MAX_BY_BYTES, MAX_FOLDERS, MAX_OWNED_LOOKUP_IDS, MAX_PROJECTS, MAX_QUERY_BYTES, VALUE_KEY } from "./limits.ts";
 import { isProjectId, isSessionId } from "./ids.ts";
 
 type ProjectsHandler = (payload: JsonValue | undefined) => JsonValue;
@@ -59,7 +59,17 @@ export function openProjects(profile: string, options: ProjectStoreOptions = {})
         const input = inputOf(payload);
         const title = stringField(input, "title");
         const ask = input.ask === undefined || input.ask === null ? "" : stringField(input, "ask");
-        return store.create({ title, ask }) as unknown as JsonValue;
+        return store.create({ title, ask, folders: folderList(input.folders) }) as unknown as JsonValue;
+    });
+    register("add-folder", (payload) => {
+        const input = inputOf(payload);
+        const projectId = projectIdField(input, "project_id");
+        return store.addFolder({ projectId, folder: stringField(input, "folder") }) as unknown as JsonValue;
+    });
+    register("remove-folder", (payload) => {
+        const input = inputOf(payload);
+        const projectId = projectIdField(input, "project_id");
+        return store.removeFolder({ projectId, folder: stringField(input, "folder") }) as unknown as JsonValue;
     });
     register("update", (payload) => {
         const input = inputOf(payload);
@@ -198,6 +208,17 @@ function sessionRole(value: string): SessionRole {
 
 function byteLength(value: string): number {
     return Buffer.byteLength(value, "utf8");
+}
+
+function folderList(value: unknown): readonly string[] | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (!Array.isArray(value) || value.length > MAX_FOLDERS) {
+        throw new ProjectRefusal(`folders must be a list of at most ${MAX_FOLDERS} paths`, 400);
+    }
+    for (const entry of value) {
+        if (typeof entry !== "string") throw new ProjectRefusal("folders must be a list of paths", 400);
+    }
+    return value as readonly string[];
 }
 
 function isTimestamp(value: unknown): value is number {

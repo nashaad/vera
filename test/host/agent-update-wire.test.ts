@@ -222,6 +222,16 @@ test("host wire validates withdrawn prompts", () => {
         ...withdrawn,
         forwarded: { content: 4, from: "project_chat" },
     })).toBeUndefined();
+    const withImages = { ...withdrawn, forwarded: { ...forwarded, attachmentIds: ["image-2"] } };
+    expect(parseAgentUpdate(withImages)).toEqual(withImages);
+    expect(parseAgentUpdate({
+        ...withdrawn,
+        forwarded: { ...forwarded, attachmentIds: [""] },
+    })).toBeUndefined();
+    expect(parseAgentUpdate({
+        ...withdrawn,
+        forwarded: { ...forwarded, attachmentIds: "image-2" },
+    })).toBeUndefined();
 });
 
 test("@core withdrawal notices carry a valid request ID across the wire", () => {

@@ -2989,13 +2989,6 @@ test("@core recent reads stop at their bounds and forwarded words are not person
     expect(capped).toHaveLength(1);
     expect(capped[0]?.text).toBe("the coordinator quoted this");
 
-    const prompts = await store.recentPersonPrompts(50, 500);
-    expect(prompts).toHaveLength(50);
-    expect(prompts[0]).toBe("prompt 59");
-    expect(prompts.at(-1)).toBe("prompt 10");
-    expect(prompts).not.toContain("the coordinator quoted this");
-    expect(prompts).not.toContain("the coordinator briefed this");
-
     expect((await store.readActiveMessageEntry(marked.id))?.message).toMatchObject({
         role: "user",
         sourceAgentId: "coordinator-9",
@@ -3246,6 +3239,22 @@ test("reopening an externally replaced session indexes the replacement", async (
     expect(old.messages()).toEqual([userMessage("old")]);
 });
 
+
+test("@core the open turn start follows the latest turn-start message", async () => {
+    const directory = temporaryDirectory();
+    const store = await SessionStore.create(join(directory, "turn.jsonl"), {
+        sessionId: "turn",
+        cwd: directory,
+    });
+    expect(await store.readOpenTurnStartMessage()).toBeUndefined();
+    const first = await store.appendMessage(userMessage("the person's words"), { turnStart: true });
+    await store.appendMessage(userMessage("a message that joined mid-turn"));
+    expect((await store.readOpenTurnStartMessage())?.id).toBe(first.id);
+    const next = await store.appendMessage(userMessage("the next turn"), { turnStart: true });
+    expect((await store.readOpenTurnStartMessage())?.id).toBe(next.id);
+    const reopened = await SessionStore.open(store.path);
+    expect((await reopened.readOpenTurnStartMessage())?.id).toBe(next.id);
+});
 
 test("a scan keeps reading its original file if the path is replaced", async () => {
     const directory = temporaryDirectory();

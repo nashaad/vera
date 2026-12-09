@@ -5,14 +5,15 @@ const MAX_TEXT_BYTES = 32_768;
 export const startThreadTool: RegisteredTool = {
     effectType: "start_thread",
     permissionOperation: "agent.spawn",
+    permissionInputs: [{ field: "folder", kind: "path", verb: "write" }],
     agents: ["coordinator"],
     definition: {
         name: "start_thread",
         description: [
             "Start a thread for one piece of project work. A thread is a full",
-            "session, not a subagent. Give it a title, a brief for what it should",
-            "do, and the person's exact words in forwarded when you are passing",
-            "them on.",
+            "session, not a subagent. Give it a title and a brief for what it should",
+            "do. Vera attaches the person's message from this turn to the thread as",
+            "written, so do not copy or restate it.",
         ].join(" "),
         inputSchema: {
             type: "object",
@@ -24,10 +25,6 @@ export const startThreadTool: RegisteredTool = {
                 brief: {
                     type: "string",
                     description: "What the thread should do. Your own context, not the person's words.",
-                },
-                forwarded: {
-                    type: "string",
-                    description: "The person's exact words, when you are forwarding them.",
                 },
                 folder: {
                     type: "string",
@@ -41,7 +38,6 @@ export const startThreadTool: RegisteredTool = {
     async execute(input) {
         const title = text(input.title, "title", 200);
         const brief = text(trimmed(input.brief), "brief", MAX_TEXT_BYTES);
-        const forwarded = forwardedText(input.forwarded, MAX_TEXT_BYTES);
         const folder = optionalText(input.folder, "folder", 4_096);
         return {
             kind: "effect",
@@ -49,7 +45,6 @@ export const startThreadTool: RegisteredTool = {
                 type: "start_thread",
                 title,
                 brief,
-                ...(forwarded === undefined ? {} : { forwarded }),
                 ...(folder === undefined ? {} : { folder }),
             },
         };
@@ -64,8 +59,9 @@ export const messageThreadTool: RegisteredTool = {
         name: "message_thread",
         description: [
             "Send a message to a thread in this project. Put your own context in",
-            "message and the person's exact words in forwarded. At least one is",
-            "required. A thread that is not running is resumed.",
+            "message. Vera attaches the person's message from this turn to the",
+            "thread as written, so do not copy or restate it. A thread that is not",
+            "running is resumed.",
         ].join(" "),
         inputSchema: {
             type: "object",
@@ -78,29 +74,20 @@ export const messageThreadTool: RegisteredTool = {
                     type: "string",
                     description: "Your own context for the thread.",
                 },
-                forwarded: {
-                    type: "string",
-                    description: "The person's exact words, when you are forwarding them.",
-                },
             },
-            required: ["thread_id"],
+            required: ["thread_id", "message"],
             additionalProperties: false,
         },
     },
     async execute(input) {
         const threadId = text(input.thread_id, "thread_id", 200);
-        const message = optionalText(trimmed(input.message), "message", MAX_TEXT_BYTES);
-        const forwarded = forwardedText(input.forwarded, MAX_TEXT_BYTES);
-        if (message === undefined && forwarded === undefined) {
-            throw new Error("Give message or forwarded.");
-        }
+        const message = text(trimmed(input.message), "message", MAX_TEXT_BYTES);
         return {
             kind: "effect",
             effect: {
                 type: "message_thread",
                 threadId,
-                ...(message === undefined ? {} : { message }),
-                ...(forwarded === undefined ? {} : { forwarded }),
+                message,
             },
         };
     },
@@ -240,19 +227,6 @@ function text(value: unknown, field: string, maxBytes: number): string {
         );
     }
     return value;
-}
-
-function forwardedText(value: unknown, maxBytes: number): string | undefined {
-    if (value === undefined) return undefined;
-    if (typeof value !== "string") throw new Error("forwarded must be a string.");
-    const trimmed = value.trim();
-    if (trimmed.length === 0) {
-        throw new Error("forwarded must be the person's exact words.");
-    }
-    if (Buffer.byteLength(trimmed, "utf8") > maxBytes) {
-        throw new Error(`forwarded must be at most ${maxBytes} bytes.`);
-    }
-    return trimmed;
 }
 
 function optionalText(

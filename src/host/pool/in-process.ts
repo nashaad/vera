@@ -63,6 +63,8 @@ export interface InProcessWorker {
     publishStopWait?(event: StopWaitEvent): Promise<void>;
     waitingOn(): Promise<readonly StopWaitTarget[]>;
     hasSession(id: string): boolean | Promise<boolean>;
+    appendFolderGrants(id: string, folders: readonly string[]): Promise<void>;
+    revokeFolderGrant(id: string, folder: string): Promise<number>;
     isResident?(id: string): boolean;
     removeScratchIfUnowned?(id: string, detach: GuardedScratchDetach): Promise<boolean>;
     recoverCrashedTurns?(options: PoolCrashScanOptions): Promise<PoolCrashScanResult>;
@@ -119,12 +121,13 @@ export async function prepareInProcessWorker(options: InProcessWorkerOptions): P
         },
     });
     worker.startStorage();
+    const workerEndpoint = sessionEndpoint(worker);
     let workerReady = false;
     let workerStarting = true;
     const started = Promise.withResolvers<void>();
     const finishStarting = (): void => { workerStarting = false; started.resolve(); };
     const routed = prepareRoutedHost({
-        host: options.host, worker: sessionEndpoint(worker), hostSocket: options.hostSocket,
+        host: options.host, worker: workerEndpoint, hostSocket: options.hostSocket,
         workerSocket: options.workerSocket, buildId: options.buildId, reservations: restoringSessions,
         workerGeneration: () => 1,
         workerReady: () => workerReady,
@@ -204,6 +207,8 @@ export async function prepareInProcessWorker(options: InProcessWorkerOptions): P
         waitingOn: () => router.stopWaitTargets(),
         hasSession: (id) => worker.registry.agents.has(id)
             || worker.registry.startingIds.has(id) || worker.registry.trashingIds.has(id),
+        appendFolderGrants: (id, folders) => router.appendFolderGrants(id, folders),
+        revokeFolderGrant: (id, folder) => router.revokeFolderGrant(id, folder),
         isResident: (id) => router.isResident(id),
         cutSession: (id, reason, stopCause) => router.cut(id, reason, stopCause),
         offerWrapUp: (id, text, transcript) => router.offerWrapUp(id, text, transcript),

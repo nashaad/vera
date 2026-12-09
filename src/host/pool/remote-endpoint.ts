@@ -1,3 +1,5 @@
+import { isAbsolute } from "node:path";
+
 import {
     PROJECT_CONTEXT_DELTA_BYTES,
     PROJECT_CONTEXT_DELTA_MESSAGES,
@@ -19,7 +21,8 @@ const METHODS = {
     restartTrashMember: true, abandonTrashRestart: true, recordTrashOutcome: true,
     releaseTrash: true, close: true, block: true, unblock: true, sync: true,
     branchSyncInfo: true, branchSourceReady: true, branchSyncDelta: true,
-    applyBranchSync: true, facts: true, search: true, searchShard: true, flush: true,
+    applyBranchSync: true, facts: true, appendFolderGrants: true, revokeFolderGrant: true,
+    search: true, searchShard: true, flush: true,
     pumpInbox: true, snapshot: true, workSchedules: true, importSession: true,
     listImportableSessions: true, importedSourceHash: true, suppressCompletion: true,
     cut: true, offerWrapUp: true, interruptWrapUp: true, stopWaitTargets: true, runningSubagents: true, parkFacts: true,
@@ -49,10 +52,38 @@ export async function serveSessionEndpoint(
         if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) throw new Error("Invalid work rows request");
         return endpoint.workRows(ids.slice(0, 100));
     }
+    if (method === "appendFolderGrants") {
+        const id = args[0];
+        const folders = args[1];
+        // Projects list at most 32 folders.
+        if (typeof id !== "string" || !Array.isArray(folders) || folders.length === 0 || folders.length > 32
+            || !folders.every(isFolderGrantPath)) {
+            throw new Error("Invalid folder grants request");
+        }
+        return await endpoint.appendFolderGrants(id, folders);
+    }
+    if (method === "revokeFolderGrant") {
+        const id = args[0];
+        const folder = args[1];
+        if (typeof id !== "string" || !isFolderGrantPath(folder)) {
+            throw new Error("Invalid folder grant revoke request");
+        }
+        return await endpoint.revokeFolderGrant(id, folder);
+    }
     validateProjectContextRequest(method, args[2]);
     if (method === "applyBranchSync") validateProjectContextDelta(args[1]);
     const invoke = endpoint[method as keyof SessionEndpoint] as (...values: unknown[]) => Promise<unknown>;
     return await invoke.apply(endpoint, method === "askSession" || method === "investigate" ? [...args, signal] : [...args]);
+}
+
+function isFolderGrantPath(value: unknown): value is string {
+    // Grant paths are exact, not patterns, and project folders are limited to 4 KiB.
+    return typeof value === "string"
+        && value.length > 0
+        && Buffer.byteLength(value, "utf8") <= 4_096
+        && isAbsolute(value)
+        && !value.includes("\0")
+        && !value.includes("*");
 }
 
 function validateProjectContextRequest(method: string, value: unknown): void {

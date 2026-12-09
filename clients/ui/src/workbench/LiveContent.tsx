@@ -15,6 +15,7 @@ import { MainPage } from "../pages/MainPage.tsx";
 import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
 import { useRouter } from "../pages/router.tsx";
 import { SessionPage } from "../pages/SessionPage.tsx";
+import { projectPanelFits, useProjectPanel, useProjectView } from "../projects/selection.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { PageFrame } from "../views/PageFrame.tsx";
 import { keepPageShowing, requestPageShow, showKeptPage } from "../views/page-show.ts";
@@ -145,6 +146,10 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
     const centerPane = router.workbench.layout.panes.center;
     const centerTab = centerPane.tabs.find((tab) => tab.id === centerPane.active);
     const right = layout.panes.rightPane;
+    const projectView = useProjectView();
+    const panelState = useProjectPanel(projectView?.coordinatorId);
+    // The fixed project panel covers the body, so no layout tab may paint over it.
+    const projectPanelOpen = projectView !== undefined && projectPanelFits(panelState, right.activeTab?.id);
     const { payload, sourceArea } = useDrag();
     const centerVisible = boxes.center !== undefined && boxes.center.width > 0 && boxes.center.height > 0;
     const rightBodyVisible = shown && rightVisible && boxes.rightPane !== undefined && boxes.rightPane.width > 0 && boxes.rightPane.height > 0
@@ -162,7 +167,8 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
             const tab = stored.tabs.find((candidate) => candidate.id === resolved.id);
             if (tab === undefined) continue;
             items.push({ tab, container: resolved.container, placement: area,
-                visible: resolved.id === pane.activeTab?.id && (area === "center" || (shown && rightVisible)) });
+                visible: resolved.id === pane.activeTab?.id && (area === "center" || (shown && rightVisible))
+                    && !(area === "rightPane" && projectPanelOpen) });
         }
     }
 

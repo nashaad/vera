@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,6 +10,14 @@ import type { AgentRegistry } from "../../src/host/agent-registry.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
 import type { ToolOutput } from "../../src/tools/types.ts";
 import { emptyUsage, type AssistantMessage, type ModelMessage } from "../../src/model/types.ts";
+import { ImageAttachmentService, readSessionImageContent } from "../../src/attachments/service.ts";
+import { IMAGE_ATTACHMENT_LIMITS } from "../../src/attachments/image.ts";
+import type { ForwardedPrompt } from "../../src/model/forwarded-source.ts";
+
+const PNG_BYTES = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+);
 
 const roots: string[] = [];
 
@@ -27,7 +35,7 @@ interface FakeSession {
 
 interface SentPrompt {
     content: string;
-    forwarded?: { content: string; from: string };
+    forwarded?: ForwardedPrompt;
     sourceAgentId?: string;
     brief?: { descriptionPath: string };
 }
@@ -38,6 +46,8 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
     const sessions: FakeSession[] = [
         { id: coordinatorId, role: "coordinator", values: {} },
     ];
+    let projectFolders: string[] = [root];
+    const filesFolder = join(root, "files");
     const agents = new Map<string, {
         store: SessionStore;
         agent: {
@@ -82,6 +92,8 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
                         title: "Crow chart",
                         role: session.role,
                         folder: root,
+                        files: filesFolder,
+                        folders: projectFolders,
                         plan_path: session.role === "coordinator"
                             ? join(root, "plan.md")
                             : join(root, "threads", id, "plan.md"),
@@ -245,6 +257,10 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
         setFailSetValues: (value: boolean) => { failSetValues = value; },
         setCoordinatorStore: (store: SessionStore) => { coordinatorStore = store; },
         getCoordinatorStore: () => coordinatorStore,
+        setProjectFolders: (folders: string[], files: string) => {
+            projectFolders = folders;
+            mkdirSync(files, { recursive: true });
+        },
     };
 }
 
@@ -285,19 +301,57 @@ function assistant(text: string): AssistantMessage {
     };
 }
 
-test("@core start_thread refuses forwarded words that are not in the coordinator's prompts", async () => {
+test("@core start_thread forwards the person's message from this turn byte for byte", async () => {
     const h = harness();
     const store = await addCoordinator(h);
-    await store.appendMessage(user("Please fix the crow."));
+    const person = `  crow at dawn\n\ttabs and spaces  \n🦜 42 “quoted”\n${"x".repeat(32_000)}`;
+    await store.appendMessage(user(person), { turnStart: true });
     const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
         type: "start_thread",
         title: "Crow fix",
         brief: "Do the work.",
-        forwarded: "Words nobody said.",
     }, new AbortController().signal));
-    expect(result.isError).toBe(true);
-    expect(result.output).toBe("forwarded must be the person's exact words from this conversation.");
-    expect(h.order).toEqual([]);
+    expect(result.isError).toBe(false);
+    const threadId = (JSON.parse(result.output) as { thread_id: string }).thread_id;
+    expect(h.sent.get(threadId)?.[0]?.forwarded).toEqual({
+        content: person,
+        from: "project_chat",
+    });
+    expect(h.sent.get(threadId)?.[0]?.content).toBe(
+        `Do the work.\nProject description: ${join(h.root, "description.md")}`,
+    );
+});
+
+test("@core start_thread forwards a mid-turn person message only as the turn's first message", async () => {
+    const h = harness();
+    const store = await addCoordinator(h);
+    await store.appendMessage(user("the first words"), { turnStart: true });
+    await store.appendMessage({
+        role: "user",
+        content: [{ type: "text", text: "a later mid-turn message" }],
+        arrivedDuringTurn: true,
+    });
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(false);
+    const threadId = (JSON.parse(result.output) as { thread_id: string }).thread_id;
+    expect(h.sent.get(threadId)?.[0]?.forwarded?.content).toBe("the first words");
+});
+
+test("@core start_thread forwards nothing when the turn has no person message", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(false);
+    const threadId = (JSON.parse(result.output) as { thread_id: string }).thread_id;
+    expect(h.sent.get(threadId)?.[0]?.forwarded).toBeUndefined();
 });
 
 test("@core start_thread keeps the workspace error when the folder is unavailable", async () => {
@@ -315,15 +369,90 @@ test("@core start_thread keeps the workspace error when the folder is unavailabl
     expect(h.sessions).toHaveLength(1);
 });
 
-test("@core start_thread adds the thread, grants its plan, and sends forwarded words before the brief", async () => {
+test("@core start_thread defaults to the first project folder", async () => {
     const h = harness();
-    const store = await addCoordinator(h);
-    await store.appendMessage(user("Please fix the crow."));
+    await addCoordinator(h);
+    const first = join(h.root, "first");
+    const second = join(h.root, "second");
+    mkdirSync(first);
+    mkdirSync(second);
+    h.setProjectFolders([first, second], join(h.root, "files"));
     const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
         type: "start_thread",
         title: "Crow fix",
         brief: "Do the work.",
-        forwarded: "Please fix the crow.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(false);
+    const threadId = (JSON.parse(result.output) as { thread_id: string }).thread_id;
+    expect(h.agents.get(threadId)!.store.header.cwd).toBe(first);
+});
+
+test("@core start_thread runs in another listed project folder", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const first = join(h.root, "first");
+    const second = join(h.root, "second");
+    mkdirSync(first);
+    mkdirSync(second);
+    h.setProjectFolders([first, second], join(h.root, "files"));
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Heron fix",
+        brief: "Do the work.",
+        folder: second,
+    }, new AbortController().signal));
+    expect(result.isError).toBe(false);
+    const threadId = (JSON.parse(result.output) as { thread_id: string }).thread_id;
+    expect(h.agents.get(threadId)!.store.header.cwd).toBe(second);
+});
+
+test("@core start_thread uses the project files folder when no folder is listed", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const files = join(h.root, "files");
+    h.setProjectFolders([], files);
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(false);
+    const threadId = (JSON.parse(result.output) as { thread_id: string }).thread_id;
+    expect(existsSync(files)).toBe(true);
+    expect(h.agents.get(threadId)!.store.header.cwd).toBe(files);
+});
+
+test("@core a start_thread folder outside the project asks until a session grant allows it", async () => {
+    const h = harness();
+    const listed = join(h.root, "listed");
+    const outside = join(h.root, "outside");
+    mkdirSync(listed);
+    mkdirSync(outside);
+    h.setProjectFolders([listed], join(h.root, "files"));
+    const call = {
+        id: "call-start",
+        name: "start_thread",
+        input: { title: "Crow fix", brief: "Do the work.", folder: outside },
+    };
+    expect(decideToolPermission("ask", call, listed, [], { homeDirectory: h.root }).behavior).toBe("ask");
+    const grants = [{
+        id: "grant-1",
+        kind: "action" as const,
+        when: { tool: "start_thread", verb: "write" as const, path: canonicalPermissionPath(outside) },
+        scope: "session" as const,
+        lifetime: "session" as const,
+    }];
+    expect(decideToolPermission("ask", call, listed, grants, { homeDirectory: h.root }).behavior).toBe("allow");
+});
+
+test("@core start_thread adds the thread, grants its plan, and sends forwarded words before the brief", async () => {
+    const h = harness();
+    const store = await addCoordinator(h);
+    await store.appendMessage(user("Please fix the crow."), { turnStart: true });
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
     }, new AbortController().signal));
     expect(result.isError).toBe(false);
     const payload = JSON.parse(result.output) as { thread_id: string; plan_path: string };
@@ -374,7 +503,7 @@ test("@core start_thread keeps the description path directly below the brief", a
 test("@core message_thread resumes a stored thread and clears its closed value", async () => {
     const h = harness();
     const coordinator = await addCoordinator(h);
-    await coordinator.appendMessage(user("Please fix the crow."));
+    await coordinator.appendMessage(user("Please fix the crow."), { turnStart: true });
     const threadId = "thread-1";
     const threadStore = await SessionStore.create(join(h.root, "thread-1.jsonl"), {
         sessionId: threadId,
@@ -393,7 +522,6 @@ test("@core message_thread resumes a stored thread and clears its closed value",
         type: "message_thread",
         threadId,
         message: "Carry on.",
-        forwarded: "Please fix the crow.",
     }, new AbortController().signal));
     expect(result.isError).toBe(false);
     expect(h.sent.get(threadId)).toEqual([{
@@ -404,10 +532,78 @@ test("@core message_thread resumes a stored thread and clears its closed value",
     expect(h.sessions.find((session) => session.id === threadId)?.values.closed).toBeUndefined();
 });
 
-test("@core message_thread sends forwarded words without a marker when there is no message", async () => {
+test("@core a thread receives the person's message once per turn including the one that started it", async () => {
+    const h = harness();
+    const store = await addCoordinator(h);
+    await store.appendMessage(user("Please fix the crow."), { turnStart: true });
+    const started = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+    }, new AbortController().signal));
+    const threadId = (JSON.parse(started.output) as { thread_id: string }).thread_id;
+    for (const message of ["First note.", "Second note."]) {
+        const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+            type: "message_thread",
+            threadId,
+            message,
+        }, new AbortController().signal));
+        expect(result.isError).toBe(false);
+    }
+    expect(h.sent.get(threadId)?.map((prompt) => prompt.forwarded?.content)).toEqual([
+        "Please fix the crow.",
+        undefined,
+        undefined,
+    ]);
+});
+
+test("@core message_thread forwards the person's message again when the first send fails", async () => {
     const h = harness();
     const coordinator = await addCoordinator(h);
-    await coordinator.appendMessage(user("Please fix the crow."));
+    await coordinator.appendMessage(user("Please fix the crow."), { turnStart: true });
+    const threadId = "thread-1";
+    const threadStore = await SessionStore.create(join(h.root, "thread-1.jsonl"), {
+        sessionId: threadId,
+        cwd: h.root,
+    });
+    h.sessions.push({ id: threadId, role: "thread", values: {} });
+    h.stored.set(threadId, {
+        id: threadId,
+        title: "Crow fix",
+        name: "Crow fix",
+        status: "completed",
+        updated_at: new Date().toISOString(),
+        session_path: threadStore.path,
+    });
+    let failures = 1;
+    h.setBeforeSend(() => {
+        if (failures === 0) return;
+        failures -= 1;
+        throw new Error("send failed");
+    });
+    const first = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "message_thread",
+        threadId,
+        message: "Carry on.",
+    }, new AbortController().signal));
+    expect(first.isError).toBe(true);
+    h.setBeforeSend(undefined);
+    const second = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "message_thread",
+        threadId,
+        message: "Carry on.",
+    }, new AbortController().signal));
+    expect(second.isError).toBe(false);
+    expect(h.sent.get(threadId)).toEqual([{
+        content: "Carry on.",
+        forwarded: { content: "Please fix the crow.", from: "project_chat" },
+        sourceAgentId: h.coordinatorId,
+    }]);
+});
+
+test("@core message_thread forwards nothing when the turn has no person message", async () => {
+    const h = harness();
+    await addCoordinator(h);
     const threadId = "thread-1";
     const threadStore = await SessionStore.create(join(h.root, "thread-1.jsonl"), {
         sessionId: threadId,
@@ -425,13 +621,33 @@ test("@core message_thread sends forwarded words without a marker when there is 
     const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
         type: "message_thread",
         threadId,
-        forwarded: "Please fix the crow.",
+        message: "Carry on.",
     }, new AbortController().signal));
     expect(result.isError).toBe(false);
     expect(h.sent.get(threadId)).toEqual([{
-        content: "",
-        forwarded: { content: "Please fix the crow.", from: "project_chat" },
+        content: "Carry on.",
+        sourceAgentId: h.coordinatorId,
     }]);
+});
+
+test("@core two threads started in one turn both receive the person's message", async () => {
+    const h = harness();
+    const store = await addCoordinator(h);
+    await store.appendMessage(user("Please fix the crow and the gate."), { turnStart: true });
+    const ids: string[] = [];
+    for (const title of ["Crow fix", "Gate fix"]) {
+        const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+            type: "start_thread",
+            title,
+            brief: `Do ${title}.`,
+        }, new AbortController().signal));
+        expect(result.isError).toBe(false);
+        ids.push((JSON.parse(result.output) as { thread_id: string }).thread_id);
+    }
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(h.sent.get(ids[0]!)?.[0]?.forwarded?.content).toBe("Please fix the crow and the gate.");
+    expect(h.sent.get(ids[1]!)?.[0]?.forwarded?.content).toBe("Please fix the crow and the gate.");
 });
 
 test("@core start_thread clears a thread row when the add-session response is lost", async () => {
@@ -789,83 +1005,52 @@ test("@core thread effects refuse a non-coordinator caller", async () => {
     expect(result.output).toBe("This session is not a project coordinator.");
 });
 
-test("@core forwarded checks ignore prompts sent by another session", async () => {
+test("@core start_thread forwards nothing when the open turn started with another session's message", async () => {
     const h = harness();
     const store = await addCoordinator(h);
     await store.appendMessage({
         role: "user",
         content: [{ type: "text", text: "Coordinator brief." }],
         sourceAgentId: "thread-2",
-    });
+    }, { turnStart: true });
     const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
         type: "start_thread",
         title: "Crow fix",
         brief: "Do the work.",
-        forwarded: "Coordinator brief.",
     }, new AbortController().signal));
-    expect(result.isError).toBe(true);
-    expect(result.output).toBe("forwarded must be the person's exact words from this conversation.");
-    expect(h.order).toEqual([]);
+    expect(result.isError).toBe(false);
+    const threadId = (JSON.parse(result.output) as { thread_id: string }).thread_id;
+    expect(h.sent.get(threadId)?.[0]?.forwarded).toBeUndefined();
 });
 
-test("@core message_thread refuses forwarded words that paraphrase the person's prompt", async () => {
+test("@core start_thread copies the person's image attachments into the thread", async () => {
     const h = harness();
-    const coordinator = await addCoordinator(h);
-    await coordinator.appendMessage(user("Please fix the crow."));
-    const threadId = "thread-paraphrase";
-    const threadStore = await SessionStore.create(join(h.root, "thread-paraphrase.jsonl"), {
-        sessionId: threadId,
-        cwd: h.root,
-    });
-    h.sessions.push({ id: threadId, role: "thread", values: {} });
-    h.stored.set(threadId, {
-        id: threadId,
-        title: "Crow fix",
-        name: "Crow fix",
-        status: "completed",
-        updated_at: new Date().toISOString(),
-        session_path: threadStore.path,
-    });
+    const store = await addCoordinator(h);
+    const attached = await new ImageAttachmentService(store, IMAGE_ATTACHMENT_LIMITS)
+        .attach(PNG_BYTES, "crow.png");
+    await store.appendMessage({
+        role: "user",
+        content: [
+            { type: "text", text: "Here is the crow." },
+            { type: "image_attachment", attachmentId: attached.id },
+        ],
+    }, { turnStart: true });
     const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
-        type: "message_thread",
-        threadId,
-        message: "Carry on.",
-        forwarded: "Fix the crow.",
-    }, new AbortController().signal));
-    expect(result.isError).toBe(true);
-    expect(result.output).toBe("forwarded must be the person's exact words from this conversation.");
-    expect(h.sent.get(threadId)).toBeUndefined();
-});
-
-test("@core forwarded checks look only at the last 50 person prompts", async () => {
-    const h = harness();
-    const coordinator = await addCoordinator(h);
-    for (let index = 0; index < 51; index += 1) {
-        await coordinator.appendMessage(user(`prompt ${index}`));
-    }
-    const refused = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
         type: "start_thread",
-        title: "Old words",
+        title: "Crow fix",
         brief: "Do the work.",
-        forwarded: "prompt 0",
     }, new AbortController().signal));
-    expect(refused.isError).toBe(true);
-    expect(refused.output).toBe("forwarded must be the person's exact words from this conversation.");
-    expect(h.order).toEqual([]);
-    const accepted = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
-        type: "start_thread",
-        title: "Recent words",
-        brief: "Do the work.",
-        forwarded: "prompt 50",
-    }, new AbortController().signal));
-    expect(accepted.isError).toBe(false);
-    const payload = JSON.parse(accepted.output) as { thread_id: string };
-    expect(h.sent.get(payload.thread_id)?.[0]).toEqual({
-        content: `Do the work.\nProject description: ${join(h.root, "description.md")}`,
-        forwarded: { content: "prompt 50", from: "project_chat" },
-        sourceAgentId: h.coordinatorId,
-        brief: { descriptionPath: join(h.root, "description.md") },
+    expect(result.isError).toBe(false);
+    const threadId = (JSON.parse(result.output) as { thread_id: string }).thread_id;
+    expect(h.sent.get(threadId)?.[0]?.forwarded).toEqual({
+        content: "Here is the crow.",
+        from: "project_chat",
+        attachmentIds: [attached.id],
     });
+    const thread = h.agents.get(threadId);
+    expect(thread?.store.attachmentRecords().map((record) => record.id)).toContain(attached.id);
+    const copied = await readSessionImageContent(thread!.store, attached.id);
+    expect(Buffer.from(copied.data).equals(PNG_BYTES)).toBe(true);
 });
 
 test("@core thread_status reports closed, failed, working, missing and stored states", async () => {
@@ -921,14 +1106,13 @@ test("@core the thread plan grant allows its plan and asks outside it in ask mod
     roots.push(realRoot, linkRoot);
     const h = harness("coordinator-1", linkRoot);
     const coordinator = await addCoordinator(h);
-    await coordinator.appendMessage(user("Please fix the crow."));
+    await coordinator.appendMessage(user("Please fix the crow."), { turnStart: true });
     const workspace = join(h.root, "thread-workspace");
     mkdirSync(workspace);
     const started = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
         type: "start_thread",
         title: "Crow fix",
         brief: "Do the work.",
-        forwarded: "Please fix the crow.",
         folder: workspace,
     }, new AbortController().signal));
     const payload = JSON.parse(started.output) as { thread_id: string; plan_path: string };

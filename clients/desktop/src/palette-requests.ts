@@ -196,6 +196,14 @@ export async function listArtifacts(socketPath: string | undefined): Promise<Art
     }
 }
 
+// The artifact list sends an ISO timestamp; the palette works in epoch milliseconds.
+function artifactTime(value: unknown): number {
+    if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+    if (typeof value !== "string") return 0;
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+}
+
 export function parseArtifacts(value: unknown): readonly ArtifactListing[] | undefined {
     if (!Array.isArray(value) || value.length > ARTIFACT_LIMIT) return undefined;
     const artifacts: ArtifactListing[] = [];
@@ -206,7 +214,7 @@ export function parseArtifacts(value: unknown): readonly ArtifactListing[] | und
             sessionId: entry.sessionId,
             name: entry.name,
             title: entry.title.slice(0, MAX_TEXT_CHARS),
-            updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : 0,
+            updatedAt: artifactTime(entry.updatedAt),
             openComments: typeof entry.openComments === "number" ? entry.openComments : 0,
         });
     }

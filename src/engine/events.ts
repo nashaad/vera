@@ -34,6 +34,7 @@ import type {
     ToolPresentation,
     UserMessage,
 } from "../model/types.ts";
+import type { ForwardedPrompt } from "../model/forwarded-source.ts";
 import type { ProviderFailure } from "../model/provider-failure.ts";
 import type { HookToolCall } from "../sdk/hooks.ts";
 import type { ModelTurnSettings } from "./model-settings.ts";
@@ -90,10 +91,7 @@ export interface PromptWithdrawnEvent {
     readonly requestId: string;
     readonly content: string;
     readonly attachmentIds?: readonly string[];
-    readonly forwarded?: {
-        readonly content: string;
-        readonly from: string;
-    };
+    readonly forwarded?: ForwardedPrompt;
     readonly sourceAgentId?: string;
 }
 

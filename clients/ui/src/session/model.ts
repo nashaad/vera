@@ -82,6 +82,13 @@ export interface ThreadBrief {
     readonly descriptionPath: string;
 }
 
+// Mirrors the host's ForwardedPrompt; the shared UI never imports host source.
+export interface ForwardedPrompt {
+    readonly content: string;
+    readonly from: string;
+    readonly attachmentIds?: readonly string[];
+}
+
 export interface UserBlock {
     readonly kind: "user";
     readonly key: string;
@@ -173,10 +180,7 @@ export type AgentRunStatus = "idle" | "working" | "waiting";
 export interface QueuedPrompt {
     readonly content: string;
     readonly attachmentIds?: readonly string[];
-    readonly forwarded?: {
-        readonly content: string;
-        readonly from: string;
-    };
+    readonly forwarded?: ForwardedPrompt;
     readonly sourceAgentId?: string;
     // Held prompts wait for the turn to end; released ones join it at the next tool step.
     readonly state: "held" | "released";
@@ -186,10 +190,7 @@ export interface WithdrawnPrompt {
     readonly requestId: string;
     readonly content: string;
     readonly attachmentIds?: readonly string[];
-    readonly forwarded?: {
-        readonly content: string;
-        readonly from: string;
-    };
+    readonly forwarded?: ForwardedPrompt;
     readonly sourceAgentId?: string;
 }
 

@@ -1,10 +1,13 @@
+import { isAbsolutePath } from "../platform-paths.ts";
+
 export { PROJECTS_EXTENSION_ID } from "../../../../src/extensions/included-state.ts";
 
 export const MAX_PROJECT_SESSIONS = 100;
 export const MAX_PROJECT_VALUES = 64;
+export const MAX_PROJECT_FOLDERS = 32;
 export const MAX_OWNED_LOOKUP_IDS = 100;
 
-export type ProjectRequestName = "list" | "get" | "create" | "owned-sessions";
+export type ProjectRequestName = "list" | "get" | "create" | "add-folder" | "remove-folder" | "owned-sessions" | "get-description";
 export type ProjectRole = "coordinator" | "thread";
 
 export interface ProjectSessionRef {
@@ -51,6 +54,7 @@ export interface ProjectRecord {
     readonly id: string;
     readonly title: string;
     readonly ask: string;
+    readonly folders: readonly string[];
     readonly created_at: number;
     readonly updated_at: number;
     readonly sessions: readonly ProjectSession[];
@@ -76,6 +80,13 @@ export interface ProjectGetRequest {
 export interface ProjectCreateRequest {
     readonly title: string;
     readonly ask?: string;
+    readonly folders?: readonly string[];
+}
+
+export interface ProjectDescription {
+    readonly text: string;
+    readonly version: string;
+    readonly updated_at: number;
 }
 
 export interface ProjectCreateResult {
@@ -200,10 +211,19 @@ export function parseProjectCreate(value: unknown): ProjectCreateResult | undefi
     return { id: value.id };
 }
 
+export function parseProjectDescription(value: unknown): ProjectDescription | undefined {
+    if (!plain(value) || typeof value.text !== "string" || value.text.length > 64 * 1024) return undefined;
+    if (typeof value.version !== "string" || value.version.length > 128) return undefined;
+    if (!count(value.updated_at)) return undefined;
+    return { text: value.text, version: value.version, updated_at: value.updated_at };
+}
+
 export function parseProjectRecord(value: unknown): ProjectRecord | undefined {
     if (!plain(value) || value.schema_version !== 1 || !id(value.id)) return undefined;
     if (typeof value.title !== "string") return undefined;
     if (typeof value.ask !== "string") return undefined;
+    const folders = folderList(value.folders, value.folder);
+    if (folders === undefined) return undefined;
     if (!count(value.created_at) || !count(value.updated_at)) return undefined;
     if (!Array.isArray(value.sessions) || value.sessions.length > MAX_PROJECT_SESSIONS) return undefined;
     const sessions = value.sessions.map(session);
@@ -215,11 +235,25 @@ export function parseProjectRecord(value: unknown): ProjectRecord | undefined {
         id: value.id,
         title: value.title,
         ask: value.ask,
+        folders,
         created_at: value.created_at,
         updated_at: value.updated_at,
         sessions: sessions as ProjectSession[],
         values: stored,
     };
+}
+
+// Records written before the list shape hold one folder; the next host save writes the list.
+function folderList(value: unknown, legacy: unknown): readonly string[] | undefined {
+    const raw = value !== undefined ? value : legacy !== undefined ? [legacy] : [];
+    if (!Array.isArray(raw) || raw.length > MAX_PROJECT_FOLDERS) return undefined;
+    const folders: string[] = [];
+    for (const entry of raw) {
+        if (typeof entry !== "string" || entry.length === 0 || entry.length > 4_096) return undefined;
+        if (!isAbsolutePath(entry)) return undefined;
+        if (!folders.includes(entry)) folders.push(entry);
+    }
+    return folders;
 }
 
 export function projectSummaryFromRecord(record: ProjectRecord): ProjectSummary {

@@ -597,7 +597,8 @@ function isForwardedPrompt(value: unknown): boolean {
     return forwarded !== undefined
         && typeof forwarded.content === "string"
         && typeof forwarded.from === "string"
-        && forwarded.from.length > 0;
+        && forwarded.from.length > 0
+        && isAttachmentIdList(forwarded.attachmentIds);
 }
 
 function isPromptQueueState(value: unknown): boolean {
