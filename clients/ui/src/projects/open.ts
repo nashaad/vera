@@ -123,6 +123,12 @@ export function leaveProject(host: ProjectOpenHost, sessionId: string): void {
     clearProjectView();
 }
 
+// Pinned projects outside the loaded pages still count as known, as they do from the sidebar.
+function withKnownProjects(projects: readonly ProjectSummary[]): readonly ProjectSummary[] {
+    const ids = new Set(projects.map((project) => project.id));
+    return [...projects, ...knownProjects().filter((project) => !ids.has(project.id))];
+}
+
 export interface ProjectRouteSync {
     readonly host: ProjectOpenHost;
     readonly route: Route;
@@ -151,7 +157,7 @@ export function syncProjectForRoute(input: ProjectRouteSync): ProjectRouteResult
         if (coordinator?.id === route.agentId) {
             const open = view?.project.id === project.id && view.coordinatorId === coordinator.id && centerAgent === coordinator.id;
             if (!open) {
-                openProject(host, project, rows, projects);
+                openProject(host, project, rows, withKnownProjects(projects));
             } else {
                 // The project summary gained one or more threads. Only the matching coordinator and open view reach
                 // here, so a thread from a project that is not on screen cannot open. Each new thread opens once
@@ -174,7 +180,7 @@ export function syncProjectForRoute(input: ProjectRouteSync): ProjectRouteResult
             selectProjectThread(coordinator.id, thread.id, chatTitle(project, thread, rows.get(thread.id)));
             host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
         } else {
-            openProjectThread(host, project, thread, rows, projects);
+            openProjectThread(host, project, thread, rows, withKnownProjects(projects));
         }
         return { kind: "thread", project, coordinator };
     }
