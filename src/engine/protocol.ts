@@ -54,7 +54,7 @@ import type {
     ToolReviewUserAuthorization,
 } from "./reviewer.ts";
 import type { ProviderFailure } from "../model/provider-failure.ts";
-import type { MessageStamp, SessionSettingOrigin, UnsentPrompt } from "../store/session-store.ts";
+import type { DeliverySourceKind, MessageStamp, SessionSettingOrigin, UnsentPrompt } from "../store/session-store.ts";
 import type { PromptQueueState } from "./prompt-queue.ts";
 
 export type { UnsentPrompt } from "../store/session-store.ts";
@@ -186,7 +186,7 @@ export interface DeliveryTranscriptEntry {
     readonly sourceAgentId: string;
     readonly deliveryKind: "attention" | "completion" | "peer";
     readonly content: string;
-    readonly sourceKind?: "extension";
+    readonly sourceKind?: DeliverySourceKind;
     readonly facts?: DeliveryFacts;
 }
 
@@ -863,7 +863,7 @@ export interface TaskNotificationUpdate {
     readonly sourceAgentId: string;
     readonly content: string;
     readonly kind?: "attention" | "completion" | "peer";
-    readonly sourceKind?: "extension";
+    readonly sourceKind?: DeliverySourceKind;
     readonly facts?: DeliveryFacts;
     readonly seq: number;
 }
@@ -2742,7 +2742,7 @@ export type DeliveryLookup = ReadonlyMap<ModelMessage, {
     readonly sourceAgentId: string;
     readonly content: string;
     readonly kind?: "attention" | "completion" | "peer";
-    readonly sourceKind?: "extension";
+    readonly sourceKind?: DeliverySourceKind;
     readonly facts?: DeliveryFacts;
 }>;
 

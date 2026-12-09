@@ -38,7 +38,7 @@ import type { ForwardedPrompt } from "../model/forwarded-source.ts";
 import type { ProviderFailure } from "../model/provider-failure.ts";
 import type { HookToolCall } from "../sdk/hooks.ts";
 import type { ModelTurnSettings } from "./model-settings.ts";
-import type { SessionSettingOrigin } from "../store/session-store.ts";
+import type { DeliverySourceKind, SessionSettingOrigin } from "../store/session-store.ts";
 import type { SettingsDestination } from "./settings-destination.ts";
 import type { PromptQueueState } from "./prompt-queue.ts";
 import type {
@@ -105,7 +105,7 @@ export interface TaskNotificationEvent {
     readonly sourceAgentId: string;
     readonly content: string;
     readonly kind?: "attention" | "completion" | "peer";
-    readonly sourceKind?: "extension";
+    readonly sourceKind?: DeliverySourceKind;
     readonly facts?: DeliveryFacts;
 }
 

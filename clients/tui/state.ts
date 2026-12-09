@@ -420,6 +420,7 @@ export function isLateSubagentUpdate(state: TuiState, update: AgentUpdate): bool
     return update.type === "task_notification"
         && state.finishedReply === true
         && update.sourceKind !== "extension"
+        && update.sourceKind !== "project_thread"
         && parseMessageAllFacts("facts" in update ? update.facts : undefined) === undefined
         && update.kind !== "peer"
         && !state.entries.some((entry) => entry.kind !== "diff" && entry.delivery?.id === update.deliveryId);
@@ -3180,7 +3181,7 @@ function deliveryEntry(
     sourceAgentId: string,
     kind: "attention" | "completion" | "peer",
     content: string,
-    sourceKind: "extension" | undefined,
+    sourceKind: "extension" | "project_thread" | undefined,
     deliveryId: string,
     late: boolean,
     messageAll?: MessageAll,
@@ -3196,7 +3197,7 @@ function deliveryEntry(
         ? `Subagent update after the reply, may be out of date\n${sourceAgentId}:\n${content}`
         : late && kind === "completion"
         ? `Subagent completion after the reply\n${sourceAgentId}:\n${content}`
-        : sourceKind === "extension"
+        : sourceKind === "extension" || sourceKind === "project_thread"
         ? content
         : kind === "peer"
         ? `Message from ${sourceAgentId}`

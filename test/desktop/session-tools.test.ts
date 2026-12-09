@@ -165,11 +165,16 @@ describe("notices", () => {
             deliveryKind: "completion",
             text: "Found it",
             fromExtension: false,
+            fromProjectThread: false,
         }]);
         const [stored] = blocksOf([
             { kind: "delivery", id: "e1", deliveryId: "d1", sourceAgentId: "c1", deliveryKind: "attention", content: "Look", sourceKind: "extension" },
         ]);
-        expect(stored).toMatchObject({ kind: "delivery", deliveryKind: "attention", fromExtension: true, text: "Look" });
+        expect(stored).toMatchObject({ kind: "delivery", deliveryKind: "attention", fromExtension: true, fromProjectThread: false, text: "Look" });
+        const [thread] = blocksOf([
+            { kind: "delivery", id: "e2", deliveryId: "d2", sourceAgentId: "t1", deliveryKind: "completion", content: "Done", sourceKind: "project_thread" },
+        ]);
+        expect(thread).toMatchObject({ kind: "delivery", deliveryKind: "completion", fromExtension: false, fromProjectThread: true });
     });
 
     test("a retry shows until the next attempt streams, and can drop the partial text", () => {

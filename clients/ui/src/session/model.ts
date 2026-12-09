@@ -169,6 +169,7 @@ export interface DeliveryBlock {
     readonly deliveryKind: DeliveryKind;
     readonly text: string;
     readonly fromExtension: boolean;
+    readonly fromProjectThread: boolean;
     readonly messageAll?: MessageAll;
     readonly at?: number;
 }

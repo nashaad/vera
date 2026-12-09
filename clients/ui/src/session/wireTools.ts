@@ -46,6 +46,7 @@ export interface Delivery {
     readonly deliveryKind: DeliveryKind;
     readonly content: string;
     readonly fromExtension: boolean;
+    readonly fromProjectThread: boolean;
     readonly messageAll?: MessageAll;
 }
 
@@ -329,7 +330,7 @@ export function parseDelivery(value: Fields, kindField: "kind" | "deliveryKind")
     const kind = value[kindField];
     const deliveryKind: DeliveryKind = kind === "attention" || kind === "peer" ? kind : "completion";
     const messageAll = parseMessageAllFacts(value.facts);
-    return { deliveryId, sourceAgentId, content, deliveryKind, fromExtension: value.sourceKind === "extension", ...optional("messageAll", messageAll) };
+    return { deliveryId, sourceAgentId, content, deliveryKind, fromExtension: value.sourceKind === "extension", fromProjectThread: value.sourceKind === "project_thread", ...optional("messageAll", messageAll) };
 }
 
 function optional<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
