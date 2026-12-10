@@ -3,7 +3,8 @@ import { join } from "node:path";
 
 import { desktopInstallRecorded } from "./desktop-packages.ts";
 import { defaultReadLiveHost } from "./handoff.ts";
-import { installRelease, type InstallOutcome } from "./install.ts";
+import { FAILED_CHECK_FILE, installRelease, type InstallOutcome } from "./install.ts";
+import { acquireUpdateLock } from "./update-lock.ts";
 import { currentReleaseBuildId, releasesDirectory } from "./layout.ts";
 import type { ReleaseManifest } from "./manifest.ts";
 import { readStampedRelease } from "./stamp.ts";
@@ -52,6 +53,8 @@ export function newestStagedRelease(
             continue;
         }
         if (manifest.build_id !== entry.name) continue;
+        // A build that failed its check is not retried by a start. `vera update` still retries it.
+        if (existsSync(join(releaseRoot, FAILED_CHECK_FILE))) continue;
         if (manifest.platform !== platform || manifest.arch !== arch) continue;
         if (compareVersions(manifest.product_version, runningVersion) <= 0) continue;
         if (best !== undefined && compareVersions(manifest.product_version, best.manifest.product_version) <= 0) continue;
@@ -111,13 +114,28 @@ export async function applyStagedOnStart(options: ApplyOnStartOptions): Promise<
             message: `Vera ${staged.manifest.product_version} is downloaded. A Vera host is running, so it waits for the next start with no host.`,
         };
     }
+    // The same lock as `vera update` and rollback, so two switches never interleave.
+    let releaseLock: () => void;
+    try {
+        releaseLock = acquireUpdateLock(options.prefix);
+    } catch {
+        return {
+            kind: "skipped",
+            message: `Vera ${staged.manifest.product_version} is downloaded. Another update is running, so it waits for the next start.`,
+        };
+    }
     const install = options.install ?? installRelease;
-    const outcome = await install({
-        prefix: options.prefix,
-        pack: async () => ({ releaseRoot: staged.releaseRoot, manifest: staged.manifest }),
-        verify: (releaseRoot: string) => (options.verify ?? verifyPackedRelease)(releaseRoot, options.prefix),
-        report: options.report,
-    });
+    let outcome: InstallOutcome;
+    try {
+        outcome = await install({
+            prefix: options.prefix,
+            pack: async () => ({ releaseRoot: staged.releaseRoot, manifest: staged.manifest }),
+            verify: (releaseRoot: string) => (options.verify ?? verifyPackedRelease)(releaseRoot, options.prefix),
+            report: options.report,
+        });
+    } finally {
+        releaseLock();
+    }
     return { kind: "applied", version: staged.manifest.product_version, outcome };
 }
 
