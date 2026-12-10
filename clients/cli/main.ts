@@ -108,7 +108,7 @@ import {
 } from "../../src/home-migration.ts";
 import { homeLayoutMigration, rollbackHomeLayout } from "../../src/migration/index.ts";
 import { thisProcessVersion } from "../../src/release/stamp.ts";
-import { RELAUNCH_RESTORE_ARG } from "../../src/release/relaunch.ts";
+import { launcherKeyFromEnv, RELAUNCH_EXIT_CODE, RELAUNCH_RESTORE_ARG } from "../../src/release/relaunch.ts";
 import {
     exportSession,
     type SessionExportFormat,
@@ -575,7 +575,12 @@ export async function runCli(
     };
 
     // A staged update applies before a host starts, only when updates.apply_on_start is on.
-    await applyStagedOnStartForThisInstall((line) => errorOutput.write(`${line}\n`));
+    if (await applyStagedOnStartForThisInstall((line) => errorOutput.write(`${line}\n`))) {
+        // This process is the old build. Its launcher starts the new current build with the same arguments.
+        if (launcherKeyFromEnv() !== undefined) return RELAUNCH_EXIT_CODE;
+        errorOutput.write("Run vera again to start the new build.\n");
+        return 0;
+    }
 
     if (args.length === 0) {
         await runTui(rootFlag === undefined

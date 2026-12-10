@@ -140,15 +140,17 @@ export async function applyStagedOnStart(options: ApplyOnStartOptions): Promise<
 }
 
 // The call a start makes. Never blocks a start: any failure is reported and the start goes on.
+// Returns true when a staged build became current. This process still runs the old build, so the caller starts the
+// new one: through its launcher when it has one, otherwise by asking the person to run vera again.
 export async function applyStagedOnStartForThisInstall(
     report: (line: string) => void,
-): Promise<void> {
+): Promise<boolean> {
     // A checkout or dev instance has no installed release to compare with, so it has nothing to apply.
     let running: ReturnType<typeof installedRunningRelease>;
     try {
         running = installedRunningRelease();
     } catch {
-        return;
+        return false;
     }
     try {
         const result = await applyStagedOnStart({
@@ -159,9 +161,13 @@ export async function applyStagedOnStartForThisInstall(
             arch: process.arch,
             report,
         });
-        if (result.kind === "applied") report(`Applied staged Vera ${result.version} before starting.`);
+        if (result.kind === "applied") {
+            report(`Applied staged Vera ${result.version} before starting.`);
+            return result.outcome.kind === "activated";
+        }
         if (result.kind === "skipped") report(result.message);
     } catch (error) {
         report(`Could not apply the staged update before starting: ${error instanceof Error ? error.message : String(error)}`);
     }
+    return false;
 }
