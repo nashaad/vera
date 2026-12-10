@@ -602,6 +602,15 @@ if [ -n "$previous" ] && [ "$previous" != "$build_id" ]; then
 fi
 link_release current "$build_id"
 
+# A build that fails its launcher check is undone at once, so the previous build is current again.
+if ! "$share/current/vera" --version >/dev/null 2>&1; then
+    if [ -n "$previous" ] && [ "$previous" != "$build_id" ]; then
+        link_release current "$previous"
+    fi
+    die "Vera $build_id did not start. The previous build is current again; nothing else changed."
+fi
+link_release known-good "$build_id"
+
 target="$share/current/vera"
 cat >"$launcher.$$.tmp" <<EOF
 #!/bin/sh
@@ -652,6 +661,10 @@ removed=0
 if physical_releases=$(cd "$releases" && pwd -P) && process_executables >"$work/processes"; then
     current=$(basename "$(readlink "$share/current")")
     rollback=""
+    known_good=""
+    if [ -L "$share/known-good" ]; then
+        known_good=$(basename "$(readlink "$share/known-good")")
+    fi
     if [ -L "$share/rollback" ]; then
         rollback=$(basename "$(readlink "$share/rollback")")
     fi
@@ -662,7 +675,7 @@ if physical_releases=$(cd "$releases" && pwd -P) && process_executables >"$work/
         newest=$((newest + 1))
         name=${release##*/}
         [ "$newest" -gt 3 ] || continue
-        [ "$name" != "$current" ] && [ "$name" != "$rollback" ] || continue
+        [ "$name" != "$current" ] && [ "$name" != "$rollback" ] && [ "$name" != "$known_good" ] || continue
         release_in_use && continue
         retired="$releases/.gc-$name-$$"
         [ ! -e "$retired" ] || continue

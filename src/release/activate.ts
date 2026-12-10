@@ -182,12 +182,20 @@ function writeLauncher(prefix: string, platform: NodeJS.Platform = process.platf
     const path = launcherPath(prefix);
     mkdirSync(dirname(path), { recursive: true, mode: 0o755 });
     const target = join(currentSymlinkPath(prefix), RELEASE_CLI_NAME);
+    const knownGood = join(knownGoodSymlinkPath(prefix), RELEASE_CLI_NAME);
+    // A current build that cannot run hands over to the known-good build, named explicitly. It never searches for another Vera.
     const script = `#!/bin/sh\n`
         + `set -eu\n`
         + `target=${shellSingleQuote(target)}\n`
+        + `known_good=${shellSingleQuote(knownGood)}\n`
         + `if [ ! -x "$target" ]; then\n`
-        + `  echo "vera: no activated release at $target. Pack this tree first with bun run pack:release." >&2\n`
-        + `  exit 1\n`
+        + `  if [ -x "$known_good" ]; then\n`
+        + `    echo "vera: the current build cannot start. Running the known-good build instead. Run 'vera reset' to make it current again." >&2\n`
+        + `    target="$known_good"\n`
+        + `  else\n`
+        + `    echo "vera: no working build is installed at $target. Reinstall Vera with install.sh." >&2\n`
+        + `    exit 1\n`
+        + `  fi\n`
         + `fi\n`
         + `exec "$target" "$@"\n`;
     const temporary = `${path}.${process.pid}.tmp`;
