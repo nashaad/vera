@@ -82,6 +82,85 @@ test("a cursor file that cannot be read rejects", async () => {
     await expect(store.read("coordinator")).rejects.toMatchObject({ code: "EISDIR" });
 });
 
+test("@core marking a carried report moves reportAt without losing the message cursor", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-cursors-"));
+    const store = new ProjectContextCursorStore(join(root, "project-context"));
+    await store.update("coordinator", "project-1", "thread-1", {
+        messageId: "message-1",
+        timestamp: "2026-01-01T00:00:01.000Z",
+        reportAt: 100,
+    });
+
+    await store.markReportCarried("coordinator", "project-1", "thread-1", 200);
+    let cursor = (await store.read("coordinator")).projects["project-1"]?.["thread-1"];
+    expect(cursor?.messageId).toBe("message-1");
+    expect(cursor?.timestamp).toBe("2026-01-01T00:00:01.000Z");
+    expect(cursor?.reportAt).toBe(200);
+
+    await store.markReportCarried("coordinator", "project-1", "thread-1", 150);
+    cursor = (await store.read("coordinator")).projects["project-1"]?.["thread-1"];
+    expect(cursor?.reportAt).toBe(200);
+
+    await store.update("coordinator", "project-1", "thread-1", {
+        messageId: "message-2",
+        timestamp: "2026-01-01T00:00:02.000Z",
+        reportAt: 150,
+    });
+    cursor = (await store.read("coordinator")).projects["project-1"]?.["thread-1"];
+    expect(cursor?.messageId).toBe("message-2");
+    expect(cursor?.reportAt).toBe(200);
+});
+
+test("@core a carried report with no cursor starts at the thread's join time", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-cursors-"));
+    const store = new ProjectContextCursorStore(join(root, "project-context"));
+    const addedAt = Date.parse("2026-01-01T00:00:00.000Z");
+    await store.markReportCarried("coordinator", "project-1", "thread-1", addedAt + 500, addedAt);
+    const cursor = (await store.read("coordinator")).projects["project-1"]?.["thread-1"];
+    expect(cursor?.messageId).toBeNull();
+    expect(cursor?.timestamp).toBe(new Date(addedAt - 1).toISOString());
+    expect(cursor?.reportAt).toBe(addedAt + 500);
+});
+
+test("@core a carried report with no cursor and no join time writes nothing", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-cursors-"));
+    const directory = join(root, "project-context");
+    const store = new ProjectContextCursorStore(directory);
+    await store.markReportCarried("coordinator", "project-1", "thread-1", Date.now());
+    expect((await store.read("coordinator")).projects["project-1"]).toBeUndefined();
+    expect(await readdir(directory).catch(() => [])).toEqual([]);
+});
+
+test("@core a first-sight seed keeps a carried report baseline", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-cursors-"));
+    const store = new ProjectContextCursorStore(join(root, "project-context"));
+    await store.markReportCarried("coordinator", "project-1", "thread-1", 500, 400);
+    await store.seed("coordinator", "project-1", [{
+        threadId: "thread-1",
+        messageId: "message-1",
+        timestamp: "2026-01-01T00:00:01.000Z",
+        reportAt: 0,
+    }]);
+    const cursor = (await store.read("coordinator")).projects["project-1"]?.["thread-1"];
+    expect(cursor?.messageId).toBe("message-1");
+    expect(cursor?.reportAt).toBe(500);
+});
+
+test("@core concurrent cursor writes keep both the feeder and the wake entry", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-cursors-"));
+    const store = new ProjectContextCursorStore(join(root, "project-context"));
+    await Promise.all([
+        store.update("coordinator", "project-1", "thread-1", {
+            messageId: "message-1",
+            timestamp: "2026-01-01T00:00:01.000Z",
+        }),
+        store.markReportCarried("coordinator", "project-1", "thread-2", 700, 600),
+    ]);
+    const file = await store.read("coordinator");
+    expect(file.projects["project-1"]?.["thread-1"]?.messageId).toBe("message-1");
+    expect(file.projects["project-1"]?.["thread-2"]?.reportAt).toBe(700);
+});
+
 test("a project seed marker survives later cursor writes", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-project-cursors-"));
     const store = new ProjectContextCursorStore(join(root, "project-context"));

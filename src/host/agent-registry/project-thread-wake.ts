@@ -24,6 +24,7 @@ interface ProjectThreadRecord {
         readonly id: string;
         readonly role: "coordinator" | "thread";
         readonly values?: Readonly<Record<string, { readonly value: unknown }>>;
+        readonly added_at?: number;
         readonly status?: string;
         readonly summary?: string;
         readonly reported_at?: number;
@@ -40,6 +41,19 @@ interface ProjectLookup {
 export interface ProjectThreadReport {
     readonly status: string;
     readonly summary: string;
+}
+
+interface TurnReport extends ProjectThreadReport {
+    readonly reportedAt: number;
+}
+
+// The coordinator's catch-up cursor advances to this report's time, so the feeder leaves it out.
+export interface ProjectReportCarried {
+    readonly projectId: string;
+    readonly coordinatorId: string;
+    readonly threadId: string;
+    readonly reportedAt: number;
+    readonly addedAt?: number;
 }
 
 export function isPersonTurnStart(entry: SessionMessageEntry): boolean {
@@ -138,13 +152,18 @@ async function handleTurnFinished(
     const coordinatorId = (prompt.message as { sourceAgentId?: string }).sourceAgentId;
     if (coordinatorId === undefined) return;
     if (coordinatorId === store.header.id) return;
-    const project = await projectRecord(reg, store.header.id);
-    if (project === undefined) return;
+    const lookup = await projectRecord(reg, store.header.id);
+    if (lookup === undefined) return;
+    const project = lookup.record;
     const coordinator = project.sessions.find((session) => session.id === coordinatorId && session.role === "coordinator");
     if (coordinator === undefined) return;
+    const thread = project.sessions.find((session) => session.id === store.header.id);
     const title = projectContextTitle(store.name(), store.header.id);
+    const report = update.outcome === undefined
+        ? turnReport(project, store.header.id, start.timestamp)
+        : undefined;
     const content = update.outcome === undefined
-        ? await finishedText(store, headId, title, turnReport(project, store.header.id, start.timestamp))
+        ? await finishedText(store, headId, title, report)
         : update.outcome === "aborted"
             ? projectThreadAbortedText(title)
             : projectThreadStoppedText(title, update.error);
@@ -171,8 +190,24 @@ async function handleTurnFinished(
         return;
     }
     // A repeat id is already delivered. Above the hop limit the report waits in the store for the next turn.
-    if (!recorded || hop > MAX_PEER_HOP) return;
-    scheduleWake(reg, coordinatorId);
+    if (!recorded) return;
+    if (hop <= MAX_PEER_HOP) scheduleWake(reg, coordinatorId);
+    // Only a wake stored now carries the report; an existing delivery may predate report lines.
+    // The mark must not hold the wake: a failed or slow host leaves a duplicate for catch-up.
+    if (report === undefined) return;
+    try {
+        void reg.markProjectReportCarried?.({
+            projectId: lookup.id,
+            coordinatorId,
+            threadId: store.header.id,
+            reportedAt: report.reportedAt,
+            ...(thread?.added_at === undefined ? {} : { addedAt: thread.added_at }),
+        })?.catch((error: unknown) => {
+            log(reg, "project_thread_report_carried_failed", coordinatorId, errorText(error));
+        });
+    } catch (error) {
+        log(reg, "project_thread_report_carried_failed", coordinatorId, errorText(error));
+    }
 }
 
 async function coordinatorPrompt(
@@ -201,13 +236,13 @@ async function finishedText(
     return projectThreadFinishedText({ title, reply, ...(report === undefined ? {} : { report }) });
 }
 
-// A report filed before this turn started was already carried by an earlier wake.
-function turnReport(record: ProjectThreadRecord, threadId: string, turnStartedAt: string): ProjectThreadReport | undefined {
+// A report from an earlier turn is not repeated.
+function turnReport(record: ProjectThreadRecord, threadId: string, turnStartedAt: string): TurnReport | undefined {
     const session = record.sessions.find((candidate) => candidate.id === threadId);
     if (session?.status === undefined || session.summary === undefined || session.reported_at === undefined) return undefined;
     const started = Date.parse(turnStartedAt);
     if (!Number.isFinite(started) || session.reported_at < started) return undefined;
-    return { status: session.status, summary: session.summary };
+    return { status: session.status, summary: session.summary, reportedAt: session.reported_at };
 }
 
 async function lastAssistantText(store: SessionStore, headId: string): Promise<string | undefined> {
@@ -223,7 +258,10 @@ async function lastAssistantText(store: SessionStore, headId: string): Promise<s
     return undefined;
 }
 
-async function projectRecord(reg: AgentRegistry, threadId: string): Promise<ProjectThreadRecord | undefined> {
+async function projectRecord(
+    reg: AgentRegistry,
+    threadId: string,
+): Promise<{ readonly id: string; readonly record: ProjectThreadRecord } | undefined> {
     const request = reg.options.projectRequest;
     if (request === undefined) return undefined;
     const signal = new AbortController().signal;
@@ -236,7 +274,8 @@ async function projectRecord(reg: AgentRegistry, threadId: string): Promise<Proj
     const project = lookup.project;
     if (project === null || project === undefined || project.role !== "thread") return undefined;
     try {
-        return await request("get", { id: project.id }, signal) as unknown as ProjectThreadRecord;
+        const record = await request("get", { id: project.id }, signal) as unknown as ProjectThreadRecord;
+        return { id: project.id, record };
     } catch {
         return undefined;
     }

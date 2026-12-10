@@ -58,7 +58,7 @@ import { readPluginCatalog, type PluginCatalog } from "../plugins/catalog.ts";
 import type { SessionIdentity, SessionIdentityProvider, VeraInvestigateResult, VeraSessionSendOutcome, VeraSessionTitleOutcome } from "../sdk/extensions.ts";
 import { preCompactPayload } from "./agent-registry/pre-compact.ts";
 import { applyProjectThreadEffect, isProjectThreadEffect } from "./agent-registry/project-threads.ts";
-import { onProjectThreadTurnFinished } from "./agent-registry/project-thread-wake.ts";
+import { onProjectThreadTurnFinished, type ProjectReportCarried } from "./agent-registry/project-thread-wake.ts";
 import { applyProjectDescriptionEffect, isProjectDescriptionEffect } from "./agent-registry/project-description.ts";
 import { contextSizeLevelBaseline, createContextSizeLevelTracker } from "./agent-registry/context-size-levels.ts";
 import { contextSizeLevelPayload, contextSizeTriggerPayload } from "./agent-registry/context-size-trigger.ts";
@@ -116,6 +116,8 @@ export class AgentRegistry {
     subagentSessions: SubagentSessionServices | undefined;
     subagentAdmission: SubagentAdmission | undefined;
     openGuard: RegistryOpenGuard | undefined;
+    /** Set by the routed host so a wake that carries a report advances the catch-up cursor. */
+    markProjectReportCarried: ((carried: ProjectReportCarried) => Promise<void>) | undefined;
     shouldWakeStoredDelivery: ((id: string, delivery: SessionDeliveryEntry) => boolean) | undefined;
     readonly agents = new Map<string, RegisteredAgentEntry>();
     readonly startingIds = new Set<string>();

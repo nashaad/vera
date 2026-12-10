@@ -164,6 +164,10 @@ export async function startControlledWorker(
         },
     };
     host.inboxDelivery.setExternalPump((seq) => router.pumpInbox(hello.id as `w${number}`, seq));
+    // The host owns the cursor file, so the mark travels over the control channel to its single writer.
+    host.registry.markProjectReportCarried = async (carried) => {
+        await peer.request("project.reportCarried", [carried], AbortSignal.timeout(5_000));
+    };
     host.handlers.setImportedSourceHash((summary) => router.importedSourceHash(summary));
     const activeRequests = new Set<Promise<unknown>>();
     const handleRequest = async (method: string, args: readonly unknown[], signal: AbortSignal): Promise<unknown> => {

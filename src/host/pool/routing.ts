@@ -16,6 +16,7 @@ import { workspaceFromSessionWorkers } from "../session-workspaces.ts";
 import type { GuardedScratchDetach } from "../scratch-retention.ts";
 import { veraRuntimeDirectoryIn } from "../../profile-paths.ts";
 import { ProjectContextCursorStore } from "../../store/project-context-cursors.ts";
+import type { ProjectReportCarried } from "../agent-registry/project-thread-wake.ts";
 import { ProjectContextFeeder } from "./project-context.ts";
 import { ProjectMembershipReader } from "./project-membership.ts";
 
@@ -90,17 +91,27 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
     const stopWorkerTracking = options.onWorkerChanged(() => snapshots.refresh());
     snapshots.refresh();
     const projectHome = options.host.registry.options.home;
-    const projectContext = projectHome === undefined || !options.projectsEnabled ? undefined : new ProjectContextFeeder({
+    const projectCursors = projectHome === undefined || !options.projectsEnabled ? undefined : new ProjectContextCursorStore(
+        join(veraRuntimeDirectoryIn(projectHome), "project-context"),
+        options.projectContextWarning,
+    );
+    // The only writer: worker registries ask the host to run this against its cursor store.
+    const markReportCarried = projectCursors === undefined
+        ? undefined
+        : async (carried: ProjectReportCarried): Promise<void> => {
+            await projectCursors.markReportCarried(
+                carried.coordinatorId, carried.projectId, carried.threadId, carried.reportedAt, carried.addedAt,
+            );
+        };
+    if (markReportCarried !== undefined) options.host.registry.markProjectReportCarried = markReportCarried;
+    const projectContext = projectCursors === undefined ? undefined : new ProjectContextFeeder({
         list: () => snapshots.list(),
         onChanged: (listener) => snapshots.onChanged(listener),
         membership: new ProjectMembershipReader((name, payload) => options.host.handlers.handleExtensionRequest(
             "vera.projects", name, payload, AbortSignal.timeout(5_000),
         )),
         transport: router,
-        cursors: new ProjectContextCursorStore(
-            join(veraRuntimeDirectoryIn(projectHome), "project-context"),
-            options.projectContextWarning,
-        ),
+        cursors: projectCursors,
     });
     projectContext?.start();
 
@@ -302,7 +313,7 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
     return {
         router,
         removeScratchIfUnowned: (id: string, detach: GuardedScratchDetach) => router.removeScratchIfUnowned(id, detach),
-        attachments, common, branch, route, reserveAgent, snapshots, hostHandlers,
+        attachments, common, branch, route, reserveAgent, snapshots, hostHandlers, markReportCarried,
         close() {
             projectContext?.close();
             options.host.setExtensionSessions(options.host.localExtensionSessions);
@@ -310,6 +321,7 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
             options.host.registry.subagentSessions = undefined;
             options.host.registry.subagentAdmission = undefined;
             options.host.registry.openGuard = undefined;
+            options.host.registry.markProjectReportCarried = undefined;
             options.host.handlers.setImportedSourceHash(undefined);
             stopHostTracking();
             stopWorkerTracking();
@@ -324,4 +336,32 @@ export function sessionTarget(request: HostRequest): string | undefined {
         case "branch_agent": return request.source_agent_id;
         default: return undefined;
     }
+}
+
+// Decodes the worker's report-carried control request; a shape it cannot read is refused.
+// The ids become cursor-file keys, so __proto__ is refused as well as anything outside the pattern.
+const REPORT_ID = /^[A-Za-z0-9._-]{1,256}$/;
+const REPORT_TIME_LIMIT_MS = 24 * 60 * 60 * 1000;
+
+export function projectReportCarried(value: unknown): ProjectReportCarried | undefined {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+    const input = value as Record<string, unknown>;
+    const id = (candidate: unknown): candidate is string =>
+        typeof candidate === "string" && candidate !== "__proto__" && REPORT_ID.test(candidate);
+    const latest = Date.now() + REPORT_TIME_LIMIT_MS;
+    const stamp = (candidate: unknown): candidate is number =>
+        typeof candidate === "number" && Number.isFinite(candidate)
+        && candidate > 0 && candidate <= latest;
+    if (!id(input.projectId) || !id(input.coordinatorId) || !id(input.threadId)
+        || !stamp(input.reportedAt)
+        || (input.addedAt !== undefined && !stamp(input.addedAt))) {
+        return undefined;
+    }
+    return {
+        projectId: input.projectId,
+        coordinatorId: input.coordinatorId,
+        threadId: input.threadId,
+        reportedAt: input.reportedAt,
+        ...(input.addedAt === undefined ? {} : { addedAt: input.addedAt }),
+    };
 }

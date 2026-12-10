@@ -3,7 +3,7 @@ import { inProcessWorkerSocket, type InProcessWorker, type InProcessWorkerOption
 import { ControlReservations } from "./reservations.ts";
 import { remoteSessionEndpoint } from "./remote-endpoint.ts";
 import { serveRoutedMethod } from "./remote-routing.ts";
-import { prepareRoutedHost } from "./routing.ts";
+import { prepareRoutedHost, projectReportCarried } from "./routing.ts";
 import { SESSION_WORKER_STARTUP_TIMEOUT_MS, startSessionWorkerSupervisor, WorkerGenerations, type SessionWorkerSupervisor } from "./supervisor.ts";
 import { COMMON_METHODS, type WorkerBootstrap, type WorkerStartOptions } from "./worker-control.ts";
 import { ControlPeer } from "./control.ts";
@@ -454,6 +454,12 @@ export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies
                         }
                         if (recoveryPending() && method !== "attachment.abandon") throw new Error("The session processes are starting.");
                         return await serveRoutedMethod(routed.attachments, "attachment", method.slice(11), args, signal);
+                    }
+                    if (method === "project.reportCarried") {
+                        const carried = projectReportCarried(args[0]);
+                        if (carried === undefined) throw new Error("Invalid project report carried request");
+                        await routed.markReportCarried?.(carried);
+                        return;
                     }
                     if (method === "host.findWorker" && typeof args[0] === "string") {
                         if (recoveryPending()) throw new Error("The session processes are starting.");

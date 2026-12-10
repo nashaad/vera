@@ -149,6 +149,7 @@ export async function prepareInProcessWorker(options: InProcessWorkerOptions): P
     worker.registry.peerSessions = router;
     worker.registry.subagentSessions = router;
     worker.registry.subagentAdmission = router;
+    worker.registry.markProjectReportCarried = routed.markReportCarried;
     const opening = new Set<string>();
     worker.registry.openGuard = {
         async beginCreate(id, path, parentId) {
@@ -236,6 +237,7 @@ export async function prepareInProcessWorker(options: InProcessWorkerOptions): P
             worker.registry.peerSessions = undefined;
             worker.registry.subagentSessions = undefined;
             worker.registry.subagentAdmission = undefined;
+            worker.registry.markProjectReportCarried = undefined;
             worker.registry.openGuard = undefined;
             worker.inboxDelivery.setExternalPump(undefined);
             worker.handlers.setImportedSourceHash(undefined);

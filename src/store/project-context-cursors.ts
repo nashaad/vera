@@ -24,6 +24,8 @@ const EMPTY_FILE: ProjectContextCursorFile = { version: 1, projects: {} };
 export class ProjectContextCursorStore {
     readonly directory: string;
     private readonly onWarning: ((message: string) => void) | undefined;
+    // The feeder and the wake path both write; a write must not lose the other's entry.
+    private mutations: Promise<void> = Promise.resolve();
 
     constructor(directory: string, onWarning?: (message: string) => void) {
         this.directory = directory;
@@ -31,6 +33,11 @@ export class ProjectContextCursorStore {
     }
 
     async read(sessionId: string): Promise<ProjectContextCursorFile> {
+        await this.mutations;
+        return await this.readNow(sessionId);
+    }
+
+    private async readNow(sessionId: string, quiet = false): Promise<ProjectContextCursorFile> {
         let text: string;
         try {
             text = await readFile(this.pathFor(sessionId), "utf8");
@@ -41,12 +48,19 @@ export class ProjectContextCursorStore {
         try {
             return parseCursorFile(text);
         } catch {
-            this.onWarning?.(`project context cursor file ${this.pathFor(sessionId)} is corrupt; starting first sight`);
+            if (!quiet) {
+                this.onWarning?.(`project context cursor file ${this.pathFor(sessionId)} is corrupt; starting first sight`);
+            }
             return EMPTY_FILE;
         }
     }
 
+    /** Replaces the whole file, for setup and test rewinds; a merge must use update or seed. */
     async write(sessionId: string, file: ProjectContextCursorFile): Promise<void> {
+        await this.mutate(async () => await this.writeNow(sessionId, file));
+    }
+
+    private async writeNow(sessionId: string, file: ProjectContextCursorFile): Promise<void> {
         const path = this.pathFor(sessionId);
         await mkdir(this.directory, { recursive: true, mode: 0o700 });
         const text = pruneCursorFile(file);
@@ -60,6 +74,42 @@ export class ProjectContextCursorStore {
         }
     }
 
+    /** Marks a report as seen by this coordinator, for a wake that carried it. */
+    async markReportCarried(
+        sessionId: string,
+        projectId: string,
+        threadId: string,
+        reportedAt: number,
+        addedAt?: number,
+    ): Promise<void> {
+        if (!Number.isFinite(reportedAt)) return;
+        const joined = Number.isFinite(addedAt) ? addedAt : undefined;
+        await this.mutate(async () => {
+            const file = await this.readNow(sessionId);
+            const existing = file.projects[projectId]?.[threadId];
+            // No cursor and no join time leaves nothing to anchor an entry; catch-up then shows the report
+            // again, a duplicate rather than a loss.
+            if (existing === undefined && joined === undefined) return;
+            if ((existing?.reportAt ?? Number.NEGATIVE_INFINITY) >= reportedAt) return;
+            const timestamp = existing?.timestamp ?? new Date(joined! - 1).toISOString();
+            const projects = { ...file.projects };
+            projects[projectId] = {
+                ...projects[projectId],
+                [threadId]: {
+                    messageId: existing?.messageId ?? null,
+                    timestamp,
+                    updatedAt: Date.now(),
+                    reportAt: reportedAt,
+                },
+            };
+            await this.writeNow(sessionId, {
+                version: 1,
+                projects,
+                ...(file.seeded === undefined ? {} : { seeded: file.seeded }),
+            });
+        });
+    }
+
     async update(
         sessionId: string,
         projectId: string,
@@ -70,16 +120,28 @@ export class ProjectContextCursorStore {
             readonly reportAt?: number;
         },
     ): Promise<void> {
-        const file = await this.read(sessionId);
-        const projects = { ...file.projects };
-        projects[projectId] = {
-            ...projects[projectId],
-            [threadId]: { ...cursor, updatedAt: Date.now() },
-        };
-        await this.write(sessionId, {
-            version: 1,
-            projects,
-            ...(file.seeded === undefined ? {} : { seeded: file.seeded }),
+        await this.mutate(async () => {
+            const file = await this.readNow(sessionId);
+            const existing = file.projects[projectId]?.[threadId]?.reportAt;
+            const reportAt = existing === undefined
+                ? cursor.reportAt
+                : cursor.reportAt === undefined
+                    ? existing
+                    : Math.max(existing, cursor.reportAt);
+            const projects = { ...file.projects };
+            projects[projectId] = {
+                ...projects[projectId],
+                [threadId]: {
+                    ...cursor,
+                    ...(reportAt === undefined ? {} : { reportAt }),
+                    updatedAt: Date.now(),
+                },
+            };
+            await this.writeNow(sessionId, {
+                version: 1,
+                projects,
+                ...(file.seeded === undefined ? {} : { seeded: file.seeded }),
+            });
         });
     }
 
@@ -92,30 +154,45 @@ export class ProjectContextCursorStore {
             readonly timestamp: string;
             readonly reportAt?: number;
         }[],
-        file?: ProjectContextCursorFile,
     ): Promise<void> {
-        const current = file ?? await this.read(sessionId);
-        const projects = { ...current.projects };
-        const threads = { ...projects[projectId] };
-        const updatedAt = Date.now();
-        for (const seed of seeds) {
-            threads[seed.threadId] = {
-                messageId: seed.messageId,
-                timestamp: seed.timestamp,
-                updatedAt,
-                ...(seed.reportAt === undefined ? {} : { reportAt: seed.reportAt }),
-            };
-        }
-        projects[projectId] = threads;
-        await this.write(sessionId, {
-            version: 1,
-            projects,
-            seeded: [...new Set([...(current.seeded ?? []), projectId])],
+        await this.mutate(async () => {
+            // The caller already warned about a corrupt file; re-read without warning to keep a wake's mark.
+            const current = await this.readNow(sessionId, true);
+            const projects = { ...current.projects };
+            const threads = { ...projects[projectId] };
+            const updatedAt = Date.now();
+            for (const seed of seeds) {
+                const existing = threads[seed.threadId]?.reportAt;
+                const reportAt = existing === undefined
+                    ? seed.reportAt
+                    : seed.reportAt === undefined
+                        ? existing
+                        : Math.max(existing, seed.reportAt);
+                threads[seed.threadId] = {
+                    messageId: seed.messageId,
+                    timestamp: seed.timestamp,
+                    updatedAt,
+                    ...(reportAt === undefined ? {} : { reportAt }),
+                };
+            }
+            projects[projectId] = threads;
+            await this.writeNow(sessionId, {
+                version: 1,
+                projects,
+                seeded: [...new Set([...(current.seeded ?? []), projectId])],
+            });
         });
     }
 
     async remove(sessionId: string): Promise<void> {
-        await rm(this.pathFor(sessionId), { force: true });
+        await this.mutate(async () => await rm(this.pathFor(sessionId), { force: true }));
+    }
+
+    private async mutate<T>(operation: () => Promise<T>): Promise<T> {
+        // Each operation owns the file: it must not call read, update, seed, remove or another queued method.
+        const run = this.mutations.then(operation, operation);
+        this.mutations = run.then(() => undefined, () => undefined);
+        return await run;
     }
 
     pathFor(sessionId: string): string {

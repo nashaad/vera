@@ -12,6 +12,7 @@ import type { AgentAttachment } from "../../src/host/resident-agent.ts";
 import {
     PROJECT_THREAD_WAKE_DEBOUNCE_MS,
     onProjectThreadTurnFinished,
+    type ProjectReportCarried,
     projectThreadFinishedText,
     projectThreadStoppedText,
 } from "../../src/host/agent-registry/project-thread-wake.ts";
@@ -77,7 +78,7 @@ interface Entry {
     peerWakes: number[];
 }
 
-function harness() {
+function harness(options: { readonly mark?: (input: ProjectReportCarried) => Promise<void> } = {}) {
     const projects = new Map<string, FakeProject>();
     const agents = new Map<string, Entry>();
     const triggers: string[] = [];
@@ -85,6 +86,7 @@ function harness() {
     const logs: { type: string; message?: string }[] = [];
     const deliveries: Promise<void>[] = [];
     const stored = new Map<string, { session_path: string }>();
+    const carried: ProjectReportCarried[] = [];
 
     const projectRequest = async (name: string, payload: unknown): Promise<unknown> => {
         const input = payload as Record<string, unknown>;
@@ -159,6 +161,10 @@ function harness() {
         trackDelivery: (work: Promise<void>) => {
             deliveries.push(work);
         },
+        markProjectReportCarried: async (input: ProjectReportCarried) => {
+            carried.push(input);
+            await options.mark?.(input);
+        },
     } as unknown as AgentRegistry;
 
     const settle = async (): Promise<void> => {
@@ -201,6 +207,7 @@ function harness() {
         notifications,
         logs,
         stored,
+        carried,
         registry,
         entry,
         settle,
@@ -619,12 +626,214 @@ test("@core a wake carries the report the thread filed this turn and not an olde
     await h.settle();
 
     const turn = await finishTurn(thread, "coordinator-1", "Fixed the crow.");
+    const reportedAt = Date.now();
+    Object.assign(session, { status: "done", summary: "Crow fixed", reported_at: reportedAt });
+    endTurn(h.registry, thread, turn);
+    await h.settle();
+
+    expect(threadReports(coordinator).map((delivery) => delivery.content)).toEqual([
+        projectThreadFinishedText({ title: "Crow fix", reply: "Looked around." }),
+        projectThreadFinishedText({
+            title: "Crow fix",
+            reply: "Fixed the crow.",
+            report: { status: "done", summary: "Crow fixed" },
+        }),
+    ]);
+    expect(h.carried).toEqual([{
+        projectId: "proj-1",
+        coordinatorId: "coordinator-1",
+        threadId: "thread-1",
+        reportedAt,
+    }]);
+});
+
+test("@core a rejecting report mark still delivers the wake", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-wake-"));
+    roots.push(root);
+    const h = harness({ mark: async () => { throw new Error("the host refused the mark"); } });
+    h.addProject("proj-1", "coordinator-1", [{ id: "thread-1", hop: 1 }]);
+    const coordinator = await coordinatorStore(root, "coordinator-1");
+    const thread = await threadStore(root, "thread-1");
+    h.agents.set("coordinator-1", h.entry("coordinator-1", coordinator));
+    h.agents.set("thread-1", h.entry("thread-1", thread));
+    const session = h.projects.get("proj-1")!.sessions.find((candidate) => candidate.id === "thread-1")!;
+
+    const turn = await finishTurn(thread, "coordinator-1", "Fixed the crow.");
     Object.assign(session, { status: "done", summary: "Crow fixed", reported_at: Date.now() });
     endTurn(h.registry, thread, turn);
     await h.settle();
 
-    const contents = threadReports(coordinator).map((delivery) => delivery.content.split("\n")[1]);
-    expect(contents).toEqual(["Reply:", "Report: done, Crow fixed"]);
+    expect(h.triggers).toEqual(["coordinator-1"]);
+    expect(threadReports(coordinator)[0]?.content).toContain("Report: done, Crow fixed");
+    await until(() => h.logs.some((line) => line.type === "project_thread_report_carried_failed"));
+    expect(h.logs.some((line) => line.type === "project_thread_wake_failed")).toBe(false);
+});
+
+test("@core a report mark that never answers does not hold the wake", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-wake-"));
+    roots.push(root);
+    const h = harness({ mark: () => new Promise<void>(() => {}) });
+    h.addProject("proj-1", "coordinator-1", [{ id: "thread-1", hop: 1 }]);
+    const coordinator = await coordinatorStore(root, "coordinator-1");
+    const thread = await threadStore(root, "thread-1");
+    h.agents.set("coordinator-1", h.entry("coordinator-1", coordinator));
+    h.agents.set("thread-1", h.entry("thread-1", thread));
+    const session = h.projects.get("proj-1")!.sessions.find((candidate) => candidate.id === "thread-1")!;
+
+    const turn = await finishTurn(thread, "coordinator-1", "Fixed the crow.");
+    Object.assign(session, { status: "done", summary: "Crow fixed", reported_at: Date.now() });
+    endTurn(h.registry, thread, turn);
+    await h.settle();
+
+    expect(h.triggers).toEqual(["coordinator-1"]);
+    expect(threadReports(coordinator)).toHaveLength(1);
+});
+
+test("@core an older host without the mark request still delivers the wake", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-wake-"));
+    roots.push(root);
+    const h = harness({ mark: async () => { throw new Error("Unknown host control request"); } });
+    h.addProject("proj-1", "coordinator-1", [{ id: "thread-1", hop: 1 }]);
+    const coordinator = await coordinatorStore(root, "coordinator-1");
+    const thread = await threadStore(root, "thread-1");
+    h.agents.set("coordinator-1", h.entry("coordinator-1", coordinator));
+    h.agents.set("thread-1", h.entry("thread-1", thread));
+    const session = h.projects.get("proj-1")!.sessions.find((candidate) => candidate.id === "thread-1")!;
+
+    const turn = await finishTurn(thread, "coordinator-1", "Fixed the crow.");
+    Object.assign(session, { status: "done", summary: "Crow fixed", reported_at: Date.now() });
+    endTurn(h.registry, thread, turn);
+    await h.settle();
+
+    expect(h.triggers).toEqual(["coordinator-1"]);
+    expect(threadReports(coordinator)).toHaveLength(1);
+    await until(() => h.logs.some((line) => line.type === "project_thread_report_carried_failed"
+        && line.message?.includes("Unknown host control request") === true));
+});
+
+test("@core a wake that was already stored sends no report mark", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-wake-"));
+    roots.push(root);
+    const h = harness();
+    h.addProject("proj-1", "coordinator-1", [{ id: "thread-1", hop: 1 }]);
+    const coordinator = await coordinatorStore(root, "coordinator-1");
+    const thread = await threadStore(root, "thread-1");
+    h.agents.set("coordinator-1", h.entry("coordinator-1", coordinator));
+    h.agents.set("thread-1", h.entry("thread-1", thread));
+    const session = h.projects.get("proj-1")!.sessions.find((candidate) => candidate.id === "thread-1")!;
+
+    const turn = await finishTurn(thread, "coordinator-1", "Fixed the crow.");
+    Object.assign(session, { status: "done", summary: "Crow fixed", reported_at: Date.now() });
+    await coordinator.recordDelivery({
+        id: `project-thread:thread-1:${turn.headId}`,
+        sourceAgentId: "thread-1",
+        content: projectThreadFinishedText({
+            title: "Crow fix",
+            reply: "Fixed the crow.",
+            report: { status: "done", summary: "Crow fixed" },
+        }),
+        kind: "completion",
+        sourceKind: "project_thread",
+        hop: 1,
+    });
+
+    endTurn(h.registry, thread, turn);
+    await h.settle();
+
+    expect(h.triggers).toEqual([]);
+    expect(h.carried).toEqual([]);
+});
+
+test("@core a report filed exactly at the turn start is carried", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-wake-"));
+    roots.push(root);
+    const h = harness();
+    h.addProject("proj-1", "coordinator-1", [{ id: "thread-1", hop: 1 }]);
+    const coordinator = await coordinatorStore(root, "coordinator-1");
+    const thread = await threadStore(root, "thread-1");
+    h.agents.set("coordinator-1", h.entry("coordinator-1", coordinator));
+    h.agents.set("thread-1", h.entry("thread-1", thread));
+    const session = h.projects.get("proj-1")!.sessions.find((candidate) => candidate.id === "thread-1")!;
+
+    const turn = await finishTurn(thread, "coordinator-1", "Fixed the crow.");
+    const start = await thread.turnStartAncestor(turn.headId);
+    const reportedAt = Date.parse(start!.timestamp);
+    const addedAt = reportedAt - 1_000;
+    Object.assign(session, {
+        added_at: addedAt,
+        status: "done",
+        summary: "Crow fixed",
+        reported_at: reportedAt,
+    });
+    endTurn(h.registry, thread, turn);
+    await h.settle();
+
+    expect(threadReports(coordinator)[0]?.content).toBe(projectThreadFinishedText({
+        title: "Crow fix",
+        reply: "Fixed the crow.",
+        report: { status: "done", summary: "Crow fixed" },
+    }));
+    expect(h.carried).toEqual([{
+        projectId: "proj-1",
+        coordinatorId: "coordinator-1",
+        threadId: "thread-1",
+        reportedAt,
+        addedAt,
+    }]);
+});
+
+test("@core a stopped or failed turn does not carry a report filed this turn", async () => {
+    for (const outcome of ["error", "aborted"] as const) {
+        const root = await mkdtemp(join(tmpdir(), "vera-project-wake-"));
+        roots.push(root);
+        const h = harness();
+        h.addProject("proj-1", "coordinator-1", [{ id: "thread-1", hop: 1 }]);
+        const coordinator = await coordinatorStore(root, "coordinator-1");
+        const thread = await threadStore(root, "thread-1");
+        h.agents.set("coordinator-1", h.entry("coordinator-1", coordinator));
+        h.agents.set("thread-1", h.entry("thread-1", thread));
+        const session = h.projects.get("proj-1")!.sessions.find((candidate) => candidate.id === "thread-1")!;
+
+        const turn = await finishTurn(thread, "coordinator-1", "Fixed the crow.");
+        Object.assign(session, { status: "done", summary: "Crow fixed", reported_at: Date.now() });
+        endTurn(h.registry, thread, turn, turnFinished({ outcome, error: "provider exploded" }));
+        await h.settle();
+
+        expect(threadReports(coordinator)[0]?.content).not.toContain("Report:");
+        expect(h.carried).toEqual([]);
+    }
+});
+
+test("@core two reporting threads finishing together each carry their own report", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-project-wake-"));
+    roots.push(root);
+    const h = harness();
+    h.addProject("proj-1", "coordinator-1", [
+        { id: "thread-1", hop: 1 },
+        { id: "thread-2", hop: 1 },
+    ]);
+    const coordinator = await coordinatorStore(root, "coordinator-1");
+    h.agents.set("coordinator-1", h.entry("coordinator-1", coordinator));
+
+    const reported: number[] = [];
+    for (const id of ["thread-1", "thread-2"]) {
+        const thread = await threadStore(root, id, id);
+        h.agents.set(id, h.entry(id, thread));
+        const session = h.projects.get("proj-1")!.sessions.find((candidate) => candidate.id === id)!;
+        const turn = await finishTurn(thread, "coordinator-1", `${id} done`);
+        const reportedAt = Date.now();
+        reported.push(reportedAt);
+        Object.assign(session, { status: "done", summary: `${id} fixed`, reported_at: reportedAt });
+        endTurn(h.registry, thread, turn);
+    }
+    await h.settle();
+
+    expect(threadReports(coordinator).map((delivery) => delivery.content.split("\n")[1])).toEqual([
+        "Report: done, thread-1 fixed",
+        "Report: done, thread-2 fixed",
+    ]);
+    expect(h.carried.map((entry) => entry.threadId)).toEqual(["thread-1", "thread-2"]);
+    expect(h.carried.map((entry) => entry.reportedAt)).toEqual(reported);
 });
 
 test("@core the stopped text names the error or says the turn did not finish", () => {

@@ -409,13 +409,13 @@ prompt mentions it.
 
 A coordinator is told when a thread it started or messaged finishes a turn. The
 host decides this from the project record and the thread's turn start: a turn
-that began with the coordinator's prompt ends with a report in the coordinator's
+that began with the coordinator's prompt ends with a wake in the coordinator's
 session, and a restart between the send and the turn's end changes nothing. A
 failed send records nothing.
 
-A reported turn that ends with text records a report in the coordinator's session
-and starts a turn for it, so the coordinator tells the person what the thread did.
-The report text is:
+A turn that ends with text records a wake in the coordinator's session and
+starts a turn for it, so the coordinator tells the person what the thread did.
+The wake text is:
 
 ```text
 Thread "<title>" finished its turn.
@@ -435,31 +435,33 @@ error wakes with `Thread "<title>" stopped with an error: <message>` and asks
 the coordinator to say whether it will retry. A turn the person stops wakes with
 `Thread "<title>" was stopped before it finished.` and tells the coordinator not
 to restart it unless asked. A person's own turn in the thread wakes nothing:
-only a turn containing the coordinator's prompt is reported. `message_thread`
+only a turn containing the coordinator's prompt produces a wake. `message_thread`
 sent during a wake turn therefore keeps the loop going only as far as the hop
 limit allows.
 
 Threads whose turns finish within 250 ms of each other produce one wake, with one
-report per thread in the order they finished. Reports are delivered at the start
+entry per thread in the order they finished. Wakes are delivered at the start
 of the coordinator's next turn. A working coordinator, or one waiting on an
-approval, is not interrupted: the report waits for the turn after. A parked or
-closed coordinator is reopened, and the report runs as a turn at once. A stored
-report still wakes the coordinator the next time its session opens. A report is
+approval, is not interrupted: the wake waits for the turn after. A parked or
+closed coordinator is reopened, and the wake runs as a turn at once. A stored
+wake is delivered the next time the coordinator's session opens. A wake is
 stored when its turn ends, before the 250 ms delay, so a restart inside the
 window does not lose it.
 
-A wake carries the lowest hop among the reports waiting for that turn. A
+A wake carries the lowest hop among its waiting thread turns. A
 `message_thread` call during a wake turn starts the
-next hop, and a report above the third hop is stored without starting a turn. A
+next hop, and a wake above the third hop is stored without starting a turn. A
 coordinator gets at most six wakes in any 60 seconds, the same limit as peer
-messages. A report held back by either limit is delivered with the coordinator's
+messages. A wake held back by either limit is delivered with the coordinator's
 next turn.
 
-The desktop shows a report as a card headed
+The desktop shows a wake as a card headed
 `Thread "<title>" has something for you`.
 
 The hidden catch-up context below is separate: a wake turn may also carry the
-same thread turn as hidden context.
+same thread turn as hidden context. A report carried by a wake is not repeated
+in that context, though it can show twice when recording that a wake carried it
+fails.
 
 ## Thread context for coordinators
 

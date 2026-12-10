@@ -13,7 +13,11 @@ import {
     projectContextTitle,
 } from "../agent-registry/project-context-text.ts";
 import type { ModelMessage } from "../../model/types.ts";
-import type { ProjectContextCursor, ProjectContextCursorStore } from "../../store/project-context-cursors.ts";
+import type {
+    ProjectContextCursor,
+    ProjectContextCursorFile,
+    ProjectContextCursorStore,
+} from "../../store/project-context-cursors.ts";
 import type { ProjectMembershipReader, ProjectThreadReport } from "./project-membership.ts";
 
 // A first-sight cursor has no delivered report, so any stored report is newer.
@@ -159,18 +163,27 @@ export class ProjectContextFeeder {
             let byThread = projectCursors ?? {};
             if (firstSync) {
                 const seeds = await this.seedProject(threads, idle, firstSightTime);
+                let seededCursors: ProjectContextCursorFile;
                 try {
                     await this.options.cursors.seed(coordinatorId, projectId, seeds.map((seed) => ({
                         threadId: seed.threadId,
                         messageId: seed.cursor.messageId,
                         timestamp: seed.cursor.timestamp,
                         reportAt: seed.cursor.reportAt ?? FIRST_SIGHT_REPORT_AT,
-                    })), cursors);
+                    })));
+                    seededCursors = await this.options.cursors.read(coordinatorId);
                 } catch {
                     complete = false;
                     continue;
                 }
-                byThread = Object.fromEntries(seeds.map((seed) => [seed.threadId, seed.cursor]));
+                // Seeding must not move a report baseline backwards when a wake marked it first.
+                byThread = Object.fromEntries(seeds.map((seed) => {
+                    const kept = seededCursors.projects[projectId]?.[seed.threadId];
+                    return [
+                        seed.threadId,
+                        kept?.reportAt === undefined ? seed.cursor : { ...seed.cursor, reportAt: kept.reportAt },
+                    ];
+                }));
             }
             for (const threadId of idleThreads) {
                 const row = idle.get(threadId)!;
