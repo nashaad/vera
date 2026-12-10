@@ -617,17 +617,84 @@ if [ ! -e "$share/factory" ] && [ ! -L "$share/factory" ]; then
     link_release factory "$build_id"
 fi
 
-target="$share/current/vera"
-cat >"$launcher.$$.tmp" <<EOF
-#!/bin/sh
-set -eu
-target=$(quote_path "$target")
-if [ ! -x "\$target" ]; then
-  echo "vera: no activated release at \$target. Run the Vera installer again." >&2
-  exit 1
+# The launcher is the same one `vera update` writes (src/release/activate.ts writeLauncher): it runs `vera reset` in shell and
+# falls back to known-good, then factory, when the current build cannot start. A test checks the two stay identical.
+{
+    printf '#!/bin/sh\nset -eu\n'
+    printf 'target=%s\n' "$(quote_path "$share/current/vera")"
+    printf 'known_good=%s\n' "$(quote_path "$share/known-good/vera")"
+    printf 'factory=%s\n' "$(quote_path "$share/factory/vera")"
+    printf 'current_link=%s\n' "$(quote_path "$share/current")"
+    printf 'known_good_link=%s\n' "$(quote_path "$share/known-good")"
+    printf 'factory_link=%s\n' "$(quote_path "$share/factory")"
+    cat <<'VERA_LAUNCHER'
+vera_reset() {
+  assume_yes=0
+  for option in "$@"; do
+    case "$option" in
+      --yes|-y) assume_yes=1 ;;
+      *) echo "vera reset: unknown option $option. Run 'vera reset' or 'vera reset --yes'." >&2; exit 2 ;;
+    esac
+  done
+  home="${VERA_HOME:-}"
+  if [ -z "$home" ]; then home="${HOME:-}/.vera"; fi
+  run=""
+  if command -v timeout >/dev/null 2>&1; then run="timeout 60"; fi
+  if [ "$assume_yes" -ne 1 ]; then
+    if [ ! -t 0 ]; then echo "vera reset asks before it moves anything. Run it in a terminal, or pass --yes." >&2; exit 1; fi
+    printf '%s' "Back up and reset? [y/N] "
+    answer=""
+    read -r answer || true
+    case "$answer" in y|Y|yes|YES) ;; *) echo "Reset cancelled. Nothing changed."; exit 1 ;; esac
+  fi
+  starts() { [ -x "$1" ] && VERA_NO_FALLBACK=1 $run "$1" --version >/dev/null 2>&1; }
+  if starts "$target"; then
+    pick_link="$current_link"; pick_name="current"
+  elif starts "$known_good"; then
+    pick_link="$known_good_link"; pick_name="known-good"
+  elif starts "$factory"; then
+    pick_link="$factory_link"; pick_name="factory"
+  else
+    echo "vera reset: no build can start, so there is nothing to reset to. Nothing was changed. Reinstall Vera with install.sh." >&2
+    exit 1
+  fi
+  for engine in "$target" "$known_good" "$factory"; do
+    if [ -x "$engine" ]; then VERA_NO_FALLBACK=1 $run "$engine" host reset --yes >/dev/null 2>&1 || true; fi
+  done
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  moved=""
+  if [ -e "$home" ] || [ -L "$home" ]; then
+    mv "$home" "$home.reset-$stamp" || { echo "vera reset: could not move $home aside. Nothing else was changed." >&2; exit 1; }
+    moved="$home.reset-$stamp"
+  fi
+  if [ "$pick_link" != "$current_link" ]; then
+    rel=$(readlink "$pick_link") || rel=""
+    if [ -n "$rel" ]; then
+      rm -f "$current_link" && ln -s "$rel" "$current_link"
+    fi
+    echo "Vera now runs the $pick_name build. Run 'vera' to start."
+  else
+    echo "Kept the current build, which starts. Run 'vera' to start."
+  fi
+  if [ -n "$moved" ]; then echo "Your data was moved to $moved. Nothing was deleted."; fi
+  exit 0
+}
+if [ "${1-}" = reset ]; then shift; vera_reset "$@"; fi
+if [ ! -x "$target" ]; then
+  if [ -x "$known_good" ]; then
+    echo "vera: the current build cannot start. Running the known-good build instead. Run 'vera reset' to make it current again." >&2
+    target="$known_good"
+  elif [ -x "$factory" ]; then
+    echo "vera: the current and known-good builds cannot start. Running the factory build instead. Run 'vera reset' to make it current again." >&2
+    target="$factory"
+  else
+    echo "vera: no working build is installed at $target. Reinstall Vera with install.sh." >&2
+    exit 1
+  fi
 fi
-exec "\$target" "\$@"
-EOF
+exec "$target" "$@"
+VERA_LAUNCHER
+} >"$launcher.$$.tmp"
 chmod 755 "$launcher.$$.tmp"
 mv -f "$launcher.$$.tmp" "$launcher"
 launcher_installed=yes
