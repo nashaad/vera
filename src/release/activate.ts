@@ -204,12 +204,22 @@ const windowsJunctionOperations: WindowsJunctionOperations = {
 };
 
 export function windowsLauncherText(): string {
+    // The same known-good, then factory, fallback as the POSIX launcher. Reset on Windows is not handled here yet.
     return '@echo off\r\n'
         + 'setlocal DisableDelayedExpansion\r\n'
-        + 'set "release=%~dp0..\\share\\vera\\current"\r\n'
-        + 'if not exist "%release%\\bun.exe" set "release=%~dp0..\\share\\vera\\.current.previous"\r\n'
+        + 'set "share=%~dp0..\\share\\vera"\r\n'
+        + 'set "release=%share%\\current"\r\n'
+        + 'if not exist "%release%\\bun.exe" set "release=%share%\\.current.previous"\r\n'
+        + 'if not exist "%release%\\bun.exe" if exist "%share%\\known-good\\bun.exe" (\r\n'
+        + '  echo vera: the current build cannot start. Running the known-good build instead. 1>&2\r\n'
+        + '  set "release=%share%\\known-good"\r\n'
+        + ')\r\n'
+        + 'if not exist "%release%\\bun.exe" if exist "%share%\\factory\\bun.exe" (\r\n'
+        + '  echo vera: the current and known-good builds cannot start. Running the factory build instead. 1>&2\r\n'
+        + '  set "release=%share%\\factory"\r\n'
+        + ')\r\n'
         + 'if not exist "%release%\\bun.exe" (\r\n'
-        + '  echo vera: no activated release. Pack this tree first with bun run pack:release. 1>&2\r\n'
+        + '  echo vera: no working build is installed. Reinstall Vera with install.ps1. 1>&2\r\n'
         + '  exit /b 1\r\n'
         + ')\r\n'
         + '"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %* & call exit /b %%errorlevel%%\r\n';

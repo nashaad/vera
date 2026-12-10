@@ -491,6 +491,13 @@ export async function runCli(
     }
 
     if (args[0] === "reset") {
+        if (process.platform === "win32") {
+            errorOutput.write(
+                "vera reset is not available on Windows yet. To get a working build, run install.ps1 again: it installs"
+                    + " the newest release and keeps your chats and settings.\n",
+            );
+            return 1;
+        }
         // The reset itself is shell, in the launcher, so it still works when this build cannot start. The TUI and the
         // desktop reach it through this command, which hands off to the launcher the user installed.
         // The install this build runs from, so a VERA_INSTALL_PREFIX install resets itself and not ~/.local.
