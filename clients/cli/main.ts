@@ -99,6 +99,7 @@ import {
     runUpdate,
     type UpdateOptions,
 } from "../../src/release/update.ts";
+import { applyStagedOnStartForThisInstall } from "../../src/release/apply-on-start.ts";
 import { runUpdateCheckJson, runUpdateJson } from "../../src/release/update-json.ts";
 import {
     HomeMigrationError,
@@ -543,6 +544,9 @@ export async function runCli(
         ...(dispatchedHost === undefined ? {} : { dispatchedHost }),
         ...(dependencies.hostLockfile === undefined ? {} : { hostLockfile: dependencies.hostLockfile }),
     };
+
+    // A staged update applies before a host starts, only when updates.apply_on_start is on.
+    await applyStagedOnStartForThisInstall((line) => errorOutput.write(`${line}\n`));
 
     if (args.length === 0) {
         await runTui(rootFlag === undefined
