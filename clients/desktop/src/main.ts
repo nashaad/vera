@@ -70,6 +70,7 @@ import { UPDATE_TASK_FILE, UPDATE_TASK_SERVICE, parseUpdateTaskReply, type Updat
 import { UPDATE_CHECK_TASK_TIMEOUT_MS, UPDATE_RUN_TASK_TIMEOUT_MS, UpdateService } from "./updates.ts";
 import { registerUpdateHandlers } from "./updates-ipc.ts";
 import { resolveUpdateCommand } from "./vera-command.ts";
+import { runVeraReset } from "./reset.ts";
 import { migrateSavedThemes } from "./extensions/migrate.ts";
 import { extensionsDirectory, extensionStatePath, includedExtensionsDirectory } from "./extensions/paths.ts";
 import { ExtensionService } from "./extensions/service.ts";
@@ -338,7 +339,31 @@ function followBrowserFind(contents: WebContents | undefined): void {
     browserFind.setTarget(contents);
 }
 
+// Asks first, then runs the launcher's reset. Nothing is deleted: the data moves to a backup folder, and Vera restarts.
+async function confirmAndResetVera(): Promise<void> {
+    const answer = await dialog.showMessageBox({
+        type: "warning",
+        buttons: ["Reset", "Cancel"],
+        defaultId: 1,
+        cancelId: 1,
+        message: "Reset Vera?",
+        detail: "Your chats and settings are moved to a backup folder next to them. Nothing is deleted. Vera then restarts on a build that works.",
+    });
+    if (answer.response !== 0) return;
+    const outcome = await runVeraReset();
+    if (!outcome.ok) {
+        await dialog.showMessageBox({ type: "error", message: "Vera was not reset", detail: outcome.message });
+        return;
+    }
+    app.relaunch();
+    app.exit(0);
+}
+
 function sendCommand(id: string, source?: WebContents, forceWindow = false): void {
+    if (id === "vera.reset") {
+        void confirmAndResetVera();
+        return;
+    }
     if (id === FILES_SAVE_COMMAND) {
         const focused = source ?? webContents.getFocusedWebContents();
         if (filesEditorFocused && focused === window?.webContents) sendEvent({ type: "command", id });

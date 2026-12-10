@@ -157,6 +157,8 @@ export function buildMenuTemplate(
                 plain(CHAT_COMMANDS.help, "New Help Chat"),
                 ...(keys === undefined ? [] : [keys]),
                 { type: "separator" },
+                plain("vera.reset", "Reset Vera…"),
+                { type: "separator" },
                 sheet("diagnostics"),
                 sheet("doctor"),
                 { type: "separator" },
