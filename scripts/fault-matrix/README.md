@@ -9,6 +9,8 @@ Container-level checks for `vera update` and for the processes of a live host. T
 
 Set `FAULT_IMAGE` to the base image that has Vera installed, and `FAULT_FEED_DIR` to the feed directory. Defaults are `vera-test:base-a7` and `/tmp/feed`.
 
-Run one after the other. Each check takes a minute or two per row. Output is one line per row. A row is healthy when `rerun=0` (or `rerun_exit=0`), the launcher is `yes`, and `final` names the target build.
+- `lib.sh`, `kill-inner.sh`, `steps-inner.sh`: the checks that run inside each container. The scripts above mount this directory at `/fault`.
+
+Run one after the other. Each check takes a minute or two per row. Output is one line per row. A row is healthy when `answers=yes` and `boots=yes` right after the fault (the install still starts a host), `rerun=0`, `final` names the target build, and `final_boots=yes`. `boots` starts the host in a throwaway home, as the release self-check does, so it catches a build that answers `--version` but cannot start.
 
 The repo test suite covers the same steps at the function level (`test/release/update-kill.test.ts`, `test/host/annex-restart.test.ts`). These scripts are the end-to-end check on a packed build.
