@@ -56,6 +56,7 @@ test("work rows read resident facts and parked branches without histories", asyn
             registry, storedSessionIndex: stored, storedSessions: Promise.resolve(stored),
             extensions: {}, extensionLoadFailures: [], sessionDirectory: directory,
             blockedDirectory: directory, modelFailureLedgerPath: "", showHub: { subscribe: () => () => {} },
+            projectSessions: { subscribe: () => () => {} },
             forgetRestartRecords: () => {}, recentScheduleRuns: () => [], onWorkChanged: () => () => {}, hostLog: () => {},
         } as unknown as Parameters<typeof createSessionHandlers>[0]);
         expect(await handlers.readWorkRows(["resident", "parked", "missing"])).toEqual({

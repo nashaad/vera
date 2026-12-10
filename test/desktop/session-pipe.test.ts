@@ -94,7 +94,7 @@ test("@core watch attaches with the history and stop-wait capabilities and emits
     ]);
 });
 
-test("@core only the main pane and Chat tabs ask to have screens opened for them", async () => {
+test("@core only the main pane and Chat tabs ask for screen opens and project session events", async () => {
     const fake = serve((socket) => {
         socket.write(`${JSON.stringify({ type: "session_show", agent_id: "agent-a", target: "dialog.themes" })}\n`);
     });
@@ -111,6 +111,7 @@ test("@core only the main pane and Chat tabs ask to have screens opened for them
         "session.title.v1",
         "host.stop-wait.v1",
         "session.show-window.v1",
+        "projects.sessions.v1",
     ]);
     expect(events[0]).toEqual({
         type: "session_frame",
@@ -119,9 +120,11 @@ test("@core only the main pane and Chat tabs ask to have screens opened for them
         text: `${JSON.stringify({ type: "session_show", agent_id: "agent-a", target: "dialog.themes" })}\n`,
     });
     expect(JSON.parse(ATTACH_AGENT_A).requested_capabilities).not.toContain("session.show-window.v1");
+    expect(JSON.parse(ATTACH_AGENT_A).requested_capabilities).not.toContain("projects.sessions.v1");
     expect(JSON.parse(attachLine("agent-a", false, "chat:2")).requested_capabilities).toContain("session.show-window.v1");
+    expect(JSON.parse(attachLine("agent-a", false, "chat:2")).requested_capabilities).toContain("projects.sessions.v1");
     expect(JSON.parse(attachLine("agent-a", false, "subagent")).requested_capabilities).not.toContain("session.show-window.v1");
-    expect(JSON.parse(attachLine("agent-a", false, "subagent")).requested_capabilities).not.toContain("session.show-window.v1");
+    expect(JSON.parse(attachLine("agent-a", false, "subagent")).requested_capabilities).not.toContain("projects.sessions.v1");
 });
 
 test("@core a host restart notice reaches the page as a session frame before the watch closes", async () => {

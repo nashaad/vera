@@ -887,6 +887,22 @@ export interface SessionShowResponse {
     readonly target: string;
 }
 
+/**
+ * Sent to an attached client that asked for `projects.sessions.v1` when a project
+ * gains a session, so the desktop can open a thread the coordinator started
+ * instead of waiting for its session poll. Carries the thread's title because
+ * the session row that names it arrives with a later poll. Unsolicited and
+ * unsequenced like `background_agents`: it is a project fact, not an engine
+ * update about the attached session. Sent once and not replayed on a later
+ * attach.
+ */
+export interface ProjectSessionAddedResponse {
+    readonly type: "project_session_added";
+    readonly project_id: string;
+    readonly session_id: string;
+    readonly title: string;
+}
+
 export type AttachFailureReason = "not_found" | "unavailable" | "history_paging_required";
 
 export interface AttachFailedResponse {
@@ -1399,6 +1415,7 @@ export type HostResponse =
     | SessionTitleResponse
     | ClientToolCall
     | SessionShowResponse
+    | ProjectSessionAddedResponse
     | AttachFailedResponse
     | DetachedResponse
     | AttachmentReleasedResponse

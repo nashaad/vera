@@ -568,7 +568,9 @@ host no longer has is hidden and its pin stays. The group and its `Show more`
 stay while more pages exist, even when every loaded project is pinned. The
 loaded pages reload when the window gains focus (at most once every 30 seconds)
 and when the session list gains a session newer than any seen before (at most
-once a second). A reload reads the pages already open into a local list and
+once a second). A host event naming a project that gained a thread reloads
+them at once, so the new thread's Chat opens without waiting for either. A
+reload reads the pages already open into a local list and
 swaps it in once, so the visible rows do not shrink while it reads and a
 failed reload keeps them. A reload requested during another runs once after
 it. Collapsing the Projects group drops it to the first 50 projects; the
@@ -677,7 +679,8 @@ ellipsis and reads in full on hover. The breadcrumb shows only for a Chat that
 is a thread of the open project, in the right pane. A Chat tab already showing
 that thread is focused instead of duplicated. When the
 coordinator starts a thread, that thread's Chat opens as the active right pane
-tab; threads started together each get a tab, with the newest active. `+` opens
+tab as soon as the host reports the new session, named by the title in that
+report; threads started together each get a tab, with the newest active. `+` opens
 the pane picker, and those panes follow the selected thread, or the coordinator
 when no thread is selected; a `Following: <title>` line says which.
 

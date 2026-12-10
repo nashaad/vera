@@ -442,6 +442,8 @@ export interface AgentRegistryOptions {
         payload: import("../../sdk/json.ts").JsonValue,
         signal: AbortSignal,
     ) => Promise<import("../../sdk/json.ts").JsonValue>;
+    /** Called after a project gains a session, so an attached client can open it without polling. */
+    readonly onProjectSessionAdded?: (projectId: string, sessionId: string, title: string) => void;
     readonly extensionToolsForSession?: (
         sessionId: string,
         isActive: () => boolean,

@@ -203,6 +203,7 @@ async function startThread(
         if (person !== undefined && forwarded !== undefined) {
             markForwarded(callerEntry.store, person.id, threadId);
         }
+        registry.options.onProjectSessionAdded?.(caller.id, threadId, effect.title);
         return success(JSON.stringify({
             thread_id: threadId,
             plan_path: planPath,

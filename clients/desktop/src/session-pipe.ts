@@ -6,6 +6,7 @@ import {
     HOST_CAPABILITY_AGENT_OVERVIEW,
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
     HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED,
+    HOST_CAPABILITY_PROJECT_SESSIONS,
     HOST_CAPABILITY_SESSION_SHOW_WINDOW,
     HOST_CAPABILITY_SESSION_TITLE,
     HOST_CAPABILITY_STOP_WAIT,
@@ -184,7 +185,10 @@ export function attachLine(agentId: string, hidesReasoning: boolean, pane: Sessi
         HOST_CAPABILITY_STOP_WAIT,
     ];
     if (hidesReasoning) capabilities.push(HOST_CAPABILITY_AGENT_REASONING_PROGRESS);
-    if (pane === "main" || isChatPane(pane)) capabilities.push(HOST_CAPABILITY_SESSION_SHOW_WINDOW);
+    if (pane === "main" || isChatPane(pane)) {
+        capabilities.push(HOST_CAPABILITY_SESSION_SHOW_WINDOW);
+        capabilities.push(HOST_CAPABILITY_PROJECT_SESSIONS);
+    }
     return `${JSON.stringify({ type: "attach", agent_id: agentId, requested_capabilities: capabilities })}\n`;
 }
 

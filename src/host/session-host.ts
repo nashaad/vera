@@ -51,6 +51,7 @@ import {
 import { workerExtensionsEnabled } from "./agent-registry/helpers.ts";
 import { createExtensionHostServices } from "./extension-host-services.ts";
 import { createSessionShowHub } from "./session-show.ts";
+import { createProjectSessionHub } from "./project-sessions.ts";
 import { ProcessObservationCoordinator } from "./process-observations.ts";
 import { orderByExtension } from "./pool/extension-catalog.ts";
 import { bindArcSessionTools } from "./arc-session-tools.ts";
@@ -231,6 +232,8 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         permissionRules: () => currentConfig().permission_rules ?? [],
         log: hostLog,
     });
+    // One hop for a project that gains a session: the registry publishes here and attached clients subscribe.
+    const projectSessions = createProjectSessionHub();
     const registry: AgentRegistry = new AgentRegistry({
         sandbox,
         forgetRestartRecords: options.forgetRestartRecords,
@@ -368,6 +371,8 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
             projectsOn
                 ? extensions.handleRequest(PROJECTS_EXTENSION_ID, name, payload, signal)
                 : Promise.reject(new Error(PROJECTS_OFF_MESSAGE)),
+        onProjectSessionAdded: (projectId, sessionId, title) =>
+            projectSessions.publish({ project_id: projectId, session_id: sessionId, title }),
         ...(extensionConfigWatch === undefined
             ? {}
             : { readExtensionConfigDrift: () => extensionConfigWatch.drift() }),
@@ -431,7 +436,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         publishStoredSessions = resolve;
     });
     const handlers = createSessionHandlers({
-        registry, showHub, extensions, extensionLoadFailures, sessionDirectory, blockedDirectory,
+        registry, showHub, projectSessions, extensions, extensionLoadFailures, sessionDirectory, blockedDirectory,
         projectsEnabled: projectsOn,
         ...(options.remoteExtensions === undefined ? {} : { remoteExtensions: options.remoteExtensions }),
         modelFailureLedgerPath, storedSessionIndex, storedSessions, eventLogPathForId,

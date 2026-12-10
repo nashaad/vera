@@ -39,6 +39,7 @@ export const HOST_CAPABILITY_SOFT_UPDATE = "host.soft-update.v1";
 export const HOST_CAPABILITY_RESTART_RECORDS = "host.restart-records.v1";
 export const HOST_CAPABILITY_SESSION_MOVE = "session.move.v1";
 export const HOST_CAPABILITY_SESSION_SHOW_WINDOW = "session.show-window.v1";
+export const HOST_CAPABILITY_PROJECT_SESSIONS = "projects.sessions.v1";
 export const HOST_CAPABILITY_CLIENT_TOOLS = "session.client-tools.v1";
 export const HOST_CAPABILITY_SESSION_SHOW_TERMINAL = "session.show-terminal.v1";
 export const HOST_CAPABILITY_STORAGE = "storage.manage.v1";
@@ -73,6 +74,7 @@ export const HOST_CAPABILITIES = [
     HOST_CAPABILITY_RESTART_RECORDS,
     HOST_CAPABILITY_SESSION_MOVE,
     HOST_CAPABILITY_SESSION_SHOW_WINDOW,
+    HOST_CAPABILITY_PROJECT_SESSIONS,
     HOST_CAPABILITY_SESSION_SHOW_TERMINAL,
     HOST_CAPABILITY_CLIENT_TOOLS,
     HOST_CAPABILITY_STORAGE,
@@ -80,12 +82,13 @@ export const HOST_CAPABILITIES = [
 
 /**
  * What a client requests. Attach is pages only, so this includes history paging. A client asks
- * by name for reasoning progress, which replaces reasoning text, and for the screen-opening
- * request of the surface it is, so those are not in this list.
+ * by name for reasoning progress, which replaces reasoning text, for the screen-opening request
+ * of the surface it is, and for project session events, so those are not in this list.
  */
 const REQUESTED_BY_NAME: readonly string[] = [
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
     HOST_CAPABILITY_SESSION_SHOW_WINDOW,
+    HOST_CAPABILITY_PROJECT_SESSIONS,
     HOST_CAPABILITY_SESSION_SHOW_TERMINAL,
     HOST_CAPABILITY_CLIENT_TOOLS,
 ];

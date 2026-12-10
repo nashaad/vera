@@ -1,0 +1,19 @@
+import { useEffect } from "react";
+
+import { projectSessionAdded } from "../session/wire.ts";
+import { rememberEventThreadTitle, requestProjectSessionReload } from "./store.ts";
+
+// The reload is global because the frame can arrive on any pane's watch, not only the project view's.
+export function useProjectSessionEvents(): void {
+    useEffect(() => {
+        const bridge = window.veraDesktop;
+        if (bridge === undefined) return;
+        return bridge.onEvent((event) => {
+            if (event.type !== "session_frame") return;
+            const added = projectSessionAdded(event.text);
+            if (added === undefined) return;
+            rememberEventThreadTitle(added.sessionId, added.title);
+            requestProjectSessionReload();
+        });
+    }, []);
+}

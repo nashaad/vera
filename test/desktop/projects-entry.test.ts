@@ -165,6 +165,41 @@ test("@core a thread link opens that thread's chat in the right pane", () => {
     expect(followedProjectThread()).toMatchObject({ coordinatorId: "coordinator-1", threadId: thread.id });
 });
 
+test("@core a thread opened from a project-session event before its row exists uses the event's title", () => {
+    const snapshot = registry(true);
+    const routed = route("coordinator-1", "Crow chart");
+    const held = hostFor(HOME, snapshot);
+    const base = project();
+    expect(syncProjectForRoute({
+        host: held.host,
+        route: routed,
+        projects: [base],
+        rows: new Map(),
+        chats: chatTabs.snapshot(),
+        view: undefined,
+    }).kind).toBe("coordinator");
+
+    const added = project({
+        session_count: 3,
+        sessions: [...base.sessions!, { id: "thread-newthread", role: "thread" }],
+    });
+    syncProjectForRoute({
+        host: held.host,
+        route: routed,
+        projects: [added],
+        rows: new Map(),
+        chats: chatTabs.snapshot(),
+        view: projectViewState(),
+        threadTitles: new Map([["thread-newthread", "Chores"]]),
+    });
+    const layout = resolveLayout(held.state.layout, snapshot);
+    const tab = layout.panes.rightPane.tabs.find((candidate) =>
+        chatTabs.snapshot().get(candidate.id)?.agentId === "thread-newthread");
+    expect(tab).toBeDefined();
+    expect(chatTabs.snapshot().get(tab!.id)?.title).toBe("Chores");
+    expect(followedProjectThread()).toMatchObject({ threadId: "thread-newthread", title: "Chores" });
+});
+
 test("@core a chat outside the project takes the center and leaves the project", () => {
     const snapshot = registry(true);
     const held = hostFor(HOME, snapshot);

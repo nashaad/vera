@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act } from "react";
 
@@ -9,8 +9,11 @@ import {
     ensurePinnedProjects,
     loadProjects,
     pinnedProjectList,
+    PROJECT_EVENT_RELOAD_MS,
+    PROJECT_RELOAD_DEBOUNCE_MS,
     reloadProjects,
     reloadProjectsOnExpand,
+    requestProjectSessionReload,
     requestProjectsReload,
     resetProjects,
     showMoreProjects,
@@ -18,6 +21,7 @@ import {
     type ProjectsState,
 } from "../../clients/ui/src/projects/store.ts";
 import { MAX_PINS } from "../../clients/ui/src/protocol/pins.ts";
+import { HOST_POLL_MS } from "../../clients/ui/src/state/frameBudget.ts";
 
 type Bridge = (name: ProjectRequestName, payload: Record<string, unknown>) => Promise<ProjectsResult<unknown>>;
 
@@ -552,6 +556,31 @@ test("a collapse that cancels a reload reloads when the group opens again", asyn
     expect(view.state().pagesLoaded).toBe(1);
 });
 
+test("a collapse cancels a pending project-session reload and reloads when the group opens again", async () => {
+    let calls = 0;
+    const bridge: Bridge = async () => {
+        calls += 1;
+        return page([summary(1)], 1, null);
+    };
+    const view = await withMount(bridge);
+    expect(calls).toBe(1);
+
+    jest.useFakeTimers();
+    try {
+        requestProjectSessionReload();
+        await act(async () => collapseProjects());
+        await advance(PROJECT_EVENT_RELOAD_MS);
+        expect(calls).toBe(1);
+
+        await act(async () => reloadProjectsOnExpand());
+        await advance(0);
+        expect(calls).toBe(2);
+        expect(view.state().pagesLoaded).toBe(1);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 test("pinned project reads stop at MAX_PINS", async () => {
     const requested: string[] = [];
     const bridge: Bridge = async (name, payload) => {
@@ -640,4 +669,81 @@ test("loadProjects still does not reload a ready list by itself", async () => {
     await act(async () => loadProjects());
     expect(calls).toBe(1);
     expect(view.state().status).toBe("ready");
+});
+
+async function advance(ms: number): Promise<void> {
+    await act(async () => {
+        jest.advanceTimersByTime(ms);
+        for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+    });
+}
+
+test("the session poll plus its debounce delays the project reload by four seconds", async () => {
+    let calls = 0;
+    const bridge: Bridge = async () => {
+        calls += 1;
+        return page([summary(1)], 1, null);
+    };
+    await withMount(bridge);
+    expect(calls).toBe(1);
+
+    jest.useFakeTimers();
+    try {
+        const startedAt = Date.now();
+        await advance(HOST_POLL_MS);
+        requestProjectsReload();
+        await advance(PROJECT_RELOAD_DEBOUNCE_MS - 1);
+        expect(calls).toBe(1);
+        await advance(1);
+        expect(calls).toBe(2);
+        expect(Date.now() - startedAt).toBe(HOST_POLL_MS + PROJECT_RELOAD_DEBOUNCE_MS);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test("a host project-session event reloads the list after 50 ms, not one second", async () => {
+    let calls = 0;
+    const bridge: Bridge = async () => {
+        calls += 1;
+        return page([summary(1)], 1, null);
+    };
+    await withMount(bridge);
+    expect(calls).toBe(1);
+
+    jest.useFakeTimers();
+    try {
+        const startedAt = Date.now();
+        requestProjectSessionReload();
+        await advance(PROJECT_EVENT_RELOAD_MS - 1);
+        expect(calls).toBe(1);
+        await advance(1);
+        expect(calls).toBe(2);
+        expect(Date.now() - startedAt).toBe(PROJECT_EVENT_RELOAD_MS);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test("a project-session event folds into one reload and drops a pending poll reload", async () => {
+    let calls = 0;
+    const bridge: Bridge = async () => {
+        calls += 1;
+        return page([summary(1)], 1, null);
+    };
+    await withMount(bridge);
+    expect(calls).toBe(1);
+
+    jest.useFakeTimers();
+    try {
+        requestProjectsReload();
+        requestProjectSessionReload();
+        requestProjectSessionReload();
+        await advance(PROJECT_EVENT_RELOAD_MS);
+        expect(calls).toBe(2);
+        await advance(PROJECT_RELOAD_DEBOUNCE_MS);
+        expect(calls).toBe(2);
+    } finally {
+        jest.useRealTimers();
+    }
 });
