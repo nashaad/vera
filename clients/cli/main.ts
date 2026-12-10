@@ -88,7 +88,8 @@ import {
 import {
     dispatchToHostRelease,
 } from "../../src/release/dispatch.ts";
-import { defaultInstallPrefix, runningInstallPrefix } from "../../src/release/layout.ts";
+import { defaultInstallPrefix, launcherPath, runningInstallPrefix } from "../../src/release/layout.ts";
+import { spawnSync as spawnSyncForReset } from "node:child_process";
 import {
     rollbackLocalInstall,
     type FinishedInterruptedSwitch,
@@ -487,6 +488,18 @@ export async function runCli(
             );
             return 1;
         }
+    }
+
+    if (args[0] === "reset") {
+        // The reset itself is shell, in the launcher, so it still works when this build cannot start. The TUI and the
+        // desktop reach it through this command, which hands off to the launcher the user installed.
+        const shim = launcherPath(defaultInstallPrefix());
+        const result = spawnSyncForReset(shim, ["reset", ...args.slice(1)], { stdio: "inherit" });
+        if (result.error !== undefined) {
+            errorOutput.write(`vera reset: could not run the launcher at ${shim}: ${result.error.message}\n`);
+            return 1;
+        }
+        return result.status ?? 1;
     }
 
     if (args[0] === "rollback") {
