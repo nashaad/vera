@@ -422,6 +422,20 @@
 .thread-state[data-state="working"] {
     border-color: var(--vera-accent);
     border-top-color: transparent;
+    /* A still open ring reads as a clipped circle; the spin makes it a spinner. */
+    animation: session-spin var(--vera-motion-loop) infinite;
+}
+
+[data-reduce-motion="true"] .thread-state[data-state="working"] {
+    border-top-color: var(--vera-accent);
+    animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .thread-state[data-state="working"] {
+        border-top-color: var(--vera-accent);
+        animation: none;
+    }
 }
 
 .thread-state[data-state="waiting"] {
