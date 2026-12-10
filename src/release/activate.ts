@@ -72,9 +72,6 @@ export function activateRelease(
     recoverCurrentJunction(prefix);
     migrateLegacyRollbackLink(prefix);
     const previous = currentReleaseBuildId(prefix);
-    // The release's files reach the disk before any link names it. Without this, a power cut on a filesystem with
-    // delayed allocation can leave current pointing at a folder of empty files.
-    flushFilesystems(process.platform);
     exitAt("activate:start");
     // known-good moves first, then current. A crash after current moves leaves known-good on the build it replaced,
     // so a rerun has nothing to repair. A crash between the two writes leaves current where it was, and the update
@@ -141,9 +138,11 @@ function writeRelativeReleaseLink(
     syncDirectory(share);
 }
 
-function flushFilesystems(platform: NodeJS.Platform): void {
+// Puts freshly unpacked release files on disk, once, before any link can name them. Without it, a power cut on a
+// filesystem with delayed allocation can leave current pointing at a folder of empty files. Best effort: a missing
+// or slow sync must not block the update.
+export function flushFilesystems(platform: NodeJS.Platform = process.platform): void {
     if (platform === "win32") return;
-    // Best effort: a missing or slow sync must not block the switch.
     spawnSync("sync", [], { stdio: "ignore", timeout: 60_000 });
 }
 
