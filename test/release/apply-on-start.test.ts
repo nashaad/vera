@@ -1,3 +1,4 @@
+import { FAILED_CHECK_FILE } from "../../src/release/install.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -61,6 +62,12 @@ describe("staged release lookup", () => {
         const { prefix } = stagedPrefix();
         const found = newestStagedRelease(prefix, "0.1.0-alpha.1", platform, arch);
         expect(found?.manifest.build_id).toBe("vera-new");
+    });
+
+    test("skips a release whose check failed, so a start does not retry it", () => {
+        const { prefix, newRoot } = stagedPrefix();
+        writeFileSync(join(newRoot, FAILED_CHECK_FILE), "the host did not start\n");
+        expect(newestStagedRelease(prefix, "0.1.0-alpha.1", platform, arch)).toBeUndefined();
     });
 
     test("returns nothing when nothing newer is retained", () => {

@@ -1,3 +1,5 @@
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
     activateRelease,
     collectReleases,
@@ -74,6 +76,9 @@ export function updateStopsHost(live: HostLockRecord | undefined, buildId: strin
 const startHostForInstall: StartHost = (releaseRoot, recorder) =>
     defaultEnsureHost(releaseRoot, { operation: "install", recorder });
 
+// Written in a release whose check failed. apply-on-start skips such a build.
+export const FAILED_CHECK_FILE = "failed-check";
+
 // Makes the release current and proves it starts. A build that fails its check is undone at once, so the previous build and its rollback pin come back.
 function activateChecked(releaseRoot: string, buildId: string, prefix: string, fromBuildId: string | null): void {
     const previousRollback = rollbackReleaseBuildId(prefix);
@@ -82,10 +87,17 @@ function activateChecked(releaseRoot: string, buildId: string, prefix: string, f
     exitAt("install:activated");
     const problem = smokeCheckRelease(releaseRoot);
     if (problem === undefined) {
+        rmSync(join(releaseRoot, FAILED_CHECK_FILE), { force: true });
         // The build this one replaced ran fine, so it is the known-good fallback until the next update.
         repointKnownGoodLink(fromBuildId ?? buildId, prefix);
         collectReleases(prefix);
         return;
+    }
+    // Marked so a start never applies this build again on its own. `vera update` still retries it.
+    try {
+        writeFileSync(join(releaseRoot, FAILED_CHECK_FILE), `${problem}\n`);
+    } catch {
+        // A marker that cannot be written only means the start retries the build.
     }
     if (fromBuildId !== null) {
         activateRelease(releaseDirectory(fromBuildId, prefix), prefix, {}, { collect: false });
