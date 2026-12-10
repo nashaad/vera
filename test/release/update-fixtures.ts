@@ -103,17 +103,16 @@ export function streamedBody(bytes: Uint8Array, delayMs: number, stall = false):
 // process for this test run, and its launcher reports that annex and a live worker, as a real start would.
 let fixtureAnnex: { port: number } | undefined;
 function fixtureAnnexPort(): number {
-    if (fixtureAnnex === undefined) {
-        const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
-        const port = probe.port;
-        probe.stop(true);
-        const child = Bun.spawn([process.execPath, "-e",
-            `Bun.serve({ port: ${port}, fetch: () => new Response("annex") }); setInterval(() => {}, 1000);`,
-        ], { stdio: ["ignore", "ignore", "ignore"] });
-        process.once("exit", () => child.kill());
-        fixtureAnnex = { port };
-    }
-    return fixtureAnnex.port;
+    if (fixtureAnnex !== undefined) return fixtureAnnex.port;
+    const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
+    const port = probe.port ?? 0;
+    probe.stop(true);
+    const child = Bun.spawn([process.execPath, "-e",
+        `Bun.serve({ port: ${port}, fetch: () => new Response("annex") }); setInterval(() => {}, 1000);`,
+    ], { stdio: ["ignore", "ignore", "ignore"] });
+    process.once("exit", () => child.kill());
+    fixtureAnnex = { port };
+    return port;
 }
 
 function writeFixtureLauncher(root: string): void {
