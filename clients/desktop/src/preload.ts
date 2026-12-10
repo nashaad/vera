@@ -138,6 +138,7 @@ const bridge: DesktopBridge = {
     removePlugin: async (name: string) => (await ipcRenderer.invoke(CHANNELS.pluginRemove, name)) as PluginActionAnswer,
     readMcpLogin: async (server: string) => (await ipcRenderer.invoke(CHANNELS.mcpLoginState, server)) as McpLoginState,
     mcpLogin: async (server: string) => (await ipcRenderer.invoke(CHANNELS.mcpLogin, server)) as McpLoginResult,
+    mcpSignOut: async (server: string) => (await ipcRenderer.invoke(CHANNELS.mcpSignOut, server)) as McpLoginResult,
     openUrl: async (url: string) => (await ipcRenderer.invoke(CHANNELS.openUrl, url)) === true,
     setDesktopExtensionEnabled: async (id: string, enabled: boolean) =>
         (await ipcRenderer.invoke(CHANNELS.desktopExtensionEnable, id, enabled)) as ExtensionChangeResult,

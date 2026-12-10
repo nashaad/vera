@@ -37,6 +37,7 @@ import {
     type PluginComponentSummary,
     type PluginComponents,
 } from "./components.ts";
+import { TokenStore } from "../../extensions/mcp/tokens.ts";
 import { PluginManifestError } from "./errors.ts";
 import { withMigratedLegacyRemoval } from "./migrate-remove.ts";
 import { mapPluginMcpServers, type PluginMcpMapping } from "./mcp.ts";
@@ -417,6 +418,15 @@ export function removePlugin(
             return removedPaths;
         });
         rmSync(tombstone, { recursive: true, force: true });
+        try {
+            removePluginMcpTokens(
+                paths,
+                record,
+                registry.plugins.filter((entry) => entry.name !== name),
+            );
+        } catch {
+            // A token store that cannot be read must not fail the removal.
+        }
 
         if (options.purge === true) {
             rmSync(dataDirectory, { recursive: true, force: true });
@@ -431,6 +441,39 @@ export function removePlugin(
     }, pluginError);
 }
 
+// A removed plugin takes its MCP tokens with it, unless another plugin or the
+// home config still owns a server with the same name.
+function removePluginMcpTokens(
+    paths: PluginStorePaths,
+    record: PluginRecord,
+    remaining: readonly PluginRecord[],
+): void {
+    const names = record.components.mcp_servers;
+    if (names.length === 0) return;
+    const owned = new Set(
+        remaining.flatMap((entry) => entry.components.mcp_servers),
+    );
+    const config = loadOptionalVeraConfig({
+        path: defaultVeraConfigPath(paths.vera_home),
+    });
+    for (const extension of config?.extensions ?? []) {
+        const servers = (extension.config as { servers?: unknown } | undefined)
+            ?.servers;
+        if (
+            typeof servers === "object"
+            && servers !== null
+            && !Array.isArray(servers)
+        ) {
+            for (const server of Object.keys(servers)) owned.add(server);
+        }
+    }
+    const store = new TokenStore(
+        join(paths.vera_home, "machine", "extension-data", "vera.mcp"),
+    );
+    for (const server of names) {
+        if (!owned.has(server)) store.delete(server);
+    }
+}
 
 export function removePluginForExtension(
     id: string,

@@ -1,7 +1,10 @@
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { dirname, join } from "node:path";
+
+import { TokenStore, type StoredToken } from "./tokens.ts";
+
+export { TokenStore } from "./tokens.ts";
+export type { StoredToken } from "./tokens.ts";
 
 export interface AuthorizationEndpoints {
     readonly authorizationEndpoint: string;
@@ -10,49 +13,7 @@ export interface AuthorizationEndpoints {
     readonly resource: string;
 }
 
-export interface StoredToken {
-    readonly accessToken: string;
-    readonly refreshToken?: string;
-    readonly expiresAt?: number;
-    readonly tokenEndpoint: string;
-    readonly clientId: string;
-    readonly resource: string;
-}
-
 export class McpOAuthError extends Error {}
-
-const TOKENS_FILE = "tokens.json";
-
-export class TokenStore {
-    private readonly path: string;
-
-    constructor(storageDirectory: string) {
-        this.path = join(storageDirectory, TOKENS_FILE);
-    }
-
-    read(server: string): StoredToken | undefined {
-        return this.readAll()[server];
-    }
-
-    write(server: string, token: StoredToken): void {
-        mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
-        const all = this.readAll();
-        all[server] = token;
-        writeFileSync(this.path, `${JSON.stringify(all, null, 2)}\n`);
-        chmodSync(this.path, 0o600);
-    }
-
-    private readAll(): Record<string, StoredToken> {
-        try {
-            return JSON.parse(readFileSync(this.path, "utf8")) as Record<
-                string,
-                StoredToken
-            >;
-        } catch {
-            return {};
-        }
-    }
-}
 
 export async function discoverAuthorization(
     url: string,

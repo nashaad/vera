@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -172,4 +172,48 @@ test("registry skips a logged-out oauth server but offers /mcp-login, then loads
     } finally {
         await loggedIn.close();
     }
+});
+
+const storedToken = {
+    accessToken: "access-1",
+    refreshToken: "refresh-1",
+    expiresAt: Date.now() + 60_000,
+    tokenEndpoint: "https://example.test/token",
+    clientId: "client-1",
+    resource: "https://example.test/mcp",
+};
+
+test("TokenStore writes privately in one step and keeps other servers", () => {
+    const directory = tempDir();
+    const store = new TokenStore(directory);
+    store.write("one", storedToken);
+    store.write("two", { ...storedToken, accessToken: "access-2" });
+
+    expect(store.read("one")?.accessToken).toBe("access-1");
+    expect(store.read("two")?.accessToken).toBe("access-2");
+    expect(readdirSync(directory).filter((name) => name.endsWith(".tmp")))
+        .toEqual([]);
+    if (process.platform !== "win32") {
+        expect(statSync(join(directory, "tokens.json")).mode & 0o777).toBe(0o600);
+        expect(statSync(directory).mode & 0o777).toBe(0o700);
+    }
+
+    expect(store.delete("one")).toBe(true);
+    expect(store.read("one")).toBeUndefined();
+    expect(store.read("two")?.accessToken).toBe("access-2");
+    expect(store.delete("one")).toBe(false);
+});
+
+test("TokenStore quarantines a corrupt file instead of dropping every token", () => {
+    const directory = tempDir();
+    const store = new TokenStore(directory);
+    store.write("one", storedToken);
+    writeFileSync(join(directory, "tokens.json"), "{not json", "utf8");
+
+    expect(store.read("one")).toBeUndefined();
+    const quarantined = readdirSync(directory)
+        .filter((name) => name.includes(".corrupt-"));
+    expect(quarantined).toHaveLength(1);
+    expect(readFileSync(join(directory, quarantined[0]!), "utf8"))
+        .toBe("{not json");
 });

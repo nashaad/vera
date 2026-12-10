@@ -408,6 +408,9 @@ export interface McpLoginState {
 export type McpLoginResult =
     | { readonly ok: true }
     | { readonly ok: false; readonly reason: string };
+
+/** Signing out answers in the same shape as signing in. */
+export type McpSignOutResult = McpLoginResult;
 export interface CutShortRecord {
     readonly session_id: string;
     readonly cause: "stop" | "update" | "crash";
@@ -584,6 +587,8 @@ export interface DesktopBridge {
     readMcpLogin(server: string): Promise<McpLoginState>;
     // Runs the OAuth login for an installed plugin server in a task process and writes the vera.mcp token store.
     mcpLogin(server: string): Promise<McpLoginResult>;
+    // Deletes the stored token; the host drops the server's tools at its next start.
+    mcpSignOut(server: string): Promise<McpSignOutResult>;
     // Opens a public http(s) address in the system browser; false when the address is refused.
     openUrl(url: string): Promise<boolean>;
     setDesktopExtensionEnabled(id: string, enabled: boolean): Promise<ExtensionChangeResult>;

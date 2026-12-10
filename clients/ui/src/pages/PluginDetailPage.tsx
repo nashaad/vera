@@ -68,6 +68,7 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
     const [skillsExpanded, setSkillsExpanded] = useState(false);
     const [reload, setReload] = useState(0);
     const [signingIn, setSigningIn] = useState(false);
+    const [signingOut, setSigningOut] = useState(false);
 
     const supported = id === SLACK_LISTING.id;
     const skills = slackSkillRows();
@@ -174,6 +175,29 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
     function startPrompt(text: string): void {
         requestNewChatPrefill(text);
         navigate({ kind: "home" });
+    }
+
+    async function signOut(): Promise<void> {
+        if (bridge === undefined || signingOut) return;
+        setSigningOut(true);
+        setReport(undefined);
+        try {
+            const result = await bridge.mcpSignOut(SLACK_LISTING.mcp[0]?.name ?? "slack");
+            if (result.ok) {
+                setLogin({ signedIn: false });
+                setReport({
+                    ok: true,
+                    message: "Signed out. Vera is reconnecting without the token. Slack keeps it valid until it expires; revoke Vera in Slack to end it sooner.",
+                });
+                bridge.reconnect();
+            } else {
+                setReport({ ok: false, message: result.reason });
+            }
+        } catch {
+            setReport({ ok: false, message: "Vera could not sign out of Slack." });
+        } finally {
+            setSigningOut(false);
+        }
     }
 
     async function startSignIn(): Promise<void> {
@@ -285,6 +309,17 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
                                     onClick={() => { void startSignIn(); }}
                                 >
                                     {signingIn ? "Waiting for Slack..." : "Sign in to Slack"}
+                                </button>
+                            ) : null}
+                            {signIn && login?.signedIn === true ? (
+                                <button
+                                    type="button"
+                                    className="catalog-add"
+                                    data-plugin-sign-out
+                                    disabled={signingOut || bridge === undefined}
+                                    onClick={() => { void signOut(); }}
+                                >
+                                    {signingOut ? "Signing out..." : "Sign out"}
                                 </button>
                             ) : null}
                         </div>

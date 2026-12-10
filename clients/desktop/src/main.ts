@@ -1,7 +1,7 @@
 import { listProvidersThroughHost, loginProviderThroughHost, saveProviderThroughHost, selectProviderModelThroughHost } from "../../../src/host/provider-sign-in-client.ts";
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, webContents, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -13,6 +13,7 @@ import { dismissRestartRecordThroughHost, listRestartRecordsThroughHost } from "
 import { checkFile, prepareFiles } from "../../../src/attachments/files.ts";
 import { FILE_COUNT_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { selectedVeraHome } from "../../../src/profile-paths.ts";
+import { TokenStore } from "../../../extensions/mcp/tokens.ts";
 import { findDesktopPackage } from "../../../src/release/desktop-packages.ts";
 import { runningDesktopShell } from "../../../src/release/desktop-shell.ts";
 import { desktopBuildPackagesDirectory } from "../../../src/release/layout.ts";
@@ -941,15 +942,30 @@ ipcMain.handle(CHANNELS.mcpLogin, async (event, server: unknown) => {
 });
 ipcMain.handle(CHANNELS.mcpLoginState, (event, server: unknown): McpLoginState => {
     if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) return { signedIn: false };
+    const token = mcpTokenStore().read(server);
+    if (token === undefined || token.accessToken.length === 0) return { signedIn: false };
+    // An expired access token still counts when a refresh token is stored: the
+    // host renews it at startup.
+    return {
+        signedIn: token.expiresAt === undefined || token.expiresAt > Date.now() || token.refreshToken !== undefined,
+    };
+});
+ipcMain.handle(CHANNELS.mcpSignOut, (event, server: unknown) => {
+    if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) {
+        return { ok: false, reason: "That is not an MCP server." };
+    }
     try {
-        const path = join(selectedVeraHome(), "machine", "extension-data", "vera.mcp", "tokens.json");
-        const all = JSON.parse(readFileSync(path, "utf8")) as Record<string, { readonly accessToken?: unknown }>;
-        const token = all[server];
-        return { signedIn: typeof token?.accessToken === "string" && token.accessToken.length > 0 };
+        return mcpTokenStore().delete(server)
+            ? { ok: true }
+            : { ok: false, reason: `No saved sign-in for ${server}.` };
     } catch {
-        return { signedIn: false };
+        return { ok: false, reason: "Vera could not remove the saved sign-in." };
     }
 });
+
+function mcpTokenStore(): TokenStore {
+    return new TokenStore(join(selectedVeraHome(), "machine", "extension-data", "vera.mcp"));
+}
 ipcMain.handle(CHANNELS.openUrl, async (event, value: unknown): Promise<boolean> => {
     if (!fromWindow(event) || typeof value !== "string") return false;
     try {

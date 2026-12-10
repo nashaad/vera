@@ -21,8 +21,10 @@ import {
     showPlugin,
 } from "../../src/plugins/manager.ts";
 import {
+    AGENT_MCP_SCHEMA,
     AGENT_PLUGIN_SCHEMA,
 } from "../../src/plugins/naming.ts";
+import { TokenStore } from "../../extensions/mcp/tokens.ts";
 import { PluginManagerError } from "../../src/plugins/registry.ts";
 import {
     pluginDataDirectoryIn,
@@ -703,6 +705,50 @@ test("a symlinked lock file is refused", () => {
         symlinkSync(target, lockPath);
         expect(() => installPlugin(source, { home }))
             .toThrow("Lock file is a symlink");
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("removing a plugin drops its MCP tokens unless another plugin keeps the name", () => {
+    const { root, home, veraHome } = temporaryHome();
+    try {
+        const first = agentPluginSource(join(root, "first"), "plugin-first");
+        writeFileSync(join(first, "mcp.json"), JSON.stringify({
+            $schema: AGENT_MCP_SCHEMA,
+            mcpServers: {
+                slack: { type: "stdio", command: ["bun", "slack.ts"] },
+                shared: { type: "stdio", command: ["bun", "shared.ts"] },
+            },
+        }));
+        const second = agentPluginSource(join(root, "second"), "plugin-second");
+        writeFileSync(join(second, "mcp.json"), JSON.stringify({
+            $schema: AGENT_MCP_SCHEMA,
+            mcpServers: {
+                shared: { type: "stdio", command: ["bun", "shared.ts"] },
+            },
+        }));
+        installPlugin(first, { home });
+        installPlugin(second, { home });
+
+        const store = new TokenStore(join(veraHome, "machine", "extension-data", "vera.mcp"));
+        const token = {
+            accessToken: "access",
+            refreshToken: "refresh",
+            expiresAt: Date.now() + 60_000,
+            tokenEndpoint: "https://example.test/token",
+            clientId: "client",
+            resource: "https://example.test/mcp",
+        };
+        store.write("slack", token);
+        store.write("shared", token);
+        store.write("elsewhere", token);
+
+        removePlugin("plugin-first", { home });
+
+        expect(store.read("slack")).toBeUndefined();
+        expect(store.read("shared")).toBeDefined();
+        expect(store.read("elsewhere")).toBeDefined();
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
