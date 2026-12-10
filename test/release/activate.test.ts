@@ -13,9 +13,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { activateRelease } from "../../src/release/activate.ts";
+import { activateRelease, WAS_CURRENT_FILE } from "../../src/release/activate.ts";
 import {
     currentSymlinkPath,
+    factoryReleaseBuildId,
     factorySymlinkPath,
     launcherPath,
     packedReleaseRoot,
@@ -146,6 +147,41 @@ test("a restore with keepKnownGood leaves known-good on the build that last pass
         activateRelease(a, prefix, {}, { keepKnownGood: true, collect: false });
         expect(rollbackReleaseBuildId(prefix)).toBe("vera-aaaa");
         expect(readlinkSync(currentSymlinkPath(prefix))).toBe(join("releases", "vera-aaaa"));
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("moving current onto the known-good build, as a rollback does, leaves known-good there and marks both as having been current", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-rollback-known-good-"));
+    try {
+        const a = writeDummyRelease(prefix, "vera-aaaa");
+        const b = writeDummyRelease(prefix, "vera-bbbb");
+        activateRelease(a, prefix, {}, { collect: false });
+        activateRelease(b, prefix, {}, { collect: false });
+        // A rollback from b to a, without keepKnownGood: known-good must not move to b, the build the user left.
+        activateRelease(a, prefix, {}, { collect: false });
+        expect(rollbackReleaseBuildId(prefix)).toBe("vera-aaaa");
+        expect(readlinkSync(currentSymlinkPath(prefix))).toBe(join("releases", "vera-aaaa"));
+        expect(existsSync(join(a, WAS_CURRENT_FILE))).toBe(true);
+        expect(existsSync(join(b, WAS_CURRENT_FILE))).toBe(true);
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("the launcher and factory are written before current moves, so a crash after the switch leaves nothing to repair", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-launcher-first-"));
+    try {
+        const a = writeDummyRelease(prefix, "vera-aaaa");
+        const crashed = Bun.spawnSync([process.execPath, "-e",
+            `import { activateRelease } from ${JSON.stringify(join(import.meta.dir, "../../src/release/activate.ts"))};`
+                + ` activateRelease(${JSON.stringify(a)}, ${JSON.stringify(prefix)}, {}, { collect: false });`,
+        ], { env: { ...process.env, VERA_UPDATE_EXIT_AT: "activate:launcher-written" } });
+        expect(crashed.signalCode).toBe("SIGKILL");
+        expect(existsSync(launcherPath(prefix))).toBe(true);
+        expect(factoryReleaseBuildId(prefix)).toBe("vera-aaaa");
+        expect(existsSync(currentSymlinkPath(prefix))).toBe(false);
     } finally {
         rmSync(prefix, { recursive: true, force: true });
     }

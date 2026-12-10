@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -11,7 +11,7 @@ import {
     releaseDirectory,
     rollbackReleaseBuildId,
 } from "../../src/release/layout.ts";
-import { smokeCheckRelease } from "../../src/release/smoke.ts";
+import { runLimited, selfCheckRelease, smokeCheckRelease } from "../../src/release/smoke.ts";
 import { prefixWithOldRelease, writeVerifiableRelease } from "./update-fixtures.ts";
 import { readStampedRelease } from "../../src/release/stamp.ts";
 
@@ -41,6 +41,9 @@ function passLauncher(releaseRoot: string): void {
         "#!/bin/sh",
         "case \"$1\" in",
         "  --version) echo 0.1.0-alpha.3 ;;",
+        // The build's own `vera self-check` is TypeScript; this stand-in passes it, and the tests below run the real
+        // body against this launcher's boot.
+        "  self-check) exit 0 ;;",
         "  boot)",
         "    mkdir -p \"$VERA_HOME/runtime/workers\"",
         `    echo '{"port":${port}}' > "$VERA_HOME/runtime/annex.json"`,
@@ -96,7 +99,7 @@ describe("a new release is checked before it is kept", () => {
             verify: () => {},
             readLiveHost: async () => undefined,
             report: () => {},
-            selfCheck: (releaseRoot) => {
+            selfCheck: async (releaseRoot) => {
                 currentDuringCheck = currentReleaseBuildId(prefix);
                 checkedRoot = releaseRoot;
                 return undefined;
@@ -149,21 +152,104 @@ describe("a new release is checked before it is kept", () => {
 });
 
 describe("the launcher check", () => {
-    test("reports a launcher that exits non-zero, with its last stderr line", () => {
+    test("reports a release whose self-check exits non-zero, with its last stderr line", async () => {
         const { prefix } = prefixWithOldRelease(root);
         const newRoot = releaseDirectory("vera-bad", prefix);
         writeVerifiableRelease(newRoot, "vera-bad", "0.1.0-alpha.3");
         breakLauncher(newRoot);
-        const problem = smokeCheckRelease(newRoot, "linux");
+        const problem = await smokeCheckRelease(newRoot, undefined, "linux");
         expect(problem).toContain("exit 3");
         expect(problem).toContain("boot failed");
     });
 
-    test("passes a launcher that exits zero", () => {
+    test("passes a release whose self-check exits zero", async () => {
         const { prefix } = prefixWithOldRelease(root);
         const newRoot = releaseDirectory("vera-good", prefix);
         writeVerifiableRelease(newRoot, "vera-good", "0.1.0-alpha.3");
         passLauncher(newRoot);
-        expect(smokeCheckRelease(newRoot, "linux")).toBeUndefined();
+        expect(await smokeCheckRelease(newRoot, undefined, "linux")).toBeUndefined();
+    });
+});
+
+describe("the self-check body", () => {
+    test("passes a build whose host reports ready with its annex answering and a worker alive", async () => {
+        const { prefix } = prefixWithOldRelease(root);
+        const newRoot = releaseDirectory("vera-good", prefix);
+        writeVerifiableRelease(newRoot, "vera-good", "0.1.0-alpha.3");
+        passLauncher(newRoot);
+        expect(await selfCheckRelease(join(newRoot, "vera"))).toBeUndefined();
+    });
+
+    test("fails a build whose boot fails, with the reason", async () => {
+        const { prefix } = prefixWithOldRelease(root);
+        const newRoot = releaseDirectory("vera-bad", prefix);
+        writeVerifiableRelease(newRoot, "vera-bad", "0.1.0-alpha.3");
+        breakLauncher(newRoot);
+        expect(await selfCheckRelease(join(newRoot, "vera"))).toContain("boot failed");
+    });
+
+    test("fails a build whose host is ready but records no annex", async () => {
+        const launcher = join(root, "vera");
+        writeFileSync(launcher, "#!/bin/sh\ncase \"$1\" in boot) echo '{\"type\":\"ready\"}' ;; esac\nexit 0\n");
+        chmodSync(launcher, 0o755);
+        expect(await selfCheckRelease(launcher)).toBe("the annex did not record a port");
+    }, 30_000);
+});
+
+// Gone or a zombie: a killed child whose parent died waits for init to reap it.
+function running(pid: number): boolean {
+    try {
+        process.kill(pid, 0);
+    } catch {
+        return false;
+    }
+    try {
+        return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+    } catch {
+        return true;
+    }
+}
+
+describe("the time limit", () => {
+    // A launcher that ignores SIGTERM and leaves a child holding its output, as a hung build behind the release shell does.
+    test("kills the whole process tree at the limit, even when a child holds the output open", async () => {
+        const launcher = join(root, "hang");
+        const marker = join(root, "child.pid");
+        writeFileSync(launcher, `#!/bin/sh\ntrap '' TERM\nsleep 60 &\necho $! > '${marker}'\nwait\n`);
+        chmodSync(launcher, 0o755);
+        const started = Date.now();
+        const run = await runLimited(launcher, [], { limitMs: 1_000 });
+        expect(run.timedOut).toBe(true);
+        expect(Date.now() - started).toBeLessThan(5_000);
+        const child = Number(Bun.file(marker).size > 0 ? await Bun.file(marker).text() : "0");
+        expect(child).toBeGreaterThan(0);
+        await Bun.sleep(200);
+        expect(running(child)).toBe(false);
+    });
+
+    test("ends soon after the command exits, even when a child it left holds the output", async () => {
+        const launcher = join(root, "leaves-child");
+        const marker = join(root, "left.pid");
+        writeFileSync(launcher, `#!/bin/sh\nsleep 30 &\necho $! > '${marker}'\necho done\nexit 0\n`);
+        chmodSync(launcher, 0o755);
+        const started = Date.now();
+        const run = await runLimited(launcher, [], { limitMs: 20_000 });
+        expect(run.timedOut).toBe(false);
+        expect(run.code).toBe(0);
+        expect(run.stdout).toContain("done");
+        expect(Date.now() - started).toBeLessThan(5_000);
+        process.kill(Number(await Bun.file(marker).text()), "SIGKILL");
+    });
+
+    test("a cancel kills the tree at once", async () => {
+        const launcher = join(root, "slow");
+        writeFileSync(launcher, "#!/bin/sh\nsleep 60\n");
+        chmodSync(launcher, 0o755);
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), 200);
+        const started = Date.now();
+        const run = await runLimited(launcher, [], { limitMs: 30_000, signal: controller.signal });
+        expect(run.error?.message).toBe("cancelled");
+        expect(Date.now() - started).toBeLessThan(3_000);
     });
 });

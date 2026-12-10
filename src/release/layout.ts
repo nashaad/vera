@@ -47,6 +47,13 @@ export function runningInstallPrefix(execPath = process.execPath): string | unde
     return existsSync(releaseManifestPath(root)) ? prefixOfReleaseRoot(root) : undefined;
 }
 
+// The release folder this process runs from, when it is an installed release.
+export function thisInstalledReleaseRoot(execPath = process.execPath): string | undefined {
+    if (process.env.VERA_DEV_INSTANCE !== undefined) return undefined;
+    const root = safeRealpath(dirname(execPath)) ?? dirname(execPath);
+    return existsSync(releaseManifestPath(root)) ? root : undefined;
+}
+
 export function veraShareRoot(prefix = defaultInstallPrefix()): string {
     return join(prefix, "share", "vera");
 }

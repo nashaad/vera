@@ -47,7 +47,9 @@ export interface InstallReleaseOptions {
     // How long a host that has stopped answering gets to be gone before the update counts it as still running.
     readonly hostExitWaitMs?: number;
     // The check that a release starts, run before current moves. Returns the problem, or undefined when it starts.
-    readonly selfCheck?: (releaseRoot: string) => string | undefined;
+    readonly selfCheck?: (releaseRoot: string, signal?: AbortSignal) => Promise<string | undefined>;
+    // Set when the caller already ran checkBeforeSwitch on this release, as `vera update` does before it touches the app.
+    readonly checked?: boolean;
 }
 
 export interface ActivatedInstall {
@@ -79,14 +81,16 @@ export const FAILED_CHECK_FILE = "failed-check";
 // Proves the release starts before any link names it. The release runs from its own folder, so the check never
 // touches current, the running host or the user's home. A build that fails is marked and refused; nothing changes.
 // A build that is already current passed this check when it was installed, so a rerun after a crash skips it.
-function checkBeforeSwitch(
+export async function checkBeforeSwitch(
     releaseRoot: string,
     buildId: string,
     fromBuildId: string | null,
-    selfCheck: (releaseRoot: string) => string | undefined = smokeCheckRelease,
-): void {
+    selfCheck: (releaseRoot: string, signal?: AbortSignal) => Promise<string | undefined> = smokeCheckRelease,
+    signal?: AbortSignal,
+): Promise<void> {
     if (fromBuildId === buildId) return;
-    const problem = selfCheck(releaseRoot);
+    const problem = await selfCheck(releaseRoot, signal);
+    signal?.throwIfAborted();
     if (problem === undefined) {
         rmSync(join(releaseRoot, FAILED_CHECK_FILE), { force: true });
         exitAt("install:checked");
@@ -124,7 +128,7 @@ export async function installRelease(
             assertPrefixMayManageHost(prefix, "install");
             await stopLeftoverPoolWorkers(veraHomeDirectory());
         }
-        checkBeforeSwitch(packed.releaseRoot, buildId, fromBuildId, options.selfCheck);
+        if (options.checked !== true) await checkBeforeSwitch(packed.releaseRoot, buildId, fromBuildId, options.selfCheck);
         activateRelease(packed.releaseRoot, prefix);
         exitAt("install:activated");
         await reconcileColdHost(prefix, readLiveHost, options.stopHost ?? stopResidentHostWhenIdle);
@@ -141,7 +145,7 @@ export async function installRelease(
     const insideSession = targetPidIsAncestor(live.pid) === true;
     if (!isHotUpdate(live, options.hotHandOff)) {
         // Checked before the running host is asked to stop, so a build that cannot start never interrupts it.
-        checkBeforeSwitch(packed.releaseRoot, buildId, fromBuildId, options.selfCheck);
+        if (options.checked !== true) await checkBeforeSwitch(packed.releaseRoot, buildId, fromBuildId, options.selfCheck);
         const stopped = await stopForColdUpdate(live, options, report);
         if (stopped !== undefined) return stopped;
         exitAt("install:host-stopped");
@@ -160,6 +164,8 @@ export async function installRelease(
             fromBuildId,
         };
     }
+    // The hand-off moves current before the new host starts, so the build is checked first here too.
+    if (options.checked !== true) await checkBeforeSwitch(packed.releaseRoot, buildId, fromBuildId, options.selfCheck);
     const handOff = options.handOff ?? handOffUpdate;
     return handOff({ buildId, insideSession, prefix, report, readLiveHost, update: true, requester: cliHostRequester("install") });
 }

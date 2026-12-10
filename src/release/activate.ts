@@ -25,6 +25,7 @@ import {
     launcherPath,
     RELEASE_CLI_NAME,
     releaseDirectory,
+    rollbackReleaseBuildId,
     rollbackSymlinkPath,
     veraShareRoot,
 } from "./layout.ts";
@@ -71,20 +72,35 @@ export function activateRelease(
     migrateLegacyRollbackLink(prefix);
     const previous = currentReleaseBuildId(prefix);
     exitAt("activate:start");
-    // known-good moves first, then current. A crash after current moves leaves known-good on the build it replaced,
-    // so a rerun has nothing to repair. A crash between the two writes leaves current where it was, and the update
-    // journal puts the earlier known-good back (upgrade.ts restoreRollbackPin).
-    if (!options.keepKnownGood && previous !== undefined && previous !== manifest.build_id) {
+    // The launcher and factory come first, so a crash after current moves leaves nothing for a rerun to repair: the
+    // rerun finds the build current and ends up to date. Only a build that passed its check reaches activation, so the
+    // first one becomes the last-resort build.
+    writeLauncher(prefix);
+    setFactoryIfAbsent(manifest.build_id, prefix);
+    exitAt("activate:launcher-written");
+    // known-good moves first, then current. A crash between the two leaves both on the build that was current, which
+    // still works, and a rerun moves current. Moving current onto the known-good build (a rollback, or a reset) leaves
+    // known-good where it is, so it never names the build the user moved away from.
+    const knownGood = rollbackReleaseBuildId(prefix);
+    if (!options.keepKnownGood && previous !== undefined && previous !== manifest.build_id && knownGood !== manifest.build_id) {
         writeRelativeReleaseLink(rollbackSymlinkPath(prefix), previous, share);
     }
     exitAt("activate:rollback-linked");
+    markWasCurrent(releaseRoot);
     writeRelativeReleaseLink(currentSymlinkPath(prefix), manifest.build_id, share);
     exitAt("activate:current-linked");
-    // Only a build that passed its check reaches activation, so the first one becomes the last-resort build.
-    setFactoryIfAbsent(manifest.build_id, prefix);
-    writeLauncher(prefix);
-    exitAt("activate:launcher-written");
     if (options.collect !== false) collectReleases(prefix, gcOptions);
+}
+
+// Marks a build that has been current, so a start never applies it again on its own after the user moved away from it.
+export const WAS_CURRENT_FILE = ".was-current";
+
+function markWasCurrent(releaseRoot: string): void {
+    try {
+        writeFileSync(join(releaseRoot, WAS_CURRENT_FILE), "");
+    } catch {
+        // Without the mark, a start with apply_on_start could offer this build again; nothing else depends on it.
+    }
 }
 
 // factory is the first build that ran on this install. Once set, nothing replaces it.
@@ -252,14 +268,6 @@ const RESET_LAUNCHER_SH = [
     `  home="\${VERA_HOME:-}"`,
     `  if [ -z "$home" ]; then home="\${HOME:-}/.vera"; fi`,
     `  share=\${current_link%/*}`,
-    `  holder=""`,
-    `  if [ -f "$share/.update.lock" ]; then`,
-    `    holder=$(sed -n 's/.*"pid":\\([0-9][0-9]*\\).*/\\1/p' "$share/.update.lock" 2>/dev/null | head -n 1)`,
-    `  fi`,
-    `  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then`,
-    `    echo "vera reset: an update is running (process $holder). Wait for it to finish, then run 'vera reset' again. Nothing was changed." >&2`,
-    `    exit 1`,
-    `  fi`,
     `  if [ "$assume_yes" -ne 1 ]; then`,
     `    if [ ! -t 0 ]; then echo "vera reset asks before it moves anything. Run it in a terminal, or pass --yes." >&2; exit 1; fi`,
     `    printf '%s' "Back up and reset? [y/N] "`,
@@ -267,64 +275,115 @@ const RESET_LAUNCHER_SH = [
     `    read -r answer || true`,
     `    case "$answer" in y|Y|yes|YES) ;; *) echo "Reset cancelled. Nothing changed."; exit 1 ;; esac`,
     `  fi`,
+    `  # The update lock, the same file \`vera update\` and rollback take, held for the whole reset so no switch runs beside it.`,
+    `  lock="$share/.update.lock"`,
+    `  token="reset-$$-$(date +%s)"`,
+    `  lock_tmp="$lock.$token.tmp"`,
+    `  mkdir -p "$share"`,
+    `  printf '{"pid":%s,"token":"%s","created_at":"%s"}\\n' "$$" "$token" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$lock_tmp"`,
+    `  if ! ln "$lock_tmp" "$lock" 2>/dev/null; then`,
+    `    holder=$(sed -n 's/.*"pid":\\([0-9][0-9]*\\).*/\\1/p' "$lock" 2>/dev/null | head -n 1)`,
+    `    if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then`,
+    `      rm -f "$lock_tmp"`,
+    `      echo "vera reset: an update is running (process $holder). Wait for it to finish, then run 'vera reset' again. Nothing was changed." >&2`,
+    `      exit 1`,
+    `    fi`,
+    `    # Left by a process that is gone.`,
+    `    rm -f "$lock"`,
+    `    if ! ln "$lock_tmp" "$lock" 2>/dev/null; then`,
+    `      rm -f "$lock_tmp"`,
+    `      echo "vera reset: an update started at the same time. Run 'vera reset' again when it has finished. Nothing was changed." >&2`,
+    `      exit 1`,
+    `    fi`,
+    `  fi`,
+    `  rm -f "$lock_tmp"`,
+    `  trap 'case "$(cat "$lock" 2>/dev/null)" in *"$token"*) rm -f "$lock" ;; esac' EXIT`,
     `  export VERA_NO_FALLBACK=1`,
+    `  # Stops a process and everything it started: a hung build can sit behind its release launcher and ignore SIGTERM.`,
+    `  kill_tree() {`,
+    `    kill -STOP "$1" 2>/dev/null || return 0`,
+    `    for child in $(ps -A -o pid= -o ppid= 2>/dev/null | awk -v p="$1" '$2 == p { print $1 }'); do kill_tree "$child"; done`,
+    `    kill -9 "$1" 2>/dev/null || true`,
+    `  }`,
     `  limited() {`,
     `    seconds=$1`,
     `    shift`,
-    `    if command -v timeout >/dev/null 2>&1; then timeout "$seconds" "$@"; return $?; fi`,
-    `    "$@" &`,
+    `    "$@" </dev/null >/dev/null 2>&1 &`,
     `    pid=$!`,
-    `    ( sleep "$seconds"; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &`,
+    `    (`,
+    `      nap=""`,
+    `      trap 'if [ -n "$nap" ]; then kill "$nap" 2>/dev/null; fi; exit 0' TERM`,
+    `      sleep "$seconds" &`,
+    `      nap=$!`,
+    `      wait "$nap"`,
+    `      kill_tree "$pid"`,
+    `    ) </dev/null >/dev/null 2>&1 &`,
     `    watcher=$!`,
-    `    code=0; wait "$pid" || code=$?`,
+    `    code=0; wait "$pid" 2>/dev/null || code=$?`,
     `    kill "$watcher" 2>/dev/null || true`,
+    `    wait "$watcher" 2>/dev/null || true`,
     `    return "$code"`,
     `  }`,
-    `  # A build works only when it answers --version and then starts its host in a throwaway home, as the update self-check does.`,
+    `  # The same check \`vera update\` and install.sh make before a build becomes current: the build starts its host in a`,
+    `  # throwaway home and stops it again.`,
+    `  # VERA_HOME points at an empty folder too, so a build that does not know the command never touches the user's home.`,
     `  starts() {`,
     `    [ -x "$1" ] || return 1`,
-    `    limited 60 "$1" --version >/dev/null 2>&1 || return 1`,
-    `    check_home=$(mktemp -d "\${TMPDIR:-/tmp}/vera-self-check-XXXXXX" 2>/dev/null) || return 1`,
-    `    printf '%s\\n' '{"schema_version":1,"provider":"stub","model":"stub-model","approval_mode":"auto","curated_models_url":"","providers":{"stub":{"protocol":"openai-chat","base_url":"http://127.0.0.1:1/v1","credential":"none"}}}' >"$check_home/config.json"`,
-    `    ready=$(export VERA_HOME="$check_home"; limited 120 "$1" boot --json 2>/dev/null | tail -n 1)`,
-    `    (export VERA_HOME="$check_home"; limited 60 "$1" host reset --yes) >/dev/null 2>&1 || true`,
+    `    check_home=$(mktemp -d "\${TMPDIR:-/tmp}/vera-check-XXXXXX" 2>/dev/null) || return 1`,
+    `    code=0`,
+    `    (export VERA_HOME="$check_home"; limited 240 "$1" self-check) || code=$?`,
     `    rm -rf "$check_home"`,
-    `    case "$ready" in *'"type":"ready"'*) return 0 ;; *) return 1 ;; esac`,
+    `    return "$code"`,
     `  }`,
-    `  if starts "$target"; then`,
-    `    pick_link="$current_link"; pick_name="current"`,
-    `  elif starts "$known_good"; then`,
-    `    pick_link="$known_good_link"; pick_name="known-good"`,
-    `  elif starts "$factory"; then`,
-    `    pick_link="$factory_link"; pick_name="factory"`,
+    `  # Each link is read once, before its build is checked, so a link that moves during the checks cannot change the choice.`,
+    `  current_rel=$(readlink "$current_link" 2>/dev/null) || current_rel=""`,
+    `  known_good_rel=$(readlink "$known_good_link" 2>/dev/null) || known_good_rel=""`,
+    `  factory_rel=$(readlink "$factory_link" 2>/dev/null) || factory_rel=""`,
+    `  build_starts() {`,
+    `    [ -n "$1" ] || return 1`,
+    `    case "$1" in /*) starts "$1/vera" ;; *) starts "$share/$1/vera" ;; esac`,
+    `  }`,
+    `  pick_rel=""`,
+    `  if build_starts "$current_rel"; then`,
+    `    pick_name="current"`,
+    `  elif build_starts "$known_good_rel"; then`,
+    `    pick_name="known-good"; pick_rel="$known_good_rel"`,
+    `  elif build_starts "$factory_rel"; then`,
+    `    pick_name="factory"; pick_rel="$factory_rel"`,
     `  else`,
     `    echo "vera reset: no build can start, so there is nothing to reset to. Nothing was changed. Reinstall Vera with install.sh." >&2`,
     `    exit 1`,
     `  fi`,
     `  for engine in "$target" "$known_good" "$factory"; do`,
-    `    if [ -x "$engine" ]; then limited 60 "$engine" host reset --yes >/dev/null 2>&1 || true; fi`,
+    `    if [ -x "$engine" ]; then limited 60 "$engine" host reset --yes || true; fi`,
     `  done`,
-    `  stamp=$(date -u +%Y%m%dT%H%M%SZ)`,
-    `  moved=""`,
-    `  if [ -e "$home" ] || [ -L "$home" ]; then`,
-    `    mv "$home" "$home.reset-$stamp" || { echo "vera reset: could not move $home aside. Nothing else was changed." >&2; exit 1; }`,
-    `    moved="$home.reset-$stamp"`,
-    `  fi`,
-    `  if [ "$pick_link" != "$current_link" ]; then`,
-    `    rel=$(readlink "$pick_link") || rel=""`,
-    `    if [ -n "$rel" ]; then`,
-    `      swap="$current_link.reset.$$"`,
+    `  if [ "$pick_name" != current ]; then`,
+    `    swap="$current_link.reset.$$"`,
+    `    rm -f "$swap"`,
+    `    if ! ln -s "$pick_rel" "$swap" 2>/dev/null \\`,
+    `      || { ! mv -fT "$swap" "$current_link" 2>/dev/null && ! mv -fh "$swap" "$current_link" 2>/dev/null; }; then`,
     `      rm -f "$swap"`,
-    `      ln -s "$rel" "$swap" && { mv -fT "$swap" "$current_link" 2>/dev/null || mv -fh "$swap" "$current_link"; }`,
+    `      echo "vera reset: could not make the $pick_name build current. Vera's processes were stopped; your data and builds are unchanged." >&2`,
+    `      exit 1`,
     `    fi`,
-    `    echo "Vera now runs the $pick_name build. Run 'vera' to start."`,
-    `  else`,
-    `    echo "Kept the current build, which starts. Run 'vera' to start."`,
     `  fi`,
     `  # An interrupted update's journal would move current again on the next update. Reset has chosen current, so it goes.`,
     `  rm -f "$share/upgrade.json"`,
     `  sync 2>/dev/null || true`,
-    `  if [ -n "$moved" ]; then echo "Your data was moved to $moved. Nothing was deleted."; fi`,
+    `  if [ "$pick_name" = current ]; then`,
+    `    echo "Kept the current build, which starts."`,
+    `  else`,
+    `    echo "Vera now runs the $pick_name build."`,
+    `  fi`,
+    `  stamp=$(date -u +%Y%m%dT%H%M%SZ)`,
+    `  if [ -e "$home" ] || [ -L "$home" ]; then`,
+    `    if ! mv "$home" "$home.reset-$stamp"; then`,
+    `      echo "vera reset: could not move $home aside, so your data is where it was. Run 'vera reset' again to retry." >&2`,
+    `      exit 1`,
+    `    fi`,
+    `    echo "Your data was moved to $home.reset-$stamp. Nothing was deleted."`,
+    `  fi`,
+    `  echo "Run 'vera' to start."`,
     `  exit 0`,
     `}`,
 ].join("\n") + "\n";

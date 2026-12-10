@@ -88,7 +88,14 @@ import {
 import {
     dispatchToHostRelease,
 } from "../../src/release/dispatch.ts";
-import { defaultInstallPrefix, launcherPath, runningInstallPrefix } from "../../src/release/layout.ts";
+import {
+    defaultInstallPrefix,
+    launcherPath,
+    RELEASE_CLI_NAME,
+    runningInstallPrefix,
+    thisInstalledReleaseRoot,
+} from "../../src/release/layout.ts";
+import { selfCheckRelease } from "../../src/release/smoke.ts";
 import { spawnSync as spawnSyncForReset } from "node:child_process";
 import {
     rollbackLocalInstall,
@@ -528,6 +535,23 @@ export async function runCli(
 
     if (args[0] === "migrate-home") {
         return runMigrateHomeCommand(args.slice(1), output, errorOutput, dependencies);
+    }
+
+    // The check every new build passes before it is made current: `vera update`, `vera reset` and install.sh run it.
+    // It runs before the dispatch to a live host's build, since it checks this build. It starts this build's host in a throwaway home and stops it again; the user's home is never touched.
+    if (args[0] === "self-check" && args.length === 1) {
+        const releaseRoot = thisInstalledReleaseRoot();
+        if (releaseRoot === undefined) {
+            errorOutput.write("vera self-check runs only from an installed release.\n");
+            return 1;
+        }
+        const problem = await selfCheckRelease(join(releaseRoot, RELEASE_CLI_NAME));
+        if (problem !== undefined) {
+            errorOutput.write(`${problem}\n`);
+            return 1;
+        }
+        output.write("ok\n");
+        return 0;
     }
 
     if (args[0] === "-p") {
@@ -2523,7 +2547,10 @@ export function cliRequiresMigratedHome(args: readonly string[]): boolean {
     if (args.length === 1 && isHelpFlag(args[0])) return false;
     if (args.slice(1).some(isHelpFlag) && renderCommandHelp(args[0]!) !== undefined) return false;
     const first = args[0] === "--yes" || args[0] === "-y" ? args[1] : args[0];
+    // reset and self-check never read the user's home through this build, so a home this build cannot read does not stop them.
     return first !== "migrate-home"
+        && first !== "reset"
+        && first !== "self-check"
         && first !== "help"
         && first !== "--version"
         && first !== "-v";
