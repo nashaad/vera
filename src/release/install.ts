@@ -90,8 +90,9 @@ function activateChecked(releaseRoot: string, buildId: string, prefix: string, f
     if (problem === undefined) {
         rmSync(join(releaseRoot, FAILED_CHECK_FILE), { force: true });
         setFactoryIfAbsent(buildId, prefix);
-        // The build this one replaced ran fine, so it is the known-good fallback until the next update.
-        repointKnownGoodLink(fromBuildId ?? buildId, prefix);
+        // The build this one replaced ran fine, so it is the known-good fallback until the next update. A rerun after a
+        // crash finds this build already current: activation already pointed known-good at the build it replaced.
+        if (fromBuildId !== null && fromBuildId !== buildId) repointKnownGoodLink(fromBuildId, prefix);
         collectReleases(prefix);
         return;
     }

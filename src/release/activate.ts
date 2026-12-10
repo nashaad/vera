@@ -72,13 +72,15 @@ export function activateRelease(
     migrateLegacyRollbackLink(prefix);
     const previous = currentReleaseBuildId(prefix);
     exitAt("activate:start");
-    // current moves first, so known-good never names the build that is still current during a crash window.
-    writeRelativeReleaseLink(currentSymlinkPath(prefix), manifest.build_id, share);
-    exitAt("activate:current-linked");
+    // known-good moves first, then current. A crash after current moves leaves known-good on the build it replaced,
+    // so a rerun has nothing to repair. A crash between the two writes leaves current where it was, and the update
+    // journal puts the earlier known-good back (upgrade.ts restoreRollbackPin).
     if (!options.keepKnownGood && previous !== undefined && previous !== manifest.build_id) {
         writeRelativeReleaseLink(rollbackSymlinkPath(prefix), previous, share);
     }
     exitAt("activate:rollback-linked");
+    writeRelativeReleaseLink(currentSymlinkPath(prefix), manifest.build_id, share);
+    exitAt("activate:current-linked");
     if (options.factory !== false) setFactoryIfAbsent(manifest.build_id, prefix);
     writeLauncher(prefix);
     exitAt("activate:launcher-written");
