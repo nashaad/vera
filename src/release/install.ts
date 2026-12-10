@@ -7,6 +7,7 @@ import {
     repointKnownGoodLink,
     removeRollbackLink,
     repointRollbackLink,
+    setFactoryIfAbsent,
 } from "./activate.ts";
 import { reconcileColdHost } from "./cold-host-reconcile.ts";
 import { exitAt } from "./exit-at.ts";
@@ -83,11 +84,12 @@ export const FAILED_CHECK_FILE = "failed-check";
 function activateChecked(releaseRoot: string, buildId: string, prefix: string, fromBuildId: string | null): void {
     const previousRollback = rollbackReleaseBuildId(prefix);
     // Garbage collection waits until the outcome is known. Otherwise a restore could delete the known-good build it needs.
-    activateRelease(releaseRoot, prefix, {}, { collect: false });
+    activateRelease(releaseRoot, prefix, {}, { collect: false, factory: false });
     exitAt("install:activated");
     const problem = smokeCheckRelease(releaseRoot);
     if (problem === undefined) {
         rmSync(join(releaseRoot, FAILED_CHECK_FILE), { force: true });
+        setFactoryIfAbsent(buildId, prefix);
         // The build this one replaced ran fine, so it is the known-good fallback until the next update.
         repointKnownGoodLink(fromBuildId ?? buildId, prefix);
         collectReleases(prefix);

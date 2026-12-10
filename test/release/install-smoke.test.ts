@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { installRelease } from "../../src/release/install.ts";
-import { releaseDirectory, currentReleaseBuildId, rollbackReleaseBuildId } from "../../src/release/layout.ts";
+import { FAILED_CHECK_FILE, installRelease } from "../../src/release/install.ts";
+import {
+    currentReleaseBuildId,
+    factoryReleaseBuildId,
+    factorySymlinkPath,
+    releaseDirectory,
+    rollbackReleaseBuildId,
+} from "../../src/release/layout.ts";
 import { smokeCheckRelease } from "../../src/release/smoke.ts";
 import { prefixWithOldRelease, writeVerifiableRelease } from "./update-fixtures.ts";
 import { readStampedRelease } from "../../src/release/stamp.ts";
@@ -75,6 +81,26 @@ describe("a new release is checked before it is kept", () => {
         expect(readlinkSync(join(prefix, "share", "vera", "current"))).toContain("vera-old");
         expect(rollbackReleaseBuildId(prefix)).toBe(pinBefore);
         expect(oldRoot).toBeDefined();
+    });
+
+    test("a build that fails its check never becomes factory, even on an install that had none", async () => {
+        const { prefix } = prefixWithOldRelease(root);
+        // An install from before factory existed has no factory link yet.
+        rmSync(factorySymlinkPath(prefix), { force: true });
+        const newRoot = releaseDirectory("vera-new", prefix);
+        writeVerifiableRelease(newRoot, "vera-new", "0.1.0-alpha.3");
+        breakLauncher(newRoot);
+
+        await expect(installRelease({
+            prefix,
+            pack: async () => ({ releaseRoot: newRoot, manifest: readStampedRelease(newRoot) }),
+            verify: () => {},
+            readLiveHost: async () => undefined,
+            report: () => {},
+        })).rejects.toThrow("did not start");
+
+        expect(factoryReleaseBuildId(prefix)).not.toBe("vera-new");
+        expect(existsSync(join(newRoot, FAILED_CHECK_FILE))).toBe(true);
     });
 
     test("a build that passes --version leaves the build it replaced as known good", async () => {
