@@ -99,6 +99,44 @@ export function streamedBody(bytes: Uint8Array, delayMs: number, stall = false):
     });
 }
 
+// The self-check needs an annex that answers over HTTP and a worker that is alive. A fixture build gets one shared annex
+// process for this test run, and its launcher reports that annex and a live worker, as a real start would.
+let fixtureAnnex: { port: number } | undefined;
+function fixtureAnnexPort(): number {
+    if (fixtureAnnex === undefined) {
+        const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
+        const port = probe.port;
+        probe.stop(true);
+        const child = Bun.spawn([process.execPath, "-e",
+            `Bun.serve({ port: ${port}, fetch: () => new Response("annex") }); setInterval(() => {}, 1000);`,
+        ], { stdio: ["ignore", "ignore", "ignore"] });
+        process.once("exit", () => child.kill());
+        fixtureAnnex = { port };
+    }
+    return fixtureAnnex.port;
+}
+
+function writeFixtureLauncher(root: string): void {
+    const launcher = join(root, "vera");
+    // Only the self-check's throwaway home (named vera-self-check-*) gets the records a real start leaves. A real home keeps its own records.
+    writeFileSync(launcher, [
+        "#!/bin/sh",
+        "case \"$1\" in",
+        "  --version) exit 0 ;;",
+        "  boot)",
+        "    case \"$VERA_HOME\" in *vera-self-check-*)",
+        "      mkdir -p \"$VERA_HOME/runtime/workers\"",
+        `      echo '{"port":${fixtureAnnexPort()}}' > "$VERA_HOME/runtime/annex.json"`,
+        `      echo '{"id":"w0","pid":${process.pid}}' > "$VERA_HOME/runtime/workers/w0.json" ;;`,
+        "    esac",
+        "    echo '{\"type\":\"ready\"}' ;;",
+        "  host) exit 0 ;;",
+        "esac",
+        "",
+    ].join("\n"));
+    chmodSync(launcher, 0o755);
+}
+
 export function writeVerifiableRelease(
     root: string,
     buildId: string,
@@ -142,6 +180,7 @@ export function writeVerifiableRelease(
         built_at: "2026-11-10T00:00:00.000Z",
         artifacts: [...RELEASE_ARTIFACT_NAMES],
     };
+    writeFixtureLauncher(root);
     writeFileSync(join(root, "manifest.json"), serializeReleaseManifest(manifest));
     return manifest;
 }
