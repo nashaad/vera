@@ -128,19 +128,46 @@ test("command groups follow the id prefix and sort by group, then title", () => 
     expect(sectionRows(rankItems(items, "")).map((section) => section.title)).toEqual(["Go", "Theme", "Other"]);
 });
 
+test("@core a theme search leads with Choose Theme above both VS Code imports", () => {
+    const items = buildCommandItems(registryWith([
+        { id: "vera.vscode-theme-import.import", title: "Theme: Import VS Code Theme…" },
+        { id: "vera.vscode-theme-import.installed", title: "Theme: Import Theme Installed in VS Code…" },
+        { id: "theme.choose", title: "Choose Theme" },
+    ]).list(), "darwin");
+    for (const query of ["theme", " THEME ", "them"]) {
+        const ids = rankItems(items, query).map((entry) => entry.item.id);
+        expect(ids[0]).toBe("theme.choose");
+        for (const id of ["vera.vscode-theme-import.import", "vera.vscode-theme-import.installed"]) {
+            expect(ids.indexOf(id)).toBeGreaterThan(0);
+        }
+    }
+});
+
+test("@core other searches keep their fuzzy order", () => {
+    const items = buildCommandItems(registryWith([
+        { id: "theme.choose", title: "Choose Theme" },
+        { id: "misc.choose", title: "Choose" },
+        { id: "go.settings", title: "Settings" },
+    ]).list(), "darwin");
+    for (const [query, first] of [["choose", "misc.choose"], ["settings", "go.settings"]] as const) {
+        expect(rankItems(items, query)[0]?.item.id).toBe(first);
+    }
+    expect(rankItems(items, "").map((entry) => entry.item.id)).toEqual(["go.settings", "theme.choose", "misc.choose"]);
+});
+
 test("@core interleaved palette groups number entries in screen order", () => {
     const items = buildCommandItems(registryWith([
         { id: "theme.light", title: "Theme: Light" },
         { id: "import.theme", title: "A Theme Import" },
-        { id: "theme.choose", title: "Choose Theme" },
+        { id: "theme.pick", title: "Choose Theme" },
     ]).list(), "darwin");
     const ranked = rankItems(items, "theme");
-    expect(ranked.map((entry) => entry.item.id)).toEqual(["theme.light", "import.theme", "theme.choose"]);
+    expect(ranked.map((entry) => entry.item.id)).toEqual(["theme.light", "import.theme", "theme.pick"]);
     const sections = sectionRows(ranked);
     expect(sections.map((section) => section.title)).toEqual(["Theme", "Other"]);
     expect(sections.flatMap((section) => section.entries).map((entry) => [entry.ranked.item.id, entry.index])).toEqual([
         ["theme.light", 0],
-        ["theme.choose", 1],
+        ["theme.pick", 1],
         ["import.theme", 2],
     ]);
     expect(sections[0]?.entries[0]?.index).toBe(0);

@@ -10,6 +10,11 @@ export type CommandGroup = "Go" | "Pages" | "Window" | "Session" | "Theme" | "He
 
 const BUILTIN_THEME_COMMANDS = new Set(Object.values(THEME_COMMANDS));
 
+// A theme search leads with Choose Theme, ahead of the import commands. "them" keeps that row first while typing.
+const PINNED_COMMANDS = new Set(["theme.choose"]);
+const PINNED_QUERIES = new Set(["theme", "them"]);
+const PINNED_BOOST = 1000;
+
 const GROUP_ORDER: readonly CommandGroup[] = ["Go", "Pages", "Window", "Session", "Theme", "Help", "Other"];
 
 // One row of either palette mode. Sessions have no group; `fields` are the texts a query is matched against.
@@ -145,7 +150,7 @@ export function fuzzyMatch(needle: string, haystack: string): Fuzzy | undefined 
 }
 
 // Every word of the query must match some field; the best field's score for each word adds up.
-function matchItem(item: PaletteItem, words: readonly string[]): { readonly ranked: RankedItem; readonly score: number } | undefined {
+function matchItem(item: PaletteItem, words: readonly string[], pinned: boolean): { readonly ranked: RankedItem; readonly score: number } | undefined {
     let total = 0;
     const indices = new Set<number>();
     for (const word of words) {
@@ -164,16 +169,18 @@ function matchItem(item: PaletteItem, words: readonly string[]): { readonly rank
             for (const index of labelMatch.indices) indices.add(labelOffset + index);
         }
     }
-    return { ranked: { item, indices: [...indices].sort((left, right) => left - right) }, score: total };
+    const boost = pinned && PINNED_COMMANDS.has(item.id) ? PINNED_BOOST : 0;
+    return { ranked: { item, indices: [...indices].sort((left, right) => left - right) }, score: total + boost };
 }
 
 // An empty query keeps the items' own order. Otherwise the best score comes first, ties keep their order.
 export function rankItems(items: readonly PaletteItem[], query: string, limit: number = PALETTE_LIMIT): readonly RankedItem[] {
     const words = query.trim().toLowerCase().split(/\s+/).filter((word) => word.length > 0);
     if (words.length === 0) return items.filter((item) => !item.searchOnly).slice(0, limit).map((item) => ({ item, indices: [] }));
+    const pinned = words.length === 1 && PINNED_QUERIES.has(words[0]!);
     const scored: { readonly ranked: RankedItem; readonly score: number }[] = [];
     for (const item of items) {
-        const match = matchItem(item, words);
+        const match = matchItem(item, words, pinned);
         if (match !== undefined) scored.push(match);
     }
     scored.sort((left, right) => right.score - left.score);
