@@ -865,7 +865,7 @@ async function restorePreviousRelease(
 ): Promise<void> {
     const current = currentReleaseBuildId(prefix);
     if (fromBuildId !== null && current !== fromBuildId) {
-        activateRelease(releaseDirectory(fromBuildId, prefix), prefix);
+        activateRelease(releaseDirectory(fromBuildId, prefix), prefix, {}, { keepKnownGood: true });
     }
     // The journal stays, so the next install starts the host once the survivor is gone.
     if (options.startedHostSurvived) return;

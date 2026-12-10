@@ -138,7 +138,8 @@ export async function runHandoff(handoff: PendingHandoff, steps: HandoffSteps): 
         ...(steps.pool === true ? { pool: true } : {}),
     };
     const attemptMs = steps.attemptTimeoutMs ?? HANDOFF_ATTEMPT_TIMEOUT_MS;
-    const activate = steps.activate ?? activateRelease;
+    // A restore keeps known-good: the build being left is the one that failed to hand off.
+    const activate = steps.activate ?? ((releaseRoot: string, prefix: string) => activateRelease(releaseRoot, prefix, {}, { keepKnownGood: true }));
     const start = (releaseRoot: string): Promise<void> => withinDeadline(
         (cancellation) => steps.ensureHost(releaseRoot, { ...options, cancellation }),
         attemptMs,

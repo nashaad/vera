@@ -202,7 +202,7 @@ export async function findOrStartResidentHost(
         rollback: async () => {
             const target = rollbackTarget();
             if (target === undefined) return undefined;
-            activateRelease(target.root, target.prefix);
+            activateRelease(target.root, target.prefix, {}, { keepKnownGood: true });
             releaseRoot = target.root;
             return target.buildId;
         },
