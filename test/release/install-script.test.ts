@@ -6,6 +6,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    readdirSync,
     readlinkSync,
     rmSync,
     symlinkSync,
@@ -15,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { writeLauncher } from "../../src/release/activate.ts";
 import { copySleep } from "../support/copied-sleep.ts";
 
 const installer = resolve(import.meta.dir, "..", "..", "scripts", "install.sh");
@@ -136,6 +138,37 @@ test("install.sh activates a release tarball and keeps the previous one as known
         expect(again.exitCode).toBe(0);
         expect(again.stdout.toString()).toContain("already installed");
         expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-aaaa");
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("install.sh writes the same launcher that vera update writes, and reset works through it", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-install-launcher-"));
+    try {
+        const prefix = join(root, "prefix");
+        const share = join(prefix, "share", "vera");
+        expect(install(prefix, fakeTarball(root, "vera-aaaa")).exitCode).toBe(0);
+        expect(install(prefix, fakeTarball(root, "vera-bbbb")).exitCode).toBe(0);
+        const launcher = join(prefix, "bin", "vera");
+        const fromInstaller = readFileSync(launcher, "utf8");
+        expect(fromInstaller).toContain("vera_reset()");
+        writeLauncher(prefix);
+        expect(readFileSync(launcher, "utf8")).toBe(fromInstaller);
+
+        // The current build cannot start: reset points current at known-good and keeps the data aside.
+        rmSync(join(share, "releases", "vera-bbbb", "vera"));
+        const home = join(root, "vera-home");
+        mkdirSync(home);
+        writeFileSync(join(home, "marker"), "data");
+        const reset = Bun.spawnSync([launcher, "reset", "--yes"], {
+            env: { ...process.env, VERA_HOME: home },
+        });
+        expect(reset.stderr.toString()).toBe("");
+        expect(reset.stdout.toString()).toContain("Vera now runs the known-good build");
+        expect(readlinkSync(join(share, "current"))).toBe("releases/vera-aaaa");
+        expect(existsSync(home)).toBe(false);
+        expect(readdirSync(root).some((name) => name.startsWith("vera-home.reset-"))).toBe(true);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
