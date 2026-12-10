@@ -99,6 +99,22 @@ test("freshAccessToken refreshes an expired token silently", async () => {
     expect(await freshAccessToken(store, "absent")).toBeUndefined();
 });
 
+test("loginServer records the server URL and revoke URL with the token", async () => {
+    const fixture = await startOAuthFixture();
+    cleanups.push(fixture.close);
+    const store = new TokenStore(tempDir());
+    await loginServer({
+        serverName: "fx",
+        serverUrl: fixture.url,
+        store,
+        openUrl: headlessBrowser,
+        timeoutMs: 5_000,
+        revokeUrl: "https://example.test/revoke",
+    });
+    expect(store.read("fx")?.serverUrl).toBe(fixture.url);
+    expect(store.read("fx")?.revokeUrl).toBe("https://example.test/revoke");
+});
+
 test("renewAccessToken exchanges the refresh token even when the access token looks valid", async () => {
     const fixture = await startOAuthFixture();
     cleanups.push(fixture.close);

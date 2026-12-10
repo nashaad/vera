@@ -42,6 +42,25 @@ function Section({ title, count, children }: { readonly title: string; readonly 
     );
 }
 
+function loginStatusText(login: McpLoginState | undefined): string {
+    if (login === undefined) return "Checking Slack...";
+    if (!login.signedIn) {
+        return login.status === "expired"
+            ? "Slack sign-in expired. Sign in again."
+            : "Slack is not signed in.";
+    }
+    switch (login.status) {
+        case "renewing":
+            return "Slack is signed in. The session expires soon and Vera renews it when used.";
+        case "expired":
+            return "Slack rejected the saved sign-in. Sign in again.";
+        case "unreachable":
+            return "Slack is signed in, but Slack could not be reached.";
+        default:
+            return "Slack is connected.";
+    }
+}
+
 function Row({ name, description, muted }: { readonly name: string; readonly description: string; readonly muted?: boolean }) {
     return (
         <div className="plugin-detail-row" data-muted={muted}>
@@ -110,6 +129,8 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
         );
     }
 
+    const loginLabel = loginStatusText(login);
+    const canSignIn = login === undefined || !login.signedIn || login.status === "expired";
     const installed = record !== null && record !== undefined;
     const enabled = record?.enabled ?? false;
     const signIn = SLACK_LISTING.mcp[0]?.signIn === true;
@@ -309,8 +330,8 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
 
                     {installed ? (
                         <div className="plugin-login" data-signed-in={login?.signedIn === true}>
-                            <span>{login?.signedIn === true ? "Slack is signed in." : "Slack is not signed in."}</span>
-                            {signIn && login?.signedIn !== true ? (
+                            <span>{loginLabel}</span>
+                            {signIn && canSignIn ? (
                                 <button
                                     type="button"
                                     className="catalog-add"

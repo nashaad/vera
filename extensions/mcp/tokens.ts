@@ -16,6 +16,10 @@ export interface StoredToken {
     readonly tokenEndpoint: string;
     readonly clientId: string;
     readonly resource: string;
+    /** The MCP endpoint, kept so a status check can reach it without a config lookup. */
+    readonly serverUrl?: string;
+    /** Set when the server publishes a token revocation URL. */
+    readonly revokeUrl?: string;
 }
 
 const TOKENS_FILE = "tokens.json";

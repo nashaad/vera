@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { requestExtensionThroughHost } from "../../../src/host/extension-request-client.ts";
 import { requestHostIdentity, requestHostStop } from "../../../src/host/protocol.ts";
 import { reconnectWhenIdle } from "./reconnect.ts";
+import { probeMcpServer } from "./mcp-login/probe.ts";
 import { catalogPluginFolder } from "./plugin-catalog.ts";
 import { AgentStartError, createAgentThroughHost } from "../../../src/host/agent-start-client.ts";
 import { moveSessionThroughHost } from "../../../src/host/session-move-client.ts";
@@ -945,15 +946,23 @@ ipcMain.handle(CHANNELS.mcpLogin, async (event, server: unknown) => {
         return { ok: false, reason: "Slack sign-in failed." };
     }
 });
-ipcMain.handle(CHANNELS.mcpLoginState, (event, server: unknown): McpLoginState => {
+ipcMain.handle(CHANNELS.mcpLoginState, async (event, server: unknown): Promise<McpLoginState> => {
     if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) return { signedIn: false };
     const token = mcpTokenStore().read(server);
     if (token === undefined || token.accessToken.length === 0) return { signedIn: false };
-    // An expired access token still counts when a refresh token is stored: the
-    // host renews it at startup.
-    return {
-        signedIn: token.expiresAt === undefined || token.expiresAt > Date.now() || token.refreshToken !== undefined,
-    };
+    if (token.expiresAt !== undefined && token.expiresAt <= Date.now()) {
+        // A stored refresh token renews at the next use; without one the
+        // sign-in is simply over.
+        return token.refreshToken === undefined
+            ? { signedIn: false, status: "expired" }
+            : { signedIn: true, status: "renewing" };
+    }
+    if (token.serverUrl === undefined) return { signedIn: true, status: "ok" };
+    const status = await probeMcpServer({
+        url: token.serverUrl,
+        accessToken: token.accessToken,
+    });
+    return { signedIn: true, status };
 });
 ipcMain.handle(CHANNELS.mcpSignOut, (event, server: unknown) => {
     if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) {

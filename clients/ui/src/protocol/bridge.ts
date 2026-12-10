@@ -403,6 +403,8 @@ export type PluginActionAnswer =
 
 export interface McpLoginState {
     readonly signedIn: boolean;
+    /** What a live check of the stored credential found, when one ran. */
+    readonly status?: "ok" | "expired" | "unreachable" | "renewing";
 }
 
 export type McpLoginResult =

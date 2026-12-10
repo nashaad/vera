@@ -86,6 +86,7 @@ export interface LoginOptions {
     readonly authorizationEndpoint?: string;
     readonly userScope?: readonly string[];
     readonly redirectUri?: string;
+    readonly revokeUrl?: string;
     readonly openUrl?: (url: string) => void | Promise<void>;
     readonly timeoutMs?: number;
     readonly signal?: AbortSignal;
@@ -135,8 +136,15 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
             code_verifier: verifier,
             resource: endpoints.resource,
         }, clientId, endpoints.resource, options.signal);
-        options.store.write(options.serverName, token);
-        return token;
+        const stored: StoredToken = {
+            ...token,
+            serverUrl: options.serverUrl,
+            ...(options.revokeUrl === undefined
+                ? {}
+                : { revokeUrl: options.revokeUrl }),
+        };
+        options.store.write(options.serverName, stored);
+        return stored;
     } finally {
         for (const server of servers) server.close();
     }
@@ -194,6 +202,12 @@ async function refreshStoredToken(
         store.write(serverName, {
             ...refreshed,
             refreshToken: refreshed.refreshToken ?? token.refreshToken,
+            ...(token.serverUrl === undefined
+                ? {}
+                : { serverUrl: token.serverUrl }),
+            ...(token.revokeUrl === undefined
+                ? {}
+                : { revokeUrl: token.revokeUrl }),
         });
         return refreshed.accessToken;
     } catch {

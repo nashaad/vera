@@ -1,4 +1,4 @@
-import { McpServerClient, type McpToolDefinition } from "./client.ts";
+import { McpServerClient, type McpToolDefinition, type McpToolResult } from "./client.ts";
 import { parseMcpConfig, type McpServerConfig } from "./config.ts";
 import { freshAccessToken, loginServer, renewAccessToken, TokenStore } from "./oauth.ts";
 
@@ -233,11 +233,16 @@ function registerTool(
             input: Readonly<Record<string, unknown>>;
             signal: AbortSignal;
         }) {
-            const result = await client.callTool(
-                tool.name,
-                request.input,
-                request.signal,
-            );
+            let result: McpToolResult;
+            try {
+                result = await client.callTool(
+                    tool.name,
+                    request.input,
+                    request.signal,
+                );
+            } catch (error) {
+                throw signInError(client, error);
+            }
             return {
                 output: result.text.length > 0
                     ? result.text
@@ -246,6 +251,23 @@ function registerTool(
             };
         },
     });
+}
+
+// A rejected OAuth token reads as a plain 401 otherwise, which tells the
+// person nothing about what to do next.
+function signInError(client: McpServerClient, error: unknown): unknown {
+    if (
+        client.config.kind !== "http"
+        || client.config.auth !== "oauth"
+        || !(error instanceof Error)
+        || !/HTTP 40[13]/.test(error.message)
+    ) {
+        return error;
+    }
+    return new Error(
+        `Sign-in for ${client.name} is no longer valid; `
+        + `sign in again from the plugin page or run /mcp-login ${client.name}.`,
+    );
 }
 
 function registerPrompts(
