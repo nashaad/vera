@@ -90,7 +90,7 @@ export function ArcPicker({ value, display, label, accessibleLabel, choices, onC
         if (open && (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))) changeOpen(false);
     }}>
         <button ref={trigger} type="button" className={desktop ? "ghost-btn arc-picker-trigger" : "filter-pill"} data-selected={selected} aria-label={accessibleLabel ?? label} aria-describedby={display === label ? undefined : valueId} aria-haspopup="menu" aria-expanded={open}
-            disabled={disabled} title={title} onClick={() => changeOpen(!open)}>{icon}<span id={valueId}>{display}</span>{desktop ? <ChevronDownIcon /> : null}</button>
+            disabled={disabled} title={title ?? (desktop ? display : undefined)} onClick={() => changeOpen(!open)}>{icon}<span id={valueId}>{display}</span>{desktop ? <ChevronDownIcon /> : null}</button>
         {open ? <div ref={menu} tabIndex={-1} className="folder-menu folder-menu-narrow arc-epic-menu" role="menu" aria-label={`${label} choices`}
             data-popover="below-start" style={placed} onKeyDown={onKeyDown}>
             {heading && <h3>{heading}</h3>}

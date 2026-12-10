@@ -223,7 +223,7 @@ export function TaskFields({ task, source, actions, busy, place }: TaskFieldsPro
                     onChange={(epic) => { if (epic !== undefined) void actions.update({ epic }).catch(() => {}); }}
                 /> : task.epicName ? <span className="badge">{task.epicName}</span> : null)}
                 {desktop && property("Topic", topicDraft === null ? <button className="ghost-btn" type="button" aria-label="Edit topic"
-                    disabled={disabled} onClick={() => setTopicDraft(task.topic)}>{record ? "" : "Topic · "}{task.topic || "Add topic"}</button> :
+                    disabled={disabled} title={task.topic || undefined} onClick={() => setTopicDraft(task.topic)}><span>{record ? "" : "Topic · "}{task.topic || "Add topic"}</span></button> :
                     <form className="arc-topic-editor" onSubmit={async (event) => {
                         event.preventDefault();
                         if (disabled) return;

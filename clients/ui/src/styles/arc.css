@@ -722,10 +722,13 @@ dialog.arc-document-expanded {
 .arc-record-content .arc-chips .arc-state-control { display: flex; align-items: center; gap: calc(var(--vera-space) * 1.75); padding: var(--vera-space); background: var(--vera-surface-panel); border: thin solid var(--vera-border); border-radius: var(--vera-radius); }
 .arc-record-content .arc-chips .arc-state-control .arc-picker-trigger { border: 0; background: transparent; }
 .arc-record-content .arc-reader-layout .arc-chips h2 { margin: calc(var(--vera-space) * 3) 0 var(--vera-space); border-top: thin solid var(--vera-border); padding-top: calc(var(--vera-space) * 3.75); }
-.arc-read-property:has([aria-label="Agent"]) > div > div { min-width: 0; max-width: 100%; }
 .arc-read-property button.arc-picker-trigger[aria-label="Agent"] { height: auto; max-height: none; max-width: 100%; justify-content: flex-start; text-align: start; white-space: normal; }
 .arc-read-property button[aria-label="Agent"] > span[id] { min-width: 0; overflow-wrap: anywhere; }
-.arc-read-property button[aria-label="Edit topic"] { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.arc-read-property button[aria-label="Edit topic"] { text-align: start; }
+.arc-read-property > div > div, .arc-desktop .arc-reader-layout .arc-chips > * { min-width: 0; max-width: 100%; }
+:is(.arc-read-property, .arc-desktop .arc-reader-layout .arc-chips) :is(.arc-picker-trigger:not([aria-label="Agent"]), button[aria-label="Edit topic"]) { min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; }
+:is(.arc-read-property, .arc-desktop .arc-reader-layout .arc-chips) :is(.arc-picker-trigger:not([aria-label="Agent"]), button[aria-label="Edit topic"]) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:is(.arc-read-property, .arc-desktop .arc-reader-layout .arc-chips) :is(.arc-picker-trigger:not([aria-label="Agent"]), button[aria-label="Edit topic"]) > svg { flex: none; }
 .arc-read-property { min-height: calc(var(--vera-space) * 7.75); }
 
 .arc-task-list { container: arc-task-list / inline-size; }
