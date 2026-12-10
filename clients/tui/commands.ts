@@ -625,9 +625,9 @@ const DOCTOR_COMMAND = {
 } as const satisfies TuiCommandCatalogEntry;
 
 const RESET_COMMAND = {
-    name: "reset",
+    name: "factory-reset",
     description: "Reset Vera to a working build, moving your data aside",
-    usage: "/reset",
+    usage: "/factory-reset",
 } as const satisfies TuiCommandCatalogEntry;
 
 const USAGE_COMMAND = {
@@ -684,6 +684,7 @@ export const BUILTIN_COMMANDS = [
     EXTENSION_COMMAND,
     PLUGIN_COMMAND,
     DOCTOR_COMMAND,
+    RESET_COMMAND,
     USAGE_COMMAND,
     UPDATE_COMMAND,
     FAILURE_REPORT_COMMAND,
@@ -1784,11 +1785,11 @@ export function createConfiguredBuiltinTuiCommandRegistry(
         ...RESET_COMMAND,
         action: { type: "show_reset" },
         palette: {
-            name: "reset",
+            name: "factory-reset",
             label: "Reset Vera",
             description: "move your data aside and restart on a working build",
             group: "Session",
-            slashName: "reset",
+            slashName: "factory-reset",
             action: { type: "show_reset" },
         },
     });
