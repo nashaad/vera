@@ -12,7 +12,8 @@ import { ProjectViewSync } from "../../clients/ui/src/projects/ProjectViewSync.t
 import { eventThreadTitles, resetProjects } from "../../clients/ui/src/projects/store.ts";
 import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
 import { registerCoreContributions } from "../../clients/ui/src/registry/core.ts";
-import { projectSessionAdded } from "../../clients/ui/src/session/wire.ts";
+import { subscribeProjectChanged } from "../../clients/ui/src/projects/projectChanges.ts";
+import { projectChanged, projectSessionAdded } from "../../clients/ui/src/session/wire.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
 import { initialWorkbenchState, reduceWorkbench, type WorkbenchAction } from "../../clients/ui/src/workbench/state.ts";
@@ -188,6 +189,45 @@ test("@core a project session frame through the bridge reloads the project list 
         await flush(80);
         expect(mounted.lists()).toBe(2);
     } finally {
+        await mounted.close();
+    }
+});
+
+test("@core project_changed parses only with a project and a known change", () => {
+    expect(projectChanged(JSON.stringify({ type: "project_changed", project_id: "project-1", change: "description" })))
+        .toEqual({ projectId: "project-1", change: "description" });
+    expect(projectChanged(JSON.stringify({ type: "project_changed", project_id: "project-1", change: "title" })))
+        .toEqual({ projectId: "project-1", change: "title" });
+    expect(projectChanged(JSON.stringify({ type: "project_changed", project_id: "", change: "title" }))).toBeUndefined();
+    expect(projectChanged(JSON.stringify({ type: "project_changed", project_id: "project-1", change: "colour" }))).toBeUndefined();
+    expect(projectChanged(JSON.stringify({ type: "project_changed", project_id: "project-1" }))).toBeUndefined();
+    expect(projectChanged('{"type":"project_changed"')).toBeUndefined();
+});
+
+test("@core a project_changed frame reaches the project's readers and reloads titles only", async () => {
+    const seen: string[] = [];
+    const stop = subscribeProjectChanged("project-1", () => seen.push("project-1"));
+    const mounted = await mountProjectSync();
+    try {
+        await act(async () => mounted.emit(frame(JSON.stringify({
+            type: "project_changed",
+            project_id: "project-1",
+            change: "description",
+        }))));
+        await flush(80);
+        expect(seen).toEqual(["project-1"]);
+        expect(mounted.lists()).toBe(0);
+
+        await act(async () => mounted.emit(frame(JSON.stringify({
+            type: "project_changed",
+            project_id: "project-1",
+            change: "title",
+        }))));
+        await flush(80);
+        expect(seen).toEqual(["project-1", "project-1"]);
+        expect(mounted.lists()).toBe(1);
+    } finally {
+        stop();
         await mounted.close();
     }
 });

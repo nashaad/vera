@@ -47,6 +47,7 @@ import { buildWorkIndex, type WorkAgentFacts, type WorkIndexSnapshot, type WorkS
 
 import type { CloseAgentOutcome, StartHostServerOptions } from "../server.ts";
 import type { SessionShowHub } from "../session-show.ts";
+import { publishAfterRequest, type ProjectChangeHub } from "../project-changes.ts";
 import type { ProjectSessionHub } from "../project-sessions.ts";
 import {
     commandSessionPath,
@@ -106,6 +107,7 @@ export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     | "onAgentStartFailure"
     | "subscribeSessionShow"
     | "subscribeProjectSessions"
+    | "subscribeProjectChanges"
     | "scratchDirectory"
 >> {
     readonly createAgent: (...args: Parameters<NonNullable<StartHostServerOptions["createAgent"]>>) => Promise<ResidentAgent>;
@@ -134,6 +136,7 @@ interface SessionHandlerOptions {
     readonly registry: AgentRegistry;
     readonly showHub: SessionShowHub;
     readonly projectSessions: ProjectSessionHub;
+    readonly projectChanges: ProjectChangeHub;
     readonly extensions: ExtensionRegistry;
     /** Projects requests are refused with the off message unless this is true. */
     readonly projectsEnabled?: boolean;
@@ -290,6 +293,7 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
         scratchDirectory: (id) => sessionScratchDir(id, registry.options.home),
         subscribeSessionShow: options.showHub.subscribe,
         subscribeProjectSessions: options.projectSessions.subscribe,
+        subscribeProjectChanges: options.projectChanges.subscribe,
         blockParts: sessionBlocks,
         rememberStored(summary) {
             if (!storedSessionIndex.has(summary.id)) storedSessionIndex.set(summary.id, summary);
@@ -317,10 +321,20 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             storedSessionPath(agentId, sessionDirectory, await storedSessions),
         readAgentTree: (agentId) => registry.ownedTreeIds(agentId),
         readBackgroundCommandCount: (agentId) => registry.backgroundCommandCount(agentId),
-        handleExtensionRequest: (extensionId, name, payload, signal) =>
-            extensionId === PROJECTS_EXTENSION_ID && options.projectsEnabled !== true
-                ? Promise.reject(new Error(PROJECTS_OFF_MESSAGE))
-                : extensions.handleRequest(extensionId, name, payload, signal),
+        handleExtensionRequest: (extensionId, name, payload, signal) => {
+            if (extensionId === PROJECTS_EXTENSION_ID && options.projectsEnabled !== true) {
+                return Promise.reject(new Error(PROJECTS_OFF_MESSAGE));
+            }
+            if (extensionId !== PROJECTS_EXTENSION_ID) {
+                return extensions.handleRequest(extensionId, name, payload, signal);
+            }
+            return publishAfterRequest(
+                options.projectChanges,
+                name,
+                payload,
+                () => extensions.handleRequest(extensionId, name, payload, signal),
+            );
+        },
         readModelSettings: (workspace, sessionId) =>
             registry.readHostModelSettingsForSession(workspace, sessionId),
         refreshCatalog: async (provider, workspace) => {

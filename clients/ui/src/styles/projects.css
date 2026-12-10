@@ -622,8 +622,8 @@
 .project-instructions-text .assistant-text h4,
 .project-instructions-text .assistant-text h5,
 .project-instructions-text .assistant-text h6 {
-    margin: calc(var(--vera-space) * 2) 0 calc(var(--vera-space));
-    color: var(--vera-text);
+    margin: calc(var(--vera-space) * 2.5) 0 calc(var(--vera-space));
+    color: var(--vera-text-muted);
     font-size: var(--vera-font-size-body);
     font-weight: 600;
     line-height: 1.35;

@@ -67,6 +67,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>): Promise<void> 
             loadSidebarSettings: async () => undefined, saveSidebarSettings: async () => {},
             loadPins: async () => ({ sessions: [], projects: [] }), savePins: async () => {},
             loadSessionTags: async () => ({ sessions: {}, recent: [], order: [] }), updateState: async () => undefined,
+            listArtifacts: async () => ({ ok: true, artifacts: [] }),
             onEvent: () => () => {},
         },
     });

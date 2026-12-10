@@ -240,7 +240,7 @@ export function requestProjectsReload(): void {
     }, PROJECT_RELOAD_DEBOUNCE_MS);
 }
 
-// A host event that a project gained a session. It skips the one-second debounce the session poll uses.
+// A host event about a project. It skips the one-second debounce the session poll uses.
 export function requestProjectSessionReload(): void {
     if (eventReloadTimer !== undefined) return;
     eventReloadTimer = setTimeout(() => {

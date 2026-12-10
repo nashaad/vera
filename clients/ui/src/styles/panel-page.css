@@ -1,0 +1,5 @@
+/* The panel page shows one surface, so the root, not a workbench pane, gives it its height. */
+#root {
+    display: flex;
+    flex-direction: column;
+}

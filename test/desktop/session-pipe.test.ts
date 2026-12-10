@@ -94,7 +94,7 @@ test("@core watch attaches with the history and stop-wait capabilities and emits
     ]);
 });
 
-test("@core only the main pane and Chat tabs ask for screen opens and project session events", async () => {
+test("@core only the main pane and Chat tabs ask for screen opens, project session and change events", async () => {
     const fake = serve((socket) => {
         socket.write(`${JSON.stringify({ type: "session_show", agent_id: "agent-a", target: "dialog.themes" })}\n`);
     });
@@ -112,6 +112,7 @@ test("@core only the main pane and Chat tabs ask for screen opens and project se
         "host.stop-wait.v1",
         "session.show-window.v1",
         "projects.sessions.v1",
+        "projects.changes.v1",
     ]);
     expect(events[0]).toEqual({
         type: "session_frame",

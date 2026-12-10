@@ -129,6 +129,7 @@ import {
     HOST_CAPABILITY_SESSION_SHOW_TERMINAL,
     HOST_CAPABILITY_SESSION_SHOW_WINDOW,
     HOST_CAPABILITY_PROJECT_SESSIONS,
+    HOST_CAPABILITY_PROJECT_CHANGES,
     HOST_CAPABILITY_SESSION_TITLE,
     HOST_CAPABILITY_SESSION_ROUTING,
     HOST_CAPABILITY_STOP_WAIT,
@@ -141,6 +142,7 @@ import { LineBuffer } from "./line-buffer.ts";
 import { forwardSessionConnection } from "./pool/forward.ts";
 import type { SessionShowHub } from "./session-show.ts";
 import type { ProjectSessionHub } from "./project-sessions.ts";
+import type { ProjectChangeHub } from "./project-changes.ts";
 import { InteractiveAttachmentCoordinator, type AttachmentCoordinator } from "./attachment-coordinator.ts";
 
 // Both directions share one ceiling: a client that may send a frame this large must not meet a server that silently drops it at a smaller one.
@@ -391,6 +393,8 @@ export interface StartHostServerOptions {
     readonly subscribeSessionShow?: SessionShowHub["subscribe"];
     /** Where a project gaining a session is heard. Absent when projects are off. */
     readonly subscribeProjectSessions?: ProjectSessionHub["subscribe"];
+    /** Where a project record change is heard. Absent when projects are off. */
+    readonly subscribeProjectChanges?: ProjectChangeHub["subscribe"];
     readonly createAgent?: (
         options: Pick<
             CreateRegisteredAgentOptions,
@@ -772,6 +776,7 @@ async function startListener(
             resolveHostLimits(options.limits),
             options.subscribeSessionShow,
             options.subscribeProjectSessions,
+            options.subscribeProjectChanges,
             options.scratchDirectory ?? sessionScratchDir,
             options.arcOwner,
             options.readSessionTitles,
@@ -1123,6 +1128,7 @@ function receiveConnection(
     limits: HostLimits,
     subscribeSessionShow: SessionShowHub["subscribe"] | undefined,
     subscribeProjectSessions: ProjectSessionHub["subscribe"] | undefined,
+    subscribeProjectChanges: ProjectChangeHub["subscribe"] | undefined,
     scratchDirectory: (sessionId: string) => string,
     arcOwner: HostArcOwner | undefined,
     readSessionTitles: import("./session-titles.ts").SessionTitleLookup | undefined,
@@ -1172,6 +1178,7 @@ function receiveConnection(
     let stopWatchingStopWait: (() => void) | undefined;
     let stopWatchingShow: (() => void) | undefined;
     let stopWatchingProjectSessions: (() => void) | undefined;
+    let stopWatchingProjectChanges: (() => void) | undefined;
     let sentWorkIndex: WorkIndexSnapshot | undefined;
     let sentBackgroundAgents = NO_BACKGROUND_AGENTS;
     let sentSessionTitle: { readonly title: string | undefined } | undefined;
@@ -1206,6 +1213,8 @@ function receiveConnection(
         stopWatchingShow = undefined;
         stopWatchingProjectSessions?.();
         stopWatchingProjectSessions = undefined;
+        stopWatchingProjectChanges?.();
+        stopWatchingProjectChanges = undefined;
         attachment?.detach();
         attachment = undefined;
         attachedAgent = undefined;
@@ -1419,6 +1428,8 @@ function receiveConnection(
             stopWatchingShow = undefined;
             stopWatchingProjectSessions?.();
             stopWatchingProjectSessions = undefined;
+            stopWatchingProjectChanges?.();
+            stopWatchingProjectChanges = undefined;
             const detachedAgentId = attachedAgentId;
             attachment.detach();
             attachment = undefined;
@@ -1474,6 +1485,8 @@ function receiveConnection(
             stopWatchingShow = undefined;
             stopWatchingProjectSessions?.();
             stopWatchingProjectSessions = undefined;
+            stopWatchingProjectChanges?.();
+            stopWatchingProjectChanges = undefined;
             const releasedAgentId = attachedAgentId;
             const releasedClientId = attachedClientId;
             const releasedLease = interactiveAttachment;
@@ -3072,6 +3085,7 @@ function receiveConnection(
         });
         stopWatchingShow = watchSessionShow(attachedId, negotiated);
         stopWatchingProjectSessions = watchProjectSessions(negotiated);
+        stopWatchingProjectChanges = watchProjectChanges(negotiated);
         void send({
             type: "attached",
             agent_id: attachedId,
@@ -3213,6 +3227,23 @@ function receiveConnection(
                 project_id: added.project_id,
                 session_id: added.session_id,
                 title: added.title,
+            }, () => !finished && attachment !== undefined)
+                .catch(() => socket.destroy());
+        });
+    }
+
+    function watchProjectChanges(
+        negotiated: readonly string[],
+    ): (() => void) | undefined {
+        if (subscribeProjectChanges === undefined
+            || !negotiated.includes(HOST_CAPABILITY_PROJECT_CHANGES)) {
+            return undefined;
+        }
+        return subscribeProjectChanges((change) => {
+            void send({
+                type: "project_changed",
+                project_id: change.project_id,
+                change: change.change,
             }, () => !finished && attachment !== undefined)
                 .catch(() => socket.destroy());
         });

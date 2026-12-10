@@ -669,7 +669,8 @@ Nine views ship with the app:
   already showing that session is focused instead of duplicated. A Chat tab
   already open in the center stays where it sits and is not brought to the
   front, while one in the right pane is. A project with no coordinator opens
-  nothing. A thread's opening message from
+  nothing. An open project view shows a title or description the coordinator
+  changes without reloading. A thread's opening message from
   its coordinator is a card headed `Brief from coordinator` that holds the
   brief text and a `Project description` chip; the chip opens the project's
   `description.md` with the system's default application. Long words in a

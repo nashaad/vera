@@ -5,7 +5,8 @@ import { HeaderToggle } from "../components/HeaderToggle.tsx";
 import { showToast } from "../overlays/toasts.ts";
 import { LOCATION_SIZES, type ContentAreaId } from "../layout/model.ts";
 import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
-import { ProjectFollowBar, ProjectPanel, ProjectTabButtons } from "../projects/ProjectPane.tsx";
+import { ProjectFollowBar, ProjectTabButtons } from "../projects/ProjectPane.tsx";
+import { ProjectPanelMount } from "../projects/ProjectPanelMount.tsx";
 import { setProjectThreadResolved, useProjectThreadResolved } from "../projects/record.ts";
 import {
     adoptProjectPanelBase, projectPanelFits, projectSessionRole, selectProjectPanel, useFollowedProjectThread,
@@ -112,7 +113,9 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
             data-drop={bodyDrop?.over ? "over" : bodyDrop?.active ? "available" : undefined}
             data-content-drop-region={area} {...bodyDrop?.props}>
             {pane.tabs.length === 0 && !panelOpen ? <PaneTiles area={area} platform={platform} /> : null}
-            {panelOpen && projectView !== undefined && panelState !== undefined ? <ProjectPanel view={projectView} panel={panelState.panel} /> : null}
+            {panelOpen && projectView !== undefined && panelState !== undefined
+                ? <ProjectPanelMount view={projectView} panel={panelState.panel} activeTab={pane.activeTab?.id} />
+                : null}
         </div>
     </section>;
 }

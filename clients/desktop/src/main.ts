@@ -49,6 +49,8 @@ import { AnnexGate } from "./annex-gate.ts";
 import { ANNEX_FILE_SAVE_TASK_FILE, ANNEX_FILE_SAVE_TASK_SERVICE, parseAnnexFileSaveTaskReply } from "./annex-file-save/task-protocol.ts";
 import { buildMenuTemplate } from "./app-menu.ts";
 import { BrowserPane } from "./browser/pane.ts";
+import { ProjectPanelView } from "./project-panel/view.ts";
+import { parseProjectPanelBounds, parseProjectPanelCommand, type ProjectPanelBounds, type ProjectPanelState } from "../../ui/src/projects/panel-protocol.ts";
 import { BrowserCdp } from "./browser/cdp.ts";
 import { BrowserGateway } from "./browser/gateway.ts";
 import { BrowserHandoff } from "./browser/handoff.ts";
@@ -168,6 +170,7 @@ mkdirSync(userData, { recursive: true, mode: 0o700 });
 app.setPath("userData", userData);
 
 let window: BrowserWindow | undefined;
+let projectPanel: ProjectPanelView | undefined;
 let boot: BootSession | undefined;
 let stopping = false;
 let windowClosing = false;
@@ -475,6 +478,8 @@ function shutdown(): void {
     clearBrowserFindFocus(false);
     browserPane?.dispose();
     browserPane = undefined;
+    projectPanel?.destroy();
+    projectPanel = undefined;
     browserHandoff = undefined;
     boot?.cancel();
     boot = undefined;
@@ -1360,6 +1365,61 @@ ipcMain.handle(CHANNELS.browser, async (event, command: unknown, value: unknown)
         ...(opened === undefined ? {} : { opened }),
     };
 });
+
+function scaledPanelBounds(bounds: ProjectPanelBounds, zoom: number): ProjectPanelBounds {
+    return {
+        x: Math.round(bounds.x * zoom),
+        y: Math.round(bounds.y * zoom),
+        width: Math.round(bounds.width * zoom),
+        height: Math.round(bounds.height * zoom),
+    };
+}
+
+ipcMain.handle(CHANNELS.projectPanel, (event, command: unknown, value: unknown): ProjectPanelState => {
+    if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || projectPanel === undefined) return { open: false };
+    if (command === "open") {
+        const bounds = parseProjectPanelBounds(value);
+        if (bounds !== undefined) projectPanel.open(scaledPanelBounds(bounds, event.sender.getZoomFactor()));
+    } else if (command === "bounds") {
+        if (value === null) {
+            projectPanel.hide();
+        } else {
+            const bounds = parseProjectPanelBounds(value);
+            if (bounds !== undefined) {
+                const scaled = scaledPanelBounds(bounds, event.sender.getZoomFactor());
+                if (projectPanel.attachedView) projectPanel.setBounds(scaled);
+                else projectPanel.open(scaled);
+            }
+        }
+    } else if (command === "hide") {
+        projectPanel.hide();
+    } else if (command === "destroy") {
+        projectPanel.destroy();
+    }
+    return { open: projectPanel.attachedView };
+});
+
+ipcMain.on(CHANNELS.projectPanelSnapshot, (event, value: unknown) => {
+    if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame) return;
+    projectPanel?.sendSnapshot(value);
+});
+
+ipcMain.on(CHANNELS.projectPanelCommand, (event, value: unknown) => {
+    if (projectPanel === undefined || !projectPanel.acceptsCommand(event.sender, event.senderFrame === event.sender.mainFrame)) return;
+    const command = parseProjectPanelCommand(value);
+    if (command === undefined || window === undefined || window.isDestroyed()) return;
+    // These open a menu or a dialog in this window, so the keys that follow must land here too.
+    if ((command.type === "threadMenu" || command.type === "requestRenameProject")
+        && window.isFocused() && !window.webContents.isDestroyed()) {
+        window.webContents.focus();
+    }
+    window.webContents.send(CHANNELS.projectPanelForward, command, window.webContents.getZoomFactor());
+});
+
+ipcMain.on(CHANNELS.projectPanelReady, (event) => {
+    if (projectPanel === undefined || !projectPanel.acceptsCommand(event.sender, event.senderFrame === event.sender.mainFrame)) return;
+    projectPanel.resend();
+});
 const backdrop = windowBackdrop(process.platform, process.getSystemVersion());
 ipcMain.on(CHANNELS.windowTranslucencySupported, (event) => {
     event.returnValue = fromWindow(event) && event.senderFrame === event.sender.mainFrame && backdrop !== undefined;
@@ -1394,6 +1454,23 @@ app.whenReady().then(() => {
     installMenu();
     window = createWindow();
     watchDesktopPackages();
+    projectPanel = new ProjectPanelView(window, {
+        preload: join(import.meta.dirname, "project-panel-preload.cjs"),
+        page: join(import.meta.dirname, "panel", "panel.html"),
+        root: join(import.meta.dirname, "panel"),
+        partition: "vera-project-panel",
+        onFailed: (reason) => {
+            console.warn(`Project panel failed: ${reason}`);
+            if (window === undefined || window.isDestroyed() || window.webContents.isDestroyed()) return;
+            window.webContents.send(CHANNELS.projectPanelFailed, reason);
+        },
+        // The panel draws no shortcuts of its own, so one pressed there runs in this window.
+        forwardShortcut: (command) => {
+            if (window === undefined || window.isDestroyed()) return;
+            if (window.isFocused() && !window.webContents.isDestroyed()) window.webContents.focus();
+            sendCommand(command, window.webContents);
+        },
+    });
     browserPane = new BrowserPane(window,
         (url, title) => sendEvent({ type: "browser_loaded", url, title }),
         (id, source) => sendCommand(id, source),

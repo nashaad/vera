@@ -903,6 +903,18 @@ export interface ProjectSessionAddedResponse {
     readonly title: string;
 }
 
+/**
+ * Sent to an attached client that asked for `projects.changes.v1` when a project's
+ * title or description changes, so an edit a coordinator makes through its tools
+ * shows without a reload. Unsolicited and unsequenced like `project_session_added`.
+ * Sent once and not replayed on a later attach.
+ */
+export interface ProjectChangedResponse {
+    readonly type: "project_changed";
+    readonly project_id: string;
+    readonly change: "title" | "description";
+}
+
 export type AttachFailureReason = "not_found" | "unavailable" | "history_paging_required";
 
 export interface AttachFailedResponse {

@@ -51,6 +51,7 @@ import {
 import { workerExtensionsEnabled } from "./agent-registry/helpers.ts";
 import { createExtensionHostServices } from "./extension-host-services.ts";
 import { createSessionShowHub } from "./session-show.ts";
+import { createProjectChangeHub, publishAfterRequest } from "./project-changes.ts";
 import { createProjectSessionHub } from "./project-sessions.ts";
 import { ProcessObservationCoordinator } from "./process-observations.ts";
 import { orderByExtension } from "./pool/extension-catalog.ts";
@@ -234,6 +235,8 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
     });
     // One hop for a project that gains a session: the registry publishes here and attached clients subscribe.
     const projectSessions = createProjectSessionHub();
+    // One hop for a project record change, so a coordinator's edit reaches an open project view.
+    const projectChanges = createProjectChangeHub();
     const registry: AgentRegistry = new AgentRegistry({
         sandbox,
         forgetRestartRecords: options.forgetRestartRecords,
@@ -367,10 +370,15 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         extensionTools,
         extensionToolsForSession: (sessionId, isActive) =>
             bindArcSessionTools(extensionTools, arcTools, sessionId, isActive),
-        projectRequest: (name, payload, signal) =>
-            projectsOn
-                ? extensions.handleRequest(PROJECTS_EXTENSION_ID, name, payload, signal)
-                : Promise.reject(new Error(PROJECTS_OFF_MESSAGE)),
+        projectRequest: async (name, payload, signal) => {
+            if (!projectsOn) throw new Error(PROJECTS_OFF_MESSAGE);
+            return publishAfterRequest(
+                projectChanges,
+                name,
+                payload,
+                () => extensions.handleRequest(PROJECTS_EXTENSION_ID, name, payload, signal),
+            );
+        },
         onProjectSessionAdded: (projectId, sessionId, title) =>
             projectSessions.publish({ project_id: projectId, session_id: sessionId, title }),
         ...(extensionConfigWatch === undefined
@@ -436,7 +444,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         publishStoredSessions = resolve;
     });
     const handlers = createSessionHandlers({
-        registry, showHub, projectSessions, extensions, extensionLoadFailures, sessionDirectory, blockedDirectory,
+        registry, showHub, projectSessions, projectChanges, extensions, extensionLoadFailures, sessionDirectory, blockedDirectory,
         projectsEnabled: projectsOn,
         ...(options.remoteExtensions === undefined ? {} : { remoteExtensions: options.remoteExtensions }),
         modelFailureLedgerPath, storedSessionIndex, storedSessions, eventLogPathForId,

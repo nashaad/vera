@@ -2,8 +2,7 @@ import { useEffect, useRef } from "react";
 
 import { nativeCommand } from "./native.ts";
 import type { BrowserBounds } from "./native-types.ts";
-
-const OVERLAYS = '[role="dialog"], [role="menu"], [role="listbox"], .sheet-scrim, .wizard-scrim, [data-popover]';
+import { overlayCovers } from "./surface-overlay.ts";
 
 // Reports where the shell's page is drawn over the returned element. Only a view that shows a page
 // reports, and it reports nothing at all when it hides, so views that stay mounted never fight over
@@ -32,12 +31,7 @@ export function useNativeSurface(show: boolean) {
                     return;
                 }
                 const rect = element.getBoundingClientRect();
-                const overlay = [...document.querySelectorAll<HTMLElement>(OVERLAYS)].some((node) => {
-                    if (node.getClientRects().length === 0 || getComputedStyle(node).visibility === "hidden") return false;
-                    const box = node.getBoundingClientRect();
-                    return box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top;
-                });
-                if (overlay) {
+                if (overlayCovers(rect)) {
                     send(null);
                     return;
                 }

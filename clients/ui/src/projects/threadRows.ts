@@ -2,6 +2,9 @@ import type { WorkRowFacts } from "../protocol/client.ts";
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
 import type { SessionRow, SessionStatus } from "../protocol/sessions.ts";
 import type { WorkDetails } from "../state/useWorkDetails.ts";
+import type { ThreadGroupId } from "./thread-group-id.ts";
+
+export type { ThreadGroupId };
 
 export const PROJECT_THREAD_PAGE = 25;
 
@@ -13,7 +16,6 @@ export interface ThreadReport {
     readonly summary?: string;
 }
 
-export type ThreadGroupId = "working" | "waiting" | "review" | "idle";
 export type ThreadChipState = "running" | "needs_you" | "ready_for_review" | "done" | "idle";
 
 export interface ThreadGroup {

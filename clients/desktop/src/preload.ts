@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webUtils } from "electron";
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 
 import type { CenterTabsConfig } from "../../ui/src/layout/center-config.ts";
 import type { LayoutState } from "../../ui/src/layout/model.ts";
@@ -72,6 +72,7 @@ import type {
 } from "../../ui/src/protocol/storage.ts";
 import type { ThemeChoice } from "../../ui/src/theme/tokens.ts";
 import type { BrowserBounds, BrowserHandoffAnswer, BrowserState, BrowserToolsApproval } from "../../ui/src/browser/native-types.ts";
+import type { ProjectPanelBounds, ProjectPanelCommand, ProjectPanelSnapshot, ProjectPanelState } from "../../ui/src/projects/panel-protocol.ts";
 import { CHANNELS } from "./channels.ts";
 import { parseArcReply } from "./arc-ipc.ts";
 import { createWindowShownSnapshot } from "./window-shown-snapshot.ts";
@@ -313,6 +314,29 @@ const bridge: DesktopBridge = {
     openExternalUrl: async (url: string) => (await ipcRenderer.invoke(CHANNELS.externalOpen, url)) === true,
     browser: async (command: string, value?: string | number | boolean | null | BrowserBounds | BrowserHandoffAnswer | BrowserToolsApproval) =>
         (await ipcRenderer.invoke(CHANNELS.browser, command, value)) as BrowserState,
+    projectPanel: ((command: "snapshot" | "open" | "bounds" | "hide" | "destroy", value?: ProjectPanelSnapshot | ProjectPanelBounds | null): unknown => {
+        if (command === "snapshot") {
+            ipcRenderer.send(CHANNELS.projectPanelSnapshot, value);
+            return undefined;
+        }
+        return ipcRenderer.invoke(CHANNELS.projectPanel, command, value);
+    }) as DesktopBridge["projectPanel"],
+    onProjectPanelCommand: (listener: (command: ProjectPanelCommand, zoom: number) => void) => {
+        const callback = (_event: IpcRendererEvent, command: unknown, zoom: unknown): void => {
+            if (typeof zoom !== "number" || !Number.isFinite(zoom) || zoom <= 0) return;
+            if (command === null || typeof command !== "object") return;
+            listener(command as ProjectPanelCommand, zoom);
+        };
+        ipcRenderer.on(CHANNELS.projectPanelForward, callback);
+        return () => { ipcRenderer.removeListener(CHANNELS.projectPanelForward, callback); };
+    },
+    onProjectPanelFailure: (listener: (reason: string) => void) => {
+        const callback = (_event: IpcRendererEvent, reason: unknown): void => {
+            listener(typeof reason === "string" ? reason : "unknown");
+        };
+        ipcRenderer.on(CHANNELS.projectPanelFailed, callback);
+        return () => { ipcRenderer.removeListener(CHANNELS.projectPanelFailed, callback); };
+    },
     searchBrowserFind: (query: string) => ipcRenderer.send(CHANNELS.browserFindSearch, query),
     moveBrowserFind: (forward: boolean) => ipcRenderer.send(CHANNELS.browserFindMove, forward),
     closeBrowserFind: (restoreFocus: boolean) => ipcRenderer.send(CHANNELS.browserFindClose, restoreFocus),

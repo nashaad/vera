@@ -69,6 +69,7 @@ async function setup(unavailable = false, initiallyConnected = true, pendingStat
             return () => listeners.delete(listener);
         },
     } });
+    const pristineRect = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, "getBoundingClientRect");
     window.HTMLElement.prototype.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 500, width: 1000, height: 500, toJSON: () => ({}) });
     const container = window.document.createElement("div");
     window.document.body.appendChild(container);
@@ -92,6 +93,9 @@ async function setup(unavailable = false, initiallyConnected = true, pendingStat
     }
     cleanup = async () => {
         await act(async () => { root.unmount(); });
+        // happy-dom shares HTMLElement across Windows, so the stub must not outlive this setup.
+        if (pristineRect === undefined) Reflect.deleteProperty(window.HTMLElement.prototype, "getBoundingClientRect");
+        else Object.defineProperty(window.HTMLElement.prototype, "getBoundingClientRect", pristineRect);
         await window.happyDOM.close();
         store.close();
         rmSync(dir, { recursive: true, force: true });

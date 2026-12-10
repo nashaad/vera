@@ -65,6 +65,16 @@ const preload = await Bun.build({
 });
 if (!preload.success) fail(preload.logs);
 
+const panelPreload = await Bun.build({
+    entrypoints: [join(root, "src", "project-panel-preload.ts")],
+    outdir: out,
+    target: "node",
+    format: "cjs",
+    external: ["electron"],
+    naming: "[name].cjs",
+});
+if (!panelPreload.success) fail(panelPreload.logs);
+
 // Each task runs in a process of its own, from a bundle that main.js never loads.
 async function bundleTask(entry: string, outdir: string, file: string): Promise<void> {
     const bundle = await Bun.build({ entrypoints: [entry], outdir, target: "node", format: "cjs", external: ["electron"], naming: file, define: cjsDefine, banner: cjsBanner });
@@ -111,6 +121,25 @@ const renderer = await Bun.build({
     naming: { entry: "[name].[ext]", chunk: "chunks/[name]-[hash].[ext]", asset: "[name].[ext]" },
 });
 if (!renderer.success) fail(renderer.logs);
+
+// The project panel is a second renderer entry with its own document and bundle. It loads no host
+// code, and the main process admits only files under this folder in its session.
+const panelOut = join(out, "panel");
+const panel = await Bun.build({
+    entrypoints: [join(root, "..", "ui", "src", "panel.tsx")],
+    outdir: panelOut,
+    target: "browser",
+    format: "esm",
+    define: {
+        "process.env.NODE_ENV": JSON.stringify("production"),
+    },
+    splitting: true,
+    naming: { entry: "[name].[ext]", chunk: "chunks/[name]-[hash].[ext]", asset: "[name].[ext]" },
+});
+if (!panel.success) fail(panel.logs);
+const panelPage = join(root, "panel.html");
+if (!existsSync(panelPage)) throw new Error(`Missing ${panelPage}`);
+cpSync(panelPage, join(panelOut, "panel.html"));
 
 // The highlighting worker is a separate local file because worker-src cannot load a blob or a data URL.
 const workerEntry = Bun.resolveSync("@pierre/diffs/worker/worker-portable.js", import.meta.dir);

@@ -477,6 +477,23 @@ export function projectSessionAdded(text: string): ProjectSessionAdded | undefin
     return { projectId, sessionId, title };
 }
 
+export interface ProjectChanged {
+    readonly projectId: string;
+    readonly change: "title" | "description";
+}
+
+// A project's record changed on this chat's host. Streaming frames skip the full parse unless they
+// could be this one.
+export function projectChanged(text: string): ProjectChanged | undefined {
+    if (!text.includes('"project_changed"')) return undefined;
+    const value = parseJson(text);
+    if (!isRecord(value) || value.type !== "project_changed") return undefined;
+    const projectId = str(value.project_id);
+    if (projectId === undefined || projectId.length === 0) return undefined;
+    const change = value.change;
+    return change === "title" || change === "description" ? { projectId, change } : undefined;
+}
+
 export function historyPageRequest(requestId: string, before: string): string {
     return `${JSON.stringify({ type: "history_page", request_id: requestId, before })}\n`;
 }

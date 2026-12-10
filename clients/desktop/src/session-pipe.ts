@@ -6,6 +6,7 @@ import {
     HOST_CAPABILITY_AGENT_OVERVIEW,
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
     HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED,
+    HOST_CAPABILITY_PROJECT_CHANGES,
     HOST_CAPABILITY_PROJECT_SESSIONS,
     HOST_CAPABILITY_SESSION_SHOW_WINDOW,
     HOST_CAPABILITY_SESSION_TITLE,
@@ -188,6 +189,7 @@ export function attachLine(agentId: string, hidesReasoning: boolean, pane: Sessi
     if (pane === "main" || isChatPane(pane)) {
         capabilities.push(HOST_CAPABILITY_SESSION_SHOW_WINDOW);
         capabilities.push(HOST_CAPABILITY_PROJECT_SESSIONS);
+        capabilities.push(HOST_CAPABILITY_PROJECT_CHANGES);
     }
     return `${JSON.stringify({ type: "attach", agent_id: agentId, requested_capabilities: capabilities })}\n`;
 }

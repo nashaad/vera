@@ -33,6 +33,7 @@ import type { ExtensionChangeResult, ExtensionPreviewResult } from "./extensions
 import type { ExtensionCommandResult } from "./extension-commands.ts";
 import type { ExtensionLogLevel, ExtensionMainResult } from "./desktop-extensions.ts";
 import type { BrowserBounds, BrowserHandoffAnswer, BrowserState, BrowserToolsApproval } from "../browser/native-types.ts";
+import type { ProjectPanelBounds, ProjectPanelCommand, ProjectPanelSnapshot, ProjectPanelState } from "../projects/panel-protocol.ts";
 import type { AgentInfo, SkillInfo, SourceInfo } from "../customize/wire.ts";
 import type { UpdateAction, UpdateState } from "./updates.ts";
 import type {
@@ -522,6 +523,14 @@ export interface DesktopBridge {
     // Opens an http or https address in the system browser; false when it was refused.
     openExternalUrl(url: string): Promise<boolean>;
     browser(command: string, value?: string | number | boolean | null | BrowserBounds | BrowserHandoffAnswer | BrowserToolsApproval): Promise<BrowserState>;
+    // The native surface the project panel renders into. Bounds are CSS pixels of this window.
+    // A snapshot is pushed down; the other commands open, move, hide or destroy the view.
+    projectPanel(command: "snapshot", value: ProjectPanelSnapshot): void;
+    projectPanel(command: "open" | "bounds" | "hide" | "destroy", value?: ProjectPanelBounds | null): Promise<ProjectPanelState>;
+    // Commands the panel sent up, already parsed by the main process. Zoom is this window's zoom factor.
+    onProjectPanelCommand(listener: (command: ProjectPanelCommand, zoom: number) => void): () => void;
+    // The native panel view failed to load or crashed; the window draws the panel itself.
+    onProjectPanelFailure(listener: (reason: string) => void): () => void;
     searchBrowserFind(query: string): void;
     moveBrowserFind(forward: boolean): void;
     closeBrowserFind(restoreFocus: boolean): void;
