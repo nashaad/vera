@@ -1,6 +1,6 @@
 import { McpServerClient, type McpToolDefinition } from "./client.ts";
 import { parseMcpConfig, type McpServerConfig } from "./config.ts";
-import { freshAccessToken, loginServer, TokenStore } from "./oauth.ts";
+import { freshAccessToken, loginServer, renewAccessToken, TokenStore } from "./oauth.ts";
 
 const CONNECT_TIMEOUT_MS = 3_500;
 
@@ -47,7 +47,21 @@ export async function activate(vera: VeraExtensionApiShape): Promise<void> {
             );
             return undefined;
         }
-        const client = new McpServerClient(authorized);
+        const client = new McpServerClient(authorized, {
+            ...(authorized.kind === "http" && authorized.auth === "oauth"
+                ? {
+                    refreshHeaders: async () => {
+                        const token = await renewAccessToken(store, config.name);
+                        return token === undefined
+                            ? undefined
+                            : {
+                                ...authorized.headers,
+                                authorization: `Bearer ${token}`,
+                            };
+                    },
+                }
+                : {}),
+        });
         owned.add(client);
         try {
             await withTimeout(

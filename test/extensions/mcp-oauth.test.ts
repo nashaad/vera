@@ -9,6 +9,7 @@ import {
     freshAccessToken,
     loginServer,
     openInBrowser,
+    renewAccessToken,
     TokenStore,
 } from "../../extensions/mcp/oauth.ts";
 import { startOAuthFixture } from "./fixtures/mcp-oauth-http-server.ts";
@@ -96,6 +97,24 @@ test("freshAccessToken refreshes an expired token silently", async () => {
     expect(store.read("fx")?.accessToken).toBe(refreshed!);
 
     expect(await freshAccessToken(store, "absent")).toBeUndefined();
+});
+
+test("renewAccessToken exchanges the refresh token even when the access token looks valid", async () => {
+    const fixture = await startOAuthFixture();
+    cleanups.push(fixture.close);
+    const store = new TokenStore(tempDir());
+    const token = await loginServer({
+        serverName: "fx",
+        serverUrl: fixture.url,
+        store,
+        openUrl: headlessBrowser,
+        timeoutMs: 5_000,
+    });
+    const renewed = await renewAccessToken(store, "fx");
+    expect(renewed).toBeDefined();
+    expect(renewed).not.toBe(token.accessToken);
+    expect(fixture.issued.refreshGrants).toBe(1);
+    expect(store.read("fx")?.accessToken).toBe(renewed!);
 });
 
 test("registry skips a logged-out oauth server but offers /mcp-login, then loads it after login", async () => {

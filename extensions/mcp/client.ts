@@ -32,6 +32,16 @@ export interface McpToolResult {
     readonly isError: boolean;
 }
 
+export interface McpServerClientOptions {
+    /**
+     * Re-reads the credential after the server answers 401. Returns the
+     * headers to use, or undefined when no fresh credential is available.
+     */
+    readonly refreshHeaders?: (
+        signal?: AbortSignal,
+    ) => Promise<Readonly<Record<string, string>> | undefined>;
+}
+
 interface ConnectionAttempt {
     readonly controller: AbortController;
     readonly promise: Promise<McpTransport>;
@@ -46,9 +56,17 @@ export class McpServerClient {
     private transport: McpTransport | undefined;
     private connecting: ConnectionAttempt | undefined;
     private closing: Promise<void> | undefined;
+    private headers: Readonly<Record<string, string>>;
+    private refreshing: Promise<boolean> | undefined;
+    private readonly refreshHeaders?: McpServerClientOptions["refreshHeaders"];
 
-    constructor(config: McpServerConfig) {
+    constructor(
+        config: McpServerConfig,
+        options: McpServerClientOptions = {},
+    ) {
         this.config = config;
+        this.headers = config.kind === "http" ? { ...config.headers } : {};
+        this.refreshHeaders = options.refreshHeaders;
     }
 
     get name(): string {
@@ -66,7 +84,13 @@ export class McpServerClient {
                 this.config.env,
                 this.config.cwd,
             )
-            : startHttpTransport(this.config.url, this.config.headers);
+            : startHttpTransport(
+                this.config.url,
+                () => this.headers,
+                this.refreshHeaders === undefined
+                    ? undefined
+                    : () => this.refresh(),
+            );
         const abort = (): void => { void transport.close(); };
         signal.addEventListener("abort", abort, { once: true });
         try {
@@ -156,6 +180,27 @@ export class McpServerClient {
         });
         this.closing = closing;
         return closing;
+    }
+
+    // One refresh serves every request that gets a 401 at the same time, so a
+    // rotating refresh token is not spent twice.
+    private refresh(): Promise<boolean> {
+        const existing = this.refreshing;
+        if (existing !== undefined) return existing;
+        const refresh = this.refreshHeaders;
+        if (refresh === undefined) return Promise.resolve(false);
+        const pending = refresh().then(
+            (headers) => {
+                if (headers === undefined) return false;
+                this.headers = headers;
+                return true;
+            },
+            () => false,
+        ).finally(() => {
+            if (this.refreshing === pending) this.refreshing = undefined;
+        });
+        this.refreshing = pending;
+        return pending;
     }
 
     private async liveTransport(signal?: AbortSignal): Promise<McpTransport> {

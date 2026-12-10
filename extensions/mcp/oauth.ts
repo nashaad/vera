@@ -156,6 +156,31 @@ export async function freshAccessToken(
     if (!expired) {
         return token.accessToken;
     }
+    return await refreshStoredToken(store, serverName, token, signal);
+}
+
+/**
+ * Exchanges the stored refresh token even when the access token still looks
+ * valid, for a server that answered 401 anyway.
+ */
+export async function renewAccessToken(
+    store: TokenStore,
+    serverName: string,
+    signal?: AbortSignal,
+): Promise<string | undefined> {
+    const token = store.read(serverName);
+    if (token === undefined) {
+        return undefined;
+    }
+    return await refreshStoredToken(store, serverName, token, signal);
+}
+
+async function refreshStoredToken(
+    store: TokenStore,
+    serverName: string,
+    token: StoredToken,
+    signal?: AbortSignal,
+): Promise<string | undefined> {
     if (token.refreshToken === undefined) {
         return undefined;
     }
