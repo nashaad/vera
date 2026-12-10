@@ -60,6 +60,14 @@ The page starts with the last seven days. Choose Today, 30 days, or All at the
 top. All reads every session file and can take longer. Previously loaded ranges
 can be reused more quickly.
 
+The desktop Context window has a Session lifetime section for the open
+conversation. It shows input tokens, output tokens, model calls and
+compactions recorded in that conversation's session file. Input includes
+cached and cache-write tokens. Include subagents starts off; turning it on
+adds the conversations this one launched, but not forks. Open Usage opens this
+page at the conversation's detail with All selected. A conversation with no
+recorded calls shows zero.
+
 ### Read the summary
 
 The summary cards cover the entire time range. Filters on the conversation

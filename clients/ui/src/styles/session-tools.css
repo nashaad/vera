@@ -620,6 +620,47 @@
     color: var(--vera-text-dim);
 }
 .context-view-footer .button { flex: none; }
+.context-lifetime-rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vera-space);
+    font-variant-numeric: tabular-nums;
+}
+.context-lifetime-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: calc(var(--vera-space) * 2);
+}
+.context-lifetime-value { color: var(--vera-text); }
+.context-lifetime-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--vera-space) * 2);
+    width: 100%;
+    cursor: pointer;
+}
+.context-lifetime-option input {
+    margin: 0;
+    accent-color: var(--vera-link);
+}
+.context-lifetime-link {
+    align-self: flex-start;
+    padding: 0;
+    color: var(--vera-link);
+    font: inherit;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+.context-lifetime-link:hover:not(:disabled) { text-decoration: underline; }
+.context-lifetime-link:focus-visible { outline: thin solid var(--vera-focus); }
+.context-lifetime-link:disabled { color: var(--vera-text-dim); cursor: default; }
+.context-lifetime-note {
+    margin: 0;
+    color: var(--vera-text-dim);
+}
 
 .overview-picker { position: relative; display: inline-flex; }
 .overview-pop {

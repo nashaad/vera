@@ -32,6 +32,7 @@ import { hasEstimatedSpend } from "./estimate-basis.ts";
 import { money } from "./money.ts";
 import { spendShare, type SpendShare } from "./model-table.ts";
 import { SubscriptionLimitsPanel } from "./SubscriptionLimits.tsx";
+import { usageLocation } from "./usage-location.ts";
 import { UsageChart } from "./UsageChart.tsx";
 
 const WINDOWS: readonly { readonly id: UsageWindowId; readonly label: string }[] = [
@@ -354,11 +355,12 @@ function ModelFilter({
 }
 
 export function UsageApp() {
-    const [windowId, setWindowId] = useState<UsageWindowId>("7d");
+    const initialLocation = useRef(usageLocation(window.location.search)).current;
+    const [windowId, setWindowId] = useState<UsageWindowId>(initialLocation.window);
     const [report, setReport] = useState<UsageReport | undefined>();
     const [error, setError] = useState<string | undefined>();
     const [loading, setLoading] = useState(true);
-    const [sessionId, setSessionId] = useState<string | undefined>();
+    const [sessionId, setSessionId] = useState<string | undefined>(initialLocation.session);
 
     useEffect(() => {
         const controller = new AbortController();

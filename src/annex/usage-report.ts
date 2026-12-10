@@ -7,6 +7,7 @@ import { effectiveCatalog } from "../model/catalog.ts";
 import type { ModelPricing } from "../model/catalog-shape.ts";
 import type { ModelUsage } from "../model/types.ts";
 import { estimateDeepSeekUsd } from "./deepseek-pricing.ts";
+import { isUsageSessionId } from "./usage-ids.ts";
 import {
     readWorkflowSpans,
     type WorkflowSpan,
@@ -44,6 +45,13 @@ export interface UsageTotals {
     readonly totalTokens: number;
     readonly cacheHitRatio: number;
     readonly blendedPerMillion: number | undefined;
+}
+
+export interface UsageLifetime {
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly calls: number;
+    readonly compactions: number;
 }
 
 export type UsageTimelineBucket = "day" | "week" | "month";
@@ -184,8 +192,79 @@ interface FileCallMemo {
     readonly calls: readonly PricedCall[];
 }
 
+interface FileLifetimeMemo extends UsageLifetime {
+    readonly size: number;
+    readonly mtimeMs: number;
+}
+
 const FILE_CALL_MEMO = new Map<string, FileCallMemo>();
 const FOLD_CONCURRENCY = 32;
+const LIFETIME_FILE_LIMIT = 4096;
+
+interface SessionUsageEntry {
+    readonly kind: UsageCallKind;
+    readonly timestamp: string;
+    readonly provider?: string;
+    readonly model?: string;
+    readonly usage?: ModelUsage;
+    readonly content?: unknown;
+}
+
+// One directory index and a bounded file counter cache per Annex server.
+export class UsageLifetimeCache {
+    private directory: {
+        readonly path: string;
+        readonly mtimeMs: number;
+        readonly sessions: Map<string, IndexedSession>;
+    } | undefined;
+    private readonly files = new Map<string, FileLifetimeMemo>();
+
+    constructor(private readonly fileLimit: number = LIFETIME_FILE_LIMIT) {}
+
+    async sessionIndex(directory: string): Promise<Map<string, IndexedSession>> {
+        let mtimeMs: number;
+        try {
+            mtimeMs = (await stat(directory)).mtimeMs;
+        } catch {
+            return new Map();
+        }
+        const hit = this.directory;
+        if (
+            hit !== undefined
+            && hit.path === directory
+            && hit.mtimeMs === mtimeMs
+        ) {
+            return hit.sessions;
+        }
+        const sessions = await indexSessionFiles(directory);
+        this.directory = { path: directory, mtimeMs, sessions };
+        return sessions;
+    }
+
+    async fileCounts(session: IndexedSession): Promise<UsageLifetime> {
+        const hit = this.files.get(session.path);
+        if (
+            hit !== undefined
+            && hit.size === session.size
+            && hit.mtimeMs === session.mtimeMs
+        ) {
+            this.files.delete(session.path);
+            this.files.set(session.path, hit);
+            return hit;
+        }
+        const counts = await countSessionLifetime(session);
+        if (this.files.size >= Math.max(1, this.fileLimit)) {
+            const oldest = this.files.keys().next().value;
+            if (oldest !== undefined) this.files.delete(oldest);
+        }
+        this.files.set(session.path, {
+            size: session.size,
+            mtimeMs: session.mtimeMs,
+            ...counts,
+        });
+        return counts;
+    }
+}
 
 interface PricedCall {
     readonly timestamp: string;
@@ -337,6 +416,71 @@ export async function foldUsageSessionDetail(
             .map(callRowFrom)
             .sort((left, right) => left.timestamp < right.timestamp ? -1 : 1),
     };
+}
+
+export interface FoldUsageLifetimeOptions {
+    readonly sessionDirectory: string;
+    readonly sessionId: string;
+    readonly includeSubagents: boolean;
+    readonly cache?: UsageLifetimeCache;
+}
+
+// The open session's counters from its first recorded call. A missing file is not an error.
+export async function foldUsageLifetime(
+    options: FoldUsageLifetimeOptions,
+): Promise<UsageLifetime | undefined> {
+    if (!isUsageSessionId(options.sessionId)) return undefined;
+    const path = join(options.sessionDirectory, `${options.sessionId}.jsonl`);
+    let root: IndexedSession;
+    try {
+        root = await indexSessionPath(path, await stat(path));
+    } catch {
+        return undefined;
+    }
+    if (root.id !== options.sessionId) return undefined;
+    const cache = options.cache ?? new UsageLifetimeCache();
+    const targets: IndexedSession[] = [root];
+    if (options.includeSubagents) {
+        const indexed = await cache.sessionIndex(options.sessionDirectory);
+        for (const id of descendantSessionIds(indexed, root.id)) {
+            const child = indexed.get(id);
+            if (child !== undefined) targets.push(child);
+        }
+    }
+    // Cached relationships keep their ids and parents, never their old file facts.
+    const fresh = await mapPool(targets, FOLD_CONCURRENCY, freshSessionFacts);
+    const files = await mapPool(
+        fresh.filter((session): session is IndexedSession => session !== undefined),
+        FOLD_CONCURRENCY,
+        (session) => cache.fileCounts(session),
+    );
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let calls = 0;
+    let compactions = 0;
+    for (const file of files) {
+        inputTokens += file.inputTokens;
+        outputTokens += file.outputTokens;
+        calls += file.calls;
+        compactions += file.compactions;
+    }
+    return { inputTokens, outputTokens, calls, compactions };
+}
+
+async function freshSessionFacts(
+    session: IndexedSession,
+): Promise<IndexedSession | undefined> {
+    try {
+        const fileStat = await stat(session.path);
+        return {
+            ...session,
+            size: fileStat.size,
+            mtimeMs: fileStat.mtimeMs,
+            updatedAt: fileStat.mtime.toISOString(),
+        };
+    } catch {
+        return undefined;
+    }
 }
 
 function descendantSessionIds(
@@ -557,73 +701,124 @@ async function readSessionCallsMemoized(
     return calls;
 }
 
+// Both readers select and parse records here so their billing categories cannot drift.
+async function* sessionUsageEntries(
+    session: IndexedSession,
+): AsyncGenerator<SessionUsageEntry> {
+    const lines = createInterface({
+        input: createReadStream(session.path, { encoding: "utf8" }),
+        crlfDelay: Infinity,
+    });
+    for await (const line of lines) {
+        if (
+            !line.includes('"assistant"')
+            && !line.includes('"compaction"')
+            && !line.includes('"session_ask"')
+        ) continue;
+        let record: Record<string, unknown>;
+        try {
+            record = JSON.parse(line) as Record<string, unknown>;
+        } catch {
+            continue;
+        }
+        if (record.type === "compaction" || record.type === "session_ask") {
+            const billed = billedRecord(record);
+            const timestamp = typeof record.timestamp === "string"
+                ? record.timestamp
+                : session.updatedAt;
+            if (record.type === "compaction") {
+                yield {
+                    kind: "compaction",
+                    timestamp,
+                    ...(billed === undefined ? {} : {
+                        provider: billed.provider,
+                        model: billed.model,
+                        usage: billed.usage,
+                    }),
+                };
+            } else if (billed !== undefined) {
+                yield {
+                    kind: "ask",
+                    timestamp,
+                    provider: billed.provider,
+                    model: billed.model,
+                    usage: billed.usage,
+                };
+            }
+            continue;
+        }
+        if (record.type !== "message" && record.type !== "turn_start") continue;
+        const message = record.message as Record<string, unknown> | undefined;
+        if (message?.role !== "assistant") continue;
+        const source = message.source as Record<string, unknown> | undefined;
+        const usage = message.usage as ModelUsage | undefined;
+        if (
+            typeof source?.provider !== "string"
+            || typeof source.model !== "string"
+            || usage === undefined
+            || typeof record.timestamp !== "string"
+        ) {
+            continue;
+        }
+        yield {
+            kind: "turn",
+            timestamp: record.timestamp,
+            provider: source.provider,
+            model: source.model,
+            usage,
+            content: message.content,
+        };
+    }
+}
+
 async function readSessionCalls(
     session: IndexedSession,
     rates: ReadonlyMap<string, ModelPricing>,
 ): Promise<PricedCall[]> {
     const calls: PricedCall[] = [];
     try {
-        const lines = createInterface({
-            input: createReadStream(session.path, { encoding: "utf8" }),
-            crlfDelay: Infinity,
-        });
-        for await (const line of lines) {
+        for await (const entry of sessionUsageEntries(session)) {
             if (
-                !line.includes('"assistant"')
-                && !line.includes('"compaction"')
-                && !line.includes('"session_ask"')
+                entry.provider === undefined
+                || entry.model === undefined
+                || entry.usage === undefined
             ) continue;
-            let record: Record<string, unknown>;
-            try {
-                record = JSON.parse(line) as Record<string, unknown>;
-            } catch {
-                continue;
-            }
-            if (record.type === "compaction" || record.type === "session_ask") {
-                const billed = billedRecord(record);
-                if (billed === undefined) continue;
-                calls.push(priceCall(
-                    session.id,
-                    typeof record.timestamp === "string"
-                        ? record.timestamp
-                        : session.updatedAt,
-                    billed.provider,
-                    billed.model,
-                    billed.usage,
-                    rates,
-                    record.type === "session_ask" ? "ask" : "compaction",
-                    [],
-                ));
-                continue;
-            }
-            if (record.type !== "message" && record.type !== "turn_start") continue;
-            const message = record.message as Record<string, unknown> | undefined;
-            if (message?.role !== "assistant") continue;
-            const source = message.source as Record<string, unknown> | undefined;
-            const usage = message.usage as ModelUsage | undefined;
-            if (
-                typeof source?.provider !== "string"
-                || typeof source.model !== "string"
-                || usage === undefined
-                || typeof record.timestamp !== "string"
-            ) {
-                continue;
-            }
             calls.push(priceCall(
                 session.id,
-                record.timestamp,
-                source.provider,
-                source.model,
-                usage,
+                entry.timestamp,
+                entry.provider,
+                entry.model,
+                entry.usage,
                 rates,
-                "turn",
-                toolNames(message.content),
+                entry.kind,
+                toolNames(entry.content),
             ));
         }
     } catch {
         return [];
     }
     return calls;
+}
+
+async function countSessionLifetime(
+    session: IndexedSession,
+): Promise<UsageLifetime> {
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let calls = 0;
+    let compactions = 0;
+    try {
+        for await (const entry of sessionUsageEntries(session)) {
+            if (entry.kind === "compaction") compactions += 1;
+            if (entry.usage === undefined) continue;
+            inputTokens += numeric(entry.usage.inputTokens);
+            outputTokens += numeric(entry.usage.outputTokens);
+            calls += 1;
+        }
+    } catch {
+        return { inputTokens: 0, outputTokens: 0, calls: 0, compactions: 0 };
+    }
+    return { inputTokens, outputTokens, calls, compactions };
 }
 
 function priceCall(

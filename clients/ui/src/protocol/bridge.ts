@@ -348,6 +348,18 @@ export interface AnnexPagesAnswer {
 
 export type AnnexPagesResult = AnnexPagesAnswer | HostRequestFailure;
 
+export interface UsageLifetime {
+    // Cumulative prompt tokens, including cached and cache-write input.
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly calls: number;
+    readonly compactions: number;
+}
+
+export type UsageLifetimeResult =
+    | { readonly ok: true; readonly lifetime: UsageLifetime }
+    | { readonly ok: false; readonly reason: string };
+
 export interface ProviderStatus {
     readonly id: string;
     readonly name: string;
@@ -447,6 +459,9 @@ export interface DesktopBridge {
     createSession(workspace: string | undefined, approvalMode?: string, notesOffer?: boolean): Promise<CreateSessionResult>;
     messageSessions(sessionIds: readonly string[], text: string, origin: MessageSessionsOrigin): Promise<MessageSessionsResult>;
     contextReport(agentId: string, request: ContextReportRequest): Promise<ContextReportResult>;
+    // The open session's cumulative work, read from its session file by the annex.
+    // Include subagents counts delegated sessions and leaves forks out.
+    usageLifetime(agentId: string, includeSubagents: boolean): Promise<UsageLifetimeResult>;
     // The host's models, shortlist and connected providers for a folder, or the host's own folder.
     // A session whose role is coordinator reports its own context ceiling.
     readModelSettings(workspace?: string, sessionId?: string): Promise<HostModelsResult>;

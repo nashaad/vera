@@ -5,6 +5,8 @@ import type { ContextPagePart } from "../../../../src/core-extensions/context/co
 import { BranchIcon, FolderIcon, LaptopIcon } from "../components/Icons.tsx";
 import { useBranch } from "../composer/useBranch.ts";
 import { deviceLabel } from "../pages/devices.ts";
+import { usePageLinks } from "../pagepane/PageLinks.tsx";
+import type { UsageLifetime } from "../protocol/bridge.ts";
 import { folderName } from "../protocol/sessionGroups.ts";
 import { useProjectSession } from "../projects/followSession.ts";
 import { type ActiveSession } from "../session/activeSession.ts";
@@ -19,6 +21,11 @@ import type { ViewProps } from "./env.tsx";
 
 const DETAIL_LIMIT = 30;
 
+interface LifetimeState {
+    readonly status: "loading" | "ready" | "unavailable";
+    readonly value?: UsageLifetime;
+}
+
 export function ContextView(props: ViewProps) {
     const session = useProjectSession();
     if (session === undefined) return <p className="view-empty">Open a session to see its context.</p>;
@@ -29,8 +36,15 @@ function ContextBody({ session, visible }: { readonly session: ActiveSession; re
     const [expanded, setExpanded] = useState<ReadonlySet<ContextPagePart>>(new Set());
     const [contextExpanded, setContextExpanded] = useState(true);
     const [turnEnd, setTurnEnd] = useState(0);
+    const [includeSubagents, setIncludeSubagents] = useState(false);
+    const [lifetime, setLifetime] = useState<LifetimeState>({ status: "loading" });
+    const [compactionEnd, setCompactionEnd] = useState(0);
     const lastStatus = useRef(session.watch.status);
+    const lastCompactionPhase = useRef(session.watch.compaction?.phase);
     const resetPages = useRef<Partial<Record<ContextPagePart, number>>>({});
+    const lifetimeRequest = useRef(0);
+    const links = usePageLinks();
+    const usagePage = links.annex?.pages.find((page) => page.path === "/usage");
     const branch = useBranch(session.bridge, session.chat ? undefined : session.folder);
     const context = session.watch.context;
     const report = useContextReport(session, visible);
@@ -39,6 +53,38 @@ function ContextBody({ session, visible }: { readonly session: ActiveSession; re
         lastStatus.current = session.watch.status;
         if (ended) setTurnEnd((value) => value + 1);
     }, [session.watch.status]);
+    useEffect(() => {
+        const phase = session.watch.compaction?.phase;
+        if (phase === "finished" && lastCompactionPhase.current !== "finished") {
+            setCompactionEnd((value) => value + 1);
+        }
+        lastCompactionPhase.current = phase;
+    }, [session.watch.compaction?.phase]);
+    useEffect(() => {
+        if (!visible) return;
+        const usageLifetime = window.veraDesktop?.usageLifetime;
+        if (usageLifetime === undefined) {
+            setLifetime({ status: "unavailable" });
+            return;
+        }
+        const request = ++lifetimeRequest.current;
+        // A new scope starts empty so the old scope's totals never read as the new one's.
+        setLifetime({ status: "loading" });
+        void usageLifetime(session.agentId, includeSubagents).then((result) => {
+            if (lifetimeRequest.current !== request) return;
+            setLifetime(result.ok ? { status: "ready", value: result.lifetime } : { status: "unavailable" });
+        }).catch(() => {
+            if (lifetimeRequest.current === request) setLifetime({ status: "unavailable" });
+        });
+    }, [session.agentId, includeSubagents, turnEnd, compactionEnd, visible]);
+    const openUsage = (): void => {
+        if (usagePage === undefined) return;
+        links.openExact({
+            page: usagePage,
+            path: `/usage?session=${encodeURIComponent(session.agentId)}&window=all`,
+        });
+    };
+    const lifetimeValue = (format: (value: UsageLifetime) => string): string => lifetime.value === undefined ? "—" : format(lifetime.value);
     useEffect(() => {
         if (report.summary === undefined) return;
         for (const part of expanded) {
@@ -117,13 +163,32 @@ function ContextBody({ session, visible }: { readonly session: ActiveSession; re
                         {inventoryRows.map((row) => <InventoryRow key={row.part} label={row.label} part={row.part} count={row.count} expanded={expanded.has(row.part)} onToggle={() => toggle(row.part)} page={report.pages[row.part]} onPage={(cursor) => report.loadPage(row.part, cursor)} />)}
                     </div>}
                 </>}
+            </> : null}
+            </section>
+            <section className="context-view-section">
+                <h3>Session lifetime</h3>
+                <div className="context-lifetime-rows">
+                    <LifetimeRow label="Input tokens" value={lifetimeValue((value) => tokenCount(value.inputTokens))} />
+                    <LifetimeRow label="Output tokens" value={lifetimeValue((value) => tokenCount(value.outputTokens))} />
+                    <LifetimeRow label="Model calls" value={lifetimeValue((value) => value.calls.toLocaleString())} />
+                    <LifetimeRow label="Compactions" value={lifetimeValue((value) => value.compactions.toLocaleString())} />
+                </div>
+                <label className="context-lifetime-row context-lifetime-option"><span>Include subagents</span><input type="checkbox" checked={includeSubagents} onChange={(event) => setIncludeSubagents(event.target.checked)} /></label>
+                <button type="button" className="context-lifetime-link" disabled={usagePage === undefined} onClick={openUsage}>Open Usage</button>
+                {lifetime.status === "unavailable" ? <p className="context-lifetime-note">Session totals unavailable.</p> : null}
+            </section>
+            {contextExpanded ? <section className="context-view-section">
                 <div className="context-view-footer">
                     <span>{session.watch.compaction?.phase === "started" ? "Compacting…" : breakdown?.trigger === undefined ? "Compaction threshold unavailable" : `Automatic compaction is checked at ${tokenCount(breakdown.trigger)}`}</span>
                     {canStart(session.watch) ? <StartSessionButton onStart={session.start} /> : <button type="button" className="button button-primary" disabled={session.watch.compaction?.phase === "started"} onClick={() => requestCompaction(session)}>Compact session</button>}
-                </div></> : null}
-            </section>
+                </div>
+            </section> : null}
         </div>
     );
+}
+
+function LifetimeRow({ label, value }: { readonly label: string; readonly value: string }) {
+    return <div className="context-lifetime-row"><span>{label}</span><span className="context-lifetime-value">{value}</span></div>;
 }
 
 function StaticRow({ label, tokens, percentage, tone, gap }: { readonly label: string; readonly tokens: number; readonly percentage: string | undefined; readonly tone: string; readonly gap?: boolean }) {

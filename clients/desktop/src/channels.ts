@@ -43,6 +43,7 @@ export const CHANNELS = {
     sessionCreate: "vera:session-create",
     messageSessions: "vera:message-sessions",
     contextReport: "vera:context-report",
+    usageLifetime: "vera:usage-lifetime",
     sessionBranch: "vera:session-branch",
     sessionClone: "vera:session-clone",
     sessionClose: "vera:session-close",

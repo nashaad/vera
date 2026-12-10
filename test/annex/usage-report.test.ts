@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,8 +8,10 @@ import { hasEstimatedSpend } from "../../clients/annex/estimate-basis.ts";
 import { spendShare } from "../../clients/annex/model-table.ts";
 import {
     chooseTimelineBucket,
+    foldUsageLifetime,
     foldUsageReport,
     foldUsageSessionDetail,
+    UsageLifetimeCache,
     estimateUsd,
 } from "../../src/annex/usage-report.ts";
 import { writeProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
@@ -1099,4 +1101,270 @@ test("an empty window has no timeline points", async () => {
     });
     expect(report.timeline).toEqual([]);
     expect(report.timelineBucket).toBe("day");
+});
+
+test("lifetime totals do not cache unpriced calls for later pricing", async () => {
+    const sessionDirectory = tempDir("vera-usage-lifetime-pricing-");
+    await writeSession({
+        directory: sessionDirectory,
+        id: "lifetime-pricing",
+        at: NOW,
+        messages: [assistant(
+            "openrouter",
+            "anthropic/claude-sonnet-4",
+            usage({
+                inputTokens: 1_000_000,
+                cachedInputTokens: 200_000,
+                outputTokens: 500_000,
+                totalTokens: 1_500_000,
+            }),
+        )],
+    });
+    const lifetime = await foldUsageLifetime({
+        sessionDirectory,
+        sessionId: "lifetime-pricing",
+        includeSubagents: false,
+    });
+    expect(lifetime).toEqual({
+        inputTokens: 1_000_000,
+        outputTokens: 500_000,
+        calls: 1,
+        compactions: 0,
+    });
+    const report = await foldUsageReport({
+        sessionDirectory,
+        window: "7d",
+        now: NOW,
+        catalogCacheDir: catalogDir(),
+    });
+    expect(report.totals.calls).toBe(1);
+    expect(report.totals.spend.estimated).toBeCloseTo(9.96, 8);
+    expect(report.estimatedFromOpenRouter).toBe(true);
+});
+
+test("lifetime recounts a child appended after the cached index", async () => {
+    const sessionDirectory = tempDir("vera-usage-lifetime-append-");
+    await writeSession({
+        directory: sessionDirectory,
+        id: "lifetime-parent",
+        at: NOW,
+        messages: [assistant("openrouter", "anthropic/claude-sonnet-4", usage())],
+    });
+    const childPath = await writeSession({
+        directory: sessionDirectory,
+        id: "lifetime-child",
+        at: NOW,
+        parentId: "lifetime-parent",
+        messages: [assistant("openrouter", "anthropic/claude-sonnet-4", usage())],
+    });
+    const cache = new UsageLifetimeCache();
+    const read = () => foldUsageLifetime({
+        sessionDirectory,
+        sessionId: "lifetime-parent",
+        includeSubagents: true,
+        cache,
+    });
+    expect(await read()).toEqual({
+        inputTokens: 2_000,
+        outputTokens: 200,
+        calls: 2,
+        compactions: 0,
+    });
+    const child = await SessionStore.open(childPath);
+    await child.appendMessage(assistant(
+        "openrouter",
+        "anthropic/claude-sonnet-4",
+        usage({ inputTokens: 500, outputTokens: 50, totalTokens: 550 }),
+    ));
+    expect(await read()).toEqual({
+        inputTokens: 2_500,
+        outputTokens: 250,
+        calls: 3,
+        compactions: 0,
+    });
+});
+
+test("lifetime cache eviction still reads every file exactly", async () => {
+    const sessionDirectory = tempDir("vera-usage-lifetime-evict-");
+    await writeSession({
+        directory: sessionDirectory,
+        id: "evict-parent",
+        at: NOW,
+        messages: [assistant("openrouter", "anthropic/claude-sonnet-4", usage())],
+    });
+    const childPath = await writeSession({
+        directory: sessionDirectory,
+        id: "evict-child",
+        at: NOW,
+        parentId: "evict-parent",
+        messages: [assistant("openrouter", "anthropic/claude-sonnet-4", usage())],
+    });
+    const cache = new UsageLifetimeCache(1);
+    const read = () => foldUsageLifetime({
+        sessionDirectory,
+        sessionId: "evict-parent",
+        includeSubagents: true,
+        cache,
+    });
+    expect(await read()).toEqual({
+        inputTokens: 2_000,
+        outputTokens: 200,
+        calls: 2,
+        compactions: 0,
+    });
+    expect(await read()).toEqual({
+        inputTokens: 2_000,
+        outputTokens: 200,
+        calls: 2,
+        compactions: 0,
+    });
+    const child = await SessionStore.open(childPath);
+    await child.appendMessage(assistant(
+        "openrouter",
+        "anthropic/claude-sonnet-4",
+        usage({ inputTokens: 500, outputTokens: 50, totalTokens: 550 }),
+    ));
+    expect(await read()).toEqual({
+        inputTokens: 2_500,
+        outputTokens: 250,
+        calls: 3,
+        compactions: 0,
+    });
+});
+
+test("lifetime counts every descendant, not the first five hundred", async () => {
+    const sessionDirectory = tempDir("vera-usage-lifetime-many-");
+    await writeSession({
+        directory: sessionDirectory,
+        id: "many-parent",
+        at: NOW,
+        messages: [assistant("openrouter", "anthropic/claude-sonnet-4", usage())],
+    });
+    const childCount = 501;
+    for (let start = 0; start < childCount; start += 64) {
+        await Promise.all(Array.from(
+            { length: Math.min(64, childCount - start) },
+            async (_, offset) => {
+                const index = start + offset;
+                const store = await SessionStore.create(
+                    join(sessionDirectory, `many-child-${index}.jsonl`),
+                    {
+                        sessionId: `many-child-${index}`,
+                        cwd: "/work/vera",
+                        parentId: "many-parent",
+                        now: () => NOW,
+                    },
+                );
+                await store.appendMessage(assistant(
+                    "openrouter",
+                    "anthropic/claude-sonnet-4",
+                    usage({ inputTokens: 1, outputTokens: 1, totalTokens: 2 }),
+                ));
+            },
+        ));
+    }
+    expect(await foldUsageLifetime({
+        sessionDirectory,
+        sessionId: "many-parent",
+        includeSubagents: true,
+    })).toEqual({
+        inputTokens: childCount + 1_000,
+        outputTokens: childCount + 100,
+        calls: childCount + 1,
+        compactions: 0,
+    });
+});
+
+test("lifetime counts compactions without billed usage", async () => {
+    const sessionDirectory = tempDir("vera-usage-lifetime-compact-");
+    const path = join(sessionDirectory, "unbilled.jsonl");
+    const store = await SessionStore.create(path, {
+        sessionId: "unbilled",
+        cwd: "/work/vera",
+        now: () => NOW,
+    });
+    const first = await store.appendMessage(assistant(
+        "openrouter",
+        "anthropic/claude-sonnet-4",
+        usage(),
+    ));
+    appendFileSync(path, `${JSON.stringify({
+        type: "compaction",
+        id: "unbilled-compaction",
+        timestamp: NOW.toISOString(),
+        boundaryMessageId: first.id,
+        firstRetainedMessageId: null,
+        projection: [{ role: "user", content: [{ type: "text", text: "summary" }] }],
+        measured: { inputTokens: 10, estimated: true },
+    })}\n`);
+    expect(await foldUsageLifetime({
+        sessionDirectory,
+        sessionId: "unbilled",
+        includeSubagents: false,
+    })).toEqual({
+        inputTokens: 1_000,
+        outputTokens: 100,
+        calls: 1,
+        compactions: 1,
+    });
+});
+
+test("lifetime follows parent links and skips forks", async () => {
+    const sessionDirectory = tempDir("vera-usage-lifetime-tree-");
+    await writeSession({
+        directory: sessionDirectory,
+        id: "tree-parent",
+        at: NOW,
+        messages: [assistant("openrouter", "anthropic/claude-sonnet-4", usage())],
+    });
+    await writeSession({
+        directory: sessionDirectory,
+        id: "tree-child",
+        at: NOW,
+        parentId: "tree-parent",
+        messages: [assistant("openrouter", "anthropic/claude-sonnet-4", usage())],
+    });
+    const fork = await SessionStore.create(
+        join(sessionDirectory, "tree-fork.jsonl"),
+        {
+            sessionId: "tree-fork",
+            cwd: "/work/vera",
+            origin: { sessionId: "tree-parent", entryId: null, position: "at" },
+            now: () => NOW,
+        },
+    );
+    await fork.appendMessage(assistant(
+        "openrouter",
+        "anthropic/claude-sonnet-4",
+        usage(),
+    ));
+    expect(await foldUsageLifetime({
+        sessionDirectory,
+        sessionId: "tree-parent",
+        includeSubagents: false,
+    })).toMatchObject({ calls: 1 });
+    expect(await foldUsageLifetime({
+        sessionDirectory,
+        sessionId: "tree-parent",
+        includeSubagents: true,
+    })).toMatchObject({ calls: 2 });
+});
+
+test("lifetime is undefined for a missing session and zero for an empty one", async () => {
+    const sessionDirectory = tempDir("vera-usage-lifetime-empty-");
+    expect(await foldUsageLifetime({
+        sessionDirectory,
+        sessionId: "missing",
+        includeSubagents: false,
+    })).toBeUndefined();
+    await SessionStore.create(join(sessionDirectory, "empty.jsonl"), {
+        sessionId: "empty",
+        cwd: "/work/vera",
+        now: () => NOW,
+    });
+    expect(await foldUsageLifetime({
+        sessionDirectory,
+        sessionId: "empty",
+        includeSubagents: false,
+    })).toEqual({ inputTokens: 0, outputTokens: 0, calls: 0, compactions: 0 });
 });
