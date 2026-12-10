@@ -455,6 +455,28 @@ export function hostRestartingBuild(text: string): string | undefined {
     return message?.type === "host_restarting" ? message.buildId : undefined;
 }
 
+export interface ProjectSessionAdded {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly title: string;
+}
+
+// A project gained a session on this chat's host. The title is required because the session row that names it
+// arrives with a later poll. Streaming frames skip the full parse unless they could be this one.
+export function projectSessionAdded(text: string): ProjectSessionAdded | undefined {
+    if (!text.includes('"project_session_added"')) return undefined;
+    const value = parseJson(text);
+    if (!isRecord(value) || value.type !== "project_session_added") return undefined;
+    const projectId = str(value.project_id);
+    const sessionId = str(value.session_id);
+    const title = str(value.title);
+    if (projectId === undefined || projectId.length === 0 || sessionId === undefined || sessionId.length === 0) {
+        return undefined;
+    }
+    if (title === undefined || title.length === 0) return undefined;
+    return { projectId, sessionId, title };
+}
+
 export function historyPageRequest(requestId: string, before: string): string {
     return `${JSON.stringify({ type: "history_page", request_id: requestId, before })}\n`;
 }

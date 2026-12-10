@@ -15,6 +15,8 @@ const PAGE = 50;
 export const MAX_PROJECTS = 200;
 export const PROJECT_RELOAD_DEBOUNCE_MS = 1_000;
 export const PROJECT_FOCUS_RELOAD_MS = 30_000;
+// A host event names the project that gained a session, so it needs only enough delay to fold a burst of starts into one reload.
+export const PROJECT_EVENT_RELOAD_MS = 50;
 
 export interface ProjectsState {
     readonly status: "idle" | "loading" | "ready" | "error";
@@ -43,6 +45,7 @@ const EMPTY: ProjectsState = {
 let state = EMPTY;
 let generation = 0;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+let eventReloadTimer: ReturnType<typeof setTimeout> | undefined;
 let lastFocusReload = 0;
 let reloadInFlight = false;
 let reloadRequested = false;
@@ -50,6 +53,23 @@ let reloadAfterCollapse = false;
 let wantedPins = new Set<string>();
 const pinnedLoading = new Set<string>();
 const listeners = new Set<() => void>();
+
+// Keyed by session id because the session poll can list the row after the event opens its tab. Bounded because
+// events are the only writer and the map outlives the project views that read it.
+const eventTitles = new Map<string, string>();
+const MAX_EVENT_TITLES = 100;
+
+export function rememberEventThreadTitle(sessionId: string, title: string): void {
+    if (!eventTitles.has(sessionId) && eventTitles.size >= MAX_EVENT_TITLES) {
+        const oldest = eventTitles.keys().next().value;
+        if (oldest !== undefined) eventTitles.delete(oldest);
+    }
+    eventTitles.set(sessionId, title);
+}
+
+export function eventThreadTitles(): ReadonlyMap<string, string> {
+    return eventTitles;
+}
 
 function set(next: ProjectsState): void {
     state = next;
@@ -218,6 +238,19 @@ export function requestProjectsReload(): void {
     }, PROJECT_RELOAD_DEBOUNCE_MS);
 }
 
+// A host event that a project gained a session. It skips the one-second debounce the session poll uses.
+export function requestProjectSessionReload(): void {
+    if (eventReloadTimer !== undefined) return;
+    eventReloadTimer = setTimeout(() => {
+        eventReloadTimer = undefined;
+        if (reloadTimer !== undefined) {
+            clearTimeout(reloadTimer);
+            reloadTimer = undefined;
+        }
+        reloadProjects();
+    }, PROJECT_EVENT_RELOAD_MS);
+}
+
 // Focus also returns from an embedded page, so a focus reload is allowed only once every 30 seconds.
 export function requestFocusProjectsReload(now = Date.now()): void {
     if (now - lastFocusReload < PROJECT_FOCUS_RELOAD_MS) return;
@@ -235,6 +268,11 @@ export function collapseProjects(): void {
     if (reloadTimer !== undefined) {
         clearTimeout(reloadTimer);
         reloadTimer = undefined;
+        reloadAfterCollapse = true;
+    }
+    if (eventReloadTimer !== undefined) {
+        clearTimeout(eventReloadTimer);
+        eventReloadTimer = undefined;
         reloadAfterCollapse = true;
     }
     if (reloadInFlight || reloadRequested) {
@@ -268,12 +306,17 @@ export function resetProjects(): void {
         clearTimeout(reloadTimer);
         reloadTimer = undefined;
     }
+    if (eventReloadTimer !== undefined) {
+        clearTimeout(eventReloadTimer);
+        eventReloadTimer = undefined;
+    }
     reloadInFlight = false;
     reloadRequested = false;
     reloadAfterCollapse = false;
     lastFocusReload = 0;
     wantedPins = new Set();
     pinnedLoading.clear();
+    eventTitles.clear();
     set({ ...EMPTY, pinnedProjects: state.pinnedProjects });
 }
 

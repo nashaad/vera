@@ -9,7 +9,8 @@ import type { SessionRow } from "../protocol/sessions.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { syncProjectForRoute } from "./open.ts";
-import { useLoadedProjects } from "./store.ts";
+import { useProjectSessionEvents } from "./sessionEvents.ts";
+import { eventThreadTitles, useLoadedProjects } from "./store.ts";
 import { clearProjectView, refreshProjectView, useProjectView } from "./selection.ts";
 import type { ProjectRowLookup } from "./threadRows.ts";
 
@@ -38,6 +39,7 @@ function rowsForSync(layout: ResolvedLayout, chats: ReadonlyMap<string, ChatEntr
 // Keeps the fixed project tabs tied to the center: they show while the coordinator chat is there, and a
 // session route opened from the list, search, recents or a restored tab opens its project the same way.
 export function ProjectViewSync() {
+    useProjectSessionEvents();
     const { layout, dispatch } = useWorkbench();
     const router = useRouter();
     const { connection } = useViewEnvironment();
@@ -62,6 +64,7 @@ export function ProjectViewSync() {
             rows: rowsForSync(layout, chats, sessionRows ?? []),
             chats,
             view: stored,
+            threadTitles: eventThreadTitles(),
         });
         // A thread opened from outside its project leaves the coordinator in the center, so the page follows it.
         const route = router.route;

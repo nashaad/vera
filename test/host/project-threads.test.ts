@@ -80,6 +80,7 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
     let failAddSession = false;
     let failSetValues = false;
     const hostLogs: { type: string; level: string; session_id?: string; message?: string }[] = [];
+    const projectSessionEvents: { projectId: string; sessionId: string; title: string }[] = [];
     let coordinatorStore: SessionStore;
 
     const projectRequest = async (
@@ -225,6 +226,9 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
         agents,
         options: {
             projectRequest,
+            onProjectSessionAdded: (projectId: string, sessionId: string, title: string) => {
+                projectSessionEvents.push({ projectId, sessionId, title });
+            },
             hostLog: (entry: { type: string; level: string; session_id?: string; message?: string }) => {
                 hostLogs.push(entry);
             },
@@ -298,6 +302,7 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
         order,
         requestSignals,
         hostLogs,
+        projectSessionEvents,
         attachCalls,
         registry: registry as unknown as AgentRegistry,
         projectRequest,
@@ -525,6 +530,32 @@ test("@core start_thread adds the thread, grants its plan, and sends forwarded w
         { tool: "edit", verb: "write", path: payload.plan_path },
         { tool: "write", verb: "write", path: payload.plan_path },
     ]);
+});
+
+test("@core start_thread announces the new thread to its project", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(false);
+    const threadId = (JSON.parse(result.output) as { thread_id: string }).thread_id;
+    expect(h.projectSessionEvents).toEqual([{ projectId: h.coordinatorId, sessionId: threadId, title: "Crow fix" }]);
+});
+
+test("@core a start_thread that fails announces no thread", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    h.setBeforeSend(() => { throw new Error("send failed"); });
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "start_thread",
+        title: "Crow fix",
+        brief: "Do the work.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(true);
+    expect(h.projectSessionEvents).toEqual([]);
 });
 
 test("@core start_thread keeps the description path directly below the brief", async () => {

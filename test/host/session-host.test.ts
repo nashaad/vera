@@ -826,3 +826,20 @@ test("@core workers skip replaced and missing plugin packages but load unchanged
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("@core the session host publishes a project session through the handlers' subscription", async () => {
+    const home = await mkdtemp(join(tmpdir(), "vera-session-host-project-sessions-"));
+    let opened: Awaited<ReturnType<typeof openSessionHost>> | undefined;
+    try {
+        opened = await openSessionHost(home);
+        const seen: { project_id: string; session_id: string; title: string }[] = [];
+        const stop = opened.host.handlers.subscribeProjectSessions((added) => seen.push(added));
+        opened.host.registry.options.onProjectSessionAdded!("project-1", "thread-1", "Crow fix");
+        stop();
+        opened.host.registry.options.onProjectSessionAdded!("project-1", "thread-2", "Gate fix");
+        expect(seen).toEqual([{ project_id: "project-1", session_id: "thread-1", title: "Crow fix" }]);
+    } finally {
+        await opened?.close();
+        await rm(home, { recursive: true, force: true });
+    }
+});

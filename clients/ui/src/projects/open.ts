@@ -13,16 +13,18 @@ import { markProjectSeen, markThreadSeen } from "./threadSeen.ts";
 
 export interface ProjectOpenHost extends ChatTabHost {}
 
-function chatTitle(project: ProjectSummary, session: ProjectSessionRef, row: SessionRow | undefined): string {
+function chatTitle(project: ProjectSummary, session: ProjectSessionRef, row: SessionRow | undefined, eventTitle?: string): string {
     if (row?.name !== undefined && row.name !== "") return row.name;
-    return session.role === "coordinator" ? project.title : shortProjectSessionId(session.id);
+    if (session.role === "coordinator") return project.title;
+    // The session row can lag the start event; the event carries the title the started thread was given.
+    return eventTitle !== undefined && eventTitle !== "" ? eventTitle : shortProjectSessionId(session.id);
 }
 
-function chatSeed(project: ProjectSummary, session: ProjectSessionRef, row: SessionRow | undefined): ChatSeed {
+function chatSeed(project: ProjectSummary, session: ProjectSessionRef, row: SessionRow | undefined, title?: string): ChatSeed {
     return {
         kind: "session",
         agentId: session.id,
-        title: chatTitle(project, session, row),
+        title: title ?? chatTitle(project, session, row),
         folder: row?.workspace === undefined || row.workspace === "" ? undefined : row.workspace,
         chat: row?.chat ?? false,
     };
@@ -90,25 +92,27 @@ export function openProject(
 // A thread opens its chat beside the coordinator; the center never leaves the coordinator.
 export function openProjectThread(
     host: ProjectOpenHost, project: ProjectSummary, thread: ProjectSessionRef, rows: ProjectRowLookup,
-    known: readonly ProjectSummary[] = knownProjects(),
+    known: readonly ProjectSummary[] = knownProjects(), threadTitles?: ReadonlyMap<string, string>,
 ): void {
     const coordinator = openProjectLayout(host, project, rows, false, known);
     if (coordinator === undefined) return;
-    showProjectThread(host, project, coordinator, thread, rows);
+    showProjectThread(host, project, coordinator, thread, rows, threadTitles);
 }
 
 // Adds a thread's chat to the right pane and follows it, leaving the rest of the open project's layout alone.
 function showProjectThread(
-    host: ProjectOpenHost, project: ProjectSummary, coordinator: ProjectSessionRef, thread: ProjectSessionRef, rows: ProjectRowLookup,
+    host: ProjectOpenHost, project: ProjectSummary, coordinator: ProjectSessionRef, thread: ProjectSessionRef,
+    rows: ProjectRowLookup, threadTitles?: ReadonlyMap<string, string>,
 ): void {
     markThreadSeen(thread.id, Date.now());
     const row = rows.get(thread.id);
-    const seed = chatSeed(project, thread, row);
+    const title = chatTitle(project, thread, row, threadTitles?.get(thread.id));
+    const seed = chatSeed(project, thread, row, title);
     const match = findChatTab(host, seed.agentId);
     const tab = match === undefined ? openChatTab(host, seed, "rightPane") : match.tab;
     if (match !== undefined && match.area === "center") host.dispatch({ type: "moveTabToPane", tab: match.tab, area: "rightPane" });
     if (tab !== undefined) host.dispatch({ type: "activateTab", tab });
-    selectProjectThread(coordinator.id, thread.id, chatTitle(project, thread, row));
+    selectProjectThread(coordinator.id, thread.id, title);
 }
 
 // A session opened outside a project leaves it: a chat sitting in the right pane takes the center, and the
@@ -136,6 +140,8 @@ export interface ProjectRouteSync {
     readonly rows: ProjectRowLookup;
     readonly chats: ReadonlyMap<string, { readonly agentId: string }>;
     readonly view: ProjectView | undefined;
+    // Title from a project-session event, keyed by session id, for a thread whose row the poll has not listed yet.
+    readonly threadTitles?: ReadonlyMap<string, string>;
 }
 
 export type ProjectRouteResult =
@@ -148,7 +154,7 @@ export type ProjectRouteResult =
 // session leaves the project. ProjectViewSync calls this on every loaded-projects change too, which is the
 // refresh after the host lists a new session, so a thread the coordinator starts is seen without a route change.
 export function syncProjectForRoute(input: ProjectRouteSync): ProjectRouteResult {
-    const { host, route, projects, rows, chats, view } = input;
+    const { host, route, projects, rows, chats, view, threadTitles } = input;
     if (route.kind !== "session") return { kind: "none" };
     const center = host.layout.panes.center.activeTab;
     const centerAgent = center === undefined ? undefined : chats.get(center.id)?.agentId ?? center.session?.agentId;
@@ -164,7 +170,7 @@ export function syncProjectForRoute(input: ProjectRouteSync): ProjectRouteResult
                 // without touching other tabs or the panel, and the baseline takes it so the next refresh skips it.
                 const started = unseenProjectThreads(view, project);
                 host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
-                for (const thread of started) showProjectThread(host, project, coordinator, thread, rows);
+                for (const thread of started) showProjectThread(host, project, coordinator, thread, rows, threadTitles);
                 if (started.length > 0) rememberProjectThreads(project);
             }
             return { kind: "coordinator", project };
@@ -176,11 +182,13 @@ export function syncProjectForRoute(input: ProjectRouteSync): ProjectRouteResult
         if (thread === undefined || coordinator === undefined) continue;
         const open = view?.project.id === project.id && view.coordinatorId === coordinator.id && centerAgent === coordinator.id;
         if (open) {
-            showOrOpenChatTab(host, chatSeed(project, thread, rows.get(thread.id)), "rightPane");
-            selectProjectThread(coordinator.id, thread.id, chatTitle(project, thread, rows.get(thread.id)));
+            const row = rows.get(thread.id);
+            const title = chatTitle(project, thread, row, threadTitles?.get(thread.id));
+            showOrOpenChatTab(host, chatSeed(project, thread, row, title), "rightPane");
+            selectProjectThread(coordinator.id, thread.id, title);
             host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
         } else {
-            openProjectThread(host, project, thread, rows, withKnownProjects(projects));
+            openProjectThread(host, project, thread, rows, withKnownProjects(projects), threadTitles);
         }
         return { kind: "thread", project, coordinator };
     }

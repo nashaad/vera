@@ -47,6 +47,7 @@ import { buildWorkIndex, type WorkAgentFacts, type WorkIndexSnapshot, type WorkS
 
 import type { CloseAgentOutcome, StartHostServerOptions } from "../server.ts";
 import type { SessionShowHub } from "../session-show.ts";
+import type { ProjectSessionHub } from "../project-sessions.ts";
 import {
     commandSessionPath,
     enrichSessionsWithFacts,
@@ -104,6 +105,7 @@ export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     | "canReplace"
     | "onAgentStartFailure"
     | "subscribeSessionShow"
+    | "subscribeProjectSessions"
     | "scratchDirectory"
 >> {
     readonly createAgent: (...args: Parameters<NonNullable<StartHostServerOptions["createAgent"]>>) => Promise<ResidentAgent>;
@@ -131,6 +133,7 @@ export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
 interface SessionHandlerOptions {
     readonly registry: AgentRegistry;
     readonly showHub: SessionShowHub;
+    readonly projectSessions: ProjectSessionHub;
     readonly extensions: ExtensionRegistry;
     /** Projects requests are refused with the off message unless this is true. */
     readonly projectsEnabled?: boolean;
@@ -286,6 +289,7 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
     return {
         scratchDirectory: (id) => sessionScratchDir(id, registry.options.home),
         subscribeSessionShow: options.showHub.subscribe,
+        subscribeProjectSessions: options.projectSessions.subscribe,
         blockParts: sessionBlocks,
         rememberStored(summary) {
             if (!storedSessionIndex.has(summary.id)) storedSessionIndex.set(summary.id, summary);
