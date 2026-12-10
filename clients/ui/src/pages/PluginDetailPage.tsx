@@ -51,7 +51,7 @@ function loginStatusText(login: McpLoginState | undefined): string {
     }
     switch (login.status) {
         case "renewing":
-            return "Slack is signed in. The session expires soon and Vera renews it when used.";
+            return "Slack sign-in has expired. Vera renews it the next time it uses Slack.";
         case "expired":
             return "Slack rejected the saved sign-in. Sign in again.";
         case "unreachable":
@@ -208,7 +208,9 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
                 setLogin({ signedIn: false });
                 setReport({
                     ok: true,
-                    message: "Signed out. Vera is reconnecting without the token. Slack keeps it valid until it expires; revoke Vera in Slack to end it sooner.",
+                    message: result.revoked === true
+                        ? "Signed out. Vera revoked the sign-in at Slack and is reconnecting."
+                        : "Signed out. Vera deleted the saved token. Slack keeps it valid until it expires; revoke Vera in Slack to end it sooner.",
                 });
                 bridge.reconnect();
             } else {
