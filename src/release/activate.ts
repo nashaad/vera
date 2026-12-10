@@ -140,7 +140,7 @@ function writeRelativeReleaseLink(
 // Puts freshly unpacked release files on disk, once, before any link can name them. Without it, a power cut on a
 // filesystem with delayed allocation can leave current pointing at a folder of empty files. Best effort: a missing
 // or slow sync must not block the update.
-export function flushFilesystems(platform: NodeJS.Platform = process.platform): void {
+export function flushFilesystems(platform: string = process.platform): void {
     if (platform === "win32") return;
     spawnSync("sync", [], { stdio: "ignore", timeout: 60_000 });
 }
