@@ -87,6 +87,31 @@ latest_version() {
     echo "$version"
 }
 
+# The check `vera reset` and the update self-check make: --version, then a start of the host in a throwaway home.
+# A build that prints its version but cannot start its host fails here. It runs in a subshell, so nothing leaks out.
+release_starts() (
+    export VERA_NO_FALLBACK=1
+    limited() {
+        seconds=$1
+        shift
+        if command -v timeout >/dev/null 2>&1; then timeout "$seconds" "$@"; return $?; fi
+        "$@" &
+        pid=$!
+        ( sleep "$seconds"; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+        watcher=$!
+        code=0; wait "$pid" || code=$?
+        kill "$watcher" 2>/dev/null || true
+        return "$code"
+    }
+    limited 60 "$1" --version >/dev/null 2>&1 || exit 1
+    check_home=$(mktemp -d "${TMPDIR:-/tmp}/vera-self-check-XXXXXX" 2>/dev/null) || exit 1
+    printf '%s\n' '{"schema_version":1,"provider":"stub","model":"stub-model","approval_mode":"auto","curated_models_url":"","providers":{"stub":{"protocol":"openai-chat","base_url":"http://127.0.0.1:1/v1","credential":"none"}}}' >"$check_home/config.json"
+    ready=$(export VERA_HOME="$check_home"; limited 120 "$1" boot --json 2>/dev/null | tail -n 1) || ready=""
+    (export VERA_HOME="$check_home"; limited 60 "$1" host reset --yes) >/dev/null 2>&1 || true
+    rm -rf "$check_home"
+    case "$ready" in *'"type":"ready"'*) exit 0 ;; *) exit 1 ;; esac
+)
+
 link_release() {
     temporary="$share/.$1.$$"
     rm -f "$temporary"
@@ -600,7 +625,7 @@ fi
 link_release current "$build_id"
 
 # A build that fails its launcher check is undone at once, so the previous build is current again.
-if ! "$share/current/vera" --version >/dev/null 2>&1; then
+if ! release_starts "$share/current/vera"; then
     if [ -n "$previous" ] && [ "$previous" != "$build_id" ]; then
         link_release current "$previous"
     fi
@@ -638,17 +663,15 @@ vera_reset() {
   done
   home="${VERA_HOME:-}"
   if [ -z "$home" ]; then home="${HOME:-}/.vera"; fi
-  export VERA_NO_FALLBACK=1
-  limited() {
-    if command -v timeout >/dev/null 2>&1; then timeout 60 "$@"; return $?; fi
-    "$@" &
-    pid=$!
-    ( sleep 60; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
-    watcher=$!
-    code=0; wait "$pid" || code=$?
-    kill "$watcher" 2>/dev/null || true
-    return "$code"
-  }
+  share=${current_link%/*}
+  holder=""
+  if [ -f "$share/.update.lock" ]; then
+    holder=$(sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' "$share/.update.lock" 2>/dev/null | head -n 1)
+  fi
+  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
+    echo "vera reset: an update is running (process $holder). Wait for it to finish, then run 'vera reset' again. Nothing was changed." >&2
+    exit 1
+  fi
   if [ "$assume_yes" -ne 1 ]; then
     if [ ! -t 0 ]; then echo "vera reset asks before it moves anything. Run it in a terminal, or pass --yes." >&2; exit 1; fi
     printf '%s' "Back up and reset? [y/N] "
@@ -656,7 +679,30 @@ vera_reset() {
     read -r answer || true
     case "$answer" in y|Y|yes|YES) ;; *) echo "Reset cancelled. Nothing changed."; exit 1 ;; esac
   fi
-  starts() { [ -x "$1" ] && limited "$1" --version >/dev/null 2>&1; }
+  export VERA_NO_FALLBACK=1
+  limited() {
+    seconds=$1
+    shift
+    if command -v timeout >/dev/null 2>&1; then timeout "$seconds" "$@"; return $?; fi
+    "$@" &
+    pid=$!
+    ( sleep "$seconds"; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+    watcher=$!
+    code=0; wait "$pid" || code=$?
+    kill "$watcher" 2>/dev/null || true
+    return "$code"
+  }
+  # A build works only when it answers --version and then starts its host in a throwaway home, as the update self-check does.
+  starts() {
+    [ -x "$1" ] || return 1
+    limited 60 "$1" --version >/dev/null 2>&1 || return 1
+    check_home=$(mktemp -d "${TMPDIR:-/tmp}/vera-self-check-XXXXXX" 2>/dev/null) || return 1
+    printf '%s\n' '{"schema_version":1,"provider":"stub","model":"stub-model","approval_mode":"auto","curated_models_url":"","providers":{"stub":{"protocol":"openai-chat","base_url":"http://127.0.0.1:1/v1","credential":"none"}}}' >"$check_home/config.json"
+    ready=$(export VERA_HOME="$check_home"; limited 120 "$1" boot --json 2>/dev/null | tail -n 1)
+    (export VERA_HOME="$check_home"; limited 60 "$1" host reset --yes) >/dev/null 2>&1 || true
+    rm -rf "$check_home"
+    case "$ready" in *'"type":"ready"'*) return 0 ;; *) return 1 ;; esac
+  }
   if starts "$target"; then
     pick_link="$current_link"; pick_name="current"
   elif starts "$known_good"; then
@@ -668,7 +714,7 @@ vera_reset() {
     exit 1
   fi
   for engine in "$target" "$known_good" "$factory"; do
-    if [ -x "$engine" ]; then limited "$engine" host reset --yes >/dev/null 2>&1 || true; fi
+    if [ -x "$engine" ]; then limited 60 "$engine" host reset --yes >/dev/null 2>&1 || true; fi
   done
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   moved=""
@@ -687,6 +733,9 @@ vera_reset() {
   else
     echo "Kept the current build, which starts. Run 'vera' to start."
   fi
+  # An interrupted update's journal would move current again on the next update. Reset has chosen current, so it goes.
+  rm -f "$share/upgrade.json"
+  sync 2>/dev/null || true
   if [ -n "$moved" ]; then echo "Your data was moved to $moved. Nothing was deleted."; fi
   exit 0
 }

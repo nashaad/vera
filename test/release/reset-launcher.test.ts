@@ -23,10 +23,13 @@ import {
     serializeReleaseManifest,
 } from "../../src/release/manifest.ts";
 
-const WORKS = "echo dummy";
+// WORKS answers --version and starts its host (boot prints a ready line), which is what reset checks.
+const WORKS = 'if [ "${1-}" = boot ]; then echo \'{"type":"ready"}\'; exit 0; fi\necho dummy';
 const BROKEN = "exit 3";
+// Answers --version but its host cannot start: the realistic failure that a --version check alone misses.
+const NO_HOST = 'if [ "${1-}" = boot ]; then echo \'{"type":"failed","message":"the annex did not start"}\'; exit 1; fi\necho dummy';
 
-// A release whose launcher answers --version with the given body. BROKEN makes it fail its check.
+// A release whose launcher runs the given body. BROKEN makes it fail its check.
 function writeDummyRelease(prefix: string, buildId: string, body = WORKS): string {
     const root = releaseDirectory(buildId, prefix);
     mkdirSync(root, { recursive: true });
@@ -91,6 +94,36 @@ test("vera reset moves current to known-good when the current build cannot start
     expect(result.status).toBe(0);
     expect(currentIs(prefix, "vera-two")).toBe(true);
     expect(result.stdout).toContain("known-good build");
+});
+
+test("vera reset moves current to known-good when the current build answers --version but cannot start its host", () => {
+    const { prefix, home } = setup({ three: NO_HOST });
+    const result = runReset(prefix, home, ["--yes"]);
+    expect(result.status).toBe(0);
+    expect(currentIs(prefix, "vera-two")).toBe(true);
+    expect(result.stdout).toContain("known-good build");
+});
+
+test("vera reset refuses while an update holds the lock and changes nothing", () => {
+    const { prefix, home } = setup({});
+    writeFileSync(join(veraShareRoot(prefix), ".update.lock"), `${JSON.stringify({ pid: process.pid, token: "t", created_at: new Date().toISOString() })}\n`);
+    const result = runReset(prefix, home, ["--yes"]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("an update is running");
+    expect(existsSync(join(home, "sessions.txt"))).toBe(true);
+    expect(currentIs(prefix, "vera-three")).toBe(true);
+});
+
+test("vera reset ignores a lock left by a process that died and clears a stale update journal", () => {
+    const { prefix, home } = setup({ three: BROKEN });
+    const share = veraShareRoot(prefix);
+    writeFileSync(join(share, ".update.lock"), `${JSON.stringify({ pid: 2147483646, token: "t", created_at: new Date().toISOString() })}\n`);
+    writeFileSync(join(share, "upgrade.json"), "{}\n");
+    const result = runReset(prefix, home, ["--yes"]);
+    expect(result.status).toBe(0);
+    expect(currentIs(prefix, "vera-two")).toBe(true);
+    expect(existsSync(join(share, "upgrade.json"))).toBe(false);
+    expect(readdirSync(share).some((name) => name.includes(".reset."))).toBe(false);
 });
 
 test("vera reset falls back to the factory build when current and known-good cannot start", () => {

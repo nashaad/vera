@@ -26,7 +26,8 @@ function fakeTarball(root: string, buildId: string): string {
     const release = join(stage, buildId);
     mkdirSync(release, { recursive: true });
     writeFileSync(join(release, "manifest.json"), `{"build_id":"${buildId}"}\n`);
-    writeFileSync(join(release, "vera"), `#!/bin/sh\necho ${buildId}\n`);
+    // Answers --version and starts a host the way install.sh and reset check: boot prints a ready line.
+    writeFileSync(join(release, "vera"), `#!/bin/sh\nif [ "\${1-}" = boot ]; then echo '{"type":"ready"}'; exit 0; fi\necho ${buildId}\n`);
     chmodSync(join(release, "vera"), 0o755);
     const tarball = join(root, `${buildId}.tar.gz`);
     const tar = Bun.spawnSync(["tar", "-czf", tarball, "-C", stage, buildId]);
