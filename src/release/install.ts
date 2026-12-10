@@ -1,5 +1,6 @@
 import {
     activateRelease,
+    collectReleases,
     recoverCurrentJunction,
     repointKnownGoodLink,
     removeRollbackLink,
@@ -76,23 +77,27 @@ const startHostForInstall: StartHost = (releaseRoot, recorder) =>
 // Makes the release current and proves it starts. A build that fails its check is undone at once, so the previous build and its rollback pin come back.
 function activateChecked(releaseRoot: string, buildId: string, prefix: string, fromBuildId: string | null): void {
     const previousRollback = rollbackReleaseBuildId(prefix);
-    activateRelease(releaseRoot, prefix);
+    // Garbage collection waits until the outcome is known. Otherwise a restore could delete the known-good build it needs.
+    activateRelease(releaseRoot, prefix, {}, { collect: false });
     exitAt("install:activated");
     const problem = smokeCheckRelease(releaseRoot);
     if (problem === undefined) {
         // The build this one replaced ran fine, so it is the known-good fallback until the next update.
         repointKnownGoodLink(fromBuildId ?? buildId, prefix);
+        collectReleases(prefix);
         return;
     }
     if (fromBuildId !== null) {
-        activateRelease(releaseDirectory(fromBuildId, prefix), prefix);
+        activateRelease(releaseDirectory(fromBuildId, prefix), prefix, {}, { collect: false });
         if (previousRollback !== undefined && previousRollback !== buildId) {
             repointRollbackLink(previousRollback, prefix);
         } else {
             removeRollbackLink(prefix);
         }
+        collectReleases(prefix);
         throw new Error(`Vera ${buildId} did not start (${problem}). The previous build is current again; nothing else changed.`);
     }
+    collectReleases(prefix);
     throw new Error(`Vera ${buildId} did not start (${problem}). No earlier build is installed to return to.`);
 }
 

@@ -132,3 +132,21 @@ test("activation collects an old release after switching links", () => {
         rmSync(prefix, { recursive: true, force: true });
     }
 });
+
+test("a restore with keepKnownGood leaves known-good on the build that last passed", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-keep-known-good-"));
+    try {
+        const a = writeDummyRelease(prefix, "vera-aaaa");
+        const b = writeDummyRelease(prefix, "vera-bbbb");
+        activateRelease(a, prefix, {}, { collect: false });
+        activateRelease(b, prefix, {}, { collect: false });
+        // known-good is now a, the build b replaced.
+        expect(rollbackReleaseBuildId(prefix)).toBe("vera-aaaa");
+        // b fails and the host restores a. known-good must stay a, not move to the failed b.
+        activateRelease(a, prefix, {}, { keepKnownGood: true, collect: false });
+        expect(rollbackReleaseBuildId(prefix)).toBe("vera-aaaa");
+        expect(readlinkSync(currentSymlinkPath(prefix))).toBe(join("releases", "vera-aaaa"));
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});

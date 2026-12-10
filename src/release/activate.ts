@@ -44,10 +44,18 @@ export function recoverCurrentJunction(
     }
 }
 
+export interface ActivateOptions {
+    // A restore after a failed build keeps known-good as it was: the build being left never passed its check.
+    readonly keepKnownGood?: boolean;
+    // false defers garbage collection, so the caller can run it once the outcome is known (see collectReleases).
+    readonly collect?: boolean;
+}
+
 export function activateRelease(
     releaseRoot: string,
     prefix = defaultInstallPrefix(),
     gcOptions: GcOptions = {},
+    options: ActivateOptions = {},
 ): void {
     const manifest = readStampedRelease(releaseRoot);
     const expected = releaseDirectory(manifest.build_id, prefix);
@@ -65,7 +73,7 @@ export function activateRelease(
     // current moves first, so known-good never names the build that is still current during a crash window.
     writeRelativeReleaseLink(currentSymlinkPath(prefix), manifest.build_id, share);
     exitAt("activate:current-linked");
-    if (previous !== undefined && previous !== manifest.build_id) {
+    if (!options.keepKnownGood && previous !== undefined && previous !== manifest.build_id) {
         writeRelativeReleaseLink(rollbackSymlinkPath(prefix), previous, share);
     }
     exitAt("activate:rollback-linked");
@@ -74,6 +82,11 @@ export function activateRelease(
     }
     writeLauncher(prefix);
     exitAt("activate:launcher-written");
+    if (options.collect !== false) collectReleases(prefix, gcOptions);
+}
+
+// Removes releases no link, the newest few, or a running host still needs.
+export function collectReleases(prefix = defaultInstallPrefix(), gcOptions: GcOptions = {}): void {
     try {
         gcReleases(prefix, { ...gcOptions, onHeld: (reason) => console.error(`Release GC: ${reason}`) });
     } catch (error) {
