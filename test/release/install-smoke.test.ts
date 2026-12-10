@@ -83,6 +83,32 @@ describe("a new release is checked before it is kept", () => {
         expect(oldRoot).toBeDefined();
     });
 
+    test("the check runs before current moves, so a crash during it leaves the old build current", async () => {
+        const { prefix } = prefixWithOldRelease(root);
+        const newRoot = releaseDirectory("vera-new", prefix);
+        writeVerifiableRelease(newRoot, "vera-new", "0.1.0-alpha.3");
+        let currentDuringCheck: string | undefined;
+        let checkedRoot: string | undefined;
+
+        await installRelease({
+            prefix,
+            pack: async () => ({ releaseRoot: newRoot, manifest: readStampedRelease(newRoot) }),
+            verify: () => {},
+            readLiveHost: async () => undefined,
+            report: () => {},
+            selfCheck: (releaseRoot) => {
+                currentDuringCheck = currentReleaseBuildId(prefix);
+                checkedRoot = releaseRoot;
+                return undefined;
+            },
+        });
+
+        expect(currentDuringCheck).toBe("vera-old");
+        expect(checkedRoot).toBe(newRoot);
+        expect(currentReleaseBuildId(prefix)).toBe("vera-new");
+        expect(rollbackReleaseBuildId(prefix)).toBe("vera-old");
+    });
+
     test("a build that fails its check never becomes factory, even on an install that had none", async () => {
         const { prefix } = prefixWithOldRelease(root);
         // An install from before factory existed has no factory link yet.

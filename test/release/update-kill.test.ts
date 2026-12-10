@@ -31,6 +31,7 @@ const UPDATE_STEPS = [
     "update:release-staged",
     "update:package-staged",
     "update:before-switch",
+    "install:checked",
     "shell:placed",
     "activate:start",
     "activate:rollback-linked",
