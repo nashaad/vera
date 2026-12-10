@@ -141,16 +141,36 @@ export function openListedPage(host: PageHost, page: AnnexPage, path: string, ca
     return true;
 }
 
-export function openAnnexPath(host: PageHost, page: AnnexPage, path: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId): string | undefined {
+export function openAnnexPath(host: PageHost, page: AnnexPage, path: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId, reload = false): string | undefined {
     const center = centerTab(host, path);
     if (center !== undefined) {
+        if (reload) {
+            pageTabs.show(center, path);
+            pageTabs.reload(center);
+        }
         host.dispatch({ type: "activateTab", tab: center });
         return center;
     }
     const same = matchingTab(host, path);
     if (same !== undefined) {
+        if (reload) {
+            pageTabs.show(same.id, path);
+            pageTabs.reload(same.id);
+        }
         host.dispatch({ type: "activateTab", tab: same.id });
         return same.id;
+    }
+    if (reload) {
+        const reusable = [...host.layout.panes.center.tabs, ...host.layout.panes.rightPane.tabs].find((tab) => {
+            const shown = shownPath(tab);
+            return tab.item === undefined && shown !== undefined && pageFramePath(shown) === page.path;
+        });
+        if (reusable !== undefined) {
+            pageTabs.show(reusable.id, path);
+            pageTabs.reload(reusable.id);
+            host.dispatch({ type: "activateTab", tab: reusable.id });
+            return reusable.id;
+        }
     }
     const own = findContainer(host.layout, pageKindId(page.path));
     if (own !== undefined && own.shown && own.location === "rightPane") {

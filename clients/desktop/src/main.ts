@@ -30,6 +30,7 @@ import type {
     PluginInstallPreviewResult,
     PluginInstallResult,
     SyncSidekickResult,
+    UsageLifetimeResult,
 } from "../../ui/src/protocol/bridge.ts";
 import { NO_PINS } from "../../ui/src/protocol/pins.ts";
 import { NO_SESSION_TAGS, isSessionTagId, isSessionTagColor, parseSessionIcon, setTagColor, setTagIcon } from "../../ui/src/protocol/session-tags.ts";
@@ -88,6 +89,7 @@ import type { GitTaskReply } from "../../shared/git-wire.ts";
 import { HostPipe } from "./host-pipe.ts";
 import { messageSessions, messageSessionsArguments, messageSessionsOrigin, socketExchange } from "./message-sessions.ts";
 import { requestContextReport } from "./context-report.ts";
+import { readUsageLifetime } from "./usage-lifetime.ts";
 import { LayoutStore, layoutPath } from "./layout-store.ts";
 import { ASSIGNMENT_TASK_FILE, ASSIGNMENT_TASK_SERVICE, changeArgument, parseAssignmentTaskReply, type AssignmentTask } from "./model-assignments/task-protocol.ts";
 import { modelArgument, providerArgument } from "./model-arguments.ts";
@@ -911,6 +913,20 @@ ipcMain.handle(
 ipcMain.handle(CHANNELS.contextReport, async (event, agentId: unknown, request: unknown) => {
     if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || hostSocketPath === undefined) return { ok: false, kind: "unavailable" };
     return requestContextReport(socketExchange(hostSocketPath), agentId, request);
+});
+ipcMain.handle(CHANNELS.usageLifetime, async (event, agentId: unknown, includeSubagents: unknown): Promise<UsageLifetimeResult> => {
+    if (
+        !fromWindow(event)
+        || event.senderFrame !== event.sender.mainFrame
+        || typeof agentId !== "string"
+        || agentId.length === 0
+        || agentId.length > MAX_AGENT_ID_CHARS
+        || typeof includeSubagents !== "boolean"
+        || hostSocketPath === undefined
+    ) {
+        return { ok: false, reason: "The session totals are not available." };
+    }
+    return readUsageLifetime(hostSocketPath, agentId, includeSubagents);
 });
 ipcMain.handle(CHANNELS.messageSessions, async (event, ids: unknown, text: unknown, origin: unknown) => {
     if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || !messageSessionsArguments(ids, text) || typeof text !== "string" || !messageSessionsOrigin(origin) || hostSocketPath === undefined) {

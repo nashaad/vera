@@ -13,13 +13,14 @@ import { CORE_CONTAINERS, registerCoreContributions, registerPaneKind } from "..
 const board: AnnexPage = { label: "Board", path: "/x/vera.crow/board", extensionId: "vera.crow", pageId: "board", pane: true, preferredArea: "center" };
 const inspector: AnnexPage = { label: "Inspector", path: "/x/vera.crow/inspector", extensionId: "vera.crow", pageId: "inspector", preferredArea: "rightPane" };
 const notes: AnnexPage = { label: "Notes", path: "/x/vera.notes/notes", extensionId: "vera.notes", pageId: "notes", pane: true };
+const usage: AnnexPage = { label: "Usage", path: "/usage", pane: true, preferredArea: "rightPane" };
 
 afterEach(() => pageTabs.reset());
 
 function harness(initial: LayoutState = defaultLayout()) {
     const registry = new ContributionRegistry();
     registerCoreContributions(registry);
-    for (const kind of pageKinds([board, inspector, notes])) registerPaneKind(registry, kind);
+    for (const kind of pageKinds([board, inspector, notes, usage])) registerPaneKind(registry, kind);
     let state = initial;
     const host: PageHost & { layout: ResolvedLayout; state(): LayoutState } = {
         layout: resolveLayout(state, registry.snapshot()),
@@ -153,6 +154,25 @@ test("@core the shared page-kind limit spans both panes and still permits reuse"
     expect(openListedPage(host, notes, `${notes.path}?note=two`, undefined, "rightPane")).toBe(true);
     expect(host.state().panes.center.active).toBe("two");
     expect(host.state().panes.center.tabs).toHaveLength(2);
+    expect(host.state().panes.rightPane.tabs).toHaveLength(1);
+});
+
+test("@core reloading a page restores its exact address in the same tab", () => {
+    const host = harness();
+    const exact = `${usage.path}?session=s&window=all`;
+    const id = openAnnexPath(host, usage, exact)!;
+    expect(areaOf(host, id)).toBe("rightPane");
+    const before = pageTabs.reloadCount(id);
+
+    // The page changed its own window while the tab kept the old address.
+    expect(openAnnexPath(host, usage, exact, undefined, undefined, true)).toBe(id);
+    expect(pageTabs.reloadCount(id)).toBe(before + 1);
+    expect(host.state().panes.rightPane.tabs).toHaveLength(1);
+
+    pageTabs.show(id, `${usage.path}?window=7d`);
+    expect(openAnnexPath(host, usage, exact, undefined, undefined, true)).toBe(id);
+    expect(pageTabs.get(id)).toBe(exact);
+    expect(pageTabs.reloadCount(id)).toBe(before + 2);
     expect(host.state().panes.rightPane.tabs).toHaveLength(1);
 });
 

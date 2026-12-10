@@ -14,18 +14,20 @@ interface PageFrameProps {
     readonly allowUnlisted?: boolean;
     readonly visible?: boolean;
     readonly center?: boolean;
+    readonly restart?: number;
 }
 
 // One extension page in a frame with Reload and Open in your browser. The right pane and the main area both draw it.
-export function PageFrame({ path, shown = path, allowUnlisted = false, visible = false, center = false }: PageFrameProps) {
+export function PageFrame({ path, shown = path, allowUnlisted = false, visible = false, center = false, restart = 0 }: PageFrameProps) {
     const { annex: liveAnnex, retainedAnnex, annexFailure, suspended, generation } = usePageLinks();
     const annex = liveAnnex ?? retainedAnnex;
     const [round, setRound] = useState(0);
+    const reloadCount = round + restart;
     const page = annex === undefined ? undefined : pageAt(shown, annex.pages);
     const available = allowUnlisted || page?.path === path;
     const mounted = useRef<string | undefined>(undefined);
     const identity = annex !== undefined && page?.path === path && page.extensionId !== undefined
-        ? JSON.stringify([annex.url, page.extensionId, page.pageId, path, shown, round, generation])
+        ? JSON.stringify([annex.url, page.extensionId, page.pageId, path, shown, reloadCount, generation])
         : undefined;
     const keeping = suspended && identity !== undefined && mounted.current === identity;
     useLayoutEffect(() => {
@@ -63,7 +65,7 @@ export function PageFrame({ path, shown = path, allowUnlisted = false, visible =
                 </div>
             ) : null}
             {annex !== undefined && (suspended ? keeping : available) ? (
-                <AnnexFrame key={`${generation}:${page?.extensionId ?? ""}:${page?.pageId ?? ""}`} annex={annex} entry={shown} title={page?.label ?? shown} round={round}
+                <AnnexFrame key={`${generation}:${page?.extensionId ?? ""}:${page?.pageId ?? ""}`} annex={annex} entry={shown} title={page?.label ?? shown} round={reloadCount}
                     path={path} visible={visible && !suspended} suspended={suspended} center={center}
                     eligible={page?.path === path || path === "/usage" || path === "/runs"} />
             ) : null}

@@ -13,9 +13,11 @@ interface PageLinks {
     readonly generation: number;
     readonly annexFailure: string | undefined;
     readonly open: (link: AnnexLink) => string | undefined;
+    // Reuses the page's tab and remounts it at the link's exact address.
+    readonly openExact: (link: AnnexLink) => string | undefined;
 }
 
-const PageLinksContext = createContext<PageLinks>({ annex: undefined, retainedAnnex: undefined, annexFailure: undefined, suspended: false, generation: 0, open: () => undefined });
+const PageLinksContext = createContext<PageLinks>({ annex: undefined, retainedAnnex: undefined, annexFailure: undefined, suspended: false, generation: 0, open: () => undefined, openExact: () => undefined });
 
 export function usePageLinks(): PageLinks {
     return useContext(PageLinksContext);
@@ -27,7 +29,8 @@ export function PageLinksProvider({ annex, annexFailure, suspended = false, gene
     const latest = useRef(workbench);
     latest.current = workbench;
     const open = useCallback((link: AnnexLink) => openAnnexPath(latest.current, link.page, link.path), []);
-    const value = useMemo(() => ({ annex: suspended ? undefined : annex, retainedAnnex: suspended ? annex : undefined, annexFailure, suspended, generation, open }), [annex, annexFailure, suspended, generation, open]);
+    const openExact = useCallback((link: AnnexLink) => openAnnexPath(latest.current, link.page, link.path, undefined, undefined, true), []);
+    const value = useMemo(() => ({ annex: suspended ? undefined : annex, retainedAnnex: suspended ? annex : undefined, annexFailure, suspended, generation, open, openExact }), [annex, annexFailure, suspended, generation, open, openExact]);
     return <PageLinksContext.Provider value={value}>{children}</PageLinksContext.Provider>;
 }
 

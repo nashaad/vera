@@ -14,12 +14,15 @@ import {
     type AnnexRoute,
 } from "./routes.ts";
 import {
+    foldUsageLifetime,
     foldUsageReport,
     foldUsageSessionDetail,
+    UsageLifetimeCache,
     isUsageWindowId,
     type UsageReport,
     type UsageWindowId,
 } from "./usage-report.ts";
+import { isUsageSessionId } from "./usage-ids.ts";
 
 export interface AnnexServer {
     readonly url: string;
@@ -130,6 +133,7 @@ function usageRoutes(
     fold: (window: UsageWindowId) => Promise<UsageReport>,
 ): readonly AnnexRoute[] {
     const readLimits = options.readSubscriptionLimits ?? subscriptionReader(options.authStoragePath);
+    const lifetimeCache = new UsageLifetimeCache();
     return [
         exactRoute("/usage", () => new Response(assets.html, {
             headers: { "content-type": "text/html; charset=utf-8" },
@@ -150,6 +154,30 @@ function usageRoutes(
             }
             const report = await fold(raw);
             return Response.json(report, {
+                headers: { "cache-control": "no-store" },
+            });
+        }),
+        exactRoute("/api/usage/lifetime", async ({ url }) => {
+            const sessionId = url.searchParams.get("session");
+            if (!isUsageSessionId(sessionId)) {
+                return Response.json(
+                    { error: "unknown session" },
+                    { status: 400 },
+                );
+            }
+            const lifetime = await foldUsageLifetime({
+                sessionDirectory: options.sessionDirectory,
+                sessionId,
+                includeSubagents: url.searchParams.get("subagents") === "1",
+                cache: lifetimeCache,
+            });
+            if (lifetime === undefined) {
+                return Response.json(
+                    { error: "unknown session" },
+                    { status: 404 },
+                );
+            }
+            return Response.json(lifetime, {
                 headers: { "cache-control": "no-store" },
             });
         }),

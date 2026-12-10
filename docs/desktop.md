@@ -1790,6 +1790,17 @@ through these refreshes. Paging changes it as you ask, collapsing releases it,
 and the turn ending returns it to the first page. Context changes during a turn
 are read about once a second, with one more read when the turn ends.
 
+Below the Context section, Session lifetime shows the open session's Input
+tokens, Output tokens, Model calls and Compactions, read from its session file.
+Input includes cached and cache-write tokens. The counters cover recorded turns
+and compactions, not the current measurement. Include subagents starts off;
+turning it on adds the sessions this one launched, but not forks. Open Usage
+opens the conversation's Usage detail with All selected. The totals are read
+when the tab opens, when a turn ends and when the toggle or session changes. A
+session with no calls shows zeros, and a failed read says the totals are
+unavailable. When the Context section is expanded, Compact session stays below
+the lifetime rows and follows the section's collapse behavior.
+
 The session menu (the `…` button) has:
 
 - `Copy Conversation`, which copies the loaded conversation as Markdown.

@@ -41,6 +41,7 @@ import type {
     SessionSearchRequest,
     SessionSearchResult,
     SessionPane,
+    UsageLifetimeResult,
 } from "../../ui/src/protocol/bridge.ts";
 import type {
     ArtifactListResult,
@@ -179,6 +180,8 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.messageSessions, sessionIds, text, origin)) as MessageSessionsResult,
     contextReport: async (agentId: string, request: ContextReportRequest) =>
         (await ipcRenderer.invoke(CHANNELS.contextReport, agentId, request)) as ContextReportResult,
+    usageLifetime: async (agentId: string, includeSubagents: boolean) =>
+        (await ipcRenderer.invoke(CHANNELS.usageLifetime, agentId, includeSubagents)) as UsageLifetimeResult,
     branchSession: async (agentId: string, boundaryId: string) =>
         (await ipcRenderer.invoke(CHANNELS.sessionBranch, agentId, boundaryId)) as BranchSessionResult,
     cloneSession: async (agentId: string) =>

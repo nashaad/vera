@@ -162,6 +162,41 @@ test("GET /api/usage?window=7d returns a folded report on loopback", async () =>
     const body = await detail.json() as { session: { id: string }; calls: unknown[] };
     expect(body.session.id).toBe("live");
     expect(body.calls).toHaveLength(1);
+
+});
+
+test("GET /api/usage/lifetime reads exact counters for one session", async () => {
+    const sessionDirectory = tempDir("vera-usage-lifetime-http-");
+    await writeSession(sessionDirectory);
+    const server = await startAnnexServer({ sessionDirectory });
+    servers.push(server);
+
+    const lifetime = await fetch(`${server.url}api/usage/lifetime?session=live`);
+    expect(lifetime.status).toBe(200);
+    expect(lifetime.headers.get("cache-control")).toBe("no-store");
+    expect(await lifetime.json()).toEqual({
+        inputTokens: 1_000,
+        outputTokens: 100,
+        calls: 1,
+        compactions: 0,
+    });
+    const withChildren = await fetch(
+        `${server.url}api/usage/lifetime?session=live&subagents=1`,
+    );
+    expect(await withChildren.json()).toEqual({
+        inputTokens: 1_000,
+        outputTokens: 100,
+        calls: 1,
+        compactions: 0,
+    });
+    const missingLifetime = await fetch(
+        `${server.url}api/usage/lifetime?session=nope`,
+    );
+    expect(missingLifetime.status).toBe(404);
+    const invalidLifetime = await fetch(
+        `${server.url}api/usage/lifetime?session=..%2F..%2Fetc`,
+    );
+    expect(invalidLifetime.status).toBe(400);
 });
 
 test("missing packed assets fail with an explicit path", async () => {

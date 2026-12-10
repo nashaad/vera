@@ -6,7 +6,7 @@ import { chatTabs } from "../chat/store.ts";
 import { CONTENT_AREAS, type PaneTab } from "../layout/model.ts";
 import type { ResolvedContainer } from "../layout/resolve.ts";
 import { GENERIC_PAGE_KIND, pagePathOfKind } from "../pagepane/kinds.ts";
-import { pageTabs, usePageTabPath } from "../pagepane/store.ts";
+import { pageTabs, usePageTabPath, usePageTabReload } from "../pagepane/store.ts";
 import { pageAt } from "../browser/address.ts";
 import { visibleBrowserTab } from "../browser/visibility.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
@@ -330,6 +330,7 @@ function PageContent({ tab, center, visible }: { readonly tab: PaneTab; readonly
     const workbench = useRouter().workbench;
     const route = currentRoute(workbench.router);
     const stored = usePageTabPath(tab.id);
+    const reload = usePageTabReload(tab.id);
     const initial = center && workbench.layout.panes.center.active === tab.id && route.kind === "extension" ? route.path : undefined;
     const kindPath = pagePathOfKind(tab.container);
     const shown = stored ?? initial ?? kindPath;
@@ -367,6 +368,6 @@ function PageContent({ tab, center, visible }: { readonly tab: PaneTab; readonly
     }, [visible, path, tab.id, tab.item?.type, tab.item?.id, workbench.focus]);
     if (path === undefined) return null;
     return <PaneContextScopeContext.Provider value={{ tab: tab.id, view: tab.container }}>
-        <PageFrame path={path} shown={shown} allowUnlisted={generic} visible={visible} center={center} />
+        <PageFrame path={path} shown={shown} allowUnlisted={generic} visible={visible} center={center} restart={reload} />
     </PaneContextScopeContext.Provider>;
 }
