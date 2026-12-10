@@ -80,7 +80,7 @@ test("activateRelease swaps current with a relative symlink", () => {
     }
 });
 
-test("the launcher names pack:release when current is missing", () => {
+test("the launcher says plainly that no working build is installed when current and known-good are both missing", () => {
     const prefix = mkdtempSync(join(tmpdir(), "vera-launcher-missing-"));
     try {
         const first = writeDummyRelease(prefix, "vera-one");
@@ -91,8 +91,8 @@ test("the launcher names pack:release when current is missing", () => {
             stderr: "pipe",
         });
         expect(launched.exitCode).not.toBe(0);
-        expect(launched.stderr.toString()).toMatch(/no activated release/);
-        expect(launched.stderr.toString()).toMatch(/pack:release/);
+        expect(launched.stderr.toString()).toMatch(/no working build is installed/);
+        expect(launched.stderr.toString()).toMatch(/install\.sh/);
         expect(launched.stdout.toString()).toBe("");
     } finally {
         rmSync(prefix, { recursive: true, force: true });
