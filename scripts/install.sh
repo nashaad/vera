@@ -622,6 +622,8 @@ previous=""
 if [ -L "$share/current" ]; then
     previous=$(basename "$(readlink "$share/current")")
 fi
+# The unpacked files reach the disk before current names them, so a power cut cannot leave a folder of empty files.
+sync 2>/dev/null || true
 link_release current "$build_id"
 
 # A build that fails its launcher check is undone at once, so the previous build is current again.

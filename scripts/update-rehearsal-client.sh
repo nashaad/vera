@@ -174,10 +174,10 @@ check_package() {
 }
 # Last JSON line of a file, as a file that `field` can read.
 last_json() { tail -1 "$1" >"$work/last"; echo "$work/last"; }
-# The pair on disk is whole: current and rollback reach releases, no staging or lock is left, and `vera boot --json`
+# The pair on disk is whole: current and known-good reach releases, no staging or lock is left, and `vera boot --json`
 # starts a host on the build current names. Boot leaves that host running.
 no_leftovers() {
-    for partial in "$share/releases/".staging-* "$share/releases/".install-* "$share/".current.* "$share/".rollback.*; do
+    for partial in "$share/releases/".staging-* "$share/releases/".install-* "$share/".current.* "$share/".known-good.* "$share/".rollback.*; do
         [ ! -e "$partial" ] || fail "$1: left $partial behind"
     done
     # A killed run's lock stays until the next update takes it over; one held by a live process is a leftover.
@@ -188,7 +188,8 @@ no_leftovers() {
 whole_pair() {
     cur=$(current_build)
     [ -d "$share/releases/$cur/" ] && [ -d "$share/current/" ] || fail "$1: current does not reach a release"
-    if [ -L "$share/rollback" ] && [ ! -d "$share/rollback/" ]; then fail "$1: the rollback pin dangles"; fi
+    if [ -L "$share/known-good" ] && [ ! -d "$share/known-good/" ]; then fail "$1: the known-good pin dangles"; fi
+    if [ -L "$share/known-good" ] && [ "$(readlink "$share/known-good")" = "$(readlink "$share/current")" ]; then fail "$1: known-good is the current build"; fi
     "$vera" boot --json </dev/null >"$work/boot.out" 2>"$work/boot.err" || { cat "$work/boot.out" "$work/boot.err"; fail "$1: vera boot --json failed"; }
     grep -q '"type":"ready"' "$work/boot.out" || { cat "$work/boot.out"; fail "$1: vera boot --json did not report ready"; }
     tail -1 "$work/boot.out" >"$work/boot.last"
@@ -413,7 +414,7 @@ desktop_update_phase() {
     kill -0 "$old_pid" 2>/dev/null && fail "cold update left the old host running"
     new_build=$(current_build)
     [ "$new_build" != "$old_build" ] || fail "build did not change"
-    [ "$(basename "$(readlink "$share/rollback")")" = "$old_build" ] || fail "rollback pin is not $old_build"
+    [ "$(basename "$(readlink "$share/known-good")")" = "$old_build" ] || fail "known-good pin is not $old_build"
     check_package "$new_build" "$newer"
     check_package "$old_build" "$older"
     check_app
