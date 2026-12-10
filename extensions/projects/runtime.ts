@@ -19,6 +19,10 @@ type ProjectsHandler = (payload: JsonValue | undefined) => JsonValue | Promise<J
 
 export interface ProjectsRuntime {
     handle(name: ProjectsRequestName, payload: JsonValue | undefined): JsonValue | Promise<JsonValue>;
+    // Reads the resolved index at activation, off the first turn's path.
+    start(): void;
+    // Called from the extension's pre-turn hook, outside the request surface.
+    reopenThreadForSession(sessionId: string): boolean;
     dispose(): void;
 }
 
@@ -213,6 +217,12 @@ export function openProjects(profile: string, options: ProjectStoreOptions = {})
     return {
         handle(name, payload) {
             return handlers.get(name)!(payload);
+        },
+        start() {
+            store.start();
+        },
+        reopenThreadForSession(sessionId) {
+            return store.reopenThreadForSession(sessionId);
         },
         dispose() {
             store.dispose();

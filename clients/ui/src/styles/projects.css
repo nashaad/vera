@@ -190,6 +190,79 @@
     white-space: nowrap;
 }
 
+.project-breadcrumb-action {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+}
+
+.project-breadcrumb-resolve {
+    padding: calc(var(--vera-space) * 0.5) calc(var(--vera-space) * 1.5);
+    color: var(--vera-text-dim);
+    font: inherit;
+    background: transparent;
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius-sm);
+    cursor: pointer;
+}
+
+.project-breadcrumb-resolve:hover:not(:disabled) {
+    color: var(--vera-text);
+    background: var(--vera-surface-hover);
+}
+
+.project-breadcrumb-resolve:focus-visible {
+    outline: thin solid var(--vera-focus);
+}
+
+.project-breadcrumb-resolve:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.thread-resolved-bar {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: calc(var(--vera-space) * 3);
+    margin: 0 calc(var(--vera-space) * 4) calc(var(--vera-space) * 2);
+    padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 3);
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-body);
+    background: var(--vera-surface-panel);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius);
+}
+
+.thread-resolved-bar span {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.thread-resolved-reopen {
+    flex: 0 0 auto;
+    padding: calc(var(--vera-space) * 1) calc(var(--vera-space) * 2.5);
+    color: var(--vera-text);
+    font: inherit;
+    background: var(--vera-surface-raised);
+    border: thin solid var(--vera-border);
+    border-radius: var(--vera-radius);
+    cursor: pointer;
+}
+
+.thread-resolved-reopen:hover:not(:disabled) {
+    background: var(--vera-surface-hover);
+}
+
+.thread-resolved-reopen:focus-visible {
+    outline: thin solid var(--vera-focus);
+}
+
+.thread-resolved-reopen:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
 .project-panel {
     display: flex;
     flex: 1 1 0;
@@ -379,6 +452,18 @@
 .thread-row-title {
     color: var(--vera-text);
     font-size: var(--vera-font-size-body);
+}
+
+.thread-resolved-mark {
+    display: inline-flex;
+    margin-left: calc(var(--vera-space));
+    color: var(--vera-success);
+    vertical-align: calc(var(--vera-space) * -0.25);
+}
+
+.thread-resolved-mark svg {
+    width: calc(var(--vera-space) * 3.5);
+    height: calc(var(--vera-space) * 3.5);
 }
 
 .thread-row-summary {

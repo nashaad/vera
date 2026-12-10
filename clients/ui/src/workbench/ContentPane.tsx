@@ -1,10 +1,12 @@
-import { useEffect, useSyncExternalStore, type Ref } from "react";
+import { useEffect, useState, useSyncExternalStore, type Ref } from "react";
 
 import { chatTabs } from "../chat/store.ts";
 import { HeaderToggle } from "../components/HeaderToggle.tsx";
+import { showToast } from "../overlays/toasts.ts";
 import { LOCATION_SIZES, type ContentAreaId } from "../layout/model.ts";
 import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
 import { ProjectFollowBar, ProjectPanel, ProjectTabButtons } from "../projects/ProjectPane.tsx";
+import { setProjectThreadResolved, useProjectThreadResolved } from "../projects/record.ts";
 import {
     adoptProjectPanelBase, projectPanelFits, projectSessionRole, selectProjectPanel, useFollowedProjectThread,
     useProjectPanel, useProjectView,
@@ -43,6 +45,15 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
     const activeThread = projectView === undefined || activeAgent === undefined
         ? undefined
         : projectThreads(projectView.project).find((thread) => thread.id === activeAgent);
+    const threadResolved = useProjectThreadResolved(projectView?.project.id, activeThread?.id);
+    const [resolving, setResolving] = useState(false);
+    const resolveThread = async (): Promise<void> => {
+        if (projectView === undefined || activeThread === undefined || resolving) return;
+        setResolving(true);
+        const result = await setProjectThreadResolved(projectView.project.id, activeThread.id, true);
+        setResolving(false);
+        if (!result.ok) showToast(result.reason, "danger");
+    };
     // The breadcrumb names the tab's own title, the one the tab strip shows.
     const publishedTitle = useTabTitle(pane.activeTab?.id ?? "");
     const activeThreadTitle = activeThread === undefined
@@ -80,8 +91,10 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
         ? <ProjectTabButtons view={projectView} panel={panelState?.panel} activeTab={pane.activeTab?.id} open={panelOpen} />
         : undefined;
     const followBar = area === "rightPane" && projectView !== undefined && belongsToProject && !panelOpen && pane.activeTab !== undefined
-        ? <ProjectFollowBar view={projectView} thread={activeThread !== undefined} title={activeThreadTitle}
+        ? <ProjectFollowBar view={projectView} threadId={activeThread?.id} title={activeThreadTitle}
             following={followed?.title ?? "Coordinator"}
+            resolved={threadResolved.resolved} resolvedKnown={threadResolved.known} resolving={resolving}
+            onResolve={() => void resolveThread()}
             onBack={() => selectProjectPanel(projectView.coordinatorId, "threads", pane.activeTab?.id)} />
         : null;
     return <section ref={paneRef} className="location" data-location={area} data-content-area={area}

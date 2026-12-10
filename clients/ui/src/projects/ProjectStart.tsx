@@ -3,7 +3,7 @@ import { Fragment, useState } from "react";
 import { composerDraft } from "../composer/draft-state.ts";
 import { MAX_PROJECT_FOLDERS } from "../protocol/projects.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
-import { addProjectFolder, useProjectFolders } from "./folders.ts";
+import { addProjectFolder, useProjectFolders } from "./record.ts";
 import { useProjectView } from "./selection.ts";
 import { projectThreads } from "./threadRows.ts";
 

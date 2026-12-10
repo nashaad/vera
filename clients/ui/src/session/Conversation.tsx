@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { FIND_SHORTCUT } from "../commands/keys.ts";
 import { showTarget } from "../commands/show-target.ts";
 import { Composer } from "../composer/Composer.tsx";
 import { searchResultFindReady } from "../find/search-result.ts";
+import { showToast } from "../overlays/toasts.ts";
 import { useNoticePage } from "../pagepane/useNoticePage.ts";
 import { EmptyTranscript } from "../projects/ProjectStart.tsx";
 import { useOpenThreadInfo } from "../projects/names.ts";
 import { openProjectThread } from "../projects/open.ts";
+import { applyThreadResolved, refreshProjectRecord, setProjectThreadResolved, useProjectRecord } from "../projects/record.ts";
 import { useProjectView } from "../projects/selection.ts";
-import { threadChipStateFor, threadReportRevision, type ThreadChipState } from "../projects/threadRows.ts";
+import { projectThreads, threadChipStateFor, threadReportRevision, type ThreadChipState } from "../projects/threadRows.ts";
 import { useProjectThreadReports } from "../projects/threadReports.ts";
 import type { DesktopBridge, SessionPane } from "../protocol/bridge.ts";
 import { useViewEnvironment } from "../views/env.tsx";
@@ -25,6 +27,7 @@ import { RequestCards } from "./RequestCards.tsx";
 import { holdsTurn, paneAnswerContext } from "./requests.ts";
 import { StartSessionButton } from "./StartSession.tsx";
 import { SubagentCardsProvider } from "./SubagentCards.tsx";
+import { ThreadResolvedBar } from "./ThreadResolvedBar.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { TranscriptDrop } from "./TranscriptDrop.tsx";
 import { transcriptDropEnabled } from "./transcript-drop-label.ts";
@@ -106,6 +109,11 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
         request: getWorkRows,
     });
     const threadTitle = threadInfo.title;
+    const thread = projectView === undefined
+        ? undefined
+        : projectThreads(projectView.project).find((entry) => entry.id === agentId);
+    const threadRecord = useProjectRecord(thread === undefined ? undefined : projectView?.project.id, true);
+    const threadResolved = thread !== undefined && threadRecord.status === "ready" && threadRecord.resolved?.get(agentId) === true;
     const threadProject = projectView !== undefined && projectView.coordinatorId === agentId
         ? projectView.project
         : undefined;
@@ -147,6 +155,34 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
     const actionsBusy = watch.agentId !== agentId || messageActionsBusy(watch);
     const slowOpening = useSlowOpening(watch);
     const [attachEnabled, setAttachEnabled] = useState(false);
+    const [reopening, setReopening] = useState(false);
+
+    // The host reopens a resolved thread when its next turn starts, whoever sent it. Clearing
+    // the cached mark here keeps the banner and the list row in step with that turn.
+    const wasRunning = useRef<{ readonly threadId: string; readonly running: boolean } | undefined>(undefined);
+    useEffect(() => {
+        if (thread === undefined || projectView === undefined) {
+            wasRunning.current = undefined;
+            return;
+        }
+        const prior = wasRunning.current;
+        if (prior !== undefined && prior.threadId === thread.id) {
+            if (running && !prior.running) {
+                applyThreadResolved(projectView.project.id, thread.id, false);
+            } else if (!running && prior.running) {
+                refreshProjectRecord(projectView.project.id);
+            }
+        }
+        wasRunning.current = { threadId: thread.id, running };
+    }, [running, thread?.id, projectView?.project.id]);
+
+    const reopen = async (): Promise<void> => {
+        if (projectView === undefined || thread === undefined || reopening) return;
+        setReopening(true);
+        const result = await setProjectThreadResolved(projectView.project.id, thread.id, false);
+        setReopening(false);
+        if (!result.ok) showToast(result.reason, "danger");
+    };
 
     useLayoutEffect(() => {
         const ready = searchResultFindReady(agentId, center, watch, scroller.preservePosition);
@@ -253,6 +289,9 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
                 {rail}
             </div>
             <MessageActionDialog actions={messageActions} busy={actionsBusy} />
+            {threadResolved
+                ? <ThreadResolvedBar reopening={reopening} onReopen={() => void reopen()} />
+                : null}
             <div className="composer-wrap">
                 <div data-discover-agent={agentId} />
                 <Composer

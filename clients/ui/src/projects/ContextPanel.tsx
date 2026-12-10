@@ -21,7 +21,7 @@ import { openAnnexPath } from "../pagepane/open.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { childPath } from "../views/files.ts";
 import { useWorkbench } from "../workbench/context.tsx";
-import { addProjectFolder, removeProjectFolder, useProjectFolders } from "./folders.ts";
+import { addProjectFolder, removeProjectFolder, useProjectFolders } from "./record.ts";
 import { RenameProjectDialog } from "./RenameProjectDialog.tsx";
 import { clearProjectPanel } from "./selection.ts";
 

@@ -7,7 +7,7 @@ import { FILES_FIND_COMMAND, FILES_SAVE_COMMAND } from "../commands/keys.ts";
 import { useNewChatFolder } from "../composer/newChatFolder.ts";
 import { useRouter } from "../pages/router.tsx";
 import { useProjectSession } from "../projects/followSession.ts";
-import { useProjectFolders } from "../projects/folders.ts";
+import { useProjectFolders } from "../projects/record.ts";
 import { useProjectRoots, type ProjectRootsState } from "../projects/roots.ts";
 import { useProjectView } from "../projects/selection.ts";
 import { subscribeFileOpen } from "../session/fileOpen.ts";

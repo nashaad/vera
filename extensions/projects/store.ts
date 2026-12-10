@@ -55,6 +55,7 @@ import type {
     ProjectFileRoot,
     ProjectRecord,
     ProjectSession,
+    ProjectSessionRef,
     ProjectPlanResult,
     ProjectSummary,
     SessionPlan,
@@ -71,10 +72,15 @@ const DESCRIPTION_VERSION = hashBytes(Buffer.from(DESCRIPTION_TEMPLATE, "utf8"))
 const OVERSIZED_VERSION = "oversized";
 const VERSION_SHAPE = /^[0-9a-f]{64}$/;
 
-interface CachedSession {
-    readonly id: string;
-    readonly role: SessionRole;
-}
+// The resolved index is a small cache of the records: one session id and its project per line.
+const RESOLVED_INDEX_VERSION = "v1";
+const RESOLVED_INDEX_CHUNK_BYTES = 64 * 1024;
+const RESOLVED_INDEX_MAX_BYTES = 16 * 1024 * 1024;
+const MAX_RESOLVED_ENTRIES = MAX_PROJECTS * MAX_SESSIONS;
+// A rebuild reads records until this much time has passed, then yields.
+const REBUILD_BUDGET_MS = 5;
+// Calls that arrive while the index loads wait in this set; past the cap the next turn retries.
+const MAX_PENDING_REOPENS = 1024;
 
 interface CachedProject {
     readonly mtimeMs: number;
@@ -82,7 +88,8 @@ interface CachedProject {
     readonly summary: ProjectSummary;
     readonly ask: string;
     readonly folders: readonly string[];
-    readonly sessions: readonly CachedSession[];
+    // Wire-shaped refs, reused by every list call.
+    readonly sessions: readonly ProjectSessionRef[];
 }
 
 interface BrokenProject {
@@ -203,10 +210,25 @@ export class ProjectStore {
     private indexStamp: RootStamp | undefined;
     private indexToken: string | undefined;
     private scanned = false;
+    private disposed = false;
+    // Resolved threads by session id, loaded once and kept in step with record writes.
+    private readonly resolved = new Map<string, string>();
+    private indexState: "unloaded" | "loading" | "ready" = "unloaded";
+    // Mutations that land while a load or rebuild is still building are replayed onto it.
+    private readonly resolvedChanges = new Map<string, string | null>();
+    private readonly pendingReopens = new Set<string>();
+    private rebuilding = false;
+    private batchingIndex = false;
+    private indexDirty = false;
 
     constructor(profile: string, options: ProjectStoreOptions = {}) {
         this.root = join(profile, "projects");
         this.now = options.now ?? Date.now;
+    }
+
+    // Reads the index at activation so no turn pays for the read.
+    start(): void {
+        this.ensureResolvedIndex();
     }
 
     list(input: ListProjectsInput): ListProjectsResult {
@@ -386,6 +408,7 @@ export class ProjectStore {
             updated_at: this.now(),
         };
         this.writeRecord(next);
+        this.forgetResolved(sessionId);
         return { removed: true, updated_at: next.updated_at };
     }
 
@@ -450,11 +473,46 @@ export class ProjectStore {
         const index = this.threadIndex(record, projectId, sessionId);
         const at = this.now();
         const report: ThreadReport = { status: input.status, summary, reported_at: at };
+        // A done report is the thread saying its work is over, so the thread resolves.
+        const resolved = input.status === "done" ? { resolved: true } : {};
         const sessions = record.sessions.map((session, current) => current === index
-            ? { ...session, ...report }
+            ? { ...session, ...report, ...resolved }
             : session);
         this.writeRecord({ ...record, sessions, updated_at: at });
+        if (input.status === "done") this.noteResolved(sessionId, projectId);
         return { report, updated_at: at };
+    }
+
+    // A turn starting in a thread reopens it. The pre-turn hook calls this for every session, so
+    // the in-memory resolved index answers no without a record read unless the thread is resolved.
+    reopenThreadForSession(sessionId: string): boolean {
+        if (this.disposed || !isSessionId(sessionId)) return false;
+        if (!this.ensureResolvedIndex()) {
+            this.queueReopen(sessionId);
+            return false;
+        }
+        const projectId = this.resolved.get(sessionId);
+        if (projectId === undefined) return false;
+        let record: ProjectRecord;
+        try {
+            record = this.readRecord(projectId);
+        } catch (error) {
+            // A project that is gone cannot hold the thread; an unreadable one may still.
+            if (error instanceof ProjectRefusal && error.status === 404) this.forgetResolved(sessionId);
+            return false;
+        }
+        const index = record.sessions.findIndex((session) => session.id === sessionId);
+        const session = index === -1 ? undefined : record.sessions[index];
+        if (session === undefined || session.role !== "thread" || session.resolved !== true) {
+            this.forgetResolved(sessionId);
+            return false;
+        }
+        const sessions = record.sessions.map((entry, current) => current === index
+            ? { ...entry, resolved: false }
+            : entry);
+        this.writeRecord({ ...record, sessions, updated_at: this.now() });
+        this.forgetResolved(sessionId);
+        return true;
     }
 
     markThreadRead(input: MarkThreadReadInput): MarkThreadReadResult {
@@ -488,6 +546,8 @@ export class ProjectStore {
             ? { ...entry, resolved: input.resolved }
             : entry);
         this.writeRecord({ ...record, sessions, updated_at: at });
+        if (input.resolved) this.noteResolved(sessionId, projectId);
+        else this.forgetResolved(sessionId);
         return { resolved: input.resolved, updated_at: at };
     }
 
@@ -776,12 +836,234 @@ export class ProjectStore {
     }
 
     dispose(): void {
+        this.disposed = true;
+        this.rebuilding = false;
+        this.batchingIndex = false;
+        this.indexDirty = false;
+        this.pendingReopens.clear();
+        this.resolvedChanges.clear();
+        this.resolved.clear();
+        this.indexState = "unloaded";
         this.projects.clear();
         this.broken.clear();
         this.owners.clear();
         this.indexStamp = undefined;
         this.indexToken = undefined;
         this.scanned = false;
+    }
+
+    private queueReopen(sessionId: string): void {
+        if (this.pendingReopens.size >= MAX_PENDING_REOPENS) return;
+        this.pendingReopens.add(sessionId);
+    }
+
+    // Loads the index once. A missing or unreadable file leaves the state loading while records
+    // rebuild it off the hook path, so no caller waits on a full scan.
+    private ensureResolvedIndex(): boolean {
+        if (this.indexState === "ready") return true;
+        if (this.indexState === "loading") return false;
+        this.indexState = "loading";
+        const path = this.resolvedIndexPath();
+        let text: string;
+        try {
+            const size = statSync(path).size;
+            if (size > RESOLVED_INDEX_CHUNK_BYTES) {
+                void this.loadResolvedIndexAsync(path, size);
+                return false;
+            }
+            text = readFileSync(path, "utf8");
+        } catch {
+            this.rebuildResolvedIndex();
+            return false;
+        }
+        const entries = parseResolvedIndex(text);
+        if (entries === undefined) {
+            this.rebuildResolvedIndex();
+            return false;
+        }
+        this.finishLoad(entries, false);
+        return true;
+    }
+
+    private async loadResolvedIndexAsync(path: string, size: number): Promise<void> {
+        if (size > RESOLVED_INDEX_MAX_BYTES) {
+            this.rebuildResolvedIndex();
+            return;
+        }
+        let handle;
+        try {
+            handle = await fsp.open(path, "r");
+        } catch {
+            this.rebuildResolvedIndex();
+            return;
+        }
+        const entries = new Map<string, string>();
+        const buffer = Buffer.allocUnsafe(RESOLVED_INDEX_CHUNK_BYTES);
+        let carry = "";
+        let header = false;
+        let count = 0;
+        const accept = (line: string): void => {
+            if (!header) {
+                if (line !== RESOLVED_INDEX_VERSION) throw new Error("invalid resolved index");
+                header = true;
+                return;
+            }
+            if (line === "") return;
+            const space = line.indexOf(" ");
+            const sessionId = space < 1 ? "" : line.slice(0, space);
+            const projectId = space < 1 ? "" : line.slice(space + 1);
+            if (!isSessionId(sessionId) || !isProjectId(projectId)) throw new Error("invalid resolved index");
+            count += 1;
+            if (count > MAX_RESOLVED_ENTRIES) throw new Error("resolved index too large");
+            entries.set(sessionId, projectId);
+        };
+        try {
+            for (;;) {
+                const read = await handle.read(buffer, 0, buffer.length, null);
+                if (read.bytesRead === 0) break;
+                const lines = (carry + buffer.toString("utf8", 0, read.bytesRead)).split("\n");
+                carry = lines.pop() ?? "";
+                for (const line of lines) accept(line);
+                if (this.disposed) return;
+            }
+            if (carry !== "") accept(carry);
+            if (!header) throw new Error("invalid resolved index");
+        } catch {
+            this.rebuildResolvedIndex();
+            return;
+        } finally {
+            try {
+                await handle.close();
+            } catch {
+                // A failed read may already have closed it.
+            }
+        }
+        this.finishLoad(entries, true);
+    }
+
+    // Scans records a bounded slice at a time so a rebuild never blocks the host for long.
+    private rebuildResolvedIndex(): void {
+        if (this.disposed || this.rebuilding) return;
+        this.rebuilding = true;
+        const projects: string[] = [];
+        try {
+            for (const entry of readdirSync(this.root, { withFileTypes: true })) {
+                if (entry.isDirectory() && isProjectId(entry.name)) projects.push(entry.name);
+            }
+        } catch {
+            // No records folder yet means no resolved threads.
+        }
+        const built = new Map<string, string>();
+        let cursor = 0;
+        const step = (): void => {
+            if (this.disposed) return;
+            const deadline = Date.now() + REBUILD_BUDGET_MS;
+            while (cursor < projects.length && Date.now() < deadline) {
+                const id = projects[cursor]!;
+                cursor += 1;
+                let record: ProjectRecord;
+                try {
+                    record = decodeRecord(readFileSync(this.recordPath(id), "utf8"), id);
+                } catch {
+                    // An unreadable record contributes nothing; the record stays authoritative.
+                    continue;
+                }
+                for (const session of record.sessions) {
+                    if (session.role === "thread" && session.resolved === true) built.set(session.id, id);
+                }
+            }
+            if (cursor < projects.length) {
+                setImmediate(step);
+                return;
+            }
+            this.finishLoad(built, true);
+        };
+        setImmediate(step);
+    }
+
+    private finishLoad(entries: Map<string, string>, persist: boolean): void {
+        this.rebuilding = false;
+        if (this.disposed) return;
+        let changed = persist;
+        for (const [sessionId, projectId] of this.resolvedChanges) {
+            if (projectId === null) {
+                if (entries.delete(sessionId)) changed = true;
+            } else {
+                if (entries.get(sessionId) !== projectId) changed = true;
+                entries.set(sessionId, projectId);
+            }
+        }
+        this.resolvedChanges.clear();
+        this.resolved.clear();
+        for (const [sessionId, projectId] of entries) this.resolved.set(sessionId, projectId);
+        this.indexState = "ready";
+        if (changed) this.writeResolvedIndex();
+        this.drainPendingReopens();
+    }
+
+    private drainPendingReopens(): void {
+        if (this.pendingReopens.size === 0) return;
+        const waiting = [...this.pendingReopens];
+        this.pendingReopens.clear();
+        // One file write for the whole drain, however many threads it reopens.
+        this.batchingIndex = true;
+        try {
+            for (const sessionId of waiting) {
+                if (this.disposed) return;
+                this.reopenThreadForSession(sessionId);
+            }
+        } finally {
+            this.batchingIndex = false;
+            if (this.indexDirty) this.writeResolvedIndex();
+        }
+    }
+
+    private noteResolved(sessionId: string, projectId: string): void {
+        if (!this.ensureResolvedIndex()) {
+            this.resolvedChanges.set(sessionId, projectId);
+            return;
+        }
+        if (this.resolved.get(sessionId) === projectId) return;
+        this.resolved.set(sessionId, projectId);
+        this.writeResolvedIndex();
+    }
+
+    private forgetResolved(sessionId: string): void {
+        if (!this.ensureResolvedIndex()) {
+            this.resolvedChanges.set(sessionId, null);
+            return;
+        }
+        if (this.resolved.delete(sessionId)) this.writeResolvedIndex();
+    }
+
+    // The record is written first everywhere; a crash between the two leaves the record authoritative.
+    private writeResolvedIndex(): void {
+        if (this.disposed || this.indexState !== "ready") return;
+        if (this.batchingIndex) {
+            this.indexDirty = true;
+            return;
+        }
+        this.indexDirty = false;
+        const lines = [RESOLVED_INDEX_VERSION];
+        for (const [sessionId, projectId] of this.resolved) lines.push(`${sessionId} ${projectId}`);
+        try {
+            mkdirSync(this.root, { recursive: true, mode: 0o700 });
+            atomicWrite(this.resolvedIndexPath(), `${lines.join("\n")}\n`);
+        } catch {
+            // The index is a cache; a failed write costs a rebuild from records on next start.
+        }
+    }
+
+    private dropResolvedProjects(projectIds: readonly string[]): boolean {
+        if (this.indexState !== "ready") return false;
+        const gone = new Set(projectIds);
+        let dropped = false;
+        for (const [sessionId, owner] of this.resolved) {
+            if (!gone.has(owner)) continue;
+            this.resolved.delete(sessionId);
+            dropped = true;
+        }
+        return dropped;
     }
 
     private refreshIfCold(): void {
@@ -824,9 +1106,13 @@ export class ProjectStore {
                 }
             }
         }
+        const dropped: string[] = [];
         for (const id of [...this.projects.keys()]) {
-            if (!seen.has(id)) this.dropEntry(id);
+            if (seen.has(id)) continue;
+            this.dropEntry(id);
+            dropped.push(id);
         }
+        if (dropped.length > 0 && this.dropResolvedProjects(dropped)) this.writeResolvedIndex();
         for (const id of [...this.broken.keys()]) {
             if (!seen.has(id)) this.broken.delete(id);
         }
@@ -951,6 +1237,10 @@ export class ProjectStore {
 
     private tokenPath(): string {
         return join(this.root, "index.token");
+    }
+
+    private resolvedIndexPath(): string {
+        return join(this.root, "resolved.index");
     }
 
     private descriptionPath(id: string): string {
@@ -1329,6 +1619,25 @@ async function hasVisibleEntry(folder: string, root: string): Promise<boolean> {
             // A directory that failed mid-read may already be closed.
         }
     }
+}
+
+function parseResolvedIndex(text: string): Map<string, string> | undefined {
+    const entries = new Map<string, string>();
+    const lines = text.split("\n");
+    if (lines[0] !== RESOLVED_INDEX_VERSION) return undefined;
+    let count = 0;
+    for (let index = 1; index < lines.length; index += 1) {
+        const line = lines[index]!;
+        if (line === "") continue;
+        const space = line.indexOf(" ");
+        const sessionId = space < 1 ? "" : line.slice(0, space);
+        const projectId = space < 1 ? "" : line.slice(space + 1);
+        if (!isSessionId(sessionId) || !isProjectId(projectId)) return undefined;
+        count += 1;
+        if (count > MAX_RESOLVED_ENTRIES) return undefined;
+        entries.set(sessionId, projectId);
+    }
+    return entries;
 }
 
 function compareText(left: string, right: string): number {

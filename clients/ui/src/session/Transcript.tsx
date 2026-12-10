@@ -1,5 +1,6 @@
 import { Fragment, memo, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
+import { PROJECT_CHAT_FORWARDED_SOURCE } from "../../../../src/model/forwarded-source.ts";
 import { SESSION_COMMANDS } from "../commands/session-commands.ts";
 import { CheckIcon, ChevronRightIcon, CopyIcon, MoreIcon } from "../components/Icons.tsx";
 import { relativeTime } from "../protocol/sessions.ts";
@@ -65,6 +66,22 @@ export interface TranscriptProps {
 
 export function Transcript({ sessionId, blocks, running, folder, status = "working", retry, replyMenu = false, compaction, messageActions, messageActionsBusy = false, threadTitle, threadState, onOpenThread }: TranscriptProps) {
     const reasoning = useDesktopFlags().showReasoning === "on";
+    // A thread whose transcript starts with the person's forwarded message shows the
+    // coordinator's brief as a collapsed line under it. Older threads keep the full card.
+    // Only a forward that comes before the brief counts, so a later relay cannot hide it.
+    const collapsedBriefs = useMemo(() => {
+        const collapsed = new Set<string>();
+        let forwarded = false;
+        for (const block of blocks) {
+            if (block.kind !== "user") continue;
+            if (block.brief !== undefined) {
+                if (forwarded) collapsed.add(block.key);
+            } else if (block.forwardedFrom === PROJECT_CHAT_FORWARDED_SOURCE) {
+                forwarded = true;
+            }
+        }
+        return collapsed;
+    }, [blocks]);
     const kept = useRef<ReadonlyMap<string, TurnRender>>(new Map());
     const renders = useMemo<readonly TurnRender[]>(() => {
         const next = keepTurns(kept.current, blocks, { reasoning });
@@ -87,6 +104,7 @@ export function Transcript({ sessionId, blocks, running, folder, status = "worki
                         runs={render.runs}
                         folder={folder}
                         first={index === 0}
+                        briefCollapsed={render.turn.user !== undefined && collapsedBriefs.has(render.turn.user.key)}
                         live={live}
                         waiting={live && status === "waiting"}
                         retry={live ? retry : undefined}
@@ -113,6 +131,7 @@ interface TurnViewProps {
     readonly runs: ReadonlyMap<number, Run>;
     readonly folder?: string;
     readonly first: boolean;
+    readonly briefCollapsed: boolean;
     readonly live: boolean;
     readonly waiting: boolean;
     readonly retry: RetryState | undefined;
@@ -130,7 +149,7 @@ function writtenCharacters(turn: Turn): number {
     return turn.work.reduce((total, block) => total + (block.kind === "text" ? block.text.length : 0), answer) + turn.thoughtCharacters;
 }
 
-const TurnView = memo(function TurnView({ turn, sessionId, threadTitle, threadState, onOpenThread, rollups, runs, folder, first, live, waiting, retry, compaction, replyMenu, messageActionControls, messageActionState, messageActionPending, messageActionsBusy }: TurnViewProps) {
+const TurnView = memo(function TurnView({ turn, sessionId, threadTitle, threadState, onOpenThread, rollups, runs, folder, first, briefCollapsed, live, waiting, retry, compaction, replyMenu, messageActionControls, messageActionState, messageActionPending, messageActionsBusy }: TurnViewProps) {
     const [open, setOpen] = useState(true);
     const seconds = turnSeconds(turn);
     const showWork = open || live;
@@ -149,9 +168,9 @@ const TurnView = memo(function TurnView({ turn, sessionId, threadTitle, threadSt
     return (
         <div className="turn">
             {turn.user === undefined ? null : turn.user.brief !== undefined ? (
-                <BriefCard block={turn.user} brief={turn.user.brief} />
+                <BriefCard block={turn.user} brief={turn.user.brief} collapsed={briefCollapsed} />
             ) : (
-                <UserMessage block={turn.user} first={first} busy={messageActionsBusy} controls={messageActionControls} state={messageActionState} actionPending={messageActionPending} />
+                <UserMessage block={turn.user} first={first && turn.user.forwardedFrom !== PROJECT_CHAT_FORWARDED_SOURCE} busy={messageActionsBusy} controls={messageActionControls} state={messageActionState} actionPending={messageActionPending} />
             )}
             {turn.work.length > 0 && !live ? (
                 <button type="button" className="working-head" aria-expanded={open} onClick={() => setOpen(!open)}>

@@ -97,9 +97,10 @@ A thread session also stores its latest report: `status`, `summary` and
 `needs_you`, `ready_for_review` or `done`. `summary` is one line of at most 200
 characters. The three report fields are written together by `report-thread` and
 read as a unit: a record with only some of them, or any of them on a
-coordinator, is refused as malformed. `read_at` and `resolved` are written by
-their own requests and are independent of the report. Records written before
-these fields simply omit them.
+coordinator, is refused as malformed. `read_at` is written by its own request.
+`resolved` is written by `set-thread-resolved`, set by a `done` report, and
+cleared when the thread's next turn starts. Records written before these fields
+simply omit them.
 
 `description_version` is not stored. The description's version is the hash of
 its current text, computed on demand, so a hand edit changes it. A record
@@ -238,10 +239,13 @@ added, and `value: null` removes a key. An unchanged write does not change
 and moves the project's `updated_at`. Only a thread session has a report; a
 coordinator id is refused with 400. The status must be one of the four values.
 The summary is trimmed and every run of whitespace becomes one space, and it
-must be 1 to 200 characters after that. A report replaces the previous one.
-`mark-thread-read` sets `read_at` and leaves the project's `updated_at` alone.
-`set-thread-resolved` sets `resolved` and moves `updated_at` only when the value
-changed. Both accept only thread sessions.
+must be 1 to 200 characters after that. A report replaces the previous one. A
+`done` report also sets `resolved` to true. `mark-thread-read` sets `read_at`
+and leaves the project's `updated_at` alone. `set-thread-resolved` sets
+`resolved` and moves `updated_at` only when the value changed. Both accept only
+thread sessions. Any new turn in a thread clears `resolved`, whether the person
+sends the message or the coordinator calls `message_thread`; the extension does
+this from a pre-turn hook as the turn starts.
 
 `owned-sessions` tells the desktop which of up to 100 session ids a project
 lists, so the sessions list can leave them out. `owned` holds those of
@@ -371,7 +375,9 @@ attached byte for byte with its image attachments. The coordinator cannot alter
 or omit it, and it never writes the person's words itself. A turn with no person
 message, such as one that reacts to a thread report, forwards nothing. A thread
 receives each person message once per turn, including the message that started
-it. Clients show the exact label `Forwarded from project chat`.
+it. Clients show the exact label `Forwarded from project chat` in the person's
+own message style. The message that starts a thread is its transcript's first
+bubble; a message forwarded by `message_thread` appears where it is sent.
 
 A thread title is 1 to 200 bytes and a brief is 1 to 32 KiB. `read_thread`
 returns 20 messages by default, at most 50,
@@ -388,11 +394,13 @@ The same message is stored with a `brief` marker that holds that path as
 `descriptionPath`, and the transcript sends it on the thread's `user` history
 entry and `user_prompt` update. Only the opening message has it: a
 `message_thread` message carries `sourceAgentId` alone. The marker is not part
-of the text the model reads. The desktop shows a message with the marker as a
-card headed `Brief from coordinator`, with the brief text and the path as a
-`Project description` chip that opens the file with the system's default
-application. A thread started before this version shows its opening message as
-an ordinary one.
+of the text the model reads. A thread with no forwarded person message shows
+the marked message as a card headed `Brief from coordinator`, with the brief
+text and the path as a `Project description` chip that opens the file with the
+system's default application. In a thread whose transcript opens with the
+forwarded person message, the brief sits under that bubble as the same heading
+alone, collapsed, and expands on click. A thread started before this version
+shows its opening message as an ordinary one.
 
 Thread plans are internal. `plan.md` stays at the project's `plan_path` and no
 prompt mentions it.
@@ -671,11 +679,16 @@ The right pane has two fixed tabs, Threads with the project's thread count
 and Context, before the usual `+` launcher. Threads groups the project's
 thread sessions as Working, Waiting on you, Ready for review and Idle, and a
 group with no rows is left out. Each row shows a state icon, title,
-one-line summary, age and an unread dot; hovering a row shows its actions. The
-summary is the thread's state. Clicking a row opens that thread's Chat as a
-right pane tab, and a one-line `Threads > <thread title>` breadcrumb sits above
-the chat. Clicking `Threads` returns to the list. The title is cut with an
-ellipsis and reads in full on hover. The breadcrumb shows only for a Chat that
+one-line summary, age and an unread dot; a resolved thread also shows a small
+check after its title; hovering a row shows its actions. The summary is the
+thread's state. Clicking a row opens that thread's Chat as a right pane tab,
+and a one-line `Threads > <thread title>` breadcrumb sits above the chat.
+Clicking `Threads` returns to the list. The title is cut with an ellipsis and
+reads in full on hover. An unresolved thread's breadcrumb ends with `Resolve`,
+which sets the thread resolved. A resolved thread's chat shows a banner above
+the composer, `This thread is resolved. Send a message to reopen it.`, with a
+`Reopen` button that clears the flag. Sending a message, or the coordinator
+messaging the thread, reopens it. The breadcrumb shows only for a Chat that
 is a thread of the open project, in the right pane. A Chat tab already showing
 that thread is focused instead of duplicated. When the
 coordinator starts a thread, that thread's Chat opens as the active right pane

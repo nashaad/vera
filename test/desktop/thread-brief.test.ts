@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
-import { createElement } from "react";
+import { Window } from "happy-dom";
+import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+
+import { PROJECT_CHAT_FORWARDED_SOURCE } from "../../src/model/forwarded-source.ts";
 
 import { briefBody, openableDescriptionPath } from "../../clients/ui/src/session/brief.ts";
 import { BriefCard, BRIEF_HEADING } from "../../clients/ui/src/session/BriefCard.tsx";
@@ -114,4 +117,108 @@ test("a message without a brief renders as before", () => {
     const html = renderToStaticMarkup(createElement(Transcript, { sessionId: "s1", blocks, running: false }));
     expect(html).toContain("class=\"user-turn\"");
     expect(html).not.toContain("brief-card");
+});
+
+test("@core a forwarded person message opens the thread and the brief collapses under it", () => {
+    const blocks: readonly Block[] = [
+        { kind: "user", key: "a", text: "Check the north sail.", forwardedFrom: PROJECT_CHAT_FORWARDED_SOURCE },
+        { kind: "user", key: "b", text: TEXT, brief: { descriptionPath: PATH } },
+    ];
+    const html = renderToStaticMarkup(createElement(Transcript, { sessionId: "s1", blocks, running: false }));
+    expect(html).toContain("user-bubble");
+    expect(html).toContain("Forwarded from project chat");
+    expect(html).toContain("Check the north sail.");
+    expect(html).toContain("brief-card-line");
+    expect(html).toContain("Brief from coordinator");
+    expect(html).not.toContain("brief-card-text");
+    expect(html).toContain("brief-card-find-text");
+    expect(html).toContain("Count from 1 to 10.");
+    expect(html).not.toContain("class=\"user-turn\"");
+    expect(html.indexOf("user-bubble")).toBeLessThan(html.indexOf("brief-card-line"));
+});
+
+test("@core a forward sent later does not collapse an opening brief", () => {
+    const blocks: readonly Block[] = [
+        { kind: "user", key: "a", text: TEXT, brief: { descriptionPath: PATH } },
+        { kind: "user", key: "b", text: "Check the sails.", forwardedFrom: PROJECT_CHAT_FORWARDED_SOURCE },
+    ];
+    const html = renderToStaticMarkup(createElement(Transcript, { sessionId: "s1", blocks, running: false }));
+    expect(html).toContain("brief-card-text");
+    expect(html).not.toContain("brief-card-line");
+});
+
+test("@core an older history page that carries the forward collapses the brief", () => {
+    const brief = { kind: "user", id: "u2", text: TEXT, brief: { descriptionPath: PATH } };
+    const forward = { kind: "user", id: "u1", text: "Check the north sail.", forwarded_from: PROJECT_CHAT_FORWARDED_SOURCE };
+    const render = (items: readonly Block[]): string => renderToStaticMarkup(
+        createElement(Transcript, { sessionId: "s1", blocks: items, running: false }),
+    );
+
+    let watch = reduceWatch(initialWatch("s1"), line({ type: "attached" }));
+    watch = reduceWatch(watch, line({ type: "history", entries: [brief], page: { hasMore: true, olderBefore: "u0" } }));
+    expect(render([...watch.history, ...watch.live])).toContain("brief-card-text");
+
+    watch = reduceWatch(watch, line({ type: "history_page", request_id: "p1", entries: [forward], page: { hasMore: false } }));
+    const html = render([...watch.history, ...watch.live]);
+    expect(html).toContain("Forwarded from project chat");
+    expect(html).toContain("brief-card-line");
+    expect(html).not.toContain("brief-card-text");
+    expect(html.indexOf("user-bubble")).toBeLessThan(html.indexOf("brief-card-line"));
+});
+
+test("@core a thread with no forwarded person message keeps the full brief card", () => {
+    const blocks: readonly Block[] = [
+        { kind: "user", key: "b", text: TEXT, brief: { descriptionPath: PATH } },
+        { kind: "text", key: "c", text: "Done." },
+    ];
+    const html = renderToStaticMarkup(createElement(Transcript, { sessionId: "s1", blocks, running: false }));
+    expect(html).toContain("brief-card");
+    expect(html).toContain("brief-card-text");
+    expect(html).not.toContain("brief-card-line");
+});
+
+test("@core a collapsed brief expands on click and collapses again", async () => {
+    const window = new Window({ url: "https://example.test/" });
+    const globals: Record<string, unknown> = {
+        window, document: window.document, navigator: window.navigator, Node: window.Node,
+        Element: window.Element, HTMLElement: window.HTMLElement, Event: window.Event,
+        MouseEvent: window.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true,
+    };
+    const previous = new Map<string, PropertyDescriptor | undefined>();
+    for (const [key, value] of Object.entries(globals)) {
+        previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+        Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    }
+    const node = window.document.createElement("div");
+    window.document.body.append(node);
+    const { createRoot } = await import("react-dom/client");
+    const root = createRoot(node as unknown as HTMLElement);
+    const block: UserBlock = { kind: "user", key: "k", text: TEXT, brief: { descriptionPath: PATH } };
+    const click = async (selector: string): Promise<void> => {
+        await act(async () => {
+            (node.querySelector(selector) as unknown as HTMLElement).click();
+        });
+    };
+    try {
+        await act(async () => {
+            root.render(createElement(BriefCard, { block, brief: block.brief!, collapsed: true }));
+        });
+        expect(node.querySelector(".brief-card-line")?.textContent).toBe("Brief from coordinator");
+        expect(node.querySelector(".brief-card-text")).toBeNull();
+
+        await click(".brief-card-line");
+        expect(node.querySelector(".brief-card-text")?.textContent).toBe("Count from 1 to 10.");
+        expect(node.querySelector(".brief-card-heading-toggle")).not.toBeNull();
+
+        await click(".brief-card-heading-toggle");
+        expect(node.querySelector(".brief-card-text")).toBeNull();
+        expect(node.querySelector(".brief-card-line")).not.toBeNull();
+    } finally {
+        await act(async () => root.unmount());
+        await window.happyDOM.close();
+        for (const [key, descriptor] of previous) {
+            if (descriptor !== undefined) Object.defineProperty(globalThis, key, descriptor);
+            else Reflect.deleteProperty(globalThis, key);
+        }
+    }
 });

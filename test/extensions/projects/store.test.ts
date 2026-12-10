@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { COORDINATOR_AGENT, THREAD_AGENT } from "../../../extensions/projects/agents.ts";
+import { reopenOnTurnStart } from "../../../extensions/projects/extension.ts";
 import { openProjects, type ProjectsRuntime } from "../../../extensions/projects/runtime.ts";
 import { ProjectStore } from "../../../extensions/projects/store.ts";
 import type { ProjectsRequestName } from "../../../extensions/projects/request-names.ts";
@@ -86,6 +87,26 @@ async function failureAsync(run: () => unknown | Promise<unknown>): Promise<Proj
         throw error;
     }
     throw new Error("Expected a ProjectRefusal");
+}
+
+function indexPath(h: Harness): string {
+    return join(h.root, "resolved.index");
+}
+
+function resolvedIndex(h: Harness): string {
+    try {
+        return readFileSync(indexPath(h), "utf8");
+    } catch {
+        return "";
+    }
+}
+
+async function until(check: () => boolean, timeoutMs = 2000): Promise<void> {
+    const start = Date.now();
+    while (!check()) {
+        if (Date.now() - start > timeoutMs) throw new Error("condition not met in time");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    }
 }
 
 function create(h: Harness, title: string, ask = ""): string {
@@ -1349,8 +1370,186 @@ test("@core projects: a list leaves report fields on the record only", () => {
     const id = create(h, "Crow project");
     addSession(h, id, "thread-1");
     reportThread(h, id, "thread-1", "done", "Finished.");
+    expect(request<ProjectRecord>(h, "get", { id }).sessions[0]).toMatchObject({ status: "done", resolved: true });
     const listed = request<{ projects: ProjectSummary[] }>(h, "list", { sessions: true });
     expect(listed.projects[0]?.sessions).toEqual([{ id: "thread-1", role: "thread" }]);
+});
+
+test("@core projects: a done report resolves the thread and other statuses do not", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    for (const status of ["working", "needs_you", "ready_for_review"]) {
+        reportThread(h, id, "thread-1", status, "Not finished.");
+        expect(request<ProjectRecord>(h, "get", { id }).sessions[0]?.resolved).toBeUndefined();
+    }
+    h.clock.now += 100;
+    reportThread(h, id, "thread-1", "done", "Finished.");
+    expect(request<ProjectRecord>(h, "get", { id }).sessions[0]).toMatchObject({ status: "done", resolved: true });
+});
+
+test("@core projects: a turn start reopens a resolved thread once", async () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    addSession(h, id, "coordinator-1", "coordinator");
+    reportThread(h, id, "thread-1", "done", "Finished.");
+    await until(() => resolvedIndex(h).includes("thread-1 "));
+    const resolvedAt = request<ProjectRecord>(h, "get", { id }).updated_at;
+
+    h.clock.now += 100;
+    expect(h.runtime.reopenThreadForSession("thread-1")).toBe(true);
+    const reopened = request<ProjectRecord>(h, "get", { id });
+    expect(reopened.sessions[0]).toMatchObject({ resolved: false });
+    expect(reopened.updated_at).toBe(h.clock.now);
+    expect(reopened.updated_at).toBeGreaterThan(resolvedAt);
+
+    expect(h.runtime.reopenThreadForSession("thread-1")).toBe(false);
+    expect(h.runtime.reopenThreadForSession("coordinator-1")).toBe(false);
+    expect(h.runtime.reopenThreadForSession("missing-thread")).toBe(false);
+    expect(h.runtime.reopenThreadForSession("bad id")).toBe(false);
+});
+
+test("@core projects: the pre-turn hook reopens the resolved thread a turn starts in", async () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    addSession(h, id, "coordinator-1", "coordinator");
+    reportThread(h, id, "thread-1", "done", "Finished.");
+    await until(() => resolvedIndex(h).includes("thread-1 "));
+    const hook = reopenOnTurnStart(h.runtime);
+    const turn = (sessionId?: string) => ({
+        type: "pre_turn" as const,
+        ...(sessionId === undefined ? {} : { sessionId }),
+        workspace: "/tmp/crow",
+        prompt: "Carry on.",
+        model: "test-model",
+        tools: [],
+        arrivedDuringTurn: false,
+        spawned: false,
+    });
+
+    expect(hook(turn("coordinator-1"))).toEqual({ power: "observe" });
+    expect(request<ProjectRecord>(h, "get", { id }).sessions[0]?.resolved).toBe(true);
+    expect(hook(turn("thread-1"))).toEqual({ power: "observe" });
+    expect(request<ProjectRecord>(h, "get", { id }).sessions[0]?.resolved).toBe(false);
+    expect(hook(turn())).toEqual({ power: "observe" });
+});
+
+test("@core projects: a resolved thread's first turn after a restart reopens from the index", async () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    reportThread(h, id, "thread-1", "done", "Finished.");
+    await until(() => resolvedIndex(h).includes("thread-1 "));
+    h.runtime.dispose();
+
+    const reopened = openProjects(join(h.dir, "profile"), { now: () => h.clock.now });
+    const runtime = { ...h, runtime: reopened };
+    // The index loads in one small read, so the first turn reopens in the same call.
+    expect(reopened.reopenThreadForSession("thread-1")).toBe(true);
+    expect(request<ProjectRecord>(runtime, "get", { id }).sessions[0]?.resolved).toBe(false);
+    expect(resolvedIndex(h)).not.toContain("thread-1 ");
+    reopened.dispose();
+});
+
+test("@core projects: a resolve writes the index and a reopen clears the entry", async () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    addSession(h, id, "thread-2");
+    reportThread(h, id, "thread-1", "done", "Finished.");
+    // The first write starts the rebuild; both entries must survive it.
+    await until(() => resolvedIndex(h).includes("thread-1 "));
+    expect(resolvedIndex(h)).toContain(`thread-1 ${id}`);
+
+    request(h, "set-thread-resolved", { project_id: id, session_id: "thread-2", resolved: true });
+    expect(resolvedIndex(h)).toContain(`thread-2 ${id}`);
+    expect(resolvedIndex(h)).toContain(`thread-1 ${id}`);
+
+    expect(h.runtime.reopenThreadForSession("thread-1")).toBe(true);
+    expect(resolvedIndex(h)).toContain(`thread-2 ${id}`);
+    expect(resolvedIndex(h)).not.toContain("thread-1 ");
+});
+
+test("@core projects: a missing index rebuilds from records and reopens a waiting turn", async () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    reportThread(h, id, "thread-1", "done", "Finished.");
+    await until(() => existsSync(indexPath(h)));
+    h.runtime.dispose();
+    rmSync(indexPath(h));
+
+    const reopened = openProjects(join(h.dir, "profile"), { now: () => h.clock.now });
+    const runtime = { ...h, runtime: reopened };
+    // No index means a scan of every record, which yields between slices.
+    expect(reopened.reopenThreadForSession("thread-1")).toBe(false);
+    expect(request<ProjectRecord>(runtime, "get", { id }).sessions[0]?.resolved).toBe(true);
+    await until(() => request<ProjectRecord>(runtime, "get", { id }).sessions[0]?.resolved === false);
+    expect(resolvedIndex(h)).not.toContain("thread-1 ");
+    reopened.dispose();
+});
+
+test("@core projects: a corrupt index rebuilds from records", async () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    reportThread(h, id, "thread-1", "done", "Finished.");
+    await until(() => resolvedIndex(h).includes("thread-1 "));
+    h.runtime.dispose();
+    writeFileSync(indexPath(h), "v1\nnot a pair\n");
+
+    const reopened = openProjects(join(h.dir, "profile"), { now: () => h.clock.now });
+    const runtime = { ...h, runtime: reopened };
+    expect(reopened.reopenThreadForSession("thread-2")).toBe(false);
+    await until(() => resolvedIndex(h).includes("thread-1 "));
+    expect(reopened.reopenThreadForSession("thread-1")).toBe(true);
+    expect(request<ProjectRecord>(runtime, "get", { id }).sessions[0]?.resolved).toBe(false);
+    reopened.dispose();
+});
+
+test("@core projects: an index entry the record no longer backs is dropped", async () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    reportThread(h, id, "thread-1", "done", "Finished.");
+    await until(() => resolvedIndex(h).includes("thread-1 "));
+    h.runtime.dispose();
+
+    const path = join(h.root, id, "project.json");
+    const record = JSON.parse(readFileSync(path, "utf8")) as ProjectRecord;
+    const sessions = record.sessions.map((session) => ({ ...session, resolved: false }));
+    writeFileSync(path, `${JSON.stringify({ ...record, sessions }, null, 2)}\n`);
+
+    const reopened = openProjects(join(h.dir, "profile"), { now: () => h.clock.now });
+    expect(reopened.reopenThreadForSession("thread-1")).toBe(false);
+    expect(resolvedIndex(h)).not.toContain("thread-1 ");
+    reopened.dispose();
+});
+
+test("@core projects: removing a thread or a project removes its index entries", async () => {
+    const h = harness();
+    const kept = create(h, "Crow project");
+    const removed = create(h, "Heron project");
+    addSession(h, kept, "thread-keep");
+    addSession(h, removed, "thread-drop");
+    addSession(h, removed, "thread-remove");
+    reportThread(h, kept, "thread-keep", "done", "Finished.");
+    reportThread(h, removed, "thread-drop", "done", "Finished.");
+    reportThread(h, removed, "thread-remove", "done", "Finished.");
+    await until(() => resolvedIndex(h).includes("thread-keep ")
+        && resolvedIndex(h).includes("thread-drop ")
+        && resolvedIndex(h).includes("thread-remove "));
+    request(h, "list", {});
+
+    request(h, "remove-session", { project_id: removed, session_id: "thread-remove" });
+    expect(resolvedIndex(h)).not.toContain("thread-remove ");
+
+    rmSync(join(h.root, removed), { recursive: true, force: true });
+    request(h, "list", {});
+    expect(resolvedIndex(h)).not.toContain("thread-drop ");
+    expect(resolvedIndex(h)).toContain(`thread-keep ${kept}`);
 });
 
 test("@core projects: the record decoder refuses malformed thread report fields", () => {

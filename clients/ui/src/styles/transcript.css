@@ -1108,6 +1108,51 @@ button.live-status:hover {
     font-weight: 600;
 }
 
+.brief-card-line,
+.brief-card-heading-toggle {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: calc(var(--vera-space) * 1.5);
+    padding: 0;
+    color: var(--vera-text-muted);
+    font: inherit;
+    font-size: var(--vera-font-size-body);
+    font-weight: 600;
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.brief-card-line {
+    margin: calc(var(--vera-space) * 1) 0 calc(var(--vera-space) * 3);
+}
+
+/* Clipped rather than hidden so find in transcript still walks the text. */
+.brief-card-find-text {
+    position: absolute;
+    width: calc(var(--vera-space) * 0.25);
+    height: calc(var(--vera-space) * 0.25);
+    padding: 0;
+    margin: calc(var(--vera-space) * -0.25);
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: pre-wrap;
+    border: 0;
+}
+
+.brief-card-line:hover,
+.brief-card-heading-toggle:hover {
+    color: var(--vera-text);
+}
+
+.brief-card-line svg,
+.brief-card-heading-toggle svg {
+    flex: 0 0 auto;
+    width: calc(var(--vera-space) * 4);
+    height: calc(var(--vera-space) * 4);
+}
+
 .brief-card-text {
     white-space: pre-wrap;
     overflow-wrap: anywhere;

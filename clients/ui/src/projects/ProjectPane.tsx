@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import type { ProjectView } from "./selection.ts";
 import { selectProjectPanel } from "./selection.ts";
 import { projectThreads } from "./threadRows.ts";
@@ -35,25 +37,37 @@ export function ProjectTabButtons({ view, panel, activeTab, open }: {
     </>;
 }
 
-export function ProjectBreadcrumb({ title, onThreads }: { readonly title: string; readonly onThreads: () => void }) {
+export function ProjectBreadcrumb({ title, onThreads, action }: {
+    readonly title: string;
+    readonly onThreads: () => void;
+    readonly action?: ReactNode;
+}) {
     return <nav className="project-breadcrumb" aria-label="Breadcrumb">
         <button type="button" className="project-breadcrumb-link" onClick={onThreads}>Threads</button>
         <span className="project-breadcrumb-sep" aria-hidden="true">{">"}</span>
         <span className="project-breadcrumb-title" title={title}>{title}</span>
+        {action === undefined ? null : <span className="project-breadcrumb-action">{action}</span>}
     </nav>;
 }
 
-export function ProjectFollowBar({ view, thread, title, following, onBack }: {
+export function ProjectFollowBar({ view, threadId, title, following, resolved, resolvedKnown, resolving = false, onResolve, onBack }: {
     readonly view: ProjectView;
-    readonly thread: boolean;
+    readonly threadId: string | undefined;
     readonly title: string;
     readonly following: string;
+    readonly resolved: boolean;
+    readonly resolvedKnown: boolean;
+    readonly resolving?: boolean;
+    readonly onResolve: () => void;
     readonly onBack: () => void;
 }) {
+    const action = threadId !== undefined && resolvedKnown && !resolved
+        ? <button type="button" className="project-breadcrumb-resolve" disabled={resolving} onClick={onResolve}>Resolve</button>
+        : undefined;
     return <div className="project-follow-bar" data-project={view.project.id}>
-        {thread
-            ? <ProjectBreadcrumb title={title} onThreads={onBack} />
-            : <span className="project-following">Following: {following}</span>}
+        {threadId === undefined
+            ? <span className="project-following">Following: {following}</span>
+            : <ProjectBreadcrumb title={title} onThreads={onBack} action={action} />}
     </div>;
 }
 

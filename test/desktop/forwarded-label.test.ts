@@ -79,6 +79,10 @@ test("@core the person's forwarded message and the coordinator's brief render as
     expect(html).toContain("send it a message about 42");
     expect(html).toContain("Please consider the number 42 and the gate.");
     expect(html).toContain("Forwarded from project chat");
+    // The brief collapses under the forwarded bubble but keeps its words in the DOM for find.
+    expect(html).toContain("brief-card-line");
+    expect(html).toContain("brief-card-find-text");
+    expect(html).not.toContain("brief-card-text");
 });
 
 test("@core a message_thread message and the person's forwarded message render as distinct text", () => {
