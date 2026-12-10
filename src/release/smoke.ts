@@ -113,7 +113,21 @@ function probeAnnex(runtime: string): string | undefined {
     }
     const url = `http://127.0.0.1:${port}/`;
     // Any HTTP answer counts: the annex serves its pages on named routes, so "/" may be a 404 from a live annex.
-    const script = `for i in $(seq 1 20); do code=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' "$1") && [ "$code" != 000 ] && exit 0; sleep 0.5; done; exit 1`;
+    // curl or wget, whichever the machine has. wget exits 4 only when nothing answered, so any other status counts as an answer.
+    const script = [
+        `i=0`,
+        `while [ "$i" -lt 20 ]; do`,
+        `  if command -v curl >/dev/null 2>&1; then`,
+        `    code=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' "$1") || code=000`,
+        `  elif command -v wget >/dev/null 2>&1; then`,
+        `    wget -q -T 2 -t 1 -O /dev/null "$1" >/dev/null 2>&1; rc=$?`,
+        `    if [ "$rc" -ne 4 ]; then code=200; else code=000; fi`,
+        `  else exit 1; fi`,
+        `  if [ "$code" != 000 ]; then exit 0; fi`,
+        `  i=$((i + 1)); sleep 0.5`,
+        `done`,
+        `exit 1`,
+    ].join("\n");
     const result = spawnSync("sh", ["-c", script, "sh", url], { stdio: "ignore", timeout: SMOKE_TIMEOUT_MS });
     return result.status === 0 ? undefined : "the annex did not answer on its port";
 }
