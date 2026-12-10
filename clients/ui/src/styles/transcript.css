@@ -4,10 +4,13 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+    /* Mirrored gutters keep the text column as wide as the composer when the scrollbar shows. */
+    scrollbar-gutter: stable both-edges;
 }
 
 .transcript {
-    padding: calc(var(--vera-space) * 2.5) calc(var(--vera-space) * 4) calc(var(--vera-space) * 6);
+    /* The 2.5 space scrollbar gutter lands on both edges; 1.5 space of padding makes 4 space visible. */
+    padding: calc(var(--vera-space) * 2.5) calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 6);
 }
 
 .transcript-inner {

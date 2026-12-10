@@ -11,13 +11,3 @@
     min-height: 0;
     height: 100%;
 }
-
-:is([data-placement="rightPane"], .view-body) .chat-view .composer-wrap {
-    padding-right: calc(var(--vera-space) * 2);
-    padding-left: calc(var(--vera-space) * 2);
-}
-
-:is([data-placement="rightPane"], .view-body) .chat-view .transcript {
-    padding-right: calc(var(--vera-space) * 2);
-    padding-left: calc(var(--vera-space) * 2);
-}
