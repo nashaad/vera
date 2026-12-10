@@ -17,15 +17,29 @@ beforeEach(() => {
 
 afterEach(() => {
     rmSync(root, { recursive: true, force: true });
+    for (const annex of annexes.splice(0)) annex.kill();
 });
 
-// Makes a launcher that passes both checks: --version, and a host that reports ready and then stops.
+// Makes a launcher that passes both checks. Its host records an annex port that answers over HTTP and a worker record
+// naming a live process, which is what the self-check looks for in a real start.
+// The annex runs in its own process: the check blocks while it waits, so an annex in this process could not answer.
+const annexes: { kill(): void }[] = [];
 function passLauncher(releaseRoot: string): void {
+    const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
+    const port = probe.port;
+    probe.stop(true);
+    annexes.push(Bun.spawn([process.execPath, "-e",
+        `Bun.serve({ port: ${port}, fetch: () => new Response("annex") }); setInterval(() => {}, 1000);`,
+    ], { stdio: ["ignore", "ignore", "ignore"] }));
     writeFileSync(join(releaseRoot, "vera"), [
         "#!/bin/sh",
         "case \"$1\" in",
         "  --version) echo 0.1.0-alpha.3 ;;",
-        "  boot) echo '{\"type\":\"ready\"}' ;;",
+        "  boot)",
+        "    mkdir -p \"$VERA_HOME/runtime/workers\"",
+        `    echo '{"port":${port}}' > "$VERA_HOME/runtime/annex.json"`,
+        `    echo '{"id":"w0","pid":${process.pid}}' > "$VERA_HOME/runtime/workers/w0.json"`,
+        "    echo '{\"type\":\"ready\"}' ;;",
         "  host) exit 0 ;;",
         "esac",
         "",

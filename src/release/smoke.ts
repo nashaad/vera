@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,6 +7,7 @@ import { RELEASE_CLI_NAME } from "./layout.ts";
 
 const SMOKE_TIMEOUT_MS = 20_000;
 const SELF_CHECK_TIMEOUT_MS = 90_000;
+const ANNEX_WAIT_MS = 20_000;
 
 // A config that names a provider nothing answers. The check starts the host and never calls the provider.
 const SELF_CHECK_CONFIG = {
@@ -49,6 +50,9 @@ export function selfCheckRelease(launcher: string): string | undefined {
                 ? `the host did not start: ${ready.message}`
                 : "the host did not report ready";
         }
+        // "ready" alone is not enough: the annex and a worker must be running too.
+        const runtime = join(home, "runtime");
+        const probe = probeAnnex(runtime) ?? probeWorker(runtime);
         // Stop the throwaway host. A failure here is reported, because a host left running blocks the next start.
         const stop = spawnSync(launcher, ["host", "reset", "--yes"], {
             encoding: "utf8",
@@ -57,6 +61,7 @@ export function selfCheckRelease(launcher: string): string | undefined {
             timeout: SMOKE_TIMEOUT_MS,
         });
         const stopProblem = describeFailure(stop, "stop");
+        if (probe !== undefined) return probe;
         return stopProblem === undefined ? undefined : `the check host did not stop: ${stopProblem}`;
     } finally {
         rmSync(home, { recursive: true, force: true });
@@ -82,4 +87,48 @@ function lastJsonLine(text: string): { type?: unknown; message?: unknown } | und
     } catch {
         return undefined;
     }
+}
+
+// The annex records its port in runtime/annex.json once it is up, so the check waits for that and then for an answer.
+function probeAnnex(runtime: string): string | undefined {
+    const deadline = Date.now() + ANNEX_WAIT_MS;
+    let port: number | undefined;
+    while (port === undefined) {
+        try {
+            const recorded = (JSON.parse(readFileSync(join(runtime, "annex.json"), "utf8")) as { port?: unknown }).port;
+            if (typeof recorded === "number" && Number.isInteger(recorded) && recorded > 0) port = recorded;
+        } catch {
+            // Not written yet.
+        }
+        if (port !== undefined) break;
+        if (Date.now() >= deadline) return "the annex did not record a port";
+        spawnSync("sleep", ["0.5"]);
+    }
+    const url = `http://127.0.0.1:${port}/`;
+    // Any HTTP answer counts: the annex serves its pages on named routes, so "/" may be a 404 from a live annex.
+    const script = `for i in $(seq 1 20); do code=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' "$1") && [ "$code" != 000 ] && exit 0; sleep 0.5; done; exit 1`;
+    const result = spawnSync("sh", ["-c", script, "sh", url], { stdio: "ignore", timeout: SMOKE_TIMEOUT_MS });
+    return result.status === 0 ? undefined : "the annex did not answer on its port";
+}
+
+// At least one worker record must name a live process.
+function probeWorker(runtime: string): string | undefined {
+    let records: string[];
+    try {
+        records = readdirSync(join(runtime, "workers")).filter((name) => name.endsWith(".json"));
+    } catch {
+        return "no worker started";
+    }
+    for (const name of records) {
+        try {
+            const pid = (JSON.parse(readFileSync(join(runtime, "workers", name), "utf8")) as { pid?: unknown }).pid;
+            if (typeof pid === "number" && Number.isInteger(pid) && pid > 0) {
+                process.kill(pid, 0);
+                return undefined;
+            }
+        } catch {
+            // A record for a process that is gone does not count.
+        }
+    }
+    return "no worker is running";
 }
