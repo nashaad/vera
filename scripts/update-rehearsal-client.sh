@@ -223,16 +223,6 @@ begin_busy_turn() {
         sleep 1
     done
 }
-finish_busy_turn() {
-    curl -fsS --max-time 10 -X POST "$feed/control/complete-turn" >"$work/control" || fail "complete faux turn"
-    until_file "$work/stdio.log" '"type":"turn_finished"'
-}
-# A busy turn is untouched by an update that held or cancelled.
-still_busy() {
-    counts
-    [ "$(field "$work/counts" active)" = 1 ] && kill -0 "$old_pid" 2>/dev/null && [ "$(current_build)" = "$old_build" ] || fail "$1: the busy session, the host or current was disturbed"
-}
-
 network_drop_leg() {
     scenario drop-mid-download
     update_json
@@ -322,74 +312,75 @@ kill_rollback_leg() {
         ok "rollback killed at $step: whole pair, boots, rerun finished on $(current_build)"
     done
 }
-busy_held_leg() {
+# A soft-update host ends running turns at the switch: each session is interrupted, may leave a short note, and
+# the host stops within the 30-second grace. The update never waits on a session itself.
+soft_wrap_up() {
+    grep -q '"phase":"switching"' "$1" || fail "$2: the update did not reach the switch"
+    ! grep -q '"phase":"waiting"' "$1" || fail "$2: a soft-update host still got the update-side wait"
+    grep -q '"type":"host_stop_wait","kind":"stop","soft_update":true,"waiting_on":\[{"session_id":"[^"]*"' "$work/stdio.log" || fail "$2: the client was not told the update is ending the session"
+    until_file "$work/stdio.log" '"type":"turn_finished"'
+}
+busy_soft_leg() {
     begin_busy_turn
+    started=$(date +%s)
     status=0
-    VERA_UPDATE_BUSY_LIMIT_MS=7000 "$vera" update --json </dev/null >"$work/busy.out" 2>"$work/busy.err" || status=$?
+    "$vera" update --json </dev/null >"$work/busy.out" 2>"$work/busy.err" || status=$?
+    took=$(( $(date +%s) - started ))
     cat "$work/busy.out"
-    [ "$status" = 0 ] || fail "busy limit: exit $status, expected 0"
-    grep -q '"phase":"waiting","sessions":\[{"id":"[^"]*","title":"[^"]\{1,\}"}\],"waited_ms":[0-9]*,"limit_ms":7000' "$work/busy.out" || fail "the waiting line does not name the session"
-    ! grep -q '"phase":"switching"' "$work/busy.out" || fail "busy limit reached the switch"
+    [ "$status" = 0 ] || { cat "$work/busy.err"; fail "busy update: exit $status, expected 0"; }
     last_json "$work/busy.out" >/dev/null
-    [ "$(field "$work/last" result)" = held ] && [ "$(field "$work/last" changed)" = false ] || fail "busy limit did not end held with changed false"
-    still_busy "busy limit"
-    ok "busy at the limit: waiting line names the session, held with changed false, host, turn and current untouched"
-    finish_busy_turn
-    update_done "after the busy turn ended"
-    [ "$(field "$work/last" changed)" = true ] && [ "$(current_build)" != "$old_build" ] || fail "the update after the turn did not switch"
+    [ "$(field "$work/last" result)" = done ] && [ "$(field "$work/last" changed)" = true ] || fail "busy update did not end done with changed true"
+    soft_wrap_up "$work/busy.out" "busy update"
+    [ "$took" -lt 90 ] || fail "busy update took ${took}s, past the 30-second grace"
+    [ "$(current_build)" != "$old_build" ] || fail "busy update did not switch"
     kill -0 "$old_pid" 2>/dev/null && fail "the cold update left the old host running"
     drop_stdio
     whole_pair "after the busy update"
-    ok "the update completed on $(current_build) once the session finished"
+    ok "busy update ended the turn within the grace (${took}s) and completed on $(current_build)"
 }
-busy_cancelled_leg() {
+busy_signal_leg() {
     begin_busy_turn
-    for signal in INT TERM; do
-        # The release wrapper keeps INT and TERM for itself, so the run is signalled as a group, as a terminal's Ctrl-C does.
-        perl -e '$SIG{INT} = "DEFAULT"; setpgrp(0, 0); exec @ARGV' "$vera" update --json </dev/null >"$work/cancel.out" 2>"$work/cancel.err" &
-        update=$!
-        until_file "$work/cancel.out" '"phase":"waiting"'
-        kill "-$signal" -- "-$update"
-        status=0
-        wait "$update" || status=$?
-        update=
-        cat "$work/cancel.out"
-        [ "$status" = 1 ] || fail "SIG$signal during the wait: exit $status, expected 1"
-        last_json "$work/cancel.out" >/dev/null
-        [ "$(field "$work/last" result)" = cancelled ] && [ "$(field "$work/last" changed)" = false ] || fail "SIG$signal did not end cancelled with changed false"
-        ! grep -q '"phase":"switching"' "$work/cancel.out" || fail "SIG$signal reached the switch"
-        still_busy "SIG$signal"
-        ok "SIG$signal while waiting: cancelled with changed false, host, turn and current untouched"
-    done
-    finish_busy_turn
-    detach_stdio
-    whole_pair "after the cancelled updates"
-    update_done "after the cancelled updates"
-    [ "$(current_build)" != "$old_build" ] || fail "the update after the cancels did not switch"
-    ok "the update completed on $(current_build) after two cancels"
+    # The release wrapper keeps INT and TERM for itself, so the run is signalled as a group, as a terminal's Ctrl-C does.
+    perl -e '$SIG{INT} = "DEFAULT"; setpgrp(0, 0); exec @ARGV' "$vera" update --json </dev/null >"$work/signal.out" 2>"$work/signal.err" &
+    update=$!
+    until_file "$work/stdio.log" '"type":"host_stop_wait"'
+    kill -INT -- "-$update" 2>/dev/null || true
+    status=0
+    wait "$update" || status=$?
+    update=
+    cat "$work/signal.out"
+    [ "$status" = 0 ] || { cat "$work/signal.err"; fail "SIGINT during the wrap-up: exit $status, expected 0"; }
+    last_json "$work/signal.out" >/dev/null
+    [ "$(field "$work/last" result)" = done ] && [ "$(field "$work/last" changed)" = true ] || fail "SIGINT during the wrap-up did not let the switch finish"
+    soft_wrap_up "$work/signal.out" "SIGINT during the wrap-up"
+    drop_stdio
+    whole_pair "after SIGINT during the wrap-up"
+    no_leftovers "SIGINT during the wrap-up"
+    ok "SIGINT during the wrap-up was ignored and the update completed on $(current_build)"
 }
 busy_host_killed_leg() {
     begin_busy_turn
     "$vera" update --json </dev/null >"$work/hostkill.out" 2>"$work/hostkill.err" &
     update=$!
-    until_file "$work/hostkill.out" '"phase":"waiting"'
-    kill -9 "$old_pid"
+    until_file "$work/stdio.log" '"type":"host_stop_wait"'
+    kill -9 "$old_pid" 2>/dev/null || true
     status=0
     wait "$update" || status=$?
     update=
     cat "$work/hostkill.out" "$work/hostkill.err"
     last_json "$work/hostkill.out" >/dev/null
     drop_stdio
-    case "$(field "$work/last" result)" in
+    ended=$(field "$work/last" result)
+    case "$ended" in
         done) [ "$(field "$work/last" changed)" = true ] || fail "done without a switch" ;;
         failed) [ "$(field "$work/last" changed)" = false ] || fail "failed after a switch" ;;
-        *) fail "the update ended $(field "$work/last" result) after its host was killed" ;;
+        *) fail "the update ended $ended after its host was killed" ;;
     esac
     whole_pair "after the host was killed"
     update_done "after the host was killed"
     [ "$(current_build)" != "$old_build" ] || fail "the update did not complete after the host was killed"
     whole_pair "after the update completed"
-    ok "host killed during the wait: update ended $(field "$work/last" result), pair whole, boots, update completed on $(current_build)"
+    ok "host killed during the wrap-up: update ended $ended, pair whole, boots, update completed on $(current_build)"
 }
 client_quit_leg() {
     detach_stdio
@@ -575,7 +566,7 @@ desktop_leg() {
 
 if [ -z "${VERA_REHEARSAL_LEG:-}" ]; then
     result=0
-    legs="cold cold-palette hot wrong-checksum truncated-tarball network-drop kill-update kill-rollback busy-held busy-cancelled busy-host-killed client-quit"
+    legs="cold cold-palette hot wrong-checksum truncated-tarball network-drop kill-update kill-rollback busy-soft busy-signal busy-host-killed client-quit"
     if [ "$(uname -s)" = Darwin ]; then legs="$legs disk-full desktop-install desktop-update desktop-held desktop-shell-swap desktop-shell-held"; fi
     for leg in $legs; do
         echo "== leg: $leg =="
@@ -607,8 +598,8 @@ case "$leg" in
     network-drop) terminal_fn=network_drop_leg ;;
     kill-update) terminal_fn=kill_update_leg ;;
     kill-rollback) terminal_fn=kill_rollback_leg ;;
-    busy-held) terminal_fn=busy_held_leg ;;
-    busy-cancelled) terminal_fn=busy_cancelled_leg ;;
+    busy-soft) terminal_fn=busy_soft_leg ;;
+    busy-signal) terminal_fn=busy_signal_leg ;;
     busy-host-killed) terminal_fn=busy_host_killed_leg ;;
     client-quit) terminal_fn=client_quit_leg ;;
 esac

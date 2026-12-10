@@ -44,6 +44,8 @@ export interface InstallReleaseOptions {
     readonly hotHandOff?: boolean;
     readonly stopHost?: (options: StopWhenIdleOptions) => Promise<StopWhenIdleOutcome | undefined>;
     readonly isAlive?: (pid: number) => boolean;
+    // How long a host that has stopped answering gets to be gone before the update counts it as still running.
+    readonly hostExitWaitMs?: number;
     // The check that a release starts, run before current moves. Returns the problem, or undefined when it starts.
     readonly selfCheck?: (releaseRoot: string) => string | undefined;
 }
@@ -196,6 +198,18 @@ async function installWindowsLive(
 }
 
 // Waits for running turns, then stops the host. Returns an outcome only when current must not move.
+// A host that crashed or was killed during the wrap-up can outlive its stop answer by a moment until its parent reaps it.
+const HOST_EXIT_WAIT_MS = 5_000;
+
+async function stillRunning(pid: number, isAlive: (pid: number) => boolean, waitMs: number): Promise<boolean> {
+    const until = Date.now() + waitMs;
+    while (isAlive(pid)) {
+        if (Date.now() >= until) return true;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return false;
+}
+
 async function stopForColdUpdate(
     live: HostLockRecord,
     options: InstallReleaseOptions,
@@ -213,7 +227,7 @@ async function stopForColdUpdate(
             for (const target of waiting) report(`Waiting on ${target.name ?? target.session_id} (${target.status})`);
         },
     });
-    if ((options.isAlive ?? processIsAlive)(live.pid)) {
+    if (await stillRunning(live.pid, options.isAlive ?? processIsAlive, options.hostExitWaitMs ?? HOST_EXIT_WAIT_MS)) {
         const reason = outcome === undefined ? "it did not answer" : `the stop ended with ${outcome.endedBy}`;
         return {
             kind: "not_moved",

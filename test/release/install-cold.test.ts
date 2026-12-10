@@ -18,6 +18,7 @@ function options(prefix: string, stops: StopWhenIdleOptions[], alive: boolean) {
         readLiveHost: async () => ({ pid: 4242, build_id: "vera-old" } as HostLockRecord),
         stopHost: async (stop: StopWhenIdleOptions) => { stops.push(stop); return { pid: 4242, endedBy: "stopped" as const }; },
         isAlive: () => alive,
+        hostExitWaitMs: 0,
         report: () => {},
     };
 }
@@ -52,6 +53,23 @@ test("the hot hand-off is still available when asked for", async () => {
         });
         expect(stops).toEqual([]);
         expect(outcome.kind).toBe("accepted");
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("a host that is gone a moment after its stop answer does not hold the update", async () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-cold-"));
+    try {
+        const stops: StopWhenIdleOptions[] = [];
+        let checks = 0;
+        // Past the stop, the update goes on to activate; the stand-in release has no stamp, so that is where it ends.
+        await expect(installRelease({
+            ...options(prefix, stops, true),
+            isAlive: () => { checks += 1; return checks < 3; },
+            hostExitWaitMs: 2_000,
+        })).rejects.toThrow("No release stamp");
+        expect(checks).toBe(3);
     } finally {
         rmSync(prefix, { recursive: true, force: true });
     }
