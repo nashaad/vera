@@ -13,7 +13,7 @@ import {
 import { dirname, join } from "node:path";
 
 import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
-import { recoverCurrentJunction } from "./activate.ts";
+import { flushFilesystems, recoverCurrentJunction } from "./activate.ts";
 import { desktopInstallRecorded } from "./desktop-packages.ts";
 import { readyDesktopPackage, type DesktopUpdateOutcome } from "./desktop-update.ts";
 import {
@@ -710,6 +710,7 @@ async function downloadAndUnpack(options: ReleaseDownloadOptions): Promise<Stage
             const detail = (untar.stderr ?? "").trim() || `tar exited ${untar.status}`;
             throw new Error(`Could not unpack ${asset}: ${detail}`);
         }
+        flushFilesystems(platform);
         const entries = readdirSync(extractRoot).filter((name) => !name.startsWith("."));
         if (entries.length !== 1 || !entries[0]!.startsWith("vera-")) {
             throw new Error(`${asset} does not hold one vera-<build> directory.`);
