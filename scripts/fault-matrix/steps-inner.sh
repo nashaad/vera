@@ -10,4 +10,4 @@ answered=$(answers); booted=$(boots); stale=$(leftovers)
 stop_update_tree
 "$V" update >/tmp/u2.log 2>&1
 rerun=$?
-echo "step=$step crash_exit=$crash current=$cur known_good=$kg factory=$fac answers=$answered boots=$booted leftovers=[$stale] rerun=$rerun final=$(link current) final_boots=$(boots)"
+echo "step=$step crash_exit=$crash current=$cur known_good=$kg factory=$fac answers=$answered boots=$booted leftovers=[$stale] rerun=$rerun final=$(link current) final_known_good=$(link known-good) final_boots=$(boots)"
