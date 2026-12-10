@@ -414,7 +414,7 @@ test("@core opening a resolved thread while another was running keeps its mark",
         expect(m.document.querySelector(".thread-resolved-bar")).toBeNull();
         const beforeSwitch = snapshots.length;
 
-        // Thread-1 is still working as the page switches, which once cleared thread-2's mark.
+        // Thread-1 is still working as the page switches; thread-2 keeps its own mark.
         await m.mount(page("thread-2"));
         expect(m.document.querySelector(".thread-resolved-bar")).not.toBeNull();
         const after = snapshots.slice(beforeSwitch).filter((state) => state.startsWith("ready:"));

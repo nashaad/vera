@@ -1,108 +1,58 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo } from "react";
 
-import { parseProjectRecord, type ProjectRecord, type ThreadReportStatus } from "../protocol/projects.ts";
+import {
+    loadProjectRecord,
+    projectRecordState,
+    refreshProjectRecord,
+    subscribeProjectRecord,
+    threadReportsFromRecord,
+    useProjectRecordState,
+    type ProjectThreadReport,
+    type ProjectRecordState,
+} from "./record.ts";
 
-export interface ProjectThreadReport {
-    readonly status: ThreadReportStatus;
-}
+export { threadReportsFromRecord, type ProjectThreadReport };
 
 export interface ThreadReportsState {
     readonly projectId: string | undefined;
     readonly reports: ReadonlyMap<string, ProjectThreadReport>;
 }
 
-const EMPTY: ThreadReportsState = { projectId: undefined, reports: new Map() };
-let state = EMPTY;
-let generation = 0;
-let loading: string | undefined;
-let pending: string | undefined;
-const listeners = new Set<() => void>();
+const NO_REPORTS: ReadonlyMap<string, ProjectThreadReport> = new Map();
 
-function publish(next: ThreadReportsState): void {
-    state = next;
-    for (const listener of listeners) listener();
-}
-
-// Closing the last view drops what it cached and invalidates reads still in flight.
-function release(): void {
-    generation += 1;
-    loading = undefined;
-    pending = undefined;
-    state = EMPTY;
-}
-
-export function subscribeThreadReports(listener: () => void): () => void {
-    listeners.add(listener);
-    return () => {
-        if (!listeners.delete(listener)) return;
-        if (listeners.size === 0) release();
-    };
-}
-
-export function threadReportsSnapshot(): ThreadReportsState {
-    return state;
-}
-
-function bridge(): NonNullable<Window["veraDesktop"]>["projects"] {
-    return window.veraDesktop?.projects;
-}
-
-// The reports a record holds, one per thread that has written one.
-export function threadReportsFromRecord(record: ProjectRecord): ReadonlyMap<string, ProjectThreadReport> {
-    const reports = new Map<string, ProjectThreadReport>();
-    for (const session of record.sessions) {
-        if (session.role !== "thread" || session.status === undefined) continue;
-        reports.set(session.id, { status: session.status });
-    }
-    return reports;
-}
-
-// Reads the open project's thread reports through its existing `get` request. One read per project at a
-// time; a read that lands after the project changed is dropped, and a change during a read queues one more.
-export function loadProjectThreadReports(projectId: string): void {
-    if (loading === projectId) {
-        pending = projectId;
-        return;
-    }
-    const projects = bridge();
-    if (projects === undefined) return;
-    const started = ++generation;
-    loading = projectId;
-    if (pending !== projectId) pending = undefined;
-    void projects("get", { id: projectId }).then((reply) => {
-        if (started !== generation) return;
-        loading = undefined;
-        if (reply.ok) {
-            const record = parseProjectRecord(reply.value);
-            if (record !== undefined) publish({ projectId, reports: threadReportsFromRecord(record) });
-        }
-        if (pending === projectId) {
-            pending = undefined;
-            loadProjectThreadReports(projectId);
-        }
-    }).catch(() => {
-        if (started !== generation) return;
-        loading = undefined;
-        if (pending === projectId) pending = undefined;
-    });
-}
-
-// A lookup for the open project's thread reports. `revision` changes when a thread session's state does,
-// so one transcript holds one read per change rather than one per chip.
+// The project record's report map, read through the same cache the rest of the project view uses.
+// A view asks for one read per change in a thread's row, never one per chip on screen.
 export function useProjectThreadReports(
     projectId: string | undefined,
     revision = "",
 ): (threadId: string) => ProjectThreadReport | undefined {
     useEffect(() => {
-        if (projectId !== undefined) loadProjectThreadReports(projectId);
+        if (projectId === undefined) return;
+        if (revision === "") loadProjectRecord(projectId);
+        else refreshProjectRecord(projectId);
     }, [projectId, revision]);
-    // A conversation with no project takes no cache, so it cannot keep the last view's cache alive.
-    const subscribe = useCallback((listener: () => void) => (
-        projectId === undefined ? () => {} : subscribeThreadReports(listener)
-    ), [projectId]);
-    const current = useSyncExternalStore(subscribe, threadReportsSnapshot, threadReportsSnapshot);
+    const state = useProjectRecordState(projectId);
     return useMemo(() => {
-        const reports = current.projectId === projectId ? current.reports : undefined;
+        const reports = state.projectId === projectId ? state.reports : undefined;
         return (threadId: string) => reports?.get(threadId);
-    }, [current, projectId]);
+    }, [state, projectId]);
+}
+
+export function loadProjectThreadReports(projectId: string): void {
+    refreshProjectRecord(projectId);
+}
+
+export function subscribeThreadReports(listener: () => void): () => void {
+    return subscribeProjectRecord(listener);
+}
+
+let snapshotCache: { readonly state: ProjectRecordState; readonly snapshot: ThreadReportsState } | undefined;
+
+// One object per record state, because useSyncExternalStore compares snapshots by identity.
+export function threadReportsSnapshot(): ThreadReportsState {
+    const state = projectRecordState();
+    if (snapshotCache?.state !== state) {
+        snapshotCache = { state, snapshot: { projectId: state.projectId, reports: state.reports ?? NO_REPORTS } };
+    }
+    return snapshotCache.snapshot;
 }

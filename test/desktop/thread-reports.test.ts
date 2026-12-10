@@ -176,7 +176,7 @@ test("@core a burst of reads keeps one in flight plus one queued", async () => {
     off();
 });
 
-test("@core a reply for a superseded project is ignored", async () => {
+test("@core a read for another project starts after the one in flight", async () => {
     useDom();
     const held = bridge();
     const off = subscribeThreadReports(() => {});
@@ -184,15 +184,16 @@ test("@core a reply for a superseded project is ignored", async () => {
 
     loadProjectThreadReports("project-a");
     loadProjectThreadReports("project-b");
+    expect(held.calls).toEqual(["project-a"]);
+
+    held.waiting[0]!(reply("needs_you"));
+    await tick();
     expect(held.calls).toEqual(["project-a", "project-b"]);
 
     held.waiting[1]!(reply("done"));
     await tick();
     expect(threadReportsSnapshot().projectId).toBe("project-b");
-
-    held.waiting[0]!(reply("needs_you"));
-    await tick();
-    expect(threadReportsSnapshot().projectId).toBe("project-b");
+    expect(threadReportsSnapshot().reports.get("thread-crow")).toEqual({ status: "done" });
     off();
 });
 

@@ -112,7 +112,9 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
     const thread = projectView === undefined
         ? undefined
         : projectThreads(projectView.project).find((entry) => entry.id === agentId);
-    const threadRecord = useProjectRecord(thread === undefined ? undefined : projectView?.project.id, true);
+    // A thread's own chat loads the record for its project even when another session is the coordinator,
+    // so the resolved banner does not wait for another view to read it.
+    const threadRecord = useProjectRecord(thread === undefined ? undefined : projectView?.project.id);
     const threadResolved = thread !== undefined && threadRecord.status === "ready" && threadRecord.resolved?.get(agentId) === true;
     const threadProject = projectView !== undefined && projectView.coordinatorId === agentId
         ? projectView.project

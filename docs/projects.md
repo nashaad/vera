@@ -394,7 +394,7 @@ The same message is stored with a `brief` marker that holds that path as
 `descriptionPath`, and the transcript sends it on the thread's `user` history
 entry and `user_prompt` update. Only the opening message has it: a
 `message_thread` message carries `sourceAgentId` alone. The marker is not part
-of the text the model reads. A thread with no forwarded person message shows
+of the prompt text. A thread with no forwarded person message shows
 the marked message as a card headed `Brief from coordinator`, with the brief
 text and the path as a `Project description` chip that opens the file with the
 system's default application. In a thread whose transcript opens with the

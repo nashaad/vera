@@ -1453,6 +1453,44 @@ test("@core projects: a resolved thread's first turn after a restart reopens fro
     reopened.dispose();
 });
 
+test("@core projects: a resolve whose record write fails after the commit keeps its index entry", async () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    addSession(h, id, "thread-2");
+    // One resolve makes the index ready and on disk, so the next entry is written inline.
+    request(h, "set-thread-resolved", { project_id: id, session_id: "thread-2", resolved: true });
+    await until(() => resolvedIndex(h).includes("thread-2 "));
+    // The token write runs after project.json commits, so a directory there fails the call after the record landed.
+    rmSync(join(h.root, "index.token"), { force: true });
+    mkdirSync(join(h.root, "index.token"));
+
+    expect(() => request(h, "set-thread-resolved", { project_id: id, session_id: "thread-1", resolved: true })).toThrow();
+    expect(request<ProjectRecord>(h, "get", { id }).sessions[0]).toMatchObject({ resolved: true });
+    expect(resolvedIndex(h)).toContain(`thread-1 ${id}`);
+    expect(resolvedIndex(h)).toContain(`thread-2 ${id}`);
+});
+
+test("@core projects: a report that lands during the index rebuild is not undone by a queued reopen", async () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    request(h, "set-thread-resolved", { project_id: id, session_id: "thread-1", resolved: true });
+    await until(() => resolvedIndex(h).includes("thread-1 "));
+    h.runtime.dispose();
+    rmSync(indexPath(h), { force: true });
+
+    const reopened = openProjects(join(h.dir, "profile"), { now: () => h.clock.now });
+    const runtime = { ...h, runtime: reopened };
+    // The rebuild runs off the turn path, so this turn queues and the done report below beats the drain.
+    expect(reopened.reopenThreadForSession("thread-1")).toBe(false);
+    h.clock.now += 100;
+    reportThread(runtime, id, "thread-1", "done", "Finished.");
+    await until(() => resolvedIndex(h).includes("thread-1 "));
+    expect(request<ProjectRecord>(runtime, "get", { id }).sessions[0]).toMatchObject({ resolved: true });
+    reopened.dispose();
+});
+
 test("@core projects: a resolve writes the index and a reopen clears the entry", async () => {
     const h = harness();
     const id = create(h, "Crow project");

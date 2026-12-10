@@ -79,7 +79,7 @@ const RESOLVED_INDEX_MAX_BYTES = 16 * 1024 * 1024;
 const MAX_RESOLVED_ENTRIES = MAX_PROJECTS * MAX_SESSIONS;
 // A rebuild reads records until this much time has passed, then yields.
 const REBUILD_BUDGET_MS = 5;
-// Calls that arrive while the index loads wait in this set; past the cap the next turn retries.
+// Calls that arrive while the index loads wait here with their turn time; past the cap the next turn retries.
 const MAX_PENDING_REOPENS = 1024;
 
 interface CachedProject {
@@ -216,7 +216,8 @@ export class ProjectStore {
     private indexState: "unloaded" | "loading" | "ready" = "unloaded";
     // Mutations that land while a load or rebuild is still building are replayed onto it.
     private readonly resolvedChanges = new Map<string, string | null>();
-    private readonly pendingReopens = new Set<string>();
+    // Session id to the time its turn started, so a report that lands after that keeps the thread resolved.
+    private readonly pendingReopens = new Map<string, number>();
     private rebuilding = false;
     private batchingIndex = false;
     private indexDirty = false;
@@ -478,8 +479,15 @@ export class ProjectStore {
         const sessions = record.sessions.map((session, current) => current === index
             ? { ...session, ...report, ...resolved }
             : session);
-        this.writeRecord({ ...record, sessions, updated_at: at });
+        // The index entry goes first: a crash between the two leaves an entry for a record that does
+        // not resolve, which the next turn's reopen drops after reading the record.
         if (input.status === "done") this.noteResolved(sessionId, projectId);
+        try {
+            this.writeRecord({ ...record, sessions, updated_at: at });
+        } catch (error) {
+            if (input.status === "done") this.reconcileResolved(sessionId, projectId);
+            throw error;
+        }
         return { report, updated_at: at };
     }
 
@@ -491,6 +499,13 @@ export class ProjectStore {
             this.queueReopen(sessionId);
             return false;
         }
+        return this.reopenResolved(sessionId);
+    }
+
+    // `queuedAt` is when the turn that asked for this reopen started. A report written after it
+    // means the thread did that work while resolved, so the mark stays.
+    private reopenResolved(sessionId: string, queuedAt?: number): boolean {
+        if (this.disposed) return false;
         const projectId = this.resolved.get(sessionId);
         if (projectId === undefined) return false;
         let record: ProjectRecord;
@@ -507,6 +522,7 @@ export class ProjectStore {
             this.forgetResolved(sessionId);
             return false;
         }
+        if (queuedAt !== undefined && (session.reported_at ?? 0) > queuedAt) return false;
         const sessions = record.sessions.map((entry, current) => current === index
             ? { ...entry, resolved: false }
             : entry);
@@ -545,9 +561,16 @@ export class ProjectStore {
         const sessions = record.sessions.map((entry, current) => current === index
             ? { ...entry, resolved: input.resolved }
             : entry);
-        this.writeRecord({ ...record, sessions, updated_at: at });
+        // The index entry goes first so a crash cannot leave a resolved thread with no entry; an
+        // entry whose record is still unresolved is dropped by the next turn's reopen.
         if (input.resolved) this.noteResolved(sessionId, projectId);
-        else this.forgetResolved(sessionId);
+        try {
+            this.writeRecord({ ...record, sessions, updated_at: at });
+        } catch (error) {
+            this.reconcileResolved(sessionId, projectId);
+            throw error;
+        }
+        if (!input.resolved) this.forgetResolved(sessionId);
         return { resolved: input.resolved, updated_at: at };
     }
 
@@ -854,7 +877,7 @@ export class ProjectStore {
 
     private queueReopen(sessionId: string): void {
         if (this.pendingReopens.size >= MAX_PENDING_REOPENS) return;
-        this.pendingReopens.add(sessionId);
+        this.pendingReopens.set(sessionId, this.now());
     }
 
     // Loads the index once. A missing or unreadable file leaves the state loading while records
@@ -1008,14 +1031,29 @@ export class ProjectStore {
         // One file write for the whole drain, however many threads it reopens.
         this.batchingIndex = true;
         try {
-            for (const sessionId of waiting) {
+            for (const [sessionId, queuedAt] of waiting) {
                 if (this.disposed) return;
-                this.reopenThreadForSession(sessionId);
+                this.reopenResolved(sessionId, queuedAt);
             }
         } finally {
             this.batchingIndex = false;
             if (this.indexDirty) this.writeResolvedIndex();
         }
+    }
+
+    // A failed record write can still have committed project.json, so the index is set from what the
+    // record says now rather than from the write that failed.
+    private reconcileResolved(sessionId: string, projectId: string): void {
+        let resolved: boolean;
+        try {
+            const record = this.readRecord(projectId);
+            const session = record.sessions.find((entry) => entry.id === sessionId);
+            resolved = session?.role === "thread" && session.resolved === true;
+        } catch {
+            return;
+        }
+        if (resolved) this.noteResolved(sessionId, projectId);
+        else this.forgetResolved(sessionId);
     }
 
     private noteResolved(sessionId: string, projectId: string): void {
@@ -1036,7 +1074,9 @@ export class ProjectStore {
         if (this.resolved.delete(sessionId)) this.writeResolvedIndex();
     }
 
-    // The record is written first everywhere; a crash between the two leaves the record authoritative.
+    // Resolving writes the index before the record and reopening writes the record before the index,
+    // so a crash leaves an entry the next turn drops. A record write that fails after project.json
+    // landed is reconciled from the record, because the write's own errors can come after the commit.
     private writeResolvedIndex(): void {
         if (this.disposed || this.indexState !== "ready") return;
         if (this.batchingIndex) {
@@ -1050,7 +1090,8 @@ export class ProjectStore {
             mkdirSync(this.root, { recursive: true, mode: 0o700 });
             atomicWrite(this.resolvedIndexPath(), `${lines.join("\n")}\n`);
         } catch {
-            // The index is a cache; a failed write costs a rebuild from records on next start.
+            // The index is a cache; a failed write leaves the last valid file in place, and the next
+            // successful write, or a reconcile after a failed record write, corrects it.
         }
     }
 

@@ -1,16 +1,26 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-import { parseProjectFolders, parseProjectRecord, type ProjectRecord } from "../protocol/projects.ts";
+import {
+    parseProjectFolders,
+    parseProjectRecord,
+    type ProjectRecord,
+    type ThreadReportStatus,
+} from "../protocol/projects.ts";
 
 export type ProjectRecordStatus = "idle" | "loading" | "ready" | "error";
 
 // One project is open at a time, so one cached record subset is enough. The resolved map holds
 // only resolved threads, so it is bounded by the record's session limit.
+export interface ProjectThreadReport {
+    readonly status: ThreadReportStatus;
+}
+
 export interface ProjectRecordState {
     readonly projectId: string | undefined;
     readonly status: ProjectRecordStatus;
     readonly folders?: readonly string[];
     readonly resolved?: ReadonlyMap<string, boolean>;
+    readonly reports?: ReadonlyMap<string, ProjectThreadReport>;
     readonly reason?: string;
 }
 
@@ -33,9 +43,20 @@ function publish(next: ProjectRecordState): void {
     for (const listener of listeners) listener();
 }
 
+// Closing the last view drops what it cached and invalidates reads still in flight.
+function release(): void {
+    requestId += 1;
+    inFlight = undefined;
+    waiting = undefined;
+    publish({ projectId: undefined, status: "idle" });
+}
+
 function subscribe(listener: () => void): () => void {
     listeners.add(listener);
-    return () => listeners.delete(listener);
+    return () => {
+        if (!listeners.delete(listener)) return;
+        if (listeners.size === 0) release();
+    };
 }
 
 function bridge(): NonNullable<Window["veraDesktop"]>["projects"] {
@@ -54,9 +75,25 @@ function resolvedThreads(record: ProjectRecord): ReadonlyMap<string, boolean> {
     return resolved;
 }
 
+// One report per thread that has written one.
+export function threadReportsFromRecord(record: ProjectRecord): ReadonlyMap<string, ProjectThreadReport> {
+    const reports = new Map<string, ProjectThreadReport>();
+    for (const session of record.sessions) {
+        if (session.role !== "thread" || session.status === undefined) continue;
+        reports.set(session.id, { status: session.status });
+    }
+    return reports;
+}
+
 function publishRecord(projectId: string, record: ProjectRecord): void {
     if (current.projectId !== projectId) return;
-    publish({ projectId, status: "ready", folders: record.folders, resolved: resolvedThreads(record) });
+    publish({
+        projectId,
+        status: "ready",
+        folders: record.folders,
+        resolved: resolvedThreads(record),
+        reports: threadReportsFromRecord(record),
+    });
 }
 
 function failure(projectId: string, reason: string): void {
@@ -149,6 +186,15 @@ function snapshot(): ProjectRecordState {
     return current;
 }
 
+// The record as it stands, for readers that translate it into another shape.
+export function projectRecordState(): ProjectRecordState {
+    return current;
+}
+
+export function subscribeProjectRecord(listener: () => void): () => void {
+    return subscribe(listener);
+}
+
 function useRecordState(projectId: string | undefined): ProjectRecordState {
     const state = useSyncExternalStore(subscribe, snapshot, snapshot);
     if (state.projectId === projectId) return state;
@@ -171,6 +217,11 @@ export function useProjectThreadResolved(
         resolved: state.status === "ready" && threadId !== undefined && state.resolved?.get(threadId) === true,
         known: state.status === "ready",
     };
+}
+
+// The record without reading it; the caller decides when to load.
+export function useProjectRecordState(projectId: string | undefined): ProjectRecordState {
+    return useRecordState(projectId);
 }
 
 export function useProjectRecord(projectId: string | undefined, refreshOnMount = false): ProjectRecordState {
