@@ -150,7 +150,8 @@ class Scenario {
         const release = join(stage, BUILD_ID);
         mkdirSync(release, { recursive: true });
         writeFileSync(join(release, "manifest.json"), `{"build_id":"${BUILD_ID}"}\n`);
-        writeFileSync(join(release, "vera"), `#!/bin/sh\necho ${BUILD_ID}\n`);
+        // install.sh starts the host before it keeps a build, so boot answers ready.
+        writeFileSync(join(release, "vera"), `#!/bin/sh\nif [ "\${1-}" = boot ]; then echo '{"type":"ready"}'; exit 0; fi\necho ${BUILD_ID}\n`);
         chmodSync(join(release, "vera"), 0o755);
         const archive = join(this.root, "host.tar.gz");
         pack(stage, archive, [BUILD_ID]);
