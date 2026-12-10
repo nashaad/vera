@@ -155,6 +155,21 @@ test("@core a plugin mcp.json maps stdio and http servers for the host", () => {
     }
 });
 
+test("readOnly maps through the plugin mapper", () => {
+    const root = temporaryRoot();
+    try {
+        const directory = agentPackage(root, {
+            docs: { type: "stdio", command: ["node", "server.js"], readOnly: true },
+        });
+        const mapping = mapPackage(directory, root);
+        expect(mapping.skipped).toEqual([]);
+        expect(mapping.notes).toEqual([]);
+        expect(mapping.servers[0]?.config).toMatchObject({ readOnly: true });
+    } finally {
+        cleanup();
+    }
+});
+
 test("@core claude and codex .mcp.json map through the same mapper", () => {
     const root = temporaryRoot();
     try {

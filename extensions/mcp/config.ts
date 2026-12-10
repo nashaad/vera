@@ -6,6 +6,8 @@ export interface StdioServerConfig {
     readonly command: readonly string[];
     readonly env: Readonly<Record<string, string>>;
     readonly cwd?: string;
+    /** Keeps only tools the server marks read-only. */
+    readonly readOnly?: boolean;
 }
 
 export interface HttpServerConfig {
@@ -13,6 +15,8 @@ export interface HttpServerConfig {
     readonly name: string;
     readonly url: string;
     readonly headers: Readonly<Record<string, string>>;
+    /** Keeps only tools the server marks read-only. */
+    readonly readOnly?: boolean;
     readonly auth?: "oauth";
     readonly clientId?: string;
     readonly authorizationEndpoint?: string;
@@ -66,6 +70,9 @@ function parseServer(
     if (value.enabled !== undefined && value.enabled !== true) {
         throw new McpConfigError(`mcp server ${name}: enabled must be a boolean`);
     }
+    if (value.readOnly !== undefined && typeof value.readOnly !== "boolean") {
+        throw new McpConfigError(`mcp server ${name}: readOnly must be a boolean`);
+    }
     const hasCommand = value.command !== undefined;
     const hasUrl = value.url !== undefined;
     if (hasCommand === hasUrl) {
@@ -93,6 +100,7 @@ function parseServer(
             command: value.command,
             env: stringRecord(name, "env", value.env),
             ...(value.cwd === undefined ? {} : { cwd: value.cwd }),
+            ...(value.readOnly === true ? { readOnly: true } : {}),
         };
     }
     if (typeof value.url !== "string" || !/^https?:\/\//.test(value.url)) {
@@ -160,6 +168,7 @@ function parseServer(
         name,
         url: value.url,
         headers: stringRecord(name, "headers", value.headers),
+        ...(value.readOnly === true ? { readOnly: true } : {}),
         ...(auth ? { auth: "oauth" as const } : {}),
         ...(typeof value.clientId === "string"
             ? { clientId: value.clientId }

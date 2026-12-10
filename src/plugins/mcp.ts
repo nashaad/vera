@@ -60,12 +60,14 @@ const STDIO_FIELDS = new Set([
     "env",
     "cwd",
     "enabled",
+    "readOnly",
 ]);
 const HTTP_FIELDS = new Set([
     "type",
     "url",
     "headers",
     "enabled",
+    "readOnly",
     "auth",
     "clientId",
     "authorizationEndpoint",
@@ -383,7 +385,12 @@ function mapStdio(
         : (() => {
             throw new Error("cwd must be a string");
         })();
-    return { command, env, cwd };
+    return {
+        command,
+        env,
+        cwd,
+        ...(entry.source.readOnly === true ? { readOnly: true } : {}),
+    };
 }
 
 function mapHttp(entry: PluginMcpServerSource): Record<string, unknown> {
@@ -466,6 +473,7 @@ function mapHttp(entry: PluginMcpServerSource): Record<string, unknown> {
     return {
         url,
         ...(headers === undefined ? {} : { headers }),
+        ...(source.readOnly === true ? { readOnly: true } : {}),
         ...(source.auth === "oauth" ? { auth: "oauth" as const } : {}),
         ...(typeof source.clientId === "string" ? { clientId: source.clientId } : {}),
         ...(typeof authorizationEndpoint === "string" ? { authorizationEndpoint } : {}),

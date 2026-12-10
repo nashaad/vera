@@ -97,6 +97,10 @@ anywhere in their configuration are skipped, and `vera plugin show` gives the
 reason. Vera never passes a `{env:` reference to the host's environment
 expansion. Unknown server fields are reported and ignored.
 
+`readOnly: true` on a server keeps only the tools it marks read-only, so
+mutating tools never reach the model and the tool list stays smaller. A server
+that marks nothing read-only exposes no tools under this setting.
+
 `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` expand in `command`, `args`, `env`, and
 `cwd`. A command or `cwd` that names a path must stay inside the plugin folder
 or its data folder, including after symlink resolution; a bare program name

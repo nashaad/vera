@@ -177,10 +177,19 @@ function registerTools(
     vera: VeraExtensionApiShape,
     client: McpServerClient,
 ): void {
-    const toolsByName = new Map(client.tools.map((tool) => [tool.name, tool]));
+    const offered = client.config.readOnly === true
+        ? client.tools.filter((tool) => tool.readOnly)
+        : client.tools;
+    if (client.config.readOnly === true && offered.length === 0) {
+        console.error(
+            `[vera.mcp] server ${client.name} marks no tool read-only; `
+            + "readOnly leaves it with none",
+        );
+    }
+    const toolsByName = new Map(offered.map((tool) => [tool.name, tool]));
     for (const bridged of bridgedToolNames(
         client.name,
-        client.tools.map((tool) => tool.name),
+        offered.map((tool) => tool.name),
     )) {
         const tool = toolsByName.get(bridged.remote);
         if (tool === undefined) continue;

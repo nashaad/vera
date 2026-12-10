@@ -5,6 +5,7 @@
       "type": "streamable-http",
       "url": "https://mcp.slack.com/mcp",
       "auth": "oauth",
+      "readOnly": true,
       "clientId": "12809783217553.12802782474949",
       "authorizationEndpoint": "https://slack.com/oauth/v2/authorize",
       "userScope": [
