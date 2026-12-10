@@ -1,0 +1,298 @@
+package airlock
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+type fakeResolver map[string][]string
+
+func (f fakeResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr, error) {
+	var out []net.IPAddr
+	for _, s := range f[host] {
+		out = append(out, net.IPAddr{IP: net.ParseIP(s)})
+	}
+	if len(out) == 0 {
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	return out, nil
+}
+
+func TestAllowRules(t *testing.T) {
+	cases := []struct {
+		rule, host string
+		port       int
+		want       bool
+	}{
+		{"example.com", "example.com", 443, true},
+		{"example.com", "example.com", 80, true},
+		{"example.com", "example.com", 22, false},
+		{"example.com", "api.example.com", 443, false},
+		{"*.example.com", "api.example.com", 443, true},
+		{"*.example.com", "example.com", 443, false},
+		{"*.example.com", "evilexample.com", 443, false},
+		{"example.com:8443", "example.com", 8443, true},
+		{"example.com:8443", "example.com", 443, false},
+	}
+	for _, c := range cases {
+		r, err := parseAllowRule(c.rule)
+		if err != nil {
+			t.Fatalf("%s: %v", c.rule, err)
+		}
+		if got := r.matches(c.host, c.port); got != c.want {
+			t.Errorf("%s vs %s:%d = %v, want %v", c.rule, c.host, c.port, got, c.want)
+		}
+	}
+	for _, bad := range []string{"", "*", "*.com.*", "http://x.com", "a b.com", "x.com:0", "nodots"} {
+		if _, err := parseAllowRule(bad); err == nil {
+			t.Errorf("rule %q should be refused", bad)
+		}
+	}
+}
+
+// startProxy serves a proxy on a unix socket and returns a dialer to it.
+func startProxy(t *testing.T, allowed []string, resolver fakeResolver) (func() net.Conn, *[]ProxyEvent) {
+	t.Helper()
+	p, err := NewProxy(allowed, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Resolver = resolver
+	var events []ProxyEvent
+	p.OnEvent = func(ev ProxyEvent) { events = append(events, ev) }
+	sock := filepath.Join(t.TempDir(), "p.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go p.Serve(l)
+	return func() net.Conn {
+		c, err := net.Dial("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}, &events
+}
+
+func TestProxyRefusesUnlistedAndPrivate(t *testing.T) {
+	dial, events := startProxy(t, []string{"allowed.test", "loop.test"}, fakeResolver{
+		"allowed.test": {"93.184.216.34"},
+		"loop.test":    {"127.0.0.1"},
+		"other.test":   {"93.184.216.35"},
+	})
+	for _, target := range []string{"other.test:443", "loop.test:443", "allowed.test:22", "10.0.0.1:443"} {
+		c := dial()
+		io.WriteString(c, "CONNECT "+target+" HTTP/1.1\r\nHost: "+target+"\r\n\r\n")
+		resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("CONNECT %s: status %d, want 403", target, resp.StatusCode)
+		}
+		c.Close()
+	}
+	c := dial()
+	io.WriteString(c, "GET http://other.test/ HTTP/1.1\r\nHost: other.test\r\n\r\n")
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("GET other.test: status %d, want 403", resp.StatusCode)
+	}
+	if len(*events) != 5 || (*events)[0].Allowed {
+		t.Errorf("events = %+v", *events)
+	}
+}
+
+func TestProxyForwardsAllowedHTTPAndConnect(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "hello from "+r.Host)
+	}))
+	defer upstream.Close()
+	_, port, _ := net.SplitHostPort(upstream.Listener.Addr().String())
+
+	p, err := NewProxy([]string{"up.test:" + port}, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Resolver = fakeResolver{"up.test": {"127.0.0.1"}}
+	sock := filepath.Join(t.TempDir(), "p.sock")
+	l, _ := net.Listen("unix", sock)
+	defer l.Close()
+	go p.Serve(l)
+
+	c, _ := net.Dial("unix", sock)
+	io.WriteString(c, "GET http://up.test:"+port+"/x HTTP/1.1\r\nHost: up.test:"+port+"\r\n\r\n")
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 || !strings.HasPrefix(string(body), "hello from up.test") {
+		t.Fatalf("plain HTTP: %d %q", resp.StatusCode, body)
+	}
+	c.Close()
+
+	c, _ = net.Dial("unix", sock)
+	defer c.Close()
+	io.WriteString(c, "CONNECT up.test:"+port+" HTTP/1.1\r\nHost: up.test:"+port+"\r\n\r\n")
+	br := bufio.NewReader(c)
+	resp, err = http.ReadResponse(br, nil)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("CONNECT: %v %v", resp, err)
+	}
+	io.WriteString(c, "GET /y HTTP/1.1\r\nHost: tunneled\r\nConnection: close\r\n\r\n")
+	resp, err = http.ReadResponse(br, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	if string(body) != "hello from tunneled" {
+		t.Fatalf("tunnel body %q", body)
+	}
+}
+
+func TestProxyPrivateNeedsOptIn(t *testing.T) {
+	dial, _ := startProxy(t, []string{"annex.test:9999"}, fakeResolver{"annex.test": {"127.0.0.1"}})
+	c := dial()
+	defer c.Close()
+	io.WriteString(c, "CONNECT annex.test:9999 HTTP/1.1\r\n\r\n")
+	resp, _ := http.ReadResponse(bufio.NewReader(c), nil)
+	if resp == nil || resp.StatusCode != 403 {
+		t.Fatalf("an allowed name pointing at host loopback must be refused, got %v", resp)
+	}
+}
+
+func TestPathMap(t *testing.T) {
+	m := NewPathMap("/Users/n/code/app", []Lend{
+		{HostPath: "/Users/n/notes", GuestPath: "/lend/notes-abc123"},
+		{HostPath: "/Users/n/code/app-data", GuestPath: "/lend/app-data-def456"},
+	})
+	for host, want := range map[string]string{
+		"/Users/n/code/app":          "/work",
+		"/Users/n/code/app/src/x.ts": "/work/src/x.ts",
+		"/Users/n/notes/a/b.md":      "/lend/notes-abc123/a/b.md",
+		"/Users/n/code/app-data/f":   "/lend/app-data-def456/f",
+		"/Users/n/code/app/../app/y": "/work/y",
+	} {
+		got, ok := m.ToGuest(host)
+		if !ok || got != want {
+			t.Errorf("ToGuest(%s) = %q %v, want %q", host, got, ok, want)
+		}
+		back, ok := m.ToHost(want)
+		if !ok || filepath.Clean(back) != filepath.Clean(host) {
+			t.Errorf("ToHost(%s) = %q %v, want %q", want, back, ok, host)
+		}
+	}
+	for _, hidden := range []string{"/Users/n/.ssh/id_ed25519", "/Users/n/Documents", "/Users/n/code/app2", "/"} {
+		if g, ok := m.ToGuest(hidden); ok {
+			t.Errorf("%s must not map into the VM, got %s", hidden, g)
+		}
+	}
+	if _, ok := m.ToHost("/etc/passwd"); ok {
+		t.Error("guest-only paths have no host path")
+	}
+}
+
+func TestConfigRefusesHomeAndRoot(t *testing.T) {
+	home, _ := os.UserHomeDir()
+	for _, ws := range []string{"/", home} {
+		c := Config{Workspace: ws}
+		if err := c.Normalize(); err == nil {
+			t.Errorf("workspace %s must be refused", ws)
+		}
+	}
+	c := Config{Workspace: t.TempDir(), Env: map[string]string{"HTTPS_PROXY": "x"}}
+	if err := c.Normalize(); err == nil {
+		t.Error("a reserved env key must be refused")
+	}
+	c = Config{Workspace: t.TempDir(), Env: map[string]string{"A B": "x"}}
+	if err := c.Normalize(); err == nil {
+		t.Error("an odd env key must be refused")
+	}
+	if err := refuseBroadMount(filepath.Join(home, ".ssh"), false); err == nil {
+		t.Error("~/.ssh needs an explicit private lend")
+	}
+	if err := refuseBroadMount(filepath.Join(home, ".ssh"), true); err != nil {
+		t.Errorf("an explicit private lend is allowed: %v", err)
+	}
+}
+
+func TestLimaYAMLMountsOnlyWhatIsNamed(t *testing.T) {
+	ws := t.TempDir()
+	c := Config{Workspace: ws, VMType: "vz", Image: "/img.qcow2", StateDir: t.TempDir()}
+	if err := c.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := LimaYAML(&c, "/opt/vera/guest", []Lend{{HostPath: "/data/notes", GuestPath: "/lend/notes-1", ReadOnly: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	mounts := doc["mounts"].([]any)
+	if len(mounts) != 3 {
+		t.Fatalf("mounts = %v", mounts)
+	}
+	want := map[string]bool{ws + "|/work|true": true, "/opt/vera/guest|/opt/airlock|false": true, "/data/notes|/lend/notes-1|false": true}
+	for _, m := range mounts {
+		mm := m.(map[string]any)
+		key := mm["location"].(string) + "|" + mm["mountPoint"].(string) + "|" + map[bool]string{true: "true", false: "false"}[mm["writable"].(bool)]
+		if !want[key] {
+			t.Errorf("unexpected mount %s", key)
+		}
+	}
+	if doc["propagateProxyEnv"] != false {
+		t.Error("host proxy env must not reach the guest")
+	}
+	if doc["networkOpts"].(map[string]any)["hostLoopback"] != false {
+		t.Error("vz must set hostLoopback false")
+	}
+	ssh := doc["ssh"].(map[string]any)
+	if ssh["forwardAgent"] != false || ssh["loadDotSSHPubKeys"] != false {
+		t.Error("no ssh agent or keys from the host")
+	}
+	forwards := doc["portForwards"].([]any)
+	ignores := 0
+	for _, f := range forwards {
+		fm := f.(map[string]any)
+		if fm["ignore"] == true {
+			ignores++
+		}
+	}
+	if ignores != 2 {
+		t.Errorf("automatic port forwarding must be off, forwards = %v", forwards)
+	}
+	if !strings.Contains(string(data), "uid-owner") {
+		t.Error("boot script must set the tool user's egress rule")
+	}
+}
+
+func TestLendExpiry(t *testing.T) {
+	now := time.Now()
+	lends := []Lend{
+		{ID: "a", ExpiresAt: now.Add(-time.Second).UnixMilli()},
+		{ID: "b", ExpiresAt: now.Add(time.Hour).UnixMilli()},
+		{ID: "c"},
+	}
+	kept := dropExpired(lends, now)
+	if len(kept) != 2 || kept[0].ID != "b" || kept[1].ID != "c" {
+		t.Fatalf("kept = %+v", kept)
+	}
+}
