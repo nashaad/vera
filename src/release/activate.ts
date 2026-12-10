@@ -221,7 +221,7 @@ const RESET_LAUNCHER_SH = [
     `    read -r answer || true`,
     `    case "$answer" in y|Y|yes|YES) ;; *) echo "Reset cancelled. Nothing changed."; exit 1 ;; esac`,
     `  fi`,
-    `  starts() { [ -x "$1" ] && $run "$1" --version >/dev/null 2>&1; }`,
+    `  starts() { [ -x "$1" ] && VERA_NO_FALLBACK=1 $run "$1" --version >/dev/null 2>&1; }`,
     `  if starts "$target"; then`,
     `    pick_link="$current_link"; pick_name="current"`,
     `  elif starts "$known_good"; then`,
@@ -233,7 +233,7 @@ const RESET_LAUNCHER_SH = [
     `    exit 1`,
     `  fi`,
     `  for engine in "$target" "$known_good" "$factory"; do`,
-    `    if [ -x "$engine" ]; then $run "$engine" host reset --yes >/dev/null 2>&1 || true; fi`,
+    `    if [ -x "$engine" ]; then VERA_NO_FALLBACK=1 $run "$engine" host reset --yes >/dev/null 2>&1 || true; fi`,
     `  done`,
     `  stamp=$(date -u +%Y%m%dT%H%M%SZ)`,
     `  moved=""`,
@@ -255,7 +255,7 @@ const RESET_LAUNCHER_SH = [
     `}`,
 ].join("\n") + "\n";
 
-function writeLauncher(prefix: string, platform: NodeJS.Platform = process.platform): void {
+export function writeLauncher(prefix: string, platform: NodeJS.Platform = process.platform): void {
     if (platform === "win32") {
         writeWindowsLauncher(prefix);
         return;

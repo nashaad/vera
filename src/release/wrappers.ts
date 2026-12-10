@@ -157,9 +157,14 @@ interface LauncherTarget {
 // other status ends the loop with that status. Ctrl+C reaches the child in the
 // foreground and the shell ignores it.
 // Runs before every start of the release launcher. When the current build's binary is missing or not executable, it runs
-// the known-good build instead, names what happened, and leaves current alone.
+// the known-good build instead, names what happened, and leaves current alone. The self-check and `vera reset` set
+// VERA_NO_FALLBACK=1 so they judge the build itself and never a stand-in.
 const KNOWN_GOOD_FALLBACK_SH =
     `    if [ ! -x "$release/vera-bin" ]; then\n`
+    + `        if [ -n "\${VERA_NO_FALLBACK:-}" ]; then\n`
+    + `            echo "vera: this build has no binary at $release/vera-bin." >&2\n`
+    + `            exit 1\n`
+    + `        fi\n`
     + `        fb=\n`
     + `        for alt in known-good factory; do\n`
     + `            kg=$(CDPATH= cd -P -- "$root/$alt" 2>/dev/null && pwd) || kg=\n`

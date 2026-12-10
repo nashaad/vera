@@ -23,6 +23,7 @@ export function smokeCheckRelease(releaseRoot: string, platform: NodeJS.Platform
     const launcher = join(releaseRoot, RELEASE_CLI_NAME);
     const version = spawnSync(launcher, ["--version"], {
         encoding: "utf8",
+        env: { ...process.env, VERA_NO_FALLBACK: "1" },
         timeout: SMOKE_TIMEOUT_MS,
     });
     const versionProblem = describeFailure(version, "");
@@ -35,7 +36,7 @@ export function selfCheckRelease(launcher: string): string | undefined {
     const home = mkdtempSync(join(tmpdir(), "vera-self-check-"));
     try {
         writeFileSync(join(home, "config.json"), JSON.stringify(SELF_CHECK_CONFIG));
-        const env = { ...process.env, VERA_HOME: home };
+        const env = { ...process.env, VERA_HOME: home, VERA_NO_FALLBACK: "1" };
         const boot = spawnSync(launcher, ["boot", "--json"], {
             encoding: "utf8",
             env,
