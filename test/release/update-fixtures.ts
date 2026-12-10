@@ -107,8 +107,10 @@ function fixtureAnnexPort(): number {
     const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
     const port = probe.port ?? 0;
     probe.stop(true);
+    // The annex exits on its own once this test process is gone: bun test does not always run exit handlers.
     const child = Bun.spawn([process.execPath, "-e",
-        `Bun.serve({ port: ${port}, fetch: () => new Response("annex") }); setInterval(() => {}, 1000);`,
+        `Bun.serve({ port: ${port}, fetch: () => new Response("annex") });`
+            + ` setInterval(() => { try { process.kill(${process.pid}, 0); } catch { process.exit(0); } }, 500);`,
     ], { stdio: ["ignore", "ignore", "ignore"] });
     process.once("exit", () => child.kill());
     fixtureAnnex = { port };
