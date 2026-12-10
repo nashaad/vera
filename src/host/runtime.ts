@@ -1384,6 +1384,8 @@ async function startHostRuntime(
     let shutdownCause: HostShutdownCause = { reason: "shutdown_requested" };
     let logPruneTimer: ReturnType<typeof setInterval> | undefined;
     let scratchPruneTimer: ReturnType<typeof setInterval> | undefined;
+    // A pending annex restart. Cleared when the host closes, so a waiting restart never delays its exit.
+    let annexRestartTimer: ReturnType<typeof setTimeout> | undefined;
     let scratchPruneStopped = false;
     let scratchPruning: Promise<void> | undefined;
     let clientWatchdog: ClientWatchdog | undefined;
@@ -1407,6 +1409,10 @@ async function startHostRuntime(
         if (scratchPruneTimer !== undefined) {
             clearInterval(scratchPruneTimer);
             scratchPruneTimer = undefined;
+        }
+        if (annexRestartTimer !== undefined) {
+            clearTimeout(annexRestartTimer);
+            annexRestartTimer = undefined;
         }
         if (closing === undefined) {
             if (cause !== undefined) shutdownCause = cause;
@@ -2146,10 +2152,14 @@ async function startHostRuntime(
         const scheduleAnnexRestart = (failures: number): void => {
             const delay = ANNEX_RESTART_DELAYS_MS[failures];
             if (delay === undefined) return;
-            setTimeout(() => {
+            if (annexRestartTimer !== undefined) clearTimeout(annexRestartTimer);
+            annexRestartTimer = setTimeout(() => {
+                annexRestartTimer = undefined;
                 if (closing !== undefined || scratchPruneStopped) return;
                 void launchAnnex(failures + 1);
             }, delay);
+            // The restart alone never keeps the host process alive.
+            annexRestartTimer.unref?.();
         };
         const launchAnnex = async (attempt: number): Promise<void> => {
             try {
