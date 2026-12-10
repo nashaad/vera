@@ -224,7 +224,11 @@ function registerTool(
             : `MCP tool ${tool.name} on server ${client.name}.`,
         inputSchema: tool.inputSchema,
         parallel: tool.readOnly,
-        permissionOperation: `mcp.${client.name}`,
+        // Reads and writes answer to separate operations, so a rule can let
+        // reads run and still review a post.
+        permissionOperation: tool.readOnly
+            ? `mcp.${client.name}`
+            : `mcp.${client.name}.write`,
         async run(request: {
             input: Readonly<Record<string, unknown>>;
             signal: AbortSignal;

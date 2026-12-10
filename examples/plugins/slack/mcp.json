@@ -5,7 +5,6 @@
       "type": "streamable-http",
       "url": "https://mcp.slack.com/mcp",
       "auth": "oauth",
-      "readOnly": true,
       "clientId": "12809783217553.12802782474949",
       "authorizationEndpoint": "https://slack.com/oauth/v2/authorize",
       "userScope": [
@@ -14,7 +13,8 @@
         "groups:history",
         "search:read.public",
         "users:read",
-        "emoji:read"
+        "emoji:read",
+        "chat:write"
       ],
       "redirectUri": "http://localhost:53682/callback"
     }

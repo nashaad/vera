@@ -2,13 +2,14 @@
   "id": "slack",
   "name": "Slack",
   "publisher": "Vera",
-  "tagline": "Search your workspace and catch up on channels",
-  "description": "Slack connects Vera to your workspace. Ask for a channel catch-up, find the message where a decision was made, recap a long thread, or see who knows about a topic. The connection is read-only.",
+  "tagline": "Search your workspace, catch up on channels, and post updates",
+  "description": "Slack connects Vera to your workspace. Ask for a channel catch-up, find the message where a decision was made, recap a long thread, or post an update you have approved.",
   "category": "Communication",
   "version": "0.1.0",
   "capabilities": [
     "Read channels and threads",
-    "Search messages"
+    "Search messages",
+    "Send messages"
   ],
   "app": {
     "name": "Slack",
@@ -33,6 +34,10 @@
     {
       "name": "slack-people-lookup",
       "description": "Find who knows about a topic, with evidence from messages."
+    },
+    {
+      "name": "slack-post-update",
+      "description": "Draft a channel update and post it only after approval."
     },
     {
       "name": "slack-thread-recap",
@@ -62,5 +67,5 @@
     "privacy": "https://slack.com/trust/privacy/privacy-policy",
     "terms": "https://slack.com/terms-of-service"
   },
-  "notice": "Vera can read messages in channels you can see and cannot post as you. Slack's own permissions and retention rules still apply."
+  "notice": "Vera can read messages in channels you can see and post as you when you ask. Slack's own permissions and retention rules still apply."
 }

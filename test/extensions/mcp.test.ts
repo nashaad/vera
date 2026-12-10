@@ -86,6 +86,28 @@ test("readOnly keeps only the tools the server marks read-only", async () => {
     }
 });
 
+test("a mutating MCP tool carries its own write operation", async () => {
+    const registry = await startExtensionRegistry({
+        extensions: [{
+            path: EXTENSION_DIRECTORY,
+            enabled: true,
+            config: fixtureConfig,
+        }],
+        onFailure: (failure) => {
+            throw new Error(failure.message);
+        },
+    });
+    try {
+        const tools = registry.tools();
+        const echo = tools.find((tool) => tool.definition.name === "mcp_fixture_echo");
+        const die = tools.find((tool) => tool.definition.name === "mcp_fixture_die");
+        expect(echo?.permissionOperation).toBe("mcp.fixture");
+        expect(die?.permissionOperation).toBe("mcp.fixture.write");
+    } finally {
+        await registry.close();
+    }
+});
+
 test("parseMcpConfig accepts stdio and http servers and drops disabled ones", () => {
     const servers = parseMcpConfig({
         servers: {
