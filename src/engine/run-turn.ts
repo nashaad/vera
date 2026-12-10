@@ -1235,13 +1235,10 @@ export async function runTurn(
                 userMessageEntries.push({
                     message: {
                         role: "user",
-                        content: [
-                            { type: "text", text: prompt.forwarded.content },
-                            ...(prompt.forwarded.attachmentIds ?? []).map((attachmentId) => ({
-                                type: "image_attachment" as const,
-                                attachmentId,
-                            })),
-                        ],
+                        content: promptContent(
+                            prompt.forwarded.content,
+                            prompt.forwarded.attachmentIds,
+                        ),
                         forwardedFrom: prompt.forwarded.from,
                     },
                     ...(forwardedOnly && prompt.queuedPromptId !== undefined
@@ -1253,13 +1250,7 @@ export async function runTurn(
                 userMessageEntries.push({
                     message: {
                         role: "user",
-                        content: [
-                            { type: "text", text: prompt.content },
-                            ...(prompt.attachmentIds ?? []).map((attachmentId) => ({
-                                type: "image_attachment" as const,
-                                attachmentId,
-                            })),
-                        ],
+                        content: promptContent(prompt.content, prompt.attachmentIds),
                         ...(prompt.sourceAgentId === undefined
                             ? {}
                             : { sourceAgentId: prompt.sourceAgentId }),
@@ -2290,13 +2281,10 @@ export async function runTurn(
                 if (prompt.forwarded !== undefined) {
                     const forwardedMessage: UserMessage = {
                         role: "user",
-                        content: [
-                            { type: "text", text: prompt.forwarded.content },
-                            ...(prompt.forwarded.attachmentIds ?? []).map((attachmentId) => ({
-                                type: "image_attachment" as const,
-                                attachmentId,
-                            })),
-                        ],
+                        content: promptContent(
+                            prompt.forwarded.content,
+                            prompt.forwarded.attachmentIds,
+                        ),
                         forwardedFrom: prompt.forwarded.from,
                         arrivedDuringTurn: true,
                     };
@@ -2313,13 +2301,7 @@ export async function runTurn(
                 if (!forwardedOnly) {
                     const message: UserMessage = {
                         role: "user",
-                        content: [
-                            { type: "text", text: prompt.content },
-                            ...(prompt.attachmentIds ?? []).map((attachmentId) => ({
-                                type: "image_attachment" as const,
-                                attachmentId,
-                            })),
-                        ],
+                        content: promptContent(prompt.content, prompt.attachmentIds),
                         arrivedDuringTurn: true,
                         ...(prompt.sourceAgentId === undefined
                             ? {}
@@ -3777,6 +3759,21 @@ function sameJson(left: unknown, right: unknown): boolean {
 
 function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
+}
+
+/** Anthropic rejects an empty text block, so an image-only prompt carries its images alone. */
+function promptContent(
+    text: string,
+    attachmentIds: readonly string[] | undefined,
+): UserMessage["content"] {
+    const blocks: UserMessage["content"][number][] = text.trim().length > 0
+        ? [{ type: "text", text }]
+        : [];
+    for (const attachmentId of attachmentIds ?? []) {
+        blocks.push({ type: "image_attachment", attachmentId });
+    }
+    if (blocks.length === 0) blocks.push({ type: "text", text });
+    return blocks;
 }
 
 async function appendToolImages(

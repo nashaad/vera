@@ -413,3 +413,176 @@ test("a request carries the notes contribution in its stable prompt only when th
     const stable = (prompt: string | undefined): string => (prompt ?? "").split("\n\n## Date")[0]!;
     expect(stable(offered.request.systemPrompt).replace(/\n\n## Notes\n[^\n]*/, "")).toBe(stable(plain.request.systemPrompt));
 });
+
+test("model requests drop a stored empty text block beside an image", () => {
+    const stored: ModelMessage = {
+        role: "user",
+        content: [
+            { type: "text", text: "" },
+            { type: "image_attachment", attachmentId: "crow-map" },
+        ],
+    };
+    const base = {
+        model: "test-model",
+        maxTokens: 4096,
+        tools: [],
+        workspace: "/work/vera",
+        date: new Date(2026, 7, 6),
+        repoInstructions: { files: [], warnings: [] },
+        signal: new AbortController().signal,
+    };
+
+    const request = buildModelRequest({ ...base, messages: [stored] });
+    const onlyText = buildModelRequest({
+        ...base,
+        messages: [{ role: "user", content: [{ type: "text", text: "   " }] }],
+    });
+    const whitespace = buildModelRequest({
+        ...base,
+        messages: [{
+            role: "user",
+            content: [
+                { type: "text", text: "   " },
+                { type: "image_attachment", attachmentId: "crow-map" },
+            ],
+        }],
+    });
+
+    expect(request.messages).toEqual([{
+        role: "user",
+        content: [{ type: "image_attachment", attachmentId: "crow-map" }],
+    }]);
+    expect(whitespace.messages).toEqual([{
+        role: "user",
+        content: [{ type: "image_attachment", attachmentId: "crow-map" }],
+    }]);
+    expect(stored.content).toHaveLength(2);
+    // A message that says nothing leaves the request rather than go out as an empty block.
+    expect(onlyText.messages).toEqual([]);
+});
+
+test("@core an image-only steer still carries the arrival reminder", () => {
+    const request = buildModelRequest({
+        model: "test-model",
+        maxTokens: 4096,
+        messages: [{
+            role: "user",
+            content: [{ type: "image_attachment", attachmentId: "crow-map" }],
+            arrivedDuringTurn: true,
+        }],
+        tools: [],
+        workspace: "/work/vera",
+        date: new Date(2026, 7, 6),
+        repoInstructions: { files: [], warnings: [] },
+        signal: new AbortController().signal,
+    });
+    const content = request.messages[0]?.content;
+
+    expect(content).toHaveLength(2);
+    expect(content?.[0]?.type).toBe("text");
+    if (content?.[0]?.type === "text") {
+        expect(content[0].text).toContain(
+            "The user sent a new message while you were working",
+        );
+        expect(content[0].text.length).toBeGreaterThan(0);
+    }
+    expect(content?.[1]).toEqual({
+        type: "image_attachment",
+        attachmentId: "crow-map",
+    });
+    expect(JSON.stringify(request.messages)).not.toContain('{"type":"text","text":""}');
+});
+
+test("@core an empty aborted assistant turn is not sent between two user turns", () => {
+    const aborted: ModelMessage = {
+        role: "assistant",
+        content: [],
+        source: { provider: "vera", api: "compaction", model: "test-model" },
+        usage: {
+            inputTokens: 0,
+            outputTokens: 0,
+            cachedInputTokens: 0,
+            reasoningTokens: 0,
+            totalTokens: 0,
+        },
+        stopReason: "aborted",
+    };
+    const request = buildModelRequest({
+        model: "test-model",
+        maxTokens: 4096,
+        messages: [
+            { role: "user", content: [{ type: "text", text: "first" }] },
+            aborted,
+            { role: "user", content: [{ type: "text", text: "second" }] },
+        ],
+        tools: [],
+        workspace: "/work/vera",
+        date: new Date(2026, 7, 6),
+        repoInstructions: { files: [], warnings: [] },
+        signal: new AbortController().signal,
+    });
+
+    expect(request.messages.map((message) => message.role)).toEqual([
+        "user",
+        "user",
+    ]);
+    expect(request.messages.map((message) =>
+        message.role === "user" && message.content[0]?.type === "text"
+            ? message.content[0].text
+            : ""
+    )).toEqual(["first", "second"]);
+    expect(aborted.stopReason).toBe("aborted");
+});
+
+test("@core earlier messages project identically as the history grows", () => {
+    const base = {
+        model: "test-model",
+        maxTokens: 4096,
+        tools: [],
+        workspace: "/work/vera",
+        repoInstructions: { files: [], warnings: [] },
+        signal: new AbortController().signal,
+    };
+    const poisoned: ModelMessage = {
+        role: "user",
+        content: [
+            { type: "text", text: "" },
+            { type: "image_attachment", attachmentId: "crow-map" },
+        ],
+    };
+    const reply: ModelMessage = {
+        role: "assistant",
+        content: [{ type: "text", text: "seen" }],
+        source: { provider: "openrouter", api: "chat", model: "test-model" },
+        usage: {
+            inputTokens: 1,
+            outputTokens: 1,
+            cachedInputTokens: 0,
+            reasoningTokens: 0,
+            totalTokens: 2,
+        },
+        stopReason: "stop",
+    };
+    const history: ModelMessage[] = [poisoned];
+    const first = buildModelRequest({
+        ...base,
+        date: new Date(2026, 7, 6),
+        messages: [...history],
+    });
+    history.push(reply, { role: "user", content: [{ type: "text", text: "one" }] });
+    const second = buildModelRequest({
+        ...base,
+        date: new Date(2026, 7, 7),
+        messages: [...history],
+    });
+    history.push(reply, { role: "user", content: [{ type: "text", text: "two" }] });
+    const third = buildModelRequest({
+        ...base,
+        date: new Date(2026, 7, 8),
+        messages: [...history],
+    });
+
+    expect(second.messages.slice(0, first.messages.length)).toEqual([...first.messages]);
+    expect(third.messages.slice(0, second.messages.length)).toEqual([...second.messages]);
+    expect(JSON.stringify(first.messages)).not.toContain('{"type":"text","text":""}');
+});
