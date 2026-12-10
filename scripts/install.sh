@@ -610,6 +610,8 @@ fi
 if [ -n "$previous" ] && [ "$previous" != "$build_id" ]; then
     link_release known-good "$previous"
 fi
+# Flush the link renames so a power cut after this point keeps the switch.
+sync 2>/dev/null || true
 # factory is the first build this install ever ran. Nothing replaces it, so it stays a last-resort engine.
 if [ ! -e "$share/factory" ] && [ ! -L "$share/factory" ]; then
     link_release factory "$build_id"

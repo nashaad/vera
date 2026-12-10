@@ -1,8 +1,11 @@
 import {
     chmodSync,
+    closeSync,
     existsSync,
+    fsyncSync,
     lstatSync,
     mkdirSync,
+    openSync,
     readFileSync,
     realpathSync,
     renameSync,
@@ -109,6 +112,20 @@ function writeRelativeReleaseLink(
     }
     symlinkSync(join("releases", buildId), temporary);
     renameSync(temporary, path);
+    // The rename is what makes the switch. Flush the directory so a power cut after this point keeps the new link.
+    syncDirectory(share);
+}
+
+function syncDirectory(directory: string): void {
+    let descriptor: number | undefined;
+    try {
+        descriptor = openSync(directory, "r");
+        fsyncSync(descriptor);
+    } catch {
+        // Some filesystems refuse a directory sync. The rename has still happened, so the switch is not undone here.
+    } finally {
+        if (descriptor !== undefined) closeSync(descriptor);
+    }
 }
 
 export function writeWindowsReleaseLink(
