@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { activateRelease } from "../../src/release/activate.ts";
 import {
     currentSymlinkPath,
+    factorySymlinkPath,
     launcherPath,
     packedReleaseRoot,
     releaseDirectory,
@@ -86,6 +87,7 @@ test("the launcher says plainly that no working build is installed when current 
         const first = writeDummyRelease(prefix, "vera-one");
         activateRelease(first, prefix);
         rmSync(currentSymlinkPath(prefix), { force: true });
+        rmSync(factorySymlinkPath(prefix), { force: true });
         const launched = Bun.spawnSync([launcherPath(prefix)], {
             stdout: "pipe",
             stderr: "pipe",

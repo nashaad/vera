@@ -101,8 +101,23 @@ export function currentSymlinkPath(prefix = defaultInstallPrefix()): string {
     return join(veraShareRoot(prefix), "current");
 }
 
+// The rollback pin and the known-good link are one pointer now: the build the last update replaced.
+// The old name stays for callers that have not been renamed yet; it names the same link.
 export function rollbackSymlinkPath(prefix = defaultInstallPrefix()): string {
-    return join(veraShareRoot(prefix), "rollback");
+    return join(veraShareRoot(prefix), "known-good");
+}
+
+// The first build this install ever activated. Nothing replaces it, and a launcher falls back to it last.
+export function factorySymlinkPath(prefix = defaultInstallPrefix()): string {
+    return join(veraShareRoot(prefix), "factory");
+}
+
+export function factoryReleaseBuildId(
+    prefix = defaultInstallPrefix(),
+    platform: NodeJS.Platform = process.platform,
+): string | undefined {
+    if (platform === "win32") return readWindowsReleaseLinkBuildId(factorySymlinkPath(prefix), prefix);
+    return readReleaseLinkBuildId(factorySymlinkPath(prefix));
 }
 
 export function currentReleaseBuildId(

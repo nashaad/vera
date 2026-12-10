@@ -597,9 +597,6 @@ previous=""
 if [ -L "$share/current" ]; then
     previous=$(basename "$(readlink "$share/current")")
 fi
-if [ -n "$previous" ] && [ "$previous" != "$build_id" ]; then
-    link_release rollback "$previous"
-fi
 link_release current "$build_id"
 
 # A build that fails its launcher check is undone at once, so the previous build is current again.
@@ -609,7 +606,14 @@ if ! "$share/current/vera" --version >/dev/null 2>&1; then
     fi
     die "Vera $build_id did not start. The previous build is current again; nothing else changed."
 fi
-link_release known-good "${previous:-$build_id}"
+# known-good is the build this install replaced. A fresh install has none, so the link is left unset.
+if [ -n "$previous" ] && [ "$previous" != "$build_id" ]; then
+    link_release known-good "$previous"
+fi
+# factory is the first build this install ever ran. Nothing replaces it, so it stays a last-resort engine.
+if [ ! -e "$share/factory" ] && [ ! -L "$share/factory" ]; then
+    link_release factory "$build_id"
+fi
 
 target="$share/current/vera"
 cat >"$launcher.$$.tmp" <<EOF
@@ -660,13 +664,13 @@ release_in_use() {
 removed=0
 if physical_releases=$(cd "$releases" && pwd -P) && process_executables >"$work/processes"; then
     current=$(basename "$(readlink "$share/current")")
-    rollback=""
     known_good=""
     if [ -L "$share/known-good" ]; then
         known_good=$(basename "$(readlink "$share/known-good")")
     fi
-    if [ -L "$share/rollback" ]; then
-        rollback=$(basename "$(readlink "$share/rollback")")
+    factory=""
+    if [ -L "$share/factory" ]; then
+        factory=$(basename "$(readlink "$share/factory")")
     fi
     ls -td "$releases"/* >"$work/releases" 2>/dev/null || true
     newest=0
@@ -675,7 +679,7 @@ if physical_releases=$(cd "$releases" && pwd -P) && process_executables >"$work/
         newest=$((newest + 1))
         name=${release##*/}
         [ "$newest" -gt 3 ] || continue
-        [ "$name" != "$current" ] && [ "$name" != "$rollback" ] && [ "$name" != "$known_good" ] || continue
+        [ "$name" != "$current" ] && [ "$name" != "$known_good" ] && [ "$name" != "$factory" ] || continue
         release_in_use && continue
         retired="$releases/.gc-$name-$$"
         [ ! -e "$retired" ] || continue
