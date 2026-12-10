@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
     chmodSync,
     closeSync,
@@ -71,6 +72,9 @@ export function activateRelease(
     recoverCurrentJunction(prefix);
     migrateLegacyRollbackLink(prefix);
     const previous = currentReleaseBuildId(prefix);
+    // The release's files reach the disk before any link names it. Without this, a power cut on a filesystem with
+    // delayed allocation can leave current pointing at a folder of empty files.
+    flushFilesystems(process.platform);
     exitAt("activate:start");
     // known-good moves first, then current. A crash after current moves leaves known-good on the build it replaced,
     // so a rerun has nothing to repair. A crash between the two writes leaves current where it was, and the update
@@ -135,6 +139,12 @@ function writeRelativeReleaseLink(
     renameSync(temporary, path);
     // The rename is what makes the switch. Flush the directory so a power cut after this point keeps the new link.
     syncDirectory(share);
+}
+
+function flushFilesystems(platform: NodeJS.Platform): void {
+    if (platform === "win32") return;
+    // Best effort: a missing or slow sync must not block the switch.
+    spawnSync("sync", [], { stdio: "ignore", timeout: 60_000 });
 }
 
 function syncDirectory(directory: string): void {
