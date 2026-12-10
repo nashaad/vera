@@ -34,27 +34,13 @@ export function smokeCheckRelease(releaseRoot: string, platform: NodeJS.Platform
 // Starts the host of this build in a temporary home and stops it again. Only a build that reports ready passes.
 export function selfCheckRelease(launcher: string): string | undefined {
     const home = mkdtempSync(join(tmpdir(), "vera-self-check-"));
+    const env = { ...process.env, VERA_HOME: home, VERA_NO_FALLBACK: "1" };
+    let problem: string | undefined;
     try {
         writeFileSync(join(home, "config.json"), JSON.stringify(SELF_CHECK_CONFIG));
-        const env = { ...process.env, VERA_HOME: home, VERA_NO_FALLBACK: "1" };
-        const boot = spawnSync(launcher, ["boot", "--json"], {
-            encoding: "utf8",
-            env,
-            stdio: ["ignore", "pipe", "pipe"],
-            timeout: SELF_CHECK_TIMEOUT_MS,
-        });
-        const problem = describeFailure(boot, "start");
-        if (problem !== undefined) return problem;
-        const ready = lastJsonLine(boot.stdout ?? "");
-        if (ready?.type !== "ready") {
-            return ready?.type === "failed" && typeof ready.message === "string"
-                ? `the host did not start: ${ready.message}`
-                : "the host did not report ready";
-        }
-        // "ready" alone is not enough: the annex and a worker must be running too.
-        const runtime = join(home, "runtime");
-        const probe = probeAnnex(runtime) ?? probeWorker(runtime);
-        // Stop the throwaway host. A failure here is reported, because a host left running blocks the next start.
+        problem = bootAndProbe(launcher, home, env);
+    } finally {
+        // Stop the throwaway host on every path, including a failed or timed-out boot. A host left running blocks the next start.
         const stop = spawnSync(launcher, ["host", "reset", "--yes"], {
             encoding: "utf8",
             env,
@@ -62,11 +48,31 @@ export function selfCheckRelease(launcher: string): string | undefined {
             timeout: SMOKE_TIMEOUT_MS,
         });
         const stopProblem = describeFailure(stop, "stop");
-        if (probe !== undefined) return probe;
-        return stopProblem === undefined ? undefined : `the check host did not stop: ${stopProblem}`;
-    } finally {
         rmSync(home, { recursive: true, force: true });
+        if (problem === undefined && stopProblem !== undefined) problem = `the check host did not stop: ${stopProblem}`;
     }
+    return problem;
+}
+
+// Starts the host in the throwaway home and checks that it reports ready, with its annex answering and a worker alive.
+function bootAndProbe(launcher: string, home: string, env: NodeJS.ProcessEnv): string | undefined {
+    const boot = spawnSync(launcher, ["boot", "--json"], {
+        encoding: "utf8",
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: SELF_CHECK_TIMEOUT_MS,
+    });
+    const problem = describeFailure(boot, "start");
+    if (problem !== undefined) return problem;
+    const ready = lastJsonLine(boot.stdout ?? "");
+    if (ready?.type !== "ready") {
+        return ready?.type === "failed" && typeof ready.message === "string"
+            ? `the host did not start: ${ready.message}`
+            : "the host did not report ready";
+    }
+    // "ready" alone is not enough: the annex and a worker must be running too.
+    const runtime = join(home, "runtime");
+    return probeAnnex(runtime) ?? probeWorker(runtime);
 }
 
 function describeFailure(result: { error?: Error; signal: NodeJS.Signals | null; status: number | null; stderr?: string | Buffer | null }, verb: string): string | undefined {
