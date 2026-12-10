@@ -13,8 +13,7 @@
         "groups:history",
         "search:read.public",
         "users:read",
-        "emoji:read",
-        "chat:write"
+        "emoji:read"
       ],
       "redirectUri": "http://localhost:53682/callback"
     }
