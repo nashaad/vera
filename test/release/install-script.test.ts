@@ -113,7 +113,7 @@ function apiFixture(root: string, tag: string, prerelease = false): string {
     return file;
 }
 
-test("install.sh activates a release tarball and keeps the previous one as rollback", () => {
+test("install.sh activates a release tarball and keeps the previous one as known-good", () => {
     const root = mkdtempSync(join(tmpdir(), "vera-install-sh-"));
     try {
         const prefix = join(root, "prefix");
@@ -123,19 +123,19 @@ test("install.sh activates a release tarball and keeps the previous one as rollb
         expect(first.exitCode).toBe(0);
         expect(first.stdout.toString()).toContain(`Added ${prefix}/bin to PATH in ${prefix}/.zshrc`);
         expect(readlinkSync(join(share, "current"))).toBe("releases/vera-aaaa");
-        expect(existsSync(join(share, "rollback"))).toBe(false);
+        expect(existsSync(join(share, "known-good"))).toBe(false);
         const launcher = join(prefix, "bin", "vera");
         expect(Bun.spawnSync([launcher]).stdout.toString()).toBe("vera-aaaa\n");
 
         expect(install(prefix, fakeTarball(root, "vera-bbbb")).exitCode).toBe(0);
         expect(readlinkSync(join(share, "current"))).toBe("releases/vera-bbbb");
-        expect(readlinkSync(join(share, "rollback"))).toBe("releases/vera-aaaa");
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-aaaa");
         expect(Bun.spawnSync([launcher]).stdout.toString()).toBe("vera-bbbb\n");
 
         const again = install(prefix, fakeTarball(root, "vera-bbbb"));
         expect(again.exitCode).toBe(0);
         expect(again.stdout.toString()).toContain("already installed");
-        expect(readlinkSync(join(share, "rollback"))).toBe("releases/vera-aaaa");
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-aaaa");
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
@@ -166,7 +166,7 @@ test("install.sh collects old releases but retains links, newest and running rel
         for (const name of ["current", "running", "new2", "new3", "installed"]) {
             expect(existsSync(join(releases, `vera-${name}`))).toBe(true);
         }
-        expect(readlinkSync(join(share, "rollback"))).toBe("releases/vera-current");
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-current");
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

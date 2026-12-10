@@ -1,6 +1,7 @@
 import {
     chmodSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     readFileSync,
     realpathSync,
@@ -16,6 +17,7 @@ import {
     currentReleaseBuildId,
     currentSymlinkPath,
     defaultInstallPrefix,
+    factorySymlinkPath,
     launcherPath,
     RELEASE_CLI_NAME,
     releaseDirectory,
@@ -54,6 +56,7 @@ export function activateRelease(
     const share = veraShareRoot(prefix);
     mkdirSync(share, { recursive: true, mode: 0o755 });
     recoverCurrentJunction(prefix);
+    migrateLegacyRollbackLink(prefix);
     const previous = currentReleaseBuildId(prefix);
     exitAt("activate:start");
     if (previous !== undefined && previous !== manifest.build_id) {
@@ -62,6 +65,9 @@ export function activateRelease(
     exitAt("activate:rollback-linked");
     writeRelativeReleaseLink(currentSymlinkPath(prefix), manifest.build_id, share);
     exitAt("activate:current-linked");
+    if (!existsSync(factorySymlinkPath(prefix))) {
+        writeRelativeReleaseLink(factorySymlinkPath(prefix), manifest.build_id, share);
+    }
     writeLauncher(prefix);
     exitAt("activate:launcher-written");
     try {
@@ -174,9 +180,9 @@ export function writeWindowsLauncher(prefix: string): void {
     writeFileSync(path, bytes);
 }
 
-// Full reset, in shell so it runs even when no build can start. It stops hosts with whichever build can run, moves the
-// Vera home aside (nothing is deleted), and points current at the known-good build. Current is never left pointing at nothing:
-// the link is replaced only after known-good has been checked.
+// Full reset, in shell so it runs even when no build can start. It keeps the current build when that build starts. Otherwise
+// it points current at known-good, then at factory, and refuses before changing anything when none of them starts.
+// The Vera home is moved aside, never deleted.
 const RESET_LAUNCHER_SH = [
     `vera_reset() {`,
     `  assume_yes=0`,
@@ -188,6 +194,8 @@ const RESET_LAUNCHER_SH = [
     `  done`,
     `  home="\${VERA_HOME:-}"`,
     `  if [ -z "$home" ]; then home="\${HOME:-}/.vera"; fi`,
+    `  run=""`,
+    `  if command -v timeout >/dev/null 2>&1; then run="timeout 60"; fi`,
     `  if [ "$assume_yes" -ne 1 ]; then`,
     `    if [ ! -t 0 ]; then echo "vera reset asks before it moves anything. Run it in a terminal, or pass --yes." >&2; exit 1; fi`,
     `    printf '%s' "Back up and reset? [y/N] "`,
@@ -195,13 +203,18 @@ const RESET_LAUNCHER_SH = [
     `    read -r answer || true`,
     `    case "$answer" in y|Y|yes|YES) ;; *) echo "Reset cancelled. Nothing changed."; exit 1 ;; esac`,
     `  fi`,
-    `  if [ ! -x "$known_good" ] && ! "$target" --version >/dev/null 2>&1; then`,
-    `    echo "vera reset: no known-good build is installed and the current build cannot start, so there is nothing to reset to. Nothing was changed. Reinstall Vera with install.sh." >&2`,
+    `  starts() { [ -x "$1" ] && $run "$1" --version >/dev/null 2>&1; }`,
+    `  if starts "$target"; then`,
+    `    pick_link="$current_link"; pick_name="current"`,
+    `  elif starts "$known_good"; then`,
+    `    pick_link="$known_good_link"; pick_name="known-good"`,
+    `  elif starts "$factory"; then`,
+    `    pick_link="$factory_link"; pick_name="factory"`,
+    `  else`,
+    `    echo "vera reset: no build can start, so there is nothing to reset to. Nothing was changed. Reinstall Vera with install.sh." >&2`,
     `    exit 1`,
     `  fi`,
-    `  run=""`,
-    `  if command -v timeout >/dev/null 2>&1; then run="timeout 60"; fi`,
-    `  for engine in "$target" "$known_good"; do`,
+    `  for engine in "$target" "$known_good" "$factory"; do`,
     `    if [ -x "$engine" ]; then $run "$engine" host reset --yes >/dev/null 2>&1 || true; fi`,
     `  done`,
     `  stamp=$(date -u +%Y%m%dT%H%M%SZ)`,
@@ -210,18 +223,17 @@ const RESET_LAUNCHER_SH = [
     `    mv "$home" "$home.reset-$stamp" || { echo "vera reset: could not move $home aside. Nothing else was changed." >&2; exit 1; }`,
     `    moved="$home.reset-$stamp"`,
     `  fi`,
-    `  status=0`,
-    `  if [ -x "$known_good" ]; then`,
-    `    rel=$(readlink "$known_good_link") || rel=""`,
-    `    if [ -n "$rel" ] && [ "$(readlink "$current_link" 2>/dev/null || true)" != "$rel" ]; then`,
+    `  if [ "$pick_link" != "$current_link" ]; then`,
+    `    rel=$(readlink "$pick_link") || rel=""`,
+    `    if [ -n "$rel" ]; then`,
     `      rm -f "$current_link" && ln -s "$rel" "$current_link"`,
     `    fi`,
-    `    echo "Vera now runs the known-good build. Run 'vera' to start."`,
+    `    echo "Vera now runs the $pick_name build. Run 'vera' to start."`,
     `  else`,
-    `    echo "Kept the current build, which starts. No known-good build is installed yet."`,
+    `    echo "Kept the current build, which starts. Run 'vera' to start."`,
     `  fi`,
     `  if [ -n "$moved" ]; then echo "Your data was moved to $moved. Nothing was deleted."; fi`,
-    `  exit "$status"`,
+    `  exit 0`,
     `}`,
 ].join("\n") + "\n";
 
@@ -234,22 +246,29 @@ function writeLauncher(prefix: string, platform: NodeJS.Platform = process.platf
     mkdirSync(dirname(path), { recursive: true, mode: 0o755 });
     const currentLink = currentSymlinkPath(prefix);
     const knownGoodLink = knownGoodSymlinkPath(prefix);
+    const factoryLink = factorySymlinkPath(prefix);
     const target = join(currentLink, RELEASE_CLI_NAME);
     const knownGood = join(knownGoodLink, RELEASE_CLI_NAME);
-    // A current build that cannot run hands over to the known-good build, named explicitly. It never searches for another Vera.
-    // `vera reset` is handled here, before any build runs, so it still works when both builds are broken.
+    const factory = join(factoryLink, RELEASE_CLI_NAME);
+    // A current build that cannot run hands over to known-good, then to factory, each named explicitly. It never searches for another Vera.
+    // `vera reset` is handled here, before any build runs, so it still works when the builds are broken.
     const script = `#!/bin/sh\n`
         + `set -eu\n`
         + `target=${shellSingleQuote(target)}\n`
         + `known_good=${shellSingleQuote(knownGood)}\n`
+        + `factory=${shellSingleQuote(factory)}\n`
         + `current_link=${shellSingleQuote(currentLink)}\n`
         + `known_good_link=${shellSingleQuote(knownGoodLink)}\n`
+        + `factory_link=${shellSingleQuote(factoryLink)}\n`
         + RESET_LAUNCHER_SH
         + `if [ "\${1-}" = reset ]; then shift; vera_reset "$@"; fi\n`
         + `if [ ! -x "$target" ]; then\n`
         + `  if [ -x "$known_good" ]; then\n`
         + `    echo "vera: the current build cannot start. Running the known-good build instead. Run 'vera reset' to make it current again." >&2\n`
         + `    target="$known_good"\n`
+        + `  elif [ -x "$factory" ]; then\n`
+        + `    echo "vera: the current and known-good builds cannot start. Running the factory build instead. Run 'vera reset' to make it current again." >&2\n`
+        + `    target="$factory"\n`
         + `  else\n`
         + `    echo "vera: no working build is installed at $target. Reinstall Vera with install.sh." >&2\n`
         + `    exit 1\n`
@@ -264,6 +283,32 @@ function writeLauncher(prefix: string, platform: NodeJS.Platform = process.platf
 
 function shellSingleQuote(value: string): string {
     return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+// Installs made before the known-good link had a `rollback` link with the same meaning. Move it across once.
+function migrateLegacyRollbackLink(prefix: string, platform: NodeJS.Platform = process.platform): void {
+    if (platform === "win32") return;
+    const legacy = join(veraShareRoot(prefix), "rollback");
+    const knownGood = knownGoodSymlinkPath(prefix);
+    try {
+        if (!lstatSync(legacy).isSymbolicLink()) return;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+        throw error;
+    }
+    if (existsSync(knownGood) || isLink(knownGood)) {
+        unlinkSync(legacy);
+        return;
+    }
+    renameSync(legacy, knownGood);
+}
+
+function isLink(path: string): boolean {
+    try {
+        return lstatSync(path).isSymbolicLink();
+    } catch {
+        return false;
+    }
 }
 
 // Removes the rollback pin, so no release is named as the rollback target.

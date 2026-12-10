@@ -160,10 +160,14 @@ interface LauncherTarget {
 // the known-good build instead, names what happened, and leaves current alone.
 const KNOWN_GOOD_FALLBACK_SH =
     `    if [ ! -x "$release/vera-bin" ]; then\n`
-    + `        kg=$(CDPATH= cd -P -- "$root/known-good" 2>/dev/null && pwd) || kg=\n`
-    + `        if [ -n "$kg" ] && [ "$kg" != "$release" ] && [ -x "$kg/vera-bin" ]; then\n`
-    + `            echo "vera: the current build cannot start. Running the known-good build instead. Run 'vera reset' to make it current again." >&2\n`
-    + `            release=$kg\n`
+    + `        fb=\n`
+    + `        for alt in known-good factory; do\n`
+    + `            kg=$(CDPATH= cd -P -- "$root/$alt" 2>/dev/null && pwd) || kg=\n`
+    + `            if [ -n "$kg" ] && [ "$kg" != "$release" ] && [ -x "$kg/vera-bin" ]; then fb=$kg; break; fi\n`
+    + `        done\n`
+    + `        if [ -n "$fb" ]; then\n`
+    + `            echo "vera: the current build cannot start. Running the $alt build instead. Run 'vera reset' to make it current again." >&2\n`
+    + `            release=$fb\n`
     + `        else\n`
     + `            echo "vera: no working build is installed. Reinstall Vera with install.sh." >&2\n`
     + `            exit 1\n`
