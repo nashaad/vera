@@ -19,6 +19,20 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true });
 });
 
+// Makes a launcher that passes both checks: --version, and a host that reports ready and then stops.
+function passLauncher(releaseRoot: string): void {
+    writeFileSync(join(releaseRoot, "vera"), [
+        "#!/bin/sh",
+        "case \"$1\" in",
+        "  --version) echo 0.1.0-alpha.3 ;;",
+        "  boot) echo '{\"type\":\"ready\"}' ;;",
+        "  host) exit 0 ;;",
+        "esac",
+        "",
+    ].join("\n"));
+    chmodSync(join(releaseRoot, "vera"), 0o755);
+}
+
 // Makes the new release's launcher exit with a failure, as a build that will not start does.
 function breakLauncher(releaseRoot: string): void {
     writeFileSync(join(releaseRoot, "vera"), "#!/bin/sh\necho 'boot failed' >&2\nexit 3\n");
@@ -30,6 +44,7 @@ describe("a new release is checked before it is kept", () => {
         const { prefix, oldRoot } = prefixWithOldRelease(root);
         const newRoot = releaseDirectory("vera-new", prefix);
         writeVerifiableRelease(newRoot, "vera-new", "0.1.0-alpha.3");
+        passLauncher(newRoot);
         breakLauncher(newRoot);
         const before = currentReleaseBuildId(prefix);
         const pinBefore = rollbackReleaseBuildId(prefix);
@@ -52,6 +67,7 @@ describe("a new release is checked before it is kept", () => {
         const { prefix } = prefixWithOldRelease(root);
         const newRoot = releaseDirectory("vera-new", prefix);
         writeVerifiableRelease(newRoot, "vera-new", "0.1.0-alpha.3");
+        passLauncher(newRoot);
 
         await installRelease({
             prefix,
@@ -81,6 +97,7 @@ describe("the launcher check", () => {
         const { prefix } = prefixWithOldRelease(root);
         const newRoot = releaseDirectory("vera-good", prefix);
         writeVerifiableRelease(newRoot, "vera-good", "0.1.0-alpha.3");
+        passLauncher(newRoot);
         expect(smokeCheckRelease(newRoot, "linux")).toBeUndefined();
     });
 });
