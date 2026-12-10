@@ -76,6 +76,15 @@ export function repointRollbackLink(buildId: string, prefix = defaultInstallPref
     writeRelativeReleaseLink(rollbackSymlinkPath(prefix), buildId, veraShareRoot(prefix));
 }
 
+// The build that last started and passed its launcher check. `vera reset` and the launcher's fallback use it.
+export function knownGoodSymlinkPath(prefix = defaultInstallPrefix()): string {
+    return join(veraShareRoot(prefix), "known-good");
+}
+
+export function repointKnownGoodLink(buildId: string, prefix = defaultInstallPrefix()): void {
+    writeRelativeReleaseLink(knownGoodSymlinkPath(prefix), buildId, veraShareRoot(prefix));
+}
+
 function writeRelativeReleaseLink(
     path: string,
     buildId: string,
@@ -189,4 +198,13 @@ function writeLauncher(prefix: string, platform: NodeJS.Platform = process.platf
 
 function shellSingleQuote(value: string): string {
     return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+// Removes the rollback pin, so no release is named as the rollback target.
+export function removeRollbackLink(prefix = defaultInstallPrefix()): void {
+    try {
+        unlinkSync(rollbackSymlinkPath(prefix));
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
 }

@@ -1,7 +1,14 @@
-import { activateRelease, recoverCurrentJunction } from "./activate.ts";
+import {
+    activateRelease,
+    recoverCurrentJunction,
+    repointKnownGoodLink,
+    removeRollbackLink,
+    repointRollbackLink,
+} from "./activate.ts";
 import { reconcileColdHost } from "./cold-host-reconcile.ts";
 import { exitAt } from "./exit-at.ts";
-import { currentReleaseBuildId, launcherPath } from "./layout.ts";
+import { smokeCheckRelease } from "./smoke.ts";
+import { currentReleaseBuildId, launcherPath, releaseDirectory, rollbackReleaseBuildId } from "./layout.ts";
 import type { ReleaseManifest } from "./manifest.ts";
 import {
     defaultReadLiveHost,
@@ -66,6 +73,28 @@ export function updateStopsHost(live: HostLockRecord | undefined, buildId: strin
 const startHostForInstall: StartHost = (releaseRoot, recorder) =>
     defaultEnsureHost(releaseRoot, { operation: "install", recorder });
 
+// Makes the release current and proves it starts. A build that fails its check is undone at once, so the previous build and its rollback pin come back.
+function activateChecked(releaseRoot: string, buildId: string, prefix: string, fromBuildId: string | null): void {
+    const previousRollback = rollbackReleaseBuildId(prefix);
+    activateRelease(releaseRoot, prefix);
+    exitAt("install:activated");
+    const problem = smokeCheckRelease(releaseRoot);
+    if (problem === undefined) {
+        repointKnownGoodLink(buildId, prefix);
+        return;
+    }
+    if (fromBuildId !== null) {
+        activateRelease(releaseDirectory(fromBuildId, prefix), prefix);
+        if (previousRollback !== undefined && previousRollback !== buildId) {
+            repointRollbackLink(previousRollback, prefix);
+        } else {
+            removeRollbackLink(prefix);
+        }
+        throw new Error(`Vera ${buildId} did not start (${problem}). The previous build is current again; nothing else changed.`);
+    }
+    throw new Error(`Vera ${buildId} did not start (${problem}). No earlier build is installed to return to.`);
+}
+
 // With no live host, or the same build already running, current moves now.
 // Otherwise the running host moves current when it is idle.
 export async function installRelease(
@@ -87,8 +116,7 @@ export async function installRelease(
             assertPrefixMayManageHost(prefix, "install");
             await stopLeftoverPoolWorkers(veraHomeDirectory());
         }
-        activateRelease(packed.releaseRoot, prefix);
-        exitAt("install:activated");
+        activateChecked(packed.releaseRoot, buildId, prefix, fromBuildId);
         await reconcileColdHost(prefix, readLiveHost, options.stopHost ?? stopResidentHostWhenIdle);
         return {
             kind: "activated",
@@ -108,8 +136,7 @@ export async function installRelease(
         if ((await readRecordedWorkers(veraHomeDirectory())).length > 0) {
             await stopLeftoverPoolWorkers(veraHomeDirectory());
         }
-        activateRelease(packed.releaseRoot, prefix);
-        exitAt("install:activated");
+        activateChecked(packed.releaseRoot, buildId, prefix, fromBuildId);
         await reconcileColdHost(prefix, readLiveHost, options.stopHost ?? stopResidentHostWhenIdle);
         report(`Installed ${buildId}. The next 'vera' starts it and runs the startup check.`);
         return {
