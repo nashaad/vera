@@ -148,10 +148,16 @@
     border-bottom: thin solid var(--vera-border);
 }
 
-.project-back {
-    display: inline-flex;
-    gap: calc(var(--vera-space) * 0.75);
+.project-breadcrumb {
+    display: flex;
+    flex: 1 1 auto;
+    gap: calc(var(--vera-space));
     align-items: center;
+    min-width: 0;
+}
+
+.project-breadcrumb-link {
+    flex: 0 0 auto;
     padding: calc(var(--vera-space) * 0.5) calc(var(--vera-space));
     color: var(--vera-text-dim);
     font: inherit;
@@ -161,13 +167,27 @@
     cursor: pointer;
 }
 
-.project-back:hover {
+.project-breadcrumb-link:hover {
     color: var(--vera-text);
     background: var(--vera-surface-hover);
 }
 
-.project-back:focus-visible {
+.project-breadcrumb-link:focus-visible {
     outline: thin solid var(--vera-focus);
+}
+
+.project-breadcrumb-sep {
+    flex: 0 0 auto;
+    color: var(--vera-text-dim);
+}
+
+.project-breadcrumb-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--vera-text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .project-panel {

@@ -667,8 +667,11 @@ thread sessions as Working, Waiting on you, Ready for review and Idle, and a
 group with no rows is left out. Each row shows a state icon, title,
 one-line summary, age and an unread dot; hovering a row shows its actions. The
 summary is the thread's state. Clicking a row opens that thread's Chat as a
-right pane tab, and a `< Threads` control returns to the list. A Chat tab
-already showing that thread is focused instead of duplicated. When the
+right pane tab, and a one-line `Threads > <thread title>` breadcrumb sits above
+the chat. Clicking `Threads` returns to the list. The title is cut with an
+ellipsis and reads in full on hover. The breadcrumb shows only for a Chat that
+is a thread of the open project, in the right pane. A Chat tab already showing
+that thread is focused instead of duplicated. When the
 coordinator starts a thread, that thread's Chat opens as the active right pane
 tab; threads started together each get a tab, with the newest active. `+` opens
 the pane picker, and those panes follow the selected thread, or the coordinator

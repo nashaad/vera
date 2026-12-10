@@ -9,7 +9,7 @@ import {
     adoptProjectPanelBase, projectPanelFits, projectSessionRole, selectProjectPanel, useFollowedProjectThread,
     useProjectPanel, useProjectView,
 } from "../projects/selection.ts";
-import { projectThreads } from "../projects/threadRows.ts";
+import { projectThreads, shortProjectSessionId } from "../projects/threadRows.ts";
 import { contentElementId } from "./content-id.ts";
 import { ContentTabs } from "./ContentTabs.tsx";
 import { useWorkbench } from "./context.tsx";
@@ -17,6 +17,7 @@ import { canDropInLocation, draggedContainer, useDropTarget, type DropTarget } f
 import { PaneContextAction } from "./PaneContextAction.tsx";
 import { PaneLauncher } from "./PaneLauncher.tsx";
 import { PaneTiles } from "./PaneTiles.tsx";
+import { useTabTitle } from "./tab-context.tsx";
 import { useWindowFill } from "./WindowFillButton.tsx";
 
 export interface ContentPaneProps {
@@ -42,6 +43,11 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
     const activeThread = projectView === undefined || activeAgent === undefined
         ? undefined
         : projectThreads(projectView.project).find((thread) => thread.id === activeAgent);
+    // The breadcrumb names the tab's own title, the one the tab strip shows.
+    const publishedTitle = useTabTitle(pane.activeTab?.id ?? "");
+    const activeThreadTitle = activeThread === undefined
+        ? ""
+        : publishedTitle ?? chats.get(pane.activeTab?.id ?? "")?.title ?? shortProjectSessionId(activeThread.id);
     const panelOpen = area === "rightPane" && projectView !== undefined
         && projectPanelFits(panelState, pane.activeTab?.id);
     // A view tab follows the project; a chat belongs only when the project owns its session.
@@ -74,7 +80,8 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
         ? <ProjectTabButtons view={projectView} panel={panelState?.panel} activeTab={pane.activeTab?.id} open={panelOpen} />
         : undefined;
     const followBar = area === "rightPane" && projectView !== undefined && belongsToProject && !panelOpen && pane.activeTab !== undefined
-        ? <ProjectFollowBar view={projectView} thread={activeThread !== undefined} following={followed?.title ?? "Coordinator"}
+        ? <ProjectFollowBar view={projectView} thread={activeThread !== undefined} title={activeThreadTitle}
+            following={followed?.title ?? "Coordinator"}
             onBack={() => selectProjectPanel(projectView.coordinatorId, "threads", pane.activeTab?.id)} />
         : null;
     return <section ref={paneRef} className="location" data-location={area} data-content-area={area}
