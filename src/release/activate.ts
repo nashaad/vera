@@ -59,12 +59,13 @@ export function activateRelease(
     migrateLegacyRollbackLink(prefix);
     const previous = currentReleaseBuildId(prefix);
     exitAt("activate:start");
+    // current moves first, so known-good never names the build that is still current during a crash window.
+    writeRelativeReleaseLink(currentSymlinkPath(prefix), manifest.build_id, share);
+    exitAt("activate:current-linked");
     if (previous !== undefined && previous !== manifest.build_id) {
         writeRelativeReleaseLink(rollbackSymlinkPath(prefix), previous, share);
     }
     exitAt("activate:rollback-linked");
-    writeRelativeReleaseLink(currentSymlinkPath(prefix), manifest.build_id, share);
-    exitAt("activate:current-linked");
     if (!existsSync(factorySymlinkPath(prefix))) {
         writeRelativeReleaseLink(factorySymlinkPath(prefix), manifest.build_id, share);
     }
