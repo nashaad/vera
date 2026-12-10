@@ -2,7 +2,7 @@ import { listProvidersThroughHost, loginProviderThroughHost, saveProviderThrough
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, webContents, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { extname, isAbsolute, join } from "node:path";
+import { extname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { requestExtensionThroughHost } from "../../../src/host/extension-request-client.ts";
@@ -70,7 +70,7 @@ import { UPDATE_TASK_FILE, UPDATE_TASK_SERVICE, parseUpdateTaskReply, type Updat
 import { UPDATE_CHECK_TASK_TIMEOUT_MS, UPDATE_RUN_TASK_TIMEOUT_MS, UpdateService } from "./updates.ts";
 import { registerUpdateHandlers } from "./updates-ipc.ts";
 import { resolveUpdateCommand } from "./vera-command.ts";
-import { runVeraReset } from "./reset.ts";
+import { detachedResetRun, startDetachedReset, takeResetResult } from "./reset.ts";
 import { migrateSavedThemes } from "./extensions/migrate.ts";
 import { extensionsDirectory, extensionStatePath, includedExtensionsDirectory } from "./extensions/paths.ts";
 import { ExtensionService } from "./extensions/service.ts";
@@ -350,13 +350,27 @@ async function confirmAndResetVera(): Promise<void> {
         detail: "Your chats and settings are moved to a backup folder next to them. Nothing is deleted. Vera then restarts on a build that works.",
     });
     if (answer.response !== 0) return;
-    const outcome = await runVeraReset();
-    if (!outcome.ok) {
-        await dialog.showMessageBox({ type: "error", message: "Vera was not reset", detail: outcome.message });
-        return;
-    }
-    app.relaunch();
+    // The reset runs after this app has quit, so nothing writes into the home while it moves. Vera opens again and
+    // shows what the reset did.
+    startDetachedReset(detachedResetRun({ waitPid: process.pid, relaunch: relaunchCommand() }));
     app.exit(0);
+}
+
+// How the reset helper opens the app again: the bundle on a Mac, otherwise this same executable and arguments.
+function relaunchCommand(): string[] {
+    if (process.platform === "darwin" && app.isPackaged) {
+        return ["open", "-n", resolve(process.execPath, "..", "..", "..")];
+    }
+    return [process.execPath, ...process.argv.slice(1)];
+}
+
+// A reset that ran while the app was closed left its result behind. Show it once.
+async function showResetResult(): Promise<void> {
+    const outcome = takeResetResult();
+    if (outcome === undefined) return;
+    await dialog.showMessageBox(outcome.ok
+        ? { type: "info", message: "Vera was reset", detail: outcome.message }
+        : { type: "error", message: "Vera was not reset", detail: outcome.message });
 }
 
 function sendCommand(id: string, source?: WebContents, forceWindow = false): void {
@@ -1397,6 +1411,7 @@ app.whenReady().then(() => {
     themeService.load();
     installMenu();
     window = createWindow();
+    void showResetResult();
     watchDesktopPackages();
     browserPane = new BrowserPane(window,
         (url, title) => sendEvent({ type: "browser_loaded", url, title }),
