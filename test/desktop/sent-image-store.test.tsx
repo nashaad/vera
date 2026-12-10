@@ -49,7 +49,7 @@ test("@core image-only prompt reaches the model and survives a real store reopen
         const adapter: ModelAdapter = { stream: (next) => { request = next; return faux.stream(next); } };
         channel.client.send({ type: "prompt", content: "", attachmentIds: [image.id] });
         await runTurn(adapter, "test", state);
-        expect(request?.messages[0]).toMatchObject({ role: "user", content: [{ type: "text", text: "" }, { type: "image", mediaType: "image/png" }] });
+        expect(request?.messages[0]).toMatchObject({ role: "user", content: [{ type: "image", mediaType: "image/png" }] });
 
         const liveWire = updates.find((update) => (update as { type?: string }).type === "user_prompt");
         const live = parseSessionLine(JSON.stringify(liveWire));

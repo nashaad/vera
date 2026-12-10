@@ -16,6 +16,7 @@ import {
 } from "../../providers/failed-request-capture.ts";
 import { ProviderRoutingAdapter } from "../../providers/routing.ts";
 import type { NoticeEvent } from "../../engine/events.ts";
+import { withoutEmptyUserText } from "../../engine/model-request.ts";
 import type { ModelAdapterContext } from "../../sdk/model-middleware.ts";
 import { extensionNoticeEvent } from "../extension-notice.ts";
 import type { SessionStore } from "../../store/session-store.ts";
@@ -136,7 +137,13 @@ export async function askSession(
         role: "user",
         content: [{ type: "text", text: call.question }],
     };
-    const messages = [...saved.messages, question];
+    // A snapshot saved before the empty-text fix holds a block every provider rejects.
+    const history = saved.messages
+        .map((message) =>
+            message.role === "user" ? withoutEmptyUserText(message) : message
+        )
+        .filter((message): message is ModelMessage => message !== undefined);
+    const messages = [...history, question];
     const carriesImage = messages.some((message) =>
         message.role === "user"
         && message.content.some((block) => block.type === "image_attachment")

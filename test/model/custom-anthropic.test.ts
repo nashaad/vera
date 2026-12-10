@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 
+import { hydrateImageAttachments } from "../../src/attachments/service.ts";
+import { buildModelRequest } from "../../src/engine/model-request.ts";
 import { createConfiguredModelAdapter } from "../../src/providers/configured.ts";
 import type {
     AssistantMessage,
     ModelInputMessage,
+    ModelMessage,
     ModelUsage,
 } from "../../src/model/types.ts";
 
@@ -381,3 +384,103 @@ function anthropicStream(events: readonly Record<string, unknown>[]): Response {
         `event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`
     ).join(""), { headers: { "content-type": "text/event-stream" } });
 }
+
+test("@core an image-only turn reaches the Anthropic wire without an empty text block", async () => {
+    const stored: ModelMessage = {
+        role: "user",
+        content: [
+            { type: "text", text: "" },
+            { type: "image_attachment", attachmentId: "crow.png" },
+        ],
+    };
+    const projected = buildModelRequest({
+        model: "crow-model",
+        maxTokens: 4096,
+        messages: [stored],
+        tools: [],
+        workspace: "/work/vera",
+        date: new Date(2026, 7, 6),
+        repoInstructions: { files: [], warnings: [] },
+        signal: new AbortController().signal,
+    }).messages;
+    const hydrated = await hydrateImageAttachments(projected, async () => ({
+        type: "image",
+        mediaType: "image/png",
+        data: Uint8Array.from([1, 2, 3]),
+    }));
+
+    const body = await sentBody(hydrated);
+
+    expect(body.messages).toHaveLength(1);
+    expect(body.messages[0]?.content).toEqual([{
+        type: "image",
+        source: { type: "base64", media_type: "image/png", data: "AQID" },
+    }]);
+    expect(JSON.stringify(body)).not.toContain('"text":""');
+});
+
+test("@core an empty aborted assistant turn leaves two user turns for the API to combine", async () => {
+    const projected = buildModelRequest({
+        model: "crow-model",
+        maxTokens: 4096,
+        messages: [
+            { role: "user", content: [{ type: "text", text: "first" }] },
+            {
+                role: "assistant",
+                content: [],
+                source: { provider: "vera", api: "compaction", model: "crow-model" },
+                usage: noUsage,
+                stopReason: "aborted",
+            },
+            { role: "user", content: [{ type: "text", text: "second" }] },
+        ],
+        tools: [],
+        workspace: "/work/vera",
+        date: new Date(2026, 7, 6),
+        repoInstructions: { files: [], warnings: [] },
+        signal: new AbortController().signal,
+    }).messages;
+
+    const body = await sentBody(projected);
+
+    expect(body.messages.map((message) => message.role)).toEqual([
+        "user",
+        "user",
+    ]);
+    expect(JSON.stringify(body.messages)).not.toContain('"content":[]');
+    expect(JSON.stringify(body.messages)).toContain("first");
+    expect(JSON.stringify(body.messages)).toContain("second");
+});
+
+test("@core a failed turn in history does not reach the Anthropic wire", async () => {
+    const projected = buildModelRequest({
+        model: "crow-model",
+        maxTokens: 4096,
+        messages: [
+            { role: "user", content: [{ type: "text", text: "first" }] },
+            {
+                role: "assistant",
+                content: [],
+                source: { provider: "vera", api: "scripted", model: "crow-model" },
+                usage: noUsage,
+                stopReason: "error",
+                errorMessage: "the provider refused the request",
+            },
+            { role: "user", content: [{ type: "text", text: "try again" }] },
+        ],
+        tools: [],
+        workspace: "/work/vera",
+        date: new Date(2026, 7, 6),
+        repoInstructions: { files: [], warnings: [] },
+        signal: new AbortController().signal,
+    }).messages;
+
+    const body = await sentBody(projected);
+
+    expect(body.messages.map((message) => message.role)).toEqual([
+        "user",
+        "user",
+    ]);
+    expect(JSON.stringify(body.messages)).not.toContain('"content":[]');
+    expect(JSON.stringify(body.messages)).toContain("try again");
+});

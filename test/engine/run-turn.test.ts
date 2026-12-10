@@ -6674,3 +6674,45 @@ test("@core all model requests in one turn share a turnId and the next turn has 
     expect(requests[2]?.turnId).toBeString();
     expect(requests[2]?.turnId).not.toBe(requests[0]?.turnId);
 });
+
+test("an image-only prompt stores and sends no empty text block", async () => {
+    let capturedRequest: ModelRequest | undefined;
+    const adapter: ModelAdapter = {
+        stream(request) {
+            capturedRequest = request;
+            return new FauxAdapter([assistantText("I see it")]).stream(request);
+        },
+    };
+    const channel = createInProcessChannel();
+    const events = createTestEvents(channel.engine);
+    const state: RunTurnState = {
+        messages: [],
+        store: new InMemorySessionStore(),
+        toolRuntime: new ToolRuntime(process.cwd()),
+        inbound: new InboundCommandRouter(channel.engine, events),
+        events,
+        hooks: new ToolHooks(),
+        approvalMode: "auto",
+        readImageContent: async () => ({
+            type: "image",
+            mediaType: "image/png",
+            data: Uint8Array.from([1, 2, 3]),
+        }),
+        imageSource: () => "/Users/crow/Desktop/parrot.png",
+    };
+
+    channel.client.send({
+        type: "prompt",
+        content: "",
+        attachmentIds: ["image-1.png"],
+    });
+    await runTurn(adapter, "test", state);
+
+    expect(state.messages[0]).toEqual({
+        role: "user",
+        content: [{ type: "image_attachment", attachmentId: "image-1.png" }],
+    });
+    expect(capturedRequest?.messages[0]?.content.every(
+        (block) => block.type !== "text" || block.text.trim().length > 0,
+    )).toBe(true);
+});

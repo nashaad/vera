@@ -69,7 +69,7 @@ export function projectModelRequest(
     const messages = Object.freeze(snapshot.messages
         .filter(isReplayableModelMessage)
         .map(
-            (message): ModelMessage => {
+            (message): ModelMessage | undefined => {
                 if (message.role === "user") {
                     const modelMessage = message.approvalUserText === undefined
                             && message.forwardedFrom === undefined
@@ -77,9 +77,11 @@ export function projectModelRequest(
                             && message.brief === undefined
                         ? message
                         : withoutUserOnlyMetadata(message);
-                    return modelMessage.arrivedDuringTurn === true
-                        ? wrapArrivedDuringTurn(modelMessage)
-                        : modelMessage;
+                    const sendable = withoutEmptyUserText(modelMessage);
+                    if (sendable === undefined) return undefined;
+                    return sendable.arrivedDuringTurn === true
+                        ? wrapArrivedDuringTurn(sendable)
+                        : sendable;
                 }
                 if (message.role === "assistant" && "stopCause" in message) {
                     const { stopCause: _stopCause, ...modelMessage } = message;
@@ -94,7 +96,8 @@ export function projectModelRequest(
                     isError: message.isError,
                 };
             },
-        ));
+        )
+        .filter((message): message is ModelMessage => message !== undefined));
     const tools = Object.freeze([...snapshot.tools]);
     const prompt = projectSystemPrompt({
         tools,
@@ -156,6 +159,17 @@ export function projectModelRequest(
     });
 }
 
+/** Anthropic rejects an empty text block, so an image-only turn must not resend one. */
+export function withoutEmptyUserText(message: UserMessage): UserMessage | undefined {
+    const content = message.content.filter((block) =>
+        block.type !== "text" || block.text.trim().length > 0
+    );
+    if (content.length === message.content.length) return message;
+    // A message left with no blocks says nothing, so it leaves the request too.
+    if (content.length === 0) return undefined;
+    return { ...message, content };
+}
+
 function withoutUserOnlyMetadata(message: UserMessage): UserMessage {
     const {
         approvalUserText: _approvalUserText,
@@ -169,22 +183,23 @@ function withoutUserOnlyMetadata(message: UserMessage): UserMessage {
 
 function wrapArrivedDuringTurn(message: UserMessage): UserMessage {
     const { arrivedDuringTurn: _arrived, ...rest } = message;
-    return {
-        ...rest,
-        content: message.content.map((block) =>
+    const reminder = (body: string): string => "<system-reminder>\n"
+        + "The user sent a new message while you were working:\n"
+        + `${body}\n\n`
+        + "IMPORTANT: After completing your current task, you MUST"
+        + " address the user's message above. Do not ignore it.\n"
+        + "</system-reminder>";
+    const hasText = message.content.some((block) => block.type === "text");
+    // An image-only steer has no text block to carry the reminder, so one is added
+    // with an empty body, matching what an empty text block used to send.
+    const content: UserMessage["content"] = hasText
+        ? message.content.map((block) =>
             block.type === "text"
-                ? {
-                    type: "text",
-                    text: "<system-reminder>\n"
-                        + "The user sent a new message while you were working:\n"
-                        + `${block.text}\n\n`
-                        + "IMPORTANT: After completing your current task, you MUST"
-                        + " address the user's message above. Do not ignore it.\n"
-                        + "</system-reminder>",
-                }
+                ? { type: "text", text: reminder(block.text) }
                 : block
-        ),
-    };
+        )
+        : [{ type: "text", text: reminder("") }, ...message.content];
+    return { ...rest, content };
 }
 
 function isReplayableModelMessage(message: ModelMessage): boolean {
