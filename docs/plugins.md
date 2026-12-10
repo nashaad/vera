@@ -99,7 +99,9 @@ expansion. Unknown server fields are reported and ignored.
 
 `readOnly: true` on a server keeps only the tools it marks read-only, so
 mutating tools never reach the model and the tool list stays smaller. A server
-that marks nothing read-only exposes no tools under this setting. Without it
+that marks nothing read-only exposes no tools under this setting. `revokeUrl`
+names an endpoint that **Sign out** calls to revoke the token at the server;
+without it, Sign out only deletes the local copy. Without it
 every tool is offered: reads answer to `mcp.<server>` and tools the server does
 not mark read-only answer to `mcp.<server>.write`, so permission rules can let
 reads run and still review a post.

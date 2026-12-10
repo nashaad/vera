@@ -9,6 +9,7 @@ import { requestExtensionThroughHost } from "../../../src/host/extension-request
 import { requestHostIdentity, requestHostStop } from "../../../src/host/protocol.ts";
 import { reconnectWhenIdle } from "./reconnect.ts";
 import { probeMcpServer } from "./mcp-login/probe.ts";
+import { revokeStoredToken } from "./mcp-login/revoke.ts";
 import { catalogPluginFolder } from "./plugin-catalog.ts";
 import { AgentStartError, createAgentThroughHost } from "../../../src/host/agent-start-client.ts";
 import { moveSessionThroughHost } from "../../../src/host/session-move-client.ts";
@@ -964,13 +965,16 @@ ipcMain.handle(CHANNELS.mcpLoginState, async (event, server: unknown): Promise<M
     });
     return { signedIn: true, status };
 });
-ipcMain.handle(CHANNELS.mcpSignOut, (event, server: unknown) => {
+ipcMain.handle(CHANNELS.mcpSignOut, async (event, server: unknown) => {
     if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) {
         return { ok: false, reason: "That is not an MCP server." };
     }
     try {
-        return mcpTokenStore().delete(server)
-            ? { ok: true }
+        const store = mcpTokenStore();
+        const token = store.read(server);
+        const revoked = token === undefined ? false : await revokeStoredToken(token);
+        return store.delete(server)
+            ? { ok: true, revoked }
             : { ok: false, reason: `No saved sign-in for ${server}.` };
     } catch {
         return { ok: false, reason: "Vera could not remove the saved sign-in." };

@@ -154,6 +154,9 @@ function registerLoginCommand(
                 ...(server.redirectUri === undefined
                     ? {}
                     : { redirectUri: server.redirectUri }),
+                ...(server.revokeUrl === undefined
+                    ? {}
+                    : { revokeUrl: server.revokeUrl }),
             }).then(
                 () => console.error(
                     `[vera.mcp] login for ${server.name} complete; `

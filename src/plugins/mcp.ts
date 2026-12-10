@@ -68,6 +68,7 @@ const HTTP_FIELDS = new Set([
     "headers",
     "enabled",
     "readOnly",
+    "revokeUrl",
     "auth",
     "clientId",
     "authorizationEndpoint",
@@ -474,6 +475,9 @@ function mapHttp(entry: PluginMcpServerSource): Record<string, unknown> {
         url,
         ...(headers === undefined ? {} : { headers }),
         ...(source.readOnly === true ? { readOnly: true } : {}),
+        ...(typeof source.revokeUrl === "string"
+            ? { revokeUrl: source.revokeUrl }
+            : {}),
         ...(source.auth === "oauth" ? { auth: "oauth" as const } : {}),
         ...(typeof source.clientId === "string" ? { clientId: source.clientId } : {}),
         ...(typeof authorizationEndpoint === "string" ? { authorizationEndpoint } : {}),

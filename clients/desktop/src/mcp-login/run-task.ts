@@ -35,6 +35,7 @@ export async function runMcpLoginTask(task: McpLoginTask): Promise<McpLoginTaskR
                 : {}),
             ...(userScope === undefined ? {} : { userScope }),
             ...(typeof config.redirectUri === "string" ? { redirectUri: config.redirectUri } : {}),
+            ...(typeof config.revokeUrl === "string" ? { revokeUrl: config.revokeUrl } : {}),
         });
         return { ok: true };
     } catch (error) {

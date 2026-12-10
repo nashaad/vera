@@ -7,6 +7,7 @@
       "auth": "oauth",
       "clientId": "12809783217553.12802782474949",
       "authorizationEndpoint": "https://slack.com/oauth/v2/authorize",
+      "revokeUrl": "https://slack.com/api/auth.revoke",
       "userScope": [
         "channels:history",
         "channels:read",

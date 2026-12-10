@@ -155,16 +155,30 @@ test("@core a plugin mcp.json maps stdio and http servers for the host", () => {
     }
 });
 
-test("readOnly maps through the plugin mapper", () => {
+test("readOnly and revokeUrl map through the plugin mapper", () => {
     const root = temporaryRoot();
     try {
         const directory = agentPackage(root, {
-            docs: { type: "stdio", command: ["node", "server.js"], readOnly: true },
+            docs: {
+                type: "stdio",
+                command: ["node", "server.js"],
+                readOnly: true,
+            },
+            remote: {
+                type: "http",
+                url: "https://example.test/mcp",
+                revokeUrl: "https://example.test/revoke",
+            },
         });
         const mapping = mapPackage(directory, root);
         expect(mapping.skipped).toEqual([]);
         expect(mapping.notes).toEqual([]);
-        expect(mapping.servers[0]?.config).toMatchObject({ readOnly: true });
+        const byName = new Map(
+            mapping.servers.map((server) => [server.name, server.config]),
+        );
+        expect(byName.get("docs")).toMatchObject({ readOnly: true });
+        expect(byName.get("remote"))
+            .toMatchObject({ revokeUrl: "https://example.test/revoke" });
     } finally {
         cleanup();
     }

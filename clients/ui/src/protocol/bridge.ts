@@ -411,8 +411,9 @@ export type McpLoginResult =
     | { readonly ok: true }
     | { readonly ok: false; readonly reason: string };
 
-/** Signing out answers in the same shape as signing in. */
-export type McpSignOutResult = McpLoginResult;
+export type McpSignOutResult =
+    | { readonly ok: true; readonly revoked?: boolean }
+    | { readonly ok: false; readonly reason: string };
 
 /** The host restarted, or the reason it could not. */
 export type IdleReconnectResult =

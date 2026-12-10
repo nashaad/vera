@@ -60,6 +60,23 @@ test("parseMcpConfig keeps readOnly and refuses a non-boolean", () => {
     })).toThrow(/readOnly/);
 });
 
+test("parseMcpConfig keeps a revoke URL and refuses a bad one", () => {
+    const [server] = parseMcpConfig({
+        servers: {
+            remote: {
+                url: "https://example.test/mcp",
+                revokeUrl: "https://example.test/revoke",
+            },
+        },
+    });
+    expect(server).toMatchObject({ revokeUrl: "https://example.test/revoke" });
+    expect(() => parseMcpConfig({
+        servers: {
+            remote: { url: "https://example.test/mcp", revokeUrl: "ftp://x" },
+        },
+    })).toThrow(/revokeUrl/);
+});
+
 test("readOnly keeps only the tools the server marks read-only", async () => {
     const registry = await startExtensionRegistry({
         extensions: [{

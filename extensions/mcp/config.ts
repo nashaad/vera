@@ -17,6 +17,8 @@ export interface HttpServerConfig {
     readonly headers: Readonly<Record<string, string>>;
     /** Keeps only tools the server marks read-only. */
     readonly readOnly?: boolean;
+    /** Where a sign-out may revoke the token, when the server offers one. */
+    readonly revokeUrl?: string;
     readonly auth?: "oauth";
     readonly clientId?: string;
     readonly authorizationEndpoint?: string;
@@ -116,6 +118,24 @@ function parseServer(
     if (value.clientId !== undefined && typeof value.clientId !== "string") {
         throw new McpConfigError(`mcp server ${name}: clientId must be a string`);
     }
+    const revokeUrl = value.revokeUrl;
+    if (revokeUrl !== undefined) {
+        if (typeof revokeUrl !== "string") {
+            throw new McpConfigError(`mcp server ${name}: revokeUrl must be a string`);
+        }
+        let revocation: URL;
+        try {
+            revocation = new URL(revokeUrl);
+        } catch {
+            throw new McpConfigError(`mcp server ${name}: revokeUrl is not a valid URL`);
+        }
+        if (revocation.protocol !== "http:" && revocation.protocol !== "https:") {
+            throw new McpConfigError(`mcp server ${name}: revokeUrl must use http or https`);
+        }
+        if (revocation.protocol === "http:" && !isLoopback(revocation.hostname)) {
+            throw new McpConfigError(`mcp server ${name}: revokeUrl http must be loopback`);
+        }
+    }
     const auth = value.auth === "oauth";
     if (!auth && ["clientId", "authorizationEndpoint", "userScope", "redirectUri"]
         .some((field) => value[field] !== undefined)) {
@@ -169,6 +189,7 @@ function parseServer(
         url: value.url,
         headers: stringRecord(name, "headers", value.headers),
         ...(value.readOnly === true ? { readOnly: true } : {}),
+        ...(typeof revokeUrl === "string" ? { revokeUrl } : {}),
         ...(auth ? { auth: "oauth" as const } : {}),
         ...(typeof value.clientId === "string"
             ? { clientId: value.clientId }
