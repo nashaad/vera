@@ -8,6 +8,8 @@ import { PROJECTS_EXTENSION_ID, type ProjectsResult, type StartProjectCoordinato
 import { PROJECTS_OFF_MESSAGE } from "../../../src/extensions/included-state.ts";
 
 const MAX_REQUEST_BYTES = 64 * 1024;
+// JSON escaping can triple a description near the 65,536-byte cap, so this request gets its own bound.
+const MAX_DESCRIPTION_REQUEST_BYTES = 512 * 1024;
 const MAX_REPLY_BYTES = 4 * 1024 * 1024;
 const MAX_COORDINATOR_REPLY_BYTES = 64 * 1024;
 const PROJECT_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -15,10 +17,12 @@ const NAMES = [
     "list",
     "get",
     "create",
+    "update",
     "add-folder",
     "remove-folder",
     "owned-sessions",
     "get-description",
+    "set-description",
     "list-roots",
     "list-files",
     "mark-thread-read",
@@ -48,8 +52,20 @@ function bounded(value: unknown, limit: number): boolean {
     }
 }
 
+// The host accepts `ask` in `update`, so the desktop IPC admits only a rename here.
+function isProjectUpdatePayload(payload: Record<string, unknown>): boolean {
+    return Object.keys(payload).length === 2
+        && Object.hasOwn(payload, "id")
+        && Object.hasOwn(payload, "title")
+        && typeof payload.id === "string"
+        && typeof payload.title === "string";
+}
+
 export function isProjectRequest(name: unknown, payload: unknown): payload is Record<string, unknown> {
-    return typeof name === "string" && (NAMES as readonly string[]).includes(name) && plain(payload) && bounded(payload, MAX_REQUEST_BYTES);
+    if (typeof name !== "string" || !(NAMES as readonly string[]).includes(name)) return false;
+    if (!plain(payload)) return false;
+    if (name === "update" && !isProjectUpdatePayload(payload)) return false;
+    return bounded(payload, name === "set-description" ? MAX_DESCRIPTION_REQUEST_BYTES : MAX_REQUEST_BYTES);
 }
 
 export function isStartProjectCoordinatorRequest(projectId: unknown): boolean {

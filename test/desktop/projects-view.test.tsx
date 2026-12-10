@@ -870,6 +870,30 @@ async function openProjectIconPicker(view: Mounted, id: string): Promise<void> {
     await waitFor(() => view.window.document.querySelector('[role="dialog"][aria-label="Change icon"]') !== null);
 }
 
+test("a project row menu offers Rename and opens the rename dialog", async () => {
+    const project = summary(9);
+    const view = keep(await mount(async () => page([project], 1, null), {
+        view: <ProjectsGroup {...projectGroupView([project])} />,
+    }));
+    await waitFor(() => view.window.document.querySelector('[data-project="project-9"]') !== null);
+    const more = view.window.document.querySelector('[data-project="project-9"]')!
+        .closest(".session-item")!.querySelector(".project-more") as HTMLElement;
+    await act(async () => {
+        more.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const item = [...view.window.document.querySelectorAll('[role="menuitem"]')]
+        .find((entry) => entry.textContent?.includes("Rename")) as HTMLElement | undefined;
+    expect(item).toBeDefined();
+    await act(async () => {
+        item?.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const dialog = view.window.document.querySelector('[data-overlay="rename-project"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.querySelector("input") as HTMLInputElement).toHaveProperty("value", "Project 9");
+});
+
 function projectGroupView(projects: readonly ProjectSummary[], tags = NO_SESSION_TAGS) {
     return {
         ...projectsView(projects, [], []),

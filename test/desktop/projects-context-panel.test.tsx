@@ -14,15 +14,19 @@ import type {
 } from "../../clients/ui/src/protocol/projects.ts";
 import type { ArtifactListing } from "../../clients/ui/src/protocol/palette-sources.ts";
 import { ContextPanel } from "../../clients/ui/src/projects/ContextPanel.tsx";
+import { EMPTY_TITLE_ERROR, TITLE_LIMIT_ERROR } from "../../clients/ui/src/projects/create.ts";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
 
 interface FakeHost {
     readonly folders?: readonly string[];
     readonly roots?: readonly ProjectFileRoot[];
     readonly description?: string;
+    readonly getDescription?: (payload: Record<string, unknown>) => Promise<ProjectsResult<{ text: string; version: string; updated_at: number }>>;
     readonly listFiles?: (payload: Record<string, unknown>) => Promise<ProjectsResult<ProjectFilesPage>>;
     readonly addFolder?: (folder: string) => Promise<ProjectsResult<{ folders: readonly string[]; updated_at: number }>>;
     readonly removeFolder?: (folder: string) => Promise<ProjectsResult<{ folders: readonly string[]; updated_at: number }>>;
+    readonly setDescription?: (payload: Record<string, unknown>) => Promise<ProjectsResult<{ version: string; updated_at: number }>>;
+    readonly updateProject?: (payload: Record<string, unknown>) => Promise<ProjectsResult<Record<string, unknown>>>;
     readonly chosenFolder?: string | undefined;
     readonly artifacts?: readonly ArtifactListing[];
 }
@@ -86,7 +90,12 @@ function workbench(): WorkbenchApi {
 async function mount(
     host: FakeHost,
     id: string,
-): Promise<{ readonly container: HTMLElement; readonly calls: Calls; readonly close: () => Promise<void> }> {
+): Promise<{
+    readonly container: HTMLElement;
+    readonly calls: Calls;
+    readonly window: Window;
+    readonly close: () => Promise<void>;
+}> {
     const window = new Window({ url: "https://example.test" });
     const globals: Record<string, unknown> = {
         window,
@@ -113,10 +122,22 @@ async function mount(
                 case "get":
                     return { ok: true, value: record(id, host.folders ?? []) };
                 case "get-description":
-                    return {
-                        ok: true,
-                        value: { text: host.description ?? "", version: "v1", updated_at: 1 },
-                    };
+                    return host.getDescription === undefined
+                        ? {
+                            ok: true,
+                            value: { text: host.description ?? "", version: "v1", updated_at: 1 },
+                        }
+                        : host.getDescription(payload);
+                case "set-description":
+                    return host.setDescription === undefined
+                        ? { ok: false, reason: "set-description not faked" }
+                        : host.setDescription(payload);
+                case "update":
+                    return host.updateProject === undefined
+                        ? { ok: false, reason: "update not faked" }
+                        : host.updateProject(payload);
+                case "list":
+                    return { ok: true, value: { projects: [], total: 0, next_cursor: null } };
                 case "list-roots":
                     return { ok: true, value: { roots: host.roots ?? [] } };
                 case "list-files":
@@ -168,6 +189,7 @@ async function mount(
     return {
         container: container as unknown as HTMLElement,
         calls,
+        window,
         close: async () => {
             await act(async () => { root.unmount(); });
             await window.happyDOM.close();
@@ -178,6 +200,21 @@ async function mount(
             }
         },
     };
+}
+
+async function setControlValue(
+    mounted: { readonly window: Window },
+    control: HTMLInputElement | HTMLTextAreaElement,
+    value: string,
+): Promise<void> {
+    const prototype = control.tagName === "TEXTAREA"
+        ? mounted.window.HTMLTextAreaElement.prototype
+        : mounted.window.HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+    await act(async () => {
+        setter!.call(control, value);
+        control.dispatchEvent(new mounted.window.Event("input", { bubbles: true }));
+    });
 }
 
 afterEach(() => {
@@ -457,6 +494,185 @@ test("@core context files show a list error inline", async () => {
         await waitFor(() => mounted.container.querySelector(".context-error") !== null);
         expect(mounted.container.querySelector(".context-error")?.textContent)
             .toBe("The project files folder could not be read.");
+    } finally {
+        await mounted.close();
+    }
+});
+
+test("@core context instructions edit saves through set-description and shows the new text", async () => {
+    const mounted = await mount({
+        description: "## Goals\nOld text",
+        setDescription: async () => ({ ok: true, value: { version: "v2", updated_at: 9 } }),
+    }, "project-edit");
+    const button = (label: string): HTMLButtonElement =>
+        [...mounted.container.querySelectorAll<HTMLButtonElement>("button")]
+            .find((candidate) => candidate.textContent === label)!;
+    try {
+        await waitFor(() => mounted.container.querySelector(".project-instructions-text") !== null);
+        await act(async () => { button("Edit").click(); });
+        const textarea = mounted.container.querySelector<HTMLTextAreaElement>(".project-description-input")!;
+        expect(textarea.value).toBe("## Goals\nOld text");
+
+        await setControlValue(mounted, textarea, "## Goals\nNew text");
+        await act(async () => { button("Save").click(); });
+        await waitFor(() => mounted.container.querySelector(".project-description-input") === null);
+
+        const saved = mounted.calls.projects.filter((call) => call.name === "set-description");
+        expect(saved).toHaveLength(1);
+        expect(saved[0]!.payload).toEqual({
+            project_id: "project-edit",
+            text: "## Goals\nNew text",
+            base_version: "v1",
+        });
+        await waitFor(() => mounted.container.textContent?.includes("New text") ?? false);
+    } finally {
+        await mounted.close();
+    }
+});
+
+test("@core context instructions edit keeps the draft when set-description refuses", async () => {
+    const reason = "Project description is larger than 65,536 bytes.";
+    const mounted = await mount({
+        description: "Old text",
+        setDescription: async () => ({ ok: false, reason }),
+    }, "project-edit-refused");
+    const button = (label: string): HTMLButtonElement =>
+        [...mounted.container.querySelectorAll<HTMLButtonElement>("button")]
+            .find((candidate) => candidate.textContent === label)!;
+    try {
+        await waitFor(() => mounted.container.querySelector(".project-instructions-text") !== null);
+        await act(async () => { button("Edit").click(); });
+        const textarea = mounted.container.querySelector<HTMLTextAreaElement>(".project-description-input")!;
+        await setControlValue(mounted, textarea, "Draft text");
+        await act(async () => { button("Save").click(); });
+        await waitFor(() => mounted.container.querySelector(".context-error") !== null);
+
+        expect(mounted.container.querySelector(".context-error")?.textContent).toBe(reason);
+        expect(mounted.container.querySelector<HTMLTextAreaElement>(".project-description-input")?.value)
+            .toBe("Draft text");
+    } finally {
+        await mounted.close();
+    }
+});
+
+test("@core context title renames through update and closes the dialog", async () => {
+    const mounted = await mount({
+        updateProject: async (payload) => ({
+            ok: true,
+            value: { id: payload.id, title: payload.title, ask: "Plot the route", updated_at: 9 },
+        }),
+    }, "project-rename");
+    try {
+        await waitFor(() => mounted.container.querySelector(".project-context-name") !== null);
+        expect(mounted.container.querySelector(".project-context-name")?.textContent).toBe("Crow chart");
+        await act(async () => {
+            [...mounted.container.querySelectorAll<HTMLButtonElement>("button")]
+                .find((button) => button.textContent === "Rename")!.click();
+        });
+        const dialog = mounted.container.querySelector('[data-overlay="rename-project"]')!;
+        const input = dialog.querySelector<HTMLInputElement>("input")!;
+        expect(input.value).toBe("Crow chart");
+
+        await setControlValue(mounted, input, "Rookery");
+        await act(async () => {
+            [...dialog.querySelectorAll<HTMLButtonElement>("button")]
+                .find((button) => button.textContent === "Rename")!.click();
+        });
+        await waitFor(() => mounted.container.querySelector('[data-overlay="rename-project"]') === null);
+
+        const updated = mounted.calls.projects.filter((call) => call.name === "update");
+        expect(updated).toHaveLength(1);
+        expect(updated[0]!.payload).toEqual({ id: "project-rename", title: "Rookery" });
+    } finally {
+        await mounted.close();
+    }
+});
+
+test("@core rename dialog refuses an empty title", async () => {
+    const mounted = await mount({
+        updateProject: async () => ({ ok: true, value: {} }),
+    }, "project-rename-empty");
+    try {
+        await waitFor(() => mounted.container.querySelector(".project-context-name") !== null);
+        await act(async () => {
+            [...mounted.container.querySelectorAll<HTMLButtonElement>("button")]
+                .find((button) => button.textContent === "Rename")!.click();
+        });
+        const dialog = mounted.container.querySelector('[data-overlay="rename-project"]')!;
+        const input = dialog.querySelector<HTMLInputElement>("input")!;
+        await setControlValue(mounted, input, "   ");
+        await act(async () => {
+            [...dialog.querySelectorAll<HTMLButtonElement>("button")]
+                .find((button) => button.textContent === "Rename")!.click();
+        });
+        await waitFor(() => dialog.querySelector(".session-notice-error") !== null);
+        expect(dialog.querySelector(".session-notice-error")?.textContent).toBe(EMPTY_TITLE_ERROR);
+        expect(mounted.calls.projects.some((call) => call.name === "update")).toBe(false);
+    } finally {
+        await mounted.close();
+    }
+});
+
+test("@core context instructions edit re-reads the description after a stale save", async () => {
+    let reads = 0;
+    const mounted = await mount({
+        getDescription: async () => {
+            reads += 1;
+            return reads === 1
+                ? { ok: true, value: { text: "Old text", version: "v1", updated_at: 1 } }
+                : { ok: true, value: { text: "New text from elsewhere", version: "v2", updated_at: 2 } };
+        },
+        setDescription: async (payload) => payload.base_version === "v2"
+            ? { ok: true, value: { version: "v3", updated_at: 3 } }
+            : { ok: false, reason: "stale description version: current description version is v2; read the description again and retry" },
+    }, "project-edit-stale");
+    const button = (label: string): HTMLButtonElement =>
+        [...mounted.container.querySelectorAll<HTMLButtonElement>("button")]
+            .find((candidate) => candidate.textContent === label)!;
+    try {
+        await waitFor(() => mounted.container.querySelector(".project-instructions-text") !== null);
+        await act(async () => { button("Edit").click(); });
+        const textarea = mounted.container.querySelector<HTMLTextAreaElement>(".project-description-input")!;
+        await setControlValue(mounted, textarea, "My draft");
+        await act(async () => { button("Save").click(); });
+        await waitFor(() => mounted.container.querySelector(".context-error") !== null);
+
+        expect(mounted.container.querySelector(".context-error")?.textContent)
+            .toBe("The description changed while you were editing. Your draft is kept; Save again to replace it.");
+        expect(mounted.container.querySelector<HTMLTextAreaElement>(".project-description-input")?.value).toBe("My draft");
+        expect(mounted.calls.projects.filter((call) => call.name === "get-description")).toHaveLength(2);
+
+        await act(async () => { button("Save").click(); });
+        await waitFor(() => mounted.container.querySelector(".project-description-input") === null);
+        const saved = mounted.calls.projects.filter((call) => call.name === "set-description");
+        expect(saved).toHaveLength(2);
+        expect(saved[1]!.payload.base_version).toBe("v2");
+        await waitFor(() => mounted.container.textContent?.includes("My draft") ?? false);
+    } finally {
+        await mounted.close();
+    }
+});
+
+test("@core rename dialog refuses a title over 200 bytes", async () => {
+    const mounted = await mount({
+        updateProject: async () => ({ ok: true, value: {} }),
+    }, "project-rename-too-long");
+    try {
+        await waitFor(() => mounted.container.querySelector(".project-context-name") !== null);
+        await act(async () => {
+            [...mounted.container.querySelectorAll<HTMLButtonElement>("button")]
+                .find((button) => button.textContent === "Rename")!.click();
+        });
+        const dialog = mounted.container.querySelector('[data-overlay="rename-project"]')!;
+        const input = dialog.querySelector<HTMLInputElement>("input")!;
+        await setControlValue(mounted, input, "t".repeat(201));
+        await act(async () => {
+            [...dialog.querySelectorAll<HTMLButtonElement>("button")]
+                .find((button) => button.textContent === "Rename")!.click();
+        });
+        await waitFor(() => dialog.querySelector(".session-notice-error") !== null);
+        expect(dialog.querySelector(".session-notice-error")?.textContent).toBe(TITLE_LIMIT_ERROR);
+        expect(mounted.calls.projects.some((call) => call.name === "update")).toBe(false);
     } finally {
         await mounted.close();
     }

@@ -6,6 +6,7 @@ import type { ArtifactListing } from "../protocol/palette-sources.ts";
 import {
     MAX_PROJECT_FOLDERS,
     parseProjectDescription,
+    parseProjectDescriptionWrite,
     parseProjectFiles,
     parseProjectRoots,
     type ProjectFileCursor,
@@ -21,11 +22,15 @@ import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { childPath } from "../views/files.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { addProjectFolder, removeProjectFolder, useProjectFolders } from "./folders.ts";
+import { RenameProjectDialog } from "./RenameProjectDialog.tsx";
 import { clearProjectPanel } from "./selection.ts";
 
 const MAX_LISTED_ARTIFACTS = 50;
 const FILE_PAGE_SIZE = 50;
 const RELATIVE_TICK_MS = 60_000;
+// The host socket carries only the refusal message, so a stale write is recognized by this prefix.
+const STALE_DESCRIPTION_PREFIX = "stale description version";
+const STALE_DESCRIPTION_MESSAGE = "The description changed while you were editing. Your draft is kept; Save again to replace it.";
 
 interface FileList {
     readonly folder?: string;
@@ -90,7 +95,13 @@ export function ContextPanel({ project, coordinatorId }: {
     const workbench = useWorkbench();
     const links = usePageLinks();
     const [description, setDescription] = useState<string>();
+    const [descriptionVersion, setDescriptionVersion] = useState<string>();
     const [descriptionFailure, setDescriptionFailure] = useState<string>();
+    const [editingDescription, setEditingDescription] = useState(false);
+    const [descriptionDraft, setDescriptionDraft] = useState("");
+    const [descriptionSaveFailure, setDescriptionSaveFailure] = useState<string>();
+    const [savingDescription, setSavingDescription] = useState(false);
+    const [renaming, setRenaming] = useState(false);
     const [artifacts, setArtifacts] = useState<readonly ArtifactListing[]>([]);
     const [artifactFailure, setArtifactFailure] = useState<string>();
     const [roots, setRoots] = useState<readonly ProjectFileRoot[]>([]);
@@ -115,7 +126,12 @@ export function ContextPanel({ project, coordinatorId }: {
     }, [folderKey]);
     useEffect(() => {
         setDescription(undefined);
+        setDescriptionVersion(undefined);
         setDescriptionFailure(undefined);
+        setEditingDescription(false);
+        setDescriptionDraft("");
+        setDescriptionSaveFailure(undefined);
+        setSavingDescription(false);
         const bridge = window.veraDesktop;
         if (bridge?.projects === undefined) {
             setDescriptionFailure("Projects are not available in this window.");
@@ -134,6 +150,7 @@ export function ContextPanel({ project, coordinatorId }: {
                 return;
             }
             setDescription(parsed.text);
+            setDescriptionVersion(parsed.version);
         }).catch(() => {
             if (active) setDescriptionFailure("The project description could not be read.");
         });
@@ -336,6 +353,64 @@ export function ContextPanel({ project, coordinatorId }: {
         }
         openFileInFiles(workbench, coordinatorId, path);
     };
+    const startDescriptionEdit = (): void => {
+        setDescriptionDraft(description ?? "");
+        setDescriptionSaveFailure(undefined);
+        setEditingDescription(true);
+    };
+    const cancelDescriptionEdit = (): void => {
+        if (savingDescription) return;
+        setEditingDescription(false);
+        setDescriptionSaveFailure(undefined);
+    };
+    const saveDescription = async (): Promise<void> => {
+        if (savingDescription || descriptionVersion === undefined) return;
+        const bridge = window.veraDesktop;
+        if (bridge?.projects === undefined) {
+            setDescriptionSaveFailure("Projects are not available in this window.");
+            return;
+        }
+        setSavingDescription(true);
+        setDescriptionSaveFailure(undefined);
+        try {
+            const reply = await bridge.projects("set-description", {
+                project_id: project.id,
+                text: descriptionDraft,
+                base_version: descriptionVersion,
+            });
+            if (!reply.ok) {
+                if (reply.reason.startsWith(STALE_DESCRIPTION_PREFIX)) {
+                    const reread = await bridge.projects("get-description", { project_id: project.id });
+                    if (reread.ok) {
+                        const current = parseProjectDescription(reread.value);
+                        if (current !== undefined) {
+                            setDescription(current.text);
+                            setDescriptionVersion(current.version);
+                        }
+                    }
+                    setDescriptionSaveFailure(STALE_DESCRIPTION_MESSAGE);
+                    setSavingDescription(false);
+                    return;
+                }
+                setDescriptionSaveFailure(reply.reason);
+                setSavingDescription(false);
+                return;
+            }
+            const parsed = parseProjectDescriptionWrite(reply.value);
+            if (parsed === undefined) {
+                setDescriptionSaveFailure("The project description could not be saved.");
+                setSavingDescription(false);
+                return;
+            }
+            setDescription(descriptionDraft);
+            setDescriptionVersion(parsed.version);
+            setSavingDescription(false);
+            setEditingDescription(false);
+        } catch {
+            setDescriptionSaveFailure("The project description could not be saved.");
+            setSavingDescription(false);
+        }
+    };
     const artifactsPage = links.annex?.pages.find((page) => page.path === ARTIFACTS_PAGE);
     const openArtifact = (artifact: ArtifactListing): void => {
         if (artifactsPage === undefined) return;
@@ -376,11 +451,47 @@ export function ContextPanel({ project, coordinatorId }: {
     const listFailure = location === undefined ? (rootsFailure ?? artifactFailure) : filesFailure;
     return <div className="context-panel">
         <div className="context-scroll">
+            <section className="project-context-title" data-context-section="title">
+                <h3 className="context-section-title">Project</h3>
+                <div className="project-context-title-row">
+                    <span className="project-context-name">{project.title}</span>
+                    <button type="button" className="ghost-btn" onClick={() => setRenaming(true)}>Rename</button>
+                </div>
+            </section>
             <section className="project-instructions" data-context-section="instructions">
-                <h3 className="context-section-title">Instructions</h3>
-                {description === undefined
-                    ? <p className="context-muted">{descriptionFailure ?? "Loading instructions."}</p>
-                    : <div className="project-instructions-text"><Markdown text={description} document /></div>}
+                <div className="context-section-head">
+                    <h3 className="context-section-title">Instructions</h3>
+                    {description !== undefined && !editingDescription
+                        ? <button type="button" className="ghost-btn" onClick={startDescriptionEdit}>Edit</button>
+                        : null}
+                </div>
+                {editingDescription
+                    ? <div className="project-description-edit">
+                        <textarea
+                            className="request-textarea project-description-input"
+                            aria-label="Project description"
+                            value={descriptionDraft}
+                            disabled={savingDescription}
+                            onChange={(event) => {
+                                setDescriptionDraft(event.target.value);
+                                setDescriptionSaveFailure(undefined);
+                            }}
+                        />
+                        {descriptionSaveFailure === undefined
+                            ? null
+                            : <p className="context-error" role="alert">{descriptionSaveFailure}</p>}
+                        <div className="project-description-actions">
+                            <button type="button" className="ghost-btn" disabled={savingDescription}
+                                onClick={cancelDescriptionEdit}>Cancel</button>
+                            <button type="button" className="ghost-btn" disabled={savingDescription}
+                                onClick={() => void saveDescription()}>
+                                {savingDescription ? "Saving…" : "Save"}
+                            </button>
+                        </div>
+                    </div>
+                    : description === undefined
+                        ? <p className="context-muted">{descriptionFailure ?? "Loading instructions."}</p>
+                        : <div className="project-instructions-text"><Markdown text={description} document /></div>}
             </section>
             <section className="project-folders" data-context-section="folders">
                 <h3 className="context-section-title">Folders</h3>
@@ -515,5 +626,6 @@ export function ContextPanel({ project, coordinatorId }: {
                 </p> : null}
             </section>
         </div>
+        {renaming ? <RenameProjectDialog project={project} onClose={() => setRenaming(false)} /> : null}
     </div>;
 }
