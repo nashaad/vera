@@ -33,7 +33,7 @@ test("the activated release lives under ~/.local/share/vera/current", () => {
         join(prefix, "share", "vera", "releases", "vera-abc"),
     );
     expect(currentSymlinkPath(prefix)).toBe(join(prefix, "share", "vera", "current"));
-    expect(rollbackSymlinkPath(prefix)).toBe(join(prefix, "share", "vera", "rollback"));
+    expect(rollbackSymlinkPath(prefix)).toBe(join(prefix, "share", "vera", "known-good"));
     expect(upgradeJournalPath(prefix)).toBe(
         join(prefix, "share", "vera", "upgrade.json"),
     );
