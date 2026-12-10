@@ -493,7 +493,8 @@ export async function runCli(
     if (args[0] === "reset") {
         // The reset itself is shell, in the launcher, so it still works when this build cannot start. The TUI and the
         // desktop reach it through this command, which hands off to the launcher the user installed.
-        const shim = launcherPath(defaultInstallPrefix());
+        // The install this build runs from, so a VERA_INSTALL_PREFIX install resets itself and not ~/.local.
+        const shim = launcherPath(runningInstallPrefix() ?? defaultInstallPrefix());
         // The launcher handles reset itself. If it sent reset back here, a launcher without reset would loop forever.
         if (process.env.VERA_RESET_HANDOFF === "1") {
             errorOutput.write(`vera reset: the launcher at ${shim} cannot reset. Reinstall Vera with install.sh.\n`);
