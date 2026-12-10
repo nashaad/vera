@@ -8,11 +8,13 @@ import {
     parseOwnedSessions,
     parseProjectCreate,
     parseProjectDescription,
+    parseProjectDescriptionWrite,
     parseProjectFiles,
     parseProjectFolders,
     parseProjectList,
     parseProjectRecord,
     parseProjectRoots,
+    parseProjectUpdate,
     type ProjectFilesPage,
     type ProjectSummary,
 } from "../../clients/ui/src/protocol/projects.ts";
@@ -98,9 +100,12 @@ async function hostSocket(respond: (request: Record<string, unknown>, socket: So
     };
 }
 
-test("@core project requests accept list, get, create, add-folder, remove-folder, owned-sessions, get-description, list-files, read, resolve and a small plain body", () => {
+test("@core project requests accept list, get, create, update, add-folder, remove-folder, owned-sessions, descriptions, list-files, read, resolve and a small plain body", () => {
     expect(isProjectRequest("owned-sessions", { session_ids: ["a"], within: 200 })).toBe(true);
     expect(isProjectRequest("get-description", { project_id: "project-1" })).toBe(true);
+    expect(isProjectRequest("set-description", { project_id: "project-1", text: "x".repeat(65 * 1024), base_version: "v" })).toBe(true);
+    expect(isProjectRequest("set-description", { project_id: "project-1", text: "x".repeat(513 * 1024), base_version: "v" })).toBe(false);
+    expect(isProjectRequest("update", { id: "project-1", title: "Crow chart" })).toBe(true);
     expect(isProjectRequest("owned-sessions", [])).toBe(false);
     expect(isProjectRequest("list", { limit: 50, sessions: true })).toBe(true);
     expect(isProjectRequest("get", { id: "project-1" })).toBe(true);
@@ -120,6 +125,16 @@ test("@core project requests accept list, get, create, add-folder, remove-folder
     expect(isProjectRequest("delete", { id: "project-1" })).toBe(false);
     expect(isProjectRequest("list", [])).toBe(false);
     expect(isProjectRequest("list", { query: "x".repeat(70 * 1024) })).toBe(false);
+});
+
+test("@core project update requests through the desktop IPC carry only id and title", () => {
+    expect(isProjectRequest("update", { id: "project-1", title: "Crow chart" })).toBe(true);
+    expect(isProjectRequest("update", { id: "project-1" })).toBe(false);
+    expect(isProjectRequest("update", { title: "Crow chart" })).toBe(false);
+    expect(isProjectRequest("update", { id: "project-1", title: "Crow chart", ask: "Plot the route" })).toBe(false);
+    expect(isProjectRequest("update", { id: "project-1", title: "Crow chart", extra: true })).toBe(false);
+    expect(isProjectRequest("update", { id: 1, title: "Crow chart" })).toBe(false);
+    expect(isProjectRequest("update", { id: "project-1", title: 1 })).toBe(false);
 });
 
 test("@core owned-sessions replies keep only the ids that were asked about", () => {
@@ -157,6 +172,23 @@ test("@core project description parser bounds text, version and time", () => {
     expect(parseProjectDescription({ text: "x", version: "v".repeat(129), updated_at: 0 })).toBeUndefined();
     expect(parseProjectDescription({ text: "x", version: "v", updated_at: -1 })).toBeUndefined();
     expect(parseProjectDescription(null)).toBeUndefined();
+});
+
+test("@core project update and description write replies are parsed", () => {
+    expect(parseProjectUpdate({ id: "project-1", title: "New name", ask: "Route", updated_at: 5 }))
+        .toEqual({ id: "project-1", title: "New name", ask: "Route", updated_at: 5 });
+    expect(parseProjectUpdate({ id: "project-1", title: "New name", ask: "Route" })).toBeUndefined();
+    expect(parseProjectUpdate({ id: "bad id", title: "New name", ask: "Route", updated_at: 5 })).toBeUndefined();
+    expect(parseProjectUpdate({ id: "project-1", title: 1, ask: "Route", updated_at: 5 })).toBeUndefined();
+    expect(parseProjectUpdate(null)).toBeUndefined();
+
+    expect(parseProjectDescriptionWrite({ version: "abc", updated_at: 5 }))
+        .toEqual({ version: "abc", updated_at: 5 });
+    expect(parseProjectDescriptionWrite({ version: "v".repeat(129), updated_at: 5 })).toBeUndefined();
+    expect(parseProjectDescriptionWrite({ version: "abc", updated_at: -1 })).toBeUndefined();
+    expect(parseProjectDescriptionWrite({ version: "abc", updated_at: 5, text: "x" }))
+        .toEqual({ version: "abc", updated_at: 5 });
+    expect(parseProjectDescriptionWrite(null)).toBeUndefined();
 });
 
 test("@core project folders parser keeps the list bounded and absolute", () => {

@@ -13,10 +13,12 @@ export type ProjectRequestName =
     | "list"
     | "get"
     | "create"
+    | "update"
     | "add-folder"
     | "remove-folder"
     | "owned-sessions"
     | "get-description"
+    | "set-description"
     | "list-roots"
     | "list-files"
     | "mark-thread-read"
@@ -108,8 +110,32 @@ export interface ProjectCreateRequest {
     readonly folders?: readonly string[];
 }
 
+export interface ProjectUpdateRequest {
+    readonly id: string;
+    readonly title?: string;
+    readonly ask?: string;
+}
+
+export interface ProjectUpdateResult {
+    readonly id: string;
+    readonly title: string;
+    readonly ask: string;
+    readonly updated_at: number;
+}
+
 export interface ProjectDescription {
     readonly text: string;
+    readonly version: string;
+    readonly updated_at: number;
+}
+
+export interface ProjectDescriptionWriteRequest {
+    readonly project_id: string;
+    readonly text: string;
+    readonly base_version: string;
+}
+
+export interface ProjectDescriptionWriteResult {
     readonly version: string;
     readonly updated_at: number;
 }
@@ -297,6 +323,18 @@ export function parseProjectDescription(value: unknown): ProjectDescription | un
     if (typeof value.version !== "string" || value.version.length > 128) return undefined;
     if (!count(value.updated_at)) return undefined;
     return { text: value.text, version: value.version, updated_at: value.updated_at };
+}
+
+export function parseProjectDescriptionWrite(value: unknown): ProjectDescriptionWriteResult | undefined {
+    if (!plain(value) || typeof value.version !== "string" || value.version.length > 128) return undefined;
+    if (!count(value.updated_at)) return undefined;
+    return { version: value.version, updated_at: value.updated_at };
+}
+
+export function parseProjectUpdate(value: unknown): ProjectUpdateResult | undefined {
+    if (!plain(value) || !id(value.id) || typeof value.title !== "string") return undefined;
+    if (typeof value.ask !== "string" || !count(value.updated_at)) return undefined;
+    return { id: value.id, title: value.title, ask: value.ask, updated_at: value.updated_at };
 }
 
 export function parseProjectFolders(value: unknown): ProjectFoldersResult | undefined {

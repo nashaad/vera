@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useRef, useState, type MouseEvent } from "react";
 
-import { PROJECT_ROW_ICON, projectRowMenu } from "../commands/project-row-menu.ts";
+import { PROJECT_ROW_ICON, PROJECT_ROW_RENAME, projectRowMenu } from "../commands/project-row-menu.ts";
 import { ChevronRightIcon, MoreIcon, PinIcon, PinOffIcon, PlusIcon } from "../components/Icons.tsx";
 import { useRouter } from "../pages/router.tsx";
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
@@ -12,6 +12,7 @@ import { SessionIconPicker } from "../session/SessionIconPicker.tsx";
 import { setSessionTagIcon } from "../state/useSessionTags.ts";
 import type { WorkDetails } from "../state/useWorkDetails.ts";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
+import { RenameProjectDialog } from "./RenameProjectDialog.tsx";
 import { canShowMoreProjects, MAX_PROJECTS, projectListCapped, showMoreProjects, type ProjectsState } from "./store.ts";
 import { projectCoordinator, projectRowFor, projectStatus, projectThread, projectThreads, PROJECT_THREAD_PAGE, type ProjectRowLookup, type ProjectThread } from "./threadRows.ts";
 
@@ -129,6 +130,7 @@ function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRo
     const { route } = useRouter();
     const rowRef = useRef<HTMLButtonElement>(null);
     const [menu, setMenu] = useState<{ readonly x: number; readonly y: number }>();
+    const [renaming, setRenaming] = useState(false);
     const sessions = project.sessions;
     const rows = useMemo(() => projectRowMap(project, props.rows, props.details), [project, sessions, props.rows, props.details]);
     const threads = projectThreads(project);
@@ -146,6 +148,7 @@ function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRo
     };
     const runMenu = (command: string): void => {
         if (command === PROJECT_ROW_ICON && rowRef.current !== null) onOpenIconPicker(project.id, rowRef.current);
+        if (command === PROJECT_ROW_RENAME) setRenaming(true);
     };
     return (
         <li className="session-item project-item" data-nested="false" data-depth="0" data-last="false">
@@ -234,6 +237,7 @@ function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRo
                     onClose={() => setMenu(undefined)}
                 />
             )}
+            {renaming ? <RenameProjectDialog project={project} onClose={() => setRenaming(false)} /> : null}
         </li>
     );
 }

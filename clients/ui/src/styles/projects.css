@@ -455,6 +455,55 @@
     font-weight: 500;
 }
 
+.project-context-title {
+    margin-top: calc(var(--vera-space) * 3);
+}
+
+.project-context-title-row,
+.context-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--vera-space) * 2);
+    min-width: 0;
+}
+
+.context-section-head {
+    margin-bottom: calc(var(--vera-space));
+}
+
+.context-section-head .context-section-title {
+    margin-bottom: 0;
+}
+
+.project-context-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--vera-text);
+    font-size: var(--vera-font-size-body);
+    font-weight: 600;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.project-description-edit {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space));
+}
+
+.project-description-input {
+    min-height: calc(var(--vera-space) * 32);
+    line-height: 1.5;
+}
+
+.project-description-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: calc(var(--vera-space));
+}
+
 .project-instructions {
     margin-top: calc(var(--vera-space) * 3);
     padding: calc(var(--vera-space) * 2.5);

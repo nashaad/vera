@@ -586,7 +586,11 @@ columns, and never list subagents. Selecting the Projects header's title or its
 caret collapses or expands the group; the caret shows on hover, or while the
 group is closed. A project without a chosen icon shows a generated glyph from
 its project id, as a subagent does. Hovering the row reveals its `…` button over
-the time column; its menu holds Change icon…, which opens the same picker as a session row. The
+the time column; its menu holds Rename… and Change icon…. Rename opens a small
+dialog holding the project name; an empty name or one over 200 bytes is refused
+before any request, and Rename sends the `update` request and reloads the project
+list, so the row and the Context title show the new name. Change icon… opens
+the same picker as a session row. The
 chosen emoji or glyph color is kept in the desktop session tags file under
 the project id. Project icons are display state for this desktop only and are
 not part of the project record or any request. Its status is Waiting on you
@@ -677,8 +681,14 @@ tab; threads started together each get a tab, with the newest active. `+` opens
 the pane picker, and those panes follow the selected thread, or the coordinator
 when no thread is selected; a `Following: <title>` line says which.
 
-Context shows the project description as an Instructions card, then Folders.
-Each folder row shows the path shortened with the home folder as `~` and the
+Context shows the project title with a Rename action, then the project
+description as an Instructions card, then Folders. Edit on the card swaps the
+text for a textarea with Save and Cancel. Save sends `set-description` with the
+version read with the text, and the card shows the new text; a refusal shows
+its message under the editor and keeps the draft. A stale version re-reads the
+description, keeps the draft and asks for Save again. Cancel closes the editor
+and keeps the stored text. Each folder row shows the path shortened with the home
+folder as `~` and the
 full path on hover; clicking the path reveals the folder in Finder. Remove asks
 for confirmation and says that the project's permission to start threads there
 is revoked now, running threads are not stopped, and new threads there need
