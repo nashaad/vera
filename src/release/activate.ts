@@ -174,6 +174,57 @@ export function writeWindowsLauncher(prefix: string): void {
     writeFileSync(path, bytes);
 }
 
+// Full reset, in shell so it runs even when no build can start. It stops hosts with whichever build can run, moves the
+// Vera home aside (nothing is deleted), and points current at the known-good build. Current is never left pointing at nothing:
+// the link is replaced only after known-good has been checked.
+const RESET_LAUNCHER_SH = [
+    `vera_reset() {`,
+    `  assume_yes=0`,
+    `  for option in "$@"; do`,
+    `    case "$option" in`,
+    `      --yes|-y) assume_yes=1 ;;`,
+    `      *) echo "vera reset: unknown option $option. Run 'vera reset' or 'vera reset --yes'." >&2; exit 2 ;;`,
+    `    esac`,
+    `  done`,
+    `  home="\${VERA_HOME:-}"`,
+    `  if [ -z "$home" ]; then home="\${HOME:-}/.vera"; fi`,
+    `  if [ "$assume_yes" -ne 1 ]; then`,
+    `    if [ ! -t 0 ]; then echo "vera reset asks before it moves anything. Run it in a terminal, or pass --yes." >&2; exit 1; fi`,
+    `    printf '%s' "Back up and reset? [y/N] "`,
+    `    answer=""`,
+    `    read -r answer || true`,
+    `    case "$answer" in y|Y|yes|YES) ;; *) echo "Reset cancelled. Nothing changed."; exit 1 ;; esac`,
+    `  fi`,
+    `  if [ ! -x "$known_good" ] && ! "$target" --version >/dev/null 2>&1; then`,
+    `    echo "vera reset: no known-good build is installed and the current build cannot start, so there is nothing to reset to. Nothing was changed. Reinstall Vera with install.sh." >&2`,
+    `    exit 1`,
+    `  fi`,
+    `  run=""`,
+    `  if command -v timeout >/dev/null 2>&1; then run="timeout 60"; fi`,
+    `  for engine in "$target" "$known_good"; do`,
+    `    if [ -x "$engine" ]; then $run "$engine" host reset --yes >/dev/null 2>&1 || true; fi`,
+    `  done`,
+    `  stamp=$(date -u +%Y%m%dT%H%M%SZ)`,
+    `  moved=""`,
+    `  if [ -e "$home" ] || [ -L "$home" ]; then`,
+    `    mv "$home" "$home.reset-$stamp" || { echo "vera reset: could not move $home aside. Nothing else was changed." >&2; exit 1; }`,
+    `    moved="$home.reset-$stamp"`,
+    `  fi`,
+    `  status=0`,
+    `  if [ -x "$known_good" ]; then`,
+    `    rel=$(readlink "$known_good_link") || rel=""`,
+    `    if [ -n "$rel" ] && [ "$(readlink "$current_link" 2>/dev/null || true)" != "$rel" ]; then`,
+    `      rm -f "$current_link" && ln -s "$rel" "$current_link"`,
+    `    fi`,
+    `    echo "Vera now runs the known-good build. Run 'vera' to start."`,
+    `  else`,
+    `    echo "Kept the current build, which starts. No known-good build is installed yet."`,
+    `  fi`,
+    `  if [ -n "$moved" ]; then echo "Your data was moved to $moved. Nothing was deleted."; fi`,
+    `  exit "$status"`,
+    `}`,
+].join("\n") + "\n";
+
 function writeLauncher(prefix: string, platform: NodeJS.Platform = process.platform): void {
     if (platform === "win32") {
         writeWindowsLauncher(prefix);
@@ -181,13 +232,20 @@ function writeLauncher(prefix: string, platform: NodeJS.Platform = process.platf
     }
     const path = launcherPath(prefix);
     mkdirSync(dirname(path), { recursive: true, mode: 0o755 });
-    const target = join(currentSymlinkPath(prefix), RELEASE_CLI_NAME);
-    const knownGood = join(knownGoodSymlinkPath(prefix), RELEASE_CLI_NAME);
+    const currentLink = currentSymlinkPath(prefix);
+    const knownGoodLink = knownGoodSymlinkPath(prefix);
+    const target = join(currentLink, RELEASE_CLI_NAME);
+    const knownGood = join(knownGoodLink, RELEASE_CLI_NAME);
     // A current build that cannot run hands over to the known-good build, named explicitly. It never searches for another Vera.
+    // `vera reset` is handled here, before any build runs, so it still works when both builds are broken.
     const script = `#!/bin/sh\n`
         + `set -eu\n`
         + `target=${shellSingleQuote(target)}\n`
         + `known_good=${shellSingleQuote(knownGood)}\n`
+        + `current_link=${shellSingleQuote(currentLink)}\n`
+        + `known_good_link=${shellSingleQuote(knownGoodLink)}\n`
+        + RESET_LAUNCHER_SH
+        + `if [ "\${1-}" = reset ]; then shift; vera_reset "$@"; fi\n`
         + `if [ ! -x "$target" ]; then\n`
         + `  if [ -x "$known_good" ]; then\n`
         + `    echo "vera: the current build cannot start. Running the known-good build instead. Run 'vera reset' to make it current again." >&2\n`
