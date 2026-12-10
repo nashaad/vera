@@ -56,6 +56,12 @@ configuration or whether it is on. The folder check does not detect in-place
 edits. Extension data stays under the extension's ID, which may differ from the
 plugin's install name.
 
+Installing a plugin is not enough for its host extension or MCP servers to run:
+the host reads them at startup. On the desktop, signing in from the plugin page
+folds both steps into one reconnect. Vera asks the host to stop once its running
+turns end and starts it again, so the plugin and its tools arrive together.
+From the TUI, restart the host yourself.
+
 To configure a plugin's host extension, add an `extensions` entry in
 `config.json` whose `path` resolves to the extension directory inside the
 installed plugin. The entry supplies `config`; the plugin's on or off state
@@ -80,13 +86,16 @@ names the skipped extension and its plugin.
 
 A plugin can declare a stdio server with `command`, `args`, `env`, and `cwd`,
 or an HTTP server with `url` and `headers`; plain `http` is allowed only to
-`localhost`, `::1`, or an address in `127.0.0.0/8`. `sse` servers, OAuth
-fields (`auth`, `oauth`, `clientId`), servers that try to override
-`PLUGIN_ROOT` or `PLUGIN_DATA`, servers named `__proto__`, `constructor`, or
-`prototype`, and servers with `{env:` anywhere in their configuration are
-skipped, and `vera plugin show` gives the reason. Vera never passes a
-`{env:` reference to the host's environment expansion. Unknown server fields
-are reported and ignored.
+`localhost`, `::1`, or an address in `127.0.0.0/8`. An HTTP server can ask for
+an OAuth sign-in with `auth: "oauth"` and, optionally, `clientId`,
+`authorizationEndpoint`, `userScope`, and `redirectUri`. The browser login runs
+from the plugin page or `/mcp-login`, and the token stays under
+`machine/extension-data/vera.mcp/`. OAuth on a stdio server is refused. `sse`
+servers, servers that try to override `PLUGIN_ROOT` or `PLUGIN_DATA`, servers
+named `__proto__`, `constructor`, or `prototype`, and servers with `{env:`
+anywhere in their configuration are skipped, and `vera plugin show` gives the
+reason. Vera never passes a `{env:` reference to the host's environment
+expansion. Unknown server fields are reported and ignored.
 
 `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` expand in `command`, `args`, `env`, and
 `cwd`. A command or `cwd` that names a path must stay inside the plugin folder
@@ -104,6 +113,13 @@ Two tools from one server that bridge to the same name keep the first and
 suffix the later one with `_2`. When two servers bridge tools to the same
 name, the later tool is skipped and the host logs it. A later prompt whose
 bridged command name is already taken is skipped and logged.
+
+An OAuth token is stored with mode 0600, renewed at startup when it is close to
+expiring, and renewed again if the server answers 401, so a host left running
+keeps its tools. **Sign out** on the plugin page deletes the token and
+reconnects the host. Removing a plugin deletes the tokens it owned, unless
+another plugin or the home `vera.mcp` config still defines a server of the same
+name.
 
 ## Install
 
@@ -177,8 +193,10 @@ vera plugin remove <name>
 vera plugin remove <name> --purge
 ```
 
-Remove deletes the installed package and its record. For a plugin installed
-from a local folder, the source folder is not touched. Plugin data in
+Remove deletes the installed package and its record. It also deletes the MCP
+sign-ins the plugin owned, unless another plugin or the home `vera.mcp` config
+still defines a server with the same name. For a plugin installed from a local
+folder, the source folder is not touched. Plugin data in
 `plugins/.data/<name>/` is kept so a reinstall finds it; `--purge` deletes that
 data too. In the TUI, use `/plugins remove <name>`.
 

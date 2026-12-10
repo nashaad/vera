@@ -80,6 +80,11 @@ the restart. Enabling an extension works the same way: its client side loads
 now and its host side loads at the next start. Sessions started before that
 restart keep the tools the host loaded at startup.
 
+An MCP sign-in is the one exception. After you sign in from a plugin page, Vera
+asks the host to stop once its turns end and starts it again by itself, so the
+server's tools load without **Reconnect host**. From the TUI, run `/mcp-login`
+and reconnect the host.
+
 For credentials, use exact `{env:NAME}` references in extension configuration.
 See [Extension credentials](extension-credentials.md).
 
