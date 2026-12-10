@@ -189,11 +189,14 @@ whole_pair() {
     cur=$(current_build)
     [ -d "$share/releases/$cur/" ] && [ -d "$share/current/" ] || fail "$1: current does not reach a release"
     if [ -L "$share/known-good" ] && [ ! -d "$share/known-good/" ]; then fail "$1: the known-good pin dangles"; fi
-    if [ -L "$share/known-good" ] && [ "$(readlink "$share/known-good")" = "$(readlink "$share/current")" ]; then fail "$1: known-good is the current build"; fi
     "$vera" boot --json </dev/null >"$work/boot.out" 2>"$work/boot.err" || { cat "$work/boot.out" "$work/boot.err"; fail "$1: vera boot --json failed"; }
     grep -q '"type":"ready"' "$work/boot.out" || { cat "$work/boot.out"; fail "$1: vera boot --json did not report ready"; }
     tail -1 "$work/boot.out" >"$work/boot.last"
     [ "$(field "$work/boot.last" build_id)" = "$cur" ] || { cat "$work/boot.out"; fail "$1: the host booted on another build than $cur"; }
+}
+# After a completed switch, known-good names the build it replaced. Mid-switch, or after a rollback, it may equal current.
+known_good_is() {
+    [ "$(basename "$(readlink "$share/known-good" 2>/dev/null)" 2>/dev/null)" = "$1" ] || fail "$2: known-good is not $1"
 }
 # Runs `vera update --json`; leaves the final line in $work/last and its fields readable with `field`.
 update_json() {
@@ -289,6 +292,7 @@ kill_update_leg() {
         update_done "the rerun after $step"
         [ "$(current_build)" != "$old_build" ] || fail "$step: the rerun did not switch"
         whole_pair "after the rerun of $step"
+        known_good_is "$old_build" "after the rerun of $step"
         no_leftovers "$step"
         ok "killed at $step: whole pair, boots, rerun completed on $(current_build)"
         back_to_old

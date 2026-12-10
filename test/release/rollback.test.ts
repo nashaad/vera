@@ -149,7 +149,8 @@ test("rollbackLocalInstall restores the pinned previous release", async () => {
             fromBuildId: "vera-broken",
         });
         expect(readlinkSync(currentSymlinkPath(prefix))).toBe("releases/vera-good");
-        expect(rollbackReleaseBuildId(prefix)).toBe("vera-broken");
+        // known-good stays on the build rolled back to; it never names the build the user left.
+        expect(rollbackReleaseBuildId(prefix)).toBe("vera-good");
         expect(existsSync(releaseDirectory("vera-broken", prefix))).toBe(true);
         expect(existsSync(releaseDirectory("vera-good", prefix))).toBe(true);
         expect(host.starts).toEqual([]);
@@ -242,7 +243,7 @@ test("a rollback that finds an interrupted rollback finishes it without rolling 
             activeBuildId: "vera-good",
         });
         expect(currentReleaseBuildId(prefix)).toBe("vera-good");
-        expect(rollbackReleaseBuildId(prefix)).toBe("vera-broken");
+        expect(rollbackReleaseBuildId(prefix)).toBe("vera-good");
         expect(host.drains).toEqual([]);
         expect(host.starts).toEqual([{
             releaseRoot: releaseDirectory("vera-good", prefix),

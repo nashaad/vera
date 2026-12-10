@@ -59,6 +59,8 @@ test("an install whose new host does not start restores the previous build", asy
         const reports: string[] = [];
         install = installRelease({
             hotHandOff: true,
+            // The check before the switch would refuse this build; the restore covers one that passes it and still fails.
+            selfCheck: async () => undefined,
             prefix: env.prefix,
             pack: async () => ({ releaseRoot: brokenRoot, manifest }),
             report: (line) => reports.push(line),

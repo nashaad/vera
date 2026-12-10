@@ -13,7 +13,7 @@ function options(prefix: string, stops: StopWhenIdleOptions[], alive: boolean) {
         prefix,
         pack: async () => ({ releaseRoot: join(prefix, "nowhere"), manifest: { build_id: "vera-new" } as ReleaseManifest }),
         // The release here is a stand-in, so the start check is stubbed. These tests are about stopping the host.
-        selfCheck: () => undefined,
+        selfCheck: async () => undefined,
         verify: () => {},
         readLiveHost: async () => ({ pid: 4242, build_id: "vera-old" } as HostLockRecord),
         stopHost: async (stop: StopWhenIdleOptions) => { stops.push(stop); return { pid: 4242, endedBy: "stopped" as const }; },
@@ -70,6 +70,24 @@ test("a host that is gone a moment after its stop answer does not hold the updat
             hostExitWaitMs: 2_000,
         })).rejects.toThrow("No release stamp");
         expect(checks).toBe(3);
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("the hot hand-off checks the new build before the host is asked to switch", async () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-cold-"));
+    try {
+        const stops: StopWhenIdleOptions[] = [];
+        let handedOff = false;
+        await expect(installRelease({
+            ...options(prefix, stops, true),
+            hotHandOff: true,
+            selfCheck: async () => "the host did not report ready",
+            handOff: async () => { handedOff = true; return { kind: "accepted", buildId: "vera-new" }; },
+        })).rejects.toThrow("did not start (the host did not report ready)");
+        expect(handedOff).toBe(false);
+        expect(stops).toEqual([]);
     } finally {
         rmSync(prefix, { recursive: true, force: true });
     }

@@ -25,6 +25,7 @@ import {
     type DownloadOptions,
 } from "./download.ts";
 import {
+    currentReleaseBuildId,
     releaseDirectory,
     releaseManifestPath,
     releasesDirectory,
@@ -33,6 +34,7 @@ import {
 import { exitAt } from "./exit-at.ts";
 import { prefixOfReleaseRoot } from "./handoff.ts";
 import {
+    checkBeforeSwitch,
     installRelease,
     type InstallOutcome,
     type InstallReleaseOptions,
@@ -150,6 +152,8 @@ export interface UpdateOptions extends DownloadOptions {
     readonly errorOutput?: (text: string) => void;
     readonly install?: UpdateInstall;
     readonly verify?: (releaseRoot: string, prefix: string) => void;
+    // The check a new build runs before it is switched to. Tests replace it.
+    readonly selfCheck?: (releaseRoot: string, signal?: AbortSignal) => Promise<string | undefined>;
 }
 
 const UPDATE_REFUSAL =
@@ -368,6 +372,15 @@ async function stageAndSwitch(
         throw error;
     }
 
+    // The new build checks itself before anything moves: the app, current and the running host are untouched if it fails.
+    try {
+        await checkBeforeSwitch(prepared.releaseRoot, buildId, currentReleaseBuildId(prefix) ?? null, options.selfCheck, options.signal);
+    } catch (error) {
+        staged?.discard();
+        if (options.signal?.aborted === true) throw new UpdateCancelled();
+        throw error;
+    }
+
     exitAt("update:before-switch");
     options.onPhase?.({ phase: "switching" });
     if (staged !== undefined) {
@@ -383,6 +396,7 @@ async function stageAndSwitch(
     const install = options.install ?? installRelease;
     const outcome = await install({
         prefix,
+        checked: true,
         pack: async () => prepared,
         verify: (releaseRoot: string) => {
             try {

@@ -95,7 +95,7 @@ release list exceeds the page limit, it prints the notes gathered and a link
 to the releases page for the rest. It
 verifies the tarball's SHA-256 checksum and refuses musl Linux. It unpacks into
 a staging directory inside the install prefix's `releases` directory and does
-not move `current`, `rollback`, or the running host before activation. A
+not move `current`, `known-good`, or the running host before activation. A
 failed download, checksum, or unpack leaves the previous release untouched.
 Activation follows the same rules as
 [Activate a new release](#activate-a-new-release).
@@ -204,7 +204,8 @@ reports the failure, deletes the upgrade journal and leaves the previous
 release active, so the next install or rollback runs normally. It keeps the
 journal when another build's host holds the host lock, when a host it
 launched cannot be stopped, or when no release is linked as current. If the
-active release is not the one you want, run `vera rollback` again.
+active release is not the one you want, run `vera update` to return to the newest
+release; a release still on disk is switched to without downloading it again.
 
 When the desktop app was installed with Vera, `vera rollback` refuses to switch
 to a release whose host build has no installed desktop package. It prints
@@ -212,6 +213,44 @@ to a release whose host build has no installed desktop package. It prints
 build is not installed. Nothing was changed.` and changes nothing. Cleanup keeps the desktop package of the current
 release, of the rollback release, and of a downloaded release that is not yet
 active.
+
+## Builds, the start check and reset
+
+Three links in `share/vera` name builds in `releases`:
+
+- `current` is the build `vera` runs.
+- `known-good` is the build that was current before the last switch. `vera
+  rollback` returns to it. Returning to it leaves `known-good` where it is, so
+  it never names a build you rolled away from.
+- `factory` is the first build that passed its check on this install. Nothing
+  replaces it.
+
+Before any build becomes current, `vera update`, `bun run install:local`, a
+handoff and `install.sh` run `vera self-check` from the new build's own folder.
+It starts that build's host in a throwaway home, checks that the host reports
+ready, that its annex answers on its port and that a worker is running, then
+stops it. The check runs before the desktop app is replaced, the running host
+is asked to stop, or any link moves, and it is given at most 4 minutes; a build
+that hangs is stopped with every process it started. A build that fails stays
+on disk with a `failed-check` file, prints `Vera <build> did not start
+(<reason>)`, and nothing else changes. A start with `updates.apply_on_start`
+never applies such a build, nor one that has been current before.
+
+The `vera` launcher in `bin` runs `current`. When that build's files are
+missing it says so and runs `known-good`, then `factory`.
+
+`vera reset` makes the install work again when updates or a broken build left
+it in a bad state. It is shell in the launcher, so it runs even when no build
+can start, and it runs headless with `--yes`. The desktop app's Reset Vera and
+the TUI reach the same command. It takes the update lock, so it refuses while
+an update or rollback runs. It runs `vera self-check` on `current`, then
+`known-good`, then `factory`, keeps the first that passes, stops every Vera
+process, makes that build current, clears an interrupted update's journal, and
+moves the Vera home to `<home>.reset-<time>`. Nothing is deleted. When no build
+passes, it changes nothing and says to run `install.sh` again. Running
+`install.sh` again replaces an installed copy of the same build that no longer
+starts with the copy it downloaded. Windows has the launcher fallback but not
+`vera reset` yet; run `install.ps1` again instead.
 
 ## Run checkout code
 

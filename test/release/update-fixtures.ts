@@ -124,6 +124,8 @@ function writeFixtureLauncher(root: string): void {
         "#!/bin/sh",
         "case \"$1\" in",
         "  --version) exit 0 ;;",
+        // `vera self-check` is TypeScript in a real build; test/release/install-smoke.test.ts runs it against a boot like the one below.
+        "  self-check) exit 0 ;;",
         "  boot)",
         "    case \"$VERA_HOME\" in *vera-self-check-*)",
         "      mkdir -p \"$VERA_HOME/runtime/workers\"",
@@ -203,8 +205,8 @@ export function fakeInstallerTarball(work: string, buildId: string): string {
     const release = join(stage, buildId);
     mkdirSync(release, { recursive: true });
     writeFileSync(join(release, "manifest.json"), `{"build_id":"${buildId}"}\n`);
-    // install.sh starts the host before it keeps a build, so boot answers ready.
-    writeFileSync(join(release, "vera"), `#!/bin/sh\nif [ "\${1-}" = boot ]; then echo '{"type":"ready"}'; exit 0; fi\nexit 0\n`);
+    // install.sh runs `vera self-check` before it keeps a build.
+    writeFileSync(join(release, "vera"), `#!/bin/sh\nif [ "\${1-}" = self-check ]; then exit 0; fi\nexit 0\n`);
     chmodSync(join(release, "vera"), 0o755);
     const tarball = join(work, `install-${buildId}.tar.gz`);
     const tar = Bun.spawnSync(["tar", "-czf", tarball, "-C", stage, buildId]);

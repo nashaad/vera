@@ -53,6 +53,8 @@ socketAndLoopbackTest("a packed pool upgrades after a turn and leaves no old pro
         const reports: string[] = [];
         const install = installRelease({
             hotHandOff: true,
+            // This test is about the hand-off; the start check before it is covered in install-smoke.test.ts.
+            selfCheck: async () => undefined,
             prefix: env.prefix,
             pack: async () => ({ releaseRoot: build2Root, manifest }),
             report: (line) => reports.push(line),

@@ -852,8 +852,8 @@ function installPathScenario(scenario: Scenario, shell: string): void {
     const release = join(stage, "vera-path");
     mkdirSync(release, { recursive: true });
     writeFileSync(join(release, "manifest.json"), '{"build_id":"vera-path"}\n');
-    // install.sh starts the host before it keeps a build, so boot answers ready.
-    writeFileSync(join(release, "vera"), `#!/bin/sh\nif [ "\${1-}" = boot ]; then echo '{"type":"ready"}'; exit 0; fi\necho 'No resident Vera host is running.'\n`, { mode: 0o755 });
+    // install.sh runs `vera self-check` before it keeps a build.
+    writeFileSync(join(release, "vera"), `#!/bin/sh\nif [ "\${1-}" = self-check ]; then exit 0; fi\necho 'No resident Vera host is running.'\n`, { mode: 0o755 });
     const tarball = join(scenario.root, "release.tar.gz");
     expect(Bun.spawnSync(["tar", "-czf", tarball, "-C", stage, "vera-path"]).exitCode).toBe(0);
     const installed = Bun.spawnSync(["sh", resolve(import.meta.dir, "../../scripts/install.sh"), tarball], {

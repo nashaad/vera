@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { desktopInstallRecorded } from "./desktop-packages.ts";
 import { defaultReadLiveHost } from "./handoff.ts";
+import { WAS_CURRENT_FILE } from "./activate.ts";
 import { FAILED_CHECK_FILE, installRelease, type InstallOutcome } from "./install.ts";
 import { acquireUpdateLock } from "./update-lock.ts";
 import { currentReleaseBuildId, releasesDirectory } from "./layout.ts";
@@ -55,6 +56,8 @@ export function newestStagedRelease(
         if (manifest.build_id !== entry.name) continue;
         // A build that failed its check is not retried by a start. `vera update` still retries it.
         if (existsSync(join(releaseRoot, FAILED_CHECK_FILE))) continue;
+        // A build that has been current and was left, by a rollback or a reset, is not brought back by a start.
+        if (existsSync(join(releaseRoot, WAS_CURRENT_FILE))) continue;
         if (manifest.platform !== platform || manifest.arch !== arch) continue;
         if (compareVersions(manifest.product_version, runningVersion) <= 0) continue;
         if (best !== undefined && compareVersions(manifest.product_version, best.manifest.product_version) <= 0) continue;
@@ -145,6 +148,8 @@ export async function applyStagedOnStart(options: ApplyOnStartOptions): Promise<
 export async function applyStagedOnStartForThisInstall(
     report: (line: string) => void,
 ): Promise<boolean> {
+    // A self-check or a reset runs builds with VERA_NO_FALLBACK set. Those runs judge a build; they never switch one.
+    if (process.env.VERA_NO_FALLBACK === "1") return false;
     // A checkout or dev instance has no installed release to compare with, so it has nothing to apply.
     let running: ReturnType<typeof installedRunningRelease>;
     try {

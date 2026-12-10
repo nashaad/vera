@@ -1,3 +1,4 @@
+import { WAS_CURRENT_FILE } from "../../src/release/activate.ts";
 import { FAILED_CHECK_FILE } from "../../src/release/install.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -67,6 +68,12 @@ describe("staged release lookup", () => {
     test("skips a release whose check failed, so a start does not retry it", () => {
         const { prefix, newRoot } = stagedPrefix();
         writeFileSync(join(newRoot, FAILED_CHECK_FILE), "the host did not start\n");
+        expect(newestStagedRelease(prefix, "0.1.0-alpha.1", platform, arch)).toBeUndefined();
+    });
+
+    test("skips a release that has been current, so a start never undoes a rollback or a reset", () => {
+        const { prefix, newRoot } = stagedPrefix();
+        writeFileSync(join(newRoot, WAS_CURRENT_FILE), "");
         expect(newestStagedRelease(prefix, "0.1.0-alpha.1", platform, arch)).toBeUndefined();
     });
 

@@ -26,9 +26,9 @@ function fakeTarball(root: string, buildId: string, boots = true): string {
     const release = join(stage, buildId);
     mkdirSync(release, { recursive: true });
     writeFileSync(join(release, "manifest.json"), `{"build_id":"${buildId}"}\n`);
-    // Answers --version and starts a host the way install.sh and reset check: boot prints a ready line.
-    const boot = boots ? `echo '{"type":"ready"}'; exit 0` : `echo '{"type":"failed","message":"no annex"}'; exit 1`;
-    writeFileSync(join(release, "vera"), `#!/bin/sh\nif [ "\${1-}" = boot ]; then ${boot}; fi\necho ${buildId}\n`);
+    // Answers `vera self-check` the way install.sh and reset run it; the real check is TypeScript in the build.
+    const check = boots ? "exit 0" : "echo 'the annex did not answer on its port' >&2; exit 1";
+    writeFileSync(join(release, "vera"), `#!/bin/sh\nif [ "\${1-}" = self-check ]; then ${check}; fi\necho ${buildId}\n`);
     chmodSync(join(release, "vera"), 0o755);
     const tarball = join(root, `${buildId}.tar.gz`);
     const tar = Bun.spawnSync(["tar", "-czf", tarball, "-C", stage, buildId]);
@@ -723,5 +723,53 @@ test("PATH setup: notice follows desktop skip and desktop failure", () => {
             expect(result.stdout.toString()).toEndWith(`Open a new terminal window, or run: source '${prefix}/.zshrc'\n`);
             expect(readFileSync(join(prefix, ".zshrc"), "utf8")).toContain(pathMarker);
         });
+    }
+});
+
+test("running install.sh again repairs a build that no longer starts, and keeps a broken download from replacing a working copy", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-install-sh-"));
+    try {
+        const prefix = join(root, "prefix");
+        const share = join(prefix, "share", "vera");
+        expect(install(prefix, fakeTarball(root, "vera-aaaa")).exitCode).toBe(0);
+        // The installed copy is damaged: it no longer passes its check.
+        const installed = join(share, "releases", "vera-aaaa", "vera");
+        writeFileSync(installed, "#!/bin/sh\nexit 3\n");
+        chmodSync(installed, 0o755);
+
+        const repaired = install(prefix, fakeTarball(root, "vera-aaaa"));
+        expect(repaired.exitCode).toBe(0);
+        expect(repaired.stdout.toString()).toContain("does not start. Replacing it with the downloaded copy");
+        expect(readlinkSync(join(share, "current"))).toBe("releases/vera-aaaa");
+        expect(Bun.spawnSync([join(prefix, "bin", "vera")]).stdout.toString()).toBe("vera-aaaa\n");
+        expect(readdirSync(join(share, "releases")).filter((name) => name.startsWith(".replaced-"))).toEqual([]);
+
+        // A download of the same build that cannot start never replaces the copy that works.
+        const broken = install(prefix, fakeTarball(root, "vera-aaaa", false));
+        expect(broken.exitCode).toBe(0);
+        expect(broken.stdout.toString()).toContain("already installed");
+        expect(Bun.spawnSync([join(prefix, "bin", "vera")]).stdout.toString()).toBe("vera-aaaa\n");
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("when the damaged copy and the download both fail, install.sh puts the old copy back and changes nothing", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-install-sh-"));
+    try {
+        const prefix = join(root, "prefix");
+        const share = join(prefix, "share", "vera");
+        expect(install(prefix, fakeTarball(root, "vera-aaaa")).exitCode).toBe(0);
+        const installed = join(share, "releases", "vera-aaaa", "vera");
+        writeFileSync(installed, "#!/bin/sh\n# damaged\nexit 3\n");
+        chmodSync(installed, 0o755);
+
+        const failed = install(prefix, fakeTarball(root, "vera-aaaa", false));
+        expect(failed.exitCode).not.toBe(0);
+        expect(failed.stderr.toString()).toContain("did not start");
+        expect(readFileSync(installed, "utf8")).toContain("# damaged");
+        expect(readdirSync(join(share, "releases")).filter((name) => name.startsWith(".replaced-"))).toEqual([]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
     }
 });

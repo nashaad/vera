@@ -716,9 +716,8 @@ export async function recoverInterruptedUpgrade(
     return { recovered: true, buildId: current };
 }
 
-// Older builds pointed the rollback pin (now known-good) at the old current before they moved current. An install
-// that died between those two writes left the pin naming the release that stays current. Activation now moves
-// current first, so this only repairs links that an older build wrote.
+// Activation moves known-good to the old current before it moves current. A rollback or install that died between
+// those two writes leaves known-good naming the release that stays current; this puts the earlier known-good back.
 function restoreRollbackPin(prefix: string, journal: UpgradeJournal): void {
     const pin = journal.previous_pin;
     if (pin === undefined || journal.phase !== "activating") return;

@@ -7,6 +7,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readdirSync,
+    readFileSync,
     realpathSync,
     symlinkSync,
     writeFileSync,
@@ -23,11 +24,11 @@ import {
     serializeReleaseManifest,
 } from "../../src/release/manifest.ts";
 
-// WORKS answers --version and starts its host (boot prints a ready line), which is what reset checks.
-const WORKS = 'if [ "${1-}" = boot ]; then echo \'{"type":"ready"}\'; exit 0; fi\necho dummy';
+// WORKS passes `vera self-check`, which is what reset runs. The real check is TypeScript in the build (src/release/smoke.ts).
+const WORKS = 'if [ "${1-}" = self-check ]; then exit 0; fi\necho dummy';
 const BROKEN = "exit 3";
 // Answers --version but its host cannot start: the realistic failure that a --version check alone misses.
-const NO_HOST = 'if [ "${1-}" = boot ]; then echo \'{"type":"failed","message":"the annex did not start"}\'; exit 1; fi\necho dummy';
+const NO_HOST = 'if [ "${1-}" = self-check ]; then echo "the annex did not answer on its port" >&2; exit 1; fi\necho dummy';
 
 // A release whose launcher runs the given body. BROKEN makes it fail its check.
 function writeDummyRelease(prefix: string, buildId: string, body = WORKS): string {
@@ -175,4 +176,40 @@ test("the first install is kept as factory and the old rollback link becomes kno
     expect(realpathSync(join(share, "factory"))).toBe(realpathSync(releaseDirectory("vera-one", prefix)));
     expect(() => lstatSync(join(share, "rollback"))).toThrow();
     expect(realpathSync(join(share, "known-good"))).toBe(realpathSync(releaseDirectory("vera-one", prefix)));
+});
+
+test("vera reset holds the update lock while it checks builds, and gives it up when it ends", () => {
+    const { base, prefix, home } = setup({});
+    const share = veraShareRoot(prefix);
+    const seen = join(base, "lock-seen");
+    writeFileSync(join(releaseDirectory("vera-three", prefix), "vera"),
+        `#!/bin/sh\nif [ "\${1-}" = self-check ]; then cat '${share}/.update.lock' > '${seen}'; exit 0; fi\necho dummy\n`, { mode: 0o755 });
+    const result = runReset(prefix, home, ["--yes"]);
+    expect(result.status).toBe(0);
+    expect(readFileSync(seen, "utf8")).toContain('"token":"reset-');
+    expect(existsSync(join(share, ".update.lock"))).toBe(false);
+});
+
+test("vera reset keeps the build it checked even when known-good moves while it runs", () => {
+    const { prefix, home } = setup({ three: BROKEN });
+    const share = veraShareRoot(prefix);
+    // The known-good build's check moves known-good, as a switch running beside the reset would.
+    writeFileSync(join(releaseDirectory("vera-two", prefix), "vera"),
+        `#!/bin/sh\nif [ "\${1-}" = self-check ]; then rm -f '${share}/known-good'; ln -s releases/vera-three '${share}/known-good'; exit 0; fi\necho dummy\n`, { mode: 0o755 });
+    const result = runReset(prefix, home, ["--yes"]);
+    expect(result.status).toBe(0);
+    expect(currentIs(prefix, "vera-two")).toBe(true);
+});
+
+test("vera reset runs each check with an empty home, so a build that does not know the command never sees the user's data", () => {
+    const { base, prefix, home } = setup({});
+    const seen = join(base, "home-seen");
+    writeFileSync(join(releaseDirectory("vera-three", prefix), "vera"),
+        `#!/bin/sh\nif [ "\${1-}" = self-check ]; then echo "$VERA_HOME" > '${seen}'; ls -A "$VERA_HOME" >> '${seen}'; exit 0; fi\necho dummy\n`, { mode: 0o755 });
+    expect(runReset(prefix, home, ["--yes"]).status).toBe(0);
+    const [checkHome, ...entries] = readFileSync(seen, "utf8").trim().split("\n");
+    expect(checkHome).not.toBe(home);
+    expect(checkHome).toContain("vera-check-");
+    expect(entries).toEqual([]);
+    expect(existsSync(checkHome!)).toBe(false);
 });

@@ -7,7 +7,7 @@ import { smokeCheckRelease } from "../../src/release/smoke.ts";
 import { writeSelfContainedWrappers } from "../../src/release/wrappers.ts";
 
 // A release whose vera-bin is missing must not pass its own self-check by running a stand-in build.
-test("a release with no vera-bin fails the self-check, and only the fallback hides it", () => {
+test("a release with no vera-bin fails the self-check, and only the fallback hides it", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-no-fallback-"));
     try {
         const share = join(root, "share", "vera");
@@ -28,7 +28,7 @@ test("a release with no vera-bin fails the self-check, and only the fallback hid
         expect(fallback.stderr.toString()).toContain("Running the known-good build");
 
         // The self-check judges the build itself, so it reports the missing binary instead of passing.
-        expect(smokeCheckRelease(broken)).toContain("vera-bin");
+        expect(await smokeCheckRelease(broken)).toContain("vera-bin");
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
