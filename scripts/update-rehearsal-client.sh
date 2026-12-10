@@ -232,7 +232,7 @@ network_drop_leg() {
     [ "$update_status" = 1 ] || { cat "$work/update.out"; fail "dropped download: exit $update_status, expected 1"; }
     [ "$(field "$work/last" result)" = failed ] && [ "$(field "$work/last" changed)" = false ] || { cat "$work/update.out"; fail "dropped download did not end failed with changed false"; }
     cat "$work/last"
-    grep -q '"message":"Not enough disk space to download Vera ' "$work/last" || fail "full disk did not say there is not enough disk space"
+    grep -q '"message":"Download of [^"]* was interrupted' "$work/last" || fail "the dropped download did not say it was interrupted"
     [ "$(current_build)" = "$old_build" ] && [ "$(pid_of_host)" = "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null || fail "dropped download changed current or the host"
     [ "$(ls -d "$share/releases/"vera-* | wc -l | tr -d ' ')" = 1 ] || fail "dropped download left a release beside $old_build"
     no_leftovers "dropped download"
@@ -446,7 +446,7 @@ desktop_held_phase() {
     cat "$work/held.log"
     grep -qF "Vera $newer is downloaded. It turns on once the desktop app for it is released; run 'vera update' again then." "$work/held.log" || fail "held line missing"
     [ "$(current_build)" = "$old_build" ] || fail "held update moved current"
-    [ ! -e "$share/rollback" ] && [ ! -L "$share/rollback" ] || fail "held update created a rollback pin"
+    [ ! -e "$share/known-good" ] && [ ! -L "$share/known-good" ] || fail "held update set a known-good build"
     [ "$(pid_of_host)" = "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null && [ "$(field "$lock" build_id)" = "$old_build" ] || fail "held update disturbed the host on $old_build"
     "$vera" --version >"$work/version"
     grep -q "vera $older" "$work/version" || fail "held update changed the version"
@@ -720,10 +720,10 @@ until_file "$lock" "$new_build"
 [ "$(field "$lock" build_id)" = "$new_build" ] || fail "host build does not match $new_build"
 new_pid=$(pid_of_host)
 [ "$new_pid" != "$old_pid" ] || fail "host PID did not change"
-[ "$(basename "$(readlink "$share/rollback")")" = "$old_build" ] && [ -d "$share/releases/$old_build" ] || fail "rollback not retained"
+[ "$(basename "$(readlink "$share/known-good")")" = "$old_build" ] && [ -d "$share/releases/$old_build" ] || fail "known-good does not name $old_build"
 "$vera" --version >"$work/version"
 grep -q "vera $newer" "$work/version" || fail "new version mismatch"
-ok "$leg: notes printed, new release unpacked beside old, running turn finished, host on $new_build (PID $new_pid), rollback kept, version $newer"
+ok "$leg: notes printed, new release unpacked beside old, running turn finished, host on $new_build (PID $new_pid), known-good kept, version $newer"
 if [ "$tui" = 1 ]; then
     sleep 4
     pane_tty=$(tmux -L "$tmux_name" display-message -p -t crow '#{pane_tty}')
