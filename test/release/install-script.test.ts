@@ -21,13 +21,14 @@ import { copySleep } from "../support/copied-sleep.ts";
 
 const installer = resolve(import.meta.dir, "..", "..", "scripts", "install.sh");
 
-function fakeTarball(root: string, buildId: string): string {
+function fakeTarball(root: string, buildId: string, boots = true): string {
     const stage = join(root, `stage-${buildId}`);
     const release = join(stage, buildId);
     mkdirSync(release, { recursive: true });
     writeFileSync(join(release, "manifest.json"), `{"build_id":"${buildId}"}\n`);
     // Answers --version and starts a host the way install.sh and reset check: boot prints a ready line.
-    writeFileSync(join(release, "vera"), `#!/bin/sh\nif [ "\${1-}" = boot ]; then echo '{"type":"ready"}'; exit 0; fi\necho ${buildId}\n`);
+    const boot = boots ? `echo '{"type":"ready"}'; exit 0` : `echo '{"type":"failed","message":"no annex"}'; exit 1`;
+    writeFileSync(join(release, "vera"), `#!/bin/sh\nif [ "\${1-}" = boot ]; then ${boot}; fi\necho ${buildId}\n`);
     chmodSync(join(release, "vera"), 0o755);
     const tarball = join(root, `${buildId}.tar.gz`);
     const tar = Bun.spawnSync(["tar", "-czf", tarball, "-C", stage, buildId]);
@@ -170,6 +171,26 @@ test("install.sh writes the same launcher that vera update writes, and reset wor
         expect(readlinkSync(join(share, "current"))).toBe("releases/vera-aaaa");
         expect(existsSync(home)).toBe(false);
         expect(readdirSync(root).some((name) => name.startsWith("vera-home.reset-"))).toBe(true);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("install.sh never makes current a build whose host cannot start", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-install-noboot-"));
+    try {
+        const prefix = join(root, "prefix");
+        const share = join(prefix, "share", "vera");
+        expect(install(prefix, fakeTarball(root, "vera-aaaa")).exitCode).toBe(0);
+        expect(install(prefix, fakeTarball(root, "vera-bbbb")).exitCode).toBe(0);
+        const launcherBefore = readFileSync(join(prefix, "bin", "vera"), "utf8");
+
+        const broken = install(prefix, fakeTarball(root, "vera-cccc", false));
+        expect(broken.exitCode).not.toBe(0);
+        expect(broken.stderr.toString()).toContain("vera-cccc did not start");
+        expect(readlinkSync(join(share, "current"))).toBe("releases/vera-bbbb");
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-aaaa");
+        expect(readFileSync(join(prefix, "bin", "vera"), "utf8")).toBe(launcherBefore);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

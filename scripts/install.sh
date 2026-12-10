@@ -622,21 +622,18 @@ previous=""
 if [ -L "$share/current" ]; then
     previous=$(basename "$(readlink "$share/current")")
 fi
+# The build is checked from its own folder before any link names it, so a build that cannot start changes nothing.
+if [ "$previous" != "$build_id" ] && ! release_starts "$share/releases/$build_id/vera"; then
+    die "Vera $build_id did not start, so it was not made current. Nothing else changed."
+fi
 # The unpacked files reach the disk before current names them, so a power cut cannot leave a folder of empty files.
 sync 2>/dev/null || true
-link_release current "$build_id"
-
-# A build that fails its launcher check is undone at once, so the previous build is current again.
-if ! release_starts "$share/current/vera"; then
-    if [ -n "$previous" ] && [ "$previous" != "$build_id" ]; then
-        link_release current "$previous"
-    fi
-    die "Vera $build_id did not start. The previous build is current again; nothing else changed."
-fi
-# known-good is the build this install replaced. A fresh install has none, so the link is left unset.
+# known-good is the build this install replaced, written before current moves, as `vera update` does. A fresh install
+# has none, so the link is left unset.
 if [ -n "$previous" ] && [ "$previous" != "$build_id" ]; then
     link_release known-good "$previous"
 fi
+link_release current "$build_id"
 # Flush the link renames so a power cut after this point keeps the switch.
 sync 2>/dev/null || true
 # factory is the first build this install ever ran. Nothing replaces it, so it stays a last-resort engine.

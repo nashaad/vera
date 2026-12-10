@@ -50,8 +50,6 @@ export interface ActivateOptions {
     readonly keepKnownGood?: boolean;
     // false defers garbage collection, so the caller can run it once the outcome is known (see collectReleases).
     readonly collect?: boolean;
-    // false leaves factory unset, so a build still waiting for its check never becomes the last-resort build.
-    readonly factory?: boolean;
 }
 
 export function activateRelease(
@@ -82,7 +80,8 @@ export function activateRelease(
     exitAt("activate:rollback-linked");
     writeRelativeReleaseLink(currentSymlinkPath(prefix), manifest.build_id, share);
     exitAt("activate:current-linked");
-    if (options.factory !== false) setFactoryIfAbsent(manifest.build_id, prefix);
+    // Only a build that passed its check reaches activation, so the first one becomes the last-resort build.
+    setFactoryIfAbsent(manifest.build_id, prefix);
     writeLauncher(prefix);
     exitAt("activate:launcher-written");
     if (options.collect !== false) collectReleases(prefix, gcOptions);

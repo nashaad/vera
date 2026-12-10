@@ -1,18 +1,10 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-    activateRelease,
-    collectReleases,
-    recoverCurrentJunction,
-    repointKnownGoodLink,
-    removeRollbackLink,
-    repointRollbackLink,
-    setFactoryIfAbsent,
-} from "./activate.ts";
+import { activateRelease, recoverCurrentJunction } from "./activate.ts";
 import { reconcileColdHost } from "./cold-host-reconcile.ts";
 import { exitAt } from "./exit-at.ts";
 import { smokeCheckRelease } from "./smoke.ts";
-import { currentReleaseBuildId, launcherPath, releaseDirectory, rollbackReleaseBuildId } from "./layout.ts";
+import { currentReleaseBuildId, launcherPath } from "./layout.ts";
 import type { ReleaseManifest } from "./manifest.ts";
 import {
     defaultReadLiveHost,
@@ -52,6 +44,8 @@ export interface InstallReleaseOptions {
     readonly hotHandOff?: boolean;
     readonly stopHost?: (options: StopWhenIdleOptions) => Promise<StopWhenIdleOutcome | undefined>;
     readonly isAlive?: (pid: number) => boolean;
+    // The check that a release starts, run before current moves. Returns the problem, or undefined when it starts.
+    readonly selfCheck?: (releaseRoot: string) => string | undefined;
 }
 
 export interface ActivatedInstall {
@@ -80,20 +74,20 @@ const startHostForInstall: StartHost = (releaseRoot, recorder) =>
 // Written in a release whose check failed. apply-on-start skips such a build.
 export const FAILED_CHECK_FILE = "failed-check";
 
-// Makes the release current and proves it starts. A build that fails its check is undone at once, so the previous build and its rollback pin come back.
-function activateChecked(releaseRoot: string, buildId: string, prefix: string, fromBuildId: string | null): void {
-    const previousRollback = rollbackReleaseBuildId(prefix);
-    // Garbage collection waits until the outcome is known. Otherwise a restore could delete the known-good build it needs.
-    activateRelease(releaseRoot, prefix, {}, { collect: false, factory: false });
-    exitAt("install:activated");
-    const problem = smokeCheckRelease(releaseRoot);
+// Proves the release starts before any link names it. The release runs from its own folder, so the check never
+// touches current, the running host or the user's home. A build that fails is marked and refused; nothing changes.
+// A build that is already current passed this check when it was installed, so a rerun after a crash skips it.
+function checkBeforeSwitch(
+    releaseRoot: string,
+    buildId: string,
+    fromBuildId: string | null,
+    selfCheck: (releaseRoot: string) => string | undefined = smokeCheckRelease,
+): void {
+    if (fromBuildId === buildId) return;
+    const problem = selfCheck(releaseRoot);
     if (problem === undefined) {
         rmSync(join(releaseRoot, FAILED_CHECK_FILE), { force: true });
-        setFactoryIfAbsent(buildId, prefix);
-        // The build this one replaced ran fine, so it is the known-good fallback until the next update. A rerun after a
-        // crash finds this build already current: activation already pointed known-good at the build it replaced.
-        if (fromBuildId !== null && fromBuildId !== buildId) repointKnownGoodLink(fromBuildId, prefix);
-        collectReleases(prefix);
+        exitAt("install:checked");
         return;
     }
     // Marked so a start never applies this build again on its own. `vera update` still retries it.
@@ -102,18 +96,9 @@ function activateChecked(releaseRoot: string, buildId: string, prefix: string, f
     } catch {
         // A marker that cannot be written only means the start retries the build.
     }
-    if (fromBuildId !== null) {
-        activateRelease(releaseDirectory(fromBuildId, prefix), prefix, {}, { collect: false });
-        if (previousRollback !== undefined && previousRollback !== buildId) {
-            repointRollbackLink(previousRollback, prefix);
-        } else {
-            removeRollbackLink(prefix);
-        }
-        collectReleases(prefix);
-        throw new Error(`Vera ${buildId} did not start (${problem}). The previous build is current again; nothing else changed.`);
-    }
-    collectReleases(prefix);
-    throw new Error(`Vera ${buildId} did not start (${problem}). No earlier build is installed to return to.`);
+    throw new Error(fromBuildId === null
+        ? `Vera ${buildId} did not start (${problem}). Nothing was installed.`
+        : `Vera ${buildId} did not start (${problem}). The current build is unchanged; nothing else changed.`);
 }
 
 // With no live host, or the same build already running, current moves now.
@@ -137,7 +122,9 @@ export async function installRelease(
             assertPrefixMayManageHost(prefix, "install");
             await stopLeftoverPoolWorkers(veraHomeDirectory());
         }
-        activateChecked(packed.releaseRoot, buildId, prefix, fromBuildId);
+        checkBeforeSwitch(packed.releaseRoot, buildId, fromBuildId, options.selfCheck);
+        activateRelease(packed.releaseRoot, prefix);
+        exitAt("install:activated");
         await reconcileColdHost(prefix, readLiveHost, options.stopHost ?? stopResidentHostWhenIdle);
         return {
             kind: "activated",
@@ -151,13 +138,16 @@ export async function installRelease(
     if (platform === "win32") return installWindowsLive(options, live, packed, fromBuildId, report, readLiveHost);
     const insideSession = targetPidIsAncestor(live.pid) === true;
     if (!isHotUpdate(live, options.hotHandOff)) {
+        // Checked before the running host is asked to stop, so a build that cannot start never interrupts it.
+        checkBeforeSwitch(packed.releaseRoot, buildId, fromBuildId, options.selfCheck);
         const stopped = await stopForColdUpdate(live, options, report);
         if (stopped !== undefined) return stopped;
         exitAt("install:host-stopped");
         if ((await readRecordedWorkers(veraHomeDirectory())).length > 0) {
             await stopLeftoverPoolWorkers(veraHomeDirectory());
         }
-        activateChecked(packed.releaseRoot, buildId, prefix, fromBuildId);
+        activateRelease(packed.releaseRoot, prefix);
+        exitAt("install:activated");
         await reconcileColdHost(prefix, readLiveHost, options.stopHost ?? stopResidentHostWhenIdle);
         report(`Installed ${buildId}. The next 'vera' starts it and runs the startup check.`);
         return {

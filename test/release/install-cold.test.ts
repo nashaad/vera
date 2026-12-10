@@ -12,6 +12,8 @@ function options(prefix: string, stops: StopWhenIdleOptions[], alive: boolean) {
     return {
         prefix,
         pack: async () => ({ releaseRoot: join(prefix, "nowhere"), manifest: { build_id: "vera-new" } as ReleaseManifest }),
+        // The release here is a stand-in, so the start check is stubbed. These tests are about stopping the host.
+        selfCheck: () => undefined,
         verify: () => {},
         readLiveHost: async () => ({ pid: 4242, build_id: "vera-old" } as HostLockRecord),
         stopHost: async (stop: StopWhenIdleOptions) => { stops.push(stop); return { pid: 4242, endedBy: "stopped" as const }; },
