@@ -18,7 +18,7 @@ socketTest("a host restarts its annex after the annex exits, and reports it ok a
             home,
             config: { schema_version: 1, provider: "stub", model: "stub-model", approval_mode: "auto", curated_models_url: "", providers: {} } as never,
             inProcessWorker: true,
-            startAnnex: async (options) => {
+            startAnnex: async (options: { onExit: (reason: string) => void }) => {
                 starts.push(starts.length);
                 if (starts.length === 1) exitFirst = options.onExit;
                 return { url: `http://127.0.0.1:${40000 + starts.length}/`, pid: process.pid, port: 40000 + starts.length, busyPort: undefined, close: async () => {} };

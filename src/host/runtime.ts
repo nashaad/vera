@@ -2140,9 +2140,20 @@ async function startHostRuntime(
         // The annex can die while the host runs. It is started again a few times, with growing waits, before the host
         // gives up and says so. A host that is closing never restarts it.
         const ANNEX_RESTART_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
+        // An annex that ran this long counts as healthy, so the next crash starts the backoff again from the first wait.
+        const ANNEX_STABLE_MS = 60_000;
+        let annexStartedAt = 0;
+        const scheduleAnnexRestart = (failures: number): void => {
+            const delay = ANNEX_RESTART_DELAYS_MS[failures];
+            if (delay === undefined) return;
+            setTimeout(() => {
+                if (closing !== undefined || scratchPruneStopped) return;
+                void launchAnnex(failures + 1);
+            }, delay);
+        };
         const launchAnnex = async (attempt: number): Promise<void> => {
             try {
-                annex = await (options.startAnnex ?? startAnnexProcess)({
+                const started = await (options.startAnnex ?? startAnnexProcess)({
                     home,
                     hostSocketPath: server.socketPath,
                     extensionCallCredential: annexCredential,
@@ -2164,14 +2175,17 @@ async function startHostRuntime(
                             message: reason,
                         });
                         if (closing !== undefined || scratchPruneStopped) return;
-                        const delay = ANNEX_RESTART_DELAYS_MS[attempt];
-                        if (delay === undefined) return;
-                        setTimeout(() => {
-                            if (closing !== undefined || scratchPruneStopped) return;
-                            void launchAnnex(attempt + 1);
-                        }, delay);
+                        const failures = Date.now() - annexStartedAt >= ANNEX_STABLE_MS ? 0 : attempt;
+                        scheduleAnnexRestart(failures);
                     },
                 });
+                // The host began closing while this annex was starting. Close it here: closeHost saw no annex to close.
+                if (closing !== undefined || scratchPruneStopped) {
+                    await started.close();
+                    return;
+                }
+                annex = started;
+                annexStartedAt = Date.now();
                 await markAnnexOk(annex.url);
                 if (annex.busyPort !== undefined) {
                     hostLog({
@@ -2190,6 +2204,8 @@ async function startHostRuntime(
                 };
                 hostLog(entry);
                 if (startupLog !== hostLog) startupLog(entry);
+                // A start that throws is retried too, so a bad start does not leave the annex down for good.
+                if (closing === undefined && !scratchPruneStopped) scheduleAnnexRestart(attempt);
             }
         };
         await launchAnnex(0);
