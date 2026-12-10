@@ -51,6 +51,16 @@ function load(): void {
         });
 }
 
+// Test support: forget what the file held so the next mount reads it again.
+export function resetPins(): void {
+    pins = NO_PINS;
+    loading = undefined;
+    early = [];
+    loaded = false;
+    focusAfter = undefined;
+    focusAfterProject = undefined;
+}
+
 export function isPinned(id: string): boolean {
     return pins.sessions.includes(id);
 }

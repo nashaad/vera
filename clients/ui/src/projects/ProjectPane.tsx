@@ -35,20 +35,25 @@ export function ProjectTabButtons({ view, panel, activeTab, open }: {
     </>;
 }
 
-export function ProjectFollowBar({ view, thread, following, onBack }: {
+export function ProjectBreadcrumb({ title, onThreads }: { readonly title: string; readonly onThreads: () => void }) {
+    return <nav className="project-breadcrumb" aria-label="Breadcrumb">
+        <button type="button" className="project-breadcrumb-link" onClick={onThreads}>Threads</button>
+        <span className="project-breadcrumb-sep" aria-hidden="true">{">"}</span>
+        <span className="project-breadcrumb-title" title={title}>{title}</span>
+    </nav>;
+}
+
+export function ProjectFollowBar({ view, thread, title, following, onBack }: {
     readonly view: ProjectView;
     readonly thread: boolean;
+    readonly title: string;
     readonly following: string;
     readonly onBack: () => void;
 }) {
     return <div className="project-follow-bar" data-project={view.project.id}>
-        {thread ? (
-            <button type="button" className="project-back" onClick={onBack}>
-                <span aria-hidden="true">{"<"}</span> Threads
-            </button>
-        ) : (
-            <span className="project-following">Following: {following}</span>
-        )}
+        {thread
+            ? <ProjectBreadcrumb title={title} onThreads={onBack} />
+            : <span className="project-following">Following: {following}</span>}
     </div>;
 }
 
