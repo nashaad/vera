@@ -3,6 +3,7 @@ export const CHANNELS = {
     feedbackSave: "vera:feedback-save",
     start: "vera:start",
     reconnect: "vera:reconnect",
+    reconnectWhenIdle: "vera:reconnect-when-idle",
     answer: "vera:answer",
     send: "vera:send",
     sessionWatch: "vera:session-watch",

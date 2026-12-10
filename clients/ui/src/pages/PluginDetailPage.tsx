@@ -138,7 +138,7 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
             const result = await bridge.installPlugin(sheet.token);
             setSheet(undefined);
             if (result.ok) {
-                const notes = pluginRestartNotes(result.result.preview);
+                const notes = pluginRestartNotes(result.result.preview, { signIn: signIn && login?.signedIn !== true });
                 setReport({ ok: true, message: [`Installed ${result.result.preview.name}.`, ...notes].join(" ") });
                 setRecord({ name: result.result.preview.name, version: result.result.preview.version, enabled: true });
                 setReload((current) => current + 1);
@@ -208,7 +208,17 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
             const result = await bridge.mcpLogin(SLACK_LISTING.mcp[0]?.name ?? "slack");
             if (result.ok) {
                 setLogin({ signedIn: true });
-                setReport({ ok: true, message: "Signed in to Slack. Restart the host to load its tools." });
+                setSigningIn(false);
+                setReport({ ok: true, message: "Signed in to Slack. Reconnecting Vera to load its tools." });
+                const reconnected = await bridge.reconnectWhenIdle();
+                if (!reconnected.ok) {
+                    setReport({
+                        ok: false,
+                        message: `Signed in to Slack, but Vera could not reconnect (${reconnected.reason}). Use Reconnect host (Ctrl+P).`,
+                    });
+                } else {
+                    setReport({ ok: true, message: "Signed in to Slack. Vera is restarting to load the Slack tools." });
+                }
             } else {
                 setReport({ ok: false, message: result.reason });
             }
@@ -397,6 +407,7 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
                     {sheet === undefined ? null : (
                         <PluginInstallPreview
                             preview={sheet.preview}
+                            signIn={signIn && login?.signedIn !== true}
                             busy={busy}
                             onCancel={() => setSheet(undefined)}
                             onInstall={() => { void confirmInstall(); }}

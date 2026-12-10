@@ -1,0 +1,78 @@
+import { expect, test } from "bun:test";
+
+import { reconnectWhenIdle } from "../clients/desktop/src/reconnect.ts";
+
+const hostIdentity = { pid: 7, started_at: "2026-12-09T00:00:00.000Z" };
+
+test("reconnects at once when no host socket is known", async () => {
+    let restarts = 0;
+    const outcome = await reconnectWhenIdle({
+        socketPath: undefined,
+        identity: async () => {
+            throw new Error("the identity is not asked for");
+        },
+        stop: async () => {
+            throw new Error("the host is not asked to stop");
+        },
+        restart: () => {
+            restarts += 1;
+        },
+    });
+    expect(outcome).toEqual({ restarted: true, waited: false });
+    expect(restarts).toBe(1);
+});
+
+test("waits for the host to stop and to release its socket", async () => {
+    const events: string[] = [];
+    const outcome = await reconnectWhenIdle({
+        socketPath: "/tmp/vera-host.sock",
+        identity: async () => hostIdentity,
+        stop: async (_path, _identity, onWaiting) => {
+            onWaiting([]);
+            events.push("stop");
+            return { type: "stopped" };
+        },
+        waitGone: async () => {
+            events.push("gone");
+        },
+        restart: () => events.push("restart"),
+    });
+    expect(outcome).toEqual({ restarted: true, waited: true });
+    expect(events).toEqual(["stop", "gone", "restart"]);
+});
+
+test("restarts anyway when the host does not answer", async () => {
+    let restarts = 0;
+    const outcome = await reconnectWhenIdle({
+        socketPath: "/tmp/vera-host.sock",
+        identity: async () => hostIdentity,
+        stop: async () => ({ type: "no_answer" }),
+        restart: () => {
+            restarts += 1;
+        },
+    });
+    expect(outcome).toEqual({ restarted: true, waited: false });
+    expect(restarts).toBe(1);
+});
+
+test("leaves a host that is already stopping to that stop", async () => {
+    let restarts = 0;
+    const outcome = await reconnectWhenIdle({
+        socketPath: "/tmp/vera-host.sock",
+        identity: async () => hostIdentity,
+        stop: async () => ({
+            type: "refused",
+            reason: "stop_pending",
+            message: "A stop is already pending.",
+        }),
+        restart: () => {
+            restarts += 1;
+        },
+    });
+    expect(outcome).toEqual({
+        restarted: false,
+        waited: false,
+        reason: "A stop is already pending.",
+    });
+    expect(restarts).toBe(0);
+});

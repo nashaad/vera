@@ -411,6 +411,11 @@ export type McpLoginResult =
 
 /** Signing out answers in the same shape as signing in. */
 export type McpSignOutResult = McpLoginResult;
+
+/** The host restarted, or the reason it could not. */
+export type IdleReconnectResult =
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: string };
 export interface CutShortRecord {
     readonly session_id: string;
     readonly cause: "stop" | "update" | "crash";
@@ -428,6 +433,8 @@ export interface DesktopBridge {
     consumeWindowClose(): boolean;
     start(): void;
     reconnect(): void;
+    // Stops the host once its turns end, then starts a fresh one.
+    reconnectWhenIdle(): Promise<IdleReconnectResult>;
     answer(id: string, yes: boolean): void;
     send(text: string): void;
     // Opens the pane's watch connection for a session, closing any earlier one in that pane.

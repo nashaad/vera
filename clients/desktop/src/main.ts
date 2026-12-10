@@ -6,6 +6,8 @@ import { extname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { requestExtensionThroughHost } from "../../../src/host/extension-request-client.ts";
+import { requestHostIdentity, requestHostStop } from "../../../src/host/protocol.ts";
+import { reconnectWhenIdle } from "./reconnect.ts";
 import { AgentStartError, createAgentThroughHost } from "../../../src/host/agent-start-client.ts";
 import { moveSessionThroughHost } from "../../../src/host/session-move-client.ts";
 import { setSessionArchivedThroughHost } from "../../../src/host/session-archive-client.ts";
@@ -637,6 +639,16 @@ ipcMain.on(CHANNELS.start, (event) => {
 });
 ipcMain.on(CHANNELS.reconnect, (event) => {
     if (fromWindow(event)) startBoot();
+});
+ipcMain.handle(CHANNELS.reconnectWhenIdle, async (event) => {
+    if (!fromWindow(event)) return { ok: false, reason: "That window cannot reconnect Vera." };
+    const outcome = await reconnectWhenIdle({
+        socketPath: hostSocketPath,
+        identity: requestHostIdentity,
+        stop: (path, identity, onWaiting) => requestHostStop(path, identity, onWaiting),
+        restart: () => startBoot(),
+    });
+    return outcome.reason === undefined ? { ok: true } : { ok: false, reason: outcome.reason };
 });
 ipcMain.on(CHANNELS.answer, (event, payload: unknown) => {
     if (!fromWindow(event) || typeof payload !== "object" || payload === null) return;

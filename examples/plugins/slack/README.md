@@ -17,7 +17,9 @@ cannot post as you.
     vera plugin install examples/plugins/slack --dry-run
     vera plugin install examples/plugins/slack
 
-Restart the resident host after install so the server joins `vera.mcp`.
+Restart the resident host after install so the server joins `vera.mcp`. From
+the plugin page you can skip that restart: sign in and Vera reconnects once to
+load the plugin and its tools together.
 
 ## Sign in
 
@@ -28,8 +30,12 @@ Use **Sign in to Slack** on the plugin page, or:
 The detail page runs the same login in a task process with a five-minute
 timeout, so it works before the host has restarted. The browser opens Slack's
 consent page. The token is stored under the Vera home in
-`machine/extension-data/vera.mcp/tokens.json`, never in this package. Restart
-the host once more so the Slack tools load into a chat.
+`machine/extension-data/vera.mcp/tokens.json`, never in this package.
+
+After signing in from the plugin page, Vera asks the host to stop once its
+running turns end, then starts it again, so the Slack tools load without a
+manual restart. From the TUI, run `/mcp-login slack` and reconnect the host so
+the tools load.
 
 ## Skills
 

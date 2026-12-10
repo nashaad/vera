@@ -3,15 +3,22 @@ import { OverlaySheet } from "../overlays/OverlaySheet.tsx";
 
 interface PluginInstallPreviewProps {
     readonly preview: Preview;
+    /** The plugin signs in after install, so the restart note becomes a sign-in note. */
+    readonly signIn?: boolean;
     readonly busy: boolean;
     readonly onCancel: () => void;
     readonly onInstall: () => void;
 }
 
-export function pluginRestartNotes(preview: Preview): readonly string[] {
+export function pluginRestartNotes(
+    preview: Preview,
+    options: { readonly signIn?: boolean } = {},
+): readonly string[] {
     const notes: string[] = [];
     if (preview.needs_host_restart) {
-        notes.push("Restart the resident host to apply extension code and MCP servers.");
+        notes.push(options.signIn === true
+            ? "Sign in after installing to finish setup; Vera reconnects once."
+            : "Restart the resident host to apply extension code and MCP servers.");
     }
     if (preview.needs_desktop_restart) {
         notes.push("Reload desktop extensions or restart the app to load its desktop extension.");
@@ -37,8 +44,8 @@ export function PluginInstallRefusal({ reason, onClose }: { readonly reason: str
     );
 }
 
-export function PluginInstallPreview({ preview, busy, onCancel, onInstall }: PluginInstallPreviewProps) {
-    const restartNotes = pluginRestartNotes(preview);
+export function PluginInstallPreview({ preview, signIn, busy, onCancel, onInstall }: PluginInstallPreviewProps) {
+    const restartNotes = pluginRestartNotes(preview, { signIn: signIn === true });
     return (
         <OverlaySheet
             name="plugin-install"
