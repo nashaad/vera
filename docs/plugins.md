@@ -128,9 +128,10 @@ vera plugin install <path>
 vera plugin install <path> --dry-run
 ```
 
-The desktop Plugins page also installs a plugin from a folder; see
-[Customize](customize.md#the-desktop-page). In the TUI, use
-`/plugins install <path>`. The preview lists the skills,
+The desktop Plugins page installs the Slack plugin this build carries. The
+package ships beside the app, so no checkout is needed. The page can also
+install a plugin from a folder; see [Customize](customize.md#the-desktop-page).
+In the TUI, use `/plugins install <path>`. The preview lists the skills,
 agents, MCP servers with their transport, extension capabilities, ignored
 parts, and each skipped MCP server with its reason. With
 `--dry-run`, Vera prints the preview and stops.

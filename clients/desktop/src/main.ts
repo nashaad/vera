@@ -1,13 +1,14 @@
 import { listProvidersThroughHost, loginProviderThroughHost, saveProviderThroughHost, selectProviderModelThroughHost } from "../../../src/host/provider-sign-in-client.ts";
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, webContents, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { requestExtensionThroughHost } from "../../../src/host/extension-request-client.ts";
 import { requestHostIdentity, requestHostStop } from "../../../src/host/protocol.ts";
 import { reconnectWhenIdle } from "./reconnect.ts";
+import { catalogPluginFolder } from "./plugin-catalog.ts";
 import { AgentStartError, createAgentThroughHost } from "../../../src/host/agent-start-client.ts";
 import { moveSessionThroughHost } from "../../../src/host/session-move-client.ts";
 import { setSessionArchivedThroughHost } from "../../../src/host/session-archive-client.ts";
@@ -261,20 +262,12 @@ const mcpLoginTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LO
 const pluginInstallSources = new Map<string, { readonly source: string; readonly expiresAt: number }>();
 const PLUGIN_INSTALL_TOKEN_TTL_MS = 10 * 60_000;
 
-// The prototype lists packages this checkout carries. A catalog id never becomes an arbitrary path.
-const PLUGIN_CATALOG: Readonly<Record<string, string>> = {
-    slack: join("examples", "plugins", "slack"),
-};
-
-function catalogPluginFolder(id: string): string | undefined {
-    const relative = PLUGIN_CATALOG[id];
-    if (relative === undefined) return undefined;
-    for (const root of [process.cwd(), join(import.meta.dirname, "..", "..", "..")]) {
-        const folder = join(root, relative);
-        if (existsSync(join(folder, "plugin.json"))) return folder;
-    }
-    return undefined;
-}
+// Where a catalog plugin can be: the built package first, then a checkout.
+const PLUGIN_ROOTS = [
+    join(import.meta.dirname, "plugins"),
+    join(process.cwd(), "examples", "plugins"),
+    join(import.meta.dirname, "..", "..", "..", "examples", "plugins"),
+];
 const extensionService = new ExtensionService(extensionStore, themeService, (task) => installTasks.run(task), () => installMenu());
 const catalogTasks = new TaskRunner(() => startTaskProcess<CatalogTask>(CATALOG_TASK_FILE, CATALOG_TASK_SERVICE), parseCatalogReply);
 const extensionCatalog = new ExtensionCatalogService(catalogAddress(), extensionStore, extensionService, (task) => catalogTasks.run(task));
@@ -871,7 +864,7 @@ ipcMain.handle(CHANNELS.pluginInstallPreview, async (event, catalogId: unknown):
     if (!fromWindow(event) || window === undefined) return { ok: false, reason: "That window cannot install plugins." };
     let source: string | undefined;
     if (catalogId !== undefined) {
-        source = typeof catalogId === "string" ? catalogPluginFolder(catalogId) : undefined;
+        source = typeof catalogId === "string" ? catalogPluginFolder(catalogId, PLUGIN_ROOTS) : undefined;
         if (source === undefined) return { ok: false, reason: "That plugin is not in this build." };
     } else {
         const picked = await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"] });
