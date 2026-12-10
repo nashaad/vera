@@ -609,7 +609,7 @@ if ! "$share/current/vera" --version >/dev/null 2>&1; then
     fi
     die "Vera $build_id did not start. The previous build is current again; nothing else changed."
 fi
-link_release known-good "$build_id"
+link_release known-good "${previous:-$build_id}"
 
 target="$share/current/vera"
 cat >"$launcher.$$.tmp" <<EOF

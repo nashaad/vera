@@ -80,7 +80,8 @@ function activateChecked(releaseRoot: string, buildId: string, prefix: string, f
     exitAt("install:activated");
     const problem = smokeCheckRelease(releaseRoot);
     if (problem === undefined) {
-        repointKnownGoodLink(buildId, prefix);
+        // The build this one replaced ran fine, so it is the known-good fallback until the next update.
+        repointKnownGoodLink(fromBuildId ?? buildId, prefix);
         return;
     }
     if (fromBuildId !== null) {
