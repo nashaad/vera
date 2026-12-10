@@ -48,7 +48,7 @@ describe("a new release is checked before it is kept", () => {
         expect(oldRoot).toBeDefined();
     });
 
-    test("a build that passes --version becomes known good", async () => {
+    test("a build that passes --version leaves the build it replaced as known good", async () => {
         const { prefix } = prefixWithOldRelease(root);
         const newRoot = releaseDirectory("vera-new", prefix);
         writeVerifiableRelease(newRoot, "vera-new", "0.1.0-alpha.3");
@@ -62,7 +62,7 @@ describe("a new release is checked before it is kept", () => {
         });
 
         expect(currentReleaseBuildId(prefix)).toBe("vera-new");
-        expect(readlinkSync(join(prefix, "share", "vera", "known-good"))).toContain("vera-new");
+        expect(readlinkSync(join(prefix, "share", "vera", "known-good"))).toContain("vera-old");
     });
 });
 

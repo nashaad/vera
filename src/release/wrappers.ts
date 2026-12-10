@@ -159,9 +159,15 @@ interface LauncherTarget {
 // Runs before every start of the release launcher. When the current build's binary is missing or not executable, it runs
 // the known-good build instead, names what happened, and leaves current alone.
 const KNOWN_GOOD_FALLBACK_SH =
-    `    if [ ! -x "$release/vera-bin" ] && [ -x "$root/known-good/vera-bin" ]; then\n`
-    + `        echo "vera: the current build cannot start. Running the known-good build instead. Run 'vera reset' to make it current again." >&2\n`
-    + `        release=$(CDPATH= cd -P -- "$root/known-good" && pwd)\n`
+    `    if [ ! -x "$release/vera-bin" ]; then\n`
+    + `        kg=$(CDPATH= cd -P -- "$root/known-good" 2>/dev/null && pwd) || kg=\n`
+    + `        if [ -n "$kg" ] && [ "$kg" != "$release" ] && [ -x "$kg/vera-bin" ]; then\n`
+    + `            echo "vera: the current build cannot start. Running the known-good build instead. Run 'vera reset' to make it current again." >&2\n`
+    + `            release=$kg\n`
+    + `        else\n`
+    + `            echo "vera: no working build is installed. Reinstall Vera with install.sh." >&2\n`
+    + `            exit 1\n`
+    + `        fi\n`
     + `    fi\n`;
 
 function writeLauncher(path: string, target: LauncherTarget): void {
