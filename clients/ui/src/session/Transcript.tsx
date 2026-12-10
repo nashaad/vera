@@ -3,8 +3,8 @@ import { Fragment, memo, useMemo, useRef, useState, type MouseEvent, type ReactN
 import { SESSION_COMMANDS } from "../commands/session-commands.ts";
 import { CheckIcon, ChevronRightIcon, CopyIcon, MoreIcon } from "../components/Icons.tsx";
 import { relativeTime } from "../protocol/sessions.ts";
-import { projectThreads, shortProjectSessionId } from "../projects/threadRows.ts";
-import { useProjectView, type ProjectView } from "../projects/selection.ts";
+import { projectThreads, shortProjectSessionId, type ThreadChipState } from "../projects/threadRows.ts";
+import { useProjectView } from "../projects/selection.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { type FileChange, latestChecklist } from "./changes.ts";
@@ -21,6 +21,7 @@ import { SentImageCards } from "./SentImageCards.tsx";
 import { UserMessage, forwardedLabel } from "./UserMessage.tsx";
 import type { MessageActionControls, MessageActionState, MessageActions } from "./useMessageActions.ts";
 import { keepTurns, type Run, type Turn, type TurnRender } from "./turns.ts";
+import { threadChipKnown, threadChipLabel, threadChips, type ThreadChipRef } from "./threadChips.ts";
 
 function formatSeconds(total: number): string {
     const seconds = Math.max(1, Math.round(total));
@@ -56,11 +57,13 @@ export interface TranscriptProps {
     readonly messageActionsBusy?: boolean;
     // The project thread list's name for a thread, or undefined when the list has none.
     readonly threadTitle?: (threadId: string) => string | undefined;
-    // Opens a project thread the answer or relay label names.
-    readonly onOpenThread?: (title: string) => void;
+    // The live state of a thread a chip names; undefined when the project does not list it yet.
+    readonly threadState?: (chip: ThreadChipRef) => ThreadChipState | undefined;
+    // Opens the project thread a chip names.
+    readonly onOpenThread?: (chip: ThreadChipRef) => void;
 }
 
-export function Transcript({ sessionId, blocks, running, folder, status = "working", retry, replyMenu = false, compaction, messageActions, messageActionsBusy = false, threadTitle, onOpenThread }: TranscriptProps) {
+export function Transcript({ sessionId, blocks, running, folder, status = "working", retry, replyMenu = false, compaction, messageActions, messageActionsBusy = false, threadTitle, threadState, onOpenThread }: TranscriptProps) {
     const reasoning = useDesktopFlags().showReasoning === "on";
     const kept = useRef<ReadonlyMap<string, TurnRender>>(new Map());
     const renders = useMemo<readonly TurnRender[]>(() => {
@@ -78,6 +81,7 @@ export function Transcript({ sessionId, blocks, running, folder, status = "worki
                         turn={render.turn}
                         sessionId={sessionId}
                         threadTitle={threadTitle}
+                        threadState={threadState}
                         onOpenThread={onOpenThread}
                         rollups={render.rollups}
                         runs={render.runs}
@@ -103,7 +107,8 @@ interface TurnViewProps {
     readonly turn: Turn;
     readonly sessionId: string | undefined;
     readonly threadTitle: ((threadId: string) => string | undefined) | undefined;
-    readonly onOpenThread: ((title: string) => void) | undefined;
+    readonly threadState: ((chip: ThreadChipRef) => ThreadChipState | undefined) | undefined;
+    readonly onOpenThread: ((chip: ThreadChipRef) => void) | undefined;
     readonly rollups: ReadonlyMap<number, readonly FileChange[]>;
     readonly runs: ReadonlyMap<number, Run>;
     readonly folder?: string;
@@ -125,7 +130,7 @@ function writtenCharacters(turn: Turn): number {
     return turn.work.reduce((total, block) => total + (block.kind === "text" ? block.text.length : 0), answer) + turn.thoughtCharacters;
 }
 
-const TurnView = memo(function TurnView({ turn, sessionId, threadTitle, onOpenThread, rollups, runs, folder, first, live, waiting, retry, compaction, replyMenu, messageActionControls, messageActionState, messageActionPending, messageActionsBusy }: TurnViewProps) {
+const TurnView = memo(function TurnView({ turn, sessionId, threadTitle, threadState, onOpenThread, rollups, runs, folder, first, live, waiting, retry, compaction, replyMenu, messageActionControls, messageActionState, messageActionPending, messageActionsBusy }: TurnViewProps) {
     const [open, setOpen] = useState(true);
     const seconds = turnSeconds(turn);
     const showWork = open || live;
@@ -134,13 +139,13 @@ const TurnView = memo(function TurnView({ turn, sessionId, threadTitle, onOpenTh
     const liveRun = [...runs.values()].find((run) => run.end === liveRunEnd);
     const checklist = live ? latestChecklist(turn.work) : undefined;
     const projectView = useProjectView();
-    const relay = threadRelayLabel(turn, sessionId, projectView, threadTitle);
+    const chips = threadChips(turn, sessionId, projectView, threadTitle);
     const knownThread = (title: string): boolean => projectView !== undefined
         && projectThreads(projectView.project).some((entry) =>
             (threadTitle?.(entry.id) ?? shortProjectSessionId(entry.id)) === title);
     const ready = turn.answer === undefined || onOpenThread === undefined
         ? undefined
-        : readyThreadNotice(turn.answer.text, knownThread, onOpenThread);
+        : readyThreadNotice(turn.answer.text, knownThread, (title) => onOpenThread({ title, byTitle: true }));
     return (
         <div className="turn">
             {turn.user === undefined ? null : turn.user.brief !== undefined ? (
@@ -168,12 +173,26 @@ const TurnView = memo(function TurnView({ turn, sessionId, threadTitle, onOpenTh
                 );
             }) : null}
             {turn.answer === undefined ? null : <>
-                {relay === undefined ? null : onOpenThread !== undefined && knownThread(relay)
-                    ? <button type="button" className="user-forwarded user-forwarded-thread thread-link" title={relay}
-                        onClick={() => onOpenThread(relay)}>{`> ${relay}`}</button>
-                    : <div className="user-forwarded user-forwarded-thread" title={relay}>{`> ${relay}`}</div>}
                 {ready ?? <Markdown text={turn.answer.text} entryId={turn.answer.entryId} fade={live} />}
             </>}
+            {chips.length === 0 ? null : <div className="thread-chips">
+                {chips.map((chip) => {
+                    const state = threadState?.(chip) ?? (chip.running === true || chip.started === true ? "running" : "idle");
+                    const label = threadChipLabel(chip.title, state);
+                    const known = threadChipKnown(chip, projectView, threadTitle);
+                    return known && onOpenThread !== undefined
+                        ? <button key={chip.threadId ?? chip.title} type="button" className="thread-chip" data-state={state}
+                            title={chip.title} aria-label={label} onClick={() => onOpenThread(chip)}>
+                            <ThreadChipIcon state={state} />
+                            <span className="thread-chip-title">{chip.title}</span>
+                        </button>
+                        : <span key={chip.threadId ?? chip.title} className="thread-chip" data-state={state} role="img"
+                            title={chip.title} aria-label={label}>
+                            <ThreadChipIcon state={state} />
+                            <span className="thread-chip-title">{chip.title}</span>
+                        </span>;
+                })}
+            </div>}
             {checklist === undefined ? null : <TaskCard checklist={checklist} />}
             {live ? (
                 <LiveStatus
@@ -191,30 +210,20 @@ const TurnView = memo(function TurnView({ turn, sessionId, threadTitle, onOpenTh
     );
 });
 
-// A coordinator turn that starts or messages a thread is labelled with that thread.
-export function threadRelayLabel(
-    turn: Turn,
-    sessionId: string | undefined,
-    view: ProjectView | undefined,
-    threadTitle?: (threadId: string) => string | undefined,
-): string | undefined {
-    if (sessionId === undefined || view === undefined || view.coordinatorId !== sessionId) return undefined;
-    const threads = projectThreads(view.project);
-    for (let blockIndex = turn.work.length - 1; blockIndex >= 0; blockIndex -= 1) {
-        const block = turn.work[blockIndex];
-        if (block?.kind !== "tools") continue;
-        for (let callIndex = block.calls.length - 1; callIndex >= 0; callIndex -= 1) {
-            const call = block.calls[callIndex];
-            if (call === undefined) continue;
-            if (call.tool === "start_thread" && typeof call.args.title === "string" && call.args.title !== "") return call.args.title;
-            if (call.tool !== "message_thread" || typeof call.args.thread_id !== "string") continue;
-            const thread = threads.find((candidate) => candidate.id === call.args.thread_id);
-            if (thread === undefined) continue;
-            const title = threadTitle?.(thread.id);
-            return title === undefined || title === "" ? shortProjectSessionId(thread.id) : title;
-        }
+// One chip per thread a coordinator message starts or messages, under the message.
+function ThreadChipIcon({ state }: { readonly state: ThreadChipState }) {
+    switch (state) {
+        case "running":
+            return <span className="session-spinner thread-chip-spinner" aria-hidden="true" />;
+        case "needs_you":
+            return <span className="thread-chip-mark" data-state="needs_you" aria-hidden="true">!</span>;
+        case "ready_for_review":
+            return <span className="thread-chip-mark" data-state="ready_for_review" aria-hidden="true">✓</span>;
+        case "done":
+            return <CheckIcon className="thread-chip-check" />;
+        case "idle":
+            return null;
     }
-    return undefined;
 }
 
 // The answer a coordinator posts when a new thread starts. Only the whole-answer form is linked,

@@ -833,8 +833,7 @@
     margin: calc(var(--vera-space) * 2.5) 0 calc(var(--vera-space) * 0.5);
 }
 
-/* The relay label and the ready notice are buttons; they keep the label's look. */
-button.user-forwarded-thread,
+/* The ready notice's thread name is a button that keeps the label's look. */
 .thread-link {
     padding: 0;
     font: inherit;
@@ -845,12 +844,10 @@ button.user-forwarded-thread,
     cursor: pointer;
 }
 
-button.user-forwarded-thread:hover,
 .thread-link:hover {
     text-decoration: underline;
 }
 
-button.user-forwarded-thread:focus-visible,
 .thread-link:focus-visible {
     outline: thin solid var(--vera-focus);
 }
@@ -858,4 +855,75 @@ button.user-forwarded-thread:focus-visible,
 .thread-ready .thread-link {
     color: var(--vera-text);
     font-weight: 600;
+}
+
+/* One chip per thread a coordinator message started or messaged. */
+.thread-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--vera-space) * 1.5);
+    margin: calc(var(--vera-space) * 4) 0 calc(var(--vera-space) * 3);
+}
+
+.thread-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 1.5);
+    max-width: 100%;
+    padding: calc(var(--vera-space) * 0.75) calc(var(--vera-space) * 2.5);
+    color: var(--vera-text);
+    font: inherit;
+    font-size: var(--vera-font-size-label);
+    line-height: 1.4;
+    background: var(--vera-surface-raised);
+    border: thin solid var(--vera-border-input);
+    border-radius: var(--vera-radius-xl);
+}
+
+button.thread-chip {
+    cursor: pointer;
+}
+
+button.thread-chip:hover {
+    background: var(--vera-surface-hover);
+}
+
+button.thread-chip:focus-visible {
+    outline: thin solid var(--vera-focus);
+}
+
+.thread-chip-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.thread-chip-spinner {
+    width: calc(var(--vera-space) * 2.25);
+    height: calc(var(--vera-space) * 2.25);
+}
+
+.thread-chip-mark {
+    display: inline-grid;
+    width: calc(var(--vera-space) * 3.5);
+    height: calc(var(--vera-space) * 3.5);
+    place-items: center;
+    font-size: calc(var(--vera-font-size-label) * 0.9);
+    font-weight: 600;
+    border: thin solid currentcolor;
+    border-radius: 50%;
+}
+
+.thread-chip-mark[data-state="needs_you"] {
+    color: var(--vera-warning);
+}
+
+.thread-chip-mark[data-state="ready_for_review"] {
+    color: var(--vera-success);
+}
+
+.thread-chip-check {
+    width: calc(var(--vera-space) * 3);
+    height: calc(var(--vera-space) * 3);
+    color: var(--vera-success);
 }

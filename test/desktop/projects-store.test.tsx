@@ -13,6 +13,7 @@ import {
     PROJECT_RELOAD_DEBOUNCE_MS,
     reloadProjects,
     reloadProjectsOnExpand,
+    refreshPinnedProject,
     requestProjectSessionReload,
     requestProjectsReload,
     resetProjects,
@@ -601,6 +602,84 @@ test("pinnedProjectList keeps only the newest MAX_PINS ids", () => {
     const ids = Array.from({ length: MAX_PINS + 3 }, (_, index) => `project-${index}`);
     const loaded = ids.map((_, index) => summary(index));
     expect(pinnedProjectList(loaded, new Map(), ids).map((project) => project.id)).toEqual(ids.slice(-MAX_PINS));
+});
+
+test("a pinned project re-read keeps its summary current after a session event", async () => {
+    const gets: string[] = [];
+    let sessions: Array<{ readonly id: string; readonly role: "coordinator" | "thread"; readonly values: Record<string, never> }> = [
+        { id: "pinned-coordinator", role: "coordinator", values: {} },
+    ];
+    const bridge: Bridge = async (name, payload) => {
+        if (name === "get") {
+            gets.push(payload.id as string);
+            return { ok: true, value: {
+                schema_version: 1,
+                id: payload.id as string,
+                title: "Pinned far away",
+                ask: "",
+                created_at: 1,
+                updated_at: 2,
+                sessions,
+                values: {},
+            } };
+        }
+        return page([], 0, null);
+    };
+    const view = await withMount(bridge);
+    await act(async () => ensurePinnedProjects(["project-55"]));
+    await flush(10);
+    expect(view.state().pinnedProjects.get("project-55")?.sessions).toHaveLength(1);
+
+    sessions = [...sessions, { id: "pinned-thread", role: "thread", values: {} }];
+    await act(async () => refreshPinnedProject("project-55"));
+    await flush(10);
+    expect(gets).toEqual(["project-55", "project-55"]);
+    expect(view.state().pinnedProjects.get("project-55")?.sessions).toHaveLength(2);
+
+    await act(async () => refreshPinnedProject("project-unknown"));
+    expect(gets).toEqual(["project-55", "project-55"]);
+});
+
+test("a refresh during a pinned read queues exactly one more read", async () => {
+    const pending: Array<(value: ProjectsResult<unknown>) => void> = [];
+    const pinnedSession = { id: "pinned-thread", role: "thread", values: {} };
+    const sessionsOf = (count: number) => Array.from({ length: count }, (_, index) => (
+        index === 0 ? { id: "pinned-coordinator", role: "coordinator", values: {} } : pinnedSession
+    ));
+    const pinnedRecord = (sessions: unknown[]): ProjectsResult<unknown> => ({ ok: true, value: {
+        schema_version: 1,
+        id: "project-77",
+        title: "Pinned far away",
+        ask: "",
+        created_at: 1,
+        updated_at: 2,
+        sessions,
+        values: {},
+    } });
+    const bridge: Bridge = (name) => {
+        if (name !== "get") return Promise.resolve(page([], 0, null));
+        return new Promise((resolve) => { pending.push(resolve); });
+    };
+    const view = await withMount(bridge);
+    await act(async () => ensurePinnedProjects(["project-77"]));
+    expect(pending).toHaveLength(1);
+
+    // The change lands while the first read is in flight, so that read's answer predates it.
+    await act(async () => {
+        refreshPinnedProject("project-77");
+        refreshPinnedProject("project-77");
+    });
+    expect(pending).toHaveLength(1);
+
+    await act(async () => pending[0]!(pinnedRecord(sessionsOf(1))));
+    await flush(10);
+    expect(pending).toHaveLength(2);
+    expect(view.state().pinnedProjects.get("project-77")?.sessions).toHaveLength(1);
+
+    await act(async () => pending[1]!(pinnedRecord(sessionsOf(2))));
+    await flush(10);
+    expect(pending).toHaveLength(2);
+    expect(view.state().pinnedProjects.get("project-77")?.sessions).toHaveLength(2);
 });
 
 test("unpinning removes a cached pinned project", async () => {

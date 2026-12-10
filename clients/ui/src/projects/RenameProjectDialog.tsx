@@ -4,7 +4,7 @@ import { OverlaySheet } from "../overlays/OverlaySheet.tsx";
 import { showToast } from "../overlays/toasts.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
 import { projectTitleProblem, renameProject } from "./rename.ts";
-import { reloadProjects } from "./store.ts";
+import { refreshPinnedProject, reloadProjects } from "./store.ts";
 
 export interface RenameProjectDialogProps {
     readonly project: ProjectSummary;
@@ -42,6 +42,8 @@ export function RenameProjectDialog({
             return;
         }
         onProjectsChanged();
+        // A pinned project outside the loaded pages keeps its own cached summary.
+        refreshPinnedProject(project.id);
         showToast(`Renamed to ${result.title}`, "success");
         onClose();
     };

@@ -5,7 +5,7 @@ import type { ProjectSummary } from "../protocol/projects.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
 import { fetchWorkDetails, type GetWorkRows, type WorkDetails } from "../state/useWorkDetails.ts";
 import type { ProjectView } from "./selection.ts";
-import { PROJECT_THREAD_PAGE, projectCoordinator, projectThreads, threadTitleLookup } from "./threadRows.ts";
+import { PROJECT_THREAD_PAGE, projectCoordinator, projectThreads, sessionRowFromWorkRow, threadTitleLookup } from "./threadRows.ts";
 
 interface CachedName {
     readonly projectId: string;
@@ -161,7 +161,7 @@ export function useProjectNames(input: ProjectNamesInput): WorkDetails {
 
 const NO_DETAILS: WorkDetails = {};
 
-export interface OpenThreadTitlesInput {
+export interface OpenThreadInfoInput {
     readonly view: ProjectView | undefined;
     readonly coordinatorId: string;
     readonly rows: readonly SessionRow[] | undefined;
@@ -169,9 +169,14 @@ export interface OpenThreadTitlesInput {
     readonly request: GetWorkRows;
 }
 
-// Names for the open coordinator's threads. The loaded rows cover most of them; the rest are read
-// once per project so a relay label can show a title from a page the sidebar has not loaded.
-export function useOpenThreadTitles(input: OpenThreadTitlesInput): (threadId: string) => string | undefined {
+export interface OpenThreadInfo {
+    readonly title: (threadId: string) => string | undefined;
+    readonly row: (threadId: string) => SessionRow | undefined;
+}
+
+// Rows for the open coordinator's threads. The loaded rows cover most of them; the rest are read
+// once per project so a chip can show a title and state from a page the sidebar has not loaded.
+export function useOpenThreadInfo(input: OpenThreadInfoInput): OpenThreadInfo {
     const { view, coordinatorId, rows, attached, request } = input;
     const missing = useMemo(() => {
         if (view === undefined || view.coordinatorId !== coordinatorId) return [];
@@ -206,5 +211,14 @@ export function useOpenThreadTitles(input: OpenThreadTitlesInput): (threadId: st
             controller.abort();
         };
     }, [idsKey, attached, request]);
-    return useMemo(() => threadTitleLookup(rows ?? [], details), [rows, details]);
+    const title = useMemo(() => threadTitleLookup(rows ?? [], details), [rows, details]);
+    const row = useMemo(() => {
+        const map = new Map((rows ?? []).map((entry) => [entry.id, entry] as const));
+        for (const [id, facts] of Object.entries(details)) {
+            if (map.has(id)) continue;
+            map.set(id, sessionRowFromWorkRow(id, facts));
+        }
+        return (threadId: string) => map.get(threadId);
+    }, [rows, details]);
+    return useMemo(() => ({ title, row }), [title, row]);
 }

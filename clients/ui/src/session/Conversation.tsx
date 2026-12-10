@@ -6,10 +6,11 @@ import { Composer } from "../composer/Composer.tsx";
 import { searchResultFindReady } from "../find/search-result.ts";
 import { useNoticePage } from "../pagepane/useNoticePage.ts";
 import { EmptyTranscript } from "../projects/ProjectStart.tsx";
-import { useOpenThreadTitles } from "../projects/names.ts";
+import { useOpenThreadInfo } from "../projects/names.ts";
 import { openProjectThread } from "../projects/open.ts";
 import { useProjectView } from "../projects/selection.ts";
-import { projectThreads, shortProjectSessionId } from "../projects/threadRows.ts";
+import { threadChipStateFor, threadReportRevision, type ThreadChipState } from "../projects/threadRows.ts";
+import { useProjectThreadReports } from "../projects/threadReports.ts";
 import type { DesktopBridge, SessionPane } from "../protocol/bridge.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
@@ -34,6 +35,7 @@ import { usePinnedScroll } from "./usePinnedScroll.ts";
 import { useSessionWatch } from "./useSessionWatch.ts";
 import { useSlowOpening } from "./useSlowOpening.ts";
 import { useStartAgent } from "./useStartAgent.ts";
+import { threadChipIds, threadChipTarget, type ThreadChipRef } from "./threadChips.ts";
 import { HELP_AGENT } from "../chat/help.ts";
 import { abortCommand, releaseQueuedCommand } from "./wire.ts";
 
@@ -94,29 +96,48 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
     }, [closedByHost, reattach]);
     const row = connection.sessionRows?.find((candidate) => candidate.id === agentId);
     const projectView = useProjectView();
-    // A thread's title comes from the project's thread list, read from the loaded rows and one
-    // lookup for a thread outside them. Undefined when neither has a name.
-    const threadTitle = useOpenThreadTitles({
+    // A thread's title and row come from the project's thread list, read from the loaded rows and
+    // one lookup for a thread outside them.
+    const threadInfo = useOpenThreadInfo({
         view: projectView,
         coordinatorId: agentId,
         rows: connection.sessionRows,
         attached: connected,
         request: getWorkRows,
     });
+    const threadTitle = threadInfo.title;
+    const threadProject = projectView !== undefined && projectView.coordinatorId === agentId
+        ? projectView.project
+        : undefined;
+    const blocks = useMemo(() => [...watch.history, ...watch.live], [watch.history, watch.live]);
+    // A chip's own thread may be missing from a pinned project's summary, so its row joins the read key.
+    const chipIds = useMemo(() => threadChipIds(blocks, agentId, projectView), [blocks, agentId, projectView]);
+    // One read per change in a listed thread's or a chip's own row, not one per chip on screen.
+    const threadRevision = useMemo(
+        () => threadReportRevision(threadProject, chipIds, (id) => threadInfo.row(id)),
+        [threadProject, chipIds, threadInfo],
+    );
+    const threadReports = useProjectThreadReports(threadProject?.id, threadRevision);
+    // A chip names state only for a thread it could open, so another project's id shows none.
+    const threadState = useCallback((chip: ThreadChipRef): ThreadChipState | undefined => {
+        const id = threadChipTarget(chip, threadProject, threadInfo.title)?.id;
+        if (id === undefined) return undefined;
+        const entry = threadInfo.row(id);
+        const report = threadReports(id);
+        // Until a row or report names the thread's state, the chip's own start keeps it running.
+        if (entry === undefined && report === undefined) return undefined;
+        return threadChipStateFor(entry?.status, report?.status);
+    }, [threadProject, threadInfo, threadReports]);
     const folder = row === undefined || row.workspace.length === 0 ? workspace : row.workspace;
     const chat = row?.chat ?? fallbackChat;
-    const openThreadByTitle = useCallback((title: string) => {
-        const project = projectView?.project;
-        if (project === undefined) return;
-        const thread = projectThreads(project).find((entry) =>
-            threadTitle(entry.id) === title
-            || shortProjectSessionId(entry.id) === title);
+    const openThread = useCallback((chip: ThreadChipRef) => {
+        if (threadProject === undefined) return;
+        const thread = threadChipTarget(chip, threadProject, threadInfo.title);
         if (thread === undefined) return;
-        const rows = { get: (id: string) => connection.sessionRows?.find((candidate) => candidate.id === id) };
-        openProjectThread(workbench, project, thread, rows);
-    }, [projectView, threadTitle, workbench, connection.sessionRows]);
+        const titles = chip.threadId === undefined ? undefined : new Map([[chip.threadId, chip.title]]);
+        openProjectThread(workbench, threadProject, thread, { get: (id) => threadInfo.row(id) }, undefined, titles);
+    }, [threadProject, threadInfo, workbench]);
     const scroller = usePinnedScroll();
-    const blocks = useMemo(() => [...watch.history, ...watch.live], [watch.history, watch.live]);
     const running = watch.status !== "idle";
     const compacting = watch.compaction?.phase === "started" ? watch.compaction : undefined;
     // A running turn shows the compaction on its own status line; otherwise the line stands alone at the end.
@@ -186,7 +207,8 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
                                 blocks={blocks}
                                 running={running}
                                 threadTitle={threadTitle}
-                                onOpenThread={openThreadByTitle}
+                                threadState={threadState}
+                                onOpenThread={openThread}
                                 status={watch.status !== "idle" && holdsTurn(watch.requests) ? "waiting" : watch.status}
                                 {...(watch.retry === undefined ? {} : { retry: watch.retry })}
                                 {...(folder === undefined ? {} : { folder })}

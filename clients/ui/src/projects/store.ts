@@ -52,6 +52,8 @@ let reloadRequested = false;
 let reloadAfterCollapse = false;
 let wantedPins = new Set<string>();
 const pinnedLoading = new Set<string>();
+// A refresh that arrives during a read of the same id; the read that lands first may predate the change.
+const pinnedRefreshQueued = new Set<string>();
 const listeners = new Set<() => void>();
 
 // Keyed by session id because the session poll can list the row after the event opens its tab. Bounded because
@@ -316,6 +318,7 @@ export function resetProjects(): void {
     lastFocusReload = 0;
     wantedPins = new Set();
     pinnedLoading.clear();
+    pinnedRefreshQueued.clear();
     eventTitles.clear();
     set({ ...EMPTY, pinnedProjects: state.pinnedProjects });
 }
@@ -342,6 +345,36 @@ function withoutMissingPinned(pinnedProjects: ReadonlyMap<string, ProjectSummary
     return next;
 }
 
+function readPinnedProject(id: string): void {
+    const projectsBridge = bridge();
+    if (projectsBridge === undefined) return;
+    if (pinnedLoading.has(id)) {
+        pinnedRefreshQueued.add(id);
+        return;
+    }
+    pinnedLoading.add(id);
+    void (async () => {
+        try {
+            const result = await projectsBridge("get", { id });
+            if (!wantedPins.has(id)) return;
+            if (!result.ok) {
+                if (isMissingProjectReason(result.reason)) {
+                    set({ ...state, pinnedProjects: new Map(state.pinnedProjects).set(id, null) });
+                }
+                return;
+            }
+            const record = parseProjectRecord(result.value);
+            if (record === undefined) return;
+            set({ ...state, pinnedProjects: new Map(state.pinnedProjects).set(id, projectSummaryFromRecord(record)) });
+        } catch {
+            // A failed read stays uncached, so a later reload or focus can try it again.
+        } finally {
+            pinnedLoading.delete(id);
+            if (pinnedRefreshQueued.delete(id) && wantedPins.has(id)) readPinnedProject(id);
+        }
+    })();
+}
+
 // Reads each pinned id the loaded pages do not hold. One call per id, at most MAX_PINS.
 export function ensurePinnedProjects(ids: readonly string[]): void {
     const keep = new Set(ids.slice(-MAX_PINS));
@@ -353,32 +386,20 @@ export function ensurePinnedProjects(ids: readonly string[]): void {
         nextPinned.delete(id);
     }
     if (nextPinned !== undefined) set({ ...state, pinnedProjects: nextPinned });
-    const projectsBridge = bridge();
-    if (projectsBridge === undefined || state.status !== "ready") return;
+    if (bridge() === undefined || state.status !== "ready") return;
     const loaded = new Set(state.projects.map((project) => project.id));
     for (const id of keep) {
         if (loaded.has(id) || state.pinnedProjects.has(id) || pinnedLoading.has(id)) continue;
-        pinnedLoading.add(id);
-        void (async () => {
-            try {
-                const result = await projectsBridge("get", { id });
-                if (!wantedPins.has(id)) return;
-                if (!result.ok) {
-                    if (isMissingProjectReason(result.reason)) {
-                        set({ ...state, pinnedProjects: new Map(state.pinnedProjects).set(id, null) });
-                    }
-                    return;
-                }
-                const record = parseProjectRecord(result.value);
-                if (record === undefined) return;
-                set({ ...state, pinnedProjects: new Map(state.pinnedProjects).set(id, projectSummaryFromRecord(record)) });
-            } catch {
-                // A failed read stays uncached, so a later reload or focus can try it again.
-            } finally {
-                pinnedLoading.delete(id);
-            }
-        })();
+        readPinnedProject(id);
     }
+}
+
+// Re-reads a pinned summary the loaded pages do not hold after the host names it in a session event.
+export function refreshPinnedProject(id: string): void {
+    if (bridge() === undefined || state.status !== "ready") return;
+    if (!wantedPins.has(id) || (!state.pinnedProjects.has(id) && !pinnedLoading.has(id))) return;
+    if (state.projects.some((project) => project.id === id)) return;
+    readPinnedProject(id);
 }
 
 // Pinned order, preferring a loaded page over the by-id cache. Missing ids are not shown.

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { projectSessionAdded } from "../session/wire.ts";
-import { rememberEventThreadTitle, requestProjectSessionReload } from "./store.ts";
+import { refreshPinnedProject, rememberEventThreadTitle, requestProjectSessionReload } from "./store.ts";
 
 // The reload is global because the frame can arrive on any pane's watch, not only the project view's.
 export function useProjectSessionEvents(): void {
@@ -13,6 +13,7 @@ export function useProjectSessionEvents(): void {
             const added = projectSessionAdded(event.text);
             if (added === undefined) return;
             rememberEventThreadTitle(added.sessionId, added.title);
+            refreshPinnedProject(added.projectId);
             requestProjectSessionReload();
         });
     }, []);

@@ -11,11 +11,12 @@ import type { ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 import { openProject, openProjectThread, syncProjectForRoute, type ProjectRouteResult } from "../../clients/ui/src/projects/open.ts";
 import { clearProjectView, projectPanelState, projectSessionRole, projectViewState } from "../../clients/ui/src/projects/selection.ts";
 import { followedProjectThread } from "../../clients/ui/src/projects/selection.ts";
-import { threadTitleLookup } from "../../clients/ui/src/projects/threadRows.ts";
+import { threadTitleLookup, threadChipStateFor, threadReportRevision } from "../../clients/ui/src/projects/threadRows.ts";
 import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
 import { registerCoreContributions } from "../../clients/ui/src/registry/core.ts";
+import type { Block } from "../../clients/ui/src/session/model.ts";
 import type { Turn } from "../../clients/ui/src/session/turns.ts";
-import { threadRelayLabel } from "../../clients/ui/src/session/Transcript.tsx";
+import { threadChipIds, threadChipKnown, threadChipLabel, threadChipTarget, threadChips } from "../../clients/ui/src/session/threadChips.ts";
 import { initialWorkbenchState, reduceWorkbench, type WorkbenchState } from "../../clients/ui/src/workbench/state.ts";
 
 function project(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
@@ -244,7 +245,19 @@ test("@core a project tab is owned by the open project and an outside chat is no
     expect(projectSessionRole(view, "other-session")).toBeUndefined();
 });
 
-function relayTurn(threadId: string): Turn {
+test("@core a thread opens by id before the project summary lists it", () => {
+    const snapshot = registry(false);
+    const held = hostFor(HOME, snapshot);
+    openProjectThread(held.host, project(), { id: "thread-newthread", role: "thread" }, new Map(), undefined,
+        new Map([["thread-newthread", "Chores"]]));
+    const layout = resolveLayout(held.state.layout, snapshot);
+    const open = layout.panes.rightPane.tabs.find((tab) => chatTabs.snapshot().get(tab.id)?.agentId === "thread-newthread");
+    expect(open).toBeDefined();
+    expect(chatTabs.snapshot().get(open!.id)?.title).toBe("Chores");
+    expect(followedProjectThread()).toMatchObject({ threadId: "thread-newthread", title: "Chores" });
+});
+
+function messageThreadTurn(threadId: string): Turn {
     return {
         key: "turn-1",
         work: [{
@@ -257,12 +270,135 @@ function relayTurn(threadId: string): Turn {
     };
 }
 
-test("@core a relay label uses the thread title and falls back to its short id", () => {
+test("@core a turn's chips use the thread title and fall back to its short id", () => {
     const view = { project: project(), coordinatorId: "coordinator-1" };
-    expect(threadRelayLabel(relayTurn("thread-abcdefgh"), "coordinator-1", view, () => "Lookout")).toBe("Lookout");
-    expect(threadRelayLabel(relayTurn("thread-abcdefgh"), "coordinator-1", view, () => undefined)).toBe("thread-a");
-    expect(threadRelayLabel(relayTurn("thread-abcdefgh"), "coordinator-1", view, () => "")).toBe("thread-a");
-    expect(threadRelayLabel(relayTurn("thread-abcdefgh"), "thread-abcdefgh", view, () => "Lookout")).toBeUndefined();
+    expect(threadChips(messageThreadTurn("thread-abcdefgh"), "coordinator-1", view, () => "Lookout")).toEqual([
+        { threadId: "thread-abcdefgh", title: "Lookout" },
+    ]);
+    expect(threadChips(messageThreadTurn("thread-abcdefgh"), "coordinator-1", view, () => undefined)).toEqual([
+        { threadId: "thread-abcdefgh", title: "thread-a" },
+    ]);
+    expect(threadChips(messageThreadTurn("thread-abcdefgh"), "thread-abcdefgh", view, () => "Lookout")).toEqual([]);
+});
+
+test("@core one thread named twice in a turn gets one chip, and a start's result names its thread", () => {
+    const view = { project: project(), coordinatorId: "coordinator-1" };
+    const turn: Turn = {
+        key: "turn-2",
+        work: [{
+            kind: "tools",
+            key: "tools-2",
+            active: false,
+            calls: [
+                {
+                    tool: "start_thread",
+                    title: "Start Lookout",
+                    args: { title: "Lookout" },
+                    output: JSON.stringify({ thread_id: "thread-abcdefgh" }),
+                    state: "done",
+                },
+                { tool: "message_thread", title: "Message Lookout", args: { thread_id: "thread-abcdefgh" }, state: "done" },
+                { tool: "start_thread", title: "Start Chores", args: { title: "Chores" }, state: "done", output: "Started" },
+            ],
+        }],
+        thoughtCharacters: 0,
+    };
+    expect(threadChips(turn, "coordinator-1", view, (id) => id === "thread-abcdefgh" ? "Lookout" : undefined)).toEqual([
+        { threadId: "thread-abcdefgh", title: "Lookout", started: true },
+        { title: "Chores" },
+    ]);
+});
+
+test("@core a failed or withheld message_thread call gets no chip", () => {
+    const view = { project: project(), coordinatorId: "coordinator-1" };
+    for (const state of ["failed", "withheld"] as const) {
+        const turn: Turn = {
+            key: `turn-${state}`,
+            work: [{
+                kind: "tools",
+                key: `tools-${state}`,
+                active: false,
+                calls: [{ tool: "message_thread", title: "Message Lookout", args: { thread_id: "thread-abcdefgh" }, state }],
+            }],
+            thoughtCharacters: 0,
+        };
+        expect(threadChips(turn, "coordinator-1", view, () => "Lookout")).toEqual([]);
+    }
+});
+
+test("@core a message chip opens only a listed thread, while a start result opens by id", () => {
+    const listed = { project: project(), coordinatorId: "coordinator-1" };
+    const unlisted = { project: project({ sessions: [{ id: "coordinator-1", role: "coordinator" as const }] }), coordinatorId: "coordinator-1" };
+    expect(threadChipKnown({ threadId: "thread-abcdefgh", title: "Lookout" }, listed, () => "Lookout")).toBe(true);
+    expect(threadChipKnown({ threadId: "thread-elsewhere", title: "Elsewhere" }, listed, () => "Elsewhere")).toBe(false);
+    expect(threadChipTarget({ threadId: "thread-elsewhere", title: "Elsewhere" }, listed.project, () => "Elsewhere")).toBeUndefined();
+    expect(threadChipKnown({ threadId: "thread-new", title: "New", started: true }, unlisted, () => "New")).toBe(true);
+    expect(threadChipKnown({ threadId: "thread-new", title: "New" }, unlisted, () => "New")).toBe(false);
+});
+
+test("@core the report key takes a chip's own thread ids from a transcript", () => {
+    const view = { project: project(), coordinatorId: "coordinator-1" };
+    const blocks: Block[] = [
+        { kind: "tools", key: "tools-1", active: false, calls: [
+            { tool: "start_thread", title: "Start Lookout", args: { title: "Lookout" }, output: JSON.stringify({ thread_id: "thread-abcdefgh" }), state: "done" },
+            { tool: "message_thread", title: "Message Chores", args: { thread_id: "thread-chores" }, state: "done" },
+            { tool: "message_thread", title: "Message Gone", args: { thread_id: "thread-gone" }, state: "failed" },
+        ] },
+    ];
+    expect(threadChipIds(blocks, "coordinator-1", view)).toEqual(["thread-abcdefgh", "thread-chores"]);
+});
+
+test("@core a report revision includes a chip's own thread and follows its row", () => {
+    const coordinatorOnly = project({ sessions: [{ id: "coordinator-1", role: "coordinator" }] });
+    const working = new Map([["thread-new", { id: "thread-new", name: "New", workspace: "", status: "working" as const, updatedAt: 10, live: true, chat: false }]]);
+    const idle = new Map([["thread-new", { id: "thread-new", name: "New", workspace: "", status: "idle" as const, updatedAt: 20, live: false, chat: false }]]);
+    expect(threadReportRevision(coordinatorOnly, ["thread-new"], (id) => working.get(id))).toBe("thread-new:working:10");
+    expect(threadReportRevision(coordinatorOnly, ["thread-new"], (id) => idle.get(id))).toBe("thread-new:idle:20");
+    expect(threadReportRevision(undefined, ["thread-new"], (id) => idle.get(id))).toBe("");
+});
+
+test("@core a start that returned an id is clickable and shows running before the project lists it", () => {
+    const view = {
+        project: project({ sessions: [{ id: "coordinator-1", role: "coordinator" as const }] }),
+        coordinatorId: "coordinator-1",
+    };
+    const chip = threadChips({
+        key: "turn-3",
+        work: [{
+            kind: "tools",
+            key: "tools-3",
+            active: false,
+            calls: [{
+                tool: "start_thread",
+                title: "Start Lookout",
+                args: { title: "Lookout" },
+                output: JSON.stringify({ thread_id: "thread-abcdefgh" }),
+                state: "done",
+            }],
+        }],
+        thoughtCharacters: 0,
+    }, "coordinator-1", view, () => undefined)[0];
+    expect(chip).toEqual({ threadId: "thread-abcdefgh", title: "Lookout", started: true });
+    expect(threadChipKnown(chip!, view, () => undefined)).toBe(true);
+    expect(threadChipLabel(chip!.title, "running")).toBe("Lookout, working");
+});
+
+test("@core a chip's state prefers a running session, then the thread's report, then waiting", () => {
+    expect(threadChipStateFor("working", "done")).toBe("running");
+    expect(threadChipStateFor("idle", "working")).toBe("running");
+    expect(threadChipStateFor("idle", "needs_you")).toBe("needs_you");
+    expect(threadChipStateFor("idle", "ready_for_review")).toBe("ready_for_review");
+    expect(threadChipStateFor("idle", "done")).toBe("done");
+    expect(threadChipStateFor("waiting", undefined)).toBe("needs_you");
+    expect(threadChipStateFor("idle", undefined)).toBe("idle");
+});
+
+test("@core a chip names its state for screen readers", () => {
+    expect(threadChipLabel("Lookout", "running")).toBe("Lookout, working");
+    expect(threadChipLabel("Lookout", "needs_you")).toBe("Lookout, needs you");
+    expect(threadChipLabel("Lookout", "ready_for_review")).toBe("Lookout, ready for review");
+    expect(threadChipLabel("Lookout", "done")).toBe("Lookout, done");
+    expect(threadChipLabel("Lookout", "idle")).toBe("Lookout");
 });
 
 test("@core a thread title comes from the loaded row, then the one-shot read", () => {

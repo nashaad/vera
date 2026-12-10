@@ -49,9 +49,12 @@ export function ProjectViewSync() {
     const centerAgent = center === undefined ? undefined : chats.get(center.id)?.agentId ?? center.session?.agentId;
     const stored = useProjectView();
     const loaded = useLoadedProjects();
+    // A pinned project outside the loaded pages refreshes from its by-id summary.
     const project = stored === undefined
         ? undefined
-        : loaded.projects.find((candidate) => candidate.id === stored.project.id) ?? stored.project;
+        : loaded.projects.find((candidate) => candidate.id === stored.project.id)
+            ?? loaded.pinnedProjects.get(stored.project.id)
+            ?? stored.project;
     useEffect(() => {
         if (stored === undefined) return;
         if (center === undefined || centerAgent !== stored.coordinatorId) clearProjectView();

@@ -715,10 +715,16 @@ folder reads as empty, and an unreadable one shows a message in the table.
 Clicking an artifact opens its page in the right pane. Clicking a file opens it
 in the Files pane.
 
-A coordinator message that starts or messages a thread carries a small
-`> <thread>` label; clicking it opens that thread in the right pane, as does
-the bold thread name in `The new thread is ready: **X**.`. A project with no
-thread yet shows a greeting, `Make a
+A coordinator message that starts a thread or successfully messages one
+carries a chip for each such thread under it. A chip shows the thread's title
+and its state: a spinner while it works, `!` when it needs the person, `✓` when
+it is ready for review, a check when it is done, and no mark when it is idle
+with no report. The state follows the thread's latest report and its running
+session. Clicking a chip opens that thread in the right pane, except a chip for
+a start that has not returned a thread id, which is not clickable. The bold
+thread name in `The new thread is ready: **X**.` also opens that thread. A chip
+for a messaged thread the project does not list shows its title only: it is not
+clickable and shows no state. A project with no thread yet shows a greeting, `Make a
 plan`, `Add a folder` and `Pick up recent work` starters. The first and third
 fill the composer without sending. `Add a folder` opens the folder picker, adds
 the folder to the project and leaves the composer alone; a failed add shows its

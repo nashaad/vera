@@ -14,6 +14,7 @@ export interface ThreadReport {
 }
 
 export type ThreadGroupId = "working" | "waiting" | "review" | "idle";
+export type ThreadChipState = "running" | "needs_you" | "ready_for_review" | "done" | "idle";
 
 export interface ThreadGroup {
     readonly id: ThreadGroupId;
@@ -127,7 +128,36 @@ export function threadTitleLookup(
     };
 }
 
-// A report names the group when it exists; otherwise the session's own state does.
+// Trap: a running session outranks the last report here; threadGroupId ranks the report first.
+export function threadChipStateFor(status: SessionStatus | undefined, report: ThreadReportStatus | undefined): ThreadChipState {
+    if (status === "working") return "running";
+    switch (report) {
+        case "working": return "running";
+        case "needs_you": return "needs_you";
+        case "ready_for_review": return "ready_for_review";
+        case "done": return "done";
+        case undefined: break;
+    }
+    return status === "waiting" ? "needs_you" : "idle";
+}
+
+// Changes when a listed thread or a chip's own thread row changes state or time, so one report read follows it.
+// A chip's id is included even when the project summary has not listed that thread yet.
+export function threadReportRevision(
+    project: ProjectSummary | undefined,
+    chipIds: readonly string[],
+    row: (id: string) => SessionRow | undefined,
+): string {
+    if (project === undefined) return "";
+    const ids = new Set(projectThreads(project).map((thread) => thread.id));
+    for (const id of chipIds) ids.add(id);
+    return [...ids].map((id) => {
+        const entry = row(id);
+        return `${id}:${entry?.status ?? "none"}:${entry?.updatedAt ?? 0}`;
+    }).join("|");
+}
+
+// Trap: the report outranks the session here; threadChipStateFor ranks a running session first.
 export function threadGroupId(thread: ProjectThread): ThreadGroupId {
     switch (thread.report?.status) {
         case "working": return "working";
