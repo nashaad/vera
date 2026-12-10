@@ -113,7 +113,9 @@ test("@core an app that is too old and cannot be replaced holds the update with 
             says: "is not the Vera desktop app",
         },
     ];
-    for (const item of cases) {
+    // Root writes into a folder whatever its mode, so a read-only folder cannot be refused as root.
+    const rootIgnoresModes = process.getuid?.() === 0;
+    for (const item of cases.filter((candidate) => !(rootIgnoresModes && candidate.name === "a folder that cannot be written"))) {
         await withDesktopUpdate(async (setup) => {
             item.prepare(setup);
             const before = shellLabel(fixtureAppPath(setup.prefix));
