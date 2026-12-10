@@ -2137,49 +2137,62 @@ async function startHostRuntime(
         if (workerSocket !== undefined) {
             await timed("scheduler", () => scheduler!.start());
         }
-        try {
-            annex = await (options.startAnnex ?? startAnnexProcess)({
-                home,
-                hostSocketPath: server.socketPath,
-                extensionCallCredential: annexCredential,
-                extensionDirectories: [
-                    ...new Set(
-                        extensions.contributions().pages().map(
-                            (page) => page.extensionDirectory,
+        // The annex can die while the host runs. It is started again a few times, with growing waits, before the host
+        // gives up and says so. A host that is closing never restarts it.
+        const ANNEX_RESTART_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
+        const launchAnnex = async (attempt: number): Promise<void> => {
+            try {
+                annex = await (options.startAnnex ?? startAnnexProcess)({
+                    home,
+                    hostSocketPath: server.socketPath,
+                    extensionCallCredential: annexCredential,
+                    extensionDirectories: [
+                        ...new Set(
+                            extensions.contributions().pages().map(
+                                (page) => page.extensionDirectory,
+                            ),
                         ),
-                    ),
-                ],
-                ...(options.webRoot === undefined
-                    ? {}
-                    : { assets: options.webRoot }),
-                onExit: (reason) => {
-                    markAnnexFailed(reason);
-                    hostLog({
-                        type: "annex_exited",
-                        health: "annex: failed",
-                        message: reason,
-                    });
-                },
-            });
-            await markAnnexOk(annex.url);
-            if (annex.busyPort !== undefined) {
-                hostLog({
-                    type: "annex_port_busy",
-                    wanted_port: annex.busyPort,
-                    port: annex.port,
+                    ],
+                    ...(options.webRoot === undefined
+                        ? {}
+                        : { assets: options.webRoot }),
+                    onExit: (reason) => {
+                        markAnnexFailed(reason);
+                        hostLog({
+                            type: "annex_exited",
+                            health: "annex: failed",
+                            message: reason,
+                        });
+                        if (closing !== undefined || scratchPruneStopped) return;
+                        const delay = ANNEX_RESTART_DELAYS_MS[attempt];
+                        if (delay === undefined) return;
+                        setTimeout(() => {
+                            if (closing !== undefined || scratchPruneStopped) return;
+                            void launchAnnex(attempt + 1);
+                        }, delay);
+                    },
                 });
+                await markAnnexOk(annex.url);
+                if (annex.busyPort !== undefined) {
+                    hostLog({
+                        type: "annex_port_busy",
+                        wanted_port: annex.busyPort,
+                        port: annex.port,
+                    });
+                }
+            } catch (error) {
+                const reason = error instanceof Error ? error.message : String(error);
+                markAnnexFailed(reason);
+                const entry = {
+                    type: "annex_failed",
+                    health: "annex: failed",
+                    ...hostErrorFields(error),
+                };
+                hostLog(entry);
+                if (startupLog !== hostLog) startupLog(entry);
             }
-        } catch (error) {
-            const reason = error instanceof Error ? error.message : String(error);
-            markAnnexFailed(reason);
-            const entry = {
-                type: "annex_failed",
-                health: "annex: failed",
-                ...hostErrorFields(error),
-            };
-            hostLog(entry);
-            if (startupLog !== hostLog) startupLog(entry);
-        }
+        };
+        await launchAnnex(0);
         publishedSocketPath = server.socketPath;
         sidecars = startSidecarRuntimeIfNeeded({
             sidecars: extensions.contributions().sidecars(),
