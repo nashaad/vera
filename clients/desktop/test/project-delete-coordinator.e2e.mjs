@@ -59,7 +59,17 @@ try {
     await page.waitForSelector('.project-row[title="Crow chart, no coordinator"]', { timeout: LONG_TIMEOUT });
     console.log("project delete e2e: coordinator deleted, project row kept");
 
-    await page.locator(".project-row[data-project]").click();
+    // Open another project's coordinator so the Crow chart row is clicked while a chat is in the center.
+    await page.locator(".project-new-button").click();
+    await page.locator('input[placeholder="Project title"]').fill("Heron chart");
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await page.waitForSelector('.project-row[title="Heron chart"]', { timeout: LONG_TIMEOUT });
+    await page.waitForSelector('main[data-page="session"]', { timeout: LONG_TIMEOUT });
+    console.log("project delete e2e: center shows a session route before the click");
+
+    await page.locator('.project-row[title="Crow chart, no coordinator"]').click();
+    await page.waitForSelector('main[data-page="home"]', { timeout: LONG_TIMEOUT });
+    console.log("project delete e2e: center is Home after the click");
     let panel;
     for (let attempt = 0; attempt < 100 && panel === undefined; attempt += 1) {
         panel = app.windows().find((candidate) => candidate.url().endsWith("/panel.html"));

@@ -105,6 +105,25 @@ export function openProject(
     return true;
 }
 
+export interface ProjectRowOpenHost extends ProjectOpenHost {
+    readonly navigate: (route: Route) => void;
+}
+
+// A project row moves the page to the project: its coordinator's chat, or Home when it has no coordinator.
+// Home has to take the center before the panel opens; a Home route opened while a chat is in the center lands
+// in the right pane, which leaves the session route in place and clears the panel.
+export function openProjectRow(host: ProjectRowOpenHost, project: ProjectSummary, rows: ProjectRowLookup): void {
+    const coordinator = projectCoordinator(project);
+    if (coordinator === undefined) {
+        for (const tab of [...host.layout.panes.center.tabs]) host.dispatch({ type: "closeTab", tab: tab.id });
+        host.navigate({ kind: "home" });
+        openProject(host, project, rows);
+        return;
+    }
+    openProject(host, project, rows);
+    host.navigate({ kind: "session", agentId: coordinator.id, title: project.title });
+}
+
 // A thread opens its chat beside the coordinator; the center never leaves the coordinator.
 export function openProjectThread(
     host: ProjectOpenHost, project: ProjectSummary, thread: ProjectSessionRef, rows: ProjectRowLookup,

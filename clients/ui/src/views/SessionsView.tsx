@@ -21,12 +21,12 @@ import { useRouter } from "../pages/router.tsx";
 import { ProjectsGroup, PinnedProjects, PinnedProjectsSection, type ProjectsViewProps } from "../projects/ProjectsGroup.tsx";
 import { NewProjectDialog } from "../projects/NewProjectDialog.tsx";
 import { latestHomeRoute } from "../projects/create.ts";
-import { openProject, openProjectThread } from "../projects/open.ts";
+import { openProject, openProjectRow as openProjectRowIn, openProjectThread } from "../projects/open.ts";
 import { useProjectNames } from "../projects/names.ts";
 import { ownershipStamp, useOwnedSessions } from "../projects/owned.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
 import { collapseProjects, ensurePinnedProjects, pinnedProjectList, reloadProjectsOnExpand, requestFocusProjectsReload, requestProjectsReload, useProjects } from "../projects/store.ts";
-import { newestProjectId, projectCoordinator, projectRowFor, projectSessionIds, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
+import { newestProjectId, projectRowFor, projectSessionIds, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { usePaneContextProvider } from "../workbench/pane-context.tsx";
@@ -470,11 +470,7 @@ export function SessionsView({ visible }: ViewProps) {
     const openContext = useRef({ rows: projectRows });
     openContext.current = { rows: projectRows };
     const openProjectRow = useCallback((project: Parameters<typeof openProject>[1]) => {
-        openProject(workbench, project, openContext.current.rows);
-        const coordinator = projectCoordinator(project);
-        // A project with no coordinator opens its panel over Home instead of a chat.
-        if (coordinator !== undefined) router.navigate({ kind: "session", agentId: coordinator.id, title: project.title });
-        else router.navigate({ kind: "home" });
+        openProjectRowIn({ layout: workbench.layout, dispatch: workbench.dispatch, navigate: router.navigate }, project, openContext.current.rows);
     }, [workbench, router]);
     const openThreadRow = useCallback((project: Parameters<typeof openProjectThread>[1], thread: Parameters<typeof openProjectThread>[2]) => {
         openProjectThread(workbench, project, thread, openContext.current.rows);

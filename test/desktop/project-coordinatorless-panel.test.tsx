@@ -5,11 +5,12 @@ import { act, useCallback, useRef, useState } from "react";
 import { chatTabs } from "../../clients/ui/src/chat/store.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { resolveLayout } from "../../clients/ui/src/layout/resolve.ts";
-import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
+import { RouterProvider, useRouter } from "../../clients/ui/src/pages/router.tsx";
+import { currentRoute, type Route } from "../../clients/ui/src/pages/routes.ts";
 import type { ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 import { ProjectViewSync } from "../../clients/ui/src/projects/ProjectViewSync.tsx";
 import { ProjectPanel, ProjectTabButtons } from "../../clients/ui/src/projects/ProjectPane.tsx";
-import { openProject } from "../../clients/ui/src/projects/open.ts";
+import { openProject, openProjectRow } from "../../clients/ui/src/projects/open.ts";
 import { clearProjectView, followedProjectThread, useProjectPanel, useProjectView } from "../../clients/ui/src/projects/selection.ts";
 import { resetProjects } from "../../clients/ui/src/projects/store.ts";
 import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
@@ -52,11 +53,12 @@ function PanelProbe() {
 
 interface Mounted {
     readonly host: () => Parameters<typeof openProject>[0];
+    readonly navigate: () => (route: Route) => void;
     readonly state: () => WorkbenchState;
     readonly close: () => Promise<void>;
 }
 
-async function mountPanel(): Promise<Mounted> {
+async function mountPanel(options: { readonly start?: WorkbenchState } = {}): Promise<Mounted> {
     const window = new Window({ url: "https://example.test/" });
     const globals: Record<string, unknown> = {
         window,
@@ -84,6 +86,8 @@ async function mountPanel(): Promise<Mounted> {
     } });
     const contributions = new ContributionRegistry();
     registerCoreContributions(contributions);
+    // A project's center holds one tab, and a route opened from one can land in the right pane.
+    contributions.setCenterTabs({ max: 4, projectMax: 1, inProject: true });
     const registry = contributions.snapshot();
     const commands = new CommandRegistry();
     const environment = {
@@ -94,8 +98,14 @@ async function mountPanel(): Promise<Mounted> {
     } as unknown as ViewEnvironment;
     let latest: WorkbenchApi | undefined;
     let latestState: WorkbenchState | undefined;
+    let latestNavigate: ((route: Route) => void) | undefined;
+    // The row handler needs the router's navigate, which only exists below RouterProvider.
+    function NavigateProbe() {
+        latestNavigate = useRouter().navigate;
+        return null;
+    }
     function Fixture() {
-        const [state, setState] = useState(initialWorkbenchState());
+        const [state, setState] = useState(options.start ?? initialWorkbenchState());
         const current = useRef(state);
         const get = useCallback(() => current.current, []);
         const propose = useCallback((action: WorkbenchAction) =>
@@ -118,6 +128,7 @@ async function mountPanel(): Promise<Mounted> {
             <RouterProvider commands={commands} loaded workbench={state} restoredSessionId={undefined}
                 dispatchWorkbench={dispatch} getWorkbench={get} proposeWorkbench={propose}>
                 <ViewEnvContext.Provider value={environment}>
+                    <NavigateProbe />
                     <ProjectViewSync />
                     <PanelProbe />
                 </ViewEnvContext.Provider>
@@ -134,6 +145,10 @@ async function mountPanel(): Promise<Mounted> {
             get layout() { return latest!.layout; },
             dispatch: (action) => latest!.dispatch(action),
         }),
+        navigate: () => {
+            if (latestNavigate === undefined) throw new Error("The router did not render.");
+            return latestNavigate;
+        },
         state: () => latestState!,
         async close() {
             await act(async () => root.unmount());
@@ -151,6 +166,26 @@ async function flush(ms: number): Promise<void> {
         await new Promise((resolve) => setTimeout(resolve, ms));
     });
 }
+
+test("@core a coordinatorless project row opens its panel over Home from a session route", async () => {
+    const start = initialWorkbenchState(undefined, { kind: "session", agentId: "elsewhere", title: "Elsewhere" });
+    expect(currentRoute(start.router)).toMatchObject({ kind: "session" });
+    const mounted = await mountPanel({ start });
+    try {
+        await act(async () => {
+            openProjectRow({ ...mounted.host(), navigate: mounted.navigate() }, orphan, new Map());
+        });
+        await flush(30);
+        expect(currentRoute(mounted.state().router)).toEqual({ kind: "home" });
+        const center = mounted.state().layout.panes.center;
+        const active = center.tabs.find((tab) => tab.id === center.active);
+        expect(active?.route).toEqual({ kind: "home" });
+        expect(document.querySelector("[data-project-tab=\"threads\"]")).not.toBeNull();
+        expect(document.querySelector("[data-project-tab=\"context\"]")).not.toBeNull();
+    } finally {
+        await mounted.close();
+    }
+});
 
 test("@core a project without a coordinator keeps its panel and opens a thread", async () => {
     const mounted = await mountPanel();
