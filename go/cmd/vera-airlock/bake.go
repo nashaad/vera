@@ -22,6 +22,8 @@ sed -i 's|http://|https://|g' /etc/apt/sources.list.d/*.sources /etc/apt/sources
 apt-get update -q
 apt-get install -y -q --no-install-recommends \
   iptables git ripgrep ca-certificates curl jq less procps file xz-utils unzip python3
+# Nothing in the image phones home on its own.
+apt-get purge -y -q snapd ubuntu-pro-client motd-news-config >/dev/null 2>&1 || true
 id -u vera >/dev/null 2>&1 || useradd -m -u 1001 -s /bin/bash vera
 passwd -l vera
 # Nothing for the tool user in sudoers, now or later.
