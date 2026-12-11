@@ -718,8 +718,8 @@ Nine views ship with the app:
   can return a list with last-known rows when a session process does not answer in
   time.
 
-  A session's title is its name, whether you gave it or Vera's automatic titles
-  did, or else the start of its first prompt, the same as in the terminal UI.
+  A session's title is its name, whether you gave it or the session's model
+  did after the first turn, or else the start of its first prompt, the same as in the terminal UI.
   Only a session with neither shows its generated name, such as
   `swift-stone:d14d`. The row and the window's title bar follow a rename within
   the sidebar's three-second refresh, without another turn. The title bar and

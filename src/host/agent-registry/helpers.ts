@@ -64,7 +64,7 @@ import type {
     RunHeadlessLoopData,
     RunHeadlessLoopServices,
 } from "../../engine/loop-services.ts";
-import { createRoutedCompletionService } from "../../engine/completion-service.ts";
+import { createRoutedCompletionService, type CompletionResult } from "../../engine/completion-service.ts";
 import {
     BUNDLED_COMPACTION_STRATEGIES,
     bindCompaction,
@@ -393,6 +393,41 @@ export function reviewerDefaultOf(
         primary: { ...primary },
         ...(fallback === undefined ? {} : { fallback: { ...fallback } }),
     };
+}
+
+export interface RoutedOneshotRequest {
+    readonly provider?: string;
+    readonly model: string;
+    readonly reasoningEffort?: string;
+    readonly systemPrompt?: string;
+    readonly messages: readonly OneshotMessage[];
+    readonly maxTokens?: number;
+}
+
+export function routedOneshot(
+    adapter: ModelAdapter,
+    request: RoutedOneshotRequest,
+    signal: AbortSignal,
+): Promise<CompletionResult> {
+    const complete = createRoutedCompletionService(adapter, {
+        models: [{
+            model: request.model,
+            ...(request.provider === undefined
+                ? {}
+                : { provider: request.provider }),
+            ...(request.reasoningEffort !== undefined
+                    && isModelReasoningEffort(request.reasoningEffort)
+                ? { reasoningEffort: request.reasoningEffort }
+                : {}),
+        }],
+    });
+    return complete({
+        systemPrompt: request.systemPrompt ?? "",
+        messages: request.messages.map((message) => oneshotModelMessage(message)),
+        ...(request.maxTokens === undefined
+            ? {}
+            : { maxTokens: request.maxTokens }),
+    }, signal);
 }
 
 export function oneshotModelMessage(message: OneshotMessage): ModelMessage {

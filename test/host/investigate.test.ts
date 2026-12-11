@@ -124,7 +124,7 @@ async function openVoyage(
         }),
     };
     const registry = new AgentRegistry(registryOptions);
-    await registry.create({ id: "parent", workspace: root, sessionPath: parentPath });
+    await registry.create({ id: "parent", title: "Parent", workspace: root, sessionPath: parentPath });
     await registry.agents.get("parent")!.store.materialize();
     if (options.missingExplorer === true) {
         registry.agents.get("parent")!.spawnSubagent = async () => ({ ok: false, error: "No agent named explorer" });

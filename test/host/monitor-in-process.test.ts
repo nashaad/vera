@@ -12,6 +12,7 @@ import { ProcessObservationCoordinator } from "../../src/host/process-observatio
 import { emptyUsage, type AssistantMessage } from "../../src/model/types.ts";
 import { defaultInboxPath } from "../../src/store/inbox.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
+import { skipTitles } from "../support/skip-titles.ts";
 import { socketTest } from "../support/socket-probe.ts";
 
 socketTest("@core a detached conversation receives and acts on its monitored command outcome", async () => {
@@ -21,7 +22,7 @@ socketTest("@core a detached conversation receives and acts on its monitored com
         toolCall(), text("Crow is watching."), text("Crow saw the map."), text("Crow is ready again."),
     ]);
     const host = await startResidentHost({
-        home, inProcessWorker: true, createAdapter: () => adapter,
+        home, inProcessWorker: true, createAdapter: () => skipTitles(adapter),
         config: { schema_version: 1, provider: "openrouter", model: "faux/test", approval_mode: "auto" },
     });
     let client: AttachedAgentClient | undefined;
@@ -71,7 +72,7 @@ socketTest("@core a lost start acknowledgement wakes the owner and leaves the ne
     let client: AttachedAgentClient | undefined;
     try {
         host = await startResidentHost({
-            home, inProcessWorker: true, createAdapter: () => adapter,
+            home, inProcessWorker: true, createAdapter: () => skipTitles(adapter),
             config: { schema_version: 1, provider: "openrouter", model: "faux/test", approval_mode: "auto" },
         });
         const owner = await createAgentThroughHost(host.server.socketPath, home);
@@ -111,7 +112,7 @@ socketTest("@core failed outcome admission is visible and replayed after restart
         toolCall(), text("Crow is watching."), text("Crow saw the map."), text("Crow is ready again."),
     ]);
     const options = {
-        home, inProcessWorker: true, createAdapter: () => adapter,
+        home, inProcessWorker: true, createAdapter: () => skipTitles(adapter),
         config: { schema_version: 1 as const, provider: "openrouter", model: "faux/test", approval_mode: "auto" as const },
     };
     let host: Awaited<ReturnType<typeof startResidentHost>> | undefined;

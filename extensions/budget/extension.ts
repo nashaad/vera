@@ -77,7 +77,7 @@ export function activate(vera: VeraExtensionApi): void {
                         output.push({ type: "done", message: stoppedMessage("Stopped at budget.") });
                         return;
                     }
-                } else {
+                } else if (context.purpose === "turn") {
                     update = budgets.reminder(context.sessionId, cost, true);
                     if (update !== undefined) context.notice?.(update);
                 }

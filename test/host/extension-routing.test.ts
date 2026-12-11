@@ -64,6 +64,10 @@ socketTest("host extensions reach the session owner before and after a move", as
         const registry = host.registry;
         const session = await registry.create({ workspace: home });
         const entry = registry.agents.get(session.id)!;
+        const request = (name: string, payload: JsonValue, signal = new AbortController().signal) =>
+            host!.extensions.handleRequest("test.route", name, payload, signal);
+        const title = { id: session.id, title: "Crow map" };
+        expect(await request("title", title)).toBe("set");
         client = await attachAgent({ socketPath: host.server.socketPath, agentId: session.id });
         expect((await client.receive()).type).toBe("history");
         await client.send({ type: "prompt", content: "Where is the map?" });
@@ -72,10 +76,6 @@ socketTest("host extensions reach the session owner before and after a move", as
         client = undefined;
         await waitUntil(() => !session.attached && registry.deliveryTasks.size === 0);
 
-        const request = (name: string, payload: JsonValue, signal = new AbortController().signal) =>
-            host!.extensions.handleRequest("test.route", name, payload, signal);
-        const title = { id: session.id, title: "Crow map" };
-        expect(await request("title", title)).toBe("set");
         expect(await request("title", title)).toBe("named");
         const beforeAsk = await request("ask", { id: session.id, question: "What did the crow find?" });
         const beforeInvestigation = await request("investigate", { id: session.id, question: "Find the map." });

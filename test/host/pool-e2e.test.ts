@@ -24,12 +24,12 @@ socketAndLoopbackTest("a real worker serves sessions and preserves an existing o
     let modelLists = 0;
     const stub = Bun.serve({
         hostname: "127.0.0.1", port: 0,
-        fetch(request) {
+        async fetch(request) {
             if (!new URL(request.url).pathname.endsWith("/chat/completions")) {
                 modelLists += 1;
                 return new Response("not found", { status: 404 });
             }
-            turns += 1;
+            if (!(await request.text()).includes("Write a title for this conversation")) turns += 1;
             const body = [
                 'data: {"id":"x","object":"chat.completion.chunk","model":"stub-model","choices":[{"index":0,"delta":{"role":"assistant","content":"The crow found the map."},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}',
                 "", "data: [DONE]", "",
@@ -424,6 +424,13 @@ socketAndLoopbackTest("extension calls cross the process boundary and blocked mo
         workerPid = (await requestHostIdentity(location.socket_path))!.pid;
         const hostSession = await host.registry.create({ workspace: home });
         const path = host.registry.agents.get(hostSession.id)!.store.path;
+        const invoke = (name: string, id: string, question = "Where is the map?", signal = new AbortController().signal) =>
+            host!.extensions.handleRequest("test.route", name, { id, question, title: "Crow map", text: "Message from the lookout." }, signal);
+        const fromWorker = (name: string, question: string, signal = new AbortController().signal) =>
+            requestExtensionThroughHost(location.socket_path, "test.route", name,
+                { id: hostSession.id, question, title: "Host map", text: "Message from the lookout." }, signal);
+        expect(await invoke("title", worker.id)).toBe("set");
+        expect(await fromWorker("title", "unused")).toBe("set");
         for (const id of [hostSession.id, worker.id]) {
             client = await attachAgent({ socketPath: socket, agentId: id });
             expect((await client.receive()).type).toBe("history");
@@ -434,9 +441,6 @@ socketAndLoopbackTest("extension calls cross the process boundary and blocked mo
             client = undefined;
         }
         await waitFor(() => !hostSession.attached);
-        const invoke = (name: string, id: string, question = "Where is the map?", signal = new AbortController().signal) =>
-            host!.extensions.handleRequest("test.route", name, { id, question, title: "Crow map", text: "Message from the lookout." }, signal);
-        expect(await invoke("title", worker.id)).toBe("set");
         expect(await invoke("ask", worker.id)).toMatchObject({ text: "The crow found the map." });
         expect(await invoke("investigate", worker.id)).toMatchObject({ outcome: "answered", text: "The crow found the map." });
         expect(await invoke("send", worker.id)).toBe("queued");
@@ -456,10 +460,6 @@ socketAndLoopbackTest("extension calls cross the process boundary and blocked mo
         }
         expect(await invoke("ask", worker.id)).toMatchObject({ text: "The crow found the map." });
 
-        const fromWorker = (name: string, question: string, signal = new AbortController().signal) =>
-            requestExtensionThroughHost(location.socket_path, "test.route", name,
-                { id: hostSession.id, question, title: "Host map", text: "Message from the lookout." }, signal);
-        expect(await fromWorker("title", "unused")).toBe("set");
         for (const name of ["ask", "investigate"] as const) {
             const phrase = `cancel ${name} at the host`;
             const hold = { started: deferred(), aborted: deferred(), release: deferred() };

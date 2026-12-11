@@ -55,10 +55,11 @@ socketAndLoopbackTest("@core cold boot recovers optional config in a process wor
     let terminalClient: ReturnType<typeof Bun.spawn> | undefined;
     const stub = Bun.serve({
         hostname: "127.0.0.1", port: 0,
-        fetch(request) {
+        async fetch(request) {
             if (!new URL(request.url).pathname.endsWith("/chat/completions")) return new Response("not found", { status: 404 });
-            requests += 1;
-            const call = requests === 1;
+            const titling = (await request.clone().text()).includes("Write a title for this conversation");
+            if (!titling) requests += 1;
+            const call = !titling && requests === 1;
             const delta = call ? {
                 role: "assistant", tool_calls: [
                     { index: 0, id: "blocked", type: "function", function: { name: "bash", arguments: JSON.stringify({ command: `echo bad > ${blockedPath}` }) } },

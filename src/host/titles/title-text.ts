@@ -1,5 +1,9 @@
-import type { VeraExtensionOneshotMessage } from "../../src/sdk/extensions.ts";
-import type { TurnFinishedHookPayload } from "../../src/sdk/hooks.ts";
+import type { TurnFinishedHookPayload } from "../../sdk/hooks.ts";
+
+export interface TitleMessage {
+    readonly role: "user" | "assistant";
+    readonly text: string;
+}
 
 export const TITLE_PROMPT =
     "Write a title for this conversation in six words or fewer. Reply with the title only: no quotes, no trailing punctuation.";
@@ -17,7 +21,7 @@ export function wantsTitle(payload: TurnFinishedHookPayload): boolean {
 
 export function titleMessages(
     payload: TurnFinishedHookPayload,
-): readonly VeraExtensionOneshotMessage[] {
+): readonly TitleMessage[] {
     const parts = [`User:\n${payload.prompt.trim().slice(0, MAX_PROMPT_CHARS)}`];
     const reply = payload.reply.trim();
     if (reply.length > 0) {

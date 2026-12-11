@@ -51,7 +51,7 @@ test("@core a process notice waits for a busy turn and passes an unanswered inbo
     });
     const path = join(home, "crow-owner.jsonl");
     try {
-        const owner = await registry.create({ id: "crow-owner", workspace: home, sessionPath: path });
+        const owner = await registry.create({ id: "crow-owner", title: "Crow", workspace: home, sessionPath: path });
         const attachment = owner.attach();
         await attachment.receive();
         attachment.send({ type: "prompt", content: "Keep working on the map." });

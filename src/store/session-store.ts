@@ -1536,6 +1536,11 @@ export class SessionStore {
         return entry === undefined ? undefined : entry.origin ?? "user";
     }
 
+    // True once any name was set, including a rename that cleared it.
+    hasNameEntry(): boolean {
+        return this.projection.nameEntries.length > 0;
+    }
+
     name(): string | undefined {
         return this.projection.nameEntries.at(-1)?.name ?? undefined;
     }

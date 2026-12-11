@@ -106,7 +106,7 @@ test.each(["async_subagent", "subagent"] as const)("@core %s uses its host-known
                 }, 80);
             },
         };
-        const parent = await worker.registry.create({ workspace: home });
+        const parent = await worker.registry.create({ title: "Crow", workspace: home });
         router.observe("w0", [await sessionEndpoint(worker).resident(parent.id) as NonNullable<Awaited<ReturnType<ReturnType<typeof sessionEndpoint>["resident"]>>>]);
         const attachment = parent.attach();
         try {

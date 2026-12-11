@@ -24,10 +24,11 @@ socketAndLoopbackTest("@core pooled lists refresh background counts before retur
     let suppressRoster = false;
     const stub = Bun.serve({
         hostname: "127.0.0.1", port: 0,
-        fetch() {
-            requestNumber += 1;
+        async fetch(request) {
+            const titling = (await request.clone().text()).includes("Write a title for this conversation");
+            if (!titling) requestNumber += 1;
             let delta: Record<string, unknown>;
-            if (requestNumber === 1 || requestNumber === 3 || requestNumber === 5) {
+            if (!titling && (requestNumber === 1 || requestNumber === 3 || requestNumber === 5)) {
                 const starting = requestNumber !== 3;
                 const command = starting
                     ? `echo $$ > '${processPidPath}'; exec sleep 60`
