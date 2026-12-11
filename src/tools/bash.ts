@@ -6,9 +6,11 @@ import {
     type ManagedProcessRunResult,
     type ManagedProcessScope,
 } from "./process-runtime.ts";
+import type { ToolRuntime } from "./runtime.ts";
 import type { RegisteredTool, ToolOutput } from "./types.ts";
 
 export const bashTool: RegisteredTool = {
+    placement: "vm",
     definition: {
         name: "bash",
         description: "Run a shell command in the current working directory.",
@@ -86,7 +88,7 @@ export async function runBash(
     return bashOutput(result);
 }
 
-function parseYieldAfter(value: unknown): number {
+export function parseYieldAfter(value: unknown): number {
     if (value === undefined) return DEFAULT_BASH_YIELD_MS;
     if (
         typeof value !== "number"
@@ -99,6 +101,35 @@ function parseYieldAfter(value: unknown): number {
         );
     }
     return Math.round(value * 1_000);
+}
+
+/**
+ * Runs a bash call through a direct argv instead of the host shell, as a
+ * managed process, so yield, background and kill work the same. Airlock uses
+ * this to run the command inside the VM. The child gets only PATH and the
+ * passed variables, never the host environment.
+ */
+export async function runBashArgv(
+    command: string,
+    argv: readonly string[],
+    context: ToolRuntime,
+    env: Readonly<Record<string, string>>,
+    yieldAfterMs: number,
+    signal: AbortSignal,
+): Promise<ToolOutput> {
+    signal.throwIfAborted();
+    const sandbox = context.sandboxIdentity();
+    const result = await context.processes.run({
+        command,
+        argv,
+        cwd: context.workspace,
+        env: { PATH: process.env.PATH ?? "", ...env },
+        signal,
+        yieldAfterMs,
+        interactive: false,
+        ...(sandbox === undefined ? {} : { sandbox }),
+    });
+    return bashOutput(result);
 }
 
 function bashOutput(result: ManagedProcessRunResult): ToolOutput {

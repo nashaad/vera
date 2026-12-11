@@ -107,6 +107,12 @@ export interface ManagedProcessRunOptions {
     readonly interactive: boolean;
     readonly sandbox?: SandboxCommandIdentity;
     readonly observation?: ManagedProcessObservation;
+    /**
+     * Spawn this argv instead of `bash -lc command`, with no host sandbox
+     * around it. Only for a command that runs somewhere else entirely, such
+     * as an Airlock client whose command runs inside the VM.
+     */
+    readonly argv?: readonly string[];
 }
 
 /** Host-owned callbacks, including the loss of one child executor. */
@@ -354,7 +360,9 @@ export class ManagedProcessRegistry {
 
         // Allocate before spawn: an allocator failure must not leave an unregistered child that no caller can address.
         const processId = this.uniqueId();
-        const preparation = await this.prepareSandbox(options, processId);
+        const preparation: SandboxPreparation = options.argv === undefined
+            ? await this.prepareSandbox(options, processId)
+            : {};
         if (preparation.refusal !== undefined) {
             return { kind: "rejected", reason: preparation.refusal };
         }
@@ -371,17 +379,18 @@ export class ManagedProcessRegistry {
                 reason: `Process observation limit reached (${this.maxRetainedPerOwner} awaiting settlement for this session).`,
             };
         }
-        const windowsBash = this.spawnPlatform === "win32" && prepared === undefined
+        const direct = options.argv !== undefined;
+        const windowsBash = this.spawnPlatform === "win32" && prepared === undefined && !direct
             ? this.windowsBash ?? resolveWindowsBash(this.spawnPlatform, options.env)
             : undefined;
-        if (this.spawnPlatform === "win32" && prepared === undefined && windowsBash === undefined) {
+        if (this.spawnPlatform === "win32" && prepared === undefined && !direct && windowsBash === undefined) {
             return { kind: "rejected", reason: "Git for Windows is needed to run shell commands." };
         }
         // Record the spawn identity after potentially slow sandbox preparation.
         const identityStartedAt = new Date().toISOString();
         const subprocess = (() => {
             try {
-                if (this.spawnPlatform === "win32" && prepared === undefined) {
+                if (this.spawnPlatform === "win32" && prepared === undefined && !direct) {
                     return this.spawn([windowsBash!, "-lc", options.command], {
                         ...backgroundWindowsSpawnOptions(this.spawnPlatform),
                         cwd: options.cwd,
@@ -393,9 +402,11 @@ export class ManagedProcessRegistry {
                     });
                 }
                 return this.spawn(
-                    prepared === undefined
-                        ? ["bash", "-lc", options.command]
-                        : [...prepared.argv],
+                    options.argv !== undefined
+                        ? [...options.argv]
+                        : prepared === undefined
+                            ? ["bash", "-lc", options.command]
+                            : [...prepared.argv],
                     {
                         ...backgroundWindowsSpawnOptions(this.spawnPlatform),
                         cwd: options.cwd,

@@ -1,6 +1,7 @@
 import type { RegisteredTool } from "./types.ts";
 
 export const closeSubagentTool: RegisteredTool = {
+    placement: "internal",
     invocation: "top_level",
     parallel: true,
     effectType: "close_subagent",

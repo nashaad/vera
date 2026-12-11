@@ -1,6 +1,7 @@
 import type { RegisteredTool } from "./types.ts";
 
 export const agentInboxTool: RegisteredTool = {
+    placement: "internal",
     effectType: "agent_inbox",
     permissionOperation: "agent.inbox",
     definition: {

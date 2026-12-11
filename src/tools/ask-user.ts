@@ -7,6 +7,7 @@ const MIN_CHOICES = 2;
 const MAX_CHOICES = 9;
 
 export const askUserTool: RegisteredTool = {
+    placement: "internal",
     requiresUserInteraction: true,
     definition: {
         name: "ask_user",

@@ -2,6 +2,7 @@ import type { RegisteredTool } from "./types.ts";
 import { spawnModelChoice } from "./spawn-model-choice.ts";
 
 export const subagentTool: RegisteredTool = {
+    placement: "internal",
     parallel: true,
     effectType: "spawn_subagent",
     permissionOperation: "agent.spawn",

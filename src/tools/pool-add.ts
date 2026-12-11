@@ -3,6 +3,7 @@ import type { RegisteredTool } from "./types.ts";
 const MAX_MODELS = 8;
 
 export const poolAddTool: RegisteredTool = {
+    placement: "internal",
     effectType: "pool_add",
     permissionOperation: "pool.add",
     definition: {

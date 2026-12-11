@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { stderr, stdout } from "node:process";
 import { createInterface } from "node:readline/promises";
 
@@ -484,6 +484,26 @@ export async function runCli(
             errorOutput.write(
                 `vera: ${error instanceof Error ? error.message : String(error)}\n`,
             );
+            return 1;
+        }
+    }
+
+    if (args[0] === "install" && args[1] === "airlock") {
+        const { installAirlock, parseInstallAirlockArgs } = await import("../../src/airlock/install.ts");
+        const parsed = parseInstallAirlockArgs(args.slice(2));
+        if ("error" in parsed) {
+            errorOutput.write(`${parsed.error}\n`);
+            return 1;
+        }
+        try {
+            await installAirlock({
+                ...parsed,
+                root: resolve(import.meta.dir, "..", ".."),
+                report: (line) => output.write(`${line}\n`),
+            });
+            return 0;
+        } catch (error) {
+            errorOutput.write(`Airlock install failed: ${error instanceof Error ? error.message : String(error)}\n`);
             return 1;
         }
     }

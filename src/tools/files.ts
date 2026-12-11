@@ -11,6 +11,7 @@ export const READ_MAX_LINES = 1000;
 const BINARY_PROBE_BYTES = 8 * 1024;
 
 export const readTool: RegisteredTool = {
+    placement: "vm",
     permissionInputs: [{ field: "path", kind: "path", verb: "read" }],
     definition: {
         name: "read",
@@ -67,47 +68,58 @@ export const readTool: RegisteredTool = {
         }
 
         const text = size === 0 ? "" : await file.text();
-        const lines = text.split("\n");
-        const totalLines = text === ""
-            ? 0
-            : lines.length - (text.endsWith("\n") ? 1 : 0);
-
-        if (totalLines === 0) {
-            context.recordFileSnapshot(safePath, text);
-            return { kind: "output", output: "", isError: false };
-        }
-        if (offset > totalLines) {
-            return {
-                kind: "output",
-                output: `Offset ${offset} is past the end of ${path} `
-                    + `(${totalLines} line${totalLines === 1 ? "" : "s"}).`,
-                isError: true,
-            };
-        }
-
-        const start = offset - 1;
-        const end = Math.min(start + limit, totalLines);
-        const page = lines.slice(start, end);
-        const reachesEnd = end === totalLines;
-        if (reachesEnd) {
-            context.recordFileSnapshot(safePath, text);
-        }
-
-        const numbered = page
-            .map((line, index) => `${start + index + 1}\t${line}`)
-            .join("\n");
-        const footer = reachesEnd
-            ? `[vera] Showing lines ${start + 1}-${end} of ${totalLines}.`
-            : `[vera] Showing lines ${start + 1}-${end} of ${totalLines}. `
-                + `Use offset=${end + 1} to continue. Editing this file needs `
-                + "a read through its last line first.";
-        return {
-            kind: "output",
-            output: `${numbered}\n${footer}`,
-            isError: false,
-        };
+        const page = formatReadPage(text, path, offset, limit);
+        if (page.reachesEnd) context.recordFileSnapshot(safePath, text);
+        return { kind: "output", output: page.output, isError: page.isError };
     },
 };
+
+export interface ReadPage {
+    readonly output: string;
+    readonly isError: boolean;
+    /** The page reaches the last line, so the read counts for a later edit. */
+    readonly reachesEnd: boolean;
+}
+
+/** Formats one page of a text file the way the read tool shows it. */
+export function formatReadPage(
+    text: string,
+    path: string,
+    offset: number,
+    limit: number,
+): ReadPage {
+    const lines = text.split("\n");
+    const totalLines = text === ""
+        ? 0
+        : lines.length - (text.endsWith("\n") ? 1 : 0);
+
+    if (totalLines === 0) {
+        return { output: "", isError: false, reachesEnd: true };
+    }
+    if (offset > totalLines) {
+        return {
+            output: `Offset ${offset} is past the end of ${path} `
+                + `(${totalLines} line${totalLines === 1 ? "" : "s"}).`,
+            isError: true,
+            reachesEnd: false,
+        };
+    }
+
+    const start = offset - 1;
+    const end = Math.min(start + limit, totalLines);
+    const page = lines.slice(start, end);
+    const reachesEnd = end === totalLines;
+
+    const numbered = page
+        .map((line, index) => `${start + index + 1}\t${line}`)
+        .join("\n");
+    const footer = reachesEnd
+        ? `[vera] Showing lines ${start + 1}-${end} of ${totalLines}.`
+        : `[vera] Showing lines ${start + 1}-${end} of ${totalLines}. `
+            + `Use offset=${end + 1} to continue. Editing this file needs `
+            + "a read through its last line first.";
+    return { output: `${numbered}\n${footer}`, isError: false, reachesEnd };
+}
 
 async function binaryRefusal(
     file: ReturnType<typeof Bun.file>,
@@ -120,6 +132,17 @@ async function binaryRefusal(
     const probe = new Uint8Array(
         await file.slice(0, Math.min(size, BINARY_PROBE_BYTES)).arrayBuffer(),
     );
+    return utf8Refusal(probe, path, size);
+}
+
+/** The refusal for bytes that are not UTF-8 text, judged on a leading probe. */
+export function utf8Refusal(
+    bytes: Uint8Array,
+    path: string,
+    size: number,
+): string | undefined {
+    if (size === 0) return undefined;
+    const probe = bytes.subarray(0, Math.min(bytes.length, BINARY_PROBE_BYTES));
     const decodable = probe.includes(0)
         ? false
         : isDecodableUtf8(probe, probe.length < size);
@@ -148,7 +171,7 @@ function isDecodableUtf8(probe: Uint8Array, partial: boolean): boolean {
     }
 }
 
-function optionalInteger(
+export function optionalInteger(
     input: Readonly<Record<string, unknown>>,
     field: string,
     minimum: number,
@@ -170,6 +193,7 @@ function optionalInteger(
 }
 
 export const writeTool: RegisteredTool = {
+    placement: "vm",
     permissionInputs: [{ field: "path", kind: "path", verb: "write" }],
     definition: {
         name: "write",
@@ -432,7 +456,7 @@ function isErrorCode(value: unknown, code: string): boolean {
         && value.code === code;
 }
 
-function requiredString(
+export function requiredString(
     input: Readonly<Record<string, unknown>>,
     field: string,
     tool: string,

@@ -2,7 +2,7 @@ import { resolveReadPath } from "./files.ts";
 import type { ToolRuntime } from "./runtime.ts";
 import type { RegisteredTool, ToolExecutionResult } from "./types.ts";
 
-interface TextEdit {
+export interface TextEdit {
     readonly oldString: string;
     readonly newString: string;
 }
@@ -17,6 +17,7 @@ interface MatchResult {
 }
 
 export const editTool: RegisteredTool = {
+    placement: "vm",
     permissionInputs: [{ field: "path", kind: "path", verb: "write" }],
     definition: {
         name: "edit",
@@ -44,12 +45,39 @@ export const editTool: RegisteredTool = {
         },
     },
     execute(input, runtime): Promise<ToolExecutionResult> {
-        assertTopLevelEditFields(input);
-        const path = requiredString(input, "path");
-        const edits = parseEdits(input.edits);
+        const { path, edits } = parseEditInput(input);
         return editFileInWorkspace(runtime, path, edits);
     },
 };
+
+/** Checks the edit tool's input and returns its path and edits. */
+export function parseEditInput(
+    input: Readonly<Record<string, unknown>>,
+): { readonly path: string; readonly edits: readonly TextEdit[] } {
+    assertTopLevelEditFields(input);
+    return { path: requiredString(input, "path"), edits: parseEdits(input.edits) };
+}
+
+/** Applies exact-match edits in order; each must match exactly once. */
+export function applyTextEdits(
+    originalContent: string,
+    edits: readonly TextEdit[],
+    requestedPath: string,
+): string {
+    let editedContent = originalContent;
+    for (const [index, edit] of edits.entries()) {
+        const match = findExactMatches(editedContent, edit.oldString);
+        if (match.count !== 1) {
+            throw new Error(
+                `edits[${index}].old_string matched ${match.count} times in ${requestedPath}; expected exactly 1`,
+            );
+        }
+        editedContent = editedContent.slice(0, match.index)
+            + edit.newString
+            + editedContent.slice(match.index + edit.oldString.length);
+    }
+    return editedContent;
+}
 
 async function editFileInWorkspace(
     runtime: ToolRuntime,
@@ -62,18 +90,7 @@ async function editFileInWorkspace(
         runtime.assertFreshFileSnapshot(path, originalContent, requestedPath);
         await runtime.stashPreimage(path, originalContent);
 
-        let editedContent = originalContent;
-        for (const [index, edit] of edits.entries()) {
-            const match = findExactMatches(editedContent, edit.oldString);
-            if (match.count !== 1) {
-                throw new Error(
-                    `edits[${index}].old_string matched ${match.count} times in ${requestedPath}; expected exactly 1`,
-                );
-            }
-            editedContent = editedContent.slice(0, match.index)
-                + edit.newString
-                + editedContent.slice(match.index + edit.oldString.length);
-        }
+        const editedContent = applyTextEdits(originalContent, edits, requestedPath);
 
         await Bun.write(path, editedContent);
         runtime.recordFileSnapshot(path, editedContent);

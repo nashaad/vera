@@ -3,6 +3,7 @@ import type { RegisteredTool } from "./types.ts";
 export const MAX_PEER_MESSAGE_BYTES = 16 * 1024;
 
 export const agentSendTool: RegisteredTool = {
+    placement: "internal",
     effectType: "agent_send",
     permissionOperation: "agent.message",
     definition: {
