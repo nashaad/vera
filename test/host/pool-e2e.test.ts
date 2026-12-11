@@ -407,7 +407,7 @@ socketAndLoopbackTest("extension calls cross the process boundary and blocked mo
     await writeFile(configPath, JSON.stringify({
         schema_version: 1, provider: "stub", model: "stub-model", approval_mode: "auto", curated_models_url: "",
         providers: { stub: { protocol: "openai-chat", base_url: `http://127.0.0.1:${stub.port}/v1`, credential: "none" } },
-        model_assignments: { eco: { models: [{ name: "crow", provider: "stub", model: "stub-model" }] } },
+        model_assignments: { compaction: { models: [{ name: "crow", provider: "stub", model: "stub-model" }] } },
         extensions: [{ path: extension, enabled: true, config: {} }],
     }));
     let host: Awaited<ReturnType<typeof startResidentHost>> | undefined;

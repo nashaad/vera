@@ -194,11 +194,11 @@ test("an effort-less default pair is legal", () => {
 
 test("a subagent assignment survives parsing, snapshots and drift checks", () => {
     const definition = parseAgentDefinition(
-        "research", "---\nsubagent_assignment: eco\n---\nFind the evidence.",
+        "research", "---\nsubagent_assignment: research-pool\n---\nFind the evidence.",
     );
     const snapshot = resolveAgentSnapshot(definition);
-    expect(snapshot.subagentAssignment).toBe("eco");
-    expect(agentSnapshotDrift(snapshot, { ...snapshot, subagentAssignment: "extra" }))
+    expect(snapshot.subagentAssignment).toBe("research-pool");
+    expect(agentSnapshotDrift(snapshot, { ...snapshot, subagentAssignment: "other-pool" }))
         .toEqual(["subagent assignment"]);
     expect(() => parseAgentDefinition(
         "research", "---\nsubagent_assignment: []\n---\nFind the evidence.",
@@ -400,4 +400,11 @@ test("the writer still wraps a file with horizontal rules and no definition fiel
     const agent = parseAgentDefinition("rules", await Bun.file(path).text());
     expect(agent.defaultPair).toEqual({ name: "sol" });
     expect(agent.instructions).toBe("Be brief.\n\n---\n\nCheck twice.");
+});
+
+test("a removed tier name in subagent_assignment binds nothing", () => {
+    const definition = parseAgentDefinition(
+        "research", "---\nsubagent_assignment: eco\n---\nFind the evidence.",
+    );
+    expect(resolveAgentSnapshot(definition).subagentAssignment).toBeUndefined();
 });

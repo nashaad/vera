@@ -16,16 +16,16 @@ test("forget removes the provider catalog, shortlist rows and bound slots from r
     try {
         writeFileSync(join(root, "config.json"), JSON.stringify({ schema_version: 1, provider: "openrouter", model: "initial",
             providers: { gateway: { protocol: "openai-chat", credential: "api_key", base_url: "https://example/v1" } },
-            model_assignments: { snappy: { models: [{ name: "one", provider: "gateway", model: "one" }] },
-                eco: { models: [{ name: "two", provider: "openrouter", model: "two" }] } } }));
+            model_assignments: { reviewer: { models: [{ name: "one", provider: "gateway", model: "one" }] },
+                compaction: { models: [{ name: "two", provider: "openrouter", model: "two" }] } } }));
         writeFileSync(join(root, "pool.json"), JSON.stringify({ models: { "gateway/one": { added: true }, "openrouter/two": { added: true } } }));
         const auth = createAuthStorage(); auth.setCredential("gateway", { type: "api_key", key: "test" });
         writeProviderCatalogSnapshot({ schema_version: 2, provider: "gateway", fetched_at: new Date().toISOString(), models: [{ id: "one", label: "One", levels: [] }] });
         forgetProviderConnection("gateway", auth);
         const config = loadVeraConfig();
         expect(config.providers?.gateway).toBeUndefined();
-        expect(config.model_assignments?.snappy).toBeUndefined();
-        expect(config.model_assignments?.eco?.models?.[0]?.model).toBe("two");
+        expect(config.model_assignments?.reviewer).toBeUndefined();
+        expect(config.model_assignments?.compaction?.models?.[0]?.model).toBe("two");
         expect(Object.keys(readUserPoolFile().models)).toEqual(["openrouter/two"]);
         expect(auth.getCredential("gateway")).toBeUndefined();
         expect(readProviderCatalogSnapshot("gateway").fetched_at).toBeUndefined();

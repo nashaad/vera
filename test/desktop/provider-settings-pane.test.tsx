@@ -106,7 +106,7 @@ describe("Settings provider cards", () => {
     });
 
     test("shows the host's refusal beside the provider control", () => {
-        const refusal = "Anthropic is assigned to eco. Reassign that work before turning it off.";
+        const refusal = "Anthropic is assigned to compaction. Reassign that work before turning it off.";
         const html = rowView({ failure: refusal });
         expect(html).toContain("role=\"group\" aria-label=\"Anthropic\"");
         expect(html).toContain(`<p role="alert">${refusal}</p>`);

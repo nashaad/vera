@@ -341,6 +341,7 @@ function wholeFileReason(diagnostic: ConfigRecoveryDiagnostic): string {
         case "unsupported_schema": return "missing or unsupported schema version";
         case "cannot_isolate": return "cannot recover the configuration";
         case "invalid_setting": return diagnostic.detail ?? "invalid setting";
+        case "removed_setting": return diagnostic.detail ?? "removed setting";
     }
 }
 

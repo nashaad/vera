@@ -1659,16 +1659,16 @@ test("a finished choice returns to the page it was opened from", () => {
     const defaults: TuiSettingsPickerState = {
         kind: "model_defaults", title: "Assign model defaults", query: "", selectedIndex: 0, allOptions: [], options: [], parent: menu,
     };
-    const eco = withTuiPickerParent(startTuiModelAssignmentPicker("eco", "Eco", "cheap work", pooledModels), defaults);
-    const selection = { kind: "model_assignment", assignment: "eco", provider: "openrouter", model: "moonshotai/kimi-k3" } as const;
-    expect(tuiPickerAfterSelection(selection, eco)).toBe(defaults);
+    const compactionPicker = withTuiPickerParent(startTuiModelAssignmentPicker("compaction", "Compaction", "cheap work", pooledModels), defaults);
+    const selection = { kind: "model_assignment", assignment: "compaction", provider: "openrouter", model: "moonshotai/kimi-k3" } as const;
+    expect(tuiPickerAfterSelection(selection, compactionPicker)).toBe(defaults);
 
     // The level step folds into the assignment it follows, so neither is still open.
     const levels = startTuiReasoningPicker([{ id: "high", label: "High" }], undefined, undefined, {
         provider: "openrouter",
         model: "moonshotai/kimi-k3",
-        assignment: "eco",
-        modelPaneState: eco,
+        assignment: "compaction",
+        modelPaneState: compactionPicker,
     });
     expect(tuiPickerAfterSelection(selection, levels)).toBe(defaults);
     expect(tuiPickerAfterSelection(selection, menu)).toBeUndefined();
@@ -4104,7 +4104,7 @@ test("the edit form opens filled in and a rename says what it replaces", () => {
 });
 
 test("the defaults pane offers a way to the collection it draws from", () => {
-    const pane = startTuiModelAssignmentPicker("extra", "Extra", "the heaviest job", []);
+    const pane = startTuiModelAssignmentPicker("reviewer", "Classifier", "the heaviest job", []);
     // Nothing kept yet is the case that used to dead-end: one row that unsets
     // the default, and nothing saying where a model would come from.
     const browse = pane.options.at(-1);

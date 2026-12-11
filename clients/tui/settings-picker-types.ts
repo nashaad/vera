@@ -4,7 +4,7 @@ import { BoxRenderable } from "@opentui/core";
 
 import type { ModelReasoningEffort } from "../../src/model/types.ts";
 import type { ReductionReason } from "../../src/model/catalog-reduction.ts";
-import { isJobAssignmentId, type ModelAssignmentId, type ModelAssignmentRow } from "../../src/config/model-assignments.ts";
+import { type ModelAssignmentId, type ModelAssignmentRow } from "../../src/config/model-assignments.ts";
 import type {
     ModelPricing,
     ReasoningLevel,
@@ -811,9 +811,7 @@ export function tuiModelAssignmentOptions(
             value: tuiModelAssignmentValue(row.assignment),
             label: row.label,
             description: assignmentStatusWord(row),
-            group: isJobAssignmentId(row.assignment)
-                ? "Dedicated jobs"
-                : "Work styles",
+            group: "Dedicated jobs",
             note: assignmentNote(row),
             detailTitle: row.label,
             detailFacts: assignmentFacts(row),
@@ -841,7 +839,7 @@ export function assignmentMenuDescription(row: ModelAssignmentRow): string {
     if (row.assignment === "subagents") {
         return row.allowSelf === true ? "unset, uses parent model" : "unset, subagent spawns are refused";
     }
-    return isJobAssignmentId(row.assignment) ? "unset, inherits its intent" : "unset, no model bound";
+    return "unset, uses the session's model";
 }
 
 export function assignmentStatusWord(row: ModelAssignmentRow): string {
@@ -857,9 +855,7 @@ export function assignmentStatusWord(row: ModelAssignmentRow): string {
     if (row.bound) {
         return row.source === "assignment" ? "set" : "not in your favorites";
     }
-    return row.inherits === undefined
-        ? "uses session"
-        : `uses ${row.inherits}`;
+    return "uses session";
 }
 
 export function assignmentRunsFact(row: ModelAssignmentRow): string {
@@ -874,7 +870,7 @@ export function assignmentRunsFact(row: ModelAssignmentRow): string {
         : `${running.model} (${running.reasoning_effort})`;
     return row.source === "assignment"
         ? named
-        : `${named} (via ${row.inherits ?? "this session"})`;
+        : `${named} (via this session)`;
 }
 
 export function assignmentFacts(
@@ -888,9 +884,7 @@ export function assignmentFacts(
         : `route "${row.route}"`;
     const ifUnset = row.assignment === "subagents"
         ? row.allowSelf === true ? "parent model" : "spawn is refused"
-        : row.inherits === undefined
-        ? "this session's model"
-        : `whatever ${row.inherits} uses`;
+        : "this session's model";
     return [
         ["Runs", assignmentRunsFact(row)],
         ["Set to", setTo],
@@ -912,9 +906,6 @@ export function assignmentNote(row: ModelAssignmentRow): string {
             : `${purpose} Nothing is assigned, so subagent spawns are refused.`;
     }
     if (!row.bound) {
-        if (row.inherits !== undefined) {
-            return `${purpose} Nothing is set here, so it uses whatever ${row.inherits} uses.`;
-        }
         return `${purpose} Nothing is set here, so it runs on this session's model.`;
     }
     if (row.source === "assignment") {
@@ -925,8 +916,7 @@ export function assignmentNote(row: ModelAssignmentRow): string {
             ? `${purpose} No assigned model is available, so subagents use the spawning session's model.`
             : `${purpose} No assigned model is available, so subagent spawns are refused.`;
     }
-    const runs = `${row.inherits ?? "this session's model"} runs it instead`;
-    return `${purpose} The model it is set to is not in your favorites, so ${runs}.`
+    return `${purpose} The model it is set to is not in your favorites, so this session's model runs it instead.`
         + ` Add that model to your favorites, or point ${row.label} at one that is.`;
 }
 

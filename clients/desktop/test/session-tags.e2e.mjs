@@ -89,7 +89,7 @@ try {
     configureFauxHome(trial.home, provider.address().port, "auto");
     const configPath = join(trial.home, "config.json");
     const config = JSON.parse(readFileSync(configPath, "utf8"));
-    config.model_assignments.subagents = { ...config.model_assignments.snappy, allow_self: true };
+    config.model_assignments.subagents = { ...config.model_assignments.compaction, allow_self: true };
     writeFileSync(configPath, JSON.stringify(config, null, 2));
     const desktopHome = join(trial.home, "machine", "desktop");
     mkdirSync(desktopHome, { recursive: true });

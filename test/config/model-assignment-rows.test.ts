@@ -31,24 +31,23 @@ function rows(assignments: VeraModelAssignmentsConfig, reachable?: (name: string
     );
 }
 
-test("an unset job assignment reports the intent it inherits", () => {
-    const reviewer = rows({ extra: { model_route: "best" } })
+test("an unset job assignment runs on the session's model even when others are bound", () => {
+    const reviewer = rows({ compaction: { model_route: "best" } })
         .find((row) => row.assignment === "reviewer");
     expect(reviewer?.route).toBeUndefined();
-    expect(reviewer?.source).toBe("intent");
-    expect(reviewer?.inherits).toBe("extra");
-    expect(reviewer?.models.map((model) => model.name)).toEqual(["big"]);
+    expect(reviewer?.source).toBe("session");
+    expect(reviewer?.models).toEqual([]);
 });
 
-test("an unreachable route stays on the row next to its substitute", () => {
+test("an unreachable route stays on the row next to its fallback", () => {
     const reviewer = rows(
-        { extra: { model_route: "best" }, reviewer: { model_route: "cheap" } },
+        { reviewer: { model_route: "cheap" } },
         (name) => name !== "small",
     ).find((row) => row.assignment === "reviewer");
     expect(reviewer?.route).toBe("cheap");
     expect(reviewer?.declared.map((model) => model.name)).toEqual(["small"]);
-    expect(reviewer?.source).toBe("intent");
-    expect(reviewer?.models.map((model) => model.name)).toEqual(["big"]);
+    expect(reviewer?.source).toBe("session");
+    expect(reviewer?.models).toEqual([]);
 });
 
 test("compaction with nothing bound falls to the session's model", () => {
@@ -61,8 +60,7 @@ test("a row is its name and one status word", () => {
     const options = tuiModelAssignmentOptions(
         rows(
             {
-                snappy: { model_route: "cheap" },
-                extra: { model_route: "best" },
+                compaction: { model_route: "best" },
                 reviewer: { model_route: "cheap", label: "critic" },
             },
             (name) => name !== "small",
@@ -74,16 +72,13 @@ test("a row is its name and one status word", () => {
     );
     // Nothing in the list is longer than a word or two, so no row can clip.
     expect(status.get("model")).toBe("");
-    expect(status.get("extra")).toBe("set");
-    expect(status.get("snappy")).toBe("not in your favorites");
+    expect(status.get("compaction")).toBe("set");
     expect(status.get("critic")).toBe("not in your favorites");
     // Nothing is ever left unrun: an unset row names what runs it instead.
-    expect(status.get("eco")).toBe("uses session");
-    // eco is unset in this fixture, so compaction falls past it to the session.
-    expect(status.get("compaction")).toBe("uses session");
+    expect(status.get("subagents")).toBe("parent fallback");
 });
 
-test("defaults separate session controls, work styles, and dedicated jobs", async () => {
+test("defaults separate session controls from dedicated jobs", async () => {
     const { handleTuiSettingsPickerKey } = await import(
         "../../clients/tui/settings-picker.ts"
     );
@@ -96,9 +91,6 @@ test("defaults separate session controls, work styles, and dedicated jobs", asyn
     expect(options.map((option) => [option.label, option.group])).toEqual([
         ["model", "This session"],
         ["context limit", "Global"],
-        ["snappy", "Work styles"],
-        ["eco", "Work styles"],
-        ["extra", "Work styles"],
         ["classifier", "Dedicated jobs"],
         ["compaction", "Dedicated jobs"],
         ["subagents", "Dedicated jobs"],
@@ -121,17 +113,17 @@ test("defaults separate session controls, work styles, and dedicated jobs", asyn
 });
 
 test("a assignment bound to inline models needs no route", () => {
-    const extra = rows({
-        extra: {
+    const compaction = rows({
+        compaction: {
             models: [
                 { name: "picked", provider: "openrouter", model: "big-1" },
             ],
         },
-    }).find((row) => row.assignment === "extra");
-    expect(extra?.bound).toBe(true);
-    expect(extra?.route).toBeUndefined();
-    expect(extra?.source).toBe("assignment");
-    expect(extra?.models.map((model) => model.model)).toEqual(["big-1"]);
+    }).find((row) => row.assignment === "compaction");
+    expect(compaction?.bound).toBe(true);
+    expect(compaction?.route).toBeUndefined();
+    expect(compaction?.source).toBe("assignment");
+    expect(compaction?.models.map((model) => model.model)).toEqual(["big-1"]);
 });
 
 test("fresh config projects an inline assignment without catalog fields", () => {
@@ -165,7 +157,7 @@ test("a assignment naming both a route and inline models is refused", async () =
     );
     expect(parseModelAssignmentsConfig(
         {
-            extra: {
+            compaction: {
                 model_route: "best",
                 models: [{ provider: "openrouter", model: "big-1" }],
             },
@@ -184,7 +176,7 @@ test("a assignments row resolves to its assignment, not to a model", async () =>
         allOptions: [],
         options,
         selectedIndex: options.findIndex((option) =>
-            option.label.startsWith("extra")
+            option.label.startsWith("compaction")
         ),
         query: "",
         tab: "defaults" as const,
@@ -192,7 +184,7 @@ test("a assignments row resolves to its assignment, not to a model", async () =>
     };
     const selection = handleTuiSettingsPickerKey(pane, { name: "return" })
         .selection;
-    expect(selection).toEqual({ kind: "model_assignment_open", assignment: "extra" });
+    expect(selection).toEqual({ kind: "model_assignment_open", assignment: "compaction" });
 });
 
 test("the session row moves to the list that changes it", async () => {
@@ -218,7 +210,7 @@ test("a assignment is bound only from the pool", async () => {
     const { startTuiModelAssignmentPicker } = await import(
         "../../clients/tui/settings-picker.ts"
     );
-    const pane = startTuiModelAssignmentPicker("extra", "extra", "more thinking", [
+    const pane = startTuiModelAssignmentPicker("compaction", "compaction", "summarising a session that has run long", [
         {
             provider: "openrouter",
             model: "kimi-k3",
@@ -238,9 +230,9 @@ test("a assignment is bound only from the pool", async () => {
     // the label is built from the collection tab's own name.
     expect(pane.options.at(-1)?.value).toBe(MODEL_ASSIGNMENT_BROWSE_VALUE);
     // The intent names the pane, and the unset row says what unset does.
-    expect(pane.title).toBe("Assign a model to extra");
+    expect(pane.title).toBe("Assign a model to compaction");
     expect(pane.subtitle).toBe("Choose any connected model.");
-    expect(pane.options[0]?.description).toBe("unset, no model bound");
+    expect(pane.options[0]?.description).toBe("unset, uses the session's model");
 });
 
 test("assignment rows survive a snapshot from the host", async () => {
@@ -266,28 +258,23 @@ test("assignment rows survive a snapshot from the host", async () => {
 test("the highlighted row explains itself beside the list", () => {
     const options = tuiModelAssignmentOptions(
         rows(
-            { snappy: { model_route: "cheap" }, extra: { model_route: "best" } },
+            { compaction: { model_route: "cheap" }, reviewer: { model_route: "best" } },
             (name) => name !== "small",
         ),
         "session-model",
     );
     const cell = new Map(options.map((option) => [option.label, option]));
-    expect(cell.get("snappy")?.detailFacts).toEqual([
+    expect(cell.get("compaction")?.detailFacts).toEqual([
         ["Runs", "this session's model"],
         ["Set to", 'route "cheap"'],
         ["If unset", "this session's model"],
         ["In favorites", "no"],
     ]);
-    expect(cell.get("snappy")?.note).toContain(
+    expect(cell.get("compaction")?.note).toContain(
         "not in your favorites, so this session's model runs it instead",
     );
-    // A job row names the substitute that actually ran.
-    expect(cell.get("classifier")?.detailFacts).toEqual([
-        ["Runs", "big-1 (high) (via extra)"],
-        ["Set to", "nothing"],
-        ["If unset", "whatever extra uses"],
-    ]);
-    expect(cell.get("extra")?.detailFacts?.[3]).toEqual(["In favorites", "yes"]);
+    expect(cell.get("classifier")?.detailFacts?.[3]).toEqual(["In favorites", "yes"]);
+    expect(rows({}).map((row) => row.assignment)).toEqual(["reviewer", "compaction", "subagents"]);
 });
 
 test("ordinary assignment rows always name what runs when unset", () => {
@@ -299,7 +286,7 @@ test("ordinary assignment rows always name what runs when unset", () => {
         const unset = option.detailFacts?.find(([label]) => label === "If unset");
         expect([option.label, unset?.[1]]).toEqual([
             option.label,
-            expect.stringMatching(/session's model|whatever \w+ uses/),
+            "this session's model",
         ]);
     }
     expect(options.find((option) => option.label === "subagents")?.detailFacts)
@@ -341,7 +328,7 @@ test("a level pane chained from an assignment binds the assignment", async () =>
         options: [],
         selectedIndex: 0,
         query: "" as const,
-        modelAssignment: "extra" as const,
+        modelAssignment: "compaction" as const,
     };
     const pane = startTuiReasoningPicker(
         [{ id: "high", label: "high" }],
@@ -351,13 +338,13 @@ test("a level pane chained from an assignment binds the assignment", async () =>
             provider: "openrouter",
             model: "big-1",
             modelPaneState: modelPane,
-            assignment: "extra",
+            assignment: "compaction",
         },
     );
     expect(handleTuiSettingsPickerKey(pane, { name: "return" }).selection)
         .toEqual({
             kind: "model_assignment",
-            assignment: "extra",
+            assignment: "compaction",
             provider: "openrouter",
             model: "big-1",
             reasoningEffort: "high",

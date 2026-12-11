@@ -1,10 +1,8 @@
 // What the desktop shell reads from and writes to the home's config.json for model assignments.
 
-export type TierId = "snappy" | "eco" | "extra";
-export type AssignmentId = TierId | "reviewer" | "compaction" | "subagents";
+export type AssignmentId = "reviewer" | "compaction" | "subagents";
 
-export const TIER_IDS: readonly TierId[] = ["snappy", "eco", "extra"];
-export const ASSIGNMENT_IDS: readonly AssignmentId[] = ["snappy", "eco", "extra", "reviewer", "compaction", "subagents"];
+export const ASSIGNMENT_IDS: readonly AssignmentId[] = ["reviewer", "compaction", "subagents"];
 
 export interface AssignedModel {
     readonly provider: string;
@@ -20,11 +18,9 @@ export interface AssignmentSlot {
     readonly route?: string;
     // The models config.json lists, in order. The classifier's second model is its failsafe.
     readonly declared: readonly AssignedModel[];
-    // What runs now: the declared models that can be reached, or the tier's, or none for the session model.
+    // What runs now: the declared models that can be reached, or none for the session model.
     readonly running: readonly AssignedModel[];
-    readonly source: "assignment" | "intent" | "session";
-    // The tier an unset job runs on.
-    readonly inherits?: TierId;
+    readonly source: "assignment" | "session";
     // Subagents only: whether the spawning session's model is tried after the list.
     readonly allowSelf?: boolean;
 }

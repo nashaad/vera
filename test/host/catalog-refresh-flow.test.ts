@@ -562,7 +562,7 @@ socketAndLoopbackTest(
         const socketPath = join(root, "host.sock");
         await writeFile(configPath, JSON.stringify({ schema_version: 1, provider: "test-gateway", model: "alpha", approval_mode: "ask", model_prices_url: "",
             providers: { "test-gateway": { protocol: "openai-chat", base_url: `http://127.0.0.1:${server.port}/v1`, credential: "api_key" } },
-            model_assignments: { eco: { models: [{ provider: "test-gateway", model: "alpha" }] } },
+            model_assignments: { compaction: { models: [{ provider: "test-gateway", model: "alpha" }] } },
         }));
         await writeFile(join(root, "pool.json"), JSON.stringify({ models: { "test-gateway/alpha": { added: true, learned: { probe: { ok: true, seen: "2026-09-06" } } } } }));
         const started = Promise.withResolvers<void>();
@@ -590,7 +590,7 @@ socketAndLoopbackTest(
                 expect(outcomes).toEqual(["Provider connection changed; verification discarded."]);
                 expect(readUserPoolFile().models["test-gateway/alpha"]).toBeUndefined();
                 expect(settings?.pooled?.some((model) => model.provider === "test-gateway")).toBe(false);
-                expect(loadVeraConfig({ path: configPath }).model_assignments?.eco).toBeUndefined();
+                expect(loadVeraConfig({ path: configPath }).model_assignments?.compaction).toBeUndefined();
                 attachment.send({ type: "get_model_settings", requestId: "after-forget" });
                 while (true) {
                     const update = await attachment.receive(AbortSignal.timeout(3_000));

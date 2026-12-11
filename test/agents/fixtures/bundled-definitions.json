@@ -34,8 +34,7 @@
         "forbiddenAccess": [
             "auto",
             "full_access"
-        ],
-        "subagentAssignment": "eco"
+        ]
     },
     {
         "name": "help",

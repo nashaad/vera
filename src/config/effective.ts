@@ -16,6 +16,7 @@ import { readRegularFileTextSync } from "../store/regular-file.ts";
 import { defaultSearchSkipFolders, validSearchSkipFolders } from "../search-config.ts";
 import type { PermissionMode, PermissionRule } from "../engine/permissions.ts";
 import { invalidSandboxNeedsCommandBlock, restrictiveRule } from "./recovery-restrictions.ts";
+import { LEGACY_TIER_IDS } from "./model-assignments.ts";
 import { recoverIndexedArray } from "./recovery-arrays.ts";
 import {
     configValueAt,
@@ -27,6 +28,7 @@ import {
 
 export type ConfigRecoveryReason =
     | "invalid_setting"
+    | "removed_setting"
     | "missing_required"
     | "unsupported_schema"
     | "invalid_json"
@@ -205,6 +207,26 @@ function recoverSearch(config: VeraConfig, source: Record<string, unknown>): { c
     };
 }
 
+const REMOVED_TIERS_DETAIL = "snappy, eco and extra were removed; this setting is ignored";
+
+// One diagnostic per leftover tier key. The keys are skipped on load, so the file still parses.
+function removedSettingDiagnostics(source: Record<string, unknown>): ConfigRecoveryDiagnostic[] {
+    const assignments = source.model_assignments;
+    if (typeof assignments !== "object" || assignments === null || Array.isArray(assignments)) return [];
+    const record = assignments as Record<string, unknown>;
+    const never = record.never_auto;
+    const diagnostics: ConfigRecoveryDiagnostic[] = [];
+    for (const tier of LEGACY_TIER_IDS) {
+        if (Object.hasOwn(record, tier)) {
+            diagnostics.push({ field: `model_assignments.${tier}`, reason: "removed_setting", detail: REMOVED_TIERS_DETAIL });
+        }
+        if (typeof never === "object" && never !== null && !Array.isArray(never) && Object.hasOwn(never, tier)) {
+            diagnostics.push({ field: `model_assignments.never_auto.${tier}`, reason: "removed_setting", detail: REMOVED_TIERS_DETAIL });
+        }
+    }
+    return diagnostics;
+}
+
 export function effectiveVeraConfigValue(path: string, value: unknown): EffectiveVeraConfig {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
         return { config: setupConfig(), diagnostics: [{ field: "config", reason: "invalid_setting" }], setupRequired: true };
@@ -214,7 +236,12 @@ export function effectiveVeraConfigValue(path: string, value: unknown): Effectiv
         return { config: setupConfig(), diagnostics: [{ field: "schema_version", reason: "unsupported_schema" }], setupRequired: true };
     }
     try {
-        return { ...recoverSearch(checkEffectiveConfig(path, source), source), setupRequired: false };
+        const recovered = recoverSearch(checkEffectiveConfig(path, source), source);
+        return {
+            config: recovered.config,
+            diagnostics: [...removedSettingDiagnostics(source), ...recovered.diagnostics],
+            setupRequired: false,
+        };
     } catch (error) {
         if (!(error instanceof VeraConfigError)) throw error;
     }
@@ -291,7 +318,7 @@ export function effectiveVeraConfigValue(path: string, value: unknown): Effectiv
                         ...search.config.permission_rules ?? [],
                     ],
                 } : search.config,
-                diagnostics: [...diagnostics, ...search.diagnostics],
+                diagnostics: [...diagnostics, ...removedSettingDiagnostics(root), ...search.diagnostics],
                 setupRequired,
             };
         } catch (error) {

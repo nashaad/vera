@@ -1,14 +1,12 @@
 import {
     slotOf,
-    TIER_IDS,
     type AssignedModel,
     type AssignmentId,
     type AssignmentSlot,
     type AssignmentsView,
-    type TierId,
 } from "../../protocol/assignments.ts";
 
-export type SingleSlot = Exclude<AssignmentId, "subagents">;
+export type SingleSlot = "reviewer" | "compaction";
 // What a picker writes: one slot, the classifier's failsafe, a new subagent, or every default.
 export type PickTarget = SingleSlot | "failsafe" | "subagent" | "all";
 export type JobId = "reviewer" | "compaction";
@@ -16,7 +14,6 @@ export type JobId = "reviewer" | "compaction";
 export interface SlotCopy {
     readonly name: string;
     readonly about: string;
-    readonly usedBy?: string;
 }
 
 export interface UnsetChoice {
@@ -26,20 +23,12 @@ export interface UnsetChoice {
 
 export const JOB_IDS: readonly JobId[] = ["reviewer", "compaction"];
 
-export const JOB_TIER: Record<JobId, TierId> = { reviewer: "extra", compaction: "eco" };
-
 export const SLOT_COPY: Record<SingleSlot, SlotCopy> = {
-    snappy: { name: "Snappy", about: "Dirt cheap and fast, for work nothing depends on.", usedBy: "titles" },
-    eco: { name: "Eco", about: "Smart but fast, for work a turn waits on.", usedBy: "the explorer agent" },
-    extra: { name: "Extra", about: "The most capable model, for work worth waiting for." },
     reviewer: { name: "Classifier", about: "Decides whether an action may run in Approve for me." },
     compaction: { name: "Compaction", about: "Summarizes a session that has run long." },
 };
 
 export const PICKER_TITLE: Record<PickTarget, string> = {
-    snappy: "Assign a model to snappy",
-    eco: "Assign a model to eco",
-    extra: "Assign a model to extra",
     reviewer: "Assign the classifier",
     compaction: "Assign a model to compaction",
     failsafe: "Classifier failsafe",
@@ -48,10 +37,6 @@ export const PICKER_TITLE: Record<PickTarget, string> = {
 };
 
 export type ModelNamer = (model: AssignedModel) => string;
-
-export function isTier(id: AssignmentId): id is TierId {
-    return TIER_IDS.some((tier) => tier === id);
-}
 
 // The model config.json names first for a slot; undefined while it is not set.
 export function primaryOf(view: AssignmentsView | undefined, id: SingleSlot): AssignedModel | undefined {
@@ -88,31 +73,11 @@ export function unreachable(slot: AssignmentSlot | undefined): boolean {
     return first !== undefined && !slot!.running.some((entry) => entry.provider === first.provider && entry.model === first.model);
 }
 
-// The jobs running on this tier because they are not set themselves.
-export function leaningJobs(view: AssignmentsView | undefined, tier: TierId): readonly string[] {
-    return JOB_IDS
-        .filter((job) => JOB_TIER[job] === tier && slotOf(view, job)?.bound === false)
-        .map((job) => SLOT_COPY[job].name.toLowerCase());
-}
-
-export function usedByText(view: AssignmentsView | undefined, tier: TierId): string | undefined {
-    const users = [...(SLOT_COPY[tier].usedBy === undefined ? [] : [SLOT_COPY[tier].usedBy!]), ...leaningJobs(view, tier)];
-    return users.length === 0 ? undefined : `Used by ${users.join(" and ")}.`;
-}
-
 // The picker's first row, which clears the target, and what clearing it means.
-export function unsetChoice(view: AssignmentsView | undefined, target: PickTarget, name: ModelNamer): UnsetChoice | undefined {
+export function unsetChoice(target: PickTarget): UnsetChoice | undefined {
     if (target === "subagent" || target === "all") return undefined;
     if (target === "failsafe") return { label: "None", description: "Vera asks you when the classifier cannot answer" };
-    if (isTier(target)) return { label: "Not set", description: `Features that ask for ${target} do not run` };
-    const tier = JOB_TIER[target];
-    const running = slotOf(view, tier)?.running[0];
-    return {
-        label: "Not set",
-        description: running === undefined
-            ? `Uses ${SLOT_COPY[tier].name}, which is not set, so the session model`
-            : `Uses ${SLOT_COPY[tier].name}, now ${name(running)}`,
-    };
+    return { label: "Not set", description: "Uses the session model" };
 }
 
 export function ordinal(position: number): string {

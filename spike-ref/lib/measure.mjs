@@ -20,7 +20,7 @@ export function writeTrialConfig(home, port) {
         models: [model],
         model_routes: {},
         reviewer_profiles: {},
-        model_assignments: { snappy: assignment, eco: assignment, extra: assignment, compaction: assignment, reviewer: assignment },
+        model_assignments: { compaction: assignment, reviewer: assignment },
         curated_models_url: "",
     }, null, 2));
     writeFileSync(join(home, "runtime", "cache", "faux-0.json"), JSON.stringify({

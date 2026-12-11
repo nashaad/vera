@@ -120,7 +120,7 @@ async function openVoyage(
             levels: [{ id: "low", label: "Low" }],
         })),
         readPolicy: () => ({
-            assignments: { eco: [{ provider: "faux", model: "small", reasoningEffort: "low" }] },
+            assigned: [{ provider: "faux", model: "small", reasoningEffort: "low" }],
         }),
     };
     const registry = new AgentRegistry(registryOptions);

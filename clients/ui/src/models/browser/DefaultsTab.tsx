@@ -5,7 +5,6 @@ import { usePopoverPlacement } from "../../components/usePopoverPlacement.ts";
 import { showToast } from "../../overlays/toasts.ts";
 import {
     slotOf,
-    TIER_IDS,
     type AssignedModel,
     type AssignmentChange,
     type AssignmentSlot,
@@ -29,7 +28,6 @@ import {
     subagentConfigurationChanged,
     unreachable,
     unsetChoice,
-    usedByText,
     type PickTarget,
     type SingleSlot,
 } from "./defaults.ts";
@@ -159,7 +157,7 @@ export function DefaultsTab({ controls, settings, onSubagentsChanged }: Defaults
                     settings={settings}
                     current={currentOf(view, target)}
                     exclude={target === "subagent" ? new Set(slotOf(view, "subagents")?.declared.map(entryKey)) : new Set()}
-                    unset={unsetChoice(view, target, name)}
+                    unset={unsetChoice(target)}
                     withEffort={target !== "all"}
                     requireEffortChoice={target === "reviewer" || target === "failsafe"}
                     onStepChange={(choosing) => setEffortTarget(choosing ? target : undefined)}
@@ -187,16 +185,7 @@ export function DefaultsTab({ controls, settings, onSubagentsChanged }: Defaults
             {view === undefined ? null : (
                 <>
                     <div className="defaults-group">
-                        Tiers <span>Features ask for one of these by name.</span>
-                    </div>
-                    {TIER_IDS.map((tier) => (
-                        <SlotRow key={tier} name={SLOT_COPY[tier].name} about={SLOT_COPY[tier].about} more={usedByText(view, tier)}>
-                            {single(tier)}
-                        </SlotRow>
-                    ))}
-
-                    <div className="defaults-group">
-                        Dedicated jobs <span>Each uses its tier while not set.</span>
+                        Dedicated jobs <span>Each uses the session&apos;s model while not set.</span>
                     </div>
                     <SlotRow name={SLOT_COPY.reviewer.name} about={SLOT_COPY.reviewer.about}>
                         {single("reviewer")}
@@ -410,7 +399,7 @@ interface SlotValueProps {
     readonly name: (model: AssignedModel) => string;
 }
 
-// A set slot shows its model; an unset job shows the tier it runs on, or the session model past that.
+// A set slot shows its model; an unset job shows the session model.
 function SlotValue({ slot, settings, name }: SlotValueProps) {
     if (slot === undefined) return "Not set";
     const first = slot.bound ? slot.declared[0] : undefined;
@@ -423,14 +412,6 @@ function SlotValue({ slot, settings, name }: SlotValueProps) {
         );
     }
     if (slot.bound && slot.route !== undefined) return slot.route;
-    if (slot.inherits !== undefined && slot.source === "intent" && slot.running[0] !== undefined) {
-        return (
-            <>
-                <span className="slot-tag">Uses {SLOT_COPY[slot.inherits].name}</span>
-                {name(slot.running[0])}
-            </>
-        );
-    }
     if (slot.id === "reviewer" || slot.id === "compaction") {
         return (
             <>

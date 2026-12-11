@@ -111,12 +111,12 @@ test("unknown roles are dropped and known ones kept in a stable order", () => {
         models: [{
             provider: "openrouter",
             model: "a/b",
-            roles: ["assignment:eco", "not-a-role", "default"],
+            roles: ["assignment:compaction", "assignment:snappy", "not-a-role", "default"],
             missing_scans: 0,
         }],
     }));
     const read = new ModelAvailabilityStore(path, () => true).read();
-    expect(read?.models[0]!.roles).toEqual(["default", "assignment:eco"]);
+    expect(read?.models[0]!.roles).toEqual(["default", "assignment:compaction"]);
 });
 
 test("a read-only runtime directory logs a failed write instead of throwing", () => {
@@ -147,7 +147,7 @@ test("the write cap keeps pinned entries and logs the overflow", () => {
         { length: MAX_TRACKED_MODELS + 1 },
         (_, index) => entry({ model: `model-${index}`, roles: ["favorite"] }),
     );
-    models[models.length - 1] = entry({ model: "assigned", roles: ["assignment:eco"] });
+    models[models.length - 1] = entry({ model: "assigned", roles: ["assignment:compaction"] });
     const logged: Array<{ readonly type: string } & Record<string, unknown>> = [];
     expect(new ModelAvailabilityStore(path, (entry) => {
         logged.push(entry);

@@ -37,8 +37,7 @@ for (const worker of [false, true]) {
                 levels: [{ id: "low", label: "Low" }],
             })),
             readPolicy: () => ({
-                assigned: [{ provider: "faux", model: "ordinary" }],
-                assignments: { eco: [{ provider: "faux", model: "small", reasoningEffort: "low" }] },
+                assigned: [{ provider: "faux", model: "small", reasoningEffort: "low" }],
             }),
         });
         let pids: number[] = [];

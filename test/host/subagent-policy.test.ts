@@ -271,13 +271,13 @@ test("named assignments resolve routes and exclude denied or missing library mod
         model_routes: { research: ["small", "denied", "missing"] },
         reviewer_profiles: {},
         model_assignments: {
-            eco: { model_route: "research" },
-            subagents: { models: [models[3]] },
+            subagents: { model_route: "research" },
+            compaction: { models: [models[3]] },
         },
     });
     const policy = subagentPoolPolicy({ userPath, configPath: config });
-    expect(policy.assignments?.eco).toEqual([{
+    expect(policy.assignments?.subagents).toEqual([{
         provider: "ollama", model: "small", reasoningEffort: "low",
     }, { provider: "ollama", model: "missing", reasoningEffort: "low" }]);
-    expect(policy.assigned?.map((entry) => entry.model)).toEqual(["ordinary"]);
+    expect(policy.assigned?.map((entry) => entry.model)).toEqual(["small", "missing"]);
 });

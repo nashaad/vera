@@ -180,10 +180,10 @@ test("defaults expose six slots and empty eligibility offers recovery", async ()
         session.sendKey("C-p"); await session.waitForVisiblePane("Commands");
         session.sendText("assign model defaults"); await session.waitForVisiblePane("Assign model defaults");
         session.sendKey("Enter");
-        const pane = await session.waitForVisiblePane("unset, inherits its intent");
-        for (const label of ["snappy", "eco", "extra", "classifier", "compaction", "subagents"]) expect(pane).toContain(label);
+        const pane = await session.waitForVisiblePane("unset, uses the session's model");
+        for (const label of ["classifier", "compaction", "subagents"]) expect(pane).toContain(label);
         session.sendKey("Enter");
-        const assign = await session.waitForVisiblePane("Assign a model to snappy");
+        const assign = await session.waitForVisiblePane("Assign a model to classifier");
         expect(assign).toContain("Choose any connected model");
         expect(assign).toContain("Not set");
         expect(assign).toContain("manage saved favorites");

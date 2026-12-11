@@ -13,9 +13,9 @@ async function openDefaults(page) {
     await page.waitForSelector('.app[data-sessions]', { timeout: 45_000 });
     await until("model pill", async () => /crow|raven/i.test(await page.locator(".model-pill").innerText()));
     await page.locator(".model-pill").click();
-    await page.getByRole("button", { name: /All models/ }).click();
+    await page.getByRole("button", { name: /More models/ }).click();
     await page.locator(".models-tab", { hasText: "Defaults" }).click();
-    await page.locator('.slot-row-name:text-is("Eco")').waitFor({ timeout: 20_000 });
+    await page.locator('.slot-row-name:text-is("Compaction")').waitFor({ timeout: 20_000 });
 }
 
 function row(page, name) {
@@ -42,27 +42,27 @@ export default async function journey(ctx) {
         await ctx.launch();
         const opened = await ctx.step("Models > Defaults", async () => openDefaults(ctx.page));
         if (!opened) {
-            for (const name of ["Change Eco", "Assign one model to all", "Relaunch and verify assignments"]) {
+            for (const name of ["Change Compaction", "Assign one model to all", "Relaunch and verify assignments"]) {
                 ctx.steps.push({ name, status: "skipped", reason: "Models Defaults did not open" });
             }
             return;
         }
-        const changed = await ctx.step("Change Eco", async () => {
-            await row(ctx.page, "Eco").locator(".slot-btn").click();
+        const changed = await ctx.step("Change Compaction", async () => {
+            await row(ctx.page, "Compaction").locator(".slot-btn").click();
             const picker = ctx.page.locator(".slot-picker");
             await picker.locator("input").fill("raven");
             await picker.locator(".slot-pick-effort", { hasText: "Low" }).click();
-            await until("Eco assigned to Raven", () => {
+            await until("Compaction assigned to Raven", () => {
                 const config = JSON.parse(readFileSync(join(ctx.home, "config.json"), "utf8"));
-                const entry = config.model_assignments?.eco?.models?.[0];
+                const entry = config.model_assignments?.compaction?.models?.[0];
                 return entry?.provider === "faux-0" && entry.model === "crow-1" && entry.reasoning_effort === "low";
             });
-            await until("Raven shown on Eco", async () => (await row(ctx.page, "Eco").innerText()).includes("Raven"));
+            await until("Raven shown on Compaction", async () => (await row(ctx.page, "Compaction").innerText()).includes("Raven"));
             await picker.waitFor({ state: "detached", timeout: 15_000 });
         });
         if (!changed) {
             for (const name of ["Assign one model to all", "Relaunch and verify assignments"]) {
-                ctx.steps.push({ name, status: "skipped", reason: "Eco assignment did not complete" });
+                ctx.steps.push({ name, status: "skipped", reason: "Compaction assignment did not complete" });
             }
             return;
         }
@@ -76,7 +76,7 @@ export default async function journey(ctx) {
             await picker.locator(".slot-pick", { hasText: "Raven" }).click();
             await until("all assignments in config", () => {
                 const slots = JSON.parse(readFileSync(join(ctx.home, "config.json"), "utf8")).model_assignments;
-                return ["snappy", "eco", "extra", "reviewer", "compaction", "subagents"].every((id) =>
+                return ["reviewer", "compaction", "subagents"].every((id) =>
                     slots?.[id]?.models?.[0]?.provider === "faux-0" && slots[id].models[0].model === "crow-1");
             });
         });
@@ -87,12 +87,12 @@ export default async function journey(ctx) {
         await ctx.step("Relaunch and verify assignments", async () => {
             await ctx.relaunch();
             await openDefaults(ctx.page);
-            for (const name of ["Snappy", "Eco", "Extra", "Classifier", "Compaction"]) {
+            for (const name of ["Classifier", "Compaction"]) {
                 await until(`${name} shows Raven`, async () => (await row(ctx.page, name).innerText()).includes("Raven"));
             }
             await until("subagents show Raven", async () => (await ctx.page.locator(".sub-list").innerText()).includes("Raven"));
             const slots = JSON.parse(readFileSync(join(ctx.home, "config.json"), "utf8")).model_assignments;
-            for (const id of ["snappy", "eco", "extra", "reviewer", "compaction", "subagents"]) {
+            for (const id of ["reviewer", "compaction", "subagents"]) {
                 const entry = slots?.[id]?.models?.[0];
                 if (entry?.provider !== "faux-0" || entry.model !== "crow-1") throw new Error(`${id} did not retain Raven`);
             }
