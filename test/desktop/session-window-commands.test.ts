@@ -162,6 +162,8 @@ describe("window session commands", () => {
         const chat = { ...layout, panes: { ...layout.panes, center: { tabs: [{ id: "tab-3", container: "core.chat" }], active: "tab-3" } } };
         expect(planSessionViewClose(chat, { kind: "session", agentId: "chat-1", title: "Chat" }, "chat-1"))
             .toEqual({ tabs: ["tab-3"], home: true });
+        // A non-chat page stays where it is; closing the last chat beside Settings does not go Home.
+        expect(planSessionViewClose(both, { kind: "settings" }, "coordinator-1")).toEqual({ tabs: ["tab-1"], home: false });
     });
 
     test("@core an unknown session status warns before forcing", async () => {

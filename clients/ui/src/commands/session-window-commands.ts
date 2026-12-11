@@ -84,7 +84,8 @@ export function planSessionViewClose(layout: LayoutState, route: Route, agentId:
     const centerRemoved = center.some(shows);
     const remainingChats = center.filter((tab) => !tabs.includes(tab.id) && tab.container === CORE_CONTAINERS.chat).length;
     const routeRemoved = route.kind === "session" && route.agentId === agentId;
-    return { tabs, home: routeRemoved || (centerRemoved && remainingChats === 0) };
+    const chatPage = route.kind === "home" || route.kind === "session";
+    return { tabs, home: routeRemoved || (centerRemoved && remainingChats === 0 && chatPage) };
 }
 
 export function sessionTarget(args: unknown): SessionTarget | undefined {
