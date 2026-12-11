@@ -207,16 +207,18 @@ export function reduceWatch(state: SessionWatch, message: SessionMessage): Sessi
             };
         case "history": {
             const failure = state.status === "idle" && message.status === "working" ? undefined : saveFailure(state.live);
+            // A live checkpoint carries no status; the turn's own updates end it.
+            const status = message.status ?? state.status;
             return {
                 ...state,
                 loaded: true,
                 history: entriesToBlocks(message.entries).slice(-MAX_HISTORY_BLOCKS),
                 live: failure === undefined ? [] : [failure],
-                status: message.status ?? "idle",
+                status,
                 loadingOlder: false,
                 queue: message.queue ?? [],
                 // Open requests outlive a checkpoint; an idle session has none.
-                requests: (message.status ?? "idle") === "idle" ? [] : state.requests,
+                requests: status === "idle" ? [] : state.requests,
                 retry: undefined,
                 ...cursorOf(message.page),
                 ...(message.context === undefined ? {} : { context: message.context }),

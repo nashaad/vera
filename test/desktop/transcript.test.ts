@@ -629,6 +629,58 @@ describe("keeping turn renders", () => {
     });
 });
 
+describe("a checkpoint while a turn runs", () => {
+    const approval = {
+        type: "ui_request",
+        requestId: "r1",
+        seq: 5,
+        request: {
+            type: "tool_approval",
+            toolCall: { id: "c1", name: "bash", input: { command: "rm -rf build" } },
+            reason: "Shell commands need approval.",
+            warning: "",
+            permissionGrants: [],
+        },
+    };
+
+    test("@core a checkpoint with no status keeps the turn running and its request open", () => {
+        let state = watchWithHistory([{ kind: "user", id: "u0", text: "earlier" }]);
+        state = reduceWatch(state, line({ type: "user_prompt", content: "list files" }));
+        state = reduceWatch(state, line({ type: "status", state: "waiting" }));
+        state = reduceWatch(state, line(approval));
+        expect(state.status).toBe("waiting");
+        // A compaction inside the turn appends context and sends a checkpoint with no status.
+        state = reduceWatch(state, line({
+            type: "history",
+            entries: [
+                { kind: "user", id: "u1", text: "list files", recordedAt: 1_000 },
+                { kind: "tool", id: "t1", tool: "bash", args: { command: "ls" } },
+            ],
+        }));
+        expect(state.status).toBe("waiting");
+        expect(state.requests).toHaveLength(1);
+    });
+
+    test("a checkpoint while working also leaves the turn running", () => {
+        let state = watchWithHistory([]);
+        state = reduceWatch(state, line({ type: "user_prompt", content: "go" }));
+        state = reduceWatch(state, line({ type: "status", state: "working" }));
+        state = reduceWatch(state, line({
+            type: "history",
+            entries: [
+                { kind: "user", id: "u1", text: "go", recordedAt: 1_000 },
+                { kind: "tool", id: "t1", tool: "bash", args: { command: "sleep 9" } },
+            ],
+        }));
+        expect(state.status).toBe("working");
+    });
+
+    test("a first history with no status still leaves the session idle", () => {
+        const attached = reduceWatch(initialWatch("a1"), line({ type: "attached" }));
+        expect(reduceWatch(attached, line({ type: "history", entries: [] })).status).toBe("idle");
+    });
+});
+
 describe("reasoning progress", () => {
     const progress = (characters: number): unknown => ({ type: "assistant_thinking_progress", characters, seq: 9 });
 
