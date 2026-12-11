@@ -131,7 +131,6 @@ async function helpRegistry(shown: string[] = []) {
     expect(configs).toHaveLength(1);
     const registry = await startExtensionRegistry({ extensions: configs });
     registry.bindHost({
-        async oneshot() { return { text: "", model: "none" }; },
         async showInSession(sessionId, target) {
             shown.push(`${sessionId}=${target}`);
             return { window: 1, terminal: 0, terminalCannot: 0 };

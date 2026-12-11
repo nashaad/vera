@@ -4,12 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-    ModelAssignmentUnavailableError,
     notifyObservers,
     notifyTurnFinished,
     type ExtensionHostServices,
     type ExtensionInvestigateCall,
-    type ExtensionOneshotCall,
     type ExtensionSessionAskCall,
 } from "../../src/extensions/host-services.ts";
 import {
@@ -94,20 +92,6 @@ test("a failing turn-finished hook is reported and does not stop the others", as
     ], payload, (id, message) => failures.push(`${id}: ${message}`));
     await waitFor(() => failures.length === 2 && seen.length === 1);
     expect(failures.sort()).toEqual(["broken: kraken", "rejects: squall"]);
-});
-
-test("a turn-finished hook with no reachable model is not reported", async () => {
-    const failures: string[] = [];
-    const seen: string[] = [];
-    notifyTurnFinished([
-        {
-            extensionId: "titles",
-            run: () => { throw new ModelAssignmentUnavailableError("snappy"); },
-        },
-        { extensionId: "fine", run: (event) => { seen.push(event.sessionId); } },
-    ], payload, (id, message) => failures.push(`${id}: ${message}`));
-    await waitFor(() => seen.length === 1);
-    expect(failures).toEqual([]);
 });
 
 test("each turn-finished hook gets its own copy of the payload", async () => {
@@ -208,12 +192,12 @@ test("context-size-trigger hooks need their capability and get the payload", asy
     await registry.close();
 });
 
-test("model, title, ask, send and investigate calls are capability-gated, wait for the host, and stop at close", async () => {
+test("title, ask, send, show and investigate calls are capability-gated, wait for the host, and stop at close", async () => {
     const extension = createExtension("host.extension", `
         export function activate(vera) {
             globalThis.__hostApi = vera;
         }
-    `, ["model.oneshot", "sessions.title", "sessions.ask", "sessions.send", "sessions.show", "agents.investigate"]);
+    `, ["sessions.title", "sessions.ask", "sessions.send", "sessions.show", "agents.investigate"]);
     const bare = createExtension("bare.extension", `
         export function activate(vera) {
             globalThis.__bareApi = vera;
@@ -224,14 +208,9 @@ test("model, title, ask, send and investigate calls are capability-gated, wait f
     });
     const api = globals().__hostApi as HostApi;
     const bareApi = globals().__bareApi as HostApi;
-    const request = {
-        assignment: "snappy",
-        messages: [{ role: "user", text: "name this voyage" }],
-    };
 
-    await expect(bareApi.model.oneshot(request)).rejects.toThrow("model.oneshot");
+    expect((api as unknown as Record<string, unknown>).model).toBeUndefined();
     await expect(bareApi.sessions.setTitle("session-1", "Loot")).rejects.toThrow("sessions.title");
-    await expect(api.model.oneshot(request)).rejects.toThrow("not ready");
     await expect(api.sessions.setTitle("session-1", "Loot")).rejects.toThrow("not ready");
     const ask = { sessionId: "session-1", question: "Where did the crow bury the buttons?" };
     await expect(bareApi.sessions.ask(ask)).rejects.toThrow("sessions.ask");
@@ -244,17 +223,12 @@ test("model, title, ask, send and investigate calls are capability-gated, wait f
     await expect(bareApi.agents.investigate(hunch)).rejects.toThrow("agents.investigate");
     await expect(api.agents.investigate(hunch)).rejects.toThrow("not ready");
 
-    const calls: ExtensionOneshotCall[] = [];
     const titles: string[] = [];
     const asks: ExtensionSessionAskCall[] = [];
     const sent: string[] = [];
     const shown: string[] = [];
     const investigations: ExtensionInvestigateCall[] = [];
     const services: ExtensionHostServices = {
-        async oneshot(call) {
-            calls.push(call);
-            return { text: "Raid on the button factory", model: "crow-mini", provider: "rookery" };
-        },
         async showInSession(sessionId, target) {
             shown.push(`${sessionId}=${target}`);
             return { window: 1, terminal: 0, terminalCannot: 1 };
@@ -279,16 +253,6 @@ test("model, title, ask, send and investigate calls are capability-gated, wait f
     registry.bindHost(services);
     expect(() => registry.bindHost(services)).toThrow("already bound");
 
-    expect(await api.model.oneshot(request)).toEqual({
-        text: "Raid on the button factory",
-        model: "crow-mini",
-        provider: "rookery",
-    });
-    expect(calls[0]).toEqual({
-        assignment: "snappy",
-        systemPrompt: "",
-        messages: [{ role: "user", text: "name this voyage" }],
-    });
     expect(await api.sessions.setTitle("session-1", "  Raid on\nthe   factory ")).toBe("set");
     expect(titles).toEqual(["session-1=Raid on the factory"]);
     expect(await api.sessions.ask({ ...ask, maxTokens: 64 })).toEqual({
@@ -319,7 +283,6 @@ test("model, title, ask, send and investigate calls are capability-gated, wait f
     ]);
 
     await registry.close();
-    await expect(api.model.oneshot(request)).rejects.toThrow("closed");
     await expect(api.sessions.setTitle("session-1", "Loot")).rejects.toThrow("closed");
     await expect(api.sessions.ask(ask)).rejects.toThrow("closed");
     await expect(api.sessions.send("session-1", "caw")).rejects.toThrow("closed");
@@ -338,7 +301,6 @@ test("@core extension session handle cannot apply project context", async () => 
     });
     let reached = 0;
     registry.bindHost({
-        async oneshot() { return { text: "", model: "crow-mini" }; },
         async showInSession() { return { window: 0, terminal: 0, terminalCannot: 0 }; },
         async setSessionTitle() { return "set"; },
         async askSession() { return { text: "", model: "crow-large" }; },
@@ -358,21 +320,17 @@ test("@core extension session handle cannot apply project context", async () => 
     await registry.close();
 });
 
-test("bad oneshot, title, ask and investigate requests are refused before reaching the host", async () => {
+test("bad title, ask and investigate requests are refused before reaching the host", async () => {
     const extension = createExtension("strict.extension", `
         export function activate(vera) {
             globalThis.__strictApi = vera;
         }
-    `, ["model.oneshot", "sessions.title", "sessions.ask", "agents.investigate"]);
+    `, ["sessions.title", "sessions.ask", "agents.investigate"]);
     const registry = await startExtensionRegistry({
         extensions: [configured(extension)],
     });
     let reached = 0;
     registry.bindHost({
-        async oneshot() {
-            reached += 1;
-            return { text: "", model: "crow-mini" };
-        },
         async showInSession() { return { window: 0, terminal: 0, terminalCannot: 0 }; },
         async setSessionTitle() {
             reached += 1;
@@ -392,13 +350,7 @@ test("bad oneshot, title, ask and investigate requests are refused before reachi
         },
     });
     const api = globals().__strictApi as HostApi;
-    const user = [{ role: "user", text: "caw" }];
 
-    await expect(api.model.oneshot({ assignment: "reviewer", messages: user })).rejects.toThrow("snappy, eco, extra");
-    await expect(api.model.oneshot({ assignment: "eco", messages: [] })).rejects.toThrow("at least one message");
-    await expect(api.model.oneshot({ assignment: "eco", messages: [{ role: "system", text: "x" }] })).rejects.toThrow("user or assistant");
-    await expect(api.model.oneshot({ assignment: "eco", messages: user, maxTokens: 0 })).rejects.toThrow("maxTokens");
-    await expect(api.model.oneshot({ assignment: "eco", messages: [{ role: "user", text: "x".repeat(256 * 1024 + 1) }] })).rejects.toThrow("exceeds");
     await expect(api.sessions.setTitle("session-1", "   ")).rejects.toThrow("1 to 200 bytes");
     await expect(api.sessions.setTitle("session-1", "x".repeat(201))).rejects.toThrow("1 to 200 bytes");
     await expect(api.sessions.setTitle("", "Loot")).rejects.toThrow("session ID");
@@ -417,28 +369,23 @@ test("bad oneshot, title, ask and investigate requests are refused before reachi
     await registry.close();
 });
 
-test("closing the registry cancels a oneshot in flight", async () => {
+test("closing the registry cancels an ask in flight", async () => {
     const extension = createExtension("cancel.extension", `
         export function activate(vera) {
             globalThis.__cancelApi = vera;
         }
-    `, ["model.oneshot"]);
+    `, ["sessions.ask"]);
     const registry = await startExtensionRegistry({
         extensions: [configured(extension)],
     });
     let started = false;
     registry.bindHost({
-        oneshot(_call, signal) {
-            started = true;
-            return new Promise((_resolve, reject) => {
-                signal.addEventListener("abort", () => reject(signal.reason));
-            });
-        },
         async showInSession() { return { window: 0, terminal: 0, terminalCannot: 0 }; },
         async setSessionTitle() {
             return "set";
         },
         askSession(_call, signal) {
+            started = true;
             return new Promise((_resolve, reject) => {
                 signal.addEventListener("abort", () => reject(signal.reason));
             });
@@ -451,17 +398,13 @@ test("closing the registry cancels a oneshot in flight", async () => {
         },
     });
     const api = globals().__cancelApi as HostApi;
-    const pending = api.model.oneshot({
-        assignment: "snappy",
-        messages: [{ role: "user", text: "caw" }],
-    });
+    const pending = api.sessions.ask({ sessionId: "session-1", question: "caw" });
     await waitFor(() => started);
     await registry.close();
     await expect(pending).rejects.toThrow("closing");
 });
 
 interface HostApi {
-    readonly model: { oneshot(request: unknown): Promise<unknown> };
     readonly sessions: {
         setTitle(sessionId: string, title: string): Promise<unknown>;
         ask(request: unknown): Promise<unknown>;

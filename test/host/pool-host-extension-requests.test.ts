@@ -60,17 +60,13 @@ async function withPool(run: (pool: PoolFixture) => Promise<readonly number[]>):
             writeFile(join(webRoot, "styles.css"), ""),
             writeFile(join(extension, "vera.extension.json"), JSON.stringify({
                 id: "test.host-request", version: "1.0.0", sdk: "1", entrypoint: "./extension.ts",
-                capabilities: ["requests.handle", "model.oneshot"],
+                capabilities: ["requests.handle", "sessions.title"],
             })),
             writeFile(join(extension, "extension.ts"), `
                 export function activate(vera) {
-                    vera.requests.handle("describe", async (payload, { signal }) => {
-                        const result = await vera.model.oneshot({
-                            assignment: "snappy",
-                            messages: [{ role: "user", text: payload.task }],
-                            signal,
-                        });
-                        return { task: payload.task, answer: result.text };
+                    vera.requests.handle("describe", async (payload) => {
+                        const outcome = await vera.sessions.setTitle(payload.session, payload.task);
+                        return { task: payload.task, outcome };
                     });
                 }
             `),
@@ -81,7 +77,6 @@ async function withPool(run: (pool: PoolFixture) => Promise<readonly number[]>):
                 schema_version: 1, provider: "stub", model: "stub-model", approval_mode: "ask", curated_models_url: "",
                 providers: { stub: { protocol: "openai-chat", base_url: `http://127.0.0.1:${stub.port}/v1`, credential: "none" } },
                 extensions: [{ path: extension, enabled: true, config: {} }],
-                model_assignments: { snappy: { models: [{ name: "crow", provider: "stub", model: "stub-model" }] } },
             },
         });
         const socket = host.server.socketPath;
@@ -106,16 +101,15 @@ function running(pid: number): boolean {
     try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
-socketAndLoopbackTest("the host serves extension requests and model calls in pool mode", async () => {
+socketAndLoopbackTest("the host serves extension requests and session calls in pool mode", async () => {
     await withPool(async ({ socket, requests, create }) => {
         const agent = await create();
         const workerPid = (await requestHostIdentity(agent.location!.socket_path))!.pid;
         const result = await requestExtensionThroughHost(socket, "test.host-request", "describe", {
-            task: "Repair the mast",
+            session: agent.id, task: "Repair the mast",
         }, AbortSignal.timeout(10_000));
-        expect(result).toEqual({ task: "Repair the mast", answer: "Repaired the crow mast" });
-        expect(requests).toHaveLength(1);
-        expect(requests[0]).toContain("Repair the mast");
+        expect(result).toEqual({ task: "Repair the mast", outcome: "set" });
+        expect(requests).toHaveLength(0);
         return [workerPid];
     });
 }, 30_000);
