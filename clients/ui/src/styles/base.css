@@ -69,6 +69,12 @@ button {
     background: var(--vera-surface);
 }
 
+@media not (display-mode: fullscreen) {
+    .app[data-platform="darwin"] {
+        border: thin solid var(--vera-border);
+    }
+}
+
 :root[data-window-translucent="true"] body,
 :root[data-window-translucent="true"] .app:has(> .workbench > .stage),
 :root[data-window-translucent="true"] .settings-rail {

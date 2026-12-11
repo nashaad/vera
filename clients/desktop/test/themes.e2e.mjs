@@ -374,6 +374,13 @@ async function builtinJourney() {
         const supportsTranslucency = await page.evaluate(() => window.veraDesktop.windowTranslucencySupported);
         expectEqual(await translucency.getAttribute("aria-checked"), "false", "translucency starts off");
 
+        const windowOutline = () => page.locator(".app").evaluate((app) => {
+            const style = getComputedStyle(app);
+            return [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth]
+                .every((width) => Number.parseFloat(width) > 0);
+        });
+        expectEqual(await windowOutline(), process.platform === "darwin", "the opaque window outline");
+
         function sidebarAlpha(currentApp) {
             return currentApp.evaluate(async ({ BrowserWindow }) => {
                 const host = BrowserWindow.getAllWindows()[0];
@@ -389,6 +396,7 @@ async function builtinJourney() {
                 const alpha = await sidebarAlpha(app);
                 return alpha >= 238 && alpha <= 242;
             });
+            expectEqual(await windowOutline(), process.platform === "darwin", "the translucent window outline");
             await amount.press("Home");
             await until("the opaque slider endpoint", async () => (await sidebarAlpha(app)) === 255);
             await amount.press("End");

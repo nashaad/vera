@@ -83,7 +83,7 @@ const layoutGeometry = (page) => page.evaluate(() => {
         return { x: box.x, y: box.y, width: box.width, height: box.height };
     };
     return {
-        viewport: { width: window.innerWidth, height: window.innerHeight },
+        workbench: rect(document.querySelector(".workbench")),
         pane: rect(document.querySelector('.location[data-location="rightPane"]')),
         sidebar: rect(document.querySelector('.location[data-location="sidebar"]')),
         stage: rect(document.querySelector('.workbench > .stage')),
@@ -93,9 +93,9 @@ const layoutGeometry = (page) => page.evaluate(() => {
 });
 
 function assertFilled(layout, label) {
-    const { viewport, pane, sidebar, stage, sashes, filled } = layout;
-    if (!filled || pane === null || Math.abs(pane.x) > 0.5 || Math.abs(pane.y) > 0.5
-        || Math.abs(pane.width - viewport.width) > 0.5 || Math.abs(pane.height - viewport.height) > 0.5
+    const { workbench, pane, sidebar, stage, sashes, filled } = layout;
+    if (!filled || pane === null || workbench === null
+        || ["x", "y", "width", "height"].some((key) => Math.abs(pane[key] - workbench[key]) > 0.5)
         || sidebar !== null || stage !== null || sashes.some((sash) => sash !== null)) {
         throw new Error(`${label} did not fill the window: ${JSON.stringify(layout)}`);
     }

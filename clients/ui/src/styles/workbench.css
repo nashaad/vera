@@ -475,7 +475,7 @@
 }
 
 :root[data-window-fill] .workbench > .right-pane-slot:not([hidden]) > .location[data-location="rightPane"] {
-    position: fixed;
+    position: absolute;
     z-index: 20;
     inset: 0;
     width: 100%;
