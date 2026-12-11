@@ -769,16 +769,17 @@ Nine views ship with the app:
     Closing the open session returns to New Chat; closing another leaves the page
     as it is. If the session has background commands, a confirmation counts
     them and offers `Stop and close` or `Cancel`.
-  - Delete Session… is offered on every row, whether or not the host runs the
-    session. A sheet names the chat and says its conversation and saved images
-    move to the system Trash, with Cancel and Move to Trash. The host refuses a
-    session that is still working or open in a window, and the sheet says so
-    and asks again: a working chat offers `Stop and move to Trash`, and an open
-    one offers `Close and move to Trash`. A successful delete closes the
-    session's tab or pane, returns to New Chat when it was the open
-    conversation, removes its row and says `Moved to the Trash`. A session that
-    belongs to a project is also removed from that project's thread list, so
-    the project can have no coordinator. Recovery is from the system Trash.
+  - Delete Session… is offered on every session: in a sidebar row's menu, in a
+    project panel thread row's menu, and in the open chat's session menu,
+    which is how a project coordinator is deleted because it has no thread
+    row. A sheet names the chat and says its conversation and saved images
+    move to the system Trash, with Cancel and Move to Trash. A chat that is
+    still working asks again and offers `Stop and move to Trash`; an open chat
+    needs no second step. A successful delete closes the session's tab or
+    pane, returns to New Chat when it was the open conversation, removes its
+    row and says `Moved to the Trash`. A session that belongs to a project is
+    also removed from that project's thread list, which keeps the project and
+    its other sessions. Recovery is from the system Trash.
 - Review, Changes and Plan, each in its own container that opens as right pane
   tabs, follow the open session. Files follows the open session or the folder
   picked on New Chat; see Session tools. Each can be shown or hidden in
@@ -3037,11 +3038,11 @@ session still opens from Go to Session, and archiving during a streamed turn
 leaves the conversation shown and lets the turn finish. It stops its trial host.
 
 The delete test deletes a chat from its row menu. The sheet names the chat and
-says it moves to the system Trash; because the chat is open, the sheet asks
-again with Close and move to Trash, and the row, the conversation page and the
-toast follow. It starts a second chat with a held stream, deletes it while its
-row shows working, and checks the sheet offers Stop and move to Trash and the
-row leaves the list. It stops its trial host.
+says it moves to the system Trash; the open chat is deleted from that one
+confirmation, and the row, the conversation page and the toast follow. It
+starts a second chat with a held stream, deletes it while its row shows
+working, and checks the sheet offers Stop and move to Trash and the row leaves
+the list. It stops its trial host.
 
 The tools test runs a local provider that writes a scratch checklist, writes a
 file and edits it. It checks the turn's edits roll up into one card, opens the
