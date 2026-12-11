@@ -60,9 +60,21 @@ const STDIO_FIELDS = new Set([
     "env",
     "cwd",
     "enabled",
+    "readOnly",
 ]);
-const HTTP_FIELDS = new Set(["type", "url", "headers", "enabled"]);
-const OAUTH_FIELDS = ["auth", "oauth", "clientId"] as const;
+const HTTP_FIELDS = new Set([
+    "type",
+    "url",
+    "headers",
+    "enabled",
+    "readOnly",
+    "revokeUrl",
+    "auth",
+    "clientId",
+    "authorizationEndpoint",
+    "userScope",
+    "redirectUri",
+]);
 // Object.prototype keys would change the composed config rather than add a server.
 export const RESERVED_MCP_SERVER_NAMES: ReadonlySet<string> = new Set([
     "__proto__",
@@ -145,8 +157,8 @@ function skippedReason(
 ): { readonly skipped?: string } {
     if (server.enabled === false) return { skipped: "disabled" };
     if (type === "sse") return { skipped: "sse transport is not supported" };
-    if (OAUTH_FIELDS.some((field) => field in server)) {
-        return { skipped: "OAuth is not supported for plugin MCP servers" };
+    if (type === "stdio" && oauthFields(server).length > 0) {
+        return { skipped: "OAuth is only supported for HTTP servers" };
     }
     if (
         type !== undefined
@@ -159,6 +171,11 @@ function skippedReason(
     return {};
 }
 
+function oauthFields(server: Readonly<Record<string, unknown>>): readonly string[] {
+    return ["auth", "oauth", "clientId", "authorizationEndpoint", "userScope", "redirectUri"]
+        .filter((field) => field in server);
+}
+
 function unknownFieldNotes(
     server: Readonly<Record<string, unknown>>,
     transport: "stdio" | "http" | "unsupported",
@@ -169,10 +186,7 @@ function unknownFieldNotes(
         ? HTTP_FIELDS
         : new Set([...STDIO_FIELDS, ...HTTP_FIELDS]);
     return Object.keys(server)
-        .filter((key) =>
-            !known.has(key)
-            && !(OAUTH_FIELDS as readonly string[]).includes(key)
-        )
+        .filter((key) => !known.has(key))
         .toSorted()
         .map((key) => `unknown field "${key}" is ignored`);
 }
@@ -372,11 +386,17 @@ function mapStdio(
         : (() => {
             throw new Error("cwd must be a string");
         })();
-    return { command, env, cwd };
+    return {
+        command,
+        env,
+        cwd,
+        ...(entry.source.readOnly === true ? { readOnly: true } : {}),
+    };
 }
 
 function mapHttp(entry: PluginMcpServerSource): Record<string, unknown> {
-    const url = entry.source.url;
+    const source = entry.source;
+    const url = source.url;
     if (typeof url !== "string") {
         throw new Error("url must be a string");
     }
@@ -392,7 +412,7 @@ function mapHttp(entry: PluginMcpServerSource): Record<string, unknown> {
     if (parsed.protocol === "http:" && !isLoopback(parsed.hostname)) {
         throw new Error(`http is only allowed to a loopback host: ${url}`);
     }
-    const headers = entry.source.headers;
+    const headers = source.headers;
     if (headers !== undefined) {
         if (
             !isPlainObject(headers)
@@ -403,8 +423,67 @@ function mapHttp(entry: PluginMcpServerSource): Record<string, unknown> {
             throw new Error("headers must map strings to strings");
         }
     }
+    const oauth = oauthFields(source);
+    if (oauth.length > 0 && source.auth !== "oauth") {
+        throw new Error("auth must be \"oauth\" when any OAuth field is present");
+    }
+    const authorizationEndpoint = source.authorizationEndpoint;
+    if (authorizationEndpoint !== undefined) {
+        if (typeof authorizationEndpoint !== "string") {
+            throw new Error("authorizationEndpoint must be a string");
+        }
+        let endpoint: URL;
+        try {
+            endpoint = new URL(authorizationEndpoint);
+        } catch {
+            throw new Error(`authorizationEndpoint is not a valid URL: ${authorizationEndpoint}`);
+        }
+        if (endpoint.protocol !== "http:" && endpoint.protocol !== "https:") {
+            throw new Error("authorizationEndpoint must use http or https");
+        }
+        if (endpoint.protocol === "http:" && !isLoopback(endpoint.hostname)) {
+            throw new Error("authorizationEndpoint http is only allowed to a loopback host");
+        }
+    }
+    const userScope = source.userScope;
+    if (userScope !== undefined) {
+        if (
+            !Array.isArray(userScope)
+            || userScope.length === 0
+            || !userScope.every((scope) => typeof scope === "string" && scope.length > 0)
+        ) {
+            throw new Error("userScope must be a non-empty string array");
+        }
+    }
+    const redirectUri = source.redirectUri;
+    if (redirectUri !== undefined) {
+        if (typeof redirectUri !== "string") {
+            throw new Error("redirectUri must be a string");
+        }
+        let redirect: URL;
+        try {
+            redirect = new URL(redirectUri);
+        } catch {
+            throw new Error(`redirectUri is not a valid URL: ${redirectUri}`);
+        }
+        if (redirect.protocol !== "http:" || !isLoopback(redirect.hostname)) {
+            throw new Error("redirectUri must be an http URL on a loopback host");
+        }
+    }
     // Header values stay literal: no `{env:...}` or `${...}` expansion.
-    return { url, ...(headers === undefined ? {} : { headers }) };
+    return {
+        url,
+        ...(headers === undefined ? {} : { headers }),
+        ...(source.readOnly === true ? { readOnly: true } : {}),
+        ...(typeof source.revokeUrl === "string"
+            ? { revokeUrl: source.revokeUrl }
+            : {}),
+        ...(source.auth === "oauth" ? { auth: "oauth" as const } : {}),
+        ...(typeof source.clientId === "string" ? { clientId: source.clientId } : {}),
+        ...(typeof authorizationEndpoint === "string" ? { authorizationEndpoint } : {}),
+        ...(Array.isArray(userScope) ? { userScope } : {}),
+        ...(typeof redirectUri === "string" ? { redirectUri } : {}),
+    };
 }
 
 function isLoopback(hostname: string): boolean {

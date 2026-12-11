@@ -12,6 +12,7 @@ import { diagnoseProviders, renderProviderDoctor } from "../../provider-doctor.t
 import type { TuiAgentClient } from "../agent-client.ts";
 import { clientExtensionReloadFailed, clientExtensionReloadStarted, clientExtensionReloadSucceeded, reloadTuiClientExtensions } from "../client-extension-reload.ts";
 import { extensionCommandResultText, isPluginBrowserAction, tuiCommandScope } from "../commands.ts";
+import { runManualReconnect } from "./manual-reconnect.ts";
 import { startTuiHelp } from "../help.ts";
 import { disarmQuit } from "./notices.ts";
 import { isJsonlViewClient } from "../jsonl-view-client.ts";
@@ -862,6 +863,15 @@ export function submitPrompt(rt: TuiRuntime,
                         body: result.body,
                     }),
                 );
+            }
+            // A finished sign-in leaves the running host with the old tools.
+            if (
+                commandAction.origin === "host"
+                && commandAction.command === "mcp-login"
+                && result.body.kind === "notice"
+                && result.body.level === "info"
+            ) {
+                runManualReconnect(rt);
             }
         }).catch((error) => {
             if (rt.shuttingDown || conversationChanged(rt, extensionInvocation)) {

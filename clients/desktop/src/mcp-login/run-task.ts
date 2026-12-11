@@ -1,0 +1,52 @@
+import { join } from "node:path";
+
+import { selectedVeraHome } from "../../../../src/profile-paths.ts";
+import { showPlugin } from "../../../../src/plugins/manager.ts";
+import { loginServer, TokenStore } from "../../../../extensions/mcp/oauth.ts";
+import type { McpLoginTask, McpLoginTaskReply } from "./task-protocol.ts";
+
+function reasonOf(error: unknown): string {
+    if (!(error instanceof Error)) return "Slack sign-in failed.";
+    const cause = error.cause;
+    return cause instanceof Error
+        ? `${error.message}: ${cause.message}`
+        : error.message;
+}
+
+export async function runMcpLoginTask(task: McpLoginTask): Promise<McpLoginTaskReply> {
+    try {
+        const shown = showPlugin(task.server);
+        const server = shown.mcp.servers.find((entry) => entry.name === task.server);
+        if (server === undefined || server.transport !== "http") {
+            return { ok: false, reason: `No HTTP MCP server named ${task.server}.` };
+        }
+        const config = server.config;
+        if (config.auth !== "oauth") {
+            return { ok: false, reason: `${task.server} does not use OAuth.` };
+        }
+        if (typeof config.url !== "string") {
+            return { ok: false, reason: `${task.server} has no URL.` };
+        }
+        const store = new TokenStore(join(selectedVeraHome(), "machine", "extension-data", "vera.mcp"));
+        const userScope = Array.isArray(config.userScope)
+            && config.userScope.every((scope) => typeof scope === "string")
+            ? config.userScope as string[]
+            : undefined;
+        await loginServer({
+            serverName: server.name,
+            serverUrl: config.url,
+            store,
+            timeoutMs: 300_000,
+            ...(typeof config.clientId === "string" ? { clientId: config.clientId } : {}),
+            ...(typeof config.authorizationEndpoint === "string"
+                ? { authorizationEndpoint: config.authorizationEndpoint }
+                : {}),
+            ...(userScope === undefined ? {} : { userScope }),
+            ...(typeof config.redirectUri === "string" ? { redirectUri: config.redirectUri } : {}),
+            ...(typeof config.revokeUrl === "string" ? { revokeUrl: config.revokeUrl } : {}),
+        });
+        return { ok: true };
+    } catch (error) {
+        return { ok: false, reason: reasonOf(error) };
+    }
+}

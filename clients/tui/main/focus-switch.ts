@@ -543,7 +543,15 @@ export function beginHostReconnect(rt: TuiRuntime,
             return;
         }
         switchToClient(rt, next, draft, { preserveReconnectTranscript: !home });
-        showReconnectBootNotice(rt, boot.notice(), !home);
+        const reconnectNotice = boot.notice();
+        if (reconnectNotice !== undefined) {
+            showReconnectBootNotice(rt, reconnectNotice, !home);
+        } else if (options.manual === true) {
+            // A healthy restart reports nothing of its own; say it finished so
+            // the person who asked for it is not left guessing.
+            rt.state = appendTuiNotice(rt.state, "Host reconnected.", "soft");
+            renderState(rt);
+        }
         if (home) {
             requestSessionSettings(rt);
             void refreshHomeSessions(rt);

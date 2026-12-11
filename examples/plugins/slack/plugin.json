@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "slack",
+  "version": "0.1.0",
+  "description": "Read, search and post in a Slack workspace from Vera."
+}
