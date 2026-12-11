@@ -132,10 +132,6 @@ async function openVoyage(
     const services = createExtensionHostServices({
         registry,
         showHub: createSessionShowHub(),
-        currentConfig: () => ({}) as VeraConfig,
-        reachability: () => () => true,
-        availableModels: () => registry.availableModels,
-        createAdapter: () => new FauxAdapter([]),
     });
     return {
         requestsPath, parentPath, services,

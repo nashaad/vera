@@ -41,7 +41,6 @@ import type {
     VeraSearchProvider,
     VeraExtensionRequestHandler,
     VeraExtensionRequestOrigin,
-    VeraExtensionOneshotRequest,
     VeraInvestigateRequest,
     VeraSessionAskRequest,
 } from "../sdk/extensions.ts";
@@ -139,7 +138,6 @@ const SESSION_TITLE_CAPABILITY = "sessions.title";
 const SESSION_SHOW_CAPABILITY = "sessions.show";
 const SESSION_ASK_CAPABILITY = "sessions.ask";
 const SESSION_SEND_CAPABILITY = "sessions.send";
-const MODEL_ONESHOT_CAPABILITY = "model.oneshot";
 const AGENTS_INVESTIGATE_CAPABILITY = "agents.investigate";
 const REQUEST_TIMEOUT_MS = 30_000;
 const REQUEST_RESULT_LIMIT = 1_000_000;
@@ -1090,14 +1088,6 @@ async function activateExtension(
                     throw new Error(`Extension did not declare ${SESSION_SEND_CAPABILITY}`);
                 }
                 return host.sendToSession(loaded.manifest.id, sessionId, text);
-            },
-        }),
-        model: Object.freeze({
-            async oneshot(request: VeraExtensionOneshotRequest) {
-                if (!loaded.manifest.capabilities.includes(MODEL_ONESHOT_CAPABILITY)) {
-                    throw new Error(`Extension did not declare ${MODEL_ONESHOT_CAPABILITY}`);
-                }
-                return host.oneshot(request);
             },
         }),
         search: Object.freeze({

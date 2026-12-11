@@ -427,11 +427,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
     const localExtensionSessions = createExtensionHostServices({
         registry,
         showHub,
-        currentConfig,
-        reachability: currentReachability,
-        createAdapter: () => createAdapter(),
         annexUrl: options.annexUrl,
-        availableModels: () => registry.availableModels,
     });
     let extensionSessions: ExtensionSessionServices = localExtensionSessions;
     extensions.bindHost({

@@ -231,7 +231,6 @@ remains available for retry on host restart.
 
 | API | Capability | What it does |
 | --- | --- | --- |
-| `vera.model.oneshot(request)` | `model.oneshot` | Asks the `snappy`, `eco`, or `extra` model for one answer. |
 | `vera.hooks.registerPreTurn(hook)` | `hooks.pre_turn` | Runs a function before each prompt's work starts. See [Hooks](hooks.md). |
 | `vera.hooks.registerTurnEnding(hook)` | `hooks.turn_ending` | Runs a function on a final reply, before the turn ends. See [Hooks](hooks.md). |
 | `vera.hooks.registerTurnFinished(hook)` | `hooks.turn_finished` | Runs a function after each finished turn. |
@@ -301,21 +300,6 @@ request path. Restart the host and reload the page after upgrading.
 `open_requests` governs calls between extensions, not access by other processes
 run by the same user, which can already access the local socket and stores.
 
-### Ask a model for one answer
-
-`model.oneshot` sends one request to the models assigned to the intent slot
-named in `assignment` (see [Assign defaults](models.md#assign-defaults)).
-The request has an optional `systemPrompt`, one or more user or assistant
-`messages`, an optional `maxTokens`, and an optional abort `signal`. The answer
-is the reply `text` plus the `model` and `provider` that gave it.
-
-The slot's models are tried in order. Each request is fitted to a model's
-window: the room is the window less the request, and a model with less room
-than the smallest of 4,096 tokens, a quarter of its window and the call's cap
-is not asked. Otherwise the answer allowance is the smaller of the call's cap
-and the room. If none answers, the call rejects. It never falls back to a
-conversation's model.
-
 ### Run code after each turn
 
 Register the hook inside `activate`. Registering later throws, and so does
@@ -350,25 +334,6 @@ whitespace runs, line breaks included, become one space.
 It resolves to `set`, `named` when the conversation already had a name, or
 `not_found` when it is not an open conversation. A new title shows in every
 client, including the window title of one that has the conversation open.
-
-A short extension that titles each conversation from its first prompt:
-
-```ts
-export function activate(vera) {
-    vera.hooks.registerTurnFinished(async (turn) => {
-        if (turn.turns !== 1 || turn.spawned || turn.outcome !== "completed") {
-            return;
-        }
-        const title = turn.prompt.trim().split("\n")[0]!.slice(0, 60);
-        await vera.sessions.setTitle(turn.sessionId, title);
-    });
-}
-```
-
-After the first turn of "plot a course for the shiny buttons", the
-conversation is titled "plot a course for the shiny buttons". If the user had
-already run `/rename Loot`, `setTitle` returns `named` and the title stays
-"Loot".
 
 ### Ask a conversation a side question
 

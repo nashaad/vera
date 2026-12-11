@@ -36,7 +36,6 @@ export interface VeraExtensionApi {
     readonly sessions: VeraExtensionSessions;
     readonly search: VeraExtensionSearch;
     readonly requests: VeraExtensionRequests;
-    readonly model: VeraExtensionModel;
     readonly storage: VeraExtensionStorage;
     readonly annex: VeraExtensionAnnex;
     onDispose(dispose: VeraExtensionDisposer): void;
@@ -48,36 +47,6 @@ export interface VeraExtensionAnnex {
      * Undefined until the annex is listening, and after it exits.
      */
     pageUrl(pageId: string): string | undefined;
-}
-
-/** The intent slots an extension may borrow. Job slots stay with their jobs. */
-export type VeraExtensionModelAssignment = "snappy" | "eco" | "extra";
-
-export interface VeraExtensionOneshotMessage {
-    readonly role: "user" | "assistant";
-    readonly text: string;
-}
-
-export interface VeraExtensionOneshotRequest {
-    readonly assignment: VeraExtensionModelAssignment;
-    readonly systemPrompt?: string;
-    readonly messages: readonly VeraExtensionOneshotMessage[];
-    readonly maxTokens?: number;
-    readonly signal?: AbortSignal;
-}
-
-export interface VeraExtensionOneshotResult {
-    readonly text: string;
-    readonly model: string;
-    readonly provider?: string;
-}
-
-export interface VeraExtensionModel {
-    /**
-     * Needs `model.oneshot`. Rejects when the slot has no reachable model; it
-     * never falls back to a session's model. Only usable after activation.
-     */
-    oneshot(request: VeraExtensionOneshotRequest): Promise<VeraExtensionOneshotResult>;
 }
 
 export interface VeraSearchResult {

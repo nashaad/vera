@@ -1,8 +1,5 @@
 import type {
-    VeraExtensionModelAssignment,
     VeraInvestigateResult,
-    VeraExtensionOneshotMessage,
-    VeraExtensionOneshotResult,
     VeraSessionAskResult,
     VeraSessionSendOutcome,
     VeraSessionShowOutcome,
@@ -22,34 +19,11 @@ import type {
     TurnFinishedHookPayload,
 } from "../sdk/hooks.ts";
 
-const MAX_ONESHOT_TEXT_BYTES = 256 * 1024;
+const MAX_QUESTION_BYTES = 256 * 1024;
 const MAX_SHOW_TARGET_LENGTH = 100;
 const MAX_EXTENSION_MESSAGE_BYTES = 16 * 1024;
 const DEFAULT_INVESTIGATE_TIMEOUT_MS = 5 * 60_000;
 const MAX_INVESTIGATE_TIMEOUT_MS = 15 * 60_000;
-const MODEL_ASSIGNMENTS: readonly VeraExtensionModelAssignment[] = [
-    "snappy",
-    "eco",
-    "extra",
-];
-
-// The slot exists but nothing in it is reachable, so no request was sent.
-export class ModelAssignmentUnavailableError extends Error {
-    readonly assignment: VeraExtensionModelAssignment;
-
-    constructor(assignment: VeraExtensionModelAssignment) {
-        super(`No reachable model is assigned to ${assignment}`);
-        this.name = "ModelAssignmentUnavailableError";
-        this.assignment = assignment;
-    }
-}
-
-export interface ExtensionOneshotCall {
-    readonly assignment: VeraExtensionModelAssignment;
-    readonly systemPrompt: string;
-    readonly messages: readonly VeraExtensionOneshotMessage[];
-    readonly maxTokens?: number;
-}
 
 export interface ExtensionSessionAskCall {
     readonly sessionId: string;
@@ -71,10 +45,6 @@ export interface ExtensionHostServices {
         sessionId: string | undefined,
         signal: AbortSignal,
     ): Promise<{ output: string; isError?: boolean }>;
-    oneshot(
-        call: ExtensionOneshotCall,
-        signal: AbortSignal,
-    ): Promise<VeraExtensionOneshotResult>;
     setSessionTitle(
         sessionId: string,
         title: string,
@@ -162,22 +132,6 @@ export class ExtensionHostSlot {
         const execute = this.require().arcTool;
         if (execute === undefined) throw new Error("Arc is unavailable");
         return execute(name, input, sessionId, AbortSignal.any([signal, this.closed.signal]));
-    }
-
-    async oneshot(request: unknown): Promise<VeraExtensionOneshotResult> {
-        const { call, signal } = parseOneshotRequest(request);
-        const services = this.require();
-        const combined = signal === undefined
-            ? this.closed.signal
-            : AbortSignal.any([signal, this.closed.signal]);
-        const result = await services.oneshot(call, combined);
-        return {
-            text: result.text,
-            model: result.model,
-            ...(result.provider === undefined
-                ? {}
-                : { provider: result.provider }),
-        };
     }
 
     async askSession(request: unknown): Promise<VeraSessionAskResult> {
@@ -275,9 +229,7 @@ export function notifyTurnFinished(
     payload: TurnFinishedHookPayload,
     onFailure: (extensionId: string, message: string) => void,
 ): void {
-    notifyObservers(hooks, payload, (extensionId, message, error) => {
-        // A slot with no reachable model is the documented no-op, not a failure.
-        if (error instanceof ModelAssignmentUnavailableError) return;
+    notifyObservers(hooks, payload, (extensionId, message) => {
         onFailure(extensionId, message);
     });
 }
@@ -308,61 +260,6 @@ export function notifyObservers<Payload>(
     }
 }
 
-function parseOneshotRequest(request: unknown): {
-    readonly call: ExtensionOneshotCall;
-    readonly signal?: AbortSignal;
-} {
-    if (typeof request !== "object" || request === null) {
-        throw new Error("Invalid oneshot request");
-    }
-    const value = request as Record<string, unknown>;
-    const assignment = value.assignment;
-    if (
-        typeof assignment !== "string"
-        || !MODEL_ASSIGNMENTS.includes(assignment as VeraExtensionModelAssignment)
-    ) {
-        throw new Error(
-            `Oneshot assignment must be one of ${MODEL_ASSIGNMENTS.join(", ")}`,
-        );
-    }
-    const systemPrompt = value.systemPrompt ?? "";
-    if (typeof systemPrompt !== "string") {
-        throw new Error("Oneshot systemPrompt must be text");
-    }
-    const messages = parseMessages(value.messages);
-    let bytes = Buffer.byteLength(systemPrompt, "utf8");
-    for (const message of messages) {
-        bytes += Buffer.byteLength(message.text, "utf8");
-    }
-    if (bytes > MAX_ONESHOT_TEXT_BYTES) {
-        throw new Error(
-            `Oneshot request text exceeds ${MAX_ONESHOT_TEXT_BYTES} bytes`,
-        );
-    }
-    const maxTokens = value.maxTokens;
-    if (
-        maxTokens !== undefined
-        && (typeof maxTokens !== "number"
-            || !Number.isSafeInteger(maxTokens)
-            || maxTokens <= 0)
-    ) {
-        throw new Error("Oneshot maxTokens must be a positive whole number");
-    }
-    const signal = value.signal;
-    if (signal !== undefined && !(signal instanceof AbortSignal)) {
-        throw new Error("Oneshot signal must be an AbortSignal");
-    }
-    return {
-        call: {
-            assignment: assignment as VeraExtensionModelAssignment,
-            systemPrompt,
-            messages,
-            ...(maxTokens === undefined ? {} : { maxTokens }),
-        },
-        ...(signal === undefined ? {} : { signal }),
-    };
-}
-
 function parseAskRequest(request: unknown): {
     readonly call: ExtensionSessionAskCall;
     readonly signal?: AbortSignal;
@@ -379,9 +276,9 @@ function parseAskRequest(request: unknown): {
     if (typeof question !== "string" || question.trim().length === 0) {
         throw new Error("Session ask needs a question");
     }
-    if (Buffer.byteLength(question, "utf8") > MAX_ONESHOT_TEXT_BYTES) {
+    if (Buffer.byteLength(question, "utf8") > MAX_QUESTION_BYTES) {
         throw new Error(
-            `Session ask question exceeds ${MAX_ONESHOT_TEXT_BYTES} bytes`,
+            `Session ask question exceeds ${MAX_QUESTION_BYTES} bytes`,
         );
     }
     const maxTokens = value.maxTokens;
@@ -423,9 +320,9 @@ function parseInvestigateRequest(request: unknown): {
     if (typeof question !== "string" || question.trim().length === 0) {
         throw new Error("Investigate needs a question");
     }
-    if (Buffer.byteLength(question, "utf8") > MAX_ONESHOT_TEXT_BYTES) {
+    if (Buffer.byteLength(question, "utf8") > MAX_QUESTION_BYTES) {
         throw new Error(
-            `Investigate question exceeds ${MAX_ONESHOT_TEXT_BYTES} bytes`,
+            `Investigate question exceeds ${MAX_QUESTION_BYTES} bytes`,
         );
     }
     const timeoutMs = value.timeoutMs ?? DEFAULT_INVESTIGATE_TIMEOUT_MS;
@@ -447,23 +344,4 @@ function parseInvestigateRequest(request: unknown): {
         call: { sessionId, question, timeoutMs },
         ...(signal === undefined ? {} : { signal }),
     };
-}
-
-function parseMessages(value: unknown): readonly VeraExtensionOneshotMessage[] {
-    if (!Array.isArray(value) || value.length === 0) {
-        throw new Error("Oneshot needs at least one message");
-    }
-    return value.map((entry: unknown): VeraExtensionOneshotMessage => {
-        if (typeof entry !== "object" || entry === null) {
-            throw new Error("Invalid oneshot message");
-        }
-        const message = entry as Record<string, unknown>;
-        if (
-            (message.role !== "user" && message.role !== "assistant")
-            || typeof message.text !== "string"
-        ) {
-            throw new Error("Oneshot messages need a user or assistant role and text");
-        }
-        return { role: message.role, text: message.text };
-    });
 }
