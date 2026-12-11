@@ -199,5 +199,6 @@ func (c *Config) limaHome() string    { return filepath.Join(c.StateDir, "lima")
 func (c *Config) runDir() string      { return filepath.Join(c.StateDir, "run") }
 func (c *Config) ExecSocket() string  { return filepath.Join(c.runDir(), c.Name+".exec.sock") }
 func (c *Config) ProxySocket() string { return filepath.Join(c.runDir(), c.Name+".proxy.sock") }
+func (c *Config) LeaseDir() string    { return filepath.Join(c.runDir(), c.Name+".leases") }
 func (c *Config) lendRecord() string  { return filepath.Join(c.StateDir, c.Name+".lends.json") }
 func (c *Config) instanceDir() string { return filepath.Join(c.limaHome(), c.Name) }

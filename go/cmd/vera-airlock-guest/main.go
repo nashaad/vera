@@ -7,10 +7,12 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -105,6 +107,8 @@ func relay(args []string) int {
 	fs := flag.NewFlagSet("relay", flag.ExitOnError)
 	listen := fs.String("listen", "127.0.0.1:3128", "loopback address for tools")
 	socket := fs.String("socket", "", "forwarded host proxy socket")
+	watch := fs.Duration("watch", 0, "check the host this often and power off when it is gone (0 = off)")
+	misses := fs.Int("misses", 12, "failed checks in a row that mean the host is gone")
 	_ = fs.Parse(args)
 	if *socket == "" {
 		fmt.Fprintln(os.Stderr, "vera-airlock-guest: relay needs --socket")
@@ -116,6 +120,13 @@ func relay(args []string) int {
 		return 1
 	}
 	go closeOnSignal(listener)
+	if *watch > 0 {
+		dm := &guest.DeadMan{Socket: *socket, Interval: *watch, Misses: *misses, PowerOff: func() {
+			fmt.Fprintln(os.Stderr, "vera-airlock-guest: the host is gone; powering off")
+			_ = exec.Command("systemctl", "poweroff").Run()
+		}}
+		go dm.Run(context.Background())
+	}
 	if err := guest.Relay(listener, *socket); err != nil {
 		fmt.Fprintln(os.Stderr, "vera-airlock-guest:", err)
 		return 1

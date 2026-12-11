@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { ToolRuntime } from "../src/tools/runtime.ts";
 import { executeToolHandler } from "../src/tools/execute.ts";
-import { airlockInstance } from "../src/airlock/manager.ts";
+import { airlockInstance, airlockStateDirectory, closeAirlockInstances, readAirlockInstall } from "../src/airlock/manager.ts";
 
 const ALLOW_HOST = process.env.ALLOW_HOST ?? "archive.ubuntu.com";
 const ALLOW_URL = process.env.ALLOW_URL ?? "https://archive.ubuntu.com/ubuntu/dists/noble/Release";
@@ -162,6 +162,50 @@ if (process.env.SKIP_LEND !== "1") {
     await instance.unlend(lend.id);
     r = await call("bash", { command: `ls ${lend.guest_path}/notes.md 2>&1; echo rc=$?` });
     check("unlend removes it", !/rc=0/.test(r.output), r.output);
+}
+
+// Lifecycle: the VM lives while any Vera process holds a lease.
+function vmStatus(name: string): string {
+    const out = Bun.spawnSync([readAirlockInstall()!.limactl, "list", "--json", name], {
+        env: { ...process.env, LIMA_HOME: join(airlockStateDirectory(), "lima") },
+    });
+    try { return JSON.parse(out.stdout.toString()).status ?? "?"; } catch { return "?"; }
+}
+async function waitStatus(name: string, want: string, ms: number): Promise<number> {
+    const start = performance.now();
+    while (performance.now() - start < ms) {
+        if (vmStatus(name) === want) return Math.round((performance.now() - start) / 1000);
+        await Bun.sleep(2000);
+    }
+    return -1;
+}
+if (process.env.SKIP_LIFECYCLE !== "1") {
+    const instance = airlockInstance(WS);
+    if (typeof instance === "string") throw new Error(instance);
+    const name = instance.name;
+    const leases = join(airlockStateDirectory(), "run", `${name}.leases`);
+    check("this process holds a lease", existsSync(join(leases, String(process.pid))));
+    // A second "Vera process" that only holds a lease.
+    const other = Bun.spawn(["sleep", "600"]);
+    writeFileSync(join(leases, String(other.pid)), "");
+    closeAirlockInstances();
+    await Bun.sleep(15_000);
+    check("VM stays up while another Vera process holds a lease", vmStatus(name) === "Running", vmStatus(name));
+    other.kill();
+    const stopped = await waitStatus(name, "Stopped", 120_000);
+    check("VM stops when the last Vera process is gone", stopped >= 0, `after ${stopped}s`);
+
+    if (process.env.SKIP_DEADMAN !== "1") {
+        // Boot again, then kill serve outright: the guest watchdog must power off.
+        const again = airlockInstance(WS);
+        if (typeof again === "string") throw new Error(again);
+        const t2 = performance.now();
+        r = await call("bash", { command: "echo back" });
+        console.log(`second cold boot took ${Math.round((performance.now() - t2) / 1000)}s`);
+        Bun.spawnSync(["pkill", "-9", "-f", `serve --config .*${name}.config.json`]);
+        const off = await waitStatus(name, "Stopped", 6 * 60_000);
+        check("VM powers itself off when serve is killed -9", off >= 0, `after ${off}s`);
+    }
 }
 
 const failed = results.filter(([, ok]) => !ok).length;

@@ -3,8 +3,10 @@
 //	vera-airlock serve --config FILE --guest-bin DIR
 //	    Start the VM and the egress proxy, then take JSON commands on stdin
 //	    (lend, unlend, lends, allow, status, shutdown) and answer on stdout.
-//	    Vera runs this as its child; when stdin closes the proxy stops and the
-//	    VM stays warm with no way out.
+//	    Vera runs this as its child. When stdin closes (or on SIGTERM) it
+//	    keeps serving while any other Vera process holds a lease in the
+//	    lease folder, then stops the VM and exits. A second SIGTERM stops
+//	    the VM at once.
 //	vera-airlock exec --socket PATH [--cwd DIR] [--timeout SEC] [--pass KEY]... [--stdin] [--argv] -- COMMAND
 //	    Run one command as the tool user and exit with its exit code. With
 //	    --argv the arguments run directly; otherwise they are joined and run
@@ -125,7 +127,12 @@ func serve(args []string) int {
 		_ = out.Encode(r)
 	}
 
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	// The owner Vera decides about Ctrl-C and hangups; this process follows
+	// its stdin and the leases. Writes after the owner is gone must not kill it.
+	signal.Ignore(syscall.SIGINT, syscall.SIGHUP, syscall.SIGPIPE)
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, syscall.SIGTERM)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	vm, err := airlock.Start(ctx, cfg, airlock.StartOptions{
 		GuestBin: *guestBin,
@@ -146,8 +153,16 @@ func serve(args []string) int {
 		send(reply{Event: "failed", Error: err.Error()})
 		return 1
 	}
-	defer vm.Close()
 	norm := vm.Config()
+	leases := norm.LeaseDir()
+	stop := func(why string) int {
+		fmt.Fprintf(os.Stderr, "vera-airlock: %s; stopping the VM\n", why)
+		if err := vm.Shutdown(context.Background()); err != nil {
+			fmt.Fprintln(os.Stderr, "vera-airlock:", err)
+			return 1
+		}
+		return 0
+	}
 	send(reply{Event: "ready", OK: true, Socket: norm.ExecSocket(), Workspace: norm.Workspace, Lends: vm.Lends()})
 
 	lines := make(chan []byte)
@@ -159,13 +174,26 @@ func serve(args []string) int {
 		}
 		close(lines)
 	}()
+	ownerGone := false
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
 	for {
+		if ownerGone && airlock.LiveLeases(leases, time.Now()) == 0 {
+			return stop("no Vera process uses this VM")
+		}
 		select {
-		case <-ctx.Done():
-			return 0
+		case <-signals:
+			if ownerGone {
+				return stop("asked to stop")
+			}
+			ownerGone = true
+			lines = nil
+		case <-tick.C:
 		case line, ok := <-lines:
 			if !ok {
-				return 0
+				ownerGone = true
+				lines = nil
+				continue
 			}
 			var c command
 			if err := json.Unmarshal(line, &c); err != nil {
@@ -177,7 +205,6 @@ func serve(args []string) int {
 				send(result(c.ID, err))
 				return 0
 			}
-			// Lend and unlend restart the VM; answer in order but don't block reads.
 			send(handle(ctx, vm, c))
 		}
 	}
