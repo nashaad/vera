@@ -8,6 +8,10 @@ import type {
     VeraSessionShowOutcome,
     VeraSessionTitleOutcome,
 } from "../sdk/extensions.ts";
+import {
+    MAX_SESSION_TITLE_BYTES,
+    normalizeSessionTitle,
+} from "../store/session-title.ts";
 import type {
     ContextSizeTriggerHook,
     PreCompactHook,
@@ -19,7 +23,6 @@ import type {
 } from "../sdk/hooks.ts";
 
 const MAX_ONESHOT_TEXT_BYTES = 256 * 1024;
-const MAX_TITLE_BYTES = 200;
 const MAX_SHOW_TARGET_LENGTH = 100;
 const MAX_EXTENSION_MESSAGE_BYTES = 16 * 1024;
 const DEFAULT_INVESTIGATE_TIMEOUT_MS = 5 * 60_000;
@@ -209,10 +212,10 @@ export class ExtensionHostSlot {
         if (typeof sessionId !== "string" || sessionId.length === 0) {
             throw new Error("Invalid session ID");
         }
-        const normalized = normalizeTitle(title);
+        const normalized = normalizeSessionTitle(title);
         if (normalized === undefined) {
             throw new Error(
-                `Session title must be 1 to ${MAX_TITLE_BYTES} bytes of text`,
+                `Session title must be 1 to ${MAX_SESSION_TITLE_BYTES} bytes of text`,
             );
         }
         return this.require().setSessionTitle(sessionId, normalized);
@@ -303,19 +306,6 @@ export function notifyObservers<Payload>(
                 }
             });
     }
-}
-
-// Line breaks collapse so a model-written title still reads as one line.
-function normalizeTitle(title: unknown): string | undefined {
-    if (typeof title !== "string") {
-        return undefined;
-    }
-    const collapsed = title.replaceAll(/\s+/g, " ").trim();
-    return collapsed.length === 0
-            || collapsed.includes("\0")
-            || Buffer.byteLength(collapsed, "utf8") > MAX_TITLE_BYTES
-        ? undefined
-        : collapsed;
 }
 
 function parseOneshotRequest(request: unknown): {

@@ -6,6 +6,7 @@ import {
     type ModelRequest,
     type ToolCallContent,
 } from "../../../src/model/types.ts";
+import { TITLE_PROMPT } from "../../../src/host/titles/title-text.ts";
 import { FauxAdapter } from "../../support/faux-adapter.ts";
 
 export const journeyHome = {
@@ -47,6 +48,7 @@ export function scriptedModel(responses: readonly AssistantMessage[]): {
     return {
         adapter: {
             stream(request: ModelRequest) {
+                if (request.systemPrompt === TITLE_PROMPT) return new FauxAdapter([textReply("")]).stream(request);
                 requests.push(structuredClone(request.messages));
                 return faux.stream(request);
             },

@@ -82,8 +82,7 @@ test("included host extensions start without command hooks", async () => {
         expect(catalog.toolCatalog.some(({ extensionId }) => extensionId === oldBrowserId)).toBe(false);
         expect(registry.preToolUseHooks()).toEqual([]);
         expect(registry.postToolUseHooks()).toEqual([]);
-        expect(registry.turnFinishedHooks().map((hook) => hook.extensionId))
-            .toEqual(["vera.titles"]);
+        expect(registry.turnFinishedHooks()).toEqual([]);
     } finally {
         await registry.close();
     }
@@ -109,10 +108,16 @@ test("included client extensions register commands without starting work", async
 });
 
 test("each included extension can be disabled", () => {
-    const disabled = ["vera.command-hooks", "vera.budget", "vera.btw", "vera.diff", "vera.context", "vera.titles"];
+    const disabled = ["vera.command-hooks", "vera.budget", "vera.btw", "vera.diff", "vera.context"];
     for (const id of disabled) {
         expect(ids(includedExtensionConfigs({ disabled_included_extensions: disabled }))).not.toContain(id);
     }
+});
+
+test("a leftover vera.titles entry in the disabled list is harmless", () => {
+    const configs = ids(includedExtensionConfigs({ disabled_included_extensions: ["vera.titles"] }));
+    expect(configs).not.toContain("vera.titles");
+    expect(configs).toContain("vera.budget");
 });
 
 test("explicit legacy paths replace included copies and retain their options", async () => {
@@ -217,7 +222,6 @@ test("core and shipped extensions load from their own folders", () => {
         "vera.mcp",
         "vera.notes",
         "vera.projects",
-        "vera.titles",
     ]);
     expect(core.filter((id) => shipped.includes(id))).toEqual([]);
 });

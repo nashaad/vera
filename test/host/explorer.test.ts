@@ -44,7 +44,7 @@ for (const worker of [false, true]) {
         let pids: number[] = [];
         try {
             const parent = await registry.create({
-                id: "parent", workspace: root, sessionPath: join(root, "parent.jsonl"),
+                id: "parent", title: "Parent", workspace: root, sessionPath: join(root, "parent.jsonl"),
             });
             const attachment = parent.attach();
             attachment.send({ type: "prompt", content: "Private parent context. Investigate the appointment date." });

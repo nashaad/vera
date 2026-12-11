@@ -15,18 +15,19 @@ entrypoint. The entrypoint can export two functions:
 
 Every API on this page needs a capability named in the manifest. Without it,
 a call throws, or rejects if it returns a promise. This is the manifest of the
-included `vera.titles` extension:
+included `vera.budget` extension:
 
 ```json
 {
-    "id": "vera.titles",
+    "id": "vera.budget",
     "version": "1.0.0",
     "sdk": "1",
     "entrypoint": "./extension.ts",
     "capabilities": [
-        "hooks.turn_finished",
-        "model.oneshot",
-        "sessions.title"
+        "commands.register",
+        "hooks.model_middleware",
+        "client.ui.sidebar_summary",
+        "sessions.state"
     ]
 }
 ```
@@ -350,7 +351,7 @@ It resolves to `set`, `named` when the conversation already had a name, or
 `not_found` when it is not an open conversation. A new title shows in every
 client, including the window title of one that has the conversation open.
 
-A short version of `vera.titles`:
+A short extension that titles each conversation from its first prompt:
 
 ```ts
 export function activate(vera) {
@@ -358,20 +359,16 @@ export function activate(vera) {
         if (turn.turns !== 1 || turn.spawned || turn.outcome !== "completed") {
             return;
         }
-        const { text } = await vera.model.oneshot({
-            assignment: "snappy",
-            systemPrompt: "Name this voyage in five words or fewer.",
-            messages: [{ role: "user", text: turn.prompt }],
-            maxTokens: 32,
-        });
-        await vera.sessions.setTitle(turn.sessionId, text);
+        const title = turn.prompt.trim().split("\n")[0]!.slice(0, 60);
+        await vera.sessions.setTitle(turn.sessionId, title);
     });
 }
 ```
 
 After the first turn of "plot a course for the shiny buttons", the
-conversation is titled "Raid on the button factory". If the user had already
-run `/rename Loot`, `setTitle` returns `named` and the title stays "Loot".
+conversation is titled "plot a course for the shiny buttons". If the user had
+already run `/rename Loot`, `setTitle` returns `named` and the title stays
+"Loot".
 
 ### Ask a conversation a side question
 

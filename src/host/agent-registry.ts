@@ -19,7 +19,6 @@ import type { EffectiveCatalogOptions } from "../model/catalog.ts";
 import { runHeadlessLoop } from "../engine/run-turn.ts";
 import { sessionScratchDir } from "../session-scratch.ts";
 import type { RunHeadlessLoopData, RunHeadlessLoopServices } from "../engine/loop-services.ts";
-import { createRoutedCompletionService } from "../engine/completion-service.ts";
 import { BUNDLED_COMPACTION_STRATEGIES, bindCompaction } from "../engine/compaction-binding.ts";
 import type { ResolvedCompactionProfile, VeraCatalogModel } from "../config/model-catalog.ts";
 import { createSubagentSpawner, subagentEffectApplier, type MissingSubagentConfigurationRequest, type SpawnModelResolution } from "../engine/subagent.ts";
@@ -68,6 +67,7 @@ import { contextSizeLevelBaseline, createContextSizeLevelTracker } from "./agent
 import { contextSizeLevelPayload, contextSizeTriggerPayload } from "./agent-registry/context-size-trigger.ts";
 import type { SessionEndReason } from "../sdk/hooks.ts";
 import { turnFinishedPayload } from "./agent-registry/turn-finished.ts";
+import { nameSessionOnFirstTurn } from "./titles/name-session.ts";
 import { changedSessionUpdate } from "./agent-registry/session-updated.ts";
 import type { InboxAdmissionCandidate, InboxAdmissionDecision } from "./inbox-delivery.ts";
 import { ImageAttachmentService, sessionAttachmentName } from "../attachments/service.ts";
@@ -83,7 +83,7 @@ import { trashSessionArtifacts, type SessionArtifacts } from "./session-trash.ts
 import { PEER_MESSAGE_KIND, VERA_INBOX_SOURCE, parsePeerMessage, type PeerMessagePayload } from "./local-participation.ts";
 
 import { IMAGE_ATTACHMENT_LIMITS, resolveInstructionRoot, type RegisteredAgentKind, type RegisteredAgentSummary, type AgentRegistryOptions, type CloseAgentTreeResult, type CloseDescendantTreeResult, type ClosedMember, type CreateRegisteredAgentOptions, type ResumeRegisteredAgentOptions, type BranchRegisteredAgentOptions, type BranchedRegisteredAgent, type RenameSessionOutcome, type InheritedAgentSettings, type BoundSessionIdentity, type RegisteredAgentEntry, type PendingSubagentLaunch, type PendingSubagentConfigurationBatch } from "./agent-registry/support.ts";
-import { ReportedWorkerFailure, supportedModelSettings, oneshotModelMessage, delegatedSubagentPolicy } from "./agent-registry/helpers.ts";
+import { ReportedWorkerFailure, supportedModelSettings, routedOneshot, delegatedSubagentPolicy } from "./agent-registry/helpers.ts";
 import * as registryLifecycle from "./agent-registry/lifecycle.ts";
 import * as registryMove from "./agent-registry/move.ts";
 import type { MoveSessionInput, MoveSessionOutcome } from "./agent-registry/move.ts";
@@ -1103,9 +1103,9 @@ export class AgentRegistry {
                         if (kind === "interactive") {
                             onProjectThreadTurnFinished(this, store, update, headId);
                         }
-                        if (this.options.onTurnFinished !== undefined) {
-                            this.options.onTurnFinished(turnFinishedPayload(store, update));
-                        }
+                        const payload = turnFinishedPayload(store, update);
+                        nameSessionOnFirstTurn(this, payload);
+                        this.options.onTurnFinished?.(payload);
                     },
                 }),
             ...(ephemeral || this.options.onPreCompact === undefined
@@ -1799,39 +1799,8 @@ export class AgentRegistry {
                     poolMove: (poolEntry, delta) =>
                         this.poolMove(agent.id, poolEntry, delta),
                     ...(adapter === undefined ? {} : {
-                        oneshot: (request, signal) => {
-                            const complete = createRoutedCompletionService(
-                                adapter,
-                                {
-                                    models: [{
-                                        model: request.model,
-                                        ...(request.provider === undefined
-                                            ? {}
-                                            : { provider: request.provider }),
-                                        ...(request.reasoningEffort
-                                                === undefined
-                                            ? {}
-                                            : isModelReasoningEffort(
-                                                    request.reasoningEffort,
-                                                )
-                                            ? {
-                                                reasoningEffort:
-                                                    request.reasoningEffort,
-                                            }
-                                            : {}),
-                                    }],
-                                },
-                            );
-                            return complete({
-                                systemPrompt: request.systemPrompt ?? "",
-                                messages: request.messages.map((message) =>
-                                    oneshotModelMessage(message)
-                                ),
-                                ...(request.maxTokens === undefined
-                                    ? {}
-                                    : { maxTokens: request.maxTokens }),
-                            }, signal);
-                        },
+                        oneshot: (request, signal) =>
+                            routedOneshot(adapter, request, signal),
                     }),
                     sendOneshotReply: (ownerId, reply) =>
                         agent.sendOneshotReply(ownerId, reply),
