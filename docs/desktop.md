@@ -2280,7 +2280,7 @@ The interface uses semantic tokens for color, type, spacing, shadow, and motion.
 The built-in themes are Dark, Light, High contrast, Vera Blue, Vera Purple,
 Muted Blue, Onyx, Palenight, Synthwave, Night Owl, GitHub, GitHub Light,
 Gruvbox Dark Hard, Gruvbox Light Hard, Midnight Blue, Midnight Blue II, NC,
-NC Navy, retro31, Vera Orange, Misanthropic and BSOD Blue.
+NC Navy, retro31, Vera Orange, Misanthropic, BSOD Blue, Tokyo Night and Solarized Purple.
 They are available without installing anything from the catalog.
 Dark remains the default.
 

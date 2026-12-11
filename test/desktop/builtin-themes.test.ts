@@ -21,6 +21,8 @@ const NEW_THEMES = [
     ["github-light", "GitHub Light", "light"],
     ["gruvbox-dark-hard", "Gruvbox Dark Hard", "dark"],
     ["gruvbox-light-hard", "Gruvbox Light Hard", "light"],
+    ["tokyo-night", "Tokyo Night", "dark"],
+    ["solarized-purple", "Solarized Purple", "dark"],
 ] as const;
 
 function surfaceLuminance(hex: string): number {
@@ -32,11 +34,11 @@ function surfaceLuminance(hex: string): number {
 }
 
 test("@core the built-in registry includes every TUI theme with the same text", () => {
-    expect(THEME_NAMES).toHaveLength(22);
+    expect(THEME_NAMES).toHaveLength(24);
     expect(new Set(THEME_NAMES).size).toBe(THEME_NAMES.length);
     expect(THEME_NAMES.slice(0, 3)).toEqual(["dark", "light", "high-contrast"]);
     expect(THEME_NAMES.slice(10, 14).map((name) => String(name))).toEqual(["github", "github-light", "gruvbox-dark-hard", "gruvbox-light-hard"]);
-    expect(THEME_NAMES.slice(-6)).toEqual(["norton-commander", "nc-navy", "windows-31", "vera-orange", "misanthropic", "bsod-blue"]);
+    expect(THEME_NAMES.slice(-8)).toEqual(["norton-commander", "nc-navy", "windows-31", "vera-orange", "misanthropic", "bsod-blue", "tokyo-night", "solarized-purple"]);
     expect(DEFAULT_THEME).toBe("dark");
     expect(isThemeName("missing-crow")).toBe(false);
     for (const [name, theme] of Object.entries(tuiThemes.themes)) {

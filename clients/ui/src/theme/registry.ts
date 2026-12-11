@@ -28,6 +28,8 @@ export const BUILTIN_THEME_REGISTRY = [
     { name: "vera-orange", label: "Vera Orange", description: "near-black, warm white and orange", colorScheme: "dark" },
     { name: "misanthropic", label: "Misanthropic", description: "neutral charcoal and terracotta", colorScheme: "dark" },
     { name: "bsod-blue", label: "BSOD Blue", description: "cobalt blue with ice-white text", colorScheme: "dark" },
+    { name: "tokyo-night", label: "Tokyo Night", description: "deep blue-gray with lavender text", colorScheme: "dark" },
+    { name: "solarized-purple", label: "Solarized Purple", description: "navy surfaces with blue accents and Solarized syntax colors", colorScheme: "dark" },
 ] as const satisfies readonly BuiltinTheme[];
 
 export type ThemeName = (typeof BUILTIN_THEME_REGISTRY)[number]["name"];
