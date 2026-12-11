@@ -39,10 +39,22 @@ type Server struct {
 	// DefaultCwd is used when a request names no cwd.
 	DefaultCwd string
 	Version    string
+	// ShimPath, when set, is this binary: each command runs under its
+	// `shim` mode, which kills every descendant when the command ends or is
+	// cancelled. Serve also reaps orphans that escape a shim that was killed.
+	ShimPath string
+
+	mu    sync.Mutex
+	shims map[int]bool
 }
 
 // Serve accepts connections until the listener closes.
 func (s *Server) Serve(listener net.Listener) error {
+	if s.ShimPath != "" {
+		stop := make(chan struct{})
+		defer close(stop)
+		go s.reapOrphans(stop)
+	}
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -278,16 +290,21 @@ func listDir(path string) (*airlock.Answer, error) {
 // exec runs one command and streams its output. A dropped connection kills
 // the whole process group.
 func (s *Server) exec(conn net.Conn, req *airlock.Request) {
-	var cmd *exec.Cmd
+	var argv []string
 	switch {
 	case req.Command != "":
-		cmd = exec.Command("/bin/bash", "-c", req.Command)
+		argv = []string{"/bin/bash", "-c", req.Command}
 	case len(req.Argv) > 0:
-		cmd = exec.Command(req.Argv[0], req.Argv[1:]...)
+		// No shell: the arguments reach the program exactly as sent.
+		argv = req.Argv
 	default:
 		_ = airlock.WriteJSON(conn, airlock.FrameFailure, &airlock.Failure{Code: "EINVAL", Message: "exec needs a command"})
 		return
 	}
+	if s.ShimPath != "" {
+		argv = append([]string{s.ShimPath, "shim", "--"}, argv...)
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = req.Cwd
 	if cmd.Dir == "" {
 		cmd.Dir = s.DefaultCwd
@@ -312,11 +329,25 @@ func (s *Server) exec(conn net.Conn, req *airlock.Request) {
 			return
 		}
 	}
-	if err := cmd.Start(); err != nil {
+	s.mu.Lock()
+	err := cmd.Start()
+	if err == nil {
+		if s.shims == nil {
+			s.shims = map[int]bool{}
+		}
+		s.shims[cmd.Process.Pid] = true
+	}
+	s.mu.Unlock()
+	if err != nil {
 		_ = airlock.WriteJSON(conn, airlock.FrameFailure, failureFor(err))
 		return
 	}
 	pgid := cmd.Process.Pid
+	defer func() {
+		s.mu.Lock()
+		delete(s.shims, pgid)
+		s.mu.Unlock()
+	}()
 
 	gone := make(chan struct{})
 	go func() {
@@ -383,6 +414,33 @@ func (s *Server) exec(conn net.Conn, req *airlock.Request) {
 	writeMu.Lock()
 	_ = airlock.WriteJSON(conn, airlock.FrameExit, &status)
 	writeMu.Unlock()
+}
+
+// reapOrphans ends any process that reparented to the server because the
+// shim above it was killed outright. Such a process belongs to no live
+// command, so it is killed and reaped.
+func (s *Server) reapOrphans(stop <-chan struct{}) {
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	self := os.Getpid()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-tick.C:
+		}
+		s.mu.Lock()
+		for _, pid := range childrenOf(self) {
+			if s.shims[pid] {
+				continue
+			}
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			var ws syscall.WaitStatus
+			_, _ = syscall.Wait4(pid, &ws, syscall.WNOHANG, nil)
+		}
+		s.mu.Unlock()
+	}
 }
 
 func killGroup(pgid int) {

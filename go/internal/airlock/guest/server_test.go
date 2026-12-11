@@ -7,6 +7,7 @@ import (
 	"context"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -169,5 +170,98 @@ func TestPing(t *testing.T) {
 	a, err := c.Ping(context.Background())
 	if err != nil || a.UID != os.Getuid() || a.Version != "test" {
 		t.Fatalf("%v %+v", err, a)
+	}
+}
+
+func TestArgvRunsWithoutShell(t *testing.T) {
+	c, _ := startServer(t)
+	var out bytes.Buffer
+	st, err := c.Exec(context.Background(), airlock.ExecOptions{
+		Argv:   []string{"printf", "%s|", "a b", "$HOME", "; echo hi", "`id`"},
+		Stdout: &out,
+	})
+	if err != nil || st.ExitCode != 0 || out.String() != "a b|$HOME|; echo hi|`id`|" {
+		t.Fatalf("%v %+v %q", err, st, out.String())
+	}
+}
+
+// buildGuest builds this package's binary so the shim can be exercised.
+func buildGuest(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "vera-airlock-guest")
+	build := exec.Command("go", "build", "-o", bin, "github.com/nashaad/vera/go/cmd/vera-airlock-guest")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	return bin
+}
+
+func startShimServer(t *testing.T) (*airlock.Client, string) {
+	t.Helper()
+	bin := buildGuest(t)
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "exec.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	work := filepath.Join(dir, "work")
+	os.Mkdir(work, 0o755)
+	s := &Server{BaseEnv: map[string]string{"PATH": "/usr/bin:/bin"}, DefaultCwd: work, ShimPath: bin}
+	go s.Serve(l)
+	return &airlock.Client{Socket: sock}, work
+}
+
+func TestShimKillsEscapedDescendants(t *testing.T) {
+	c, work := startShimServer(t)
+	ctx := context.Background()
+
+	// A setsid child leaves the process group; the command ending must still end it.
+	survivor := filepath.Join(work, "after-exit")
+	var out bytes.Buffer
+	st, err := c.Exec(ctx, airlock.ExecOptions{
+		Command: "setsid sh -c 'sleep 1; touch " + survivor + "' >/dev/null 2>&1 & echo started",
+		Stdout:  &out,
+	})
+	if err != nil || st.ExitCode != 0 || out.String() != "started\n" {
+		t.Fatalf("%v %+v %q", err, st, out.String())
+	}
+
+	// The same on timeout, with a double fork.
+	timedOut := filepath.Join(work, "after-timeout")
+	st, err = c.Exec(ctx, airlock.ExecOptions{
+		Command: "( setsid sh -c 'sleep 1; touch " + timedOut + "' & ) ; sleep 30",
+		Timeout: 300 * time.Millisecond,
+	})
+	if err != nil || !st.TimedOut {
+		t.Fatalf("%v %+v", err, st)
+	}
+
+	// And on cancel.
+	cancelled := filepath.Join(work, "after-cancel")
+	cctx, cancel := context.WithCancel(ctx)
+	go func() { time.Sleep(300 * time.Millisecond); cancel() }()
+	_, _ = c.Exec(cctx, airlock.ExecOptions{
+		Command: "setsid sh -c 'sleep 1; touch " + cancelled + "' & sleep 30",
+	})
+
+	time.Sleep(2 * time.Second)
+	for _, path := range []string{survivor, timedOut, cancelled} {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("%s: a descendant outside the process group survived", filepath.Base(path))
+		}
+	}
+}
+
+func TestShimKeepsExitCodeAndSignal(t *testing.T) {
+	c, _ := startShimServer(t)
+	st, err := c.Exec(context.Background(), airlock.ExecOptions{Command: "exit 7"})
+	if err != nil || st.ExitCode != 7 {
+		t.Fatalf("%v %+v", err, st)
+	}
+	st, err = c.Exec(context.Background(), airlock.ExecOptions{Command: "kill -TERM $$"})
+	if err != nil || st.Signal != "terminated" {
+		t.Fatalf("%v %+v", err, st)
 	}
 }

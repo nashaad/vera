@@ -29,6 +29,12 @@ func main() {
 		os.Exit(serve(os.Args[2:]))
 	case "relay":
 		os.Exit(relay(os.Args[2:]))
+	case "shim":
+		args := os.Args[2:]
+		if len(args) > 0 && args[0] == "--" {
+			args = args[1:]
+		}
+		os.Exit(guest.Shim(args))
 	case "version":
 		fmt.Println(version)
 	default:
@@ -77,7 +83,16 @@ func serve(args []string) int {
 		"no_proxy":    "localhost,127.0.0.1,::1",
 		"AIRLOCK":     "1",
 	}
-	server := &guest.Server{BaseEnv: base, DefaultCwd: *cwd, Version: version}
+	self, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "vera-airlock-guest:", err)
+		return 1
+	}
+	if err := guest.SetSubreaper(); err != nil {
+		fmt.Fprintln(os.Stderr, "vera-airlock-guest: subreaper:", err)
+		return 1
+	}
+	server := &guest.Server{BaseEnv: base, DefaultCwd: *cwd, Version: version, ShimPath: self}
 	go closeOnSignal(listener)
 	if err := server.Serve(listener); err != nil {
 		fmt.Fprintln(os.Stderr, "vera-airlock-guest:", err)
