@@ -16,8 +16,6 @@ import {
     type AssignmentsResult,
     type AssignmentsView,
     type AssignmentWriteResult,
-    type TierId,
-    TIER_IDS,
 } from "../../../ui/src/protocol/assignments.ts";
 import { modelArgument, providerArgument } from "../model-arguments.ts";
 
@@ -58,7 +56,7 @@ export type AssignmentTaskReply =
 type Fields = Record<string, unknown>;
 
 const EFFORT_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/;
-const SOURCES: readonly AssignmentSlot["source"][] = ["assignment", "intent", "session"];
+const SOURCES: readonly AssignmentSlot["source"][] = ["assignment", "session"];
 
 // A change from the window, or undefined when it is not one this assignment takes.
 export function changeArgument(value: unknown): AssignmentChange | undefined {
@@ -220,8 +218,6 @@ function slotOf(value: unknown): AssignmentSlot | undefined {
     if (typeof value.label !== "string" || typeof value.bound !== "boolean") return undefined;
     if (value.route !== undefined && typeof value.route !== "string") return undefined;
     if (value.allowSelf !== undefined && typeof value.allowSelf !== "boolean") return undefined;
-    const inherits = value.inherits === undefined ? undefined : TIER_IDS.find((tier): tier is TierId => tier === value.inherits);
-    if (value.inherits !== undefined && inherits === undefined) return undefined;
     return {
         id,
         label: value.label,
@@ -230,7 +226,6 @@ function slotOf(value: unknown): AssignmentSlot | undefined {
         declared,
         running,
         source,
-        ...(inherits === undefined ? {} : { inherits }),
         ...(value.allowSelf === undefined ? {} : { allowSelf: value.allowSelf }),
     };
 }

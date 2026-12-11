@@ -28,7 +28,7 @@ import {
 import type { ModelReasoningEffort } from "../../src/model/types.ts";
 import type { SuggestedModel } from "../../src/model/supported-models.ts";
 import type { PooledModel } from "../../src/model/catalog-view.ts";
-import { isJobAssignmentId, JOB_ASSIGNMENT_INTENTS, type ModelAssignmentId } from "../../src/config/model-assignments.ts";
+import type { ModelAssignmentId } from "../../src/config/model-assignments.ts";
 import type {
     ModelPricing,
     ReasoningLevel,
@@ -1313,7 +1313,7 @@ export function startTuiAssignAllPicker(
 
 export function unsetAssignmentMeans(assignment: ModelAssignmentId): string {
     if (assignment === "subagents") return "unset, subagent spawns are refused";
-    return isJobAssignmentId(assignment) ? "unset, inherits its intent" : "unset, no model bound";
+    return "unset, uses the session's model";
 }
 
 export function settingsMenuOptions(

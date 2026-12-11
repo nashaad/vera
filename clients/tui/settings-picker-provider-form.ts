@@ -11,8 +11,6 @@ import {
 import { dialogHeaderNode } from "./dialog-header.ts";
 
 import {
-    isJobAssignmentId,
-    JOB_ASSIGNMENT_INTENTS,
     type ModelAssignmentId,
     type ModelAssignmentRow,
 } from "../../src/config/model-assignments.ts";

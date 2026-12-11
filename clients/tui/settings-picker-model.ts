@@ -8,8 +8,6 @@ import type { ModelReasoningEffort } from "../../src/model/types.ts";
 import type { SuggestedModel } from "../../src/model/supported-models.ts";
 import type { PooledModel } from "../../src/model/catalog-view.ts";
 import {
-    isJobAssignmentId,
-    JOB_ASSIGNMENT_INTENTS,
     type ModelAssignmentId,
     type ModelAssignmentRow,
 } from "../../src/config/model-assignments.ts";
@@ -2059,7 +2057,7 @@ export function pickerSelection(
         }
         return {
             kind,
-            assignment: state.modelAssignment ?? "extra",
+            assignment: state.modelAssignment ?? "reviewer",
             ...(value === REVIEWER_CLEAR_VALUE ? { clear: true } : {
                 ...(option.provider === undefined
                     ? {}

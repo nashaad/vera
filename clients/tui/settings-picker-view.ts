@@ -19,8 +19,6 @@ import { DIALOG_HEADER_HEIGHT } from "./dialog-header.ts";
 import { BoxRenderable, bg, bold, fg, StyledText, TextRenderable, Renderable, type RenderContext, type TextChunk } from "@opentui/core";
 
 import {
-    isJobAssignmentId,
-    JOB_ASSIGNMENT_INTENTS,
     type ModelAssignmentId,
     type ModelAssignmentRow,
 } from "../../src/config/model-assignments.ts";

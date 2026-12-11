@@ -50,11 +50,12 @@ test("@core assignments are written to the home's config.json whatever folder th
     process.chdir(elsewhere);
 
     const store = new AssignmentStore(home);
-    const after = view(store.edit({ assignment: "extra", provider: "openrouter", model: "big-1", reasoningEffort: "high" }));
-    expect(written(home).extra).toEqual({ models: [{ name: "big_1_openrouter", provider: "openrouter", model: "big-1", reasoning_effort: "high" }] });
-    expect(slotOf(after, "extra")).toMatchObject({ bound: true, source: "assignment", declared: [{ provider: "openrouter", model: "big-1", effort: "high" }] });
-    // An unset job runs on its tier.
-    expect(slotOf(after, "reviewer")).toMatchObject({ bound: false, source: "intent", inherits: "extra" });
+    const after = view(store.edit({ assignment: "compaction", provider: "openrouter", model: "big-1", reasoningEffort: "high" }));
+    expect(written(home).compaction).toEqual({ models: [{ name: "big_1_openrouter", provider: "openrouter", model: "big-1", reasoning_effort: "high" }] });
+    expect(slotOf(after, "compaction")).toMatchObject({ bound: true, source: "assignment", declared: [{ provider: "openrouter", model: "big-1", effort: "high" }] });
+    // An unset job runs on the session's model.
+    expect(slotOf(after, "reviewer")).toMatchObject({ bound: false, source: "session", running: [] });
+    expect(slotOf(after, "reviewer")).not.toHaveProperty("inherits");
     expect(readFileSync(join(elsewhere, "config.json"), "utf8")).toBe("{ not json");
 });
 
@@ -122,25 +123,25 @@ test("assigning one model to all keeps the subagent list and the failsafe", () =
     view(store.edit({ assignment: "subagents", allowSelf: false }));
     const result = store.assignAll("openrouter", "small-1");
     if (!result.ok) throw new Error(result.reason);
-    expect(result.assigned).toHaveLength(6);
+    expect(result.assigned).toHaveLength(3);
     expect(result.favorite).toBe(false);
     expect(slotOf(result.view, "subagents")?.declared.map((entry) => entry.model)).toEqual(["small-1", "big-1"]);
     expect(slotOf(result.view, "subagents")?.allowSelf).toBe(false);
     expect((written(home).subagents as { allow_self: boolean }).allow_self).toBe(false);
     expect(slotOf(result.view, "reviewer")?.declared.map((entry) => entry.model)).toEqual(["small-1"]);
-    expect(slotOf(result.view, "snappy")?.declared.map((entry) => entry.model)).toEqual(["small-1"]);
+    expect(slotOf(result.view, "compaction")?.declared.map((entry) => entry.model)).toEqual(["small-1"]);
 });
 
 test("a model outside the favorites is assigned and reported as needing to become one", () => {
     const store = new AssignmentStore(trialHome());
-    const result = store.edit({ assignment: "eco", provider: "openrouter", model: "new-1" });
+    const result = store.edit({ assignment: "compaction", provider: "openrouter", model: "new-1" });
     expect(result.ok && result.favorite).toBe(true);
 });
 
 test("with verification on, an unverified model is refused and nothing is written", () => {
     const home = trialHome({ verify_model_assignments: true });
     const store = new AssignmentStore(home);
-    expect(store.edit({ assignment: "eco", provider: "openrouter", model: "small-1" }))
+    expect(store.edit({ assignment: "compaction", provider: "openrouter", model: "small-1" }))
         .toEqual({ ok: false, reason: "Verify this model before assigning it as a default." });
     expect(store.assignAll("openrouter", "small-1").ok).toBe(false);
     expect(written(home)).toEqual({});
@@ -149,31 +150,31 @@ test("with verification on, an unverified model is refused and nothing is writte
 test("a config.json that stops loading keeps the last view and refuses writes", () => {
     const home = trialHome();
     const store = new AssignmentStore(home);
-    view(store.edit({ assignment: "eco", provider: "openrouter", model: "big-1" }));
+    view(store.edit({ assignment: "compaction", provider: "openrouter", model: "big-1" }));
     writeFileSync(join(home, "config.json"), "{ not json");
     const read = store.read();
     if (!read.ok) throw new Error(read.reason);
     expect(read.notice).toContain("config.json could not be read");
-    expect(slotOf(read, "eco")?.bound).toBe(true);
-    expect(store.edit({ assignment: "eco", provider: "openrouter", model: "small-1" }).ok).toBe(false);
+    expect(slotOf(read, "compaction")?.bound).toBe(true);
+    expect(store.edit({ assignment: "compaction", provider: "openrouter", model: "small-1" }).ok).toBe(false);
     expect(readFileSync(join(home, "config.json"), "utf8")).toBe("{ not json");
 });
 
 test("a change from the window is checked before it reaches the config", () => {
-    expect(changeArgument({ assignment: "eco", provider: "openrouter", model: "big-1", effort: "high" }))
-        .toEqual({ assignment: "eco", provider: "openrouter", model: "big-1", effort: "high" });
+    expect(changeArgument({ assignment: "compaction", provider: "openrouter", model: "big-1", effort: "high" }))
+        .toEqual({ assignment: "compaction", provider: "openrouter", model: "big-1", effort: "high" });
     expect(changeArgument({ assignment: "subagents", provider: "openrouter", model: "big-1", move: 1 }))
         .toEqual({ assignment: "subagents", provider: "openrouter", model: "big-1", move: 1 });
-    expect(changeArgument({ assignment: "eco" })).toEqual({ assignment: "eco" });
+    expect(changeArgument({ assignment: "compaction" })).toEqual({ assignment: "compaction" });
     for (const bad of [
         null,
-        "eco",
+        "compaction",
         { assignment: "session" },
-        { assignment: "eco", model: "big-1" },
-        { assignment: "eco", provider: "Open Router", model: "big-1" },
-        { assignment: "eco", provider: "openrouter", model: "big-1", effort: "HIGH!" },
-        { assignment: "eco", allowSelf: true },
-        { assignment: "eco", provider: "openrouter", model: "big-1", failsafe: true },
+        { assignment: "compaction", model: "big-1" },
+        { assignment: "compaction", provider: "Open Router", model: "big-1" },
+        { assignment: "compaction", provider: "openrouter", model: "big-1", effort: "HIGH!" },
+        { assignment: "compaction", allowSelf: true },
+        { assignment: "compaction", provider: "openrouter", model: "big-1", failsafe: true },
         { assignment: "subagents", move: 1 },
         { assignment: "subagents", provider: "openrouter", model: "big-1", move: 2 },
         { assignment: "subagents", allowSelf: "yes" },
@@ -196,18 +197,18 @@ function inTaskProcesses(home: string): AssignmentService {
 test("@core across task processes, a config.json that stops loading keeps the last view and refuses writes", async () => {
     const home = trialHome();
     const assignments = inTaskProcesses(home);
-    const change = changeArgument({ assignment: "eco", provider: "openrouter", model: "big-1", effort: "high" });
+    const change = changeArgument({ assignment: "compaction", provider: "openrouter", model: "big-1", effort: "high" });
     if (change === undefined) throw new Error("The change did not read.");
     const edited = await assignments.edit(change);
-    expect(edited.ok && slotOf(edited.view, "eco")?.declared).toEqual([{ provider: "openrouter", model: "big-1", effort: "high" }]);
-    expect(written(home).eco).toBeDefined();
+    expect(edited.ok && slotOf(edited.view, "compaction")?.declared).toEqual([{ provider: "openrouter", model: "big-1", effort: "high" }]);
+    expect(written(home).compaction).toBeDefined();
 
     writeFileSync(join(home, "config.json"), "{ not json");
     const read = await assignments.read();
     if (!read.ok) throw new Error(read.reason);
     expect(read.notice).toContain("config.json could not be read");
-    expect(slotOf(read, "eco")?.bound).toBe(true);
-    expect((await assignments.edit({ assignment: "eco", provider: "openrouter", model: "small-1" })).ok).toBe(false);
+    expect(slotOf(read, "compaction")?.bound).toBe(true);
+    expect((await assignments.edit({ assignment: "compaction", provider: "openrouter", model: "small-1" })).ok).toBe(false);
     expect((await assignments.assignAll("openrouter", "small-1")).ok).toBe(false);
     expect(readFileSync(join(home, "config.json"), "utf8")).toBe("{ not json");
 
@@ -215,7 +216,7 @@ test("@core across task processes, a config.json that stops loading keeps the la
     const fresh = await inTaskProcesses(home).read();
     if (!fresh.ok) throw new Error(fresh.reason);
     expect(fresh.notice).not.toContain("Showing the last settings");
-    expect(slotOf(fresh, "eco")?.bound).toBe(false);
+    expect(slotOf(fresh, "compaction")?.bound).toBe(false);
 });
 
 test("a task that fails or answers a different request is reported, not thrown", async () => {
@@ -241,7 +242,7 @@ test("assignment tasks and answers of the wrong shape are not read", () => {
     for (const reply of [
         null,
         { kind: "read" },
-        { kind: "read", result: { ok: true, slots: [{ id: "eco" }] } },
+        { kind: "read", result: { ok: true, slots: [{ id: "compaction" }] } },
         { kind: "edit", result: { ok: true, view: { ok: true, slots: [] } } },
         { kind: "assign-all", result: { ok: true, view: { ok: true, slots: [] }, favorite: false, assigned: [1] } },
         { kind: "read", result: { ok: false, reason: "no" }, lastGood: "config" },

@@ -20,8 +20,8 @@ test("/models and Assign model defaults keep the last good config and say so whe
         await session.waitForVisiblePane("Start a conversation");
         session.sendKey("C-p"); await session.waitForVisiblePane("Commands");
         session.sendText("assign model defaults"); await session.waitForVisiblePane("Assign model defaults");
-        session.sendKey("Enter"); await session.waitForVisiblePane("unset, inherits its intent");
-        for (let step = 0; step < 5; step++) session.sendKey("Down");
+        session.sendKey("Enter"); await session.waitForVisiblePane("unset, uses the session's model");
+        for (let step = 0; step < 2; step++) session.sendKey("Down");
         session.sendKey("Enter"); await session.waitForVisiblePane("Subagent models");
         session.sendText("one"); session.sendKey("Enter");
         await session.waitForVisiblePane("1. One");
@@ -39,7 +39,7 @@ test("/models and Assign model defaults keep the last good config and say so whe
         session.sendKey("C-p"); await session.waitForVisiblePane("Commands");
         session.sendText("assign model defaults"); await session.waitForVisiblePane("Assign model defaults");
         session.sendKey("Enter");
-        const defaults = await session.waitForVisiblePane("unset, inherits its intent");
+        const defaults = await session.waitForVisiblePane("unset, uses the session's model");
         expect(defaults).toMatch(/subagents\s+openrouter\/one\/model/);
         expect(defaults).not.toContain("Showing the last settings that loaded.");
         session.sendKey("Escape"); await waitForComposer();
@@ -82,7 +82,7 @@ test("Assign model defaults keeps the config the TUI started with when it breaks
         session.sendKey("C-p"); await session.waitForVisiblePane("Commands");
         session.sendText("assign model defaults"); await session.waitForVisiblePane("Assign model defaults");
         session.sendKey("Enter");
-        const defaults = await session.waitForVisiblePane("unset, inherits its intent");
+        const defaults = await session.waitForVisiblePane("unset, uses the session's model");
         expect(defaults).toMatch(/subagents\s+openrouter\/one\/model/);
         expect(defaults).toContain("config.json could not be read: it is not valid JSON");
     } finally { await session.close(); }
@@ -103,8 +103,8 @@ test("assigning a model while config.json is broken keeps the picker open with t
         writeFileSync(configPath, "{ not json");
         session.sendKey("C-p"); await session.waitForVisiblePane("Commands");
         session.sendText("assign model defaults"); await session.waitForVisiblePane("Assign model defaults");
-        session.sendKey("Enter"); await session.waitForVisiblePane("unset, inherits its intent");
-        for (let step = 0; step < 5; step++) session.sendKey("Down");
+        session.sendKey("Enter"); await session.waitForVisiblePane("unset, uses the session's model");
+        for (let step = 0; step < 2; step++) session.sendKey("Down");
         session.sendKey("Enter");
         expect(await session.waitForVisiblePane("Subagent models")).toContain("config.json could not be read");
         session.sendText("one"); session.sendKey("Enter");

@@ -18,7 +18,7 @@ tools: [read, grep, list]
 skills: []
 posture: readonly
 forbidden_access: [auto, full_access]
-subagent_assignment: eco
+subagent_assignment: research-pool
 ---
 Read supplied meeting notes and cite explicit decisions. Do not change files.
 `;
@@ -56,7 +56,7 @@ test("the declared validator accepts a loadable definition without changing it",
         name: "meeting-reader",
         tools: ["read", "grep", "list"],
         skills: [],
-        subagentAssignment: "eco",
+        subagentAssignment: "research-pool",
     });
     expect(await readFile(path, "utf8")).toBe(valid);
     const catalog = await loadAgentCatalog({
@@ -67,7 +67,7 @@ test("the declared validator accepts a loadable definition without changing it",
     });
     expect(catalog.notices).toEqual([]);
     expect(findCatalogAgent(catalog, "meeting-reader")?.definition)
-        .toMatchObject({ name: "meeting-reader", subagentAssignment: "eco" });
+        .toMatchObject({ name: "meeting-reader", subagentAssignment: "research-pool" });
 });
 
 test.each([

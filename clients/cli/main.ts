@@ -1002,6 +1002,11 @@ export async function runCli(
                 for (const diagnostic of result.diagnostics) {
                     output.write(`${diagnostic.field}: ${diagnostic.detail ?? diagnostic.reason.replaceAll("_", " ")}\n`);
                 }
+                // A removed setting is ignored on load, so it alone is not a failure.
+                if (result.diagnostics.every((diagnostic) => diagnostic.reason === "removed_setting")) {
+                    output.write("The config file was not changed. Vera's config loads.\n");
+                    return 0;
+                }
                 output.write("The config file was not changed. Edit it or run vera doctor --config --yes to set aside invalid entries.\n");
                 return 1;
             }

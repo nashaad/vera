@@ -26,8 +26,8 @@ in this session; this skill grants no additional access.
 3. Draft a lowercase, hyphenated name; a one-sentence description of when to use
    it; focused instructions; explicit tool and skill lists; and any needed
    permission restriction. Use actual available tool and skill names.
-4. Bind delegated work to an assignment only when the user wants that, such as
-   `eco` for inexpensive investigation. Otherwise omit `subagent_assignment`.
+4. Bind delegated work to an assignment only when the user asks for one.
+   Otherwise omit `subagent_assignment`.
    Do not guess a provider identifier, library entry, or reasoning effort.
 5. Send the complete proposed Markdown file in a fenced code block in the chat,
    together with its destination, scope, governing assignment, and small trial

@@ -20,7 +20,7 @@ const definition: AgentDefinition = {
     tools: ["read", "grep"],
     skills: [],
     posture: "readonly",
-    subagentAssignment: "eco",
+    subagentAssignment: "research-pool",
 };
 
 async function run(options: {
@@ -77,7 +77,7 @@ async function run(options: {
 const policy: SubagentPoolPolicy = {
     assigned: [{ provider: "faux", model: "ordinary" }],
     allowSelf: true,
-    assignments: { eco: [{ provider: "faux", model: "small", reasoningEffort: "low" }] },
+    assignments: { "research-pool": [{ provider: "faux", model: "small", reasoningEffort: "low" }] },
 };
 
 test("an assigned candidate runs with no favorites", async () => {
@@ -101,8 +101,8 @@ test("a named assignment supplies the child model and preserves parent tool limi
     expect(request.systemPrompt).toContain(definition.instructions);
     expect(JSON.stringify(request.messages)).not.toContain("Private parent instructions");
     const store = await SessionStore.open(result.paths[0]!);
-    expect(store.selectedAgent()?.snapshot.subagentAssignment).toBe("eco");
-    expect(store.header.delegation?.models).toEqual(policy.assignments!.eco);
+    expect(store.selectedAgent()?.snapshot.subagentAssignment).toBe("research-pool");
+    expect(store.header.delegation?.models).toEqual(policy.assignments!["research-pool"]);
 });
 
 test("an ordinary child keeps the subagents assignment", async () => {
@@ -125,7 +125,7 @@ for (const scenario of ["unset", "unavailable", "denied", "override"] as const) 
             ...(scenario === "override" ? { model: "faux/ordinary" } : {}),
         });
         expect(result.result.isError).toBe(true);
-        expect(result.result.output).toContain("Defaults -> eco");
+        expect(result.result.output).toContain("Defaults -> research-pool");
         expect(result.requests).toHaveLength(0);
         expect(result.paths).toHaveLength(0);
         expect(result.configurationRequests).toBe(0);

@@ -339,10 +339,10 @@ test("default assignment offers connected models and discloses verification only
         { provider: "p", model: "a", label: "A", available: true, verified: false, levels: [] },
         { provider: "p", model: "b", label: "B", available: true, verified: true, levels: [] },
     ];
-    const pane = startTuiModelAssignmentPicker("eco", "eco", "", pooled);
+    const pane = startTuiModelAssignmentPicker("compaction", "compaction", "", pooled);
     expect(pane.options.filter((row) => row.model !== undefined).map((row) => row.model)).toEqual(["a", "b"]);
     expect(pane.subtitle).not.toContain("cost");
-    const verifying = startTuiModelAssignmentPicker("eco", "eco", "", pooled, [], false, undefined, undefined, true);
+    const verifying = startTuiModelAssignmentPicker("compaction", "compaction", "", pooled, [], false, undefined, undefined, true);
     expect(verifying.subtitle).toContain("cost");
     expect(pane.options.some((row) => row.label === "Favorites")).toBe(true);
 });

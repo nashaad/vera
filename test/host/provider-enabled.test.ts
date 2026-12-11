@@ -223,12 +223,12 @@ socketAndLoopbackTest(
 
             const assigned = await scratch("vera-provider-off-assigned-", {
                 ...gatewayConfig,
-                model_assignments: { eco: { models: [{ provider: "test-gateway", model: "alpha" }] } },
+                model_assignments: { compaction: { models: [{ provider: "test-gateway", model: "alpha" }] } },
             });
             try {
                 await start(assigned);
                 await expect(setProviderEnabledThroughHost(assigned.socketPath, "test-gateway", false, assigned.root))
-                    .rejects.toThrow("is assigned to eco");
+                    .rejects.toThrow("is assigned to compaction");
                 expect(loadVeraConfig({ path: assigned.configPath }).disabled_providers ?? []).toEqual([]);
             } finally { await dispose(assigned); }
 

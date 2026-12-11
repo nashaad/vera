@@ -84,7 +84,7 @@ async function startHostEntrypoint(setStopLog: (log: HostLog, removeSignals: () 
     let config;
     try {
         const effective = loadEffectiveVeraConfig();
-        config = effective !== undefined && (effective.setupRequired || effective.diagnostics.length > 0)
+        config = effective !== undefined && (effective.setupRequired || effective.diagnostics.some((diagnostic) => diagnostic.reason !== "removed_setting"))
             ? effective.config
             : loadOrCreateVeraConfig();
     } catch (error) {

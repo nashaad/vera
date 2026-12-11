@@ -409,8 +409,8 @@ test("assigning a model outside the pool adds it to favorites and the subagent r
     }
 }, 30_000);
 
-test("assigning eco a model outside the pool lets explorer run on it", async () => {
-    const home = mkdtempSync(join(tmpdir(), "vera-tui-eco-pool-"));
+test("adding a subagent model outside the pool lets explorer run on it", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-tui-subagent-pool-"));
     const workspace = join(home, "workspace");
     const sessionDirectory = join(home, "sessions");
     const poolPath = join(home, ".vera", "pool.json");
@@ -516,9 +516,11 @@ test("assigning eco a model outside the pool lets explorer run on it", async () 
         session.sendText("assign model defaults");
         await session.waitForVisiblePane("Assign model defaults");
         session.sendKey("Enter");
-        await session.waitForVisiblePane("unset, inherits its intent");
+        await session.waitForVisiblePane("unset, uses the session's model");
+        session.sendKey("Down");
         session.sendKey("Down");
         session.sendKey("Enter");
+        await session.waitForVisiblePane("Subagent models");
         await session.waitForVisiblePane("Corvid");
         session.sendText("corvid");
         session.sendKey("Enter");
@@ -526,9 +528,10 @@ test("assigning eco a model outside the pool lets explorer run on it", async () 
             () => loadPoolFile({ userPath: poolPath }).merged.models["ollama/corvid"]?.added === true,
             "Corvid to join the pool",
         );
-        let pane = await session.waitForVisiblePane("eco → corvid");
-        expect(pane).toContain("Adding corvid to favorites");
-        expect(pane).toMatch(/eco\s+ollama\/corvid/);
+        let pane = await session.waitForVisiblePane("1. Corvid");
+        session.sendKey("Escape");
+        pane = await session.waitForVisiblePane("Assign model defaults");
+        expect(pane).toMatch(/subagents\s+ollama\/corvid/);
         session.sendKey("Escape");
         await session.waitForVisiblePaneWhere((visible) => !visible.includes("Assign model defaults"), "the defaults page to close");
 

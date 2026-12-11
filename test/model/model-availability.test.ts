@@ -57,7 +57,7 @@ test("tracked models cover curated favorites, the default, and assignments", () 
         ],
         model_routes: { cheap: ["grok"] },
         model_assignments: {
-            snappy: { model_route: "cheap" },
+            compaction: { model_route: "cheap" },
             reviewer: { models: [{ name: "r", provider: "openrouter", model: "google/gemini-3-pro" }] },
         },
     }), pool({
@@ -71,7 +71,7 @@ test("tracked models cover curated favorites, the default, and assignments", () 
         { provider: "openrouter", model: "anthropic/claude-sonnet-4.5", roles: ["favorite", "default"] },
         { provider: "openrouter", model: "google/gemini-3-pro", roles: ["assignment:reviewer"] },
         { provider: "openrouter", model: "openai/gpt-5-mini", roles: ["favorite"] },
-        { provider: "openrouter", model: "x-ai/grok-4", roles: ["assignment:snappy"] },
+        { provider: "openrouter", model: "x-ai/grok-4", roles: ["assignment:compaction"] },
     ]);
     expect(tracked.droppedFavorites).toBe(0);
 });
@@ -219,12 +219,12 @@ test("a favorite-only drop is recorded but not delivered", () => {
 });
 
 test("an assignment drop delivers once even across several roles", () => {
-    const roles = ["favorite", "default", "assignment:eco"] as const;
+    const roles = ["favorite", "default", "assignment:compaction"] as const;
     const first = scan(undefined, [{ provider: "openrouter", model: "a/b", roles: [...roles] }], [listing("openrouter", ["a/b"])]).record;
     const second = scan(first, [{ provider: "openrouter", model: "a/b", roles: [...roles] }], [listing("openrouter", ["other"])], NEXT).record;
     const { notices } = scan(second, [{ provider: "openrouter", model: "a/b", roles: [...roles] }], [listing("openrouter", ["other"])], THIRD);
     expect(notices).toHaveLength(1);
-    expect(notices[0]!.roles).toEqual(["favorite", "default", "assignment:eco"]);
+    expect(notices[0]!.roles).toEqual(["favorite", "default", "assignment:compaction"]);
 });
 
 test("a model pinned after it dropped delivers on the next authoritative scan", () => {
@@ -233,7 +233,7 @@ test("a model pinned after it dropped delivers on the next authoritative scan", 
     const dropped = scan(second, [favorite("openrouter", "a/b")], [listing("openrouter", ["other"])], THIRD).record;
     const { record, notices } = scan(
         dropped,
-        [{ provider: "openrouter", model: "a/b", roles: ["favorite", "assignment:extra"] }],
+        [{ provider: "openrouter", model: "a/b", roles: ["favorite", "assignment:compaction"] }],
         [listing("openrouter", ["other"])],
         "2026-11-23T15:00:00.000Z",
     );

@@ -1,5 +1,6 @@
 
 import { basename } from "node:path";
+import { LEGACY_TIER_IDS } from "../config/model-assignments.ts";
 import { parseYaml } from "../yaml.ts";
 
 const MAX_AGENT_BYTES = 256 * 1024;
@@ -254,9 +255,14 @@ function validateAgentDefinition(
         }
     }
     const defaultPair = parseDefaultPair(name, fields.defaultPair);
-    const subagentAssignment = optionalText(
+    const declaredAssignment = optionalText(
         name, "subagent_assignment", fields.subagentAssignment, 128,
     );
+    // A removed tier name binds nothing, so the definition follows the ordinary Subagents rules.
+    const subagentAssignment = declaredAssignment !== undefined
+            && LEGACY_TIER_IDS.includes(declaredAssignment)
+        ? undefined
+        : declaredAssignment;
     const nudges = parseNudges(name, fields.nudges);
     if (nudges !== undefined && options.interactive === false) {
         throw new Error(

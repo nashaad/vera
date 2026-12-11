@@ -19,7 +19,7 @@ test("assignment recovery returns through Favorites to the same assignment", asy
         session.sendKey("Escape"); await session.settle();
         session.sendKey("C-p"); await session.waitForVisiblePane("Commands");
         session.sendText("assign model defaults"); await session.waitForVisiblePane("Assign model defaults");
-        session.sendKey("Enter"); await session.waitForVisiblePane("unset, inherits its intent");
+        session.sendKey("Enter"); await session.waitForVisiblePane("unset, uses the session's model");
         session.sendKey("Enter"); await session.waitForVisiblePane("manage saved favorites");
         session.sendKey("Down"); session.sendKey("Down"); session.sendKey("Enter");
         await session.waitForVisiblePane("Favorites (");
@@ -38,8 +38,8 @@ test("Assign model defaults shows a subagent assignment made in its child picker
         await session.waitForVisiblePane("Start a conversation");
         session.sendKey("C-p"); await session.waitForVisiblePane("Commands");
         session.sendText("assign model defaults"); await session.waitForVisiblePane("Assign model defaults");
-        session.sendKey("Enter"); await session.waitForVisiblePane("unset, inherits its intent");
-        for (let step = 0; step < 5; step++) session.sendKey("Down");
+        session.sendKey("Enter"); await session.waitForVisiblePane("unset, uses the session's model");
+        for (let step = 0; step < 2; step++) session.sendKey("Down");
         session.sendKey("Enter"); await session.waitForVisiblePane("Subagent models");
         session.sendText("one"); session.sendKey("Enter");
         await session.waitForVisiblePane("1. One");
@@ -68,20 +68,20 @@ test("an assignment returns to Assign model defaults, and one model can fill eve
         session.sendKey("Down"); session.sendKey("Enter"); await session.waitForVisiblePane("manage saved favorites");
         session.sendText("one"); session.sendKey("Enter");
         const back = await session.waitForVisiblePane("Assign one model to all");
-        expect(back).toMatch(/eco\s+openrouter\/one\/model/);
-        expect(back).toMatch(/snappy\s+unset/);
+        expect(back).toMatch(/compaction\s+openrouter\/one\/model/);
+        expect(back).toMatch(/classifier\s+unset/);
 
-        for (let step = 0; step < 5; step++) session.sendKey("Down");
+        for (let step = 0; step < 2; step++) session.sendKey("Down");
         session.sendKey("Enter"); await session.waitForVisiblePane("Assign one model to all defaults");
         session.sendText("one"); session.sendKey("Enter");
-        const done = await session.waitForVisiblePane("one/model assigned to all 6 defaults");
+        const done = await session.waitForVisiblePane("one/model assigned to all 3 defaults");
         expect(done).toContain("Assign model defaults");
-        expect(done).toMatch(/snappy\s+openrouter\/one\/model/);
+        expect(done).toMatch(/classifier\s+openrouter\/one\/model/);
         expect(done).toMatch(/subagents\s+openrouter\/one\/model/);
 
         const config = JSON.parse(readFileSync(join(home, ".vera", "config.json"), "utf8"));
         const assignments = config.model_assignments;
-        for (const id of ["snappy", "eco", "extra", "reviewer", "compaction", "subagents"]) {
+        for (const id of ["reviewer", "compaction", "subagents"]) {
             expect(assignments[id].models[0]).toMatchObject({ provider: "openrouter", model: "one/model" });
         }
     } finally { await session.close(); }

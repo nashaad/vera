@@ -37,7 +37,7 @@ socketTest("host extensions reach the session owner before and after a move", as
         approval_mode: "auto",
         curated_models_url: "",
         model_assignments: {
-            eco: { models: [{ name: "crow", provider: "openrouter", model: "faux/test" }] },
+            compaction: { models: [{ name: "crow", provider: "openrouter", model: "faux/test" }] },
         },
         extensions: [{ path: extension, enabled: true, config: {} }],
     }));

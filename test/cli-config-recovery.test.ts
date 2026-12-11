@@ -230,6 +230,29 @@ test("vera doctor --config on a healthy config only says it loads", async () => 
     expect(backups()).toEqual([]);
 });
 
+test("vera doctor --config lists leftover tier keys and still exits 0", async () => {
+    writeConfig({ ...GOOD, model_assignments: { eco: { models: [{ provider: "openrouter", model: "example/small" }] } } });
+    const run = capture({ interactive: false });
+
+    expect(await runCli(["doctor", "--config"], run.dependencies)).toBe(0);
+
+    expect(run.out).toContain("model_assignments.eco");
+    expect(run.out).toContain("snappy, eco and extra were removed; this setting is ignored");
+});
+
+test("vera doctor --config exits 1 when a leftover tier key sits beside another problem", async () => {
+    writeConfig({
+        ...GOOD, context_limit: -1,
+        model_assignments: { eco: { models: [{ provider: "openrouter", model: "example/small" }] } },
+    });
+    const run = capture({ interactive: false });
+
+    expect(await runCli(["doctor", "--config"], run.dependencies)).toBe(1);
+
+    expect(run.out).toContain("model_assignments.eco");
+    expect(run.out).toContain("context_limit");
+});
+
 test("vera doctor --config without a terminal or --yes reports the failure and changes nothing", async () => {
     const path = writeConfig(BAD);
     const before = readFileSync(path, "utf8");
