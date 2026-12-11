@@ -127,7 +127,9 @@ function registerLoginCommand(
         name: "mcp-login",
         description: `Log in to an OAuth MCP server (${names}).`,
         usage: "/mcp-login <server>",
-        run(request: { argumentsText: string }) {
+        // The browser flow can take minutes; the command answers when it ends.
+        timeoutMs: 300_000,
+        async run(request: { argumentsText: string; signal: AbortSignal }) {
             const name = request.argumentsText.trim();
             const server = byName.get(name);
             if (server === undefined || server.kind !== "http") {
@@ -138,39 +140,39 @@ function registerLoginCommand(
                         : `No OAuth MCP server named ${name}. Configured: ${names}`,
                 };
             }
-            void loginServer({
-                serverName: server.name,
-                serverUrl: server.url,
-                store,
-                ...(server.clientId === undefined
-                    ? {}
-                    : { clientId: server.clientId }),
-                ...(server.authorizationEndpoint === undefined
-                    ? {}
-                    : { authorizationEndpoint: server.authorizationEndpoint }),
-                ...(server.userScope === undefined
-                    ? {}
-                    : { userScope: server.userScope }),
-                ...(server.redirectUri === undefined
-                    ? {}
-                    : { redirectUri: server.redirectUri }),
-                ...(server.revokeUrl === undefined
-                    ? {}
-                    : { revokeUrl: server.revokeUrl }),
-            }).then(
-                () => console.error(
-                    `[vera.mcp] login for ${server.name} complete; `
-                    + "restart the host to load its tools",
-                ),
-                (error) => console.error(
-                    `[vera.mcp] login for ${server.name} failed: `
-                    + message(error),
-                ),
-            );
+            try {
+                await loginServer({
+                    serverName: server.name,
+                    serverUrl: server.url,
+                    store,
+                    signal: request.signal,
+                    ...(server.clientId === undefined
+                        ? {}
+                        : { clientId: server.clientId }),
+                    ...(server.authorizationEndpoint === undefined
+                        ? {}
+                        : { authorizationEndpoint: server.authorizationEndpoint }),
+                    ...(server.userScope === undefined
+                        ? {}
+                        : { userScope: server.userScope }),
+                    ...(server.redirectUri === undefined
+                        ? {}
+                        : { redirectUri: server.redirectUri }),
+                    ...(server.revokeUrl === undefined
+                        ? {}
+                        : { revokeUrl: server.revokeUrl }),
+                });
+            } catch (error) {
+                return {
+                    kind: "notice",
+                    level: "error",
+                    text: `Sign-in for ${server.name} failed: ${message(error)}`,
+                };
+            }
             return {
-                kind: "text",
-                text: `Opening the browser to log in to ${server.name}. `
-                    + "Finish there; tools load on the next host start.",
+                kind: "notice",
+                level: "info",
+                text: `Signed in to ${server.name}. Reconnecting the host to load its tools.`,
             };
         },
     });

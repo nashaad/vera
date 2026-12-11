@@ -32,8 +32,8 @@ token is renewed from its refresh token at startup, and again if Slack answers
 
 After signing in from the plugin page, Vera asks the host to stop once its
 running turns end, then starts it again, so the Slack tools load without a
-manual restart. From the TUI, run `/mcp-login slack` and reconnect the host so
-the tools load.
+manual restart. From the TUI, `/mcp-login slack` reconnects the host once the
+sign-in finishes.
 
 ## Skills
 

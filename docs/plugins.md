@@ -60,7 +60,7 @@ Installing a plugin is not enough for its host extension or MCP servers to run:
 the host reads them at startup. On the desktop, signing in from the plugin page
 folds both steps into one reconnect. Vera asks the host to stop once its running
 turns end and starts it again, so the plugin and its tools arrive together.
-From the TUI, restart the host yourself.
+From the TUI, `/mcp-login` reconnects the host once the sign-in finishes.
 
 To configure a plugin's host extension, add an `extensions` entry in
 `config.json` whose `path` resolves to the extension directory inside the

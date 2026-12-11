@@ -82,8 +82,8 @@ restart keep the tools the host loaded at startup.
 
 An MCP sign-in is the one exception. After you sign in from a plugin page, Vera
 asks the host to stop once its turns end and starts it again by itself, so the
-server's tools load without **Reconnect host**. From the TUI, run `/mcp-login`
-and reconnect the host.
+server's tools load without **Reconnect host**. From the TUI, `/mcp-login`
+reconnects the host itself once the sign-in finishes.
 
 For credentials, use exact `{env:NAME}` references in extension configuration.
 See [Extension credentials](extension-credentials.md).
