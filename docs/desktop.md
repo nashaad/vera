@@ -779,7 +779,9 @@ Nine views ship with the app:
     pane, returns to New Chat when it was the open conversation, removes its
     row and says `Moved to the Trash`. A session that belongs to a project is
     also removed from that project's thread list, which keeps the project and
-    its other sessions. Recovery is from the system Trash.
+    its other sessions. A project whose coordinator is gone still opens from its
+    project row, with its Threads and Context panel and its remaining threads.
+    Recovery is from the system Trash.
 - Review, Changes and Plan, each in its own container that opens as right pane
   tabs, follow the open session. Files follows the open session or the folder
   picked on New Chat; see Session tools. Each can be shown or hidden in
