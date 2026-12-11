@@ -85,7 +85,7 @@ for (const worker of [false, true]) {
                     eventLogPathForId: (id) => join(root, `${id}-events.jsonl`),
                 });
                 try {
-                    const parent = await registry.create({ id: "parent", workspace: root, sessionPath: join(root, "parent.jsonl") });
+                    const parent = await registry.create({ id: "parent", title: "Crow", workspace: root, sessionPath: join(root, "parent.jsonl") });
                     const attachment = parent.attach();
                     expect((await attachment.receive()).type).toBe("history");
                     attachment.send({ type: "prompt", content: "Start the child task." });

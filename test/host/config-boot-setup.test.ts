@@ -28,8 +28,8 @@ socketTest("@core attached new and resumed sessions recover after whole-file rep
         async fetch(request) {
             const path = new URL(request.url).pathname;
             if (request.method !== "POST") return new Response("not found", { status: 404 });
-            const body = await request.json() as { model: string };
-            requests.push({ path, model: body.model });
+            const body = await request.json() as { model: string; messages?: readonly { role: string; content?: unknown }[] };
+            if (!JSON.stringify(body.messages?.[0] ?? "").includes("Write a title for this conversation")) requests.push({ path, model: body.model });
             const base = { id: "crow-1", object: "chat.completion.chunk", created: 0, model: body.model };
             const chunks = [
                 { ...base, choices: [{ index: 0, delta: { role: "assistant", content: "The crow returns." }, finish_reason: null }] },
@@ -62,7 +62,7 @@ socketTest("@core attached new and resumed sessions recover after whole-file rep
             startAnnex: async () => ({ url: "http://127.0.0.1:1/", pid: process.pid, port: 1, busyPort: undefined, close: async () => {} }),
             createAdapter: () => createWorkerAdapter({ config: initial.config, configPath, provider: initial.config.provider, repoRoot: root, sessionId: "setup-repair" }),
         });
-        const created = await host.registry.create({ id: "new-session", workspace: root });
+        const created = await host.registry.create({ id: "new-session", title: "Crow", workspace: root });
         for (const id of ["saved-selected", "saved-default", created.id]) {
             const client = await attachAgent({ socketPath: host.server.socketPath, agentId: id });
             clients.push(client);

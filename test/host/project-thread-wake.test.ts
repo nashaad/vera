@@ -950,6 +950,7 @@ interface ModelAdapterScript {
 async function createSessions(host: HostSetup, withThread: boolean): Promise<void> {
     await host.registry.create({
         id: "coordinator-e2e",
+        title: "Crow",
         workspace: host.root,
         sessionPath: host.coordinatorPath,
         agentName: "coordinator",
@@ -957,6 +958,7 @@ async function createSessions(host: HostSetup, withThread: boolean): Promise<voi
     if (withThread) {
         await host.registry.create({
             id: "thread-e2e",
+            title: "Crow",
             workspace: host.root,
             sessionPath: host.threadPath,
             agentName: "thread",

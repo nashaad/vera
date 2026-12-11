@@ -38,10 +38,11 @@ for (const fault of ["none", "lost-acknowledgement", "admission", "lost-executor
     let requests = 0;
     const stub = Bun.serve({
         hostname: "127.0.0.1", port: 0,
-        fetch(request) {
+        async fetch(request) {
             if (!new URL(request.url).pathname.endsWith("/chat/completions")) return new Response("not found", { status: 404 });
-            requests += 1;
-            const call = requests === 1;
+            const titling = (await request.clone().text()).includes("Write a title for this conversation");
+            if (!titling) requests += 1;
+            const call = !titling && requests === 1;
             const content = requests === 2 ? "Crow is watching."
                 : requests === 3 ? "Crow saw the map." : "Crow is ready again.";
             const delta = call ? { role: "assistant", tool_calls: [{

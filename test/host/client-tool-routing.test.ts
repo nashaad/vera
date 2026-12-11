@@ -34,7 +34,7 @@ socketTest("@core client tools follow the submitting attachment through discover
             return scripted.stream(request);
         } }),
     });
-    const agent = await registry.create({ workspace: root, sessionPath: join(root, "agent.jsonl") });
+    const agent = await registry.create({ title: "Crow", workspace: root, sessionPath: join(root, "agent.jsonl") });
     const socketPath = join(root, "host.sock");
     const server = await startHostServer({ socketPath, lockPath: join(root, "host.json"), findAgent: () => agent, capabilities: [HOST_CAPABILITY_CLIENT_TOOLS, HOST_CAPABILITY_SESSION_SHOW_WINDOW] });
     const ready = Promise.withResolvers<void>();
