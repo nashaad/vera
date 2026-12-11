@@ -123,6 +123,7 @@ class NotesPage {
     };
     private readonly tabs: NoteTabs;
     private focusToggle?: HTMLButtonElement;
+    private stopFocusWatch?: () => void;
 
     constructor(
         private readonly root: HTMLElement,
@@ -173,6 +174,10 @@ class NotesPage {
         focus.title = "Hide the sidebars to write without distraction";
         focus.setAttribute("aria-pressed", "false");
         this.focusToggle = focus;
+        this.stopFocusWatch = this.desktop.subscribeFocusEnd(() => {
+            focus.setAttribute("aria-pressed", "false");
+            focus.textContent = "Focus";
+        });
         strip.append(this.tabs.element, this.discovery.parts.toggle, focus);
         column.append(strip, this.editor);
         layout.append(this.discovery.element, divider(layout, "--notes-browse-width", "Resize Discovery", 42, 22, 78), column);
@@ -232,6 +237,7 @@ class NotesPage {
 
     stop(): void {
         this.stopped = true;
+        this.stopFocusWatch?.();
         if (this.focusToggle?.getAttribute("aria-pressed") === "true") this.desktop.setFocusMode(false);
         window.removeEventListener("pagehide", this.rememberOnLeave);
         window.removeEventListener("message", this.placementChanged);

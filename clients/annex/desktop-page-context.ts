@@ -47,6 +47,7 @@ export function setupDesktopPageContext(target: Window = window): {
     let generation = 0;
     let draftAvailable = false;
     const draftListeners = new Set<(available: boolean) => void>();
+    const focusEndListeners = new Set<() => void>();
     const outstanding = new Map<string, string>();
     let disposed = false;
     let save: { id: string; timer?: ReturnType<typeof setTimeout>; resolve: (value: "saved" | "cancelled") => void; reject: (error: Error) => void; prepare: () => Promise<string>; phase: "begin" | "prepare" | "complete" } | undefined;
@@ -192,6 +193,10 @@ export function setupDesktopPageContext(target: Window = window): {
             outstanding.clear();
             cancelPages();
             setDraftAvailable(false);
+            return;
+        }
+        if (message.kind === "focus-ended" && token !== undefined && message.token === token) {
+            for (const listener of focusEndListeners) listener();
             return;
         }
         if (message.kind === "show" && token !== undefined && message.token === token
@@ -362,6 +367,11 @@ export function setupDesktopPageContext(target: Window = window): {
                 post({ channel: CHANNEL, kind: "focus", token, on });
                 return true;
             },
+            subscribeFocusEnd(listener) {
+                if (disposed) return () => {};
+                focusEndListeners.add(listener);
+                return () => { focusEndListeners.delete(listener); };
+            },
             offerDraft(text) {
                 if (disposed || token === undefined) return;
                 if (typeof text !== "string" || text.length > CONTEXT_ITEM_SIZE_LIMIT || encoder.encode(text).length > CONTEXT_ITEM_SIZE_LIMIT) throw new Error("Draft exceeds the 64 KiB limit.");
@@ -379,6 +389,7 @@ export function setupDesktopPageContext(target: Window = window): {
             cancelPages();
             setDraftAvailable(false);
             draftListeners.clear();
+            focusEndListeners.clear();
             openHandler = undefined;
             waitingOpen = undefined;
             waitingVisit = undefined;

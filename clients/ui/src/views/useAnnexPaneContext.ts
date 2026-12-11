@@ -19,7 +19,7 @@ import { frameDragItem, nextFrameDragSequence, useOptionalDrag } from "../workbe
 import { chatTabs } from "../chat/store.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { paneDraftAvailable } from "../workbench/pane-draft.ts";
-import { setPageFocus } from "./page-focus.ts";
+import { pageFocusEnded, setPageFocus } from "./page-focus.ts";
 
 const CHANNEL = "vera-pane-context-v1";
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -89,6 +89,7 @@ export function useAnnexPaneContext(
     const currentDraftAvailable = useRef(draftAvailable);
     currentDraftAvailable.current = draftAvailable;
     const updateDraft = useRef<() => void>(() => {});
+    const endFocus = useRef<() => void>(() => {});
     usePaneContextProvider(ready ? () => request.current?.() : undefined);
 
     useEffect(() => {
@@ -353,6 +354,9 @@ export function useAnnexPaneContext(
             sentDraftAvailable = currentDraftAvailable.current;
             element.contentWindow?.postMessage({ channel: CHANNEL, kind: "hello", token, draftAvailable: sentDraftAvailable }, origin);
         };
+        endFocus.current = () => {
+            if (valid() && token !== undefined) element.contentWindow?.postMessage({ channel: CHANNEL, kind: "focus-ended", token }, origin);
+        };
         request.current = async () => {
             const current = await verify();
             if (!valid() || token === undefined || !sameDocument(identity, current) || current === undefined) {
@@ -380,6 +384,7 @@ export function useAnnexPaneContext(
             request.current = undefined;
             loaded.current = () => {};
             updateDraft.current = () => {};
+            endFocus.current = () => {};
             window.removeEventListener("message", receive);
             window.removeEventListener("drop", cancelPendingDrag, true);
             window.removeEventListener("dragend", cancelPendingDrag, true);
@@ -387,6 +392,11 @@ export function useAnnexPaneContext(
         };
     }, [frame, annexUrl, path, entry, visible, eligible, round, name, scope?.tab, scope?.view, startFrameItem, endFrameItem]);
     useEffect(() => { updateDraft.current(); }, [draftAvailable]);
+    const sidebarShown = workbench.layout?.locations.sidebar.visible;
+    const rightPaneShown = workbench.layout?.locations.rightPane.visible;
+    useEffect(() => {
+        if (workbench.layout !== undefined && pageFocusEnded(workbench)) endFocus.current();
+    }, [sidebarShown, rightPaneShown]);
 
     return { name, loaded: () => loaded.current() };
 }

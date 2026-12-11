@@ -57,4 +57,6 @@ export interface VeraAnnexDesktopContext {
     openSearch(request: VeraAnnexSearchRequest): boolean;
     // Hides the desktop's sidebars so the page has the window to itself, or brings them back. False when the desktop is not listening.
     setFocusMode(on: boolean): boolean;
+    // Called when the user shows a sidebar the focus mode hid, which ends the mode without the page asking.
+    subscribeFocusEnd(listener: () => void): () => void;
 }

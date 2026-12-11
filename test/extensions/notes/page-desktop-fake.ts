@@ -69,6 +69,17 @@ export class FakeDesktop implements VeraAnnexDesktopContext {
         return true;
     }
 
+    private readonly focusEndListeners = new Set<() => void>();
+
+    subscribeFocusEnd(listener: () => void): () => void {
+        this.focusEndListeners.add(listener);
+        return () => { this.focusEndListeners.delete(listener); };
+    }
+
+    endFocus(): void {
+        for (const listener of this.focusEndListeners) listener();
+    }
+
     openSearch(request: VeraAnnexSearchRequest): boolean {
         this.searches.push(request);
         return true;
