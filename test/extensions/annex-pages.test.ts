@@ -56,9 +56,6 @@ test("pageUrl names a declared page under the annex and is absent while the anne
     const api = (globalThis as unknown as { __pageApi: PageApi }).__pageApi;
     let annex: string | undefined;
     registry.bindHost({
-        async oneshot() {
-            return { text: "", model: "crow-mini" };
-        },
         async showInSession() { return { window: 0, terminal: 0, terminalCannot: 0 }; },
         async setSessionTitle() {
             return "set";
