@@ -155,10 +155,10 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
         move: (id, request, reserved) => reserved
             ? host.handlers.moveSessionReserved(id, request)
             : host.handlers.moveSession(id, request),
-        trash: (id, reserved) => reserved
-            ? host.handlers.trashSessionReserved(id)
-            : host.handlers.trashSession(id),
-        reserveTrash: async (ids, rootId, registeredIds, reservedIds) => lifecycle.reserveDistributedTrash(host.registry, ids, rootId, registeredIds, reservedIds),
+        trash: (id, reserved, force) => reserved
+            ? host.handlers.trashSessionReserved(id, force)
+            : host.handlers.trashSession(id, force),
+        reserveTrash: async (ids, rootId, registeredIds, reservedIds, force) => lifecycle.reserveDistributedTrash(host.registry, ids, rootId, registeredIds, reservedIds, force),
         async quiesceClose(ids) {
             return ids.flatMap((id) => {
                 const entry = host.registry.agents.get(id);

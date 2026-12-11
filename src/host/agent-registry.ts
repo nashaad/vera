@@ -402,8 +402,9 @@ export class AgentRegistry {
 
     async trashSession(
         targetId: string,
+        options: { readonly force?: boolean } = {},
     ): Promise<"trashed" | "busy" | "not_found" | "failed"> {
-        return registryLifecycle.trashSession(this, targetId);
+        return registryLifecycle.trashSession(this, targetId, options);
     }
 
     async trashStoredSession(

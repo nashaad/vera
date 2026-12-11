@@ -242,8 +242,8 @@ export function prepareRoutedHost(options: RoutedHostOptions) {
         renameSession: (id: string, name: string | null) => reserveAgent(id, (reserved) => router.rename(id, name, reserved)),
         setSessionArchived: (id: string, archived: boolean) => reserveAgent(id, (reserved) => router.setArchived(id, archived, reserved)),
         moveSession: (id: string, request: Parameters<HostRouter["move"]>[1]) => reserveAgent(id, (reserved) => router.move(id, request, reserved)),
-        trashSession: (id: string) => reserveAgent(id, async (reserved) => {
-            const outcome = await router.trash(id, reserved);
+        trashSession: (id: string, force?: boolean) => reserveAgent(id, async (reserved) => {
+            const outcome = await router.trash(id, reserved, force);
             if (outcome === "trashed") await projectContext?.removeCursor(id);
             return outcome;
         }),

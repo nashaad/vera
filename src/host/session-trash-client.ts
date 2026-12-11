@@ -10,6 +10,7 @@ export type TrashSessionResult =
 export async function trashSessionThroughHost(
     socketPath: string,
     targetAgentId: string,
+    force?: boolean,
 ): Promise<TrashSessionResult> {
     try {
         const connection = await connectHost({ socketPath });
@@ -17,6 +18,7 @@ export async function trashSessionThroughHost(
         await connection.send({
             type: "trash_session",
             target_agent_id: targetAgentId,
+            ...(force === true ? { force: true } : {}),
         });
         const response = asRecord(await connection.receive());
         if (

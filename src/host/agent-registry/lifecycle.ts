@@ -568,7 +568,11 @@ export async function branch(reg: AgentRegistry, options: BranchRegisteredAgentO
         }
     }
 
-export async function trashSession(reg: AgentRegistry, targetId: string): Promise<"trashed" | "busy" | "not_found" | "failed"> {
+export async function trashSession(
+    reg: AgentRegistry,
+    targetId: string,
+    options: { readonly force?: boolean } = {},
+): Promise<"trashed" | "busy" | "not_found" | "failed"> {
         if (reg.trashingIds.has(targetId) || reg.startingIds.has(targetId)) {
             return "busy";
         }
@@ -579,12 +583,15 @@ export async function trashSession(reg: AgentRegistry, targetId: string): Promis
         const descendants = reg.liveDescendantsOf(targetId).flatMap(
             (id) => reg.agents.get(id) ?? [],
         );
+        if (descendants.some((member) => reg.trashingIds.has(member.agent.id))) {
+            return "busy";
+        }
         if (
-            !entry.agent.idleForShutdown()
-            || entry.pendingAsyncTurns > 0
-            || entry.pendingCompletionDeliveries > 0
-            || descendants.some(descendantBlocksTrash)
-            || descendants.some((member) => reg.trashingIds.has(member.agent.id))
+            options.force !== true
+            && (!entry.agent.idleForShutdown()
+                || entry.pendingAsyncTurns > 0
+                || entry.pendingCompletionDeliveries > 0
+                || descendants.some(descendantBlocksTrash))
         ) {
             return "busy";
         }
@@ -685,7 +692,7 @@ function descendantBlocksTrash(entry: RegisteredAgentEntry): boolean {
             || !entry.agent.idleForShutdown();
     }
 
-export function reserveDistributedTrash(reg: AgentRegistry, ids: readonly string[], rootId: string, registeredIds: readonly string[], reservedIds: readonly string[]): TrashReservation {
+export function reserveDistributedTrash(reg: AgentRegistry, ids: readonly string[], rootId: string, registeredIds: readonly string[], reservedIds: readonly string[], force?: boolean): TrashReservation {
         const registered = new Set(registeredIds);
         const entries = ids.map((id) => reg.agents.get(id));
         if (entries.some((entry) => entry === undefined)) return { status: "busy" };
@@ -693,8 +700,9 @@ export function reserveDistributedTrash(reg: AgentRegistry, ids: readonly string
         for (const entry of entries) {
             if (entry === undefined) continue;
             const id = entry.agent.id;
-            if (reg.trashingIds.has(id) || reg.startingIds.has(id)
-                || (id === rootId
+            if (reg.trashingIds.has(id) || reg.startingIds.has(id)) return { status: "busy" };
+            if (force !== true
+                && (id === rootId
                     ? !entry.agent.idleForShutdown() || entry.pendingAsyncTurns > 0 || entry.pendingCompletionDeliveries > 0
                     : descendantBlocksTrash(entry))) return { status: "busy" };
         }
