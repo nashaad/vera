@@ -21,10 +21,36 @@ import type {
     PluginRecordState,
 } from "../protocol/bridge.ts";
 import type { PluginInstallPreview as PreviewData } from "../protocol/plugin-install.ts";
+import { showToast } from "../overlays/toasts.ts";
 import { useRouter } from "./router.tsx";
 
 type Preview = Extract<PluginInstallPreviewResult, { ok: true }>;
 type Report = { readonly ok: boolean; readonly message: string };
+
+/**
+ * Waits for the sign-in check to name a state. The host restarts in the
+ * background, so the first probes can still see the old answer.
+ */
+async function waitForConnection(
+    bridge: DesktopBridge,
+    server: string,
+): Promise<McpLoginState | undefined> {
+    const deadline = Date.now() + 10_000;
+    let last: McpLoginState | undefined;
+    while (Date.now() < deadline) {
+        last = await bridge.readMcpLogin(server).catch(() => undefined);
+        if (
+            last?.status === "ok"
+            || last?.status === "expired"
+            || last?.status === "unreachable"
+            || last?.status === "renewing"
+        ) {
+            return last;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    return last;
+}
 
 function desktopBridge(): DesktopBridge | undefined {
     return typeof window === "undefined" ? undefined : window.veraDesktop;
@@ -241,6 +267,22 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
                     });
                 } else {
                     setReport({ ok: true, message: "Signed in to Slack. Vera is restarting to load the Slack tools." });
+                    const checked = await waitForConnection(
+                        bridge,
+                        SLACK_LISTING.mcp[0]?.name ?? "slack",
+                    );
+                    if (checked !== undefined) setLogin(checked);
+                    if (checked?.status === "ok") {
+                        showToast("Connected to Slack.", "success");
+                    } else if (checked?.status === "expired") {
+                        showToast("Slack rejected the saved sign-in. Sign in again.", "warning");
+                    } else if (checked?.status === "unreachable") {
+                        showToast("Slack is signed in, but Slack could not be reached.", "warning");
+                    } else if (checked?.status === "renewing") {
+                        showToast("Slack sign-in expired; Vera renews it when it next uses Slack.", "warning");
+                    } else {
+                        showToast("Slack is still connecting. Check the plugin page.", "warning");
+                    }
                 }
             } else {
                 setReport({ ok: false, message: result.reason });
