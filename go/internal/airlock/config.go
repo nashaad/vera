@@ -16,10 +16,9 @@ const (
 	GuestWorkspace   = "/work"
 	GuestLendRoot    = "/lend"
 	GuestExecSocket  = "/run/airlock/exec.sock"
-	GuestProxySocket = "{{.Home}}/airlock/proxy.sock"
+	GuestProxySocket = "{{.Home}}/airlock-proxy.sock"
 	GuestProxyListen = "127.0.0.1:3128"
 	ToolUser         = "vera"
-	ToolUID          = 1001
 )
 
 // Config is everything Start needs. Nothing from the host leaks into the VM

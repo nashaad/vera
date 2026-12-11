@@ -4,7 +4,6 @@ package guest
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -34,11 +33,9 @@ func fetch(req *airlock.Request, env map[string]string) (*airlock.Answer, error)
 	}
 	client := &http.Client{
 		Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)},
-		CheckRedirect: func(r *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return errors.New("too many redirects")
-			}
-			return nil
+		// Redirects come back to the host, which checks each hop itself.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
 		},
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)

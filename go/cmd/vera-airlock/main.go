@@ -5,8 +5,10 @@
 //	    (lend, unlend, lends, allow, status, shutdown) and answer on stdout.
 //	    Vera runs this as its child; when stdin closes the proxy stops and the
 //	    VM stays warm with no way out.
-//	vera-airlock exec --socket PATH [--cwd DIR] [--timeout SEC] [--pass KEY]... [--stdin] -- COMMAND
-//	    Run one command as the tool user and exit with its exit code.
+//	vera-airlock exec --socket PATH [--cwd DIR] [--timeout SEC] [--pass KEY]... [--stdin] [--argv] -- COMMAND
+//	    Run one command as the tool user and exit with its exit code. With
+//	    --argv the arguments run directly; otherwise they are joined and run
+//	    by bash -c.
 //	vera-airlock stop|status|delete --config FILE
 //	vera-airlock bake --base IMAGE --out FILE --guest-bin DIR
 //	    Build the ready guest image (see bake.go).
@@ -223,6 +225,7 @@ func execCmd(args []string) int {
 	cwd := fs.String("cwd", "", "guest working folder")
 	timeout := fs.Float64("timeout", 0, "seconds")
 	stdin := fs.Bool("stdin", false, "forward stdin")
+	argv := fs.Bool("argv", false, "run the arguments directly, without a shell")
 	var pass multiFlag
 	fs.Var(&pass, "pass", "env var to pass from this process (repeatable)")
 	_ = fs.Parse(args)
@@ -240,12 +243,16 @@ func execCmd(args []string) int {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer cancel()
 	opts := airlock.ExecOptions{
-		Command: strings.Join(rest, " "),
 		Cwd:     *cwd,
 		Env:     env,
 		Timeout: time.Duration(*timeout * float64(time.Second)),
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
+	}
+	if *argv {
+		opts.Argv = rest
+	} else {
+		opts.Command = strings.Join(rest, " ")
 	}
 	if *stdin {
 		opts.Stdin = os.Stdin
@@ -297,4 +304,3 @@ func lifecycle(op string, args []string) int {
 	}
 	return 0
 }
-
