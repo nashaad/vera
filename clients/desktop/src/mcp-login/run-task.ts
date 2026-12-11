@@ -5,6 +5,14 @@ import { showPlugin } from "../../../../src/plugins/manager.ts";
 import { loginServer, TokenStore } from "../../../../extensions/mcp/oauth.ts";
 import type { McpLoginTask, McpLoginTaskReply } from "./task-protocol.ts";
 
+function reasonOf(error: unknown): string {
+    if (!(error instanceof Error)) return "Slack sign-in failed.";
+    const cause = error.cause;
+    return cause instanceof Error
+        ? `${error.message}: ${cause.message}`
+        : error.message;
+}
+
 export async function runMcpLoginTask(task: McpLoginTask): Promise<McpLoginTaskReply> {
     try {
         const shown = showPlugin(task.server);
@@ -39,6 +47,6 @@ export async function runMcpLoginTask(task: McpLoginTask): Promise<McpLoginTaskR
         });
         return { ok: true };
     } catch (error) {
-        return { ok: false, reason: error instanceof Error ? error.message : "Slack sign-in failed." };
+        return { ok: false, reason: reasonOf(error) };
     }
 }

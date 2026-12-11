@@ -93,10 +93,17 @@ export interface LoginOptions {
 }
 
 export async function loginServer(options: LoginOptions): Promise<StoredToken> {
-    const endpoints = await discoverAuthorization(
-        options.serverUrl,
-        options.signal,
-    );
+    let endpoints: AuthorizationEndpoints;
+    try {
+        endpoints = await discoverAuthorization(
+            options.serverUrl,
+            options.signal,
+        );
+    } catch (error) {
+        throw new McpOAuthError(
+            `could not reach ${options.serverUrl}: ${describeFetchError(error)}`,
+        );
+    }
     const { servers, redirectUri, code } = await waitForCallback(
         options.timeoutMs ?? 300_000,
         options.redirectUri,
@@ -403,6 +410,15 @@ async function waitForCallback(
         throw new McpOAuthError(`could not listen on ${configured}`);
     }
     return { servers, redirectUri: configured, code };
+}
+
+// fetch reports only "fetch failed"; the cause names DNS, TLS or a refused
+// connection, which is what tells a person what to fix.
+export function describeFetchError(error: unknown): string {
+    if (!(error instanceof Error)) return String(error);
+    const cause = error.cause;
+    if (cause instanceof Error) return `${error.message}: ${cause.message}`;
+    return error.message;
 }
 
 function isLoopbackHost(host: string): boolean {
