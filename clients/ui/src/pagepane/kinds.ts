@@ -7,6 +7,9 @@ export const PAGE_TAB_LIMIT = 3;
 // The most extension pages that get a pane; a host that lists more is cut here.
 export const PAGE_KIND_LIMIT = 8;
 
+// Pages that keep one tab; what they open goes inside it.
+export const SINGLE_TAB_PAGES: readonly string[] = ["/x/vera.notes/notes"];
+
 const PAGE_KIND_PREFIX = "page:";
 export const GENERIC_PAGE_KIND = "page.generic";
 
@@ -43,7 +46,7 @@ export function pageKinds(pages: readonly AnnexPage[]): readonly PaneKind[] {
             id: pageKindId(page.path),
             title: page.label,
             icon: "page",
-            maxTabs: PAGE_TAB_LIMIT,
+            maxTabs: SINGLE_TAB_PAGES.includes(page.path) ? 1 : PAGE_TAB_LIMIT,
         })),
         { id: GENERIC_PAGE_KIND, title: "Page", icon: "page", transientTabs: true },
     ];

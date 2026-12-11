@@ -55,4 +55,6 @@ export interface VeraAnnexDesktopContext {
     recordVisit(query: VeraAnnexOpenQuery, options?: VeraAnnexVisitOptions): void;
     // Opens the desktop's search palette on a tab. False when the desktop is not listening.
     openSearch(request: VeraAnnexSearchRequest): boolean;
+    // Hides the desktop's sidebars so the page has the window to itself, or brings them back. False when the desktop is not listening.
+    setFocusMode(on: boolean): boolean;
 }

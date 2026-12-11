@@ -19,6 +19,7 @@ import { frameDragItem, nextFrameDragSequence, useOptionalDrag } from "../workbe
 import { chatTabs } from "../chat/store.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { paneDraftAvailable } from "../workbench/pane-draft.ts";
+import { setPageFocus } from "./page-focus.ts";
 
 const CHANNEL = "vera-pane-context-v1";
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -254,6 +255,11 @@ export function useAnnexPaneContext(
                 const options = searchOptionsOf(message.options);
                 if (kind !== undefined && options !== undefined) void verify().then((current) => {
                     if (valid() && token === expectedToken && sameDocument(expectedIdentity, current)) openSearchOn(kind, query, options);
+                });
+            } else if (message.kind === "focus" && typeof message.on === "boolean") {
+                const on = message.on;
+                void verify().then((current) => {
+                    if (valid() && token === expectedToken && sameDocument(expectedIdentity, current)) setPageFocus(latest.current.workbench, scope?.tab, on);
                 });
             } else if (message.kind === "open" && typeof message.id === "string" && message.id.length > 0 && message.id.length <= 128) {
                 const id = message.id;

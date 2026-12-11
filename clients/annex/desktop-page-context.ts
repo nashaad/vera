@@ -357,6 +357,11 @@ export function setupDesktopPageContext(target: Window = window): {
                 post({ channel: CHANNEL, kind: "search", token, tab: request.tab, query, options });
                 return true;
             },
+            setFocusMode(on) {
+                if (disposed || token === undefined || typeof on !== "boolean") return false;
+                post({ channel: CHANNEL, kind: "focus", token, on });
+                return true;
+            },
             offerDraft(text) {
                 if (disposed || token === undefined) return;
                 if (typeof text !== "string" || text.length > CONTEXT_ITEM_SIZE_LIMIT || encoder.encode(text).length > CONTEXT_ITEM_SIZE_LIMIT) throw new Error("Draft exceeds the 64 KiB limit.");

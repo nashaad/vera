@@ -35,6 +35,9 @@ test("@core opening, activating and same-pane item placement do not set page pre
     let state = initial();
     state = reduceWorkbench(state, { type: "layout", action: { type: "activateTab", tab: "note" } }, registry);
     state = reduceWorkbench(state, { type: "openItem", itemType: "notes.note", id: "one", area: "rightPane", index: 0 }, registry);
-    state = reduceWorkbench(state, { type: "openItem", itemType: "notes.note", id: "two", area: "center" }, registry);
     expect(state.layout.pageAreas).toEqual({});
+    // The one notes tab takes a second note in place and moves to where it was dropped.
+    state = reduceWorkbench(state, { type: "openItem", itemType: "notes.note", id: "two", area: "center" }, registry);
+    expect(state.layout.panes.center.tabs.filter((tab) => tab.container === kind)).toHaveLength(1);
+    expect(state.layout.panes.rightPane.tabs.filter((tab) => tab.container === kind)).toHaveLength(0);
 });

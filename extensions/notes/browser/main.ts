@@ -1,3 +1,4 @@
+import { button } from "./discovery-dom.ts";
 import { divider } from "./discovery-divider.ts";
 import type { VeraAnnexDesktopContext, VeraAnnexOpenQuery } from "../../../src/sdk/annex-page-context.ts";
 import { Discovery } from "./discovery.ts";
@@ -121,6 +122,7 @@ class NotesPage {
         if (id !== undefined) void this.restore(id);
     };
     private readonly tabs: NoteTabs;
+    private focusToggle?: HTMLButtonElement;
 
     constructor(
         private readonly root: HTMLElement,
@@ -162,7 +164,16 @@ class NotesPage {
         column.className = "notes-editor-column";
         const strip = document.createElement("div");
         strip.className = "notes-strip";
-        strip.append(this.tabs.element, this.discovery.parts.toggle);
+        const focus = button("Focus", () => {
+            const on = focus.getAttribute("aria-pressed") !== "true";
+            if (!this.desktop.setFocusMode(on)) return;
+            focus.setAttribute("aria-pressed", String(on));
+            focus.textContent = on ? "Exit focus" : "Focus";
+        }, "focus-toggle");
+        focus.title = "Hide the sidebars to write without distraction";
+        focus.setAttribute("aria-pressed", "false");
+        this.focusToggle = focus;
+        strip.append(this.tabs.element, this.discovery.parts.toggle, focus);
         column.append(strip, this.editor);
         layout.append(this.discovery.element, divider(layout, "--notes-browse-width", "Resize Discovery", 42, 22, 78), column);
         page.append(this.error, layout);
@@ -221,6 +232,7 @@ class NotesPage {
 
     stop(): void {
         this.stopped = true;
+        if (this.focusToggle?.getAttribute("aria-pressed") === "true") this.desktop.setFocusMode(false);
         window.removeEventListener("pagehide", this.rememberOnLeave);
         window.removeEventListener("message", this.placementChanged);
         window.removeEventListener("message", this.storedSelection);

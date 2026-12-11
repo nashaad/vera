@@ -1,6 +1,6 @@
 import { isAnnexPath } from "../browser/address.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
-import { GENERIC_PAGE_KIND, pageKindId, pagePathOfKind } from "../pagepane/kinds.ts";
+import { GENERIC_PAGE_KIND, SINGLE_TAB_PAGES, pageKindId, pagePathOfKind } from "../pagepane/kinds.ts";
 import { pageFramePath } from "../pagepane/resolve-request.ts";
 import { pageTabs } from "../pagepane/store.ts";
 import { CONTENT_AREAS, defaultLayout, MAX_TABS, type ContentAreaId, type LayoutState, type PaneTab, type RegistrySnapshot } from "../layout/model.ts";
@@ -319,11 +319,19 @@ export function reduceWorkbench(
         if (route.kind === "annexItem") {
             for (const area of CONTENT_AREAS) {
                 const tab = state.layout.panes[area].tabs.find((candidate) => candidate.container === pageKindId(route.path)
-                    && candidate.item?.type === action.itemType && candidate.item.id === action.id);
+                    && (SINGLE_TAB_PAGES.includes(route.path) || (candidate.item?.type === action.itemType && candidate.item.id === action.id)));
                 if (tab !== undefined) { found = { area, tab }; break; }
             }
         } else found = matchingTab(state.layout, route, registry, entries);
         let layout: LayoutState;
+        if (found !== undefined && route.kind === "annexItem" && SINGLE_TAB_PAGES.includes(route.path)
+            && (found.tab.item?.type !== action.itemType || found.tab.item.id !== action.id)) {
+            // The page's one tab takes the item in place of what it held.
+            const pane = state.layout.panes[found.area];
+            const tabs = pane.tabs.map((tab): PaneTab => tab.id === found!.tab.id ? { ...tab, item: { type: action.itemType, id: action.id } } : tab);
+            state = { ...state, layout: { ...state.layout, panes: { ...state.layout.panes, [found.area]: { ...pane, tabs } } } };
+            found = { area: found.area, tab: tabs.find((tab) => tab.id === found!.tab.id)! };
+        }
         if (found !== undefined) {
             layout = reduceLayout(state.layout, found.area === action.area
                 ? { type: "activateTab", tab: found.tab.id }

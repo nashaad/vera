@@ -62,6 +62,13 @@ export class FakeDesktop implements VeraAnnexDesktopContext {
         this.visits.push({ query, replace: options?.replace === true });
     }
 
+    readonly focusModes: boolean[] = [];
+
+    setFocusMode(on: boolean): boolean {
+        this.focusModes.push(on);
+        return true;
+    }
+
     openSearch(request: VeraAnnexSearchRequest): boolean {
         this.searches.push(request);
         return true;

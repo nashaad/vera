@@ -160,18 +160,17 @@ test("a failed frame send releases its show before the next reuse", async () => 
     });
 });
 
-test("inactive note item reuse reactivates its tab and shows the target once", async () => {
+test("a second note item shows in the one notes tab", async () => {
     await fixture(async ({ router, container, connect }) => {
         await act(async () => router().dropItem({ type: "notes.note", id: "crow/a" }, "center"));
         const id = router().workbench.layout.panes.center.active!;
         const first = frame(container);
         const shows = await connect(first);
         await act(async () => router().dropItem({ type: "notes.note", id: "crow/b" }, "center"));
-        expect(first.closest("[hidden]")).not.toBeNull();
-        await act(async () => router().dropItem({ type: "notes.note", id: "crow/a" }, "center"));
+        expect(first.closest("[hidden]")).toBeNull();
         expect(router().workbench.layout.panes.center.active).toBe(id);
-        expect(shows.shows).toEqual(["crow/a", "crow/a"]);
-        expect(router().workbench.layout.panes.center.tabs).toHaveLength(2);
+        expect(router().workbench.layout.panes.center.tabs).toHaveLength(1);
+        expect(shows.shows).toEqual(["crow/a", "crow/b"]);
     });
 });
 
@@ -193,8 +192,6 @@ test("moving a note tab preserves its frame without reopening the item", async (
 
 test("right note reload then reopening A after navigating to B shows A again", async () => {
     await fixture(async ({ router, container, connect }) => {
-        await act(async () => router().dispatchLayout({ type: "openTab", area: "center", container: kind, tab: "notes-list" }));
-        await connect(frame(container));
         await act(async () => router().dropItem({ type: "notes.note", id: "crow/a" }, "rightPane"));
         const id = router().workbench.layout.panes.rightPane.active!;
         const body = container.querySelector<HTMLElement>(`[data-tab-body="${id}"]`)!;
@@ -210,7 +207,6 @@ test("right note reload then reopening A after navigating to B shows A again", a
         await act(async () => router().dropItem({ type: "notes.note", id: "crow/a" }, "rightPane"));
         expect(page.current).toBe("crow/a");
         expect(page.shows).toEqual(["crow/a", "crow/a"]);
-        expect(router().workbench.layout.panes.center.tabs.map((tab) => tab.id)).toEqual(["notes-list"]);
         expect(router().workbench.layout.panes.rightPane.tabs.map((tab) => tab.id)).toEqual([id]);
     });
 });

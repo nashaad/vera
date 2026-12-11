@@ -4,7 +4,7 @@ import { canOpenTab, findContainer, type ResolvedLayout, type ResolvedTab } from
 import { pageAreaKey } from "../layout/page-areas.ts";
 import { showToast } from "../overlays/toasts.ts";
 import type { AnnexPage } from "../protocol/bridge.ts";
-import { GENERIC_PAGE_KIND, pageKindId, pagePathOfKind } from "./kinds.ts";
+import { GENERIC_PAGE_KIND, SINGLE_TAB_PAGES, pageKindId, pagePathOfKind } from "./kinds.ts";
 import { itemRoute } from "../workbench/item-registry.ts";
 import { pageFramePath } from "./resolve-request.ts";
 import { pageTabs } from "./store.ts";
@@ -53,6 +53,19 @@ function matchingTab(host: PageHost, path: string): ResolvedTab | undefined {
     });
 }
 
+// A page that keeps one tab shows what it is asked for in the tab it has.
+function singleTab(host: PageHost, page: AnnexPage, path: string): string | undefined {
+    if (!SINGLE_TAB_PAGES.includes(page.path)) return undefined;
+    const tab = [...host.layout.panes.center.tabs, ...host.layout.panes.rightPane.tabs].find((candidate) => {
+        const shown = shownPath(candidate);
+        return candidate.item === undefined && shown !== undefined && pageFramePath(shown) === page.path;
+    });
+    if (tab === undefined) return undefined;
+    if (pageFramePath(path) !== path) pageTabs.show(tab.id, path);
+    host.dispatch({ type: "activateTab", tab: tab.id });
+    return tab.id;
+}
+
 function openArea(host: PageHost, page: AnnexPage, kind: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId): ContentAreaId | undefined {
     if (forceArea !== undefined) return canOpenTab(host.layout, kind, forceArea) ? forceArea : undefined;
     const key = pageAreaKey(page.path);
@@ -94,6 +107,11 @@ function openPageTabTarget(host: PageHost, page: AnnexPage, path: string, prefer
         host.dispatch({ type: "activateTab", tab: same.id });
         return { status: "shown", tab: same.id };
     }
+    const only = singleTab(host, page, path);
+    if (only !== undefined) {
+        host.dispatch({ type: "activateTab", tab: only });
+        return { status: "shown", tab: only };
+    }
     const kind = pageKindId(page.path);
     const area = openArea(host, page, kind, preferredArea, forceArea);
     if (area !== undefined) {
@@ -120,6 +138,7 @@ export function openListedPage(host: PageHost, page: AnnexPage, path: string, ca
         host.dispatch({ type: "activateTab", tab: same.id });
         return true;
     }
+    if (singleTab(host, page, path) !== undefined) return true;
     const tabs = [...host.layout.panes.center.tabs, ...host.layout.panes.rightPane.tabs];
     const reusable = tabs.find((tab) => {
         const shown = shownPath(tab);
@@ -159,6 +178,11 @@ export function openAnnexPath(host: PageHost, page: AnnexPage, path: string, pre
         }
         host.dispatch({ type: "activateTab", tab: same.id });
         return same.id;
+    }
+    const only = singleTab(host, page, path);
+    if (only !== undefined) {
+        if (reload) pageTabs.reload(only);
+        return only;
     }
     if (reload) {
         const reusable = [...host.layout.panes.center.tabs, ...host.layout.panes.rightPane.tabs].find((tab) => {

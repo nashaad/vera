@@ -27,6 +27,8 @@ export const discoveryStyles = `
     .notes-page .notes-tab-close:hover { background: var(--vera-surface-hover); color: var(--vera-text); }
     .notes-page .notes-tab-add { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--vera-radius-sm); background: transparent; color: var(--vera-text-muted); font-size: 18px; line-height: 1; }
     .notes-page .notes-tab-add:hover { background: var(--vera-surface-hover); color: var(--vera-text); }
+    .notes-page .notes-strip .focus-toggle { flex: none; white-space: nowrap; padding: var(--vera-space) calc(var(--vera-space) * 2); border: 0; border-radius: var(--vera-radius-sm); background: transparent; color: var(--vera-text-muted); font-size: var(--vera-font-size-label); }
+    .notes-page .notes-strip .focus-toggle:hover, .notes-page .notes-strip .focus-toggle[aria-pressed="true"] { background: var(--vera-surface-hover); color: var(--vera-text); }
     .notes-page .notes-strip .reading-toggle:hover { background: var(--vera-surface-hover); color: var(--vera-text); }
     .discovery-parts { position: relative; flex: none; color: var(--vera-text-muted); }
     .discovery-parts summary { list-style: none; display: flex; align-items: center; justify-content: center; height: 28px; min-width: 28px; box-sizing: border-box; cursor: pointer; border-radius: var(--vera-radius-sm); padding: 0 calc(var(--vera-space) * 1.5); color: var(--vera-text-muted); font-size: calc(var(--vera-font-size) * 16 / 13); }
