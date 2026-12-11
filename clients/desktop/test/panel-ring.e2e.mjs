@@ -52,6 +52,10 @@ const SNAPSHOT = {
         id: "working",
         title: "Working",
         threads: [{ id: "ring-thread", name: "Ring thread", summary: "A thread", group: "working", unread: false, resolved: false }],
+    }, {
+        id: "review",
+        title: "Review",
+        threads: [{ id: "review-thread", name: "Review thread", summary: "A thread", group: "review", unread: false, resolved: false }],
     }],
     context: {
         description: { saving: false, saveToken: 0 },
@@ -102,6 +106,29 @@ try {
     await panelPage.waitForSelector(".thread-state[data-state=\"working\"]", { timeout: LONG_TIMEOUT });
     const animation = await panelPage.locator(".thread-state[data-state=\"working\"]").evaluate((node) => getComputedStyle(node).animationName);
     if (animation !== "session-spin") throw new Error(`The working ring's animation is ${animation}.`);
+
+    // The review mark is an icon of the ring's own weight, centred in the circle rather than a text glyph.
+    const review = await panelPage.locator(".thread-state[data-state=\"review\"]").evaluate((node) => {
+        const icon = node.querySelector("svg");
+        if (icon === null) return null;
+        const ring = node.getBoundingClientRect();
+        const box = icon.getBoundingClientRect();
+        const style = getComputedStyle(icon);
+        return {
+            width: style.width,
+            strokeWidth: style.strokeWidth,
+            offsetX: box.left + box.width / 2 - (ring.left + ring.width / 2),
+            offsetY: box.top + box.height / 2 - (ring.top + ring.height / 2),
+        };
+    });
+    console.log("Review icon:", JSON.stringify(review));
+    if (review === null) throw new Error("The review ring has no icon.");
+    if (review.width !== "11px" || review.strokeWidth !== "1.9px") {
+        throw new Error(`The review icon is ${review.width} at stroke ${review.strokeWidth}.`);
+    }
+    if (Math.abs(review.offsetX) > 0.5 || Math.abs(review.offsetY) > 0.5) {
+        throw new Error(`The review icon is off centre by ${JSON.stringify({ x: review.offsetX, y: review.offsetY })}.`);
+    }
 
     // A turn puts a transcript beside the composer.
     const input = page.locator(".composer-input").first();
