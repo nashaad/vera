@@ -36,6 +36,42 @@
                 "#ff5f56"
             ],
             "withdrawn": false
+        },
+        {
+            "id": "vera.solarized-purple",
+            "name": "Solarized Purple",
+            "version": "1.0.0",
+            "kind": "theme",
+            "engine": "vera-gui@^1",
+            "url": "https://raw.githubusercontent.com/nashaad/vera/main/catalog/published/vera.solarized-purple-1.0.0.tar.gz",
+            "sha256": "7960c9c50d6a779e444276ec7b8068bc1d3599e2cfa5e496e1ab6543b6c3d8a0",
+            "size": 5143,
+            "palette": [
+                "#10192c",
+                "#ffffff",
+                "#0093f5",
+                "#859900",
+                "#dc322f"
+            ],
+            "withdrawn": false
+        },
+        {
+            "id": "vera.tokyo-night",
+            "name": "Tokyo Night",
+            "version": "1.0.0",
+            "kind": "theme",
+            "engine": "vera-gui@^1",
+            "url": "https://raw.githubusercontent.com/nashaad/vera/main/catalog/published/vera.tokyo-night-1.0.0.tar.gz",
+            "sha256": "13fcf8f4c00ca9cecf782f52901d0ad301d0b86db96099af19be462d4f26a33c",
+            "size": 5143,
+            "palette": [
+                "#1a1b26",
+                "#c0caf5",
+                "#7aa2f7",
+                "#9ece6a",
+                "#f7768e"
+            ],
+            "withdrawn": false
         }
     ]
 }

@@ -161,8 +161,8 @@ test("a rebuild removes packages the sources no longer produce and leaves other 
     writeFileSync(join(out, `vera.old-0.1.0${PACKAGE_SUFFIX}`), "old");
     writeFileSync(join(out, "notes.txt"), "kept");
     const written = buildCatalog({ sourceDir: sources, outDir: out, baseUrl: `${CATALOG_BASE_URL}/` });
-    expect(names(out)).toEqual(["catalog.json", "notes.txt", `vera.onyx-1.0.0${PACKAGE_SUFFIX}`, `vera.purple-1.0.0${PACKAGE_SUFFIX}`]);
-    expect(written.sort()).toEqual(["catalog.json", `vera.onyx-1.0.0${PACKAGE_SUFFIX}`, `vera.purple-1.0.0${PACKAGE_SUFFIX}`]);
+    expect(names(out)).toEqual(["catalog.json", "notes.txt", `vera.onyx-1.0.0${PACKAGE_SUFFIX}`, `vera.purple-1.0.0${PACKAGE_SUFFIX}`, `vera.solarized-purple-1.0.0${PACKAGE_SUFFIX}`, `vera.tokyo-night-1.0.0${PACKAGE_SUFFIX}`]);
+    expect(written.sort()).toEqual(["catalog.json", `vera.onyx-1.0.0${PACKAGE_SUFFIX}`, `vera.purple-1.0.0${PACKAGE_SUFFIX}`, `vera.solarized-purple-1.0.0${PACKAGE_SUFFIX}`, `vera.tokyo-night-1.0.0${PACKAGE_SUFFIX}`]);
     expect(readFileSync(join(out, CATALOG_FILE)).equals(readFileSync(join(OUTPUT_DIR, CATALOG_FILE)))).toBe(true);
 });
 
