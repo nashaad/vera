@@ -3,6 +3,7 @@ package airlock
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"runtime"
 	"strings"
 )
@@ -60,8 +61,10 @@ func LimaYAML(c *Config, guestBin string, lends []Lend) ([]byte, error) {
 		"propagateProxyEnv": false,
 		"upgradePackages":   false,
 		"video":             map[string]any{"display": "none"},
-		"audio":             map[string]any{"device": "none"},
-		"portForwards":      portForwards(c),
+		// Lima's own user moves off the host's uid, so the tool user can take
+		// it: shared folders then belong to the tool user inside the guest.
+		"user":         map[string]any{"name": "lima", "uid": limaUID(toolUID())},
+		"portForwards": portForwards(c),
 		"provision": []map[string]any{
 			{"mode": "system", "script": bootScript(c, arch)},
 		},
@@ -82,10 +85,6 @@ func LimaYAML(c *Config, guestBin string, lends []Lend) ([]byte, error) {
 		doc["networkOpts"] = map[string]any{"hostLoopback": false}
 	case "qemu":
 		doc["mountType"] = "9p"
-		if runtime.GOOS == "linux" && !hasKVM() {
-			// Without KVM, QEMU's default "host" CPU is unavailable.
-			doc["cpuType"] = map[string]any{"x86_64": "max", "aarch64": "max"}
-		}
 	}
 	if len(c.ExtraCACerts) > 0 {
 		doc["caCerts"] = map[string]any{"certs": c.ExtraCACerts}
@@ -104,6 +103,22 @@ func portForwards(c *Config) []map[string]any {
 		{"guestIP": "127.0.0.1", "guestPortRange": []int{1, 65535}, "proto": "any", "ignore": true},
 		{"guestIP": "0.0.0.0", "guestIPMustBeZero": false, "guestPortRange": []int{1, 65535}, "proto": "any", "ignore": true},
 	}
+}
+
+// toolUID is the host user's uid, which the tool user takes in the guest.
+func toolUID() int {
+	if uid := os.Getuid(); uid > 0 {
+		return uid
+	}
+	return 1000
+}
+
+// limaUID keeps Lima's user clear of the tool user's uid.
+func limaUID(tool int) int {
+	if tool == 1500 {
+		return 1501
+	}
+	return 1500
 }
 
 func guestArch() string {
@@ -127,7 +142,7 @@ func bootScript(c *Config, arch string) string {
 	bin := GuestBinDir + "/" + GuestBinaryName(goArchFor(arch))
 	var b strings.Builder
 	b.WriteString("#!/bin/bash\nset -eu -o pipefail\n")
-	fmt.Fprintf(&b, "TOOL=%s\nTOOL_UID=%d\nBIN=%s\n", ToolUser, ToolUID, bin)
+	fmt.Fprintf(&b, "TOOL=%s\nTOOL_UID=%d\nBIN=%s\n", ToolUser, toolUID(), bin)
 	b.WriteString(bootScriptBody)
 	return b.String()
 }
@@ -135,18 +150,24 @@ func bootScript(c *Config, arch string) string {
 const bootScriptBody = `
 LIMA_USER="${LIMA_CIDATA_USER:-$(getent passwd 1000 | cut -d: -f1)}"
 
-# 1. The tool user: unprivileged, no sudo, no Lima groups beyond file access.
+# 1. The tool user: unprivileged, no sudo, and the host user's uid, so files
+#    in shared folders are its own on every mount type.
+OWNER="$(getent passwd "$TOOL_UID" | cut -d: -f1 || true)"
+if [ -n "$OWNER" ] && [ "$OWNER" != "$TOOL" ]; then
+  echo "airlock: uid $TOOL_UID belongs to $OWNER in this image; the tool user needs it" >&2
+  exit 1
+fi
 if ! id -u "$TOOL" >/dev/null 2>&1; then
   useradd -m -u "$TOOL_UID" -s /bin/bash "$TOOL"
+elif [ "$(id -u "$TOOL")" != "$TOOL_UID" ]; then
+  systemctl stop airlock-exec >/dev/null 2>&1 || true
+  usermod -u "$TOOL_UID" "$TOOL"
 fi
 for g in sudo wheel admin adm docker lxd; do
   gpasswd -d "$TOOL" "$g" >/dev/null 2>&1 || true
 done
 rm -f /etc/sudoers.d/*"$TOOL"* 2>/dev/null || true
 passwd -l "$TOOL" >/dev/null 2>&1 || true
-# Shared mounts are owned by Lima's user; the tool user writes through its group.
-usermod -aG "$(id -gn "$LIMA_USER")" "$TOOL"
-install -d -o "$LIMA_USER" -m 0700 "$(getent passwd "$LIMA_USER" | cut -d: -f6)/airlock"
 
 # 2. Workspace git hooks and config are read-only for the tool user.
 for p in /work/.git/config /work/.git/hooks; do
@@ -175,7 +196,7 @@ cat >/etc/systemd/system/airlock-relay.service <<UNIT
 Description=Airlock egress relay to the host proxy
 After=network.target
 [Service]
-ExecStart=$BIN relay --listen 127.0.0.1:3128 --socket $LIMA_HOME_DIR/airlock/proxy.sock
+ExecStart=$BIN relay --listen 127.0.0.1:3128 --socket $LIMA_HOME_DIR/airlock-proxy.sock
 Restart=always
 RestartSec=1
 [Install]
@@ -188,7 +209,6 @@ After=local-fs.target
 [Service]
 User=$TOOL
 Group=$TOOL
-SupplementaryGroups=$(id -gn "$LIMA_USER")
 RuntimeDirectory=airlock
 RuntimeDirectoryMode=0755
 ExecStart=$BIN serve --socket /run/airlock/exec.sock --cwd /work

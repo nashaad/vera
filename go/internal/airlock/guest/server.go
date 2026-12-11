@@ -26,7 +26,7 @@ import (
 
 const (
 	defaultReadLimit  = 16 << 20
-	defaultFetchLimit = 8 << 20
+	defaultFetchLimit = 32 << 20
 	fetchTimeout      = 60 * time.Second
 	killGrace         = 2 * time.Second
 )
