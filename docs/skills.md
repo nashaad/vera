@@ -203,7 +203,7 @@ Use the included `/create-agent` skill to turn a recurring job into a named
 role:
 
 ```text
-/create-agent A reader that finds decisions and owners in meeting notes. Use eco.
+/create-agent A reader that finds decisions and owners in meeting notes.
 ```
 
 Vera drafts a definition, shows where it will be saved, explains its model
