@@ -448,6 +448,14 @@
     border-color: var(--vera-success);
 }
 
+/* The text check's ink nearly fills the circle and outweighs the border. An icon of the
+   border's own weight leaves the check clear of the ring on every side. */
+.thread-state[data-state="review"] .icon {
+    width: calc(var(--vera-space) * 2.75);
+    height: calc(var(--vera-space) * 2.75);
+    stroke-width: 1.9;
+}
+
 .thread-row-copy {
     display: flex;
     flex: 1 1 auto;
@@ -1019,6 +1027,12 @@ button.thread-chip:focus-visible {
 
 .thread-chip-mark[data-state="ready_for_review"] {
     color: var(--vera-success);
+}
+
+.thread-chip-mark[data-state="ready_for_review"] .icon {
+    width: calc(var(--vera-space) * 2.75);
+    height: calc(var(--vera-space) * 2.75);
+    stroke-width: 1.9;
 }
 
 .thread-chip-check {

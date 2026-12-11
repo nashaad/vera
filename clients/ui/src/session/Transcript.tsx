@@ -237,7 +237,7 @@ function ThreadChipIcon({ state }: { readonly state: ThreadChipState }) {
         case "needs_you":
             return <span className="thread-chip-mark" data-state="needs_you" aria-hidden="true">!</span>;
         case "ready_for_review":
-            return <span className="thread-chip-mark" data-state="ready_for_review" aria-hidden="true">✓</span>;
+            return <span className="thread-chip-mark" data-state="ready_for_review" aria-hidden="true"><CheckIcon /></span>;
         case "done":
             return <CheckIcon className="thread-chip-check" />;
         case "idle":

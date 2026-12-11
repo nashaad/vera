@@ -8,7 +8,7 @@ const RELATIVE_TICK_MS = 60_000;
 
 function StateIcon({ group }: { readonly group: ProjectPanelThreadRow["group"] }) {
     return <span className="thread-state" data-state={group} aria-hidden="true">{
-        group === "waiting" ? "!" : group === "review" ? "✓" : ""
+        group === "waiting" ? "!" : group === "review" ? <CheckIcon /> : ""
     }</span>;
 }
 
