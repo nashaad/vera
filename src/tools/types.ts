@@ -267,8 +267,24 @@ export interface PermissionInputSpec {
     readonly verb: PermissionInputVerb;
 }
 
+/**
+ * Where a tool's work happens, for Airlock's router.
+ *
+ * - `vm`: on the user's files or the network, and Airlock runs it in the VM.
+ * - `internal`: inside Vera on Vera's own state (threads, subagents, asking
+ *   the person); it never touches the user's machine.
+ * - `host`: on the user's machine outside the VM. Airlock refuses it.
+ * - `host_approval`: on the user's machine, and only with the person's
+ *   approval. Airlock refuses it too, since nobody is there to approve.
+ *
+ * A tool that declares nothing is `host`.
+ */
+export type ToolPlacement = "vm" | "internal" | "host" | "host_approval";
+
 export interface RegisteredTool {
     readonly definition: ModelTool;
+    /** Where the tool runs. See `ToolPlacement`; absent means `host`. */
+    readonly placement?: ToolPlacement;
     /** Session provenance required before this tool may be offered or run. */
     readonly invocation?: "top_level";
     /** Agents that may be offered and run this tool. Absent means every agent. */
@@ -291,5 +307,5 @@ export interface RegisteredTool {
 /** Plain metadata for carrying an extension tool across a worker boundary. */
 export type RegisteredToolDefinition = Pick<RegisteredTool,
     "definition" | "invocation" | "agents" | "commandInput"
-    | "permissionOperation" | "permissionInputs"
+    | "permissionOperation" | "permissionInputs" | "placement"
 >;

@@ -63,6 +63,7 @@ import {
     parseSandboxConfig,
     type SandboxConfig,
 } from "./config/sandbox.ts";
+import { parseAirlockConfig, type AirlockConfig } from "./config/airlock.ts";
 export type { SandboxConfig };
 
 const INVALID_SEARCH_SKIP_FOLDERS = Symbol("invalid-search-skip-folders");
@@ -75,6 +76,9 @@ export function searchToolOptionsOf(config: VeraConfig): Readonly<Record<string,
     return {
         ...(config.search?.skip_folders === undefined ? {} : { searchSkipFolders: config.search.skip_folders }),
         searchSkipFoldersInvalid: searchSkipFoldersInvalid(config),
+        // Tools read Airlock's settings live, so turning it on routes the
+        // next tool call into the VM.
+        ...(config.airlock === undefined ? {} : { airlock: config.airlock }),
     };
 }
 
@@ -301,6 +305,7 @@ export interface VeraConfig {
     readonly permission_rules?: readonly PermissionRule[];
     // Parsed config always sets this; hand-built fixtures may leave it out.
     readonly sandbox?: SandboxConfig;
+    readonly airlock?: AirlockConfig;
     readonly extensions?: readonly VeraExtensionConfig[];
     readonly hooks?: readonly VeraHookConfig[];
     readonly disabled_included_extensions?: readonly string[];
@@ -1685,6 +1690,8 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
     if (contextSizeEvents === undefined) return undefined;
     const sandbox = parseSandboxConfig(config.sandbox);
     if (sandbox === undefined) return undefined;
+    const airlock = parseAirlockConfig(config.airlock);
+    if (airlock === undefined) return undefined;
     const approvalMode = config.approval_mode === undefined
         ? "auto"
         : parseApprovalMode(config.approval_mode);
@@ -1747,6 +1754,7 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
             ? {}
             : { permission_rules: permissionRules }),
         sandbox,
+        ...(airlock === null ? {} : { airlock }),
         ...(config.extensions === undefined ? {} : { extensions }),
         ...(config.hooks === undefined ? {} : { hooks }),
         ...(config.disabled_included_extensions === undefined

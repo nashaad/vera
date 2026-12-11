@@ -10,6 +10,7 @@ export const REPORT_TOOL_DESCRIPTION = [
 ].join(" ");
 
 export const startThreadTool: RegisteredTool = {
+    placement: "internal",
     effectType: "start_thread",
     permissionOperation: "agent.spawn",
     permissionInputs: [{ field: "folder", kind: "path", verb: "write" }],
@@ -59,6 +60,7 @@ export const startThreadTool: RegisteredTool = {
 };
 
 export const messageThreadTool: RegisteredTool = {
+    placement: "internal",
     effectType: "message_thread",
     permissionOperation: "agent.message",
     agents: ["coordinator"],
@@ -101,6 +103,7 @@ export const messageThreadTool: RegisteredTool = {
 };
 
 export const readThreadTool: RegisteredTool = {
+    placement: "internal",
     effectType: "read_thread",
     permissionOperation: "agent.roster",
     parallel: true,
@@ -161,6 +164,7 @@ export const readThreadTool: RegisteredTool = {
 };
 
 export const threadStatusTool: RegisteredTool = {
+    placement: "internal",
     effectType: "thread_status",
     permissionOperation: "agent.roster",
     parallel: true,
@@ -183,6 +187,7 @@ export const threadStatusTool: RegisteredTool = {
 };
 
 export const closeThreadTool: RegisteredTool = {
+    placement: "internal",
     effectType: "close_thread",
     permissionOperation: "agent.close",
     agents: ["coordinator"],
@@ -216,6 +221,7 @@ export const closeThreadTool: RegisteredTool = {
 };
 
 export const reportTool: RegisteredTool = {
+    placement: "internal",
     effectType: "report_thread",
     permissionOperation: "extension.storage.write",
     agents: ["thread"],

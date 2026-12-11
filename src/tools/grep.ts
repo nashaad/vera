@@ -38,6 +38,7 @@ const DESCRIPTION = [
 ].join(" ");
 
 export const grepTool: RegisteredTool = {
+    placement: "vm",
     permissionInputs: [{ field: "path", kind: "path", verb: "read" }],
     definition: {
         name: "grep",
@@ -68,7 +69,7 @@ export const grepTool: RegisteredTool = {
     async execute(input, context, signal): Promise<ToolOutput> {
         signal.throwIfAborted();
         const startedAt = performance.now();
-        const pattern = requiredString(input, "pattern");
+        const pattern = grepRequiredString(input, "pattern");
         const requestedPath = workspacePath(input, "path");
         const resolved = await waitForReadPath(
             resolveReadPath(context.workspace, requestedPath), signal, SEARCH_TIMEOUT_MS,
@@ -87,49 +88,7 @@ export const grepTool: RegisteredTool = {
         }
         if (planned.kind === "timeout") return searchTimeout();
         const skips = planned.skips;
-        const outputMode = parseOutputMode(input.output_mode);
-        const maxResults = parseMaxResults(input.max_results);
-        const offset = parseCount(
-            input.offset,
-            "offset",
-            0,
-            Number.MAX_SAFE_INTEGER,
-        );
-
-        const args = ["rg", "--color=never", "--no-heading"];
-        if (input.hidden === true) {
-            args.push("--hidden");
-        }
-        if (input.case_insensitive === true) {
-            args.push("--ignore-case");
-        }
-        if (input.fixed_strings === true) {
-            args.push("--fixed-strings");
-        }
-        if (input.word_regexp === true) {
-            args.push("--word-regexp");
-        }
-        if (input.multiline === true) {
-            args.push("--multiline", "--multiline-dotall");
-        }
-        if (typeof input.glob === "string" && input.glob.trim().length > 0) {
-            args.push("--glob", input.glob);
-        }
-        if (typeof input.type === "string" && input.type.trim().length > 0) {
-            args.push("--type", input.type);
-        }
-        if (outputMode === "files_with_matches") {
-            args.push("--files-with-matches");
-        } else if (outputMode === "count") {
-            args.push("--count");
-        } else {
-            args.push("--line-number");
-            pushContextArgs(args, input);
-        }
-        for (const path of skips.paths) {
-            args.push(process.platform === "darwin" || process.platform === "win32" ? "--iglob" : "--glob", ripgrepExclusion(targetPath, path));
-        }
-        args.push("--", pattern, targetPath);
+        const { args, maxResults, offset } = ripgrepArgs(input, pattern, targetPath, skips.paths);
 
         signal.throwIfAborted();
         const remaining = SEARCH_TIMEOUT_MS - (performance.now() - startedAt);
@@ -139,6 +98,59 @@ export const grepTool: RegisteredTool = {
         return { ...result, output: withSkippedFoldersNotice(result.output, skips, toolOptions.searchSkipFoldersInvalid === true) };
     },
 };
+
+/** The rg argv (starting with "rg") and paging for one grep call. */
+export function ripgrepArgs(
+    input: Readonly<Record<string, unknown>>,
+    pattern: string,
+    targetPath: string,
+    skipPaths: readonly string[] = [],
+): { readonly args: string[]; readonly maxResults: number; readonly offset: number } {
+    const outputMode = parseOutputMode(input.output_mode);
+    const maxResults = parseMaxResults(input.max_results);
+    const offset = parseCount(
+        input.offset,
+        "offset",
+        0,
+        Number.MAX_SAFE_INTEGER,
+    );
+
+    const args = ["rg", "--color=never", "--no-heading"];
+    if (input.hidden === true) {
+        args.push("--hidden");
+    }
+    if (input.case_insensitive === true) {
+        args.push("--ignore-case");
+    }
+    if (input.fixed_strings === true) {
+        args.push("--fixed-strings");
+    }
+    if (input.word_regexp === true) {
+        args.push("--word-regexp");
+    }
+    if (input.multiline === true) {
+        args.push("--multiline", "--multiline-dotall");
+    }
+    if (typeof input.glob === "string" && input.glob.trim().length > 0) {
+        args.push("--glob", input.glob);
+    }
+    if (typeof input.type === "string" && input.type.trim().length > 0) {
+        args.push("--type", input.type);
+    }
+    if (outputMode === "files_with_matches") {
+        args.push("--files-with-matches");
+    } else if (outputMode === "count") {
+        args.push("--count");
+    } else {
+        args.push("--line-number");
+        pushContextArgs(args, input);
+    }
+    for (const path of skipPaths) {
+        args.push(process.platform === "darwin" || process.platform === "win32" ? "--iglob" : "--glob", ripgrepExclusion(targetPath, path));
+    }
+    args.push("--", pattern, targetPath);
+    return { args, maxResults, offset };
+}
 
 function pushContextArgs(
     args: string[],
@@ -178,14 +190,20 @@ export async function runRipgrep(
     signal: AbortSignal,
     timeoutMs = SEARCH_TIMEOUT_MS,
     cwd?: string,
+    launch?: readonly string[],
 ): Promise<ToolOutput> {
     signal.throwIfAborted();
-    const binary = findRipgrep();
+    // `launch` runs rg somewhere else, such as inside the Airlock VM: it is
+    // the argv prefix that takes the rg argv after it.
+    const binary = launch === undefined ? findRipgrep() : "rg";
     if (binary === null) {
         return { kind: "output", output: ripgrepNotFoundMessage(), isError: true };
     }
 
-    const subprocess = spawnRipgrep([binary, ...args.slice(1)], cwd);
+    const subprocess = spawnRipgrep(
+        launch === undefined ? [binary, ...args.slice(1)] : [...launch, ...args],
+        cwd,
+    );
     if (subprocess === null) {
         return { kind: "output", output: ripgrepNotFoundMessage(), isError: true };
     }
@@ -608,7 +626,7 @@ function isMissingBinaryError(value: unknown): boolean {
         && (value as { code?: unknown }).code === "ENOENT";
 }
 
-function requiredString(
+export function grepRequiredString(
     input: Readonly<Record<string, unknown>>,
     field: string,
 ): string {
