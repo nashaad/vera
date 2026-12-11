@@ -125,6 +125,14 @@ const NOTES_OFFER =
     + "nowhere in mind, use a notes/ folder in the working directory with "
     + "an index.md that links the pages.";
 
+const VOCABULARY = [
+    "Where material belongs in Vera:",
+    "- Notes, opened from the Notes pane, holds material the user comes back to. It is versioned and today holds markdown pages.",
+    "- An artifact is a page an agent creates for the user, often to show something that does not fit in chat text, such as a diagram, a table or an interactive view. An artifact can also be plain text.",
+    "- The session's plan file, todo.md in its scratch directory, holds the plan for the current work. The model uses it to track where the work is, the transcript uses it to show progress, and the user can refer to it in the Plan view.",
+    "- Other files in the scratch directory are working files only the session needs.",
+].join("\n");
+
 const BUILT_IN_PROMPT_CONTRIBUTORS: readonly BuiltInPromptContributor[] = [
     {
         id: "core.identity",
@@ -133,6 +141,15 @@ const BUILT_IN_PROMPT_CONTRIBUTORS: readonly BuiltInPromptContributor[] = [
         contribute: () => ({
             title: "Identity",
             content: "You are Vera, an agent that helps the user with their work. Follow the user's instructions and use the available tools when they help.",
+        }),
+    },
+    {
+        id: "core.vocabulary",
+        owner: "core",
+        target: "stable",
+        contribute: () => ({
+            title: "Vocabulary",
+            content: VOCABULARY,
         }),
     },
     {
@@ -315,6 +332,7 @@ const RETIRED_CONTRIBUTIONS: ReadonlySet<string> = new Set([
 // A saved order that leaves one out gets it there instead of being rejected.
 const ADDED_CONTRIBUTIONS: ReadonlyMap<string, string> = new Map([
     ["core.user-instructions", "core.user-rules"],
+    ["core.vocabulary", "core.narration"],
 ]);
 
 function upgradeSavedOrder(order: readonly string[]): readonly string[] {

@@ -379,6 +379,7 @@ test("prompt diagnostics stay outside the provider request", () => {
 
     expect(projection.promptContributions.map((entry) => entry.id)).toEqual([
         "core.identity",
+        "core.vocabulary",
         "core.narration",
         "core.tools",
         "core.workspace",

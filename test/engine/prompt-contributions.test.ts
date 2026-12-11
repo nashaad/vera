@@ -48,6 +48,7 @@ test("built-in prompt contributors return attributed plain data in order", () =>
         title,
     }))).toEqual([
         { id: "core.identity", owner: "core", target: "stable", title: "Identity" },
+        { id: "core.vocabulary", owner: "core", target: "stable", title: "Vocabulary" },
         { id: "core.narration", owner: "core", target: "stable", title: "Narration" },
         { id: "core.tools", owner: "core", target: "stable", title: "Tools" },
         { id: "core.workspace", owner: "core", target: "stable", title: "Workspace" },
@@ -74,6 +75,7 @@ test("an empty optional contribution does not disturb built-in order", () => {
 
     expect(contributions.map((contribution) => contribution.id)).toEqual([
         "core.identity",
+        "core.vocabulary",
         "core.narration",
         "core.tools",
         "core.workspace",
@@ -143,10 +145,11 @@ test("prompt contribution metadata records final order, bytes, and hashes", () =
 
     expect(metadata.map(({ id, order }) => ({ id, order }))).toEqual([
         { id: "core.identity", order: 0 },
-        { id: "core.narration", order: 1 },
-        { id: "core.tools", order: 2 },
-        { id: "core.workspace", order: 3 },
-        { id: "core.date", order: 4 },
+        { id: "core.vocabulary", order: 1 },
+        { id: "core.narration", order: 2 },
+        { id: "core.tools", order: 3 },
+        { id: "core.workspace", order: 4 },
+        { id: "core.date", order: 5 },
     ]);
     expect(metadata.every((entry) => entry.bytes > 0)).toBe(true);
     expect(metadata.every((entry) => /^[a-f0-9]{64}$/.test(entry.sha256)))
@@ -179,6 +182,7 @@ test("a scratch directory adds the scratchpad contribution after the workspace",
 
     expect(contributions.map((contribution) => contribution.id)).toEqual([
         "core.identity",
+        "core.vocabulary",
         "core.narration",
         "core.tools",
         "core.workspace",
@@ -299,6 +303,7 @@ test("disabled contribution ids are omitted from both targets", () => {
 
     expect(contributions.map((contribution) => contribution.id)).toEqual([
         "core.identity",
+        "core.vocabulary",
         "core.narration",
         "core.tools",
         "core.workspace",
@@ -337,6 +342,43 @@ test("a saved order naming the retired scratch state section still loads", () =>
         contributionOrder: withRetired,
     });
     expect(contributions.map((entry) => entry.id)).toContain("core.identity");
+});
+
+test("the vocabulary section says where material belongs", () => {
+    const contributions = collectBuiltInPromptContributions({
+        tools: [],
+        workspace: "/work/vera",
+        date: new Date(2026, 6, 29),
+        projectInstructions: { files: [], warnings: [] },
+    });
+    const vocabulary = contributions.find((entry) => entry.id === "core.vocabulary");
+    expect(vocabulary?.target).toBe("stable");
+    expect(vocabulary?.content).toBe(
+        [
+            "Where material belongs in Vera:",
+            "- Notes, opened from the Notes pane, holds material the user comes back to. It is versioned and today holds markdown pages.",
+            "- An artifact is a page an agent creates for the user, often to show something that does not fit in chat text, such as a diagram, a table or an interactive view. An artifact can also be plain text.",
+            "- The session's plan file, todo.md in its scratch directory, holds the plan for the current work. The model uses it to track where the work is, the transcript uses it to show progress, and the user can refer to it in the Plan view.",
+            "- Other files in the scratch directory are working files only the session needs.",
+        ].join("\n"),
+    );
+});
+
+test("a saved order from before the vocabulary section gets it after identity", () => {
+    const saved = DEFAULT_PROMPT_CONTRIBUTION_ORDER.filter((id) => id !== "core.vocabulary");
+    expect(() => validatePromptContributionOrder(saved)).not.toThrow();
+    const contributions = collectBuiltInPromptContributions({
+        tools: [],
+        workspace: "/work/vera",
+        date: new Date(2026, 6, 29),
+        projectInstructions: { files: [], warnings: [] },
+        contributionOrder: saved,
+    });
+    expect(contributions.slice(0, 3).map((entry) => entry.id)).toEqual([
+        "core.identity",
+        "core.vocabulary",
+        "core.narration",
+    ]);
 });
 
 test("owner-provided contextual contributions append after core context", () => {
@@ -602,6 +644,7 @@ test("always-on rules render either side of the repo instructions", () => {
 
     expect(contributions.map((contribution) => contribution.id)).toEqual([
         "core.identity",
+        "core.vocabulary",
         "core.narration",
         "core.tools",
         "core.workspace",

@@ -118,6 +118,20 @@ The pill and the list need a host that has this request. After updating Vera,
 restart the host. A host that has not been restarted shows no agent pill on New
 Chat, and Choose Agent there says to open a session.
 
+## Notes, artifacts and scratch files
+
+Every session's system prompt has a short section that tells the model where
+material belongs. Notes, opened from the Notes pane, holds material you come
+back to; it is versioned and holds markdown pages. An artifact is a page an
+agent creates for you, often to show something that does not fit in chat text,
+such as a diagram, a table or an interactive view, and it can also be plain
+text. The session's plan file, `todo.md` in its scratch directory, holds the
+plan for the current work: the model tracks its progress there, the transcript
+shows it, and you can refer to it in the Plan view. Other files in the scratch
+directory are working files only that session needs. The section is the same
+in every session, so it does not change the start of the prompt. Requests sent
+with `--prompt-only` leave it out.
+
 ## Suggest keeping notes
 
 Every session the desktop window creates while Settings > Agents > Suggest
