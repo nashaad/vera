@@ -17,6 +17,8 @@ export type ProjectRequestName =
     | "add-folder"
     | "remove-folder"
     | "owned-sessions"
+    | "for-session"
+    | "remove-session"
     | "get-description"
     | "set-description"
     | "list-roots"

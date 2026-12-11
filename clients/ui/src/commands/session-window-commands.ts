@@ -7,6 +7,7 @@ import { CORE_CONTAINERS } from "../registry/core.ts";
 import { activeSession, whenSessionActive } from "../session/activeSession.ts";
 import { renameSession } from "../session/rename.ts";
 import { openSessionSheet } from "../session/sessionSheets.ts";
+import { requestProjectsReload } from "../projects/store.ts";
 import { setSidebarGrouping } from "../state/useSidebarGrouping.ts";
 import { toggleSessionPin } from "../state/usePins.ts";
 import { LAYOUT_COMMANDS } from "./layout-commands.ts";
@@ -22,6 +23,12 @@ export interface SessionWindowDeps {
     readonly bridge: () => DesktopBridge | undefined;
     readonly backgroundCommandCount: (agentId: string) => Promise<BackgroundCommandCountResult>;
     readonly warnAboutBackgroundCommands: (target: SessionTarget, count: number, confirm: () => void) => void;
+    // Asks for confirmation, then the same request with busy set when the first attempt was refused.
+    readonly confirmDeleteSession: (request: DeleteSessionRequest) => void;
+    // Reads the session list again so the deleted session's row leaves the sidebar.
+    readonly refreshSessions: () => void;
+    // Closes any tab showing the session, and leaves its page when that page is open.
+    readonly closeSessionView: (contentId: string) => void;
 }
 
 // A session named by a sidebar row, which need not be the open one.
@@ -31,6 +38,15 @@ export interface SessionTarget {
     readonly workspace: string;
     readonly chat: boolean;
     readonly archived?: boolean;
+    // The sidebar row reports a turn in progress; the Trash warning is worded for it.
+    readonly working?: boolean;
+}
+
+export interface DeleteSessionRequest {
+    readonly target: SessionTarget;
+    // True once the host refused a working session; confirming again stops it first.
+    readonly busy: boolean;
+    readonly confirm: () => void;
 }
 
 // Commands on a sidebar row's session. They take the row as their argument, so the palette does not list them.
@@ -41,6 +57,7 @@ export const SESSION_ROW_COMMANDS = {
     openFiles: "sessions.openFiles",
     clone: "sessions.clone",
     close: "sessions.close",
+    delete: "sessions.delete",
 } as const;
 
 export function sessionViewPlacement(layout: LayoutState, contentId: string): "center" | "rightPane" | undefined {
@@ -58,7 +75,24 @@ export function sessionTarget(args: unknown): SessionTarget | undefined {
         workspace: typeof fields.workspace === "string" ? fields.workspace : "",
         chat: fields.chat === true,
         archived: fields.archived === true,
+        working: fields.working === true,
     };
+}
+
+// The host moves a trashed session's files to the system Trash.
+const TRASH_FAILURE_TEXT: Record<"busy" | "not_found" | "failed", string> = {
+    busy: "The session is still working.",
+    not_found: "That session is no longer there.",
+    failed: "The session could not be moved to the Trash.",
+};
+
+// The projects extension answers `for-session` with the project that lists it, or null.
+function projectIdOf(value: unknown): string | undefined {
+    if (typeof value !== "object" || value === null) return undefined;
+    const project = (value as { readonly project?: unknown }).project;
+    if (typeof project !== "object" || project === null) return undefined;
+    const id = (project as { readonly id?: unknown }).id;
+    return typeof id === "string" && id.length > 0 ? id : undefined;
 }
 
 function routeTo(target: SessionTarget): SessionRoute {
@@ -113,7 +147,49 @@ export function registerSessionWindowCommands(registry: CommandRegistry, deps: S
     const onActive = (run: (bridge: DesktopBridge, session: SessionTarget) => void) => () => {
         const session = activeSession();
         if (session === undefined) return;
-        run(session.bridge, { agentId: session.agentId, title: session.title, workspace: session.folder ?? "", chat: session.chat });
+        run(session.bridge, { agentId: session.agentId, title: session.title, workspace: session.folder ?? "", chat: session.chat, working: false });
+    };
+    // Removes the session from the project record that lists it; the record is the only place a project shows it.
+    const forgetInProject = async (bridge: DesktopBridge, agentId: string): Promise<boolean> => {
+        const projects = bridge.projects;
+        if (projects === undefined) return true;
+        try {
+            const found = await projects("for-session", { session_id: agentId });
+            const projectId = found.ok ? projectIdOf(found.value) : undefined;
+            if (projectId === undefined) return true;
+            const removed = await projects("remove-session", { project_id: projectId, session_id: agentId });
+            if (!removed.ok) return false;
+            requestProjectsReload();
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    const finishDelete = (bridge: DesktopBridge, target: SessionTarget): void => {
+        const session = activeSession();
+        if (session?.agentId === target.agentId) deps.leaveSession(session.contentId);
+        else deps.closeSessionView(target.agentId);
+        deps.refreshSessions();
+        showToast("Moved to the Trash", "success");
+        void forgetInProject(bridge, target.agentId).then((forgotten) => {
+            if (!forgotten) showToast("The project still lists the deleted session", "danger");
+        });
+    };
+    const attemptDelete = (bridge: DesktopBridge, target: SessionTarget, force: boolean): void => {
+        void bridge.trashSession(target.agentId, force).then((result) => {
+            if (result.status === "trashed") {
+                finishDelete(bridge, target);
+                return;
+            }
+            if (result.reason === "busy" && !force) {
+                deps.confirmDeleteSession({ target, busy: true, confirm: () => attemptDelete(bridge, target, true) });
+                return;
+            }
+            showToast(TRASH_FAILURE_TEXT[result.reason], "danger");
+        }).catch(() => showToast(TRASH_FAILURE_TEXT.failed, "danger"));
+    };
+    const deleteSession = (bridge: DesktopBridge, target: SessionTarget): void => {
+        deps.confirmDeleteSession({ target, busy: false, confirm: () => attemptDelete(bridge, target, false) });
     };
     const onRow = (run: (target: SessionTarget) => void) => (args: unknown) => {
         const target = sessionTarget(args);
@@ -213,6 +289,12 @@ export function registerSessionWindowCommands(registry: CommandRegistry, deps: S
             title: "Close Session",
             needsArgs: true,
             run: withBridge((bridge, target) => close(bridge, target)),
+        }),
+        registry.register({
+            id: SESSION_ROW_COMMANDS.delete,
+            title: "Delete Session…",
+            needsArgs: true,
+            run: withBridge(deleteSession),
         }),
     ];
     return () => {
