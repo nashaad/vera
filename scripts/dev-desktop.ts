@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 
 import { assertDistinctSockets, cloneVeraHome } from "../src/host/home-clone.ts";
 import { checkpointStoresThroughHost } from "../src/host/store-checkpoint-client.ts";
+import { trialPreflight } from "./dev-desktop-preflight.ts";
 import { desktopFactorySocket } from "./dev-desktop-socket.ts";
 import {
     candidateBuildId,
@@ -86,6 +87,12 @@ if (!skipBuild) {
         stdio: "inherit",
     });
     if (built.status !== 0) process.exit(built.status ?? 1);
+    // Without the packed annex page the host reports annex: failed and no extension page opens.
+    const packed = spawnSync(process.execPath, ["run", "pack:web"], { cwd: root, stdio: "inherit" });
+    if (packed.status !== 0) {
+        console.error("The annex page did not build: bun run pack:web");
+        process.exit(packed.status ?? 1);
+    }
     const editor = join(root, "dev", "notes-preview");
     const steps = existsSync(join(editor, "node_modules")) ? [["run", "build"]] : [["install", "--frozen-lockfile"], ["run", "build"]];
     for (const step of steps) {
@@ -103,6 +110,15 @@ try {
 } catch {
     console.error("Electron is not installed. Run: bun install --cwd clients/desktop");
     process.exit(1);
+}
+
+if (!args.includes("--skip-preflight")) {
+    const problems = trialPreflight(root, electron);
+    if (problems.length > 0) {
+        for (const problem of problems) console.error(`Preflight: ${problem}`);
+        console.error("Fix these, or pass --skip-preflight to launch anyway.");
+        process.exit(1);
+    }
 }
 
 const env = candidateLaunchEnv(home, root, buildId);
