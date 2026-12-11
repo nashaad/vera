@@ -196,7 +196,7 @@ cat >/etc/systemd/system/airlock-relay.service <<UNIT
 Description=Airlock egress relay to the host proxy
 After=network.target
 [Service]
-ExecStart=$BIN relay --listen 127.0.0.1:3128 --socket $LIMA_HOME_DIR/airlock-proxy.sock
+ExecStart=$BIN relay --listen 127.0.0.1:3128 --socket $LIMA_HOME_DIR/airlock-proxy.sock --watch 10s --misses 12
 Restart=always
 RestartSec=1
 [Install]

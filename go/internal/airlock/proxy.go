@@ -155,6 +155,11 @@ func (p *Proxy) handle(client net.Conn) {
 			return
 		}
 		_ = client.SetReadDeadline(time.Time{})
+		if isHealthCheck(req) {
+			// The guest's dead-man switch asks this to know the host side is alive.
+			_, _ = io.WriteString(client, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+			return
+		}
 		if req.Method == http.MethodConnect {
 			p.tunnel(client, reader, req)
 			return
@@ -163,6 +168,20 @@ func (p *Proxy) handle(client net.Conn) {
 			return
 		}
 	}
+}
+
+// HealthHost is answered by the proxy itself and never leaves the host.
+const HealthHost = "airlock.health"
+
+func isHealthCheck(req *http.Request) bool {
+	if req.Method != http.MethodGet {
+		return false
+	}
+	host := req.Host
+	if req.URL != nil && req.URL.Host != "" {
+		host = req.URL.Host
+	}
+	return strings.EqualFold(host, HealthHost)
 }
 
 // destination checks the allowlist and resolves the host, refusing private

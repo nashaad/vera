@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -294,5 +295,54 @@ func TestLendExpiry(t *testing.T) {
 	kept := dropExpired(lends, now)
 	if len(kept) != 2 || kept[0].ID != "b" || kept[1].ID != "c" {
 		t.Fatalf("kept = %+v", kept)
+	}
+}
+
+func TestProxyAnswersHealthWithoutAllowlist(t *testing.T) {
+	dial, events := startProxy(t, nil, fakeResolver{})
+	c := dial()
+	defer c.Close()
+	io.WriteString(c, "GET http://airlock.health/ HTTP/1.1\r\nHost: airlock.health\r\n\r\n")
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("health: %v %v", resp, err)
+	}
+	if len(*events) != 0 {
+		t.Fatalf("health check should not be reported: %v", *events)
+	}
+	// Any other method or host still goes through the allowlist.
+	c2 := dial()
+	defer c2.Close()
+	io.WriteString(c2, "CONNECT airlock.health:443 HTTP/1.1\r\nHost: airlock.health:443\r\n\r\n")
+	resp, err = http.ReadResponse(bufio.NewReader(c2), nil)
+	if err != nil || resp.StatusCode == 200 {
+		t.Fatalf("CONNECT to the health host must be refused: %v %v", resp, err)
+	}
+}
+
+func TestLiveLeases(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	write := func(name string, age time.Duration) {
+		p := filepath.Join(dir, name)
+		os.WriteFile(p, nil, 0o600)
+		os.Chtimes(p, now.Add(-age), now.Add(-age))
+	}
+	if LiveLeases(filepath.Join(dir, "missing"), now) != 0 {
+		t.Fatal("missing folder should count zero")
+	}
+	self := strconv.Itoa(os.Getpid())
+	write(self, time.Second)
+	write("999999999", time.Second) // no such process
+	write("junk", time.Second)      // not a pid
+	if n := LiveLeases(dir, now); n != 1 {
+		t.Fatalf("live leases = %d, want 1", n)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "999999999")); !os.IsNotExist(err) {
+		t.Fatal("dead lease should be removed")
+	}
+	write(self, LeaseMaxAge+time.Second) // alive but silent: a reused pid
+	if n := LiveLeases(dir, now); n != 0 {
+		t.Fatalf("stale lease counted: %d", n)
 	}
 }

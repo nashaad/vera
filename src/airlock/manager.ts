@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
 
@@ -19,6 +19,8 @@ export interface AirlockInstall {
 }
 
 const START_TIMEOUT_MS = 15 * 60 * 1000;
+/** Matches LeaseRefresh in go/internal/airlock/lease.go. */
+const LEASE_REFRESH_MS = 30 * 1000;
 
 export function airlockStateDirectory(): string {
     return join(veraHomeDirectory(), "airlock");
@@ -54,9 +56,10 @@ interface ServeReply {
 
 /**
  * Owns this process's `vera-airlock serve` children, one per workspace. The
- * child boots the VM and runs the host egress proxy; when this process exits
- * the child's stdin closes, the proxy stops, and the VM stays warm with no
- * way out until the next start.
+ * child boots the VM and runs the host egress proxy. Every Vera process that
+ * uses the VM holds a lease (a file named after its pid, refreshed while it
+ * runs). When the owner exits, serve keeps going while other leases live,
+ * then stops the VM; inside the VM a watchdog powers off if serve vanishes.
  */
 class AirlockInstance {
     private child: Subprocess<"pipe", "pipe", "inherit"> | undefined;
@@ -64,6 +67,7 @@ class AirlockInstance {
     private nextId = 1;
     private readonly pending = new Map<number, (reply: ServeReply) => void>();
     private allowedKey = "";
+    private leaseTimer: ReturnType<typeof setInterval> | undefined;
     /** Another Vera process owns this VM's proxy; this one only runs tools. */
     private shared = false;
     readonly name: string;
@@ -90,7 +94,37 @@ class AirlockInstance {
         }
     }
 
+    private get leasePath(): string {
+        return join(this.stateDir, "run", `${this.name}.leases`, String(process.pid));
+    }
+
+    /** Marks this process as a user of the VM, so it outlives our owner. */
+    private holdLease(): void {
+        const path = this.leasePath;
+        const touch = (): void => {
+            try {
+                const now = new Date();
+                utimesSync(path, now, now);
+            } catch {
+                mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
+                writeFileSync(path, "", { mode: 0o600 });
+            }
+        };
+        touch();
+        if (this.leaseTimer === undefined) {
+            this.leaseTimer = setInterval(touch, LEASE_REFRESH_MS);
+            this.leaseTimer.unref?.();
+        }
+    }
+
+    private dropLease(): void {
+        if (this.leaseTimer !== undefined) clearInterval(this.leaseTimer);
+        this.leaseTimer = undefined;
+        try { rmSync(this.leasePath, { force: true }); } catch {}
+    }
+
     async ready(config: AirlockConfig): Promise<void> {
+        this.holdLease();
         if (this.child !== undefined && this.child.exitCode === null) {
             await this.syncAllowed(config);
             return;
@@ -241,6 +275,7 @@ class AirlockInstance {
     }
 
     close(): void {
+        this.dropLease();
         try { this.child?.stdin.end(); } catch {}
         this.child = undefined;
     }
