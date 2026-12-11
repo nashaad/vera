@@ -40,16 +40,15 @@ test("the extensions picker shows plugin extensions and makes them read-only", (
     } finally { rmSync(f.root, { recursive: true, force: true }); }
 });
 
-test("@core the extensions list shows vera.projects off unless experimental.projects is true", () => {
-    const runtime = (experimental: { readonly projects?: boolean } | undefined) => ({
+test("@core the extensions list shows vera.projects on unless config.json disables it", () => {
+    const runtime = (disabled: readonly string[]) => ({
         configuredClientExtensions: [],
-        disabledIncludedExtensions: [],
+        disabledIncludedExtensions: disabled,
         hostExtensionLoadFailures: [],
-        dependencies: { experimental },
+        dependencies: {},
     }) as unknown as Parameters<typeof readListedExtensions>[0];
-    const enabled = (experimental: { readonly projects?: boolean } | undefined) =>
-        readListedExtensions(runtime(experimental)).find((entry) => entry.id === "vera.projects")?.enabled;
-    expect(enabled(undefined)).toBe(false);
-    expect(enabled({ projects: false })).toBe(false);
-    expect(enabled({ projects: true })).toBe(true);
+    const enabled = (disabled: readonly string[]) =>
+        readListedExtensions(runtime(disabled)).find((entry) => entry.id === "vera.projects")?.enabled;
+    expect(enabled([])).toBe(true);
+    expect(enabled(["vera.projects"])).toBe(false);
 });

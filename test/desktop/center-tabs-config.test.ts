@@ -20,7 +20,7 @@ test("@core the desktop reads desktop.centerTabs from config.json and falls back
     withConfig(JSON.stringify({ desktop: { centerTabs: { max: 8, projectMax: 3 } } }), (path) => expect(centerTabsIn(path)).toEqual({ max: 8, projectMax: 3 }));
     withConfig(JSON.stringify({ desktop: { centerTabs: { max: 1 } } }), (path) => expect(centerTabsIn(path)).toEqual({ max: 1, projectMax: 1 }));
     withConfig(JSON.stringify({ desktop: { centerTabs: { max: 99, projectMax: "2" } } }), (path) => expect(centerTabsIn(path)).toEqual({ max: 4, projectMax: 1 }));
-    withConfig(JSON.stringify({ experimental: { projects: true } }), (path) => expect(centerTabsIn(path)).toEqual({ max: 4, projectMax: 1 }));
+    withConfig(JSON.stringify({}), (path) => expect(centerTabsIn(path)).toEqual({ max: 4, projectMax: 1 }));
     withConfig("null", (path) => expect(centerTabsIn(path)).toEqual({ max: 4, projectMax: 1 }));
     withConfig("{ not json", (path) => expect(centerTabsIn(path)).toEqual({ max: 4, projectMax: 1 }));
     withConfig(undefined, (path) => expect(centerTabsIn(path)).toEqual({ max: 4, projectMax: 1 }));

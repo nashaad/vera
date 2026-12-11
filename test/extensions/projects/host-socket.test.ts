@@ -66,7 +66,6 @@ socketAndLoopbackTest("@core direct host socket requests create and save project
             config: {
                 schema_version: 1, provider: "stub", model: "stub-model", approval_mode: "ask", curated_models_url: "",
                 providers: { stub: { protocol: "openai-chat", base_url: "http://127.0.0.1:1/v1", credential: "none" } },
-                experimental: { projects: true },
             },
         });
         const socket = host.server.socketPath;
@@ -226,7 +225,6 @@ socketAndLoopbackTest("@core remove-folder revokes the coordinator's folder gran
             config: {
                 schema_version: 1, provider: "stub", model: "stub-model", approval_mode: "ask", curated_models_url: "",
                 providers: { stub: { protocol: "openai-chat", base_url: "http://127.0.0.1:1/v1", credential: "none" } },
-                experimental: { projects: true },
             },
         });
         const socket = host.server.socketPath;
@@ -290,7 +288,6 @@ socketAndLoopbackTest("@core add and remove folder reach a stored coordinator th
             config: {
                 schema_version: 1, provider: "stub", model: "stub-model", approval_mode: "ask", curated_models_url: "",
                 providers: { stub: { protocol: "openai-chat", base_url: "http://127.0.0.1:1/v1", credential: "none" } },
-                experimental: { projects: true },
             },
         });
         const socket = host.server.socketPath;
@@ -352,7 +349,6 @@ socketAndLoopbackTest("@core a pooled coordinator receives and loses folder gran
             config: {
                 schema_version: 1, provider: "stub", model: "stub-model", approval_mode: "ask", curated_models_url: "",
                 providers: { stub: { protocol: "openai-chat", base_url: "http://127.0.0.1:1/v1", credential: "none" } },
-                experimental: { projects: true },
             },
         });
         const socket = host.server.socketPath;

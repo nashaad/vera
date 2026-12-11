@@ -414,7 +414,7 @@ export interface DesktopBridge {
     reportCutShortOpened(agentId: string): void;
     arc<N extends DesktopArcOperation>(name: N, params: ArcOperationParams[N]): Promise<DesktopArcResult<N>>;
     // The host's project records; the page parses the reply.
-    // Absent when experimental.projects is off.
+    // Absent when vera.projects is in disabled_included_extensions.
     // `desktop.centerTabs` from Home config, read when the desktop started.
     readonly centerTabs?: CenterTabsConfig;
     projects?(name: ProjectRequestName, payload: Record<string, unknown>): Promise<ProjectsResult<unknown>>;

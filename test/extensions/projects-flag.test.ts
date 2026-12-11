@@ -37,46 +37,43 @@ afterEach(() => {
     for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
 
-test("@core host extension configs leave vera.projects out unless experimental.projects is true", () => {
+const DISABLED = ["vera.projects"];
+
+test("@core host extension configs include vera.projects unless it is disabled", () => {
     const plugins = emptyPluginSnapshot();
-    expect(ids(hostExtensionConfigs({ disabled_included_extensions: [], extensions: [] }, plugins))).not.toContain(PROJECTS);
-    expect(ids(hostExtensionConfigs({ disabled_included_extensions: [], extensions: [], experimental: { projects: false } }, plugins))).not.toContain(PROJECTS);
-    expect(ids(hostExtensionConfigs({ disabled_included_extensions: [], extensions: [], experimental: { projects: true } }, plugins))).toContain(PROJECTS);
+    expect(ids(hostExtensionConfigs({ disabled_included_extensions: [], extensions: [] }, plugins))).toContain(PROJECTS);
+    expect(ids(hostExtensionConfigs({ disabled_included_extensions: DISABLED, extensions: [] }, plugins))).not.toContain(PROJECTS);
 });
 
-test("@core an explicit config entry for the projects folder follows the Projects flag", () => {
+test("@core an explicit config entry for the projects folder follows disabled_included_extensions", () => {
     const plugins = emptyPluginSnapshot();
     const explicit = [{ path: PROJECTS_FOLDER, enabled: true, config: {} }];
-    expect(ids(hostExtensionConfigs({ disabled_included_extensions: [], extensions: explicit }, plugins))).not.toContain(PROJECTS);
-    expect(ids(hostExtensionConfigs({
-        disabled_included_extensions: [],
-        extensions: explicit,
-        experimental: { projects: true },
-    }, plugins))).toContain(PROJECTS);
+    expect(ids(hostExtensionConfigs({ disabled_included_extensions: [], extensions: explicit }, plugins))).toContain(PROJECTS);
+    expect(ids(hostExtensionConfigs({ disabled_included_extensions: DISABLED, extensions: explicit }, plugins))).not.toContain(PROJECTS);
 });
 
-test("@core VERA_EXTENSIONS pointing at the projects folder follows the Projects flag through loadVeraConfig", () => {
+test("@core VERA_EXTENSIONS pointing at the projects folder follows disabled_included_extensions through loadVeraConfig", () => {
     const home = freshHome();
     const path = join(home, "config.json");
     process.env.VERA_EXTENSIONS = PROJECTS_FOLDER;
     const plugins = emptyPluginSnapshot();
 
     writeFileSync(path, JSON.stringify({ schema_version: 1, model: "anthropic/example-model" }));
-    const off = loadVeraConfig({ path });
-    expect(ids(hostExtensionConfigs(off, plugins))).not.toContain(PROJECTS);
+    expect(ids(hostExtensionConfigs(loadVeraConfig({ path }), plugins))).toContain(PROJECTS);
 
     writeFileSync(path, JSON.stringify({
         schema_version: 1,
         model: "anthropic/example-model",
-        experimental: { projects: true },
+        disabled_included_extensions: DISABLED,
     }));
-    const on = loadVeraConfig({ path });
-    expect(ids(hostExtensionConfigs(on, plugins))).toContain(PROJECTS);
+    expect(ids(hostExtensionConfigs(loadVeraConfig({ path }), plugins))).not.toContain(PROJECTS);
 });
 
-test("@core a registry started with the Projects flag off creates no Projects state, and with it on loads the extension", async () => {
+test("@core a registry with vera.projects disabled creates no Projects state, and otherwise loads the extension", async () => {
     const home = freshHome();
-    const offRegistry = await startExtensionRegistry({ extensions: includedExtensionConfigs({}) });
+    const offRegistry = await startExtensionRegistry({
+        extensions: includedExtensionConfigs({ disabled_included_extensions: DISABLED }),
+    });
     try {
         expect(offRegistry.extensionIds()).not.toContain(PROJECTS);
     } finally {
@@ -85,9 +82,7 @@ test("@core a registry started with the Projects flag off creates no Projects st
     expect(existsSync(extensionDataDirectoryIn(home, PROJECTS))).toBe(false);
     expect(existsSync(join(veraRuntimeDirectoryIn(home), "project-context"))).toBe(false);
 
-    const onRegistry = await startExtensionRegistry({
-        extensions: includedExtensionConfigs({ experimental: { projects: true } }),
-    });
+    const onRegistry = await startExtensionRegistry({ extensions: includedExtensionConfigs({}) });
     try {
         expect(onRegistry.extensionIds()).toContain(PROJECTS);
     } finally {

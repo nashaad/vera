@@ -91,7 +91,7 @@ socketAndLoopbackTest("@core a pooled worker routes a carried report mark to the
             home, webRoot, processWorker: true, processWorkerCount: 1, skipStartupDiscovery: true,
             config: {
                 schema_version: 1, provider: "stub", model: "stub-model", approval_mode: "ask",
-                curated_models_url: "", experimental: { projects: true },
+                curated_models_url: "",
                 providers: {
                     stub: {
                         protocol: "openai-chat",

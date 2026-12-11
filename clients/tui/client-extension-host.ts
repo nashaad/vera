@@ -1,5 +1,4 @@
 import type { VeraExtensionConfig } from "../../src/config.ts";
-import type { IncludedExtensionSettings } from "../../src/extensions/included-state.ts";
 import { loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../../src/config/effective.ts";
 import { PLUGIN_BROWSER_COMMAND, PLUGIN_BROWSER_EXTENSION } from "../../src/core-extensions/customize/commands.ts";
 import { hostExtensionConfigs } from "../../src/extensions/host-set.ts";
@@ -260,13 +259,11 @@ export function createTuiClientExtensionHostController(
 
 export function readTuiClientExtensionConfiguration(): {
     readonly disabledIncludedExtensions: readonly string[];
-    readonly experimental: IncludedExtensionSettings["experimental"];
     readonly clientExtensions: readonly VeraExtensionConfig[];
 } {
     const config = loadOptionalVeraConfig();
     return {
         disabledIncludedExtensions: config?.disabled_included_extensions ?? [],
-        experimental: config?.experimental,
         clientExtensions: config?.extensions ?? [],
     };
 }

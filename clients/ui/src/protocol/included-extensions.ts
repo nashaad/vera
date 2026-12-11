@@ -4,8 +4,6 @@ export interface IncludedExtensionsView {
     readonly ok: true;
     // The ids in `disabled_included_extensions`; every other included extension is on.
     readonly disabled: readonly string[];
-    // The experimental switches that gate included extensions; absent means off.
-    readonly experimental?: { readonly projects?: boolean };
     // Set when config.json could not be read; the list then comes from the last read that worked.
     readonly notice?: string;
 }

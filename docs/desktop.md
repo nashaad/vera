@@ -606,7 +606,7 @@ Nine views ship with the app:
   folder. The choice is kept per home in `machine/desktop/sidebar.json` and
   survives a restart.
 
-  When `experimental.projects` is true in Home config, a Projects group sits
+  Unless `vera.projects` is disabled in Home config, a Projects group sits
   above the session groups and lists the most recently updated
   projects with their project icons, titles, status, time, an expand caret and
   Pin or Unpin buttons. Select the header's title or caret to collapse or

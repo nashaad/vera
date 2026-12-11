@@ -265,15 +265,15 @@ test("@core the included-extensions task copies between processes and reports th
     expect(parseAssignmentTask(structuredClone(task))).toEqual(task);
 
     const none = inTaskProcesses(trialHome());
-    expect(await none.readIncludedExtensions()).toEqual({ ok: true, disabled: [], experimental: {} });
-    const some = inTaskProcesses(trialHome({ disabled_included_extensions: ["vera.btw", "vera.pair"], experimental: { projects: true } }));
-    expect(await some.readIncludedExtensions()).toEqual({ ok: true, disabled: ["vera.btw", "vera.pair"], experimental: { projects: true } });
+    expect(await none.readIncludedExtensions()).toEqual({ ok: true, disabled: [] });
+    const some = inTaskProcesses(trialHome({ disabled_included_extensions: ["vera.btw", "vera.pair"] }));
+    expect(await some.readIncludedExtensions()).toEqual({ ok: true, disabled: ["vera.btw", "vera.pair"] });
 });
 
 test("@core the included-extensions task keeps the last disabled list when config.json stops loading, and fails when there is none", async () => {
     const home = trialHome({ disabled_included_extensions: ["vera.btw"] });
     const store = new AssignmentStore(home);
-    expect(store.readDisabledIncluded()).toEqual({ ok: true, disabled: ["vera.btw"], experimental: {} });
+    expect(store.readDisabledIncluded()).toEqual({ ok: true, disabled: ["vera.btw"] });
     writeFileSync(join(home, "config.json"), "{ not json");
     const kept = store.readDisabledIncluded();
     expect(kept.ok && kept.disabled).toEqual(["vera.btw"]);

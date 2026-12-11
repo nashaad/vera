@@ -102,7 +102,7 @@ const bridge: DesktopBridge = {
     dismissAllCutShort: () => ipcRenderer.invoke(CHANNELS.cutShortDismissAll),
     reportCutShortOpened: (agentId) => ipcRenderer.send(CHANNELS.cutShortOpened, agentId),
     arc: async (name, params) => parseArcReply(name, await ipcRenderer.invoke(CHANNELS.arc, name, params)),
-    // Absent when experimental.projects is off, so the window shows no Projects surface.
+    // Absent when Projects is disabled, so the window shows no Projects surface.
     ...(projectsOn ? {
         projects: async (name: ProjectRequestName, payload: Record<string, unknown>) =>
             (await ipcRenderer.invoke(CHANNELS.projects, name, payload)) as ProjectsResult<unknown>,

@@ -104,8 +104,8 @@ conversation and opens and focuses it even when a file is selected.
 ## Project records
 
 The included `vera.projects` extension stores project records and serves them
-through host requests. It is off unless `experimental.projects` is `true` in Home
-config. See [Project records](projects.md).
+through host requests. It is on unless `vera.projects` is listed in
+`disabled_included_extensions` in Home config. See [Project records](projects.md).
 
 ## Inspect changes and context
 

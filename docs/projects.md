@@ -12,12 +12,12 @@ serves them through host requests, so the terminal, the desktop, scripts and
 other programs read and change the same data. The extension also registers the
 `coordinator` and `thread` agents.
 
-## Turn Projects on
+## Turn Projects off
 
-Projects is off by default. Add this to Home config; it takes effect at the next host start. The desktop reads the flag when it starts, so after changing it, restart both the host and the desktop:
+Projects is on by default. To turn it off, add `"vera.projects"` to `disabled_included_extensions` in Home config. The change takes effect at the next host start. The desktop reads the setting when it starts, so after changing it, restart both the host and the desktop:
 
 ```json
-"experimental": { "projects": true }
+"disabled_included_extensions": ["vera.projects"]
 ```
 
 ## Where records live
@@ -556,7 +556,7 @@ skipped and the project stays due for a later pass.
 
 ## Desktop
 
-When `experimental.projects` is on, the Sessions sidebar shows a Projects group above its session groups. It loads
+Unless `vera.projects` is disabled, the Sessions sidebar shows a Projects group above its session groups. It loads
 the first 50 projects, with their session IDs and roles, and `Show more` adds
 50 at a time up to the 200 project cap. Projects past the 200 most recently
 updated are not listed; the group then ends with `Showing the 200 most recently

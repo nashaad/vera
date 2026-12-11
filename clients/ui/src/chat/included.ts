@@ -28,7 +28,6 @@ export function readSidekickOffered(bridge: DesktopBridge, now: () => number = D
             if (!result.ok) return false;
             const on = isIncludedExtensionOn(SIDEKICK_EXTENSION_ID, {
                 disabled_included_extensions: result.disabled,
-                experimental: result.experimental,
             });
             last = { at: now(), on };
             return on;

@@ -96,7 +96,6 @@ const WORKER_CONFIG = {
     provider: "openrouter",
     model: "faux/test",
     approval_mode: "auto",
-    experimental: { projects: true },
 } as const;
 
 async function openWorkerHost(home: string) {

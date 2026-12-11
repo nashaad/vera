@@ -45,7 +45,6 @@ async function openSessionHost(
         readonly availableExtensionIds?: readonly string[];
         readonly extensions?: readonly VeraExtensionConfig[];
         readonly disabledIncluded?: readonly string[];
-        readonly experimental?: { readonly projects: boolean };
     } = {},
 ) {
     const inbox = Inbox.open(join(home, "inbox.db"));
@@ -54,7 +53,6 @@ async function openSessionHost(
         ...config,
         ...(options.extensions === undefined ? {} : { extensions: options.extensions }),
         ...(options.disabledIncluded === undefined ? {} : { disabled_included_extensions: options.disabledIncluded }),
-        ...(options.experimental === undefined ? {} : { experimental: options.experimental }),
     };
     try {
         const host = await startSessionHost({
@@ -405,11 +403,11 @@ test("@core a disabled included id still rejects a colliding plugin host part", 
     }
 });
 
-test("@core project requests reject with the off message and never reach the extension when the flag is off", async () => {
+test("@core project requests reject with the off message and never reach the extension when vera.projects is disabled", async () => {
     const home = await mkdtemp(join(tmpdir(), "vera-session-host-projects-off-"));
     let opened: Awaited<ReturnType<typeof openSessionHost>> | undefined;
     try {
-        opened = await openSessionHost(home);
+        opened = await openSessionHost(home, { disabledIncluded: ["vera.projects"] });
         const handle = spyOn(opened.host.extensions, "handleRequest");
         expect(opened.host.extensions.extensionIds()).not.toContain(PROJECTS_EXTENSION_ID);
         const failure = await opened.host.registry.options.projectRequest!("list", {}, new AbortController().signal)
@@ -422,11 +420,11 @@ test("@core project requests reject with the off message and never reach the ext
     }
 });
 
-test("@core a host with the flag off answers desktop project requests with the off message", async () => {
+test("@core a host with vera.projects disabled answers desktop project requests with the off message", async () => {
     const home = await mkdtemp(join(tmpdir(), "vera-session-host-projects-desktop-"));
     let opened: Awaited<ReturnType<typeof openSessionHost>> | undefined;
     try {
-        opened = await openSessionHost(home);
+        opened = await openSessionHost(home, { disabledIncluded: ["vera.projects"] });
         const failure = await opened.host.handlers.handleExtensionRequest(PROJECTS_EXTENSION_ID, "create", {}, new AbortController().signal)
             .then(() => undefined, (error: Error) => error.message);
         expect(failure).toBe(PROJECTS_OFF_MESSAGE);
@@ -436,11 +434,11 @@ test("@core a host with the flag off answers desktop project requests with the o
     }
 });
 
-test("@core project requests reach the extension when the flag is on", async () => {
+test("@core project requests reach the extension when vera.projects is on", async () => {
     const home = await mkdtemp(join(tmpdir(), "vera-session-host-projects-on-"));
     let opened: Awaited<ReturnType<typeof openSessionHost>> | undefined;
     try {
-        opened = await openSessionHost(home, { experimental: { projects: true } });
+        opened = await openSessionHost(home);
         expect(opened.host.extensions.extensionIds()).toContain(PROJECTS_EXTENSION_ID);
         const handle = spyOn(opened.host.extensions, "handleRequest");
         await opened.host.registry.options.projectRequest!("list", {}, new AbortController().signal).catch(() => undefined);

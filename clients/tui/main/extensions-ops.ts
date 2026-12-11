@@ -308,7 +308,6 @@ export function readExtensionEntries(rt: TuiRuntime): readonly ExtensionListEntr
         entries.push({ id: manifest.id, version: manifest.version, included: true, core: included.core,
             enabled: clientEnabled.get(manifest.id) ?? isIncludedExtensionOn(manifest.id, {
                 disabled_included_extensions: rt.disabledIncludedExtensions,
-                experimental: rt.dependencies.experimental,
             }), managed: false,
             path: included.path, source: included.core ? "Core" : "Included", capabilities: manifest.capabilities });
     }

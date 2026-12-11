@@ -16,11 +16,11 @@ function withConfig(text: string | undefined, check: (path: string) => void): vo
     }
 }
 
-test("@core the desktop reads the Projects flag from config.json and treats anything else as off", () => {
-    withConfig(JSON.stringify({ experimental: { projects: true } }), (path) => expect(projectsFlagIn(path)).toBe(true));
-    withConfig(JSON.stringify({ experimental: { projects: false } }), (path) => expect(projectsFlagIn(path)).toBe(false));
-    withConfig(JSON.stringify({ experimental: { projects: "true" } }), (path) => expect(projectsFlagIn(path)).toBe(false));
-    withConfig(JSON.stringify({ experimental: { outrider_onboarding: true } }), (path) => expect(projectsFlagIn(path)).toBe(false));
+test("@core the desktop leaves Projects on unless config.json disables vera.projects", () => {
+    withConfig(JSON.stringify({}), (path) => expect(projectsFlagIn(path)).toBe(true));
+    withConfig(JSON.stringify({ disabled_included_extensions: ["vera.btw"] }), (path) => expect(projectsFlagIn(path)).toBe(true));
+    withConfig(JSON.stringify({ experimental: { projects: false } }), (path) => expect(projectsFlagIn(path)).toBe(true));
+    withConfig(JSON.stringify({ disabled_included_extensions: ["vera.projects"] }), (path) => expect(projectsFlagIn(path)).toBe(false));
     withConfig("{ not json", (path) => expect(projectsFlagIn(path)).toBe(false));
-    withConfig(undefined, (path) => expect(projectsFlagIn(path)).toBe(false));
+    withConfig(undefined, (path) => expect(projectsFlagIn(path)).toBe(true));
 });

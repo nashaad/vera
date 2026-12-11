@@ -16,7 +16,7 @@ import type { ExtensionRegistryFailure } from "./registry.ts";
 import { canonicalExtensionPath as canonicalPath, withoutPluginExtensionPaths } from "./plugin-paths.ts";
 
 /** The settings that decide which included extensions a host or worker loads. */
-type HostExtensionSettings = Pick<VeraConfig, "disabled_included_extensions" | "experimental" | "extensions">;
+type HostExtensionSettings = Pick<VeraConfig, "disabled_included_extensions" | "extensions">;
 
 export interface HostExtensionConfigSet {
     readonly extensions: readonly VeraExtensionConfig[];
@@ -46,7 +46,7 @@ export function hostExtensionConfigSet(
     const regular = withoutPluginExtensionPaths(configured, plugins.vera_home).filter((entry) => {
         const path = canonicalPath(entry.path);
         if (pluginPaths.has(path)) return false;
-        // An explicit entry or VERA_EXTENSIONS path to the projects folder follows the flag like the included copy.
+        // An explicit entry or VERA_EXTENSIONS path to the projects folder follows disabled_included_extensions like the included copy.
         if (manifestId(entry.path) === PROJECTS_EXTENSION_ID && !isIncludedExtensionOn(PROJECTS_EXTENSION_ID, config)) {
             return false;
         }

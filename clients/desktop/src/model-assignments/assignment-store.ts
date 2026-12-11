@@ -90,11 +90,9 @@ export class AssignmentStore {
             const read = this.readConfig();
             const notice = lastGoodConfigNotice(read);
             if (read.config === undefined && notice !== undefined) return { ok: false, reason: notice };
-            const projects = read.config?.experimental?.projects;
             return {
                 ok: true,
                 disabled: read.config?.disabled_included_extensions ?? [],
-                experimental: projects === undefined ? {} : { projects },
                 ...(notice === undefined ? {} : { notice }),
             };
         } catch (error) {

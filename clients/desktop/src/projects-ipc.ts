@@ -174,7 +174,7 @@ export async function startProjectCoordinatorThroughIpc(
 export interface ProjectWiring {
     readonly socketPath: () => string | undefined;
     readonly fromWindow: (event: { readonly sender: WebContents }) => boolean;
-    /** Whether `experimental.projects` was on when the desktop started. */
+    /** Whether Projects was on when the desktop started. */
     readonly enabled: boolean;
 }
 

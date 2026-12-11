@@ -163,15 +163,7 @@ function disabledOf(value: unknown): IncludedExtensionsResult | undefined {
     if (disabled === undefined || disabled.length > MAX_DISABLED_INCLUDED) return undefined;
     if (disabled.some((id) => id.length === 0 || id.length > MAX_INCLUDED_ID_CHARS)) return undefined;
     if (value.notice !== undefined && typeof value.notice !== "string") return undefined;
-    const experimental = experimentalOf(value.experimental);
-    if (experimental === undefined) return undefined;
-    return { ok: true, disabled, experimental, ...(value.notice === undefined ? {} : { notice: value.notice }) };
-}
-
-function experimentalOf(value: unknown): { readonly projects?: boolean } | undefined {
-    if (value === undefined) return {};
-    if (!isFields(value) || (value.projects !== undefined && typeof value.projects !== "boolean")) return undefined;
-    return value.projects === undefined ? {} : { projects: value.projects };
+    return { ok: true, disabled, ...(value.notice === undefined ? {} : { notice: value.notice }) };
 }
 
 function extensionConfigOf(value: unknown): ExtensionConfigResult | undefined {

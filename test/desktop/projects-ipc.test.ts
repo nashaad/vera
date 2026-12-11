@@ -606,7 +606,7 @@ test("@core coordinator timeout and abort errors become plain text, other errors
     }
 });
 
-test("@core with experimental.projects off, project IPC answers no and the window is told so", async () => {
+test("@core with Projects disabled, project IPC answers no and the window is told so", async () => {
     handlers.clear();
     listeners.clear();
     const frame = {};
@@ -621,8 +621,8 @@ test("@core with experimental.projects off, project IPC answers no and the windo
     const projectsHandler = handlers.get(CHANNELS.projects)!;
     const coordinatorHandler = handlers.get(CHANNELS.projectStartCoordinator)!;
     const validEvent = { sender: { mainFrame: frame }, senderFrame: frame };
-    expect(await projectsHandler(validEvent, "list", {})).toEqual({ ok: false, reason: "Projects are off. Set experimental.projects to true in config.json." });
-    expect(await coordinatorHandler(validEvent, "p")).toEqual({ ok: false, reason: "Projects are off. Set experimental.projects to true in config.json." });
+    expect(await projectsHandler(validEvent, "list", {})).toEqual({ ok: false, reason: "Projects are off. Remove vera.projects from disabled_included_extensions in config.json." });
+    expect(await coordinatorHandler(validEvent, "p")).toEqual({ ok: false, reason: "Projects are off. Remove vera.projects from disabled_included_extensions in config.json." });
 });
 
 test("@core create timeout and abort errors become plain text and other errors keep their message", async () => {
