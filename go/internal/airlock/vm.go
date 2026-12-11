@@ -388,6 +388,7 @@ func (vm *VM) limactl(ctx context.Context, args ...string) error {
 func (vm *VM) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, vm.cfg.Limactl, args...)
 	cmd.Env = limaEnv(vm.cfg.limaHome())
+	cmd.Dir = vm.cfg.StateDir // limactl may drop files such as lima.REJECTED.yaml in its working folder
 	return cmd
 }
 
