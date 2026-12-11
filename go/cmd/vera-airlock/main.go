@@ -136,6 +136,12 @@ func serve(args []string) int {
 			}
 		},
 	})
+	if errors.Is(err, airlock.ErrAlreadyServing) {
+		norm := cfg
+		_ = norm.Normalize()
+		send(reply{Event: "shared", OK: true, Socket: norm.ExecSocket()})
+		return 0
+	}
 	if err != nil {
 		send(reply{Event: "failed", Error: err.Error()})
 		return 1

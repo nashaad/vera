@@ -390,8 +390,17 @@ func limaEnv(limaHome string) []string {
 	return env
 }
 
+// ErrAlreadyServing means another process already runs this instance's
+// egress proxy. The VM is usable through the exec socket; only that process
+// can lend.
+var ErrAlreadyServing = errors.New("airlock: another process is already serving this VM")
+
 func (vm *VM) startProxy() error {
 	socket := vm.cfg.ProxySocket()
+	if conn, err := net.DialTimeout("unix", socket, time.Second); err == nil {
+		conn.Close()
+		return ErrAlreadyServing
+	}
 	_ = os.Remove(socket)
 	l, err := net.Listen("unix", socket)
 	if err != nil {

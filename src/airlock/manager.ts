@@ -64,6 +64,8 @@ class AirlockInstance {
     private nextId = 1;
     private readonly pending = new Map<number, (reply: ServeReply) => void>();
     private allowedKey = "";
+    /** Another Vera process owns this VM's proxy; this one only runs tools. */
+    private shared = false;
     readonly name: string;
     readonly execSocket: string;
     readonly client: GuestClient;
@@ -92,6 +94,15 @@ class AirlockInstance {
         if (this.child !== undefined && this.child.exitCode === null) {
             await this.syncAllowed(config);
             return;
+        }
+        if (this.shared) {
+            // Another Vera process serves this VM; use it while it answers.
+            try {
+                await this.client.call({ op: "ping" }, AbortSignal.timeout(2000));
+                return;
+            } catch {
+                this.shared = false;
+            }
         }
         this.starting ??= this.start(config).finally(() => { this.starting = undefined; });
         await this.starting;
@@ -133,6 +144,10 @@ class AirlockInstance {
                 if (reply.event === "ready") {
                     clearTimeout(timer);
                     resolve();
+                } else if (reply.event === "shared") {
+                    clearTimeout(timer);
+                    this.shared = true;
+                    resolve();
                 } else if (reply.event === "failed") {
                     clearTimeout(timer);
                     reject(new Error(`Airlock VM failed to start: ${reply.error ?? "unknown error"}`));
@@ -149,6 +164,7 @@ class AirlockInstance {
             this.child = undefined;
             throw error;
         }
+        if (this.shared) this.child = undefined;
     }
 
     private async readReplies(child: Subprocess<"pipe", "pipe", "inherit">, onEvent: (reply: ServeReply) => void): Promise<void> {
@@ -184,7 +200,12 @@ class AirlockInstance {
     private send(command: Record<string, unknown>): Promise<ServeReply> {
         const child = this.child;
         if (child === undefined || child.exitCode !== null) {
-            return Promise.resolve({ ok: false, error: "Airlock is not running in this Vera process" });
+            return Promise.resolve({
+                ok: false,
+                error: this.shared
+                    ? "Another Vera process runs this Airlock VM; lend from there"
+                    : "Airlock is not running in this Vera process",
+            });
         }
         const id = this.nextId++;
         return new Promise((resolve) => {
