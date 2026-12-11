@@ -254,7 +254,7 @@ function mcpLines(
 ): readonly string[] {
     const lines = [
         `mcp servers: ${names(mapping.servers.map((server) =>
-            `${server.name} (${server.transport})`
+            `${server.name} (${server.transport}${server.config.auth === "oauth" ? ", needs sign-in" : ""})`
         ))}`,
     ];
     for (const skip of mapping.skipped) {

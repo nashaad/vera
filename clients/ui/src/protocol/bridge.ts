@@ -402,6 +402,30 @@ export type PluginInstallResult =
     | { readonly ok: true; readonly result: InstalledPluginResult }
     | { readonly ok: false; readonly reason: string };
 
+export type PluginCatalogId = "slack";
+
+export interface PluginRecordState {
+    readonly name: string;
+    readonly version?: string;
+    readonly description?: string;
+    readonly enabled: boolean;
+}
+
+export type PluginStateResult =
+    | { readonly ok: true; readonly record: PluginRecordState | null }
+    | HostRequestFailure;
+
+export type PluginActionAnswer =
+    | { readonly ok: true; readonly message: string; readonly enabled?: boolean }
+    | HostRequestFailure;
+
+export interface McpLoginState {
+    readonly signedIn: boolean;
+}
+
+export type McpLoginResult =
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: string };
 export interface CutShortRecord {
     readonly session_id: string;
     readonly cause: "stop" | "update" | "crash";
@@ -590,9 +614,22 @@ export interface DesktopBridge {
     // Deletes the unpacked package the preview named.
     cancelDesktopExtension(token: string): void;
     // Opens a native folder picker and previews the chosen plugin; the token cannot select another path.
-    previewPluginInstall(): Promise<PluginInstallPreviewResult>;
+    // A catalog id previews that build's own package instead, without a picker.
+    previewPluginInstall(source?: PluginCatalogId): Promise<PluginInstallPreviewResult>;
     // Installs only the source folder retained for the preview token.
     installPlugin(token: string): Promise<PluginInstallResult>;
+    // The installed record the shell holds for a plugin, or null when it is not installed.
+    readPluginState(name: string): Promise<PluginStateResult>;
+    // The same registry change `vera plugin enable` and `disable` make.
+    setPluginEnabled(name: string, enabled: boolean): Promise<PluginActionAnswer>;
+    // The same registry change `vera plugin remove` makes.
+    removePlugin(name: string): Promise<PluginActionAnswer>;
+    // Whether the MCP token store has a token for this server.
+    readMcpLogin(server: string): Promise<McpLoginState>;
+    // Runs the OAuth login for an installed plugin server in a task process and writes the vera.mcp token store.
+    mcpLogin(server: string): Promise<McpLoginResult>;
+    // Opens a public http(s) address in the system browser; false when the address is refused.
+    openUrl(url: string): Promise<boolean>;
     setDesktopExtensionEnabled(id: string, enabled: boolean): Promise<ExtensionChangeResult>;
     // Deletes an installed extension. An extension included with Vera is refused.
     removeDesktopExtension(id: string): Promise<ExtensionChangeResult>;

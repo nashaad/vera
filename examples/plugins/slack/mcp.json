@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "slack": {
+      "type": "streamable-http",
+      "url": "https://mcp.slack.com/mcp",
+      "auth": "oauth",
+      "clientId": "12809783217553.12802782474949",
+      "authorizationEndpoint": "https://slack.com/oauth/v2/authorize",
+      "userScope": [
+        "channels:history",
+        "channels:read",
+        "groups:history",
+        "search:read.public",
+        "users:read",
+        "emoji:read",
+        "chat:write"
+      ],
+      "redirectUri": "http://localhost:53682/callback"
+    }
+  }
+}

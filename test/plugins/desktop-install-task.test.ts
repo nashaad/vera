@@ -92,7 +92,7 @@ test("plugin task and reply survive structuredClone and JSON, malformed data is 
         expect(parsePluginInstallTask(bad)).toBeUndefined();
     }
     expect(reply.ok).toBe(true);
-    if (!reply.ok) return;
+    if (!reply.ok || reply.preview === undefined) return;
     const preview = reply.preview;
     const malformed = [
         null, [], {}, { ok: false }, { ok: false, reason: 3 }, { ok: true },

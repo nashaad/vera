@@ -15,6 +15,9 @@ export interface HttpServerConfig {
     readonly headers: Readonly<Record<string, string>>;
     readonly auth?: "oauth";
     readonly clientId?: string;
+    readonly authorizationEndpoint?: string;
+    readonly userScope?: readonly string[];
+    readonly redirectUri?: string;
 }
 
 export type McpServerConfig = StdioServerConfig | HttpServerConfig;
@@ -105,16 +108,77 @@ function parseServer(
     if (value.clientId !== undefined && typeof value.clientId !== "string") {
         throw new McpConfigError(`mcp server ${name}: clientId must be a string`);
     }
+    const auth = value.auth === "oauth";
+    if (!auth && ["clientId", "authorizationEndpoint", "userScope", "redirectUri"]
+        .some((field) => value[field] !== undefined)) {
+        throw new McpConfigError(
+            `mcp server ${name}: OAuth fields require auth: "oauth"`,
+        );
+    }
+    const authorizationEndpoint = value.authorizationEndpoint;
+    if (authorizationEndpoint !== undefined) {
+        if (typeof authorizationEndpoint !== "string") {
+            throw new McpConfigError(`mcp server ${name}: authorizationEndpoint must be a string`);
+        }
+        let endpoint: URL;
+        try {
+            endpoint = new URL(authorizationEndpoint);
+        } catch {
+            throw new McpConfigError(`mcp server ${name}: authorizationEndpoint is not a valid URL`);
+        }
+        if (endpoint.protocol !== "http:" && endpoint.protocol !== "https:") {
+            throw new McpConfigError(`mcp server ${name}: authorizationEndpoint must use http or https`);
+        }
+        if (endpoint.protocol === "http:" && !isLoopback(endpoint.hostname)) {
+            throw new McpConfigError(`mcp server ${name}: authorizationEndpoint http must be loopback`);
+        }
+    }
+    const userScope = value.userScope;
+    if (userScope !== undefined) {
+        if (!Array.isArray(userScope) || userScope.length === 0
+            || !userScope.every((scope) => typeof scope === "string" && scope.length > 0)) {
+            throw new McpConfigError(`mcp server ${name}: userScope must be a non-empty string array`);
+        }
+    }
+    const redirectUri = value.redirectUri;
+    if (redirectUri !== undefined) {
+        if (typeof redirectUri !== "string") {
+            throw new McpConfigError(`mcp server ${name}: redirectUri must be a string`);
+        }
+        let redirect: URL;
+        try {
+            redirect = new URL(redirectUri);
+        } catch {
+            throw new McpConfigError(`mcp server ${name}: redirectUri is not a valid URL`);
+        }
+        if (redirect.protocol !== "http:" || !isLoopback(redirect.hostname)) {
+            throw new McpConfigError(`mcp server ${name}: redirectUri must be http on a loopback host`);
+        }
+    }
     return {
         kind: "http",
         name,
         url: value.url,
         headers: stringRecord(name, "headers", value.headers),
-        ...(value.auth === "oauth" ? { auth: "oauth" as const } : {}),
+        ...(auth ? { auth: "oauth" as const } : {}),
         ...(typeof value.clientId === "string"
             ? { clientId: value.clientId }
             : {}),
+        ...(typeof authorizationEndpoint === "string"
+            ? { authorizationEndpoint }
+            : {}),
+        ...(Array.isArray(userScope)
+            ? { userScope: userScope as readonly string[] }
+            : {}),
+        ...(typeof redirectUri === "string" ? { redirectUri } : {}),
     };
+}
+
+function isLoopback(hostname: string): boolean {
+    const host = hostname.startsWith("[") && hostname.endsWith("]")
+        ? hostname.slice(1, -1)
+        : hostname;
+    return host === "localhost" || host === "::1" || /^127\./.test(host);
 }
 
 function stringRecord(
