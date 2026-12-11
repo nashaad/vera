@@ -1637,10 +1637,8 @@ Settings > Models has four tabs, in this order: `All models`, `Favorites`,
   then other connected models, and the effort levels of the highlighted model
   on a line under its name (Left and Right change the effort). The picker
   stays inside Settings and opens above its button when there is more room
-  there. Tiers are snappy, eco and extra; under
-  each, a line names what uses it, including a job that is not set. The
-  classifier has a failsafe row once it is set, and compaction says which
-  tier it uses while it is not set. Subagents list their models in the order
+  there. The classifier has a failsafe row once it is set. The classifier and
+  compaction use the session model while they are not set. Subagents list their models in the order
   Vera tries them, with buttons to try one earlier or later or remove it, and
   a switch for falling back to the spawning session's model, on by default.
   **Assign one model to all** gives every default the same model. A model you assign that
@@ -1714,11 +1712,9 @@ default without a test request. Escape and the back arrow return to the previous
 or close setup from the provider list. The same window opens on first run when
 no provider is connected, or when only shipped local providers are connected and
 none is the home's default or has a kept model. It also opens from the Models
-browser. On first run, when the picks offer Quick tasks and Best for hard
-problems roles, a successful check also sets snappy and eco to the Quick tasks
-pick and extra to the Best for hard problems pick, leaving tiers that are
-already set alone. Outrider guided setup remains in the terminal. Fallback
-after failures is not available from the window.
+browser. On first run, a successful check makes the chosen model the default
+and assigns no other model. Outrider guided setup remains in the terminal.
+Fallback after failures is not available from the window.
 
 ## Session tools
 
@@ -3028,8 +3024,8 @@ Models browser and probes it.
 
 The defaults test launches the app from a folder outside the checkout and opens
 Models > Defaults. It checks Escape closes a picker and leaves the browser open,
-assigns eco a model that is not a favorite at Low and checks it becomes one,
-clears compaction and checks it falls back to eco, adds a subagent model, turns
+assigns compaction a model that is not a favorite at Low and checks it becomes one,
+clears compaction and checks it falls back to the session model, adds a subagent model, turns
 on the switch, and reads each change back from the home's `config.json`.
 
 The slash test serves one skill and starts a session. On New Chat it types `/`

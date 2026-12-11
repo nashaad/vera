@@ -144,8 +144,10 @@ while those checks continue.
 
 ## Assign defaults
 
-Open Defaults from `/models` to assign connected models to snappy, eco, extra, classifier,
-compaction, and subagents. A model does not have to be a favorite to appear here.
+Open Defaults from `/models` to assign connected models to the classifier,
+compaction, and subagents. A classifier or compaction that is not set uses the
+session's model. Conversation titles, summaries and other background work with
+no model of their own also run on the session's model. A model does not have to be a favorite to appear here.
 A compaction assignment sets the model for every rung; a rung with its own
 `models` route uses the assignment instead.
 Assigning one that is not a favorite adds it to your favorites, because a
@@ -166,6 +168,10 @@ failsafe stays in place. A toast confirms how many defaults changed.
 
 In the desktop app, the Defaults tab of the Models browser assigns the same
 defaults with the same rules. See [Desktop app](desktop.md).
+
+A `snappy`, `eco` or `extra` entry left in `model_assignments` from an older
+version is ignored. Vera warns about it when it starts, `vera doctor --config`
+lists it, and the next save from Defaults drops it.
 
 Assigning a default leaves your conversation model unchanged. Subagents use
 an ordered list of allowed models and an optional fallback to the spawning

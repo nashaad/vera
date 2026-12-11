@@ -92,13 +92,13 @@ Explorer is an included role for investigating questions. It reads, searches,
 and lists material, then returns findings with references. It cannot edit
 files, run shell commands, or invoke skills.
 
-1. Open `/models`, choose Defaults, and assign a model to **eco**.
+1. Open `/models`, choose Defaults, and add a model under **Subagents**.
 2. Ask Vera to use explorer for a question and name the material to inspect.
 3. Read the returned findings. The result also identifies the definition,
    model, and reasoning effort used.
 
-Delegated explorer tasks use eco. That model does not also need a Subagents
-assignment. If eco is unavailable, fix that assignment and retry.
+Delegated explorer tasks pick their model the way any subagent does, from the
+Subagents list. If none of its models is available, fix the list and retry.
 
 Selecting explorer with `/agent` instead changes the current conversation's
 instructions and tools. It leaves the conversation model unchanged.
@@ -304,10 +304,10 @@ definition field, such as a horizontal rule, is ordinary text. Blank lines or a
 byte order mark before the opening line, and spaces or tabs after either `---`
 line, are allowed. Text after the closing `---` is never read as a second block.
 
-A definition can bind delegated launches to a particular assignment with
-`subagent_assignment` in Markdown frontmatter, or `subagentAssignment` in an
+A definition can bind delegated launches to one of the Defaults assignments
+(`reviewer`, `compaction` or `subagents`) with `subagent_assignment` in Markdown frontmatter, or `subagentAssignment` in an
 extension registration. That assignment replaces the ordinary Subagents list
-and disables parent fallback. Explorer's eco assignment works this way.
+and disables parent fallback. A `snappy`, `eco` or `extra` value is ignored.
 Explicit model requests must remain inside the bound assignment.
 
 The parent-model option is stored as

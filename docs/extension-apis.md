@@ -440,8 +440,8 @@ It takes a `sessionId`, a `question`, and optionally `timeoutMs` and a
 
 What you can rely on:
 
-- The run is explorer, with its read, grep and list tools, on the model
-  assigned to `eco` (see [Assign defaults](models.md#assign-defaults)).
+- The run is explorer, with its read, grep and list tools, on a model
+  from the Subagents list (see [Assign defaults](models.md#assign-defaults)).
 - It always runs `readonly`, whatever the conversation's approval mode, and
   it never stops to ask the user anything.
 - It is saved as a subagent run of that conversation, named by
