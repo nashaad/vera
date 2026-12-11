@@ -1,5 +1,6 @@
 import { sessionPlace, type Route, type SessionRoute } from "../pages/routes.ts";
-import type { LayoutState } from "../layout/model.ts";
+import type { LayoutState, PaneTab } from "../layout/model.ts";
+import { chatTabs } from "../chat/store.ts";
 import { showToast } from "../overlays/toasts.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import type { BackgroundCommandCountResult } from "../protocol/backgroundCommands.ts";
@@ -26,11 +27,12 @@ export interface SessionWindowDeps {
     // Asks for confirmation; a busy request warns that the session is still working.
     readonly confirmDeleteSession: (request: DeleteSessionRequest) => void;
     // The live session list's view of whether the session is mid-turn.
-    readonly sessionWorking: (agentId: string) => boolean;
+    // True when the live list says the session is mid-turn; undefined when it does not list it.
+    readonly sessionWorking: (agentId: string) => boolean | undefined;
     // Reads the session list again so the deleted session's row leaves the sidebar.
     readonly refreshSessions: () => void;
-    // Closes any tab showing the session, and leaves its page when that page is open.
-    readonly closeSessionView: (contentId: string) => void;
+    // Closes every tab showing the session, by agent id, and goes Home when no chat remains.
+    readonly closeSessionView: (agentId: string) => void;
 }
 
 // A session named by a sidebar row, which need not be the open one.
@@ -65,6 +67,26 @@ export function sessionViewPlacement(layout: LayoutState, contentId: string): "c
     return layout.panes.rightPane.tabs.some((tab) => tab.id === contentId) ? "rightPane" : undefined;
 }
 
+export interface SessionViewClose {
+    // Every tab showing the session, which the caller closes.
+    readonly tabs: readonly string[];
+    // The page belonged to the deleted session or no chat would remain in the center.
+    readonly home: boolean;
+}
+
+// A tab's session is in the chat store, or on the tab before that entry exists. The page's content id is not
+// the agent id and is cleared when its last page unmounts.
+export function planSessionViewClose(layout: LayoutState, route: Route, agentId: string): SessionViewClose {
+    const shows = (tab: PaneTab): boolean =>
+        (chatTabs.get(tab.id)?.agentId ?? tab.session?.agentId) === agentId || tab.id === agentId;
+    const center = layout.panes.center.tabs;
+    const tabs = [...center, ...layout.panes.rightPane.tabs].filter(shows).map((tab) => tab.id);
+    const centerRemoved = center.some(shows);
+    const remainingChats = center.filter((tab) => !tabs.includes(tab.id) && tab.container === CORE_CONTAINERS.chat).length;
+    const routeRemoved = route.kind === "session" && route.agentId === agentId;
+    return { tabs, home: routeRemoved || (centerRemoved && remainingChats === 0) };
+}
+
 export function sessionTarget(args: unknown): SessionTarget | undefined {
     if (typeof args !== "object" || args === null) return undefined;
     const fields = args as Record<string, unknown>;
@@ -78,7 +100,7 @@ export function sessionTarget(args: unknown): SessionTarget | undefined {
     };
 }
 
-// The host moves a trashed session's files to the system Trash.
+// The host moves a trashed session's files to the system Trash; its scratch folder is deleted.
 const TRASH_FAILURE_TEXT: Record<"busy" | "not_found" | "failed", string> = {
     busy: "The session is still working.",
     not_found: "That session is no longer there.",
@@ -165,9 +187,7 @@ export function registerSessionWindowCommands(registry: CommandRegistry, deps: S
         }
     };
     const finishDelete = (bridge: DesktopBridge, target: SessionTarget): void => {
-        const session = activeSession();
-        if (session?.agentId === target.agentId) deps.leaveSession(session.contentId);
-        else deps.closeSessionView(target.agentId);
+        deps.closeSessionView(target.agentId);
         deps.refreshSessions();
         showToast("Moved to the Trash", "success");
         void forgetInProject(bridge, target.agentId).then((forgotten) => {
@@ -184,13 +204,13 @@ export function registerSessionWindowCommands(registry: CommandRegistry, deps: S
         }).catch(() => showToast(TRASH_FAILURE_TEXT.failed, "danger"));
     };
     // An idle session goes on the confirmed request with force, so an open chat needs one sheet.
-    // A session mid-turn is asked again, because deleting it stops the turn.
+    // A session mid-turn, or one the list does not know, is asked again before the turn is stopped.
     const deleteSession = (bridge: DesktopBridge, target: SessionTarget): void => {
         deps.confirmDeleteSession({
             target,
             busy: false,
             confirm: () => {
-                if (deps.sessionWorking(target.agentId)) {
+                if (deps.sessionWorking(target.agentId) !== false) {
                     deps.confirmDeleteSession({ target, busy: true, confirm: () => attemptDelete(bridge, target, true) });
                     return;
                 }

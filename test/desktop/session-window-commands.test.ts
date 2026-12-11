@@ -4,6 +4,7 @@ import { installDOM } from "../dom.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { sessionRowColorMenu, sessionRowMenu } from "../../clients/ui/src/commands/session-row-menu.ts";
 import {
+    planSessionViewClose,
     registerSessionWindowCommands,
     SESSION_ROW_COMMANDS,
     sessionTarget,
@@ -21,6 +22,7 @@ import { closeSessionSheet, openedSessionSheet } from "../../clients/ui/src/sess
 import { isPinned, toggleSessionPin } from "../../clients/ui/src/state/usePins.ts";
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
 import { initialWatch } from "../../clients/ui/src/session/transcript.ts";
+import { chatTabs } from "../../clients/ui/src/chat/store.ts";
 
 describe("window session commands", () => {
     let restoreDOM: () => void;
@@ -30,6 +32,7 @@ describe("window session commands", () => {
     afterEach(() => {
         closeSessionSheet();
         clearActiveSession("crow-1");
+        chatTabs.reset();
     });
 
     function wired(
@@ -37,7 +40,7 @@ describe("window session commands", () => {
         parent?: { kind: "session"; agentId: string; title: string },
         count = 0,
         countResult?: BackgroundCommandCountResult,
-        working = false,
+        working: boolean | "unknown" = false,
     ) {
         const registry = new CommandRegistry();
         const routes: unknown[] = [];
@@ -57,7 +60,7 @@ describe("window session commands", () => {
                 warnings.push({ agentId: target.agentId, count: warningCount, confirm });
             },
             confirmDeleteSession: (request) => deletions.push(request),
-            sessionWorking: () => working,
+            sessionWorking: () => working === "unknown" ? undefined : working,
             refreshSessions: () => { refreshed += 1; },
         });
         publishActiveSession({
@@ -130,6 +133,50 @@ describe("window session commands", () => {
         expect(closedViews).toEqual(["crow-1"]);
         expect(routes.at(-1)).toEqual({ kind: "home" });
         expect(lastToast()).toBe("Session closed");
+    });
+
+    test("@core a deleted session is found by agent id in either pane", () => {
+        const layout = defaultLayout();
+        const session = (id: string, agentId: string) => ({
+            id, container: "core.chat",
+            session: { kind: "session" as const, agentId, title: agentId, chat: true },
+        });
+        const coordinator = session("tab-1", "coordinator-1");
+        const thread = session("tab-2", "thread-1");
+        const both = { ...layout, panes: {
+            center: { tabs: [coordinator], active: coordinator.id },
+            rightPane: { tabs: [thread], active: thread.id },
+        } };
+        const coordinatorRoute = { kind: "session" as const, agentId: "coordinator-1", title: "Plan" };
+        const threadRoute = { kind: "session" as const, agentId: "thread-1", title: "Thread" };
+        // The right-pane thread goes first, leaving the coordinator's page; then the coordinator goes.
+        expect(planSessionViewClose(both, coordinatorRoute, "thread-1")).toEqual({ tabs: ["tab-2"], home: false });
+        const afterThread = { ...both, panes: { ...both.panes, rightPane: { tabs: [], active: undefined } } };
+        expect(planSessionViewClose(afterThread, coordinatorRoute, "coordinator-1")).toEqual({ tabs: ["tab-1"], home: true });
+        // The coordinator goes first from its own page; the thread is still there to close.
+        expect(planSessionViewClose(both, coordinatorRoute, "coordinator-1")).toEqual({ tabs: ["tab-1"], home: true });
+        const afterCoordinator = { ...both, panes: { ...both.panes, center: { tabs: [], active: undefined } } };
+        expect(planSessionViewClose(afterCoordinator, { kind: "home" }, "thread-1")).toEqual({ tabs: ["tab-2"], home: false });
+        // An open chat's tab id is generated, so its agent id comes from the chat store.
+        chatTabs.add("tab-3", { kind: "session", agentId: "chat-1", title: "Chat", folder: undefined, chat: true });
+        const chat = { ...layout, panes: { ...layout.panes, center: { tabs: [{ id: "tab-3", container: "core.chat" }], active: "tab-3" } } };
+        expect(planSessionViewClose(chat, { kind: "session", agentId: "chat-1", title: "Chat" }, "chat-1"))
+            .toEqual({ tabs: ["tab-3"], home: true });
+    });
+
+    test("@core an unknown session status warns before forcing", async () => {
+        const attempts: boolean[] = [];
+        const { registry, deletions } = wired({
+            trashSession: async (_agentId, force) => {
+                attempts.push(force === true);
+                return { status: "trashed" };
+            },
+        }, undefined, 0, undefined, "unknown");
+        registry.execute(SESSION_ROW_COMMANDS.delete, other);
+        deletions[0]?.confirm();
+        await Bun.sleep(0);
+        expect(attempts).toEqual([]);
+        expect(deletions.map((request) => request.busy)).toEqual([false, true]);
     });
 
     test("@core a closed primary view is resolved at its current placement", () => {
@@ -374,12 +421,12 @@ describe("window session commands", () => {
         expect(lastToast()).toBe("Moved to the Trash");
     });
 
-    test("@core deleting the open conversation leaves its page", async () => {
-        const { registry, routes, deletions } = wired({ trashSession: async () => ({ status: "trashed" }) });
+    test("@core a deleted session's view closes by agent id, not the active page", async () => {
+        const { registry, closedViews, deletions } = wired({ trashSession: async () => ({ status: "trashed" }) });
         registry.execute(SESSION_ROW_COMMANDS.delete, { agentId: "crow-1", title: "Crow's nest", workspace: "/nests", chat: false });
         deletions[0]?.confirm();
         await Bun.sleep(0);
-        expect(routes).toEqual([{ kind: "home" }]);
+        expect(closedViews).toEqual(["crow-1"]);
     });
 
     test("@core a working session offers Stop and move to Trash before forcing", async () => {
