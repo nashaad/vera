@@ -5,7 +5,8 @@ import { shortProjectSessionId, projectCoordinator, type ProjectRowLookup } from
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
 import {
-    clearProjectThread, clearProjectView, projectViewState, rememberProjectThreads, selectProjectPanel,
+    clearProjectThread, clearProjectView, projectViewState, rememberProjectThreads, selectCoordinatorlessProject,
+    selectProjectPanel,
     selectProjectThread, selectProjectView, unseenProjectThreads, type ProjectView,
 } from "./selection.ts";
 import { knownProjects } from "./store.ts";
@@ -88,7 +89,7 @@ function openCoordinatorlessProject(
     host: ProjectOpenHost, project: ProjectSummary, known: readonly ProjectSummary[], readAll: boolean,
 ): string {
     closeForeignProjectChats(host, project, known);
-    selectProjectView(project, project.id);
+    selectCoordinatorlessProject(project);
     if (readAll) markProjectSeen(project, Date.now());
     clearProjectThread();
     host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });

@@ -57,8 +57,13 @@ export function ProjectViewSync() {
             ?? stored.project;
     useEffect(() => {
         if (stored === undefined) return;
+        // A project without a coordinator has no center chat to follow; its view lives while Home is the page.
+        if (stored.coordinatorless === true) {
+            if (router.route.kind !== "home") clearProjectView();
+            return;
+        }
         if (center === undefined || centerAgent !== stored.coordinatorId) clearProjectView();
-    }, [center, centerAgent, stored]);
+    }, [center, centerAgent, stored, router.route.kind]);
     useEffect(() => {
         const result = syncProjectForRoute({
             host: { layout, dispatch },

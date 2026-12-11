@@ -472,7 +472,9 @@ export function SessionsView({ visible }: ViewProps) {
     const openProjectRow = useCallback((project: Parameters<typeof openProject>[1]) => {
         openProject(workbench, project, openContext.current.rows);
         const coordinator = projectCoordinator(project);
+        // A project with no coordinator opens its panel over Home instead of a chat.
         if (coordinator !== undefined) router.navigate({ kind: "session", agentId: coordinator.id, title: project.title });
+        else router.navigate({ kind: "home" });
     }, [workbench, router]);
     const openThreadRow = useCallback((project: Parameters<typeof openProjectThread>[1], thread: Parameters<typeof openProjectThread>[2]) => {
         openProjectThread(workbench, project, thread, openContext.current.rows);
