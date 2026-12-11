@@ -153,13 +153,13 @@ test("settings the user made separately survive the write", () => {
         const config = loadVeraConfig({ path });
         expect(config.approval_mode).toBe("ask");
         expect(config.model).toBe("seed");
-        expect(config.model_assignments?.extra).toBeDefined();
+        expect(config.model_assignments?.compaction).toBeDefined();
     }, {
         schema_version: 1,
         model: "seed",
         approval_mode: "ask",
         model_assignments: {
-            extra: {
+            compaction: {
                 models: [
                     { name: "big", provider: "openrouter", model: "big-1" },
                 ],

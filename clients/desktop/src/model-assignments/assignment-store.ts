@@ -144,7 +144,6 @@ function slotOf(row: ModelAssignmentRow): AssignmentSlot {
         declared: row.declared.map(assignedOf),
         running: row.models.map(assignedOf),
         source: row.source,
-        ...(row.inherits === undefined ? {} : { inherits: row.inherits }),
         ...(row.allowSelf === undefined ? {} : { allowSelf: row.allowSelf }),
     };
 }

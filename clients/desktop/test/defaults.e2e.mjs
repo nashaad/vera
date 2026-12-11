@@ -75,32 +75,32 @@ try {
     const modelPill = page.locator(".model-pill");
     await until("the model pill", async () => /crow/i.test(await modelPill.innerText()));
     await modelPill.click();
-    await page.getByRole("button", { name: /All models/ }).click();
-    await page.waitForSelector(".models-sheet");
+    await page.getByRole("button", { name: /More models/ }).click();
+    await page.waitForSelector(".models-settings-browser");
     await page.locator(".models-tab", { hasText: "Defaults" }).click();
 
     const row = (label) => page.locator(".slot-row", { has: page.locator(".slot-row-name", { hasText: new RegExp(`^${label}$`) }) });
     const button = (label) => row(label).locator(".slot-btn");
     const picker = page.locator(".slot-picker");
     const toast = (text) => page.waitForSelector(`.toast-text:has-text("${text}")`, { timeout: 15_000 });
-    await until("Crow on Eco", async () => /Crow/.test(await button("Eco").innerText()));
+    await until("Crow on Compaction", async () => /Crow/.test(await button("Compaction").innerText()));
 
     // Escape closes the picker and leaves the browser open.
-    await button("Snappy").click();
+    await button("Classifier").click();
     await picker.waitFor();
     await page.keyboard.press("Escape");
     await picker.waitFor({ state: "detached", timeout: 5_000 });
-    if (await page.locator(".models-sheet").count() !== 1) throw new Error("Escape in a picker closed the models browser.");
+    if (await page.locator(".models-settings-browser").count() !== 1) throw new Error("Escape in a picker closed the models browser.");
 
-    // Eco to Raven at Low: Raven is off the favorites, so assigning it adds it there too.
-    await button("Eco").click();
+    // Compaction to Raven at Low: Raven is off the favorites, so assigning it adds it there too.
+    await button("Compaction").click();
     await picker.waitFor();
-    if ((await picker.locator(".slot-pick-title").innerText()) !== "Assign a model to eco") throw new Error("The picker names the wrong slot.");
+    if ((await picker.locator(".slot-pick-title").innerText()) !== "Assign a model to compaction") throw new Error("The picker names the wrong slot.");
     await picker.locator("input").fill("raven");
     await picker.locator(".slot-pick-effort", { hasText: "Low" }).click();
-    await toast("Eco now uses Raven at low effort, and it is now a favorite");
-    await until("crow-1 at low in config.json", async () => names("eco").join() === "crow-1@low");
-    await until("Raven on Eco", async () => /Raven/.test(await button("Eco").innerText()));
+    await toast("Compaction now uses Raven at low effort, and it is now a favorite");
+    await until("crow-1 at low in config.json", async () => names("compaction").join() === "crow-1@low");
+    await until("Raven on Compaction", async () => /Raven/.test(await button("Compaction").innerText()));
     const pooled = () => page.evaluate(async () => {
         const reply = await window.veraDesktop.readModelSettings();
         return (reply.settings?.pooled ?? []).map((entry) => `${entry.provider}/${entry.model}`);
@@ -153,17 +153,16 @@ try {
         reviewer()[0]?.model === "crow-0" && reviewer()[0]?.reasoning_effort === undefined
         && reviewer()[1]?.model === "crow-2" && reviewer()[1]?.reasoning_effort === "low");
 
-    // Clearing Compaction leaves it on Eco, which now runs Raven.
+    // Clearing Compaction leaves it on the session model.
     await button("Compaction").click();
     await picker.waitFor();
-    if (!(await picker.locator(".model-item-desc").innerText()).includes("Uses Eco, now Raven")) throw new Error("The clearing row does not say Compaction falls back to Eco.");
+    if (!(await picker.locator(".model-item-desc").innerText()).includes("Uses the session model")) throw new Error("The clearing row does not say Compaction falls back to the session model.");
     // The field takes focus a frame after the picker opens; Enter before that lands on the slot button.
     await until("the picker's field focused", () => picker.locator("input").evaluate((field) => field === document.activeElement));
     await page.keyboard.press("Enter");
     await toast("Compaction is not set");
     await until("compaction cleared in config.json", async () => names("compaction").length === 0);
-    await until("Compaction leaning on Eco", async () => /Uses Eco/.test(await button("Compaction").innerText()));
-    if (!(await row("Eco").innerText()).includes("compaction")) throw new Error("Eco does not say compaction uses it.");
+    await until("Compaction on the session model", async () => /Not set/.test(await button("Compaction").innerText()));
 
     // A subagent model joins the list, and the switch follows the default-on state.
     await row("Subagents").locator(".slot-btn").click();
@@ -174,7 +173,7 @@ try {
     await picker.locator(".slot-pick[data-focused=\"true\"] .slot-pick-effort").first().waitFor();
     const fit = await page.evaluate(() => {
         const rect = (selector, within = document) => within.querySelector(selector).getBoundingClientRect();
-        const sheet = rect(".models-sheet");
+        const sheet = rect("html");
         const open = rect(".slot-picker");
         const button = document.querySelector(".slot-btn[aria-expanded=\"true\"]").getBoundingClientRect();
         const lit = document.querySelector(".slot-picker .slot-pick[data-focused=\"true\"]");

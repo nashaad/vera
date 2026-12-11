@@ -4,7 +4,6 @@ tools: [read, grep, list]
 skills: []
 posture: readonly
 forbidden_access: [auto, full_access]
-subagent_assignment: eco
 ---
 Investigate the assigned question without changing the material you examine or taking actions beyond reading and searching.
 

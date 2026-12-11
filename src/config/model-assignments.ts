@@ -7,49 +7,24 @@ import {
     type VeraModelCatalogConfig,
 } from "./model-catalog.ts";
 
-export type IntentAssignmentId = "snappy" | "eco" | "extra";
+export type ModelAssignmentId = "reviewer" | "compaction" | "subagents";
 
-export type JobAssignmentId = "reviewer" | "compaction" | "subagents";
-
-export type ModelAssignmentId = IntentAssignmentId | JobAssignmentId;
-
-export const INTENT_ASSIGNMENT_IDS: readonly IntentAssignmentId[] = [
-    "snappy",
-    "eco",
-    "extra",
-];
-
-export const JOB_ASSIGNMENT_IDS: readonly JobAssignmentId[] = [
+export const MODEL_ASSIGNMENT_IDS: readonly ModelAssignmentId[] = [
     "reviewer",
     "compaction",
     "subagents",
 ];
 
-export const MODEL_ASSIGNMENT_IDS: readonly ModelAssignmentId[] = [
-    ...INTENT_ASSIGNMENT_IDS,
-    ...JOB_ASSIGNMENT_IDS,
-];
-
-export const JOB_ASSIGNMENT_INTENTS: Readonly<
-    Partial<Record<JobAssignmentId, IntentAssignmentId>>
-> = {
-    reviewer: "extra",
-    compaction: "eco",
-};
+// Slot names an older config.json may still carry. They are skipped on load.
+export const LEGACY_TIER_IDS: readonly string[] = ["snappy", "eco", "extra"];
 
 export const DEFAULT_ASSIGNMENT_LABELS: Readonly<Record<ModelAssignmentId, string>> = {
-    snappy: "snappy",
-    eco: "eco",
-    extra: "extra",
     reviewer: "classifier",
     compaction: "compaction",
     subagents: "subagents",
 };
 
 export const MODEL_ASSIGNMENT_INTENTS: Readonly<Record<ModelAssignmentId, string>> = {
-    snappy: "dirt cheap and fast, for work nothing depends on",
-    eco: "smart but fast, for work a turn waits on",
-    extra: "the most capable model, for work worth waiting for",
     reviewer: "classifying whether an action may run",
     compaction: "summarising a session that has run long",
     subagents: "delegated work, in fallback order",
@@ -87,11 +62,6 @@ export function isModelSlotId(value: unknown): value is ModelAssignmentId {
         && (MODEL_ASSIGNMENT_IDS as readonly string[]).includes(value);
 }
 
-export function isJobAssignmentId(value: unknown): value is JobAssignmentId {
-    return typeof value === "string"
-        && (JOB_ASSIGNMENT_IDS as readonly string[]).includes(value);
-}
-
 export function assignmentLabel(
     assignments: VeraModelAssignmentsConfig,
     assignment: ModelAssignmentId,
@@ -122,6 +92,9 @@ export function parseModelAssignmentsConfig(
                 return undefined;
             }
             assignments.never_auto = exclusions;
+            continue;
+        }
+        if (LEGACY_TIER_IDS.includes(name)) {
             continue;
         }
         if (!isModelSlotId(name)) {
@@ -237,7 +210,6 @@ export interface SlotBindingRequest {
 
 export type AssignmentBindingSource =
     | "assignment"
-    | "intent"
     | "session";
 
 export interface SlotBinding {
@@ -271,16 +243,6 @@ export function bindModelAssignment(
     );
     if (bound !== undefined) return bound;
 
-    if (isJobAssignmentId(request.assignment)) {
-        const intentAssignment = JOB_ASSIGNMENT_INTENTS[request.assignment];
-        if (intentAssignment !== undefined) {
-            const intent = rung(
-                "intent",
-                resolveModelAssignment(catalog, assignments, intentAssignment)?.models,
-            );
-            if (intent !== undefined) return intent;
-        }
-    }
     return { source: "session", models: [], declared: [] };
 }
 
@@ -291,15 +253,6 @@ export interface AssignmentAutoExclusion {
 
 export const DEFAULT_SLOT_AUTO_EXCLUSIONS:
     Readonly<Record<ModelAssignmentId, readonly AssignmentAutoExclusion[]>> = {
-        snappy: [{ model: "anthropic/claude-fable-5" }],
-        eco: [
-            { model: "anthropic/claude-fable-5" },
-            { provider: "cerebras" },
-        ],
-        extra: [
-            { model: "anthropic/claude-fable-5" },
-            { provider: "cerebras" },
-        ],
         reviewer: [],
         compaction: [],
         subagents: [],
@@ -329,6 +282,9 @@ function parseExclusionsConfig(
     const parsed: Partial<Record<ModelAssignmentId, readonly AssignmentAutoExclusion[]>> =
         {};
     for (const [assignment, list] of Object.entries(value)) {
+        if (LEGACY_TIER_IDS.includes(assignment)) {
+            continue;
+        }
         if (!isModelSlotId(assignment)) {
             return configProblem(
                 `${field}.${assignment}`,
@@ -390,7 +346,6 @@ export interface ModelAssignmentRow {
     readonly declared: readonly VeraCatalogModel[];
     readonly models: readonly VeraCatalogModel[];
     readonly source: AssignmentBindingSource;
-    readonly inherits?: IntentAssignmentId;
     readonly allowSelf?: boolean;
 }
 
@@ -416,9 +371,6 @@ export function describeModelAssignments(
             declared: resolved?.models ?? [],
             models: binding.models,
             source: binding.source,
-            ...(binding.source === "intent" && isJobAssignmentId(assignment)
-                ? { inherits: JOB_ASSIGNMENT_INTENTS[assignment] }
-                : {}),
             ...(assignment === "subagents"
                 ? { allowSelf: subagentAllowsSelf(assignments) }
                 : {}),

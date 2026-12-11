@@ -490,7 +490,7 @@ async function startHostRuntime(
     const poolPath = options.home === undefined
         ? undefined
         : join(home, "pool.json");
-    if (workerReservations === undefined && (loadEffectiveVeraConfig({ path: configPath })?.diagnostics.length ?? 0) === 0) {
+    if (workerReservations === undefined && (loadEffectiveVeraConfig({ path: configPath })?.diagnostics.filter((diagnostic) => diagnostic.reason !== "removed_setting").length ?? 0) === 0) {
         reconcileSavedState({
             home,
             configPath,

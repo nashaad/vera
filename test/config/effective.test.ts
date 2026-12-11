@@ -418,3 +418,22 @@ test("@core more than a thousand invalid optional entries do not hold startup", 
     expect(result.diagnostics).toHaveLength(1_100);
     expect(result.diagnostics.at(-1)?.field).toBe("disabled_skills[1099]");
 });
+
+test("@core leftover tier keys give one removed_setting diagnostic each and the config still loads", () => {
+    const result = effectiveVeraConfigValue("/home/config.json", {
+        ...GOOD,
+        model_assignments: {
+            snappy: { models: [{ provider: "openrouter", model: "example/small" }] },
+            eco: { models: [{ provider: "openrouter", model: "example/small" }] },
+            never_auto: { extra: ["openrouter/example/small"] },
+        },
+    });
+    const detail = "snappy, eco and extra were removed; this setting is ignored";
+    expect(result.setupRequired).toBe(false);
+    expect(result.diagnostics).toEqual([
+        { field: "model_assignments.snappy", reason: "removed_setting", detail },
+        { field: "model_assignments.eco", reason: "removed_setting", detail },
+        { field: "model_assignments.never_auto.extra", reason: "removed_setting", detail },
+    ]);
+    expect(result.config.model).toBe(GOOD.model);
+});

@@ -173,7 +173,7 @@ export async function configureHome(home: string, port: number, extensions: "inc
     const assignment = { models: [models[0]!] };
     await Bun.write(join(home, "config.json"), JSON.stringify({ schema_version: 1, provider: "faux-0", model: "crow-0", approval_mode: "auto", providers,
         models, model_routes: {}, reviewer_profiles: {},
-        model_assignments: { snappy: assignment, eco: assignment, extra: assignment, compaction: assignment, reviewer: assignment },
+        model_assignments: { compaction: assignment, reviewer: assignment },
         ...(workers === undefined ? {} : { host: { workers } }),
         curated_models_url: "", disabled_included_extensions: extensions === "none" ? includedExtensionIds() : [],
     }, null, 2));

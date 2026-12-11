@@ -1838,7 +1838,7 @@ export function createConfiguredBuiltinTuiCommandRegistry(
             [
                 "defaults",
                 "Assign model defaults",
-                "snappy, eco, extra, and the jobs that inherit them",
+                "classifier, compaction and subagent models",
                 "model_assignments",
             ],
             [

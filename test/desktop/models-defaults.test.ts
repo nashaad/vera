@@ -5,13 +5,11 @@ import {
     assignedText,
     changedSlots,
     currentOf,
-    leaningJobs,
     ordinal,
     subagentAddedText,
     subagentConfigurationChanged,
     unreachable,
     unsetChoice,
-    usedByText,
 } from "../../clients/ui/src/models/browser/defaults.ts";
 import { OTHER_LIMIT, pickerRows, startingEffort } from "../../clients/ui/src/models/browser/SlotPicker.tsx";
 import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
@@ -26,7 +24,7 @@ function slot(overrides: Partial<AssignmentSlot> & Pick<AssignmentSlot, "id">): 
 }
 
 function view(...slots: AssignmentSlot[]): AssignmentsView {
-    const ids = ["snappy", "eco", "extra", "reviewer", "compaction", "subagents"] as const;
+    const ids = ["reviewer", "compaction", "subagents"] as const;
     return { ok: true, slots: ids.map((id) => slots.find((entry) => entry.id === id) ?? slot({ id })) };
 }
 
@@ -49,24 +47,12 @@ function settings(overrides: Partial<ModelSettings> = {}): ModelSettings {
 }
 
 describe("Defaults copy", () => {
-    test("an unset job leans on its tier and the tier says so", () => {
-        const unsetJobs = view(slot({ id: "extra", bound: true, declared: [big], running: [big] }));
-        expect(leaningJobs(unsetJobs, "extra")).toEqual(["classifier"]);
-        expect(usedByText(unsetJobs, "eco")).toBe("Used by the explorer agent and compaction.");
-        expect(usedByText(unsetJobs, "extra")).toBe("Used by classifier.");
-        const classifierSet = view(slot({ id: "reviewer", bound: true, declared: [big] }));
-        expect(usedByText(classifierSet, "extra")).toBeUndefined();
-        expect(usedByText(classifierSet, "snappy")).toBe("Used by titles.");
-    });
-
     test("the clearing row says what clearing means", () => {
-        const tierSet = view(slot({ id: "extra", bound: true, declared: [big], running: [big] }));
-        expect(unsetChoice(tierSet, "snappy", name)).toEqual({ label: "Not set", description: "Features that ask for snappy do not run" });
-        expect(unsetChoice(tierSet, "reviewer", name)?.description).toBe("Uses Extra, now big-1");
-        expect(unsetChoice(tierSet, "compaction", name)?.description).toBe("Uses Eco, which is not set, so the session model");
-        expect(unsetChoice(tierSet, "failsafe", name)?.label).toBe("None");
-        expect(unsetChoice(tierSet, "subagent", name)).toBeUndefined();
-        expect(unsetChoice(tierSet, "all", name)).toBeUndefined();
+        expect(unsetChoice("reviewer")).toEqual({ label: "Not set", description: "Uses the session model" });
+        expect(unsetChoice("compaction")).toEqual({ label: "Not set", description: "Uses the session model" });
+        expect(unsetChoice("failsafe")?.label).toBe("None");
+        expect(unsetChoice("subagent")).toBeUndefined();
+        expect(unsetChoice("all")).toBeUndefined();
     });
 
     test("the failsafe is the classifier's second model", () => {
@@ -77,13 +63,13 @@ describe("Defaults copy", () => {
     });
 
     test("a set model that cannot run is marked", () => {
-        expect(unreachable(slot({ id: "eco", bound: true, declared: [big], running: [] }))).toBe(true);
-        expect(unreachable(slot({ id: "eco", bound: true, declared: [big], running: [big] }))).toBe(false);
-        expect(unreachable(slot({ id: "eco" }))).toBe(false);
+        expect(unreachable(slot({ id: "compaction", bound: true, declared: [big], running: [] }))).toBe(true);
+        expect(unreachable(slot({ id: "compaction", bound: true, declared: [big], running: [big] }))).toBe(false);
+        expect(unreachable(slot({ id: "compaction" }))).toBe(false);
     });
 
     test("toasts name the slot, the model and the order", () => {
-        expect(assignedText("eco", big, name, "high effort")).toBe("Eco now uses big-1 at high effort");
+        expect(assignedText("compaction", big, name, "high effort")).toBe("Compaction now uses big-1 at high effort");
         expect(assignedText("reviewer", undefined, name)).toBe("Classifier is not set");
         expect(subagentAddedText(small, 2, name)).toBe("Subagents can now run small-1, second in order");
         expect([1, 3, 4].map(ordinal)).toEqual(["first", "third", "number 4"]);
@@ -98,7 +84,7 @@ describe("Defaults copy", () => {
         const implicit = view(slot({ id: "subagents", declared: [big, small] }));
         expect(subagentConfigurationChanged(implicit, before)).toBe(false);
         expect(subagentConfigurationChanged(before, view(
-            slot({ id: "eco", declared: [small] }),
+            slot({ id: "compaction", declared: [small] }),
             slot({ id: "subagents", allowSelf: true, declared: [big, small] }),
         ))).toBe(false);
         expect(subagentConfigurationChanged(before, view(slot({ id: "subagents", allowSelf: false, declared: [big, small] })))).toBe(true);
@@ -108,12 +94,12 @@ describe("Defaults copy", () => {
     });
 
     test("one model for all counts only the slots it changed", () => {
-        const before = view(slot({ id: "eco", bound: true, declared: [small] }), slot({ id: "extra", bound: true, declared: [small] }));
+        const before = view(slot({ id: "compaction", bound: true, declared: [small] }), slot({ id: "reviewer", bound: true, declared: [small] }));
         const after = view(
-            ...(["snappy", "eco", "extra", "reviewer", "compaction", "subagents"] as const).map((id) =>
+            ...(["reviewer", "compaction", "subagents"] as const).map((id) =>
                 slot({ id, bound: true, declared: [small] })),
         );
-        expect(changedSlots(before, after)).toBe(4);
+        expect(changedSlots(before, after)).toBe(1);
     });
 });
 

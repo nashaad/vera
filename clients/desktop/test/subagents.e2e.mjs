@@ -78,7 +78,7 @@ try {
     // Without a subagent model the launch waits for setup. The child runs on the home's own model.
     const configPath = join(trial.home, "config.json");
     const config = JSON.parse(readFileSync(configPath, "utf8"));
-    config.model_assignments.subagents = { ...config.model_assignments.snappy, allow_self: true };
+    config.model_assignments.subagents = { ...config.model_assignments.compaction, allow_self: true };
     writeFileSync(configPath, JSON.stringify(config, null, 2));
     const folder = join(trial.home, "..", "work");
     mkdirSync(folder, { recursive: true });

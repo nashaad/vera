@@ -19,7 +19,7 @@ for (const outcome of ["passed", "failed", "canceled"] as const) {
                 configPath = defaultVeraConfigPath();
                 process.env.VERA_POOL_FILE = join(configPath, "..", "pool.json");
                 writeFileSync(configPath, JSON.stringify({ schema_version: 1, provider: "openrouter", model: "one/model", approval_mode: "ask", verify_model_assignments: true,
-                    model_assignments: { eco: { models: [{ name: "prior", provider: "openrouter", model: "prior" }] } },
+                    model_assignments: { compaction: { models: [{ name: "prior", provider: "openrouter", model: "prior" }] } },
                 }));
                 return { ...createTuiCatalogRefreshDependencies({ pooled: [] }),
                     operateModels: async (operation, onResult) => {
@@ -40,13 +40,13 @@ for (const outcome of ["passed", "failed", "canceled"] as const) {
             session.sendText("assign model");
             await session.waitForVisiblePane("Assign model defaults");
             session.sendKey("Enter");
-            await session.waitForVisiblePane("eco");
+            await session.waitForVisiblePane("compaction");
             session.sendKey("Down"); session.sendKey("Enter");
-            await session.waitForVisiblePane("Assign a model to eco");
+            await session.waitForVisiblePane("Assign a model to compaction");
             session.sendText("One"); session.sendKey("Enter");
             await session.waitForVisiblePane("Verifying model before assignment");
             expect(calls).toBe(1);
-            expect(loadVeraConfig({ path: configPath }).model_assignments?.eco?.models?.[0]?.model).toBe("prior");
+            expect(loadVeraConfig({ path: configPath }).model_assignments?.compaction?.models?.[0]?.model).toBe("prior");
             if (outcome === "canceled") {
                 session.sendKey("Escape");
                 await session.waitForVisiblePaneWhere((pane) => !pane.includes("Verifying model before assignment"), "verification assignment canceled");
@@ -54,7 +54,7 @@ for (const outcome of ["passed", "failed", "canceled"] as const) {
             gate.resolve();
             if (outcome === "failed") await session.waitForVisiblePane("Test verification refused");
             else await session.settle(150);
-            expect(loadVeraConfig({ path: configPath }).model_assignments?.eco?.models?.[0]?.model).toBe(outcome === "passed" ? "one/model" : "prior");
+            expect(loadVeraConfig({ path: configPath }).model_assignments?.compaction?.models?.[0]?.model).toBe(outcome === "passed" ? "one/model" : "prior");
         } finally {
             gate.resolve(); await session.close();
             if (previousPool === undefined) delete process.env.VERA_POOL_FILE;
@@ -73,7 +73,7 @@ test("default verification finishes when model settings arrive while it runs", a
             configPath = defaultVeraConfigPath();
             process.env.VERA_POOL_FILE = join(configPath, "..", "pool.json");
             writeFileSync(configPath, JSON.stringify({ schema_version: 1, provider: "openrouter", model: "one/model", approval_mode: "ask", verify_model_assignments: true,
-                model_assignments: { eco: { models: [{ name: "prior", provider: "openrouter", model: "prior" }] } },
+                model_assignments: { compaction: { models: [{ name: "prior", provider: "openrouter", model: "prior" }] } },
             }));
             const dependencies = createTuiCatalogRefreshDependencies({ pooled: [] });
             return { ...dependencies,
@@ -99,16 +99,16 @@ test("default verification finishes when model settings arrive while it runs", a
         await session.waitForVisiblePane("Manage models");
         session.sendKey("Down"); session.sendKey("Down"); session.sendKey("Enter");
         await session.waitForVisiblePane("Assign model defaults");
-        await session.waitForVisiblePane("eco");
+        await session.waitForVisiblePane("compaction");
         session.sendKey("Down"); session.sendKey("Enter");
-        await session.waitForVisiblePane("Assign a model to eco");
+        await session.waitForVisiblePane("Assign a model to compaction");
         session.sendText("One"); session.sendKey("Enter");
         await session.waitForVisiblePane("Verifying model before assignment");
         await session.settle(200);
         gate.resolve();
         await session.waitForVisiblePaneWhere((pane) => !pane.includes("Verifying model before assignment"), "verification finished");
         await session.settle(150);
-        expect(loadVeraConfig({ path: configPath }).model_assignments?.eco?.models?.[0]?.model).toBe("one/model");
+        expect(loadVeraConfig({ path: configPath }).model_assignments?.compaction?.models?.[0]?.model).toBe("one/model");
     } finally {
         gate.resolve(); await session.close();
         if (previousPool === undefined) delete process.env.VERA_POOL_FILE;
@@ -126,7 +126,7 @@ test("assigning a default runs no verification unless the setting asks for it", 
             configPath = defaultVeraConfigPath();
             process.env.VERA_POOL_FILE = join(configPath, "..", "pool.json");
             writeFileSync(configPath, JSON.stringify({ schema_version: 1, provider: "openrouter", model: "one/model", approval_mode: "ask",
-                model_assignments: { eco: { models: [{ name: "prior", provider: "openrouter", model: "prior" }] } },
+                model_assignments: { compaction: { models: [{ name: "prior", provider: "openrouter", model: "prior" }] } },
             }));
             return { ...createTuiCatalogRefreshDependencies({ pooled: [] }),
                 operateModels: async (operation) => { if (operation.operation === "verify") calls++; return undefined; },
@@ -140,11 +140,11 @@ test("assigning a default runs no verification unless the setting asks for it", 
         session.sendText("assign model");
         await session.waitForVisiblePane("Assign model defaults");
         session.sendKey("Enter");
-        await session.waitForVisiblePane("eco");
+        await session.waitForVisiblePane("compaction");
         session.sendKey("Down"); session.sendKey("Enter");
-        await session.waitForVisiblePane("Assign a model to eco");
+        await session.waitForVisiblePane("Assign a model to compaction");
         session.sendText("One"); session.sendKey("Enter");
-        await session.waitForVisiblePaneWhere(() => loadVeraConfig({ path: configPath }).model_assignments?.eco?.models?.[0]?.model === "one/model", "assignment saved");
+        await session.waitForVisiblePaneWhere(() => loadVeraConfig({ path: configPath }).model_assignments?.compaction?.models?.[0]?.model === "one/model", "assignment saved");
         expect(session.captureVisiblePane()).not.toContain("Verifying model before assignment");
         expect(calls).toBe(0);
     } finally {
@@ -179,7 +179,7 @@ test("assigning the classifier from Defaults keeps its failsafe", async () => {
         await session.waitForVisiblePane("Assign model defaults");
         session.sendKey("Enter");
         await session.waitForVisiblePane("classifier");
-        session.sendKey("Down"); session.sendKey("Down"); session.sendKey("Down"); session.sendKey("Enter");
+        session.sendKey("Enter");
         await session.waitForVisiblePane("Assign a model to classifier");
         session.sendText("One"); session.sendKey("Enter");
         await session.waitForVisiblePaneWhere(() => loadVeraConfig({ path: configPath }).model_assignments?.reviewer?.models?.[0]?.model === "one/model", "assignment saved");

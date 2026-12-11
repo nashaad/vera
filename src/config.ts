@@ -514,8 +514,7 @@ export interface VeraConfigDefaultsPatch {
     readonly reviewer?: VeraReviewerConfig | null;
     /**
      * One assignment, written whole. `null` unbinds it, which returns it to
-     * inheriting its intent or, for an intent row, to nothing at all. Only
-     * the named one is touched: the others are settings the user made
+     * the session's model. Only the named one is touched: the others are settings the user made
      * separately and a picker changing one must not disturb them.
      */
     readonly model_assignment?: {

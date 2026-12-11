@@ -97,8 +97,8 @@ test("a subtitle does not cost the card its bottom padding", async () => {
     }] as const;
     async function cardHeight(subtitled: boolean): Promise<number> {
         const state = startTuiModelAssignmentPicker(
-            "eco",
-            "eco",
+            "compaction",
+            "compaction",
             "for work a turn waits on",
             pooled as never,
         );
