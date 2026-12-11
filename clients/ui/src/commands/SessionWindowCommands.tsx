@@ -54,6 +54,7 @@ export function SessionWindowCommands({ commands }: { readonly commands: Command
         backgroundCommandCount: (agentId) => backgroundCommandCount(listAgentsRef.current, agentId),
         warnAboutBackgroundCommands: (target, count, confirm) => setWarning({ target, count, confirm }),
         confirmDeleteSession: (request) => setDeletion(request),
+        sessionWorking: (agentId) => (rows.current ?? []).some((row) => row.id === agentId && row.status === "working"),
         refreshSessions: () => refreshSessionsRef.current(),
     }), [commands, dispatch]);
     return (

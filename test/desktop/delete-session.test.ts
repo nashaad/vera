@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { SESSION_ROW_COMMANDS } from "../../clients/ui/src/commands/session-window-commands.ts";
 import { DeleteSessionSheet, deleteSessionAction, deleteSessionBody } from "../../clients/ui/src/session/DeleteSessionSheet.tsx";
+import { sessionTitleMenu } from "../../clients/ui/src/session/SessionTitleTools.tsx";
 
-const target = { agentId: "gull-4", title: "Gull rock", workspace: "/nests/south", chat: false, working: false };
-const working = { ...target, working: true };
+const target = { agentId: "gull-4", title: "Gull rock", workspace: "/nests/south", chat: false };
 
 test("@core the delete confirmation names the chat and says it moves to the Trash", () => {
     const html = renderToStaticMarkup(createElement(DeleteSessionSheet, {
@@ -21,23 +22,13 @@ test("@core the delete confirmation names the chat and says it moves to the Tras
 
 test("@core a working session's confirmation warns and offers to stop it first", () => {
     const html = renderToStaticMarkup(createElement(DeleteSessionSheet, {
-        request: { target: working, busy: true, confirm: () => {} },
+        request: { target, busy: true, confirm: () => {} },
         onCancel: () => {},
         onConfirm: () => {},
     }));
     expect(html).toContain("Move Gull rock to Trash?");
     expect(html).toContain("The conversation is still working. Moving it to the Trash stops it first.");
     expect(html).toContain(">Stop and move to Trash</button>");
-});
-
-test("@core an open idle session's confirmation says it closes first", () => {
-    const html = renderToStaticMarkup(createElement(DeleteSessionSheet, {
-        request: { target, busy: true, confirm: () => {} },
-        onCancel: () => {},
-        onConfirm: () => {},
-    }));
-    expect(html).toContain("The conversation is open in Vera and still in use. Moving it to the Trash closes it first.");
-    expect(html).toContain(">Close and move to Trash</button>");
 });
 
 test("@core the delete confirmation's buttons cancel and confirm", () => {
@@ -61,10 +52,20 @@ test("@core the delete confirmation's buttons cancel and confirm", () => {
 });
 
 test("@core the delete body and action change with the session's state", () => {
-    expect(deleteSessionBody(false, false)).toBe("The conversation and its saved images can be recovered from the system Trash.");
-    expect(deleteSessionBody(true, true)).toBe("The conversation is still working. Moving it to the Trash stops it first.");
-    expect(deleteSessionBody(true, false)).toBe("The conversation is open in Vera and still in use. Moving it to the Trash closes it first.");
-    expect(deleteSessionAction(false, false)).toBe("Move to Trash");
-    expect(deleteSessionAction(true, true)).toBe("Stop and move to Trash");
-    expect(deleteSessionAction(true, false)).toBe("Close and move to Trash");
+    expect(deleteSessionBody(false)).toBe("The conversation and its saved images can be recovered from the system Trash.");
+    expect(deleteSessionBody(true)).toBe("The conversation is still working. Moving it to the Trash stops it first.");
+    expect(deleteSessionAction(false)).toBe("Move to Trash");
+    expect(deleteSessionAction(true)).toBe("Stop and move to Trash");
+});
+
+test("@core the open chat's menu offers delete for its own session", () => {
+    const menu = sessionTitleMenu("coord-1", "Nest plan", "/nests", true, false);
+    const entry = menu.find((item) => item.kind === "item" && item.label === "Delete Session…");
+    expect(entry?.kind === "item" ? entry.command : undefined).toBe(SESSION_ROW_COMMANDS.delete);
+    expect(entry?.kind === "item" ? entry.args : undefined).toEqual({
+        agentId: "coord-1",
+        title: "Nest plan",
+        workspace: "/nests",
+        chat: true,
+    });
 });

@@ -104,7 +104,7 @@ export function useThreadsPanel(project: ProjectSummary): ThreadsPanelModel {
     const threadMenu = (threadId: string, anchor: { readonly x: number; readonly y: number }): void => {
         const row = rows.get(threadId);
         if (row === undefined) return;
-        openMenu(sessionRowMenu(row, pins.includes(row.id), true, row, true, false, false), anchor);
+        openMenu(sessionRowMenu(row, pins.includes(row.id), true, row, true, false), anchor);
     };
     return { groups, actions: { openThread, threadMenu } };
 }

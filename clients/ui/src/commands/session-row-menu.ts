@@ -10,7 +10,7 @@ export const SESSION_ROW_SET_COLOR = "sessions.rowSetColor";
 // The menu on a sidebar row. Close is offered only while the host runs the session,
 // and Open Files Pane only while the window shows Files.
 export function sessionRowMenu(row: SessionRow, pinned: boolean, files = true, archiveRoot = row, canPin = true, canTag = true, canDelete = true): readonly MenuEntry[] {
-    const target: SessionTarget = { agentId: row.id, title: row.name, workspace: row.workspace, chat: row.chat, working: row.status === "working" };
+    const target: SessionTarget = { agentId: row.id, title: row.name, workspace: row.workspace, chat: row.chat };
     const item = (label: string, command: string): MenuEntry => ({ kind: "item", label, command, args: target });
     return [
         item("Rename…", SESSION_ROW_COMMANDS.rename),

@@ -37,6 +37,7 @@ describe("window session commands", () => {
         parent?: { kind: "session"; agentId: string; title: string },
         count = 0,
         countResult?: BackgroundCommandCountResult,
+        working = false,
     ) {
         const registry = new CommandRegistry();
         const routes: unknown[] = [];
@@ -56,6 +57,7 @@ describe("window session commands", () => {
                 warnings.push({ agentId: target.agentId, count: warningCount, confirm });
             },
             confirmDeleteSession: (request) => deletions.push(request),
+            sessionWorking: () => working,
             refreshSessions: () => { refreshed += 1; },
         });
         publishActiveSession({
@@ -88,6 +90,7 @@ describe("window session commands", () => {
             backgroundCommandCount: async () => ({ ok: true, count: 0 }),
             warnAboutBackgroundCommands: () => {},
             confirmDeleteSession: () => {},
+            sessionWorking: () => false,
             refreshSessions: () => {},
         });
         const before = currentToasts().length;
@@ -229,7 +232,7 @@ describe("window session commands", () => {
         expect(found.routes).toEqual([parent]);
     });
 
-    const other = { agentId: "crow-9", title: "Gull rock", workspace: "/nests/south", chat: false, working: false };
+    const other = { agentId: "crow-9", title: "Gull rock", workspace: "/nests/south", chat: false };
 
     test("@core a row's rename opens that session, then its rename sheet once its page is up", () => {
         const { registry, routes } = wired({});
@@ -347,7 +350,7 @@ describe("window session commands", () => {
     test("row commands ignore a missing session", () => {
         expect(sessionTarget(undefined)).toBeUndefined();
         expect(sessionTarget({ agentId: "" })).toBeUndefined();
-        expect(sessionTarget({ agentId: "crow-9" })).toEqual({ agentId: "crow-9", title: "crow-9", workspace: "", chat: false, archived: false, working: false });
+        expect(sessionTarget({ agentId: "crow-9" })).toEqual({ agentId: "crow-9", title: "crow-9", workspace: "", chat: false, archived: false });
     });
 
     test("@core a row's delete asks for confirmation, then moves the session to the Trash", async () => {
@@ -364,7 +367,7 @@ describe("window session commands", () => {
             .toEqual([{ agentId: "crow-9", busy: false }]);
         deletions[0]?.confirm();
         await Bun.sleep(0);
-        expect(trashed).toEqual([{ agentId: "crow-9", force: false }]);
+        expect(trashed).toEqual([{ agentId: "crow-9", force: true }]);
         expect(closedViews).toEqual(["crow-9"]);
         expect(refreshed()).toBe(1);
         expect(routes).toEqual([]);
@@ -373,7 +376,7 @@ describe("window session commands", () => {
 
     test("@core deleting the open conversation leaves its page", async () => {
         const { registry, routes, deletions } = wired({ trashSession: async () => ({ status: "trashed" }) });
-        registry.execute(SESSION_ROW_COMMANDS.delete, { agentId: "crow-1", title: "Crow's nest", workspace: "/nests", chat: false, working: false });
+        registry.execute(SESSION_ROW_COMMANDS.delete, { agentId: "crow-1", title: "Crow's nest", workspace: "/nests", chat: false });
         deletions[0]?.confirm();
         await Bun.sleep(0);
         expect(routes).toEqual([{ kind: "home" }]);
@@ -384,29 +387,34 @@ describe("window session commands", () => {
         const { registry, deletions } = wired({
             trashSession: async (_agentId, force) => {
                 attempts.push(force === true);
-                return force === true ? { status: "trashed" } : { status: "rejected", reason: "busy" };
+                return { status: "trashed" };
             },
-        });
+        }, undefined, 0, undefined, true);
         registry.execute(SESSION_ROW_COMMANDS.delete, other);
         deletions[0]?.confirm();
         await Bun.sleep(0);
-        expect(attempts).toEqual([false]);
+        expect(attempts).toEqual([]);
         expect(deletions.map((request) => request.busy)).toEqual([false, true]);
         deletions[1]?.confirm();
         await Bun.sleep(0);
-        expect(attempts).toEqual([false, true]);
+        expect(attempts).toEqual([true]);
         expect(lastToast()).toBe("Moved to the Trash");
     });
 
     test("@core a refused forced delete says the session is still working", async () => {
+        const attempts: boolean[] = [];
         const { registry, deletions } = wired({
-            trashSession: async () => ({ status: "rejected", reason: "busy" }),
-        });
+            trashSession: async (_agentId, force) => {
+                attempts.push(force === true);
+                return { status: "rejected", reason: "busy" };
+            },
+        }, undefined, 0, undefined, true);
         registry.execute(SESSION_ROW_COMMANDS.delete, other);
         deletions[0]?.confirm();
         await Bun.sleep(0);
         deletions[1]?.confirm();
         await Bun.sleep(0);
+        expect(attempts).toEqual([true]);
         expect(lastToast()).toBe("The session is still working.");
     });
 
@@ -475,10 +483,6 @@ describe("session row menu", () => {
         expect(labels(sessionRowMenu(row, false, true))).toContain("Open Files Pane");
     });
 
-    test("@core the project panel's thread menu leaves delete to the sidebar row", () => {
-        expect(labels(sessionRowMenu(row, false, true, row, true, false, false))).not.toContain("Delete Session…");
-    });
-
     test("@core a nested row offers no Pin", () => {
         const nested = labels(sessionRowMenu(row, false, true, row, false));
         expect(nested).not.toContain("Pin Session");
@@ -497,14 +501,8 @@ describe("session row menu", () => {
         const menu = sessionRowMenu({ ...row, parentId: "parent" }, false, true, parent);
         const entry = menu.find((item) => item.kind === "item" && item.label === "Unarchive Session");
         expect(entry?.kind === "item" ? entry.args : undefined).toEqual({
-            agentId: "parent", title: row.name, workspace: row.workspace, chat: false, archived: true, working: false,
+            agentId: "parent", title: row.name, workspace: row.workspace, chat: false, archived: true,
         });
-    });
-
-    test("@core a working row's delete carries the working state", () => {
-        const menu = sessionRowMenu({ ...row, status: "working" }, false);
-        const entry = menu.find((item) => item.kind === "item" && item.label === "Delete Session…");
-        expect(entry?.kind === "item" ? entry.args : undefined).toMatchObject({ agentId: "crow-9", working: true });
     });
 
     test("a stopped session has nothing to close but can still be deleted", () => {

@@ -71,8 +71,6 @@ try {
     if ((await sheetTitle().innerText()).trim() !== `Move ${name} to Trash?`) throw new Error("The confirmation does not name the chat");
     if (await page.getByText("The conversation and its saved images can be recovered from the system Trash.").count() !== 1) throw new Error("The confirmation does not say where the chat goes");
     await page.getByRole("button", { name: "Move to Trash", exact: true }).click();
-    await page.getByText("The conversation is open in Vera and still in use. Moving it to the Trash closes it first.").waitFor({ timeout: 15_000 });
-    await page.getByRole("button", { name: "Close and move to Trash", exact: true }).click();
     await page.waitForSelector(`.session-row[data-session="${first}"]`, { state: "detached", timeout: 20_000 });
     await page.waitForSelector('.toast-text:has-text("Moved to the Trash")', { timeout: 15_000 });
     await page.waitForSelector('main[data-page="home"]', { timeout: 10_000 });

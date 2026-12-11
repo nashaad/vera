@@ -23,8 +23,10 @@ export interface SessionWindowDeps {
     readonly bridge: () => DesktopBridge | undefined;
     readonly backgroundCommandCount: (agentId: string) => Promise<BackgroundCommandCountResult>;
     readonly warnAboutBackgroundCommands: (target: SessionTarget, count: number, confirm: () => void) => void;
-    // Asks for confirmation, then the same request with busy set when the first attempt was refused.
+    // Asks for confirmation; a busy request warns that the session is still working.
     readonly confirmDeleteSession: (request: DeleteSessionRequest) => void;
+    // The live session list's view of whether the session is mid-turn.
+    readonly sessionWorking: (agentId: string) => boolean;
     // Reads the session list again so the deleted session's row leaves the sidebar.
     readonly refreshSessions: () => void;
     // Closes any tab showing the session, and leaves its page when that page is open.
@@ -38,8 +40,6 @@ export interface SessionTarget {
     readonly workspace: string;
     readonly chat: boolean;
     readonly archived?: boolean;
-    // The sidebar row reports a turn in progress; the Trash warning is worded for it.
-    readonly working?: boolean;
 }
 
 export interface DeleteSessionRequest {
@@ -75,7 +75,6 @@ export function sessionTarget(args: unknown): SessionTarget | undefined {
         workspace: typeof fields.workspace === "string" ? fields.workspace : "",
         chat: fields.chat === true,
         archived: fields.archived === true,
-        working: fields.working === true,
     };
 }
 
@@ -147,7 +146,7 @@ export function registerSessionWindowCommands(registry: CommandRegistry, deps: S
     const onActive = (run: (bridge: DesktopBridge, session: SessionTarget) => void) => () => {
         const session = activeSession();
         if (session === undefined) return;
-        run(session.bridge, { agentId: session.agentId, title: session.title, workspace: session.folder ?? "", chat: session.chat, working: false });
+        run(session.bridge, { agentId: session.agentId, title: session.title, workspace: session.folder ?? "", chat: session.chat });
     };
     // Removes the session from the project record that lists it; the record is the only place a project shows it.
     const forgetInProject = async (bridge: DesktopBridge, agentId: string): Promise<boolean> => {
@@ -181,15 +180,23 @@ export function registerSessionWindowCommands(registry: CommandRegistry, deps: S
                 finishDelete(bridge, target);
                 return;
             }
-            if (result.reason === "busy" && !force) {
-                deps.confirmDeleteSession({ target, busy: true, confirm: () => attemptDelete(bridge, target, true) });
-                return;
-            }
             showToast(TRASH_FAILURE_TEXT[result.reason], "danger");
         }).catch(() => showToast(TRASH_FAILURE_TEXT.failed, "danger"));
     };
+    // An idle session goes on the confirmed request with force, so an open chat needs one sheet.
+    // A session mid-turn is asked again, because deleting it stops the turn.
     const deleteSession = (bridge: DesktopBridge, target: SessionTarget): void => {
-        deps.confirmDeleteSession({ target, busy: false, confirm: () => attemptDelete(bridge, target, false) });
+        deps.confirmDeleteSession({
+            target,
+            busy: false,
+            confirm: () => {
+                if (deps.sessionWorking(target.agentId)) {
+                    deps.confirmDeleteSession({ target, busy: true, confirm: () => attemptDelete(bridge, target, true) });
+                    return;
+                }
+                attemptDelete(bridge, target, true);
+            },
+        });
     };
     const onRow = (run: (target: SessionTarget) => void) => (args: unknown) => {
         const target = sessionTarget(args);

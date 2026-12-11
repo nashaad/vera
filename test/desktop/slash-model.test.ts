@@ -75,6 +75,7 @@ describe("the slash entries", () => {
             backgroundCommandCount: async () => ({ ok: true, count: 0 }),
             warnAboutBackgroundCommands: () => {},
             confirmDeleteSession: () => {},
+            sessionWorking: () => false,
             refreshSessions: () => {},
         });
         registerSubagentCommands(registry, { show: () => {} });
