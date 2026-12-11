@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { AirlockPathMap } from "../../src/airlock/paths.ts";
 import { routeAirlockTool, type AirlockToolContext } from "../../src/airlock/tools.ts";
-import { GuestClient } from "../../src/airlock/guest-client.ts";
 import { parseAirlockConfig } from "../../src/config/airlock.ts";
 import { ToolRuntime } from "../../src/tools/runtime.ts";
 import type { RegisteredTool } from "../../src/tools/types.ts";
@@ -61,8 +60,7 @@ describe("Airlock config", () => {
 
 describe("Airlock router", () => {
     const context: AirlockToolContext = {
-        client: new GuestClient("/nonexistent.sock"),
-        execSocket: "/nonexistent.sock",
+        configPath: "/nonexistent.json",
         binary: "vera-airlock",
         async ready() {},
         paths: () => new AirlockPathMap("/tmp"),

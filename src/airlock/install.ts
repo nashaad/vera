@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { airlockInstallPath, airlockStateDirectory, type AirlockInstall } from "./manager.ts";
 
 /**
- * `vera install airlock`: puts Lima, the Airlock binaries and the baked guest
- * image under ~/.vera/airlock and records them. Vera works without any of it.
+ * `vera install airlock`: puts Lima and the Airlock binaries under
+ * ~/.vera/airlock and records them. Lima downloads its stock Ubuntu image on
+ * the first start. Vera works without any of it.
  */
 
 export const LIMA_VERSION = "2.3.1";
@@ -22,10 +23,6 @@ const LIMA_SHA256: Readonly<Record<string, string>> = {
 };
 
 export interface InstallAirlockOptions {
-    /** The baked guest image: a local path or an https URL. */
-    readonly image?: string;
-    /** Expected sha256 of the image, checked when given. */
-    readonly imageSha256?: string;
     /** Use this limactl instead of downloading Lima. */
     readonly limactl?: string;
     /** The Vera source or release root that holds go/. */
@@ -134,74 +131,26 @@ function installBinaries(root: string, stateDir: string, report: (line: string) 
         }
     }
     const native = join(guestBin, `vera-airlock-guest-linux-${goArch(process.arch)}`);
-    if (!existsSync(native)) throw new Error(`Missing guest agent ${native}`);
+    if (!existsSync(native)) throw new Error(`Missing guest binary ${native}`);
     return { binary: join(binDir, hostName), guestBin };
-}
-
-async function installImage(
-    source: string,
-    expectedSha: string | undefined,
-    stateDir: string,
-    report: (line: string) => void,
-): Promise<string> {
-    const imagesDir = join(stateDir, "images");
-    mkdirSync(imagesDir, { recursive: true });
-    const target = join(imagesDir, `airlock-${goArch(process.arch)}.qcow2`);
-    const staging = `${target}.new`;
-    if (/^https:\/\//.test(source)) {
-        report("Downloading the Airlock guest image...");
-        await download(source, staging);
-    } else if (/^[a-z]+:\/\//i.test(source)) {
-        throw new Error("The guest image must be a local file or an https URL");
-    } else {
-        copyFileSync(resolve(source), staging);
-    }
-    if (expectedSha !== undefined) {
-        const actual = await sha256File(staging);
-        if (actual !== expectedSha.toLowerCase()) {
-            rmSync(staging, { force: true });
-            throw new Error(`Guest image checksum mismatch (${actual})`);
-        }
-    }
-    renameSync(staging, target);
-    return target;
 }
 
 export async function installAirlock(options: InstallAirlockOptions): Promise<AirlockInstall> {
     const stateDir = airlockStateDirectory();
     mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-    const imageSource = options.image ?? process.env.VERA_AIRLOCK_IMAGE;
-    if (imageSource === undefined) {
-        throw new Error(
-            "No guest image yet. Pass --image <path or https URL> to a baked image "
-                + "(build one with `vera-airlock bake`).",
-        );
-    }
     const limactl = options.limactl ?? Bun.which("limactl") ?? await installLima(stateDir, options.report);
     const { binary, guestBin } = installBinaries(options.root, stateDir, options.report);
-    const image = await installImage(imageSource, options.imageSha256, stateDir, options.report);
-    const install: AirlockInstall = { binary, guest_bin: guestBin, image, limactl, version: LIMA_VERSION };
+    const install: AirlockInstall = { binary, guest_bin: guestBin, limactl, version: LIMA_VERSION };
     mkdirSync(dirname(airlockInstallPath()), { recursive: true });
     writeFileSync(airlockInstallPath(), `${JSON.stringify(install, null, 2)}\n`, { mode: 0o600 });
-    options.report(`Airlock installed (${(statSync(image).size / 1e6).toFixed(0)} MB image).`);
+    options.report("Airlock installed. The first start downloads Lima's Ubuntu 24.04 image.");
     options.report('Turn it on with "airlock": { "enabled": true } in your Vera config.');
     return install;
 }
 
-/** Parses `vera install airlock [--image X] [--sha256 X] [--limactl X]`. */
-export function parseInstallAirlockArgs(
-    args: readonly string[],
-): { image?: string; imageSha256?: string; limactl?: string } | { error: string } {
-    const out: { image?: string; imageSha256?: string; limactl?: string } = {};
-    for (let i = 0; i < args.length; i += 1) {
-        const flag = args[i];
-        const value = args[i + 1];
-        if (value === undefined) return { error: `${flag} needs a value` };
-        if (flag === "--image") out.image = value;
-        else if (flag === "--sha256") out.imageSha256 = value;
-        else if (flag === "--limactl") out.limactl = value;
-        else return { error: `Unknown option ${flag}. Usage: vera install airlock [--image PATH|URL] [--sha256 HEX] [--limactl PATH]` };
-        i += 1;
-    }
-    return out;
+/** Parses `vera install airlock [--limactl X]`. */
+export function parseInstallAirlockArgs(args: readonly string[]): { limactl?: string } | { error: string } {
+    if (args.length === 0) return {};
+    if (args.length === 2 && args[0] === "--limactl") return { limactl: args[1]! };
+    return { error: "Usage: vera install airlock [--limactl PATH]" };
 }

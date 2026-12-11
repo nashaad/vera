@@ -2,7 +2,7 @@
 
 // vera-airlock-guest runs inside the Airlock VM.
 //
-//	vera-airlock-guest serve --socket /run/airlock/exec.sock   (as the tool user)
+//	vera-airlock-guest shim --id ID -- PROGRAM ARGS...   (as the tool user, header on stdin)
 //	vera-airlock-guest relay --listen 127.0.0.1:3128 --socket PATH   (as root)
 package main
 
@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 
 	"github.com/nashaad/vera/go/internal/airlock/guest"
@@ -27,16 +26,13 @@ func main() {
 		usage()
 	}
 	switch os.Args[1] {
-	case "serve":
-		os.Exit(serve(os.Args[2:]))
 	case "relay":
 		os.Exit(relay(os.Args[2:]))
 	case "shim":
-		args := os.Args[2:]
-		if len(args) > 0 && args[0] == "--" {
-			args = args[1:]
-		}
-		os.Exit(guest.Shim(args))
+		fs := flag.NewFlagSet("shim", flag.ExitOnError)
+		_ = fs.String("id", "", "names the command, so the host can stop it")
+		_ = fs.Parse(os.Args[2:])
+		os.Exit(guest.Shim(fs.Args()))
 	case "version":
 		fmt.Println(version)
 	default:
@@ -45,62 +41,8 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: vera-airlock-guest serve|relay|version [flags]")
+	fmt.Fprintln(os.Stderr, "usage: vera-airlock-guest shim|relay|version [flags]")
 	os.Exit(2)
-}
-
-func serve(args []string) int {
-	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	socket := fs.String("socket", "/run/airlock/exec.sock", "exec socket path")
-	cwd := fs.String("cwd", "/work", "default working folder")
-	proxy := fs.String("proxy", "http://127.0.0.1:3128", "egress proxy URL for commands")
-	_ = fs.Parse(args)
-
-	if os.Getuid() == 0 {
-		fmt.Fprintln(os.Stderr, "vera-airlock-guest: serve refuses to run as root")
-		return 1
-	}
-	_ = os.Remove(*socket)
-	listener, err := net.Listen("unix", *socket)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "vera-airlock-guest:", err)
-		return 1
-	}
-	// Lima's forward connects as Lima's own user. Anyone in the guest who can
-	// connect gets the tool user's rights, never more.
-	_ = os.Chmod(*socket, 0o666)
-
-	home, _ := os.UserHomeDir()
-	base := map[string]string{
-		"PATH":        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-		"HOME":        home,
-		"USER":        filepath.Base(home),
-		"LANG":        "C.UTF-8",
-		"TERM":        "dumb",
-		"HTTP_PROXY":  *proxy,
-		"HTTPS_PROXY": *proxy,
-		"http_proxy":  *proxy,
-		"https_proxy": *proxy,
-		"NO_PROXY":    "localhost,127.0.0.1,::1",
-		"no_proxy":    "localhost,127.0.0.1,::1",
-		"AIRLOCK":     "1",
-	}
-	self, err := os.Executable()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "vera-airlock-guest:", err)
-		return 1
-	}
-	if err := guest.SetSubreaper(); err != nil {
-		fmt.Fprintln(os.Stderr, "vera-airlock-guest: subreaper:", err)
-		return 1
-	}
-	server := &guest.Server{BaseEnv: base, DefaultCwd: *cwd, Version: version, ShimPath: self}
-	go closeOnSignal(listener)
-	if err := server.Serve(listener); err != nil {
-		fmt.Fprintln(os.Stderr, "vera-airlock-guest:", err)
-		return 1
-	}
-	return 0
 }
 
 func relay(args []string) int {

@@ -7,13 +7,11 @@
 //	    keeps serving while any other Vera process holds a lease in the
 //	    lease folder, then stops the VM and exits. A second SIGTERM stops
 //	    the VM at once.
-//	vera-airlock exec --socket PATH [--cwd DIR] [--timeout SEC] [--pass KEY]... [--stdin] [--argv] -- COMMAND
-//	    Run one command as the tool user and exit with its exit code. With
-//	    --argv the arguments run directly; otherwise they are joined and run
-//	    by bash -c.
+//	vera-airlock exec --config FILE [--cwd DIR] [--timeout SEC] [--pass KEY]... [--stdin] [--argv] -- COMMAND
+//	    Run one command as the tool user, through limactl shell, and exit
+//	    with its exit code. With --argv the arguments run directly; otherwise
+//	    they are joined and run by bash -c.
 //	vera-airlock stop|status|delete --config FILE
-//	vera-airlock bake --base IMAGE --out FILE --guest-bin DIR
-//	    Build the ready guest image (see bake.go).
 package main
 
 import (
@@ -46,8 +44,6 @@ func main() {
 		code = execCmd(os.Args[2:])
 	case "stop", "status", "delete":
 		code = lifecycle(os.Args[1], os.Args[2:])
-	case "bake":
-		code = bake(os.Args[2:])
 	default:
 		usage()
 	}
@@ -55,7 +51,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: vera-airlock serve|exec|stop|status|delete|bake [flags]")
+	fmt.Fprintln(os.Stderr, "usage: vera-airlock serve|exec|stop|status|delete [flags]")
 	os.Exit(2)
 }
 
@@ -103,7 +99,6 @@ type reply struct {
 	Lend      *airlock.Lend       `json:"lend,omitempty"`
 	Lends     []airlock.Lend      `json:"lends,omitempty"`
 	Status    string              `json:"status,omitempty"`
-	Socket    string              `json:"exec_socket,omitempty"`
 	Proxy     *airlock.ProxyEvent `json:"proxy,omitempty"`
 	Workspace string              `json:"workspace,omitempty"`
 }
@@ -111,7 +106,7 @@ type reply struct {
 func serve(args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	configPath := fs.String("config", "", "config JSON")
-	guestBin := fs.String("guest-bin", "", "folder with the guest agent binaries")
+	guestBin := fs.String("guest-bin", "", "folder with the guest binaries (shim and relay)")
 	_ = fs.Parse(args)
 	cfg, err := readConfig(*configPath)
 	if err != nil {
@@ -144,9 +139,7 @@ func serve(args []string) int {
 		},
 	})
 	if errors.Is(err, airlock.ErrAlreadyServing) {
-		norm := cfg
-		_ = norm.Normalize()
-		send(reply{Event: "shared", OK: true, Socket: norm.ExecSocket()})
+		send(reply{Event: "shared", OK: true})
 		return 0
 	}
 	if err != nil {
@@ -163,7 +156,7 @@ func serve(args []string) int {
 		}
 		return 0
 	}
-	send(reply{Event: "ready", OK: true, Socket: norm.ExecSocket(), Workspace: norm.Workspace, Lends: vm.Lends()})
+	send(reply{Event: "ready", OK: true, Workspace: norm.Workspace, Lends: vm.Lends()})
 
 	lines := make(chan []byte)
 	go func() {
@@ -254,7 +247,7 @@ func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
 
 func execCmd(args []string) int {
 	fs := flag.NewFlagSet("exec", flag.ExitOnError)
-	socket := fs.String("socket", "", "exec socket")
+	configPath := fs.String("config", "", "config JSON")
 	cwd := fs.String("cwd", "", "guest working folder")
 	timeout := fs.Float64("timeout", 0, "seconds")
 	stdin := fs.Bool("stdin", false, "forward stdin")
@@ -263,11 +256,22 @@ func execCmd(args []string) int {
 	fs.Var(&pass, "pass", "env var to pass from this process (repeatable)")
 	_ = fs.Parse(args)
 	rest := fs.Args()
-	if *socket == "" || len(rest) == 0 {
-		fmt.Fprintln(os.Stderr, "vera-airlock exec: needs --socket and a command")
+	if *configPath == "" || len(rest) == 0 {
+		fmt.Fprintln(os.Stderr, "vera-airlock exec: needs --config and a command")
 		return 2
 	}
-	env := map[string]string{}
+	cfg, err := readConfig(*configPath)
+	if err == nil {
+		err = cfg.Normalize()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "vera-airlock:", err)
+		return 125
+	}
+	env := cfg.Env
+	if env == nil {
+		env = map[string]string{}
+	}
 	for _, k := range pass {
 		if v, ok := os.LookupEnv(k); ok {
 			env[k] = v
@@ -290,17 +294,13 @@ func execCmd(args []string) int {
 	if *stdin {
 		opts.Stdin = os.Stdin
 	}
-	client := &airlock.Client{Socket: *socket}
-	status, err := client.Exec(ctx, opts)
+	status, err := airlock.Exec(ctx, &cfg, opts)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return 130
 		}
 		fmt.Fprintln(os.Stderr, "airlock:", err)
 		return 125
-	}
-	if status.TimedOut {
-		fmt.Fprintln(os.Stderr, "airlock: command timed out")
 	}
 	return status.ExitCode
 }

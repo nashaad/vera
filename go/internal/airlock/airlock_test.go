@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -233,55 +234,58 @@ func TestConfigRefusesHomeAndRoot(t *testing.T) {
 	}
 }
 
-func TestLimaYAMLMountsOnlyWhatIsNamed(t *testing.T) {
+func TestLimaSetMountsOnlyWhatIsNamed(t *testing.T) {
 	ws := t.TempDir()
-	c := Config{Workspace: ws, VMType: "vz", Image: "/img.qcow2", StateDir: t.TempDir()}
+	c := Config{Workspace: ws, VMType: "vz", StateDir: t.TempDir()}
 	if err := c.Normalize(); err != nil {
 		t.Fatal(err)
 	}
-	data, err := LimaYAML(&c, "/opt/vera/guest", []Lend{{HostPath: "/data/notes", GuestPath: "/lend/notes-1", ReadOnly: true}})
-	if err != nil {
-		t.Fatal(err)
+	set := limaSet(&c, "/opt/vera/guest", []Lend{{HostPath: "/data/notes", GuestPath: "/lend/notes-1", ReadOnly: true}})
+	var mounts []struct {
+		Location, MountPoint string
+		Writable             bool
 	}
-	var doc map[string]any
-	if err := json.Unmarshal(data, &doc); err != nil {
-		t.Fatal(err)
-	}
-	mounts := doc["mounts"].([]any)
-	if len(mounts) != 3 {
-		t.Fatalf("mounts = %v", mounts)
+	for _, part := range strings.Split(set, " | ") {
+		if v, ok := strings.CutPrefix(part, ".mounts = "); ok {
+			if err := json.Unmarshal([]byte(v), &mounts); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	want := map[string]bool{ws + "|/work|true": true, "/opt/vera/guest|/opt/airlock|false": true, "/data/notes|/lend/notes-1|false": true}
+	if len(mounts) != len(want) {
+		t.Fatalf("mounts = %v", mounts)
+	}
 	for _, m := range mounts {
-		mm := m.(map[string]any)
-		key := mm["location"].(string) + "|" + mm["mountPoint"].(string) + "|" + map[bool]string{true: "true", false: "false"}[mm["writable"].(bool)]
-		if !want[key] {
-			t.Errorf("unexpected mount %s", key)
+		if !want[fmt.Sprintf("%s|%s|%t", m.Location, m.MountPoint, m.Writable)] {
+			t.Errorf("unexpected mount %+v", m)
 		}
 	}
-	if doc["propagateProxyEnv"] != false {
-		t.Error("host proxy env must not reach the guest")
-	}
-	if doc["networkOpts"].(map[string]any)["hostLoopback"] != false {
+	if !strings.Contains(set, ".networkOpts.hostLoopback = false") {
 		t.Error("vz must set hostLoopback false")
 	}
-	ssh := doc["ssh"].(map[string]any)
-	if ssh["forwardAgent"] != false || ssh["loadDotSSHPubKeys"] != false {
-		t.Error("no ssh agent or keys from the host")
+	if !strings.Contains(set, ".portForwards[0].hostSocket = "+js(c.ProxySocket())) {
+		t.Error("the proxy socket must be forwarded")
 	}
-	forwards := doc["portForwards"].([]any)
-	ignores := 0
-	for _, f := range forwards {
-		fm := f.(map[string]any)
-		if fm["ignore"] == true {
-			ignores++
+}
+
+func TestAirlockYAMLKeepsTheHostOut(t *testing.T) {
+	y := string(AirlockYAML())
+	for _, want := range []string{
+		"base: template:_images/ubuntu-24.04", // stock image, no _default/mounts
+		"propagateProxyEnv: false",
+		"loadDotSSHPubKeys: false, forwardAgent: false",
+		"{guestIP: 127.0.0.1, guestPortRange: [1, 65535], proto: any, ignore: true}",
+		"{guestIP: 0.0.0.0, guestIPMustBeZero: false, guestPortRange: [1, 65535], proto: any, ignore: true}",
+		"--uid-owner \"$TOOL\" -j REJECT",
+		"gpasswd -d",
+	} {
+		if !strings.Contains(y, want) {
+			t.Errorf("airlock.yaml lacks %q", want)
 		}
 	}
-	if ignores != 2 {
-		t.Errorf("automatic port forwarding must be off, forwards = %v", forwards)
-	}
-	if !strings.Contains(string(data), "uid-owner") {
-		t.Error("boot script must set the tool user's egress rule")
+	if strings.Contains(y, "_default/mounts") || strings.Contains(y, "location: \"~\"") {
+		t.Error("airlock.yaml must not mount the home folder")
 	}
 }
 

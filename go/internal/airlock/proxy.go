@@ -2,6 +2,7 @@ package airlock
 
 import (
 	"bufio"
+	"encoding/base64"
 	"context"
 	"errors"
 	"fmt"
@@ -370,5 +371,5 @@ func isCGNAT(ip net.IP) bool {
 
 func basicAuth(u *url.Userinfo) string {
 	pass, _ := u.Password()
-	return base64Encode(u.Username() + ":" + pass)
+	return base64.StdEncoding.EncodeToString([]byte(u.Username() + ":" + pass))
 }

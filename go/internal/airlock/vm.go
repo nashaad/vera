@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -24,7 +26,6 @@ import (
 type VM struct {
 	cfg      Config
 	guestBin string
-	client   *Client
 	proxy    *Proxy
 	listener net.Listener
 	Log      io.Writer
@@ -47,7 +48,8 @@ type StartOptions struct {
 }
 
 // Start boots the VM if it is not running, or restarts it if its config
-// changed, starts the egress proxy, and waits for the exec server.
+// changed, starts the egress proxy, and waits until commands run as the
+// tool user.
 func Start(ctx context.Context, cfg Config, opts StartOptions) (*VM, error) {
 	if err := cfg.Normalize(); err != nil {
 		return nil, err
@@ -71,7 +73,7 @@ func Start(ctx context.Context, cfg Config, opts StartOptions) (*VM, error) {
 	if log == nil {
 		log = io.Discard
 	}
-	vm := &VM{cfg: cfg, guestBin: guestBin, client: &Client{Socket: cfg.ExecSocket()}, Log: log}
+	vm := &VM{cfg: cfg, guestBin: guestBin, Log: log}
 	if vm.proxy, err = NewProxy(cfg.AllowedHosts, cfg.AllowPrivate, cfg.UpstreamProxy); err != nil {
 		return nil, err
 	}
@@ -97,9 +99,6 @@ func Start(ctx context.Context, cfg Config, opts StartOptions) (*VM, error) {
 // Config returns the normalized config.
 func (vm *VM) Config() Config { return vm.cfg }
 
-// Client returns the exec socket client.
-func (vm *VM) Client() *Client { return vm.client }
-
 // Exec runs a command as the tool user, with the config's env laid under the
 // call's own.
 func (vm *VM) Exec(ctx context.Context, opts ExecOptions) (ExitStatus, error) {
@@ -111,7 +110,7 @@ func (vm *VM) Exec(ctx context.Context, opts ExecOptions) (ExitStatus, error) {
 		env[k] = v
 	}
 	opts.Env = env
-	return vm.client.Exec(ctx, opts)
+	return Exec(ctx, &vm.cfg, opts)
 }
 
 // LendOptions shape one lend.
@@ -234,6 +233,9 @@ func (vm *VM) Close() error {
 // Shutdown closes and stops the VM.
 func (vm *VM) Shutdown(ctx context.Context) error {
 	_ = vm.Close()
+	if status, err := vm.status(ctx); err == nil && status != "Running" {
+		return nil
+	}
 	return vm.limactl(ctx, "stop", vm.cfg.Name)
 }
 
@@ -276,41 +278,54 @@ func (vm *VM) scheduleSweep() {
 	})
 }
 
-// converge makes the Lima instance match the config and lends.
+// converge makes the Lima instance match airlock.yaml, the config and the
+// lends. What was applied is recorded, so an unchanged VM is reused warm.
+// New per-instance values are applied with limactl edit; a changed
+// airlock.yaml (a Vera upgrade) recreates the VM, which holds no user data.
 func (vm *VM) converge(ctx context.Context) error {
-	want, err := LimaYAML(&vm.cfg, vm.guestBin, vm.lends)
-	if err != nil {
-		return err
-	}
+	set := limaSet(&vm.cfg, vm.guestBin, vm.lends)
+	sum := sha256.Sum256(airlockYAML)
+	yamlID := hex.EncodeToString(sum[:8])
+	applied := filepath.Join(vm.cfg.StateDir, vm.cfg.Name+".applied")
+	have, _ := os.ReadFile(applied)
+	haveYAML, haveSet, _ := strings.Cut(string(have), "\n")
 	status, err := vm.status(ctx)
 	if err != nil {
 		return err
 	}
-	switch status {
-	case "":
-		if vm.cfg.Image == "" {
-			return errors.New("airlock: no guest image configured; run vera install airlock")
+	switch {
+	case status == "" || haveYAML != yamlID:
+		if status != "" {
+			if err := vm.limactl(ctx, "delete", "--force", vm.cfg.Name); err != nil {
+				return err
+			}
 		}
-		tmp := filepath.Join(vm.cfg.StateDir, vm.cfg.Name+".yaml")
-		if err := os.WriteFile(tmp, want, 0o600); err != nil {
+		// edit refuses a template with a base, so resolve the base first.
+		tmpl := filepath.Join(vm.cfg.StateDir, "airlock.yaml")
+		embedded := filepath.Join(vm.cfg.StateDir, vm.cfg.Name+".template.yaml")
+		if err := os.WriteFile(tmpl, airlockYAML, 0o600); err != nil {
 			return err
 		}
-		if err := vm.limactl(ctx, "create", "--tty=false", "--name="+vm.cfg.Name, tmp); err != nil {
+		if err := vm.limactl(ctx, "template", "copy", "--embed-all", tmpl, embedded); err != nil {
 			return err
 		}
-	case "Running":
-		have, _ := os.ReadFile(filepath.Join(vm.cfg.instanceDir(), "lima.yaml"))
-		if bytes.Equal(have, want) {
-			return vm.waitReady(ctx)
-		}
-		if err := vm.limactl(ctx, "stop", vm.cfg.Name); err != nil {
+		if err := vm.limactl(ctx, "create", "--tty=false", "--name="+vm.cfg.Name, "--set", set, embedded); err != nil {
 			return err
 		}
-		fallthrough
-	default:
-		if err := os.WriteFile(filepath.Join(vm.cfg.instanceDir(), "lima.yaml"), want, 0o644); err != nil {
+	case haveSet != set:
+		if status == "Running" {
+			if err := vm.limactl(ctx, "stop", vm.cfg.Name); err != nil {
+				return err
+			}
+		}
+		if err := vm.limactl(ctx, "edit", "--tty=false", "--set", set, vm.cfg.Name); err != nil {
 			return err
 		}
+	case status == "Running":
+		return vm.waitReady(ctx)
+	}
+	if err := os.WriteFile(applied, []byte(yamlID+"\n"+set), 0o600); err != nil {
+		return err
 	}
 	timeout := fmt.Sprintf("--timeout=%s", vm.cfg.StartTimeout)
 	if err := vm.limactl(ctx, "start", "--tty=false", timeout, vm.cfg.Name); err != nil {
@@ -319,15 +334,15 @@ func (vm *VM) converge(ctx context.Context) error {
 	return vm.waitReady(ctx)
 }
 
+// waitReady checks that commands run, as the tool user and not as root.
 func (vm *VM) waitReady(ctx context.Context) error {
-	wait, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	a, err := vm.client.WaitReady(wait)
+	var out bytes.Buffer
+	status, err := vm.Exec(ctx, ExecOptions{Argv: []string{"id", "-un"}, Stdout: &out, Stderr: vm.Log, Timeout: time.Minute})
 	if err != nil {
 		return err
 	}
-	if a.UID == 0 || a.User != ToolUser {
-		return fmt.Errorf("airlock: exec server runs as %q (uid %d), not the tool user", a.User, a.UID)
+	if who := strings.TrimSpace(out.String()); status.ExitCode != 0 || who != ToolUser {
+		return fmt.Errorf("airlock: commands run as %q (exit %d), not the tool user", who, status.ExitCode)
 	}
 	return nil
 }
@@ -347,6 +362,9 @@ func (vm *VM) status(ctx context.Context) (string, error) {
 			Status string `json:"status"`
 		}
 		if json.Unmarshal(line, &inst) == nil && inst.Name == vm.cfg.Name {
+			if inst.Status == "" {
+				return "Broken", nil // listed but unreadable; converge recreates it
+			}
 			return inst.Status, nil
 		}
 	}
@@ -378,6 +396,12 @@ func (vm *VM) command(ctx context.Context, args ...string) *exec.Cmd {
 // propagateProxyEnv is off, so they never reach the guest.
 func limaEnv(limaHome string) []string {
 	env := []string{"LIMA_HOME=" + limaHome}
+	// limactl needs HOME, and a caller may have stripped its environment.
+	if os.Getenv("HOME") == "" {
+		if u, err := user.Current(); err == nil && u.HomeDir != "" {
+			env = append(env, "HOME="+u.HomeDir)
+		}
+	}
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch strings.ToUpper(k) {
@@ -391,8 +415,7 @@ func limaEnv(limaHome string) []string {
 }
 
 // ErrAlreadyServing means another process already runs this instance's
-// egress proxy. The VM is usable through the exec socket; only that process
-// can lend.
+// egress proxy. The VM is usable; only that process can lend.
 var ErrAlreadyServing = errors.New("airlock: another process is already serving this VM")
 
 func (vm *VM) startProxy() error {
