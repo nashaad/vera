@@ -25,21 +25,11 @@ import type {
 } from "../tools/types.ts";
 import { skillFileRefusal } from "../skills/file-check.ts";
 import { SKILL_FILENAME } from "../skills/package.ts";
-import {
-    decodeGuestData,
-    GuestError,
-    isGuestNotFound,
-    type GuestClient,
-} from "./guest-client.ts";
 import { GUEST_WORKSPACE, outsideAirlockMessage, type AirlockPathMap } from "./paths.ts";
+import { vmArgvPrefix, vmRun, type AirlockExecTarget, type VmRunResult } from "./vm-exec.ts";
 
 /** What a session in Airlock hands its tools. */
-export interface AirlockToolContext {
-    readonly client: GuestClient;
-    /** The forwarded exec socket on the host. */
-    readonly execSocket: string;
-    /** The vera-airlock binary, for commands that stream (bash, grep, list). */
-    readonly binary: string;
+export interface AirlockToolContext extends AirlockExecTarget {
     /** Boots the VM if needed; throws when Airlock cannot run. */
     ready(): Promise<void>;
     /** The path map for the workspace and current lends. */
@@ -58,6 +48,8 @@ type AirlockExecutor = (
 const READ_LIMIT_BYTES = 16 * 1024 * 1024;
 const LIST_SCAN_LIMIT = 200_000;
 const DOWNLOAD_LIMIT_BYTES = 200 * 1024 * 1024;
+const FETCH_LIMIT_BYTES = 32 * 1024 * 1024;
+const FETCH_MARKER = "\nAIRLOCK-HTTP ";
 
 /** The placement of a tool, `host` when it declares none. */
 export function toolPlacement(tool: RegisteredTool): ToolPlacement {
@@ -84,39 +76,67 @@ function hostPath(airlock: AirlockToolContext, guest: string): string {
     return airlock.paths().toHost(guest) ?? guest;
 }
 
-/** argv prefix that runs the rest inside the VM without a shell. */
-export function vmArgvPrefix(airlock: AirlockToolContext, cwd = GUEST_WORKSPACE): string[] {
-    return [airlock.binary, "exec", "--socket", airlock.execSocket, "--cwd", cwd, "--argv", "--"];
-}
-
 /** argv that runs a shell command inside the VM, passing the named env keys. */
 export function vmShellArgv(airlock: AirlockToolContext, command: string, cwd = GUEST_WORKSPACE): string[] {
     const pass = Object.keys(airlock.passEnv()).flatMap((key) => ["--pass", key]);
-    return [airlock.binary, "exec", "--socket", airlock.execSocket, "--cwd", cwd, ...pass, "--", command];
+    return [airlock.binary, "exec", "--config", airlock.configPath, "--cwd", cwd, ...pass, "--", command];
 }
 
-function guestFailure(error: unknown, requested: string): Error {
-    if (isGuestNotFound(error)) return new Error(`Path not found: ${requested}.`);
-    if (error instanceof GuestError && (error.code === "EROFS" || error.code === "EACCES" || error.code === "EPERM")) {
-        return new Error(`${requested} is read-only in Airlock (${error.code}).`);
+/** Turns a failed file command's stderr into the message the host tools give. */
+function vmFailure(result: VmRunResult, requested: string): Error {
+    const stderr = result.stderr.trim();
+    if (/No such file|cannot access/i.test(stderr)) return new Error(`Path not found: ${requested}.`);
+    if (/Read-only file system|Permission denied|Operation not permitted/i.test(stderr)) {
+        return new Error(`${requested} is read-only in Airlock (${stderr.split("\n").pop()}).`);
     }
-    return error instanceof Error ? error : new Error(String(error));
+    return new Error(stderr || `Airlock command failed (exit ${result.code}) for ${requested}`);
+}
+
+// Prints the resolved path and size, then at most MAX bytes of the file.
+const READ_SCRIPT = 'p=$(realpath -e -- "$1") && [ -f "$p" ] || { echo "$1: No such file" >&2; exit 2; }; '
+    + 'printf "%s\\n%s\\n" "$p" "$(stat -c %s -- "$p")" && head -c "$2" -- "$p"';
+
+interface GuestFile {
+    readonly exists: boolean;
+    readonly resolved: string;
+    readonly size: number;
+    readonly bytes: Buffer;
+}
+
+async function readGuestFile(airlock: AirlockToolContext, guest: string, requested: string, signal: AbortSignal): Promise<GuestFile> {
+    const result = await vmRun(airlock, ["sh", "-c", READ_SCRIPT, "sh", guest, String(READ_LIMIT_BYTES)], { signal });
+    if (result.code === 2 && /No such file/.test(result.stderr)) {
+        return { exists: false, resolved: guest, size: 0, bytes: Buffer.alloc(0) };
+    }
+    if (result.code !== 0) throw vmFailure(result, requested);
+    const first = result.stdout.indexOf(10);
+    const second = result.stdout.indexOf(10, first + 1);
+    return {
+        exists: true,
+        resolved: result.stdout.subarray(0, first).toString("utf8"),
+        size: Number(result.stdout.subarray(first + 1, second).toString("utf8")),
+        bytes: result.stdout.subarray(second + 1),
+    };
+}
+
+// Creates missing parent folders, prints the ones it made, then writes stdin.
+const WRITE_SCRIPT = 'd=$(dirname -- "$1"); x=$d; while [ ! -e "$x" ]; do printf "%s\\n" "$x"; x=$(dirname -- "$x"); done; '
+    + 'mkdir -p -- "$d" && cat > "$1"';
+
+async function writeGuestFile(airlock: AirlockToolContext, guest: string, content: string, requested: string, signal: AbortSignal): Promise<string[]> {
+    const result = await vmRun(airlock, ["sh", "-c", WRITE_SCRIPT, "sh", guest], { stdin: content, signal });
+    if (result.code !== 0) throw vmFailure(result, requested);
+    return result.stdout.toString("utf8").split("\n").filter((line) => line.length > 0).reverse();
 }
 
 const read: AirlockExecutor = async (input, runtime, airlock, signal) => {
     const path = requiredString(input, "path", "read");
     const offset = optionalInteger(input, "offset", 1) ?? 1;
     const limit = Math.min(optionalInteger(input, "limit", 1) ?? READ_MAX_LINES, READ_MAX_LINES);
-    const guest = guestPath(airlock, path);
-    let answer;
-    try {
-        answer = await airlock.client.call({ op: "read", path: guest, max_bytes: READ_LIMIT_BYTES }, signal);
-    } catch (error) {
-        throw guestFailure(error, path);
-    }
-    const resolvedGuest = answer.path ?? guest;
-    const host = hostPath(airlock, resolvedGuest);
-    if (basename(resolvedGuest) === SKILL_FILENAME) {
+    const file = await readGuestFile(airlock, guestPath(airlock, path), path, signal);
+    if (!file.exists) throw new Error(`Path not found: ${path}.`);
+    const host = hostPath(airlock, file.resolved);
+    if (basename(file.resolved) === SKILL_FILENAME) {
         const refusal = await (runtime.checkSkillFile ?? skillFileRefusal)({
             repoRoot: runtime.workspace,
             path: host,
@@ -126,19 +146,17 @@ const read: AirlockExecutor = async (input, runtime, airlock, signal) => {
         });
         if (refusal !== undefined) return { kind: "output", output: refusal, isError: true };
     }
-    const bytes = decodeGuestData(answer);
-    const size = answer.size ?? bytes.byteLength;
-    const binary = utf8Refusal(bytes, path, size);
+    const binary = utf8Refusal(file.bytes, path, file.size);
     if (binary !== undefined) return { kind: "output", output: binary, isError: true };
-    if (answer.truncated === true) {
+    if (file.size > READ_LIMIT_BYTES) {
         return {
             kind: "output",
-            output: `${path} is ${size.toLocaleString()} bytes, more than the read tool takes in Airlock. `
+            output: `${path} is ${file.size.toLocaleString()} bytes, more than the read tool takes in Airlock. `
                 + "Read part of it through bash (for example `sed -n` or `head`).",
             isError: true,
         };
     }
-    const text = bytes.toString("utf8");
+    const text = file.bytes.toString("utf8");
     const page = formatReadPage(text, path, offset, limit);
     if (page.reachesEnd) runtime.recordFileSnapshot(host, text);
     return { kind: "output", output: page.output, isError: page.isError };
@@ -147,16 +165,12 @@ const read: AirlockExecutor = async (input, runtime, airlock, signal) => {
 async function readGuestText(
     airlock: AirlockToolContext,
     guest: string,
+    requested: string,
     signal: AbortSignal,
 ): Promise<{ readonly exists: boolean; readonly text: string; readonly resolved: string }> {
-    try {
-        const answer = await airlock.client.call({ op: "read", path: guest, max_bytes: READ_LIMIT_BYTES }, signal);
-        if (answer.truncated === true) throw new Error(`${guest} is too large to edit with this tool.`);
-        return { exists: true, text: decodeGuestData(answer).toString("utf8"), resolved: answer.path ?? guest };
-    } catch (error) {
-        if (isGuestNotFound(error)) return { exists: false, text: "", resolved: guest };
-        throw error;
-    }
+    const file = await readGuestFile(airlock, guest, requested, signal);
+    if (file.size > READ_LIMIT_BYTES) throw new Error(`${requested} is too large to edit with this tool.`);
+    return { exists: file.exists, text: file.bytes.toString("utf8"), resolved: file.resolved };
 }
 
 const write: AirlockExecutor = async (input, runtime, airlock, signal) => {
@@ -164,9 +178,7 @@ const write: AirlockExecutor = async (input, runtime, airlock, signal) => {
     const content = requiredString(input, "content", "write");
     const guest = guestPath(airlock, path);
     return runtime.enqueueFileMutation(async () => {
-        const before = await readGuestText(airlock, guest, signal).catch((error) => {
-            throw guestFailure(error, path);
-        });
+        const before = await readGuestText(airlock, guest, path, signal);
         const host = hostPath(airlock, before.resolved);
         if (before.exists) {
             if (!runtime.hasFileSnapshot(host)) {
@@ -175,30 +187,13 @@ const write: AirlockExecutor = async (input, runtime, airlock, signal) => {
             runtime.assertFreshFileSnapshot(host, before.text, path, "replacing");
             await runtime.stashPreimage(host, before.text);
         }
-        let answer;
-        try {
-            answer = await airlock.client.call({
-                op: "write",
-                path: before.resolved,
-                data: Buffer.from(content, "utf8").toString("base64"),
-                mkdirs: true,
-            }, signal);
-        } catch (error) {
-            throw guestFailure(error, path);
-        }
+        const created = (await writeGuestFile(airlock, before.resolved, content, path, signal))
+            .map((folder) => posix.relative(GUEST_WORKSPACE, folder) || folder);
         runtime.recordFileSnapshot(host, content);
-        const created = (answer.created ?? []).map((folder) => posix.relative(GUEST_WORKSPACE, folder) || folder);
         const { fileChangePresentation } = await import("../tools/diff-presentation.ts");
         return {
             kind: "output",
-            output: writeResultSummary(
-                path,
-                content,
-                answer.size ?? Buffer.byteLength(content),
-                before.exists,
-                before.text,
-                created,
-            ),
+            output: writeResultSummary(path, content, Buffer.byteLength(content), before.exists, before.text, created),
             isError: false,
             presentation: fileChangePresentation(path, host, before.text, content, runtime),
         };
@@ -209,23 +204,13 @@ const edit: AirlockExecutor = async (input, runtime, airlock, signal) => {
     const { path, edits } = parseEditInput(input);
     const guest = guestPath(airlock, path);
     return runtime.enqueueFileMutation(async () => {
-        const before = await readGuestText(airlock, guest, signal).catch((error) => {
-            throw guestFailure(error, path);
-        });
+        const before = await readGuestText(airlock, guest, path, signal);
         if (!before.exists) throw new Error(`Path not found: ${path}.`);
         const host = hostPath(airlock, before.resolved);
         runtime.assertFreshFileSnapshot(host, before.text, path);
         await runtime.stashPreimage(host, before.text);
         const edited = applyTextEdits(before.text, edits, path);
-        try {
-            await airlock.client.call({
-                op: "write",
-                path: before.resolved,
-                data: Buffer.from(edited, "utf8").toString("base64"),
-            }, signal);
-        } catch (error) {
-            throw guestFailure(error, path);
-        }
+        await writeGuestFile(airlock, before.resolved, edited, path, signal);
         runtime.recordFileSnapshot(host, edited);
         const { fileChangePresentation } = await import("../tools/diff-presentation.ts");
         return {
@@ -313,30 +298,34 @@ const webFetch: AirlockExecutor = async (input, _runtime, airlock, signal) => {
     return { kind: "output", output, isError: false };
 };
 
+/** One GET from inside the VM with curl, through the egress proxy. */
 async function guestFetch(
     airlock: AirlockToolContext,
     url: string | URL | Request,
     init?: RequestInit,
 ): Promise<Response> {
-    const headers: Record<string, string> = {};
-    new Headers(init?.headers).forEach((value, key) => { headers[key] = value; });
-    let answer;
-    try {
-        answer = await airlock.client.call({
-            op: "fetch",
-            url: String(url instanceof Request ? url.url : url),
-            method: "GET",
-            headers,
-        }, init?.signal ?? undefined);
-    } catch (error) {
-        if (error instanceof GuestError) {
-            throw new Error(`web_fetch through Airlock failed: ${error.message}`);
-        }
-        throw error;
+    const headers: string[] = [];
+    new Headers(init?.headers).forEach((value, key) => { headers.push("-H", `${key}: ${value}`); });
+    // The status and headers go to stderr after a marker, so stdout is only the body.
+    const result = await vmRun(airlock, [
+        "curl", "-sS", "--proto", "=http,https", "-m", "60", "--max-filesize", String(FETCH_LIMIT_BYTES),
+        "-w", `%{stderr}${FETCH_MARKER}%{http_code} %{header_json}`, ...headers,
+        String(url instanceof Request ? url.url : url),
+    ], { ...(init?.signal ? { signal: init.signal } : {}) });
+    const at = result.stderr.lastIndexOf(FETCH_MARKER);
+    const tail = at < 0 ? "" : result.stderr.slice(at + FETCH_MARKER.length);
+    const space = tail.indexOf(" ");
+    const status = Number(tail.slice(0, space));
+    if (result.code !== 0 || !(status >= 100)) {
+        const why = (at < 0 ? result.stderr : result.stderr.slice(0, at)).trim();
+        throw new Error(`web_fetch through Airlock failed: ${why || `curl exit ${result.code}`}`);
     }
-    const status = answer.status ?? 502;
-    const body = [101, 204, 205, 304].includes(status) ? null : decodeGuestData(answer);
-    return new Response(body, { status, headers: answer.headers ?? {} });
+    const responseHeaders = new Headers();
+    for (const [key, values] of Object.entries(JSON.parse(tail.slice(space + 1)) as Record<string, string[]>)) {
+        for (const value of values) responseHeaders.append(key, value);
+    }
+    const body = [101, 204, 205, 304].includes(status) ? null : result.stdout;
+    return new Response(body, { status, headers: responseHeaders });
 }
 
 const webDownload: AirlockExecutor = async (input, _runtime, airlock, signal) => {
@@ -359,20 +348,15 @@ const webDownload: AirlockExecutor = async (input, _runtime, airlock, signal) =>
         `curl -fsSL --proto '=http,https' --max-redirs 5 --max-filesize ${DOWNLOAD_LIMIT_BYTES} -o "$target" "$URL"`,
         "printf '%s %s' \"$(stat -c %s \"$target\")\" \"$target\"",
     ].join("\n");
-    const { status, stdout, stderr } = await airlock.client.exec({
-        command: script,
-        cwd: GUEST_WORKSPACE,
-        env: { URL: url.href },
-        timeout_ms: 120_000,
-    }, signal);
-    if (status.exit_code !== 0) {
+    const result = await vmRun(airlock, ["bash", "-c", script], { env: { URL: url.href }, timeoutMs: 120_000, signal });
+    if (result.code !== 0) {
         return {
             kind: "output",
-            output: `web_download failed in Airlock: ${stderr.toString("utf8").trim() || `exit ${status.exit_code}`}`,
+            output: `web_download failed in Airlock: ${result.stderr.trim() || `exit ${result.code}`}`,
             isError: true,
         };
     }
-    const [bytes, ...rest] = stdout.toString("utf8").split(" ");
+    const [bytes, ...rest] = result.stdout.toString("utf8").split(" ");
     const saved = hostPath(airlock, posix.join(GUEST_WORKSPACE, rest.join(" ")));
     return { kind: "output", output: `Saved ${bytes} bytes to ${saved}`, isError: false };
 };

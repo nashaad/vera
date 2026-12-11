@@ -5,15 +5,14 @@ import type { Subprocess } from "bun";
 
 import type { AirlockConfig } from "../config/airlock.ts";
 import { veraHomeDirectory } from "../profile-paths.ts";
-import { GuestClient } from "./guest-client.ts";
 import { AirlockPathMap, type AirlockLend } from "./paths.ts";
 import type { AirlockToolContext } from "./tools.ts";
+import { limactlEnv } from "./vm-exec.ts";
 
 /** What `vera install airlock` records; see src/airlock/install.ts. */
 export interface AirlockInstall {
     readonly binary: string;
     readonly guest_bin: string;
-    readonly image: string;
     readonly limactl: string;
     readonly version: string;
 }
@@ -50,7 +49,6 @@ interface ServeReply {
     readonly error?: string;
     readonly lend?: AirlockLend;
     readonly lends?: readonly AirlockLend[];
-    readonly exec_socket?: string;
     readonly proxy?: { readonly host: string; readonly port: number; readonly reason?: string };
 }
 
@@ -71,8 +69,9 @@ class AirlockInstance {
     /** Another Vera process owns this VM's proxy; this one only runs tools. */
     private shared = false;
     readonly name: string;
-    readonly execSocket: string;
-    readonly client: GuestClient;
+    /** The config serve and exec read; written before serve starts. */
+    readonly configPath: string;
+    private readonly proxySocket: string;
     /** Hosts the proxy refused, newest last, for the person to review. */
     readonly refused: Array<{ host: string; port: number; at: number }> = [];
 
@@ -82,8 +81,8 @@ class AirlockInstance {
         private readonly stateDir: string,
     ) {
         this.name = airlockInstanceName(workspace);
-        this.execSocket = join(stateDir, "run", `${this.name}.exec.sock`);
-        this.client = new GuestClient(this.execSocket);
+        this.configPath = join(stateDir, `${this.name}.config.json`);
+        this.proxySocket = join(stateDir, "run", `${this.name}.proxy.sock`);
     }
 
     lends(): readonly AirlockLend[] {
@@ -130,13 +129,12 @@ class AirlockInstance {
             return;
         }
         if (this.shared) {
-            // Another Vera process serves this VM; use it while it answers.
+            // Another Vera process serves this VM; use it while its proxy answers.
             try {
-                await this.client.call({ op: "ping" }, AbortSignal.timeout(2000));
-                return;
-            } catch {
-                this.shared = false;
-            }
+                const health = await fetch("http://airlock.health/", { unix: this.proxySocket, signal: AbortSignal.timeout(2000) } as RequestInit);
+                if (health.ok) return;
+            } catch {}
+            this.shared = false;
         }
         this.starting ??= this.start(config).finally(() => { this.starting = undefined; });
         await this.starting;
@@ -144,13 +142,12 @@ class AirlockInstance {
 
     private async start(config: AirlockConfig): Promise<void> {
         mkdirSync(join(this.stateDir, "run"), { recursive: true, mode: 0o700 });
-        const configPath = join(this.stateDir, `${this.name}.config.json`);
+        const configPath = this.configPath;
         writeFileSync(configPath, JSON.stringify({
             name: this.name,
             workspace: this.workspace,
             allowed_hosts: config.allowed_hosts,
             state_dir: this.stateDir,
-            image: this.install.image,
             limactl: this.install.limactl,
             ...(config.cpus === undefined ? {} : { cpus: config.cpus }),
             ...(config.memory === undefined ? {} : { memory: config.memory }),
@@ -167,8 +164,7 @@ class AirlockInstance {
                 stdout: "pipe",
                 stderr: "inherit",
                 // limactl needs PATH and HOME; nothing else from the host.
-                env: pickEnv(["PATH", "HOME", "USER", "TMPDIR", "SYSTEMROOT", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
-                    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"]),
+                env: limactlEnv(),
             },
         );
         this.child = child;
@@ -297,7 +293,7 @@ export function airlockInstance(workspace: string): AirlockInstance | string {
     const existing = instances.get(workspace);
     if (existing !== undefined) return existing;
     const install = readAirlockInstall();
-    if (install === undefined || !existsSync(install.binary) || !existsSync(install.image)) {
+    if (install === undefined || !existsSync(install.binary)) {
         return "Airlock is turned on in config but not installed. Run `vera install airlock`.";
     }
     const instance = new AirlockInstance(workspace, install, airlockStateDirectory());
@@ -310,8 +306,7 @@ export function airlockToolContext(workspace: string, config: AirlockConfig): Ai
     const instance = airlockInstance(workspace);
     const install = readAirlockInstall();
     return {
-        client: typeof instance === "string" ? new GuestClient("") : instance.client,
-        execSocket: typeof instance === "string" ? "" : instance.execSocket,
+        configPath: typeof instance === "string" ? "" : instance.configPath,
         binary: install?.binary ?? "vera-airlock",
         async ready() {
             if (typeof instance === "string") throw new Error(instance);

@@ -15,7 +15,6 @@ import (
 const (
 	GuestWorkspace   = "/work"
 	GuestLendRoot    = "/lend"
-	GuestExecSocket  = "/run/airlock/exec.sock"
 	GuestProxySocket = "{{.Home}}/airlock-proxy.sock"
 	GuestProxyListen = "127.0.0.1:3128"
 	ToolUser         = "vera"
@@ -39,8 +38,6 @@ type Config struct {
 	// StateDir holds Lima's home, sockets and the lend record.
 	// Defaults to ~/.vera/airlock.
 	StateDir string `json:"state_dir,omitempty"`
-	// Image is the baked guest image (qcow2, or a tarball for wsl2).
-	Image string `json:"image,omitempty"`
 	// VMType overrides the per-OS default (vz, wsl2, qemu).
 	VMType string `json:"vm_type,omitempty"`
 	CPUs   int    `json:"cpus,omitempty"`
@@ -197,7 +194,6 @@ var PrivateHomeEntries = []string{
 // Paths inside the state folder.
 func (c *Config) limaHome() string    { return filepath.Join(c.StateDir, "lima") }
 func (c *Config) runDir() string      { return filepath.Join(c.StateDir, "run") }
-func (c *Config) ExecSocket() string  { return filepath.Join(c.runDir(), c.Name+".exec.sock") }
 func (c *Config) ProxySocket() string { return filepath.Join(c.runDir(), c.Name+".proxy.sock") }
 func (c *Config) LeaseDir() string    { return filepath.Join(c.runDir(), c.Name+".leases") }
 func (c *Config) lendRecord() string  { return filepath.Join(c.StateDir, c.Name+".lends.json") }

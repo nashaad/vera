@@ -1,6 +1,7 @@
 package airlock
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -19,17 +20,24 @@ type Lend struct {
 }
 
 // GuestBinDir is where the host's folder of guest binaries is mounted,
-// read-only, so a Vera upgrade updates the guest agent without a re-bake.
+// read-only, so a Vera upgrade updates the guest side too.
 const GuestBinDir = "/opt/airlock"
 
-// GuestBinaryName is the guest agent's file name for a guest architecture.
+// GuestBinaryName is the guest binary's file name (shim and relay) for a guest architecture.
 func GuestBinaryName(goarch string) string {
 	return "vera-airlock-guest-linux-" + goarch
 }
 
-// LimaYAML renders the instance config. JSON is valid YAML, and marshalling
-// keeps every host path and script safely quoted.
-func LimaYAML(c *Config, guestBin string, lends []Lend) ([]byte, error) {
+//go:embed airlock.yaml
+var airlockYAML []byte
+
+// AirlockYAML is the instance template: Lima's stock Ubuntu image plus the
+// provision script. It is the same for every instance.
+func AirlockYAML() []byte { return airlockYAML }
+
+// limaSet is the yq expression that applies one instance's values on top of
+// airlock.yaml, for limactl create --set and limactl edit --set.
+func limaSet(c *Config, guestBin string, lends []Lend) string {
 	mounts := []map[string]any{
 		{"location": c.Workspace, "mountPoint": GuestWorkspace, "writable": true},
 		{"location": guestBin, "mountPoint": GuestBinDir, "writable": false},
@@ -40,69 +48,46 @@ func LimaYAML(c *Config, guestBin string, lends []Lend) ([]byte, error) {
 		})
 	}
 	arch := guestArch()
-	doc := map[string]any{
-		"vmType": c.VMType,
-		"os":     "Linux",
-		"arch":   arch,
-		"cpus":   c.CPUs,
-		"memory": c.Memory,
-		"disk":   c.Disk,
-		"mounts": mounts,
-		"containerd": map[string]any{
-			"system": false, "user": false,
-		},
-		"ssh": map[string]any{
-			"loadDotSSHPubKeys": false,
-			"forwardAgent":      false,
-			"forwardX11":        false,
-			"forwardX11Trusted": false,
-		},
-		// Never hand the host's proxy settings to the guest.
-		"propagateProxyEnv": false,
-		"upgradePackages":   false,
-		"video":             map[string]any{"display": "none"},
-		// Lima's own user moves off the host's uid, so the tool user can take
-		// it: shared folders then belong to the tool user inside the guest.
-		"user":         map[string]any{"name": "lima", "uid": limaUID(toolUID())},
-		"portForwards": portForwards(c),
-		"provision": []map[string]any{
-			{"mode": "system", "script": bootScript(c, arch)},
-		},
-		"probes": []map[string]any{{
-			"description": "airlock exec server",
-			"script": "#!/bin/sh\nfor i in $(seq 1 120); do [ -S " + GuestExecSocket +
-				" ] && exit 0; sleep 1; done\nexit 1\n",
-			"hint": "see /var/log/cloud-init-output.log and journalctl -u airlock-exec",
-		}},
-	}
-	if c.Image != "" {
-		doc["images"] = []map[string]any{{"location": c.Image, "arch": arch}}
+	sets := []string{
+		".vmType = " + js(c.VMType),
+		".arch = " + js(arch),
+		".cpus = " + js(c.CPUs),
+		".memory = " + js(c.Memory),
+		".disk = " + js(c.Disk),
+		".mounts = " + js(mounts),
+		".portForwards[0].hostSocket = " + js(c.ProxySocket()),
+		".user.uid = " + js(limaUID(toolUID())),
+		".param.TOOL_UID = " + js(fmt.Sprint(toolUID())),
+		".param.GUEST_BIN = " + js(GuestBinDir+"/"+GuestBinaryName(goArchFor(arch))),
 	}
 	switch c.VMType {
 	case "vz":
-		doc["mountType"] = "virtiofs"
 		// The guest cannot reach the Mac's loopback, where Annex listens.
-		doc["networkOpts"] = map[string]any{"hostLoopback": false}
+		sets = append(sets, `.mountType = "virtiofs"`, ".networkOpts.hostLoopback = false")
 	case "qemu":
-		doc["mountType"] = "9p"
+		sets = append(sets, `.mountType = "9p"`)
+	case "wsl2":
+		// WSL takes a root filesystem tarball: Ubuntu's own WSL image.
+		// Untested until a Windows run.
+		sets = append(sets, `.mountType = "wsl2"`, ".images = "+js([]map[string]string{{
+			"location": wslImages[arch], "arch": arch,
+		}}))
 	}
 	if len(c.ExtraCACerts) > 0 {
-		doc["caCerts"] = map[string]any{"certs": c.ExtraCACerts}
+		sets = append(sets, ".caCerts.certs = "+js(c.ExtraCACerts))
 	}
-	return json.MarshalIndent(doc, "", "  ")
+	return strings.Join(sets, " | ")
 }
 
-func portForwards(c *Config) []map[string]any {
-	return []map[string]any{
-		// Host -> guest: the exec socket.
-		{"guestSocket": GuestExecSocket, "hostSocket": c.ExecSocket()},
-		// Guest -> host: the egress proxy. The guest's only way out.
-		{"guestSocket": GuestProxySocket, "hostSocket": c.ProxySocket(), "reverse": true},
-		// No automatic forwarding of guest listeners to the host, on any
-		// address or protocol. Explicit forwards can be added above.
-		{"guestIP": "127.0.0.1", "guestPortRange": []int{1, 65535}, "proto": "any", "ignore": true},
-		{"guestIP": "0.0.0.0", "guestIPMustBeZero": false, "guestPortRange": []int{1, 65535}, "proto": "any", "ignore": true},
-	}
+var wslImages = map[string]string{
+	"x86_64":  "https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-24.04lts.rootfs.tar.gz",
+	"aarch64": "https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-arm64-24.04lts.rootfs.tar.gz",
+}
+
+// js renders a value as JSON, which yq reads as a literal.
+func js(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }
 
 // toolUID is the host user's uid, which the tool user takes in the guest.
@@ -135,91 +120,3 @@ func goArchFor(limaArch string) string {
 	return "amd64"
 }
 
-// bootScript runs as root on every boot, after mounts. A baked image already
-// has the tool user and packages; the script re-asserts everything that
-// matters for isolation, so a stale or tampered disk is corrected each boot.
-func bootScript(c *Config, arch string) string {
-	bin := GuestBinDir + "/" + GuestBinaryName(goArchFor(arch))
-	var b strings.Builder
-	b.WriteString("#!/bin/bash\nset -eu -o pipefail\n")
-	fmt.Fprintf(&b, "TOOL=%s\nTOOL_UID=%d\nBIN=%s\n", ToolUser, toolUID(), bin)
-	b.WriteString(bootScriptBody)
-	return b.String()
-}
-
-const bootScriptBody = `
-LIMA_USER="${LIMA_CIDATA_USER:-$(getent passwd 1000 | cut -d: -f1)}"
-
-# 1. The tool user: unprivileged, no sudo, and the host user's uid, so files
-#    in shared folders are its own on every mount type.
-OWNER="$(getent passwd "$TOOL_UID" | cut -d: -f1 || true)"
-if [ -n "$OWNER" ] && [ "$OWNER" != "$TOOL" ]; then
-  echo "airlock: uid $TOOL_UID belongs to $OWNER in this image; the tool user needs it" >&2
-  exit 1
-fi
-if ! id -u "$TOOL" >/dev/null 2>&1; then
-  useradd -m -u "$TOOL_UID" -s /bin/bash "$TOOL"
-elif [ "$(id -u "$TOOL")" != "$TOOL_UID" ]; then
-  systemctl stop airlock-exec >/dev/null 2>&1 || true
-  usermod -u "$TOOL_UID" "$TOOL"
-fi
-for g in sudo wheel admin adm docker lxd; do
-  gpasswd -d "$TOOL" "$g" >/dev/null 2>&1 || true
-done
-rm -f /etc/sudoers.d/*"$TOOL"* 2>/dev/null || true
-passwd -l "$TOOL" >/dev/null 2>&1 || true
-
-# 2. Workspace git hooks and config are read-only for the tool user.
-for p in /work/.git/config /work/.git/hooks; do
-  if [ -e "$p" ] && ! mountpoint -q "$p"; then
-    mount --bind "$p" "$p"
-    mount -o remount,bind,ro "$p"
-  fi
-done
-
-# 3. Egress: the tool user reaches loopback only, where the relay to the host
-#    proxy listens. Everything else from that user is refused.
-if ! command -v iptables >/dev/null 2>&1; then
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q iptables >/dev/null
-fi
-for ipt in iptables ip6tables; do
-  $ipt -w -N AIRLOCK 2>/dev/null || $ipt -w -F AIRLOCK
-  $ipt -w -C OUTPUT -j AIRLOCK 2>/dev/null || $ipt -w -I OUTPUT 1 -j AIRLOCK
-  $ipt -w -A AIRLOCK -o lo -m owner --uid-owner "$TOOL" -j ACCEPT
-  $ipt -w -A AIRLOCK -m owner --uid-owner "$TOOL" -j REJECT
-done
-
-# 4. The relay (root, passes bytes only) and the exec server (tool user).
-LIMA_HOME_DIR="$(getent passwd "$LIMA_USER" | cut -d: -f6)"
-cat >/etc/systemd/system/airlock-relay.service <<UNIT
-[Unit]
-Description=Airlock egress relay to the host proxy
-After=network.target
-[Service]
-ExecStart=$BIN relay --listen 127.0.0.1:3128 --socket $LIMA_HOME_DIR/airlock-proxy.sock --watch 10s --misses 12
-Restart=always
-RestartSec=1
-[Install]
-WantedBy=multi-user.target
-UNIT
-cat >/etc/systemd/system/airlock-exec.service <<UNIT
-[Unit]
-Description=Airlock exec server
-After=local-fs.target
-[Service]
-User=$TOOL
-Group=$TOOL
-RuntimeDirectory=airlock
-RuntimeDirectoryMode=0755
-ExecStart=$BIN serve --socket /run/airlock/exec.sock --cwd /work
-Restart=always
-RestartSec=1
-NoNewPrivileges=yes
-KillMode=control-group
-[Install]
-WantedBy=multi-user.target
-UNIT
-systemctl daemon-reload
-systemctl enable airlock-relay airlock-exec >/dev/null 2>&1
-systemctl restart airlock-relay airlock-exec
-`
