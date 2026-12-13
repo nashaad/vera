@@ -223,11 +223,11 @@ A session may make exactly `--max-tool-calls` calls. A reply whose calls would
 pass the maximum has none of its calls run, and those calls are not counted.
 
 Spend is checked after each model reply, so the last reply can go past the
-ceiling. Once spend reaches the ceiling, no further tool calls or model requests
-are made.
+ceiling. That reply's tool calls are not run, and no further model requests are
+made.
 
-In a foreground subagent, the reply that passes a limit still has its tool calls
-run. Its next model request is then refused.
+A foreground subagent is the one exception to both rules. The tool calls in the
+reply that passes a limit still run there, and its next model request is refused.
 
 Once a total is reached, later prompts are refused. A new session is needed.
 
