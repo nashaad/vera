@@ -117,6 +117,7 @@ function scriptFor(body: Record<string, any>, paths: Paths): string[] {
             });
             case "call_fg": return toolCall("call_async", "async_subagent", {
                 description: "E2E scout background: write bg-denied.txt outside the roots.",
+                agent: "scout",
             });
             default: return finalText("Done.");
         }
@@ -334,7 +335,8 @@ async function main(): Promise<number> {
         }
         const fgFinished = finishedFor("call_fg");
         check("tool_finished.agentName (subagent agent scout)", fgFinished?.agentName === "scout", fgFinished?.agentName ?? "absent");
-        check("task_notification arrives (background async_subagent)", notification !== undefined, notification === undefined ? "no task_notification" : `arrived; agentName ${notification.agentName ?? "absent"} (async_subagent names no agent, so none is expected)`);
+        check("task_notification arrives (background async_subagent)", notification !== undefined, notification === undefined ? "no task_notification" : "arrived");
+        check("task_notification.agentName (async_subagent agent scout)", notification?.agentName === "scout", notification?.agentName ?? "absent");
 
         console.log("-- questions and timeouts");
         const question = questions[0];

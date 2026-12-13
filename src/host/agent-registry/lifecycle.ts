@@ -342,6 +342,12 @@ export async function createWithKind(reg: AgentRegistry, options: CreateRegister
                 if (inherited.modelSettings !== undefined) {
                     await store.appendModelSettings(inherited.modelSettings);
                 }
+                if (inherited.selectedAgent !== undefined) {
+                    await store.appendSelectedAgent(
+                        inherited.selectedAgent.name,
+                        inherited.selectedAgent,
+                    );
+                }
             }
             reg.requireOpen();
             const agent = await reg.start(

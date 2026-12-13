@@ -839,6 +839,8 @@ export interface InheritedAgentSettings {
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
     readonly unattended?: SessionUnattended;
+    // Already narrowed by the parent.
+    readonly selectedAgent?: AgentSnapshot;
 }
 
 export function samePair(

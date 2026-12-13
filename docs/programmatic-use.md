@@ -223,10 +223,9 @@ to the same tool. A call that is denied never starts, so it has neither
 `tool_started` nor `tool_finished`; when it needed an approval, the
 `ui_request` carries its ID as `request.toolCall.id`. `truncation` is set when a tool output was shortened, as
 described under [Long tool output](#long-tool-output). `agentName` is the name
-of the agent definition a subagent ran as. A foreground `subagent` result
-carries it when the call named an agent. A background result carries it only
-when the child session has a named agent selected, which `async_subagent` does
-not do, so its `task_notification` has no `agentName`.
+of the agent definition a subagent ran as. The `tool_finished` of a `subagent`
+call and the `task_notification` of an `async_subagent` child carry it when the
+call named an agent.
 
 ### Resume a session
 

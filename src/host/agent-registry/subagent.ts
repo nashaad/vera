@@ -6,6 +6,7 @@ import { InboundCommandRouter } from "../../engine/inbound-command-router.ts";
 import { createModelFailureRecorder } from "../../engine/model-failure-recorder.ts";
 import type { RunHeadlessLoopData, RunHeadlessLoopServices } from "../../engine/loop-services.ts";
 import { isOneshotReplyUpdate, isSessionNameReplyUpdate, isTimelineReplyUpdate, isToolApprovalUiRequestUpdate, type AgentUpdate, type ToolApprovalUiRequestUpdate } from "../../engine/protocol.ts";
+import { subagentAssignmentPolicy } from "../../engine/subagent-assignment.ts";
 import { resolveSpawnModelChoice, subagentModelBoundary, type MissingSubagentConfigurationRequest, type SpawnModelResolution, type SubagentPoolPolicy } from "../../engine/subagent.ts";
 import type { EngineCommand } from "../../engine/timeline-control.ts";
 import { SessionStore } from "../../store/session-store.ts";
@@ -14,6 +15,7 @@ import { asyncSubagentStartedText } from "../../tools/subagent-started.ts";
 import type { ApplyToolEffect, CloseSubagentEffect, MessageSubagentEffect, NotifyParentEffect, RegisteredTool, SpawnAsyncSubagentEffect, ToolEffectContext, ToolOutput } from "../../tools/types.ts";
 import { HOST_OWNED_COMMANDS, ReportedWorkerFailure, WorkerCapReachedError, cancelledSubagentConfiguration, defaultConcurrentWorkerCap, loopStateOf, requestedSubagentLabel, subagentResolutionLabel, unavailableSubagentConfiguration, workerExtensionsEnabled, workerOutcomeDetail } from "./helpers.ts";
 import { pushedStateKey } from "./pushed-state.ts";
+import { resolveBackgroundSpawnAgent } from "./spawn-agent.ts";
 import { CHILD_TOOL_APPROVAL_TIMEOUT_MS, closeSubagentOutput, type PendingSubagentConfigurationBatch, type PendingSubagentLaunch, type RegisteredAgentEntry, type SessionBlockControl } from "./support.ts";
 import { recordDeliveryAndNotify } from "../delivery-notifier.ts";
 import { ResidentAgent, SessionBlockedError, type AgentAttachment } from "../resident-agent.ts";
@@ -636,9 +638,18 @@ export async function spawnAsyncSubagent(reg: AgentRegistry, parentStore: Sessio
         let resolved: SpawnModelResolution;
         let child: ResidentAgent;
         try {
+            const named = effect.agent === undefined
+                ? undefined
+                : await resolveBackgroundSpawnAgent(reg, parentStore.header.cwd, effect.agent, context);
+            if (named?.ok === false) {
+                return { kind: "output", output: named.error, isError: true };
+            }
+            const assignment = named?.snapshot.subagentAssignment;
+            const agentDefault = effect.model === undefined ? named?.defaultModel : undefined;
             policy = reg.options.readPolicy === undefined
                 ? { allowSelf: true }
                 : reg.options.readPolicy(parentStore.header.cwd);
+            policy = subagentAssignmentPolicy(policy, assignment) ?? policy;
             resolved = resolveSpawnModelChoice(
                 effect,
                 context,
@@ -647,8 +658,9 @@ export async function spawnAsyncSubagent(reg: AgentRegistry, parentStore: Sessio
                     : () => reg.options.readPool?.(parentStore.header.cwd) ?? [],
                 reg.options.subagentModel,
                 policy,
+                agentDefault,
             );
-            if (!resolved.ok && resolved.reason === "configuration_required") {
+            if (!resolved.ok && resolved.reason === "configuration_required" && assignment === undefined) {
                 const entry = reg.agents.get(parentStore.header.id);
                 if (entry !== undefined) {
                     resolved = await reg.requestMissingSubagentConfiguration(
@@ -661,6 +673,7 @@ export async function spawnAsyncSubagent(reg: AgentRegistry, parentStore: Sessio
                             ...(effect.reasoningEffort === undefined ? {} : {
                                 reasoningEffort: effect.reasoningEffort,
                             }),
+                            ...(agentDefault === undefined ? {} : { agentDefault }),
                         },
                         context,
                         signal,
@@ -671,7 +684,17 @@ export async function spawnAsyncSubagent(reg: AgentRegistry, parentStore: Sessio
                 }
             }
             if (!resolved.ok) {
-                return { kind: "output", output: resolved.error, isError: true };
+                return {
+                    kind: "output",
+                    output: assignment === undefined
+                        ? resolved.error
+                        : `Cannot start ${effect.agent} on Defaults -> ${assignment}: ${
+                            resolved.reason === "configuration_required"
+                                ? "no selectable models are assigned. Configure this assignment in /defaults."
+                                : resolved.error
+                        }`,
+                    isError: true,
+                };
             }
             if (signal.aborted) {
                 const cancelled = cancelledSubagentConfiguration();
@@ -695,7 +718,8 @@ export async function spawnAsyncSubagent(reg: AgentRegistry, parentStore: Sessio
                 },
                 "background",
                 {
-                    approvalMode: context.approvalMode,
+                    approvalMode: named?.approvalMode ?? context.approvalMode,
+                    ...(named === undefined ? {} : { selectedAgent: named.snapshot }),
                     parentId: parentStore.header.id,
                     ...(parentStore.header.writeRoots === undefined
                         ? {}

@@ -9,6 +9,7 @@ import type { PluginCatalog } from "../../plugins/catalog.ts";
 import type { ModelTurnSettings } from "../../engine/model-settings.ts";
 import { PermissionModeSyncError } from "../../engine/inbound-command-router.ts";
 import { BUILT_IN_PERMISSION_MODE_NAMES, builtInPermissionMode, isApprovalMode, type ApprovalMode } from "../../engine/permissions.ts";
+import { narrowAgainstParent } from "../../engine/subagent.ts";
 import { decideSkillInvocation, loadSkillCommandCatalog, type SkillCommandCatalog, type SkillInvocationDecision } from "../../skills/commands.ts";
 import { sessionIsSubagent } from "../../store/session-store.ts";
 import { delegationAllows } from "./helpers.ts";
@@ -76,9 +77,12 @@ export async function leaveAgentThatForbidsAccess(reg: AgentRegistry, entry: Reg
     }
 
 export function selectedAgentDefaultPair(reg: AgentRegistry, entry: RegisteredAgentEntry): ModelTurnSettings | undefined {
-        const pair = entry.selectedAgent?.defaultPair;
+        return pooledDefaultPair(reg, entry.store.header.cwd, entry.selectedAgent?.defaultPair);
+    }
+
+export function pooledDefaultPair(reg: AgentRegistry, cwd: string, pair: AgentDefinition["defaultPair"]): ModelTurnSettings | undefined {
         if (pair === undefined) return undefined;
-        const pooled = reg.options.readPool?.(entry.store.header.cwd) ?? [];
+        const pooled = reg.options.readPool?.(cwd) ?? [];
         const pooledEntry = pooled.find((candidate) =>
             candidate.poolName === pair.name
         );
@@ -363,7 +367,11 @@ export async function reconcileResumedSelectedAgent(reg: AgentRegistry, entry: R
                 });
                 return;
             }
-            const current = resolveAgentSnapshot(found.definition);
+            const resolved = resolveAgentSnapshot(found.definition);
+            // A delegated child's record holds the parent's limits; the definition alone does not.
+            const current = entry.store.header.delegation === undefined
+                ? resolved
+                : narrowAgainstParent(resolved, recorded);
             const access = await narrowResumedAccess(reg, entry, current);
             if (access.kind === "no_allowed_mode") {
                 entry.selectedAgent = undefined;

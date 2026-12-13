@@ -20,6 +20,17 @@ test("async_subagent returns a serializable spawn effect", async () => {
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
 });
 
+test("async_subagent passes the named agent on", async () => {
+    const run = (agent: unknown) => asyncSubagentTool.execute(
+        { description: "Run the integration tests", agent },
+        new ToolRuntime("/workspace"),
+        new AbortController().signal,
+    );
+
+    expect(await run("scout")).toMatchObject({ effect: { agent: "scout" } });
+    expect(await run("")).not.toHaveProperty("effect.agent");
+});
+
 test("async_subagent requires a description", async () => {
     expect(asyncSubagentTool.execute(
         {},
