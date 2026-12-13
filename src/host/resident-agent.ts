@@ -32,8 +32,10 @@ import {
     isSessionNameReplyUpdate,
     isOneshotReplyUpdate,
 } from "../engine/protocol.ts";
-import type { EngineEvent, UiRequest } from "../engine/events.ts";
+import type { EngineEvent, UiRequest, UiResponse } from "../engine/events.ts";
 import { EngineUpdateFacts } from "./update-facts.ts";
+import { UnattendedAnswers } from "./unattended.ts";
+import type { SessionUnattended } from "../store/session-unattended.ts";
 import { PromptRequestIds } from "./prompt-request-ids.ts";
 import type { MessageChannel } from "../engine/message-channel.ts";
 import {
@@ -120,6 +122,8 @@ export interface ResidentAgentOptions {
     /** Returns the refusal text while the session is blocked; read at each turn start. */
     readonly turnStartRefusal?: () => string | undefined;
     readonly onSessionUsed?: () => void;
+    /** Set for a session with nobody to answer. Its requests are answered here, never left open. */
+    readonly unattended?: SessionUnattended;
 }
 
 const SESSION_FACT_UPDATES: ReadonlySet<AgentUpdate["type"]> = new Set([
@@ -207,6 +211,7 @@ export class ResidentAgent {
     private haltClearsOnTurnFinish = false;
     private readonly maxPendingCommands: number;
     private readonly createAttachmentId: () => string;
+    private readonly unattendedAnswers: UnattendedAnswers | undefined;
 
     constructor(
         id: string,
@@ -220,6 +225,9 @@ export class ResidentAgent {
             "maximum pending commands",
         );
         this.createAttachmentId = options.createAttachmentId ?? randomUUID;
+        this.unattendedAnswers = options.unattended === undefined
+            ? undefined
+            : new UnattendedAnswers(options.unattended, (requestId, response) => this.answerUnattended(requestId, response));
         this.engine = {
             send: (update): void => this.broadcast(update),
             receive: (signal): Promise<EngineCommand> => {
@@ -625,6 +633,14 @@ export class ResidentAgent {
         this.closeWithError(new ResidentAgentClosedError(), true);
     }
 
+    private answerUnattended(requestId: string, response: UiResponse): void {
+        if (this.isClosed || this.terminalFailure !== undefined) return;
+        this.inbound.push({
+            command: { type: "ui_response", requestId, response },
+            countsTowardLimit: false,
+        });
+    }
+
     // Cancels the running turn only; queued prompts stay queued.
     abort(): void {
         if (this.isClosed || this.terminalFailure !== undefined) return;
@@ -645,6 +661,7 @@ export class ResidentAgent {
             seq: this.lastSequence + 1,
         } as const;
         this.broadcast(failure);
+        this.unattendedAnswers?.clear();
         this.terminalFailure = failure;
         this.notifyRunStateChanged();
         const error = new ResidentAgentClosedError();
@@ -682,6 +699,7 @@ export class ResidentAgent {
             });
         }
         this.isClosed = true;
+        this.unattendedAnswers?.clear();
         this.pendingCommandCount = 0;
         this.inbound.fail(error);
         for (const outgoing of this.attachments.values()) {
@@ -746,6 +764,10 @@ export class ResidentAgent {
             ? cloneHistory(this.latestPage(update))
             : clone(update);
         if (snapshot.type !== "history") snapshot = this.engineFacts.annotate(snapshot) as typeof snapshot;
+        if (snapshot.type === "ui_request" && this.unattendedAnswers !== undefined) {
+            // timeoutMs is host-added; the engine types do not declare it.
+            snapshot = { ...snapshot, timeoutMs: this.unattendedAnswers.waitMs(snapshot.request) } as unknown as typeof snapshot;
+        }
         if (snapshot.type === "turn_finished") {
             snapshot = { ...snapshot, ...this.requestIds.finishTurn() };
         } else if (snapshot.type === "user_prompt") {
@@ -881,6 +903,10 @@ export class ResidentAgent {
             } else {
                 outgoing.push(clone(outgoingUpdate));
             }
+        }
+        if (this.unattendedAnswers !== undefined) {
+            if (snapshot.type === "ui_request") this.unattendedAnswers.open(snapshot.requestId, snapshot.request);
+            else if (snapshot.type === "ui_request_closed") this.unattendedAnswers.close(snapshot.requestId);
         }
         if (
             (this.currentStatus !== previousStatus || pendingPromptChanged)

@@ -35,6 +35,7 @@ export interface AttachmentFactFilter {
     readonly toolCallIds: boolean;
     readonly toolTruncation: boolean;
     readonly subagentName: boolean;
+    readonly unattended: boolean;
 }
 
 export interface AttachmentFilter {
@@ -61,6 +62,9 @@ function withNegotiatedFacts(update: AgentUpdate, facts: AttachmentFactFilter): 
             ...(facts.toolTruncation ? [] : ["truncation"]),
             ...(facts.subagentName ? [] : ["agentName"]),
         ]);
+    }
+    if (update.type === "ui_request") {
+        return facts.unattended ? update : withoutFields(update, ["timeoutMs"]);
     }
     if (update.type === "turn_finished") {
         return facts.turnResult

@@ -6,6 +6,11 @@ import {
     isToolPresentation,
     isTurnTiming,
 } from "../model/types.ts";
+import {
+    copySessionUnattended,
+    isSessionUnattended,
+    type SessionUnattended,
+} from "./session-unattended.ts";
 import { randomUUID } from "node:crypto";
 import { scanSessionLines, readSessionLine, SESSION_SCAN_CHUNK_BYTES } from "./session-lines.ts";
 import { SessionRecordIndex, type SessionCompactionAnchor } from "./session-record-index.ts";
@@ -121,6 +126,8 @@ export interface SessionHeader {
     // Canonical absolute directories; fixed at creation.
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
+    // Fixed at creation. Children inherit it, so a subagent never waits for an answer either.
+    readonly unattended?: SessionUnattended;
 }
 
 export function sessionIsSubagent(header: SessionHeader): boolean {
@@ -424,6 +431,7 @@ export interface CreateSessionStoreOptions {
     readonly importedFrom?: SessionImportProvenance;
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
+    readonly unattended?: SessionUnattended;
     readonly projectRole?: SessionProjectRole | null;
     readonly deferFile?: boolean;
     readonly now?: () => Date;
@@ -441,6 +449,7 @@ export interface SessionCreationMetadata {
     readonly delegation?: SessionDelegation;
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
+    readonly unattended?: SessionUnattended;
 }
 
 export interface OpenSessionStoreOptions {
@@ -883,6 +892,9 @@ export class SessionStore {
             ...(options.readRoots === undefined || options.readRoots.length === 0
                 ? {}
                 : { readRoots: validSessionRoots(options.readRoots, "read") }),
+            ...(options.unattended === undefined
+                ? {}
+                : { unattended: validSessionUnattended(options.unattended) }),
         };
 
         await mkdir(dirname(path), { recursive: true, mode: 0o700 });
@@ -4726,6 +4738,8 @@ export function parseHeaderRecord(
             && !isSessionRoots(value.writeRoots))
         || (value.readRoots !== undefined
             && !isSessionRoots(value.readRoots))
+        || (value.unattended !== undefined
+            && !isSessionUnattended(value.unattended))
     ) {
         throw invalidSession(path, "line 1 is not a valid session header");
     }
@@ -4774,6 +4788,13 @@ function headerFromRecord(value: Record<string, unknown>): SessionHeader {
             ? { projectRole }
             : {}),
     };
+}
+
+function validSessionUnattended(value: SessionUnattended): SessionUnattended {
+    if (!isSessionUnattended(value)) {
+        throw new Error("Cannot create a session with an invalid unattended setting");
+    }
+    return copySessionUnattended(value);
 }
 
 function validSessionRoots(

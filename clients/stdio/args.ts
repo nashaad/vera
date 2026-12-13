@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { isApprovalMode } from "../../src/sdk/permissions.ts";
 import { isStartupProfile, type StartupProfile } from "../../src/startup-profile.ts";
+import { MAX_UNATTENDED_ANSWER_TIMEOUT_MS } from "../../src/store/session-unattended.ts";
 
 export interface StdioCreateTarget {
     readonly type: "create";
@@ -15,6 +16,7 @@ export interface StdioCreateTarget {
     readonly agent?: string;
     readonly model?: string;
     readonly effort?: string;
+    readonly unattended?: { readonly answerTimeoutMs?: number };
 }
 
 export interface StdioAttachTarget {
@@ -52,6 +54,7 @@ const SINGLE_VALUE_FLAGS = [
     "--home",
     "--attach",
     "--resume",
+    "--answer-timeout",
 ] as const;
 
 const ROOT_FLAGS = ["--write-root", "--read-root"] as const;
@@ -66,6 +69,8 @@ const CREATE_ONLY_FLAGS = [
     "--effort",
     "--write-root",
     "--read-root",
+    "--unattended",
+    "--answer-timeout",
 ] as const;
 
 type SingleValueFlag = (typeof SINGLE_VALUE_FLAGS)[number];
@@ -74,6 +79,7 @@ type RootFlag = (typeof ROOT_FLAGS)[number];
 interface Collected {
     readonly singles: Map<SingleValueFlag, string>;
     readonly roots: Record<RootFlag, string[]>;
+    unattended: boolean;
 }
 
 // Parses `vera stdio ...`. Every error names the flag at fault.
@@ -84,11 +90,12 @@ export function parseStdioCommand(
     const collected: Collected = {
         singles: new Map(),
         roots: { "--write-root": [], "--read-root": [] },
+        unattended: false,
     };
     const error = collectFlags(args.slice(1), collected);
     if (error !== undefined) return { ok: false, error };
 
-    const { singles, roots } = collected;
+    const { singles, roots, unattended } = collected;
     const attach = singles.get("--attach");
     const resume = singles.get("--resume");
     if (attach !== undefined && resume !== undefined) {
@@ -102,8 +109,11 @@ export function parseStdioCommand(
     const homePart = home === undefined ? {} : { home };
 
     if (attach !== undefined || resume !== undefined) {
-        const offending = [...singles.keys(), ...collectedRootFlags(roots)]
-            .find((flag) => (CREATE_ONLY_FLAGS as readonly string[]).includes(flag));
+        const offending = [
+            ...singles.keys(),
+            ...collectedRootFlags(roots),
+            ...(unattended ? ["--unattended"] : []),
+        ].find((flag) => (CREATE_ONLY_FLAGS as readonly string[]).includes(flag));
         if (offending !== undefined) {
             return fail(`${offending} only applies to a new session and cannot be used with ${attach === undefined ? "--resume" : "--attach"}.`);
         }
@@ -113,7 +123,7 @@ export function parseStdioCommand(
         return { ok: true, parsed: { target, ...homePart } };
     }
 
-    const create = createTarget(singles, roots, cwd);
+    const create = createTarget(singles, roots, unattended, cwd);
     if (!create.ok) return create;
     return { ok: true, parsed: { target: create.target, ...homePart } };
 }
@@ -121,6 +131,11 @@ export function parseStdioCommand(
 function collectFlags(rest: readonly string[], out: Collected): string | undefined {
     for (let index = 0; index < rest.length; index += 1) {
         const flag = rest[index]!;
+        if (flag === "--unattended") {
+            if (out.unattended) return "--unattended can be given only once.";
+            out.unattended = true;
+            continue;
+        }
         const isSingle = (SINGLE_VALUE_FLAGS as readonly string[]).includes(flag);
         const isRoot = (ROOT_FLAGS as readonly string[]).includes(flag);
         if (!isSingle && !isRoot) {
@@ -148,6 +163,7 @@ function collectFlags(rest: readonly string[], out: Collected): string | undefin
 function createTarget(
     singles: Map<SingleValueFlag, string>,
     roots: Record<RootFlag, string[]>,
+    unattended: boolean,
     cwd: string,
 ): { readonly ok: true; readonly target: StdioCreateTarget } | { readonly ok: false; readonly error: string } {
     const permission = singles.get("--permission-mode");
@@ -172,6 +188,14 @@ function createTarget(
     const agent = singles.get("--agent");
     const model = singles.get("--model");
     const effort = singles.get("--effort");
+    const answerTimeout = singles.get("--answer-timeout");
+    if (answerTimeout !== undefined && !unattended) {
+        return fail("--answer-timeout needs --unattended.");
+    }
+    const answerTimeoutMs = answerTimeout === undefined ? undefined : parseAnswerTimeout(answerTimeout);
+    if (answerTimeoutMs === null) {
+        return fail(`--answer-timeout must be a whole number of seconds from 1 to ${MAX_ANSWER_TIMEOUT_SECONDS}, not ${answerTimeout}.`);
+    }
     return {
         ok: true,
         target: {
@@ -185,8 +209,21 @@ function createTarget(
             ...(agent === undefined ? {} : { agent }),
             ...(model === undefined ? {} : { model }),
             ...(effort === undefined ? {} : { effort }),
+            ...(unattended
+                ? { unattended: answerTimeoutMs === undefined ? {} : { answerTimeoutMs } }
+                : {}),
         },
     };
+}
+
+const MAX_ANSWER_TIMEOUT_SECONDS = MAX_UNATTENDED_ANSWER_TIMEOUT_MS / 1000;
+
+// Returns null for a value that is not a whole number of seconds in range.
+function parseAnswerTimeout(value: string): number | null {
+    if (!/^\d+$/.test(value)) return null;
+    const seconds = Number(value);
+    if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > MAX_ANSWER_TIMEOUT_SECONDS) return null;
+    return seconds * 1000;
 }
 
 function collectedRootFlags(roots: Record<RootFlag, string[]>): string[] {

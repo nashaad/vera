@@ -2,6 +2,7 @@ import { stdin, stdout } from "node:process";
 
 import {
     HOST_CAPABILITY_AGENT_CREATE_OPTIONS,
+    HOST_CAPABILITY_SESSION_UNATTENDED,
     STDIO_CAPABILITIES,
 } from "../../src/host/capabilities.ts";
 import { listAgentsThroughHost } from "../../src/host/agent-list-client.ts";
@@ -75,6 +76,11 @@ async function resolveAgent(
                 agent: target.agent,
                 model: target.model,
                 effort: target.effort,
+                unattended: target.unattended === undefined
+                    ? undefined
+                    : target.unattended.answerTimeoutMs === undefined
+                        ? {}
+                        : { answer_timeout_ms: target.unattended.answerTimeoutMs },
             },
         );
     }
@@ -104,8 +110,12 @@ async function requireCreateOptions(
     if (target.agent !== undefined) flags.push("--agent");
     if (target.model !== undefined) flags.push("--model");
     if (target.effort !== undefined) flags.push("--effort");
-    if (flags.length === 0) return;
+    if (flags.length === 0 && target.unattended === undefined) return;
     const identity = await requestHostIdentity(socketPath);
-    if (identity?.capabilities?.includes(HOST_CAPABILITY_AGENT_CREATE_OPTIONS) === true) return;
-    throw new Error(`The running Vera host does not support ${flags.join(", ")}. Update Vera and restart the host.`);
+    if (flags.length > 0 && identity?.capabilities?.includes(HOST_CAPABILITY_AGENT_CREATE_OPTIONS) !== true) {
+        throw new Error(`The running Vera host does not support ${flags.join(", ")}. Update Vera and restart the host.`);
+    }
+    if (target.unattended !== undefined && identity?.capabilities?.includes(HOST_CAPABILITY_SESSION_UNATTENDED) !== true) {
+        throw new Error("The running Vera host does not support --unattended. Update Vera and restart the host.");
+    }
 }

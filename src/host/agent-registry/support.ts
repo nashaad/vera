@@ -146,6 +146,7 @@ import {
     type SessionDelegation,
     type SessionSettingOrigin,
 } from "../../store/session-store.ts";
+import type { SessionUnattended } from "../../store/session-unattended.ts";
 import type { SessionProjectRole } from "../../store/session-metadata.ts";
 import {
     findCatalogAgent,
@@ -527,6 +528,8 @@ export interface CreateRegisteredAgentOptions {
     readonly writeRoots?: readonly string[];
     /** Absolute directories the session may read as if they were inside its workspace. Fixed at creation. */
     readonly readRoots?: readonly string[];
+    /** Set for a session with nobody to answer its questions. Fixed at creation. */
+    readonly unattended?: SessionUnattended;
     /** The mode this agent starts in, when it must not be the host default. It is written to the session like any other approval-mode change, so a client that resumes the session later… */
     readonly approvalMode?: ApprovalMode;
 }
@@ -835,6 +838,7 @@ export interface InheritedAgentSettings {
     // Copied from the parent header; the child does not revalidate the directories.
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
+    readonly unattended?: SessionUnattended;
 }
 
 export function samePair(

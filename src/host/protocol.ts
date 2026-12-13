@@ -33,6 +33,7 @@ import type {
 import { isApprovalMode } from "../sdk/permissions.ts";
 import type { ScheduleOperation } from "../scheduler/types.ts";
 import { parseHostCapabilities } from "./capabilities.ts";
+import { copyCreateAgentUnattended, isCreateAgentUnattended, type CreateAgentUnattended } from "./unattended.ts";
 import { parseArcRequest, type ArcRequest, type ArcResult, type ArcFailed } from "./arc-wire.ts";
 import type { WorkIndexSnapshot } from "./work-index.ts";
 import type { BackgroundCommandRequest, BackgroundCommandResult } from "./background-commands.ts";
@@ -482,6 +483,8 @@ export interface CreateAgentRequest {
     // Library name or provider/model, applied after the agent's default pair.
     readonly model?: string;
     readonly effort?: string;
+    // Set for a session with nobody to answer its questions. Fixed for the life of the session.
+    readonly unattended?: CreateAgentUnattended;
 }
 
 export interface StartProjectCoordinatorRequest {
@@ -1917,6 +1920,7 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
         && (value.agent === undefined || isNonEmptyString(value.agent))
         && (value.model === undefined || isNonEmptyString(value.model))
         && (value.effort === undefined || isNonEmptyString(value.effort))
+        && (value.unattended === undefined || isCreateAgentUnattended(value.unattended))
     ) {
         return {
             type: "create_agent",
@@ -1942,6 +1946,9 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             ...(value.agent === undefined ? {} : { agent: value.agent as string }),
             ...(value.model === undefined ? {} : { model: value.model as string }),
             ...(value.effort === undefined ? {} : { effort: value.effort as string }),
+            ...(value.unattended === undefined
+                ? {}
+                : { unattended: copyCreateAgentUnattended(value.unattended as CreateAgentUnattended) }),
         };
     }
     if (

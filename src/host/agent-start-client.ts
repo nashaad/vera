@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 
+import type { CreateAgentUnattended } from "./unattended.ts";
 import { connectHost } from "./connection.ts";
 import type { UserMessage } from "../model/types.ts";
 import type { StartupProfile } from "../startup-profile.ts";
@@ -65,6 +66,7 @@ export interface AgentStartOptions extends AgentStartRoots {
     readonly agent?: string | undefined;
     readonly model?: string | undefined;
     readonly effort?: string | undefined;
+    readonly unattended?: CreateAgentUnattended | undefined;
 }
 
 export function createAgentThroughHost(
@@ -76,7 +78,7 @@ export function createAgentThroughHost(
     notesOffer?: boolean,
     options: AgentStartOptions = {},
 ): Promise<ReadyAgent> {
-    const { writeRoots, readRoots, agent, model, effort } = options;
+    const { writeRoots, readRoots, agent, model, effort, unattended } = options;
     return requestAgentStart(socketPath, {
         type: "create_agent",
         ...(workspace === undefined ? {} : { workspace }),
@@ -97,6 +99,7 @@ export function createAgentThroughHost(
         ...(agent === undefined ? {} : { agent }),
         ...(model === undefined ? {} : { model }),
         ...(effort === undefined ? {} : { effort }),
+        ...(unattended === undefined ? {} : { unattended }),
     });
 }
 
@@ -272,6 +275,7 @@ interface CreateAgentMessage {
     readonly agent?: string;
     readonly model?: string;
     readonly effort?: string;
+    readonly unattended?: CreateAgentUnattended;
 }
 
 interface ResumeAgentMessage {

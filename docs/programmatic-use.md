@@ -111,6 +111,24 @@ message shape, with omitted fields shown as ellipses:
 {"type":"ui_response","requestId":"...","response":{...}}
 ```
 
+A session started with `--unattended` has nobody to answer its requests, so the
+host answers them itself. A `user_question` is cancelled, a `tool_approval` is
+denied, and a `configuration_required` is answered `unavailable`. With
+`--answer-timeout SECONDS`, the host waits that long for a client's answer first.
+A tool approval waits at most 60 seconds, the engine's own limit. Each
+`ui_request` then carries `timeoutMs`, the wait in milliseconds, when the
+attachment negotiated `session.unattended.v1`. Without a timeout, the answer
+is sent at once and `timeoutMs` is `0`. The setting is fixed when the session
+is created, kept on resume and branches, and passed to every subagent. Requests
+still appear as updates, so a client can log them.
+
+```text
+vera stdio --unattended --answer-timeout 30
+{"type":"prompt","content":"Find the treasure map, matey"}
+{"type":"ui_request","requestId":"...","request":{"type":"tool_approval",...},"timeoutMs":30000}
+{"type":"ui_request_closed","requestId":"..."}
+```
+
 The first message is `stdio_attached`; its `capabilities` list names the host
 features available through this attachment at attach time. To take a queued
 prompt back for editing, send `withdraw_queued_prompt` with a `requestId` only

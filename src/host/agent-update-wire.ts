@@ -533,18 +533,20 @@ function parseKnownAgentUpdate(
         if (
             typeof update.requestId !== "string"
             || update.requestId.length === 0
+            || (update.timeoutMs !== undefined && !isNonNegativeInteger(update.timeoutMs))
         ) {
             return undefined;
         }
+        const { timeoutMs: _timeoutMs, ...uiRequestKeys } = update;
         if (request?.type === "user_question") {
-            return hasExactKeys(update, ["type", "requestId", "request", "seq"])
+            return hasExactKeys(uiRequestKeys, ["type", "requestId", "request", "seq"])
                     && isUserQuestionRequest(request)
                 ? value as AgentUpdate
                 : undefined;
         }
         if (request?.type === "configuration_required") {
             const pendingAction = asRecord(request.pendingAction);
-            return hasExactKeys(update, ["type", "requestId", "request", "seq"])
+            return hasExactKeys(uiRequestKeys, ["type", "requestId", "request", "seq"])
                     && parseSettingsDestination(request.destination) !== undefined
                     && typeof request.reason === "string"
                     && request.reason.trim().length > 0

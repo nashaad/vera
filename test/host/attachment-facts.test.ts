@@ -16,8 +16,8 @@ const FULL_TURN_FINISHED = {
     finalText: "Done.", requestId: "r1", joinedRequestIds: ["r2"],
 } as unknown as AgentUpdate;
 
-const facts = (overrides: Partial<Record<"turnResult" | "toolCallIds" | "toolTruncation" | "subagentName", boolean>>) => ({
-    turnResult: false, toolCallIds: false, toolTruncation: false, subagentName: false,
+const facts = (overrides: Partial<Record<"turnResult" | "toolCallIds" | "toolTruncation" | "subagentName" | "unattended", boolean>>) => ({
+    turnResult: false, toolCallIds: false, toolTruncation: false, subagentName: false, unattended: false,
     ...overrides,
 });
 
@@ -63,6 +63,16 @@ test("tool_started loses toolCallId without the capability", async () => {
     expect(await received({ facts: facts({ toolCallIds: true }) }, update)).toMatchObject({ toolCallId: "call_1" });
 });
 
+test("ui_request keeps timeoutMs only for an attachment that negotiated the unattended capability", async () => {
+    const request = {
+        type: "ui_request", requestId: "req-1", seq: 1, timeoutMs: 1_000,
+        request: { type: "user_question", question: "Which map?", choices: [{ id: "a", label: "Alpha" }, { id: "b", label: "Beta" }] },
+    } as unknown as AgentUpdate;
+    expect(await received({ facts: facts({}) }, request)).not.toHaveProperty("timeoutMs");
+    expect(await received({ facts: facts({ toolCallIds: true }) }, request)).not.toHaveProperty("timeoutMs");
+    expect(await received({ facts: facts({ unattended: true }) }, request)).toMatchObject({ timeoutMs: 1_000 });
+});
+
 test("updates without host fields pass through unchanged", async () => {
     const plain = { type: "tool_finished", tool: "read", output: "x", isError: false, seq: 3 } as unknown as AgentUpdate;
     expect(await received({ facts: facts({}) }, plain)).toEqual(plain as unknown as Record<string, unknown>);
@@ -82,6 +92,26 @@ test("replayed updates lose host fields the attachment did not negotiate", async
         const negotiated = agent.attach(0, undefined, { facts: facts({ toolCallIds: true }) });
         await negotiated.receive();
         expect(await negotiated.receive()).toMatchObject({ type: "tool_finished", toolCallId: "call_1" });
+        negotiated.detach();
+    } finally {
+        agent.close();
+    }
+});
+
+test("replayed ui_request carries timeoutMs only to an attachment that negotiated the unattended capability", async () => {
+    const agent = new ResidentAgent("agent-unattended-facts", "/work/facts", { unattended: { answerTimeoutMs: 1_000 } });
+    try {
+        agent.engine.send({
+            type: "ui_request", requestId: "req-1", seq: 1,
+            request: { type: "user_question", questions: [{ id: "q1", question: "Which map?" }] },
+        } as unknown as Parameters<typeof agent.engine.send>[0]);
+        const bare = agent.attach(0, undefined, { facts: facts({}) });
+        await bare.receive();
+        expect(await bare.receive()).not.toHaveProperty("timeoutMs");
+        bare.detach();
+        const negotiated = agent.attach(0, undefined, { facts: facts({ unattended: true }) });
+        await negotiated.receive();
+        expect(await negotiated.receive()).toMatchObject({ type: "ui_request", requestId: "req-1", timeoutMs: 1_000 });
         negotiated.detach();
     } finally {
         agent.close();

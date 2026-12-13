@@ -997,6 +997,7 @@ export class AgentRegistry {
         let transferring = ownershipTransfer;
         const agent = new ResidentAgent(store.header.id, store.header.cwd, {
             ...(ephemeral ? {} : { sessionPath: store.path }),
+            ...(store.header.unattended === undefined ? {} : { unattended: store.header.unattended }),
             historyPageSource: (before) => historyPageFromStore(store, before),
             overviewSource: (request) => overviewFromStore(store, request),
             olderHistoryOnDisk: () => (store.activeEntries()[0]?.parentId ?? null) !== null,
@@ -1300,6 +1301,7 @@ export class AgentRegistry {
             ...(store.header.contextAssemblyMode === undefined
                     && store.header.writeRoots === undefined
                     && store.header.readRoots === undefined
+                    && store.header.unattended === undefined
                 ? {}
                 : {
                     sessionMetadata: {
@@ -1315,6 +1317,9 @@ export class AgentRegistry {
                         ...(store.header.readRoots === undefined
                             ? {}
                             : { readRoots: store.header.readRoots }),
+                        ...(store.header.unattended === undefined
+                            ? {}
+                            : { unattended: store.header.unattended }),
                     },
                 }),
             ...(this.options.readPool === undefined
