@@ -25,6 +25,7 @@ const BIG_FILE_BYTES = 80 * 1024;
 const TRUNCATION_CEILING_BYTES = 64 * 1024;
 const ANSWER_TIMEOUT_SECONDS = 2;
 const ANSWER_TIMEOUT_MS = ANSWER_TIMEOUT_SECONDS * 1000;
+const TIDE_MS = 8_000;
 const MARKER = "SCOUT-MARKER-7731";
 const EXPECTED_MODEL = "other-model";
 const EXPECTED_EFFORT = "low";
@@ -77,6 +78,11 @@ function finalText(content: string): string[] {
     return [chunk({ role: "assistant", content }, "stop")];
 }
 
+const USAGE = `data: ${JSON.stringify({
+    id: "e2e", object: "chat.completion.chunk", model: "stub-model", choices: [],
+    usage: { prompt_tokens: 1_000, completion_tokens: 10, total_tokens: 1_010 },
+})}`;
+
 function sse(chunks: string[]): Response {
     return new Response([...chunks, "data: [DONE]", ""].join("\n\n"), {
         headers: { "content-type": "text/event-stream" },
@@ -104,6 +110,10 @@ function scriptFor(body: Record<string, any>, paths: Paths): string[] {
     const toolId = lastTool?.tool_call_id as string | undefined;
     if (text([...messages].reverse().find((message) => message.role === "user") ?? {}).includes("E2E gold")) {
         return finalText('The count:\n```json\n{"gold":3}\n```');
+    }
+    if (first.includes("E2E tally")) {
+        const step = messages.filter((message) => message.role === "tool").length;
+        return [...toolCall(`call_tally_${step}`, "list", { path: paths.workspace }), USAGE];
     }
     if (first.includes("E2E main")) {
         switch (toolId) {
@@ -190,6 +200,7 @@ async function main(): Promise<number> {
             if (!new URL(request.url).pathname.endsWith("/chat/completions")) return new Response("not found", { status: 404 });
             const body = JSON.parse(await request.text()) as Frame;
             bodies.push(body);
+            if (userText(body.messages ?? []).includes("E2E tide")) await Bun.sleep(TIDE_MS);
             return sse(scriptFor(body, paths));
         },
     });
@@ -215,7 +226,7 @@ async function main(): Promise<number> {
         host = await startResidentHost({
             home, processWorker: true, processWorkerCount: 1, skipStartupDiscovery: true,
             config: {
-                schema_version: 1, provider: "stub", model: "stub-model", approval_mode: "auto", curated_models_url: "",
+                schema_version: 1, provider: "stub", model: "stub-model", approval_mode: "auto", curated_models_url: "", model_prices_url: "",
                 providers: { stub: { protocol: "openai-chat", base_url: `http://127.0.0.1:${stub.port}/v1`, credential: "none" } },
             },
         });
@@ -374,6 +385,38 @@ async function main(): Promise<number> {
             const resumeExit = await resumed.child.exited;
             check("resume process exit", resumeExit === 0, resumeExit === 0 ? "0" : `${resumeExit}: ${(await resumed.stderr()).trim()}`);
         }
+
+        console.log("-- session limits");
+        const tally = spawnStdio("tally", [
+            "--workspace", workspace, "--lifetime", "durable", "--home", home,
+            "--max-tool-calls", "2", "--max-spend", "5", "--turn-deadline", "60",
+        ]);
+        const tallied = await waitFor("tally stdio_attached", () => tally.frames.find((f) => f.type === "stdio_attached"), 30_000);
+        tally.send({ type: "prompt", content: "E2E tally: keep listing.", requestId: "req-tally-1" });
+        const capped = await waitFor("tally turn", () => tally.frames.find((f) => f.type === "turn_finished"), 30_000);
+        const ran = tally.frames.filter((f) => f.type === "tool_finished").length;
+        check("--max-tool-calls 2 runs two calls and withholds the third", ran === 2, ran);
+        check("turn_finished.limits (an unknown price does not stop the session)",
+            JSON.stringify(capped.limits) === '{"toolCalls":2,"spendUsd":0,"unpricedCalls":3,"reached":"max_tool_calls"}', capped.limits ?? "absent");
+        tally.closeInput();
+        await tally.child.exited;
+        const tallyAgain = spawnStdio("tally resume", ["--resume", tallied.session_path as string, "--home", home]);
+        await waitFor("resumed tally", () => tallyAgain.frames.find((f) => f.type === "stdio_attached"), 30_000);
+        tallyAgain.send({ type: "prompt", content: "E2E tally: once more.", requestId: "req-tally-2" });
+        const spent = await waitFor("tally prompt_rejected", () => tallyAgain.frames.find((f) => f.type === "prompt_rejected"), 30_000);
+        check("a resumed session past its limit refuses a prompt", spent.requestId === "req-tally-2" && String(spent.reason).includes("limit of 2 tool calls"), spent.reason ?? "absent");
+        tallyAgain.closeInput();
+        await tallyAgain.child.exited;
+
+        const tide = spawnStdio("tide", ["--workspace", workspace, "--home", home, "--turn-deadline", "1"]);
+        await waitFor("tide stdio_attached", () => tide.frames.find((f) => f.type === "stdio_attached"), 30_000);
+        tide.send({ type: "prompt", content: "E2E tide: wait for it.", requestId: "req-tide-1" });
+        const sentAt = Date.now();
+        const late = await waitFor("tide turn", () => tide.frames.find((f) => f.type === "turn_finished"), 30_000);
+        check("--turn-deadline 1 aborts the turn", late.outcome === "aborted" && late.limits?.reached === "turn_deadline" && late.at - sentAt < TIDE_MS,
+            { outcome: late.outcome, reached: late.limits?.reached, ms: late.at - sentAt });
+        tide.closeInput();
+        await tide.child.exited;
 
         console.log("-- home fallback");
         const fallbackDir = join(userHome, ".vera");
