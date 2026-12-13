@@ -398,7 +398,7 @@ export interface StartHostServerOptions {
     readonly createAgent?: (
         options: Pick<
             CreateRegisteredAgentOptions,
-            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title" | "projectRole"
+            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title" | "projectRole" | "model" | "effort"
         >,
     ) => Promise<Pick<ResidentAgent, "id" | "workspace">>;
     readonly startProjectCoordinator?: (
@@ -1021,7 +1021,7 @@ function receiveConnection(
     createAgent: (
         options: Pick<
             CreateRegisteredAgentOptions,
-            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots"
+            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "model" | "effort"
         >,
     ) => Promise<Pick<ResidentAgent, "id" | "workspace">>,
     startProjectCoordinator: StartHostServerOptions["startProjectCoordinator"],
@@ -2555,6 +2555,15 @@ function receiveConnection(
                 ...(request.read_roots === undefined
                     ? {}
                     : { readRoots: request.read_roots }),
+                ...(request.agent === undefined
+                    ? {}
+                    : { agentName: request.agent }),
+                ...(request.model === undefined
+                    ? {}
+                    : { model: request.model }),
+                ...(request.effort === undefined
+                    ? {}
+                    : { effort: request.effort }),
             }));
             return;
         }

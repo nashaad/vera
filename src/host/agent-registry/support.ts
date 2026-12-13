@@ -511,6 +511,10 @@ export interface CreateRegisteredAgentOptions {
     readonly agentName?: string;
     /** The session name to write, for sessions the host starts itself. */
     readonly title?: string;
+    /** Selected after agentName, so an explicit model wins over the agent's default pair. A library name or provider/model. */
+    readonly model?: string;
+    /** Selected after model. Refused when the model does not publish it. */
+    readonly effort?: string;
     /** Omitted for a chat: the session works in its own folder beside the session file. */
     readonly workspace?: string;
     readonly sessionPath?: string;

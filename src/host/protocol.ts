@@ -477,6 +477,11 @@ export interface CreateAgentRequest {
     readonly write_roots?: readonly string[];
     // Absolute directories the session may read as if they were inside its workspace. Fixed for the life of the session.
     readonly read_roots?: readonly string[];
+    // Library agent name, selected before model and effort.
+    readonly agent?: string;
+    // Library name or provider/model, applied after the agent's default pair.
+    readonly model?: string;
+    readonly effort?: string;
 }
 
 export interface StartProjectCoordinatorRequest {
@@ -1502,6 +1507,10 @@ function parseOptionalFolder(workspace: unknown): { readonly workspace?: string 
     return { workspace };
 }
 
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === "string" && value.length > 0;
+}
+
 function isCreateRequestRoots(value: unknown): value is readonly string[] {
     return Array.isArray(value)
         && value.length <= MAX_SESSION_ROOTS
@@ -1901,6 +1910,9 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             || isCreateRequestRoots(value.write_roots))
         && (value.read_roots === undefined
             || isCreateRequestRoots(value.read_roots))
+        && (value.agent === undefined || isNonEmptyString(value.agent))
+        && (value.model === undefined || isNonEmptyString(value.model))
+        && (value.effort === undefined || isNonEmptyString(value.effort))
     ) {
         return {
             type: "create_agent",
@@ -1923,6 +1935,9 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             ...(value.read_roots === undefined
                 ? {}
                 : { read_roots: value.read_roots as readonly string[] }),
+            ...(value.agent === undefined ? {} : { agent: value.agent as string }),
+            ...(value.model === undefined ? {} : { model: value.model as string }),
+            ...(value.effort === undefined ? {} : { effort: value.effort as string }),
         };
     }
     if (

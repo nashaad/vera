@@ -2,7 +2,7 @@ import { ToolHooks } from "../engine/hooks.ts";
 import { clearCutHaltWhenIdle } from "./cut-release.ts";
 import { modelSelectionCleared } from "./model-catalog-settings.ts";
 import { randomUUID } from "node:crypto";
-import { link, mkdir, mkdtemp, readdir, realpath, rm, rmdir, unlink } from "node:fs/promises";
+import { link, lstat, mkdir, mkdtemp, readdir, realpath, rm, rmdir, unlink } from "node:fs/promises";
 import { tmpdir, totalmem } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -12,6 +12,8 @@ import type { ContextualContributionContext, PromptContribution } from "../engin
 import type { PoolAdmissionVerdict } from "../engine/events.ts";
 import { BUILT_IN_PERMISSION_MODE_NAMES, type ApprovalMode } from "../engine/permissions.ts";
 import { ProviderUnavailableError, UserFacingError } from "../user-facing-error.ts";
+import { applyCreateModelRequest } from "./agent-registry/create-model.ts";
+import { chatFolderPath } from "../store/chat-folder.ts";
 import { isModelReasoningEffort, startingReasoningEffort, type ModelSettingsPatch, type ModelTurnSettings, type OverrideSettingsPatch } from "../engine/model-settings.ts";
 import type { EffectiveCatalogOptions } from "../model/catalog.ts";
 import { runHeadlessLoop } from "../engine/run-turn.ts";
@@ -206,22 +208,41 @@ export class AgentRegistry {
     async create(
         options: CreateRegisteredAgentOptions,
     ): Promise<ResidentAgent> {
-        const agent = await registryLifecycle.create(this, options);
+        const id = options.id ?? randomUUID();
+        const path = options.ephemeral === true
+            ? undefined
+            : options.sessionPath ?? this.options.sessionPathForId?.(id) ?? defaultSessionPath(id);
+        // Read before the create: a folder that was already there is not this create's to remove.
+        const ownsFolder = path !== undefined
+            && options.workspace === undefined
+            && !(await pathExists(chatFolderPath(path)));
+        const agent = await registryLifecycle.create(this, { ...options, id });
         try {
             if (options.agentName !== undefined) {
                 const selected = await this.applySelectedAgent(agent.id, options.agentName);
                 if (selected === undefined) {
-                    throw new UserFacingError("The session agent is unavailable.");
+                    throw new UserFacingError(`Agent "${options.agentName}" was not found.`);
                 }
+            }
+            if (options.model !== undefined || options.effort !== undefined) {
+                await applyCreateModelRequest(this, agent.id, options);
             }
             if (options.title !== undefined) {
                 await this.updateSessionName(agent.id, options.title);
             }
         } catch (error) {
             await this.closeAgent(agent.id).catch(() => undefined);
+            if (path !== undefined) await this.discardUnpromptedSession(path, ownsFolder);
             throw error;
         }
         return agent;
+    }
+
+    // A failed create has never run a prompt. SessionStore.create refuses an existing file, so the file
+    // here is the one this create wrote. A chat folder is removed only when this create made it and it is empty.
+    private async discardUnpromptedSession(path: string, ownsFolder: boolean): Promise<void> {
+        await rm(path, { force: true }).catch(() => undefined);
+        if (ownsFolder) await rmdir(chatFolderPath(path)).catch(() => undefined);
     }
 
     async closeAgent(
@@ -2093,4 +2114,14 @@ function publishExtensionConfigChange(
         key: EXTENSION_CONFIG_NOTICE_KEY,
         text: extensionConfigNoticeText(change),
     });
+}
+
+async function pathExists(path: string): Promise<boolean> {
+    try {
+        await lstat(path);
+        return true;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+        throw error;
+    }
 }

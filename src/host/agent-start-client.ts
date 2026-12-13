@@ -60,6 +60,13 @@ export interface AgentStartRoots {
     readonly readRoots?: readonly string[] | undefined;
 }
 
+// The host drops agent, model and effort unless it offers agent.create-options.v1.
+export interface AgentStartOptions extends AgentStartRoots {
+    readonly agent?: string | undefined;
+    readonly model?: string | undefined;
+    readonly effort?: string | undefined;
+}
+
 export function createAgentThroughHost(
     socketPath: string,
     workspace: string | undefined,
@@ -67,9 +74,9 @@ export function createAgentThroughHost(
     lifetime?: "ephemeral" | "durable",
     startupProfile: StartupProfile = "default",
     notesOffer?: boolean,
-    roots: AgentStartRoots = {},
+    options: AgentStartOptions = {},
 ): Promise<ReadyAgent> {
-    const { writeRoots, readRoots } = roots;
+    const { writeRoots, readRoots, agent, model, effort } = options;
     return requestAgentStart(socketPath, {
         type: "create_agent",
         ...(workspace === undefined ? {} : { workspace }),
@@ -87,6 +94,9 @@ export function createAgentThroughHost(
         ...(readRoots === undefined || readRoots.length === 0
             ? {}
             : { read_roots: readRoots }),
+        ...(agent === undefined ? {} : { agent }),
+        ...(model === undefined ? {} : { model }),
+        ...(effort === undefined ? {} : { effort }),
     });
 }
 
@@ -259,6 +269,9 @@ interface CreateAgentMessage {
     readonly notes_offer?: true;
     readonly write_roots?: readonly string[];
     readonly read_roots?: readonly string[];
+    readonly agent?: string;
+    readonly model?: string;
+    readonly effort?: string;
 }
 
 interface ResumeAgentMessage {
