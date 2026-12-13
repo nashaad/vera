@@ -69,10 +69,59 @@ await vera.close();
 line. Start a new conversation, attach to a live one, or resume saved work:
 
 ```sh
-vera stdio
+vera stdio --workspace ~/voyage --agent lookout --unattended
 vera stdio --attach <agent-id>
 vera stdio --resume <session-id|path>
 ```
+
+### Flags
+
+Flags for a new session create the session with the host. Flags are checked
+before the host is started, so a bad flag starts nothing.
+
+| Flag | Effect |
+| --- | --- |
+| `--workspace DIR` | The folder the session works in. Defaults to the current folder. It must exist. |
+| `--permission-mode MODE` | Approval mode: `readonly`, `ask`, `auto`, `full_access`, or the name of a custom mode in the home's `permission_modes`. Omitted, the home's `approval_mode` applies. |
+| `--lifetime ephemeral\|durable` | Whether the session is saved to a session file. An ephemeral session has none. |
+| `--startup-profile MODE` | `default`, `bare` or `prompt_only`, as `vera --bare` and `vera --prompt-only` select. |
+| `--write-root DIR` | A folder the session may write in. Repeat the flag for more folders. |
+| `--read-root DIR` | A folder outside the workspace the session may read. Repeat the flag for more folders. |
+| `--agent NAME` | The agent definition the session starts on. |
+| `--model NAME` | A model from your library. Give a library name or `provider/model`. |
+| `--effort LEVEL` | A reasoning effort the model offers. It overrides the agent's effort. |
+| `--unattended` | The host answers the session's requests itself. See [Unattended sessions](#unattended-sessions). |
+| `--answer-timeout SECONDS` | How long the host waits for a client's answer. Needs `--unattended`. |
+| `--attach <agent-id>` | Attach to a live session instead of creating one. |
+| `--resume <session-id\|path>` | Resume a saved session by its ID or session file path. |
+| `--home DIR` | The Vera home to use. |
+
+`--write-root` and `--read-root` repeat. Every other flag may be given once.
+A repeated flag is an error, as is a flag without a value, an unknown flag, and
+a `--lifetime` or `--startup-profile` value outside the list above. Each error
+names the flag and exits with status 1, with nothing written to stdout.
+
+`--permission-mode` checks only that its value is a well-formed mode name. A
+name that is neither a built-in mode nor a custom mode in the home's
+`permission_modes` starts the session anyway. Every tool call in it is then denied with the reason
+`Permission mode X is unavailable.`
+
+`--attach` and `--resume` cannot be combined with each other. Every flag except
+`--home` applies only to a new session, so `--attach` and `--resume` reject
+the rest, including `--agent`, `--workspace` and `--unattended`.
+
+`--answer-timeout` needs `--unattended`. Its value is a whole number of seconds
+from 1 to 86400.
+
+An unknown `--agent` fails the create with a message naming the agent. An
+unknown `--model` fails it with a message that the model is not in your model
+library. An effort the chosen model does not offer fails it with a message
+naming the effort. In each case no session is left behind.
+
+`--home DIR` sets the home for that process only. The directory is resolved
+against the current folder. Vera never falls back to the default home when
+`--home` is given, and it does not read the default home's configuration. An
+empty value is an error.
 
 On attach and resume, `vera stdio` sends the latest page of the conversation as
 one `history` message. When its `page.hasMore` is true, older entries are on
@@ -111,16 +160,20 @@ message shape, with omitted fields shown as ellipses:
 {"type":"ui_response","requestId":"...","response":{...}}
 ```
 
+### Unattended sessions
+
 A session started with `--unattended` has nobody to answer its requests, so the
 host answers them itself. A `user_question` is cancelled, a `tool_approval` is
 denied, and a `configuration_required` is answered `unavailable`. With
 `--answer-timeout SECONDS`, the host waits that long for a client's answer first.
-A tool approval waits at most 60 seconds, the engine's own limit. Each
-`ui_request` then carries `timeoutMs`, the wait in milliseconds, when the
-attachment negotiated `session.unattended.v1`. Without a timeout, the answer
-is sent at once and `timeoutMs` is `0`. The setting is fixed when the session
-is created, kept on resume and branches, and passed to every subagent. Requests
-still appear as updates, so a client can log them.
+
+When the attachment negotiated `session.unattended.v1`, each `ui_request`
+carries `timeoutMs`: the wait in milliseconds, or 0 when there is no timeout.
+A tool approval waits at most 60 seconds, the engine's own limit, so its
+`timeoutMs` is the shorter of the two. Without a timeout the answer is sent at
+once. The setting is fixed when the session is created, kept on resume and
+branches, and passed to every subagent. Requests still appear as updates, so a
+client can log them.
 
 ```text
 vera stdio --unattended --answer-timeout 30
@@ -142,27 +195,64 @@ cannot check the capability and send in one step is rejected the same way. The
 list is a snapshot; if the attachment reconnects to an older host, the command
 is still rejected rather than sent uncorrelated.
 
-When `agent.session-path.v1` is in that list, `stdio_attached` also carries
-`session_id`, and a durable session carries `session_path`, its absolute
-session file. Pass that path to `vera stdio --resume` to continue the same
-session later. The file may not exist until the session's first prompt. An
-ephemeral session has no `session_path`.
+### Protocol capabilities
 
-Updates carry extra fields when the matching capability is in that list:
+A client names the capabilities it reads in its attach request. `vera stdio`
+requests all of them. Another client gets a field below only after naming its
+capability. Every field in the table is optional and is omitted when there is
+nothing to report.
 
-- `agent.turn-result.v1` adds `finalText` to `turn_finished`, the text of the
-  final assistant message. It also adds `requestId`, the ID of the prompt that
-  started the turn, and `joinedRequestIds`, the IDs of prompts that joined the
-  turn while it ran.
-- `agent.tool-call-ids.v1` adds `toolCallId` to `tool_started` and
-  `tool_finished`, so parallel calls to the same tool can be paired.
-- `agent.tool-truncation.v1` adds `truncation` to `tool_finished` when the
-  output was shortened. It holds `originalBytes`, `retainedBytes` and, when the
-  full output was kept on disk, `spillPath`.
-- `agent.subagent-name.v1` adds `agentName` to `tool_finished` for a `subagent`
-  call that named an agent.
+| Capability | Message | Fields |
+| --- | --- | --- |
+| `agent.create-options.v1` | `create_agent` | `agent`, `model`, `effort` |
+| `agent.session-path.v1` | `stdio_attached` | `session_id`, `session_path` |
+| `agent.turn-result.v1` | `turn_finished` | `finalText`, `requestId`, `joinedRequestIds` |
+| `agent.tool-call-ids.v1` | `tool_started`, `tool_finished` | `toolCallId` |
+| `agent.tool-truncation.v1` | `tool_finished` | `truncation` with `originalBytes`, `retainedBytes`, `spillPath` |
+| `agent.subagent-name.v1` | `tool_finished`, `task_notification` | `agentName` |
+| `session.unattended.v1` | `create_agent`, `ui_request` | `unattended.answer_timeout_ms`; `timeoutMs` |
 
-A field is omitted when there is nothing to report.
+`finalText` is the text of the final assistant message. `requestId` is the ID of
+the prompt that started the turn, and `joinedRequestIds` lists the IDs of
+prompts that joined the turn while it ran. `toolCallId` pairs parallel calls
+to the same tool. A call that is denied never starts, so it has neither
+`tool_started` nor `tool_finished`; when it needed an approval, the
+`ui_request` carries its ID as `request.toolCall.id`. `truncation` is set when a tool output was shortened, as
+described under [Long tool output](#long-tool-output). `agentName` is the name
+of the agent definition a subagent ran as. A foreground `subagent` result
+carries it when the call named an agent. A background result carries it only
+when the child session has a named agent selected, which `async_subagent` does
+not do, so its `task_notification` has no `agentName`.
+
+### Resume a session
+
+A driver keeps `session_path` from `stdio_attached` and passes it to a later
+process:
+
+```sh
+vera stdio --resume /Users/you/.vera/runtime/sessions/<session-id>.jsonl --home /Users/you/.vera
+```
+
+Give the same `--home` the session was created in. The file may not exist
+until the session's first prompt. An ephemeral session has no `session_path`
+and no file to resume.
+
+### Long tool output
+
+A tool output longer than the limit reaches the stream already shortened. The
+`tool_finished` update carries the shortened text, and its `truncation` field
+gives the original and retained sizes. The text keeps a head and a tail and
+replaces the middle with a marker. When the full output was saved, the marker
+gives its path and a command for a byte range:
+
+```text
+[vera] 1234 bytes omitted from the middle of this result: 65536 of 90000 bytes are shown, as a head and a tail.
+[vera] Full output: /Users/you/.vera/runtime/scratch/<session-id>/tool-results/<file> (90000 bytes, disposable).
+[vera] Read a byte range from it with: tail -c +<offset> /Users/you/.vera/runtime/scratch/<session-id>/tool-results/<file> | head -c <length>
+```
+
+The limit is 64 KiB. A model with a small context window gets a lower limit,
+never below 4 KiB.
 
 ## Export a conversation
 
