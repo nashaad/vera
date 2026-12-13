@@ -335,6 +335,11 @@ export interface VeraConfig {
      */
     readonly curated_models_url?: string;
     /**
+     * Where the public model price list is fetched from. Absent uses the
+     * shipped address; an empty string turns the fetch off.
+     */
+    readonly model_prices_url?: string;
+    /**
      * How old a model may be and still be listed in the picker by default,
      * counted from when the provider first listed it. Absent means the built-in
      * cutoff. `0` disables the age rule and lists every model whatever its age.
@@ -1613,6 +1618,15 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
             expectedValue("an http or https URL", config.curated_models_url),
         );
     }
+    const modelPricesUrl = config.model_prices_url === ""
+        ? ""
+        : parseModelFeedUrl(config.model_prices_url);
+    if (config.model_prices_url !== undefined && modelPricesUrl === undefined) {
+        return configProblem(
+            "model_prices_url",
+            expectedValue("an http or https URL", config.model_prices_url),
+        );
+    }
     const maxAgeMonths = parseNonNegativeCount(config.model_picker_max_age_months);
     if (
         config.model_picker_max_age_months !== undefined
@@ -1783,6 +1797,9 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
         ...(curatedModelsUrl === undefined
             ? {}
             : { curated_models_url: curatedModelsUrl }),
+        ...(modelPricesUrl === undefined
+            ? {}
+            : { model_prices_url: modelPricesUrl }),
         ...(maxAgeMonths === undefined
             ? {}
             : { model_picker_max_age_months: maxAgeMonths }),
