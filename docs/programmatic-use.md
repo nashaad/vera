@@ -124,6 +124,12 @@ cannot check the capability and send in one step is rejected the same way. The
 list is a snapshot; if the attachment reconnects to an older host, the command
 is still rejected rather than sent uncorrelated.
 
+When `agent.session-path.v1` is in that list, `stdio_attached` also carries
+`session_id`, and a durable session carries `session_path`, its absolute
+session file. Pass that path to `vera stdio --resume` to continue the same
+session later. The file may not exist until the session's first prompt. An
+ephemeral session has no `session_path`.
+
 ## Export a conversation
 
 Export the active conversation branch as Markdown:

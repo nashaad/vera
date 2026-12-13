@@ -996,6 +996,7 @@ export class AgentRegistry {
         );
         let transferring = ownershipTransfer;
         const agent = new ResidentAgent(store.header.id, store.header.cwd, {
+            ...(ephemeral ? {} : { sessionPath: store.path }),
             historyPageSource: (before) => historyPageFromStore(store, before),
             overviewSource: (request) => overviewFromStore(store, request),
             olderHistoryOnDisk: () => (store.activeEntries()[0]?.parentId ?? null) !== null,

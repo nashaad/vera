@@ -94,6 +94,8 @@ export async function runAttachedStdioBridge(
         protocol_version: HOST_PROTOCOL_VERSION,
         build_id: thisProcessBuildId(),
         capabilities: client.capabilities,
+        ...(client.sessionId === undefined ? {} : { session_id: client.sessionId }),
+        ...(client.sessionPath === undefined ? {} : { session_path: client.sessionPath }),
     });
     writeJson(output, {
         type: "background_agents",

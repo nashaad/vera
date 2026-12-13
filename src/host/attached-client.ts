@@ -73,6 +73,10 @@ export interface AttachedAgentClient {
     readonly agentId: string;
     readonly workspace: string;
     readonly scratchDirectory?: string;
+    /** Present when the attachment negotiated `agent.session-path.v1`. */
+    readonly sessionId?: string;
+    /** Absolute session file of a durable session, present with `sessionId` and absent for an ephemeral one. */
+    readonly sessionPath?: string;
     readonly failed?: boolean;
     readonly lastSequence: number | undefined;
     readonly capabilities: readonly string[];
@@ -303,6 +307,8 @@ export async function attachAgent(
             options.afterSequence,
             options.socketPath,
             options.clientTools ?? [],
+            typeof response.session_id === "string" ? response.session_id : undefined,
+            typeof response.session_path === "string" ? response.session_path : undefined,
         );
     } catch (error) {
         connection.close();
@@ -322,6 +328,8 @@ function createAttachedClient(
     initialSequence: number | undefined,
     socketPath: string,
     clientTools: readonly ProvidedClientTool[],
+    sessionId: string | undefined,
+    sessionPath: string | undefined,
 ): AttachedAgentClient {
     const updates = new AsyncQueue<AgentUpdate>();
     let backgroundAgents = initialBackgroundAgents;
@@ -389,6 +397,8 @@ function createAttachedClient(
         agentId,
         workspace,
         ...(scratchDirectory === undefined ? {} : { scratchDirectory }),
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(sessionPath === undefined ? {} : { sessionPath }),
         get failed(): boolean {
             return failed;
         },
@@ -1196,13 +1206,19 @@ function isAttached(
     readonly failed?: unknown;
     readonly background_agents: unknown;
     readonly capabilities?: unknown;
+    readonly session_id?: unknown;
+    readonly session_path?: unknown;
 } {
     const response = asRecord(value);
     return response?.type === "attached"
         && response.agent_id === expectedAgentId
         && typeof response.workspace === "string"
         && response.workspace.length > 0
-        && (response.failed === undefined || response.failed === true);
+        && (response.failed === undefined || response.failed === true)
+        && (response.session_id === undefined
+            || (typeof response.session_id === "string" && response.session_id.length > 0))
+        && (response.session_path === undefined
+            || (typeof response.session_path === "string" && isAbsolute(response.session_path)));
 }
 
 function parseBackgroundAgents(

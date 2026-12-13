@@ -45,6 +45,7 @@ export const HOST_CAPABILITY_CLIENT_TOOLS = "session.client-tools.v1";
 export const HOST_CAPABILITY_SESSION_SHOW_TERMINAL = "session.show-terminal.v1";
 export const HOST_CAPABILITY_STORAGE = "storage.manage.v1";
 export const HOST_CAPABILITY_AGENT_CREATE_OPTIONS = "agent.create-options.v1";
+export const HOST_CAPABILITY_AGENT_SESSION_PATH = "agent.session-path.v1";
 
 export const HOST_CAPABILITIES = [
     HOST_CAPABILITY_AGENT_BRANCH_OPTIONS,
@@ -82,6 +83,7 @@ export const HOST_CAPABILITIES = [
     HOST_CAPABILITY_CLIENT_TOOLS,
     HOST_CAPABILITY_STORAGE,
     HOST_CAPABILITY_AGENT_CREATE_OPTIONS,
+    HOST_CAPABILITY_AGENT_SESSION_PATH,
 ] as const;
 
 /**
@@ -97,16 +99,18 @@ const REQUESTED_BY_NAME: readonly string[] = [
     HOST_CAPABILITY_SESSION_SHOW_TERMINAL,
     HOST_CAPABILITY_CLIENT_TOOLS,
     HOST_CAPABILITY_AGENT_CREATE_OPTIONS,
+    HOST_CAPABILITY_AGENT_SESSION_PATH,
 ];
 
 export const CLIENT_CAPABILITIES: readonly string[] = HOST_CAPABILITIES.filter(
     (capability) => !REQUESTED_BY_NAME.includes(capability),
 );
 
-// The headless stdio client asks for create options by name; the TUI and desktop do not.
+// The headless stdio client asks for create options and session paths by name; the TUI and desktop do not.
 export const STDIO_CAPABILITIES: readonly string[] = [
     ...CLIENT_CAPABILITIES,
     HOST_CAPABILITY_AGENT_CREATE_OPTIONS,
+    HOST_CAPABILITY_AGENT_SESSION_PATH,
 ];
 
 export function parseHostCapabilities(

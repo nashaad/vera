@@ -182,6 +182,12 @@ export function createReconnectingAgentClient(
         get scratchDirectory(): string | undefined {
             return current.scratchDirectory;
         },
+        get sessionId(): string | undefined {
+            return current.sessionId;
+        },
+        get sessionPath(): string | undefined {
+            return current.sessionPath;
+        },
         get failed(): boolean {
             return current.failed === true;
         },

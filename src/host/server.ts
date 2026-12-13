@@ -1,5 +1,5 @@
 import { AttachmentToolCalls } from "./attachment-tool-calls.ts";
-import { HOST_CAPABILITY_AGENT_OVERVIEW, HOST_CAPABILITY_CLIENT_TOOLS } from "./capabilities.ts";
+import { HOST_CAPABILITY_AGENT_OVERVIEW, HOST_CAPABILITY_AGENT_SESSION_PATH, HOST_CAPABILITY_CLIENT_TOOLS } from "./capabilities.ts";
 import { isArcRequest } from "./arc-wire.ts";
 import { executeHostArc, type HostArcOwner } from "./arc-operations.ts";
 import { contextReport } from "./context-report.ts";
@@ -3103,6 +3103,12 @@ function receiveConnection(
             ...(agent.failed ? { failed: true as const } : {}),
             background_agents: sentBackgroundAgents,
             capabilities: negotiated,
+            ...(negotiated.includes(HOST_CAPABILITY_AGENT_SESSION_PATH)
+                ? {
+                    session_id: attachedId,
+                    ...(agent.sessionPath === undefined ? {} : { session_path: agent.sessionPath }),
+                }
+                : {}),
         }).then(
             () => {
                 if (wantsWorkIndex) sendWorkIndex();

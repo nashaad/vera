@@ -84,6 +84,8 @@ export class AgentCommandQueueFullError extends Error {
 
 export interface ResidentAgentOptions {
     readonly prepareModelCatalog?: () => Promise<void>;
+    /** The absolute session file of a durable session. Absent for an ephemeral one. */
+    readonly sessionPath?: string;
     /** Reads a page outside the current checkpoint from the owner's store. */
     readonly historyPageSource?: (
         before: string,
@@ -917,6 +919,10 @@ export class ResidentAgent {
         } catch {
             // A listener that throws must not break the update it observed.
         }
+    }
+
+    get sessionPath(): string | undefined {
+        return this.options.sessionPath;
     }
 
     get closed(): boolean {

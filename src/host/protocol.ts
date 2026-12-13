@@ -845,6 +845,10 @@ export interface AttachedResponse {
      */
     readonly background_agents: BackgroundAgentsSnapshot;
     readonly capabilities: readonly string[];
+    /** Sent when the attachment negotiated `agent.session-path.v1`. The session's ID. */
+    readonly session_id?: string;
+    /** Sent with `session_id` for a durable session: the absolute session file. Absent for an ephemeral session. */
+    readonly session_path?: string;
 }
 
 /**
