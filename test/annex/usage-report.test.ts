@@ -12,8 +12,8 @@ import {
     foldUsageReport,
     foldUsageSessionDetail,
     UsageLifetimeCache,
-    estimateUsd,
 } from "../../src/annex/usage-report.ts";
+import { estimateUsd } from "../../src/model/call-price.ts";
 import { writeProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
 import type { ModelMessage, ModelUsage } from "../../src/model/types.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
