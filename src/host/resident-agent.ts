@@ -124,6 +124,8 @@ export interface ResidentAgentOptions {
     readonly onSessionUsed?: () => void;
     /** Set for a session with nobody to answer. Its requests are answered here, never left open. */
     readonly unattended?: SessionUnattended;
+    /** Names the agent a recorded delivery's subagent ran as, looked up by delivery ID. */
+    readonly deliveryAgentName?: (deliveryId: string) => string | undefined;
 }
 
 const SESSION_FACT_UPDATES: ReadonlySet<AgentUpdate["type"]> = new Set([
@@ -764,6 +766,11 @@ export class ResidentAgent {
             ? cloneHistory(this.latestPage(update))
             : clone(update);
         if (snapshot.type !== "history") snapshot = this.engineFacts.annotate(snapshot) as typeof snapshot;
+        if (snapshot.type === "task_notification" && this.options.deliveryAgentName !== undefined) {
+            // agentName is host-added; the engine types do not declare it.
+            const agentName = this.options.deliveryAgentName(snapshot.deliveryId);
+            if (agentName !== undefined) snapshot = { ...snapshot, agentName } as unknown as typeof snapshot;
+        }
         if (snapshot.type === "ui_request" && this.unattendedAnswers !== undefined) {
             // timeoutMs is host-added; the engine types do not declare it.
             snapshot = { ...snapshot, timeoutMs: this.unattendedAnswers.waitMs(snapshot.request) } as unknown as typeof snapshot;

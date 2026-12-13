@@ -1681,3 +1681,12 @@ test("turn_finished validates finalText, requestId and joinedRequestIds", () => 
     expect(parseAgentUpdate({ ...base, joinedRequestIds: "r2" })).toBeUndefined();
     expect(parseAgentUpdate({ ...base, joinedRequestIds: ["r2", ""] })).toBeUndefined();
 });
+
+test("task_notification accepts an optional non-empty agentName and rejects any other value", () => {
+    const base = { type: "task_notification", deliveryId: "completion:c1", sourceAgentId: "c1", content: "done", kind: "completion", seq: 3 };
+    expect(parseAgentUpdate({ ...base, agentName: "reviewer" })).toMatchObject({ agentName: "reviewer" });
+    expect(parseAgentUpdate(base)).toBeDefined();
+    expect(parseAgentUpdate({ ...base, agentName: "" })).toBeUndefined();
+    expect(parseAgentUpdate({ ...base, agentName: 7 })).toBeUndefined();
+    expect(parseAgentUpdate({ ...base, agentName: null })).toBeUndefined();
+});

@@ -350,6 +350,7 @@ function parseKnownAgentUpdate(
                     || update.kind === "peer")
                 && (update.sourceKind === undefined || isDeliverySourceKind(update.sourceKind))
                 && (update.facts === undefined || isDeliveryFacts(update.facts))
+                && (update.agentName === undefined || isNonEmptyString(update.agentName))
             ? value as AgentUpdate
             : undefined;
     }

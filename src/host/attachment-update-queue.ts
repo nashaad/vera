@@ -66,6 +66,9 @@ function withNegotiatedFacts(update: AgentUpdate, facts: AttachmentFactFilter): 
     if (update.type === "ui_request") {
         return facts.unattended ? update : withoutFields(update, ["timeoutMs"]);
     }
+    if (update.type === "task_notification") {
+        return facts.subagentName ? update : withoutFields(update, ["agentName"]);
+    }
     if (update.type === "turn_finished") {
         return facts.turnResult
             ? update

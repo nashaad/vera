@@ -117,3 +117,17 @@ test("replayed ui_request carries timeoutMs only to an attachment that negotiate
         agent.close();
     }
 });
+
+const TASK_NOTIFICATION = {
+    type: "task_notification", deliveryId: "completion:c1", sourceAgentId: "c1",
+    content: "Reviewed.", kind: "completion", seq: 3, agentName: "reviewer",
+} as unknown as AgentUpdate;
+
+test("task_notification keeps agentName only for an attachment that negotiated the subagent name capability", async () => {
+    expect(await received({ facts: facts({ subagentName: true }) }, TASK_NOTIFICATION))
+        .toMatchObject({ agentName: "reviewer", deliveryId: "completion:c1" });
+    const withoutCapability = await received({ facts: facts({}) }, TASK_NOTIFICATION);
+    expect(withoutCapability).not.toHaveProperty("agentName");
+    expect(withoutCapability).toMatchObject({ deliveryId: "completion:c1", content: "Reviewed." });
+    expect(await received(undefined, TASK_NOTIFICATION)).toEqual(TASK_NOTIFICATION as unknown as Record<string, unknown>);
+});

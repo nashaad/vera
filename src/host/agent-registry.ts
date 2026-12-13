@@ -1011,6 +1011,7 @@ export class AgentRegistry {
             attachImage: (path, signal, sourcePath) =>
                 imageAttachments.attachFile(path, signal, sourcePath),
             onRunStateChanged: () => this.notifyRosterChanged(),
+            deliveryAgentName: (deliveryId) => store.pendingDeliveries().find((delivery) => delivery.id === deliveryId)?.agentName,
             turnStartRefusal: () => this.blockRefusalFor(store.header.id) ?? this.options.turnStartRefusal?.(store.header.id),
             onSessionUsed: () => { void this.options.forgetRestartRecords?.(store.header.id); },
             onSessionFactsChanged: (update) => {

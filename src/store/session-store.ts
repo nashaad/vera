@@ -209,6 +209,8 @@ export interface PendingDelivery {
     readonly modelEnvelope?: { readonly prefix: string; readonly suffix: string };
     readonly reviewAsUser?: true;
     readonly deliverDuringTurn?: true;
+    /** The agent a background subagent ran as. Not part of the repeat comparison, so older entries still match. */
+    readonly agentName?: string;
 }
 
 // Set on a peer message delivered whole; older peer deliveries are only a notice and lack it.
@@ -2855,6 +2857,7 @@ export class SessionStore {
             ...(kind === "completion" ? {} : { kind }),
             ...(delivery.sourceKind === undefined ? {} : { sourceKind: delivery.sourceKind }),
             ...(delivery.peer === undefined ? {} : { peer: peerDeliveryFacts(delivery.peer) }),
+            ...(delivery.agentName === undefined ? {} : { agentName: delivery.agentName }),
             ...deliveryMetadata(delivery),
             timestamp: this.now().toISOString(),
         };
@@ -5005,7 +5008,8 @@ function isDeliveryMetadata(value: Record<string, unknown> | PendingDelivery): b
         && (envelope === undefined || (isRecord(envelope) && typeof envelope.prefix === "string" && typeof envelope.suffix === "string"))
         && (value.hop === undefined || (Number.isSafeInteger(value.hop) && (value.hop as number) >= 1))
         && (value.reviewAsUser === undefined || value.reviewAsUser === true)
-        && (value.deliverDuringTurn === undefined || value.deliverDuringTurn === true);
+        && (value.deliverDuringTurn === undefined || value.deliverDuringTurn === true)
+        && (value.agentName === undefined || (typeof value.agentName === "string" && value.agentName.length > 0));
 }
 
 function deliveryMetadata(value: PendingDelivery): Pick<PendingDelivery, "facts" | "modelEnvelope" | "hop" | "reviewAsUser" | "deliverDuringTurn"> {

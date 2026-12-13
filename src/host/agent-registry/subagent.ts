@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { VeraExtensionConfig } from "../../config.ts";
+import { DEFAULT_AGENT } from "../../agents/definition.ts";
 import { AsyncQueue } from "../../engine/async-queue.ts";
 import { InboundCommandRouter } from "../../engine/inbound-command-router.ts";
 import { createModelFailureRecorder } from "../../engine/model-failure-recorder.ts";
@@ -909,11 +910,13 @@ export async function notifyParent(reg: AgentRegistry, childStore: SessionStore,
             };
         }
 
+        const agentName = subagentAgentName(childStore);
         const delivery = {
             id: `attention:${childStore.header.id}:${randomUUID()}`,
             sourceAgentId: childStore.header.id,
             content: effect.message,
             kind: "attention" as const,
+            ...(agentName === undefined ? {} : { agentName }),
         };
         if (reg.subagentSessions !== undefined) {
             if (!await reg.subagentSessions.notifyParent(parentId, delivery)) {
@@ -1015,6 +1018,7 @@ export async function deliverBackgroundResult(reg: AgentRegistry, parent: Subage
         if (substitution !== undefined) {
             content = `${substitution}\n\n${content}`;
         }
+        const agentName = subagentAgentName(childEntry.store);
         const delivery = {
             id: completionSequence === 1
                 ? `completion:${childId}`
@@ -1022,6 +1026,7 @@ export async function deliverBackgroundResult(reg: AgentRegistry, parent: Subage
             sourceAgentId: childId,
             content,
             kind: "completion" as const,
+            ...(agentName === undefined ? {} : { agentName }),
         };
         let recorded: boolean;
         if (reg.subagentSessions !== undefined) {
@@ -1056,6 +1061,12 @@ export async function deliverBackgroundResult(reg: AgentRegistry, parent: Subage
             parentAgent.triggerDeliveryTurn();
         }
     }
+
+/** The agent a subagent's durable selection names; the default agent is not a named agent. */
+function subagentAgentName(store: SessionStore | undefined): string | undefined {
+    const name = store?.selectedAgent()?.name;
+    return name === undefined || name === DEFAULT_AGENT.name ? undefined : name;
+}
 
 async function firstUserTask(store: SessionStore | undefined): Promise<string | undefined> {
     const head = store?.activeHeadId();
