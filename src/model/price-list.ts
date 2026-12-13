@@ -18,6 +18,9 @@ export const MODEL_PRICES_FRESHNESS_MS = 24 * 60 * 60 * 1_000;
 
 const FETCH_TIMEOUT_MS = 10_000;
 
+// Parsing runs on the host's one thread. The default list is about 7 MB.
+const MAX_LIST_BYTES = 16 * 1024 * 1024;
+
 const HOSTED_PROVIDERS: readonly string[] = [
     "anthropic",
     "cerebras",
@@ -193,11 +196,24 @@ async function fetchPrices(
         if (!response.ok) {
             return `model price list answered ${response.status}`;
         }
-        const providers = reduceModelPriceList(await response.json());
+        const body = await readBounded(response);
+        if (body === undefined) return "model price list is too large";
+        const providers = reduceModelPriceList(JSON.parse(body));
         return providers ?? "model price list had no usable prices";
     } catch (error) {
         return error instanceof Error ? error.message : "model price fetch failed";
     }
+}
+
+async function readBounded(response: Response): Promise<string | undefined> {
+    const chunks: Uint8Array[] = [];
+    let bytes = 0;
+    for await (const chunk of response.body ?? []) {
+        bytes += chunk.byteLength;
+        if (bytes > MAX_LIST_BYTES) return undefined;
+        chunks.push(chunk);
+    }
+    return Buffer.concat(chunks).toString("utf8");
 }
 
 export function writeModelPriceCache(

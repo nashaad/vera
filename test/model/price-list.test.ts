@@ -196,6 +196,22 @@ test("a non-JSON body with no cache reports none", async () => {
     expect(readModelPriceCache(path)).toBeUndefined();
 });
 
+test("a list past the size cap is refused before it is parsed", async () => {
+    const path = tempPath();
+    const chunk = new Uint8Array(1024 * 1024).fill(32);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+            sent += 1;
+            controller.enqueue(chunk);
+            if (sent === 64) controller.close();
+        },
+    });
+    const result = await refreshModelPrices({ path, fetch: async () => new Response(body) });
+    expect(result).toEqual({ source: "none", refusal: "model price list is too large" });
+    expect(sent).toBeLessThan(20);
+});
+
 test("concurrent refreshes of one cache share a single fetch", async () => {
     const path = tempPath();
     const calls: string[] = [];
