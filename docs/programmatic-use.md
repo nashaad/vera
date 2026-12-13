@@ -93,6 +93,9 @@ as the agent and the model, are checked when it creates the session.
 | `--effort LEVEL` | A reasoning effort the model offers. It overrides the agent's effort. |
 | `--unattended` | The host answers the session's requests itself. See [Unattended sessions](#unattended-sessions). |
 | `--answer-timeout SECONDS` | How long the host waits for a client's answer. Needs `--unattended`. |
+| `--turn-deadline SECONDS` | Aborts any turn that runs longer than this, waiting for answers included. See [Session limits](#session-limits). |
+| `--max-tool-calls N` | Caps the tool calls the session may make, subagents included. See [Session limits](#session-limits). |
+| `--max-spend USD` | Caps the estimated model spend of the session, subagents included. See [Session limits](#session-limits). |
 | `--attach <agent-id>` | Attach to a live session instead of creating one. |
 | `--resume <session-id\|path>` | Resume a saved session by its ID or session file path. |
 | `--home DIR` | The Vera home to use. |
@@ -113,6 +116,11 @@ the rest, including `--agent`, `--workspace` and `--unattended`.
 
 `--answer-timeout` needs `--unattended`. Its value is a whole number of seconds
 from 1 to 86400.
+
+`--turn-deadline` takes a whole number of seconds from 1 to 86400. `--max-tool-calls`
+takes a whole number above zero. `--max-spend` takes a decimal amount in US
+dollars above zero, such as `2` or `0.50`, with no exponent, sign or currency
+symbol. Each takes one value and applies only to a new session.
 
 An unknown `--agent` fails the create with a message naming the agent. An
 unknown `--model` fails it with a message that the model is not in your model
@@ -196,6 +204,49 @@ cannot check the capability and send in one step is rejected the same way. The
 list is a snapshot; if the attachment reconnects to an older host, the command
 is still rejected rather than sent uncorrelated.
 
+### Session limits
+
+`--turn-deadline`, `--max-tool-calls` and `--max-spend` set work limits on a
+session. The limits are set when the session is created and stored with it.
+They apply again after a resume, and they cannot be changed. A branch keeps the
+limits and starts its totals at zero.
+
+The deadline is per turn and covers all of it, including time spent waiting for
+an answer. When it passes, the turn is aborted the same way a client `abort`
+aborts it.
+
+Tool calls and spend are totals over the whole session. They include its
+subagents, foreground and background. A background subagent gets the same
+limits and also adds to the parent's totals.
+
+A session may make exactly `--max-tool-calls` calls. A reply whose calls would
+pass the maximum has none of its calls run, and those calls are not counted.
+
+Spend is checked after each model reply, so the last reply can go past the
+ceiling. Once spend reaches the ceiling, no further tool calls or model requests
+are made.
+
+In a foreground subagent, the reply that passes a limit still has its tool calls
+run. Its next model request is then refused.
+
+Once a total is reached, later prompts are refused. A new session is needed.
+
+Spend uses the cost the provider reports, then Vera's own rates, then the list
+price from the address in `model_prices_url`. That setting defaults to models.dev,
+and an empty string turns the fetch off. The result is an estimate, not a bill.
+A call with no known price never stops the session. It is counted in
+`unpricedCalls` and adds nothing to the spend.
+
+`turn_finished` carries a `limits` object for a session created with limits:
+
+```text
+{"type":"turn_finished","requestId":"p1",...,"limits":{"toolCalls":12,"spendUsd":0.0841,"unpricedCalls":0,"reached":"max_tool_calls"}}
+```
+
+`reached` is one of `turn_deadline`, `max_tool_calls` or `max_spend`. It is
+absent when no limit has been reached. The object is absent for a session
+created without limits.
+
 ### Protocol capabilities
 
 A client names the capabilities it reads in its attach request. `vera stdio`
@@ -215,6 +266,7 @@ instead.
 | `agent.tool-truncation.v1` | `tool_finished` | `truncation` with `originalBytes`, `retainedBytes`, `spillPath` |
 | `agent.subagent-name.v1` | `tool_finished`, `task_notification` | `agentName` |
 | `session.unattended.v1` | `create_agent`, `ui_request` | `unattended.answer_timeout_ms`; `timeoutMs` |
+| `session.limits.v1` | `create_agent`, `turn_finished` | `limits.turn_deadline_ms`, `limits.max_tool_calls`, `limits.max_spend_usd`; `limits` |
 | `agent.output-schema.v1` | `prompt`, `turn_finished` | `outputSchema`; `output`, `outputError` |
 
 `finalText` is the text of the final assistant message. `requestId` is the ID of

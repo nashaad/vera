@@ -2,6 +2,7 @@ import { stdin, stdout } from "node:process";
 
 import {
     HOST_CAPABILITY_AGENT_CREATE_OPTIONS,
+    HOST_CAPABILITY_SESSION_LIMITS,
     HOST_CAPABILITY_SESSION_UNATTENDED,
     STDIO_CAPABILITIES,
 } from "../../src/host/capabilities.ts";
@@ -12,6 +13,7 @@ import {
     type ReadyAgent,
 } from "../../src/host/agent-start-client.ts";
 import { findOrStartResidentHost, type FindOrStartHostOptions } from "../host/launch.ts";
+import { limitsToWire } from "../../src/host/session-limits.ts";
 import { requestHostIdentity } from "../../src/host/protocol.ts";
 import { hostRequester } from "../../src/host/requester.ts";
 import { attachReconnectingAgent } from "../../src/host/reconnecting-agent-client.ts";
@@ -81,6 +83,7 @@ async function resolveAgent(
                     : target.unattended.answerTimeoutMs === undefined
                         ? {}
                         : { answer_timeout_ms: target.unattended.answerTimeoutMs },
+                limits: target.limits === undefined ? undefined : limitsToWire(target.limits),
             },
         );
     }
@@ -110,10 +113,17 @@ async function requireCreateOptions(
     if (target.agent !== undefined) flags.push("--agent");
     if (target.model !== undefined) flags.push("--model");
     if (target.effort !== undefined) flags.push("--effort");
-    if (flags.length === 0 && target.unattended === undefined) return;
+    const limitFlags: string[] = [];
+    if (target.limits?.turnDeadlineMs !== undefined) limitFlags.push("--turn-deadline");
+    if (target.limits?.maxToolCalls !== undefined) limitFlags.push("--max-tool-calls");
+    if (target.limits?.maxSpendUsd !== undefined) limitFlags.push("--max-spend");
+    if (flags.length === 0 && target.unattended === undefined && limitFlags.length === 0) return;
     const identity = await requestHostIdentity(socketPath);
     if (flags.length > 0 && identity?.capabilities?.includes(HOST_CAPABILITY_AGENT_CREATE_OPTIONS) !== true) {
         throw new Error(`The running Vera host does not support ${flags.join(", ")}. Update Vera and restart the host.`);
+    }
+    if (limitFlags.length > 0 && identity?.capabilities?.includes(HOST_CAPABILITY_SESSION_LIMITS) !== true) {
+        throw new Error(`The running Vera host does not support ${limitFlags.join(", ")}. Update Vera and restart the host.`);
     }
     if (target.unattended !== undefined && identity?.capabilities?.includes(HOST_CAPABILITY_SESSION_UNATTENDED) !== true) {
         throw new Error("The running Vera host does not support --unattended. Update Vera and restart the host.");

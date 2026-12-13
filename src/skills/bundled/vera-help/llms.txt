@@ -258,6 +258,7 @@ A program can read a named session's history page by page, newest first (`docs/p
 Run `vera export <name|UUID|path> --last-reply` to print a session's latest saved assistant reply as text (`docs/programmatic-use.md`).
 A program can drive one Vera session over standard input and output with `vera stdio`, sending JSON messages and reading the session's updates (`docs/programmatic-use.md`).
 `vera stdio --resume` continues a saved session, and `vera stdio --unattended` lets a session run without a person answering its requests (`docs/programmatic-use.md`).
+`vera stdio --turn-deadline`, `--max-tool-calls` and `--max-spend` set work limits on a new session, counting its subagents, and a session that reaches one refuses later prompts (`docs/programmatic-use.md`).
 A prompt sent through `vera stdio` can carry a JSON Schema, and the turn's result then has the parsed output or says what did not fit (`docs/programmatic-use.md`).
 `vera stdio --home` uses only the home it names, with no fallback to another home (`docs/programmatic-use.md`).
 Every client receives the latest page of a conversation when it attaches and asks for older pages as it needs them; a client that falls far behind is disconnected and reattaches. Manual: `docs/programmatic-use.md`.

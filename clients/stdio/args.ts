@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { isApprovalMode } from "../../src/sdk/permissions.ts";
 import { isStartupProfile, type StartupProfile } from "../../src/startup-profile.ts";
+import { isMaxSpendUsd, isMaxToolCalls, isTurnDeadlineMs, MAX_TURN_DEADLINE_MS, type SessionLimits } from "../../src/store/session-limits.ts";
 import { MAX_UNATTENDED_ANSWER_TIMEOUT_MS } from "../../src/store/session-unattended.ts";
 
 export interface StdioCreateTarget {
@@ -17,6 +18,7 @@ export interface StdioCreateTarget {
     readonly model?: string;
     readonly effort?: string;
     readonly unattended?: { readonly answerTimeoutMs?: number };
+    readonly limits?: SessionLimits;
 }
 
 export interface StdioAttachTarget {
@@ -55,6 +57,9 @@ const SINGLE_VALUE_FLAGS = [
     "--attach",
     "--resume",
     "--answer-timeout",
+    "--turn-deadline",
+    "--max-tool-calls",
+    "--max-spend",
 ] as const;
 
 const ROOT_FLAGS = ["--write-root", "--read-root"] as const;
@@ -71,6 +76,9 @@ const CREATE_ONLY_FLAGS = [
     "--read-root",
     "--unattended",
     "--answer-timeout",
+    "--turn-deadline",
+    "--max-tool-calls",
+    "--max-spend",
 ] as const;
 
 type SingleValueFlag = (typeof SINGLE_VALUE_FLAGS)[number];
@@ -196,6 +204,8 @@ function createTarget(
     if (answerTimeoutMs === null) {
         return fail(`--answer-timeout must be a whole number of seconds from 1 to ${MAX_ANSWER_TIMEOUT_SECONDS}, not ${answerTimeout}.`);
     }
+    const limits = parseLimits(singles);
+    if (!limits.ok) return limits;
     return {
         ok: true,
         target: {
@@ -212,8 +222,62 @@ function createTarget(
             ...(unattended
                 ? { unattended: answerTimeoutMs === undefined ? {} : { answerTimeoutMs } }
                 : {}),
+            ...(limits.limits === undefined ? {} : { limits: limits.limits }),
         },
     };
+}
+
+function parseLimits(
+    singles: Map<SingleValueFlag, string>,
+): { readonly ok: true; readonly limits?: SessionLimits } | { readonly ok: false; readonly error: string } {
+    const turnDeadline = singles.get("--turn-deadline");
+    const maxToolCalls = singles.get("--max-tool-calls");
+    const maxSpend = singles.get("--max-spend");
+    if (turnDeadline === undefined && maxToolCalls === undefined && maxSpend === undefined) {
+        return { ok: true };
+    }
+    const limits: { turnDeadlineMs?: number; maxToolCalls?: number; maxSpendUsd?: number } = {};
+    if (turnDeadline !== undefined) {
+        const ms = parseTurnDeadline(turnDeadline);
+        if (ms === null) {
+            return fail(`--turn-deadline must be a whole number of seconds from 1 to ${MAX_TURN_DEADLINE_MS / 1000}, not ${turnDeadline}.`);
+        }
+        limits.turnDeadlineMs = ms;
+    }
+    if (maxToolCalls !== undefined) {
+        const count = parseMaxToolCalls(maxToolCalls);
+        if (count === null) {
+            return fail(`--max-tool-calls must be a whole number above zero, not ${maxToolCalls}.`);
+        }
+        limits.maxToolCalls = count;
+    }
+    if (maxSpend !== undefined) {
+        const usd = parseMaxSpend(maxSpend);
+        if (usd === null) {
+            return fail(`--max-spend must be a decimal amount above zero in US dollars, such as 2 or 0.50, not ${maxSpend}.`);
+        }
+        limits.maxSpendUsd = usd;
+    }
+    return { ok: true, limits };
+}
+
+// Returns null for a value that is not a whole number of seconds in range.
+function parseTurnDeadline(value: string): number | null {
+    if (!/^\d+$/.test(value)) return null;
+    const ms = Number(value) * 1000;
+    return isTurnDeadlineMs(ms) ? ms : null;
+}
+
+function parseMaxToolCalls(value: string): number | null {
+    if (!/^\d+$/.test(value)) return null;
+    const count = Number(value);
+    return isMaxToolCalls(count) ? count : null;
+}
+
+function parseMaxSpend(value: string): number | null {
+    if (!/^\d+(\.\d+)?$/.test(value)) return null;
+    const usd = Number(value);
+    return isMaxSpendUsd(usd) ? usd : null;
 }
 
 const MAX_ANSWER_TIMEOUT_SECONDS = MAX_UNATTENDED_ANSWER_TIMEOUT_MS / 1000;
