@@ -39,7 +39,7 @@ async function withRegistry(
         customProviderIds: () => ["faux"],
         readPool: () => [
             { provider: "faux", model: "agentpick", label: "agentpick", poolName: "agentpick", available: true, verified: true, levels: [] },
-            { provider: "faux", model: "chosen", label: "chosen", poolName: "chosen", available: true, verified: true, levels: [] },
+            { provider: "faux", model: "chosen", label: "chosen", poolName: "chosen", available: true, verified: true, levels: [{ id: "low", label: "Low" }, { id: "high", label: "High" }] },
         ],
     });
     try {
@@ -105,6 +105,14 @@ test("@core an unknown model fails the create and leaves no session behind", asy
         expect(registry.find("s")).toBeUndefined();
         expect(registry.list()).toEqual([]);
         expect(existsSync(sessionPath)).toBe(false);
+    });
+});
+
+test("@core a reasoning effort the model publishes is stored with the new session", async () => {
+    await withRegistry(async ({ registry, workspace, sessionPath }) => {
+        await registry.create({ id: "s", workspace, sessionPath, agentName: "crow", model: "chosen", effort: "low" });
+        const stored = await SessionStore.open(sessionPath);
+        expect(stored.modelSettings()).toMatchObject({ provider: "faux", model: "chosen", reasoningEffort: "low" });
     });
 });
 
