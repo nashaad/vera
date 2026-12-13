@@ -19,6 +19,7 @@ test("a local completion begins recording before the next microtask", async () =
         store: {
             header: { cwd: "/work" },
             activeHeadId: () => null,
+            selectedAgent: () => undefined,
         },
         pendingAsyncTurns: 1,
         pendingCompletionDeliveries: 0,
