@@ -1682,6 +1682,17 @@ test("turn_finished validates finalText, requestId and joinedRequestIds", () => 
     expect(parseAgentUpdate({ ...base, joinedRequestIds: ["r2", ""] })).toBeUndefined();
 });
 
+test("turn_finished carries any output value or an outputError, never both", () => {
+    const base = { type: "turn_finished" as const, seq: 3 };
+    for (const output of [{ gold: 3 }, [], "x", 0, false, null]) {
+        expect(parseAgentUpdate({ ...base, output })).toEqual({ ...base, output } as never);
+    }
+    expect(parseAgentUpdate({ ...base, outputError: "output.gold is missing" })).toMatchObject({ outputError: "output.gold is missing" });
+    expect(parseAgentUpdate({ ...base, outputError: "" })).toBeUndefined();
+    expect(parseAgentUpdate({ ...base, outputError: 3 })).toBeUndefined();
+    expect(parseAgentUpdate({ ...base, output: null, outputError: "both" })).toBeUndefined();
+});
+
 test("task_notification accepts an optional non-empty agentName and rejects any other value", () => {
     const base = { type: "task_notification", deliveryId: "completion:c1", sourceAgentId: "c1", content: "done", kind: "completion", seq: 3 };
     expect(parseAgentUpdate({ ...base, agentName: "reviewer" })).toMatchObject({ agentName: "reviewer" });

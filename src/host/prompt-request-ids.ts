@@ -1,3 +1,5 @@
+import type { OutputSchema } from "./output-schema.ts";
+
 const MAX_PENDING_PROMPTS = 1_024;
 const MAX_JOINED_REQUESTS = 1_024;
 
@@ -8,11 +10,13 @@ interface PromptPart {
 
 interface PendingPrompt {
     readonly requestId: string | undefined;
+    readonly outputSchema: OutputSchema | undefined;
     readonly parts: PromptPart[];
 }
 
 interface OpenTurn {
     requestId: string | undefined;
+    outputSchema: OutputSchema | undefined;
     readonly joined: string[];
 }
 
@@ -25,6 +29,7 @@ export interface SubmittedPrompt {
     readonly content: string;
     readonly forwarded?: string;
     readonly requestId?: string;
+    readonly outputSchema?: OutputSchema;
 }
 
 /**
@@ -42,7 +47,7 @@ export class PromptRequestIds {
         if (prompt.content.length > 0 || prompt.forwarded === undefined) {
             parts.push({ text: prompt.content, forwarded: false });
         }
-        this.pending.push({ requestId: prompt.requestId, parts });
+        this.pending.push({ requestId: prompt.requestId, outputSchema: prompt.outputSchema, parts });
         if (this.pending.length > MAX_PENDING_PROMPTS) this.pending.shift();
     }
 
@@ -64,9 +69,10 @@ export class PromptRequestIds {
         const claimed = this.claim(text, forwarded);
         if (claimed === undefined && forwarded) return;
         if (this.turn === undefined) {
-            this.turn = { requestId: claimed?.requestId, joined: [] };
+            this.turn = { requestId: claimed?.requestId, outputSchema: claimed?.outputSchema, joined: [] };
             return;
         }
+        this.turn.outputSchema = claimed?.outputSchema ?? this.turn.outputSchema;
         const requestId = claimed?.requestId;
         if (requestId === undefined || requestId === this.turn.requestId || this.turn.joined.includes(requestId)) return;
         this.turn.joined.push(requestId);
@@ -74,7 +80,12 @@ export class PromptRequestIds {
     }
 
     deliveryTurnStarted(): void {
-        this.turn ??= { requestId: undefined, joined: [] };
+        this.turn ??= { requestId: undefined, outputSchema: undefined, joined: [] };
+    }
+
+    /** The schema for the turn `finishTurn` is about to close: the latest one its prompts carried. */
+    get outputSchema(): OutputSchema | undefined {
+        return this.turn === undefined ? this.pending[0]?.outputSchema : this.turn.outputSchema;
     }
 
     finishTurn(): TurnRequestIds {
@@ -105,14 +116,14 @@ export class PromptRequestIds {
         if (index >= 0) this.pending.splice(index, 1);
     }
 
-    private claim(text: string, forwarded: boolean): { readonly requestId: string | undefined } | undefined {
+    private claim(text: string, forwarded: boolean): PendingPrompt | undefined {
         for (let index = 0; index < this.pending.length; index += 1) {
             const prompt = this.pending[index]!;
             const partIndex = prompt.parts.findIndex((part) => part.text === text && part.forwarded === forwarded);
             if (partIndex < 0) continue;
             prompt.parts.splice(partIndex, 1);
             if (prompt.parts.length === 0) this.pending.splice(index, 1);
-            return { requestId: prompt.requestId };
+            return prompt;
         }
         return undefined;
     }

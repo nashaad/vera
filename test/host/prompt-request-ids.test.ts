@@ -161,3 +161,29 @@ test("a forwarded text equal to another prompt's own text is matched by kind", (
     ids.userPrompt("x", false);
     expect(ids.finishTurn()).toEqual({ requestId: "r2" });
 });
+
+test("a turn uses the latest schema its prompts carried, and the next turn starts without one", () => {
+    const ids = new PromptRequestIds();
+    const first = { type: "object" };
+    const second = { type: "array" };
+    ids.recordPrompt({ content: "a", outputSchema: first });
+    ids.recordPrompt({ content: "b", outputSchema: second });
+    ids.recordPrompt({ content: "c" });
+    ids.recordPrompt({ content: "d" });
+    ids.userPrompt("a", false);
+    expect(ids.outputSchema).toBe(first);
+    ids.userPrompt("b", false);
+    ids.userPrompt("c", false);
+    expect(ids.outputSchema).toBe(second);
+    ids.finishTurn();
+    ids.userPrompt("d", false);
+    expect(ids.outputSchema).toBeUndefined();
+});
+
+test("a withdrawn prompt takes its schema with it", () => {
+    const ids = new PromptRequestIds();
+    ids.recordPrompt({ content: "a", requestId: "r1", outputSchema: { type: "object" } });
+    ids.withdrawPrompt("r1");
+    ids.deliveryTurnStarted();
+    expect(ids.outputSchema).toBeUndefined();
+});

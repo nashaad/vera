@@ -2,7 +2,7 @@ import type { ClientToolServices } from "../tools/client-tools.ts";
 import type { RegisteredToolDefinition, ToolOutput } from "../tools/types.ts";
 import { randomUUID } from "node:crypto";
 import type { HostModelCatalogSettings } from "./model-catalog-settings.ts";
-import type { WorkRowFacts } from "./protocol.ts";
+import type { HostPromptCommand, WorkRowFacts } from "./protocol.ts";
 import type { ThreadBrief } from "../model/types.ts";
 import type { ForwardedPrompt } from "../model/forwarded-source.ts";
 
@@ -33,10 +33,12 @@ import {
     isOneshotReplyUpdate,
 } from "../engine/protocol.ts";
 import type { EngineEvent, UiRequest, UiResponse } from "../engine/events.ts";
-import { EngineUpdateFacts } from "./update-facts.ts";
+import { EngineUpdateFacts, type HostTurnFinishedUpdate } from "./update-facts.ts";
 import { UnattendedAnswers } from "./unattended.ts";
 import type { SessionUnattended } from "../store/session-unattended.ts";
 import { PromptRequestIds } from "./prompt-request-ids.ts";
+import { HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA } from "./capabilities.ts";
+import { outputSchemaProblem, readOutput } from "./output-schema.ts";
 import type { MessageChannel } from "../engine/message-channel.ts";
 import {
     historyPageFromEntries,
@@ -240,15 +242,18 @@ export class ResidentAgent {
                     }
                     if (queued.command.type === "prompt") {
                         this.pendingPromptCommands -= 1;
+                        const { outputSchema, ...prompt } = queued.command as typeof queued.command & HostPromptCommand;
                         if (!this.routerHalted) {
                             this.unstartedPrompts += 1;
-                            const { content, forwarded, requestId } = queued.command;
+                            const { content, forwarded, requestId } = prompt;
                             this.requestIds.recordPrompt({
                                 content,
                                 ...(forwarded === undefined ? {} : { forwarded: forwarded.content }),
                                 ...(requestId === undefined ? {} : { requestId }),
+                                ...(outputSchema === undefined ? {} : { outputSchema }),
                             });
                         }
+                        return prompt;
                     }
                     if (queued.command.type === "trigger_delivery_turn") {
                         this.deliveryTurnQueued = false;
@@ -339,7 +344,8 @@ export class ResidentAgent {
                     throw new ResidentAgentClosedError();
                 }
                 const refusal = this.options.turnStartRefusal?.() ?? (typeof this.options.clientPromptRefusal === "function"
-                    ? this.options.clientPromptRefusal() : this.options.clientPromptRefusal);
+                    ? this.options.clientPromptRefusal() : this.options.clientPromptRefusal)
+                    ?? outputSchemaRefusal(command, filter);
                 if (command.type === "prompt" && refusal !== undefined) {
                     outgoing.push({
                         type: "prompt_rejected",
@@ -776,7 +782,10 @@ export class ResidentAgent {
             snapshot = { ...snapshot, timeoutMs: this.unattendedAnswers.waitMs(snapshot.request) } as unknown as typeof snapshot;
         }
         if (snapshot.type === "turn_finished") {
-            snapshot = { ...snapshot, ...this.requestIds.finishTurn() };
+            const schema = this.requestIds.outputSchema;
+            const { finalText } = snapshot as HostTurnFinishedUpdate;
+            const result = schema === undefined || snapshot.outcome !== undefined ? {} : readOutput(schema, finalText);
+            snapshot = { ...snapshot, ...this.requestIds.finishTurn(), ...result };
         } else if (snapshot.type === "user_prompt") {
             this.requestIds.userPrompt(snapshot.content, snapshot.forwarded_from !== undefined);
         } else if (snapshot.type === "prompt_admission" && snapshot.status === "rejected") {
@@ -1102,6 +1111,16 @@ export class ResidentAgent {
             }
         }
     }
+}
+
+function outputSchemaRefusal(command: ClientCommand, filter: AttachmentFilter | undefined): string | undefined {
+    const schema = command.type === "prompt" ? (command as HostPromptCommand).outputSchema : undefined;
+    if (schema === undefined) return undefined;
+    if (filter?.facts !== undefined && !filter.facts.outputSchema) {
+        return `outputSchema needs the ${HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA} capability`;
+    }
+    const problem = outputSchemaProblem(schema);
+    return problem === undefined ? undefined : `outputSchema cannot be used: ${problem}`;
 }
 
 function clone<T>(value: T): T {

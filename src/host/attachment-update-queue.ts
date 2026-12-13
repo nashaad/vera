@@ -36,6 +36,7 @@ export interface AttachmentFactFilter {
     readonly toolTruncation: boolean;
     readonly subagentName: boolean;
     readonly unattended: boolean;
+    readonly outputSchema: boolean;
 }
 
 export interface AttachmentFilter {
@@ -70,9 +71,10 @@ function withNegotiatedFacts(update: AgentUpdate, facts: AttachmentFactFilter): 
         return facts.subagentName ? update : withoutFields(update, ["agentName"]);
     }
     if (update.type === "turn_finished") {
-        return facts.turnResult
-            ? update
-            : withoutFields(update, ["finalText", "requestId", "joinedRequestIds"]);
+        return withoutFields(update, [
+            ...(facts.turnResult ? [] : ["finalText", "requestId", "joinedRequestIds"]),
+            ...(facts.outputSchema ? [] : ["output", "outputError"]),
+        ]);
     }
     return update;
 }

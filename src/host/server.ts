@@ -126,6 +126,7 @@ import {
     HOST_CAPABILITY_AGENT_BRANCH_OPTIONS,
     HOST_CAPABILITY_AGENT_CONTEXT_SYNC,
     HOST_CAPABILITY_AGENT_HISTORY_PAGING,
+    HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA,
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
     HOST_CAPABILITY_AGENT_SUBAGENT_NAME,
     HOST_CAPABILITY_AGENT_TOOL_CALL_IDS,
@@ -3071,6 +3072,7 @@ function receiveConnection(
                     toolTruncation: negotiated.includes(HOST_CAPABILITY_AGENT_TOOL_TRUNCATION),
                     subagentName: negotiated.includes(HOST_CAPABILITY_AGENT_SUBAGENT_NAME),
                     unattended: negotiated.includes(HOST_CAPABILITY_SESSION_UNATTENDED),
+                    outputSchema: negotiated.includes(HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA),
                 },
             }, clientToolCalls);
         } catch {

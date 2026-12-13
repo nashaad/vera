@@ -13,11 +13,11 @@ const FULL_TOOL_FINISHED = {
 
 const FULL_TURN_FINISHED = {
     type: "turn_finished", seq: 2,
-    finalText: "Done.", requestId: "r1", joinedRequestIds: ["r2"],
+    finalText: "Done.", requestId: "r1", joinedRequestIds: ["r2"], output: { gold: 3 },
 } as unknown as AgentUpdate;
 
-const facts = (overrides: Partial<Record<"turnResult" | "toolCallIds" | "toolTruncation" | "subagentName" | "unattended", boolean>>) => ({
-    turnResult: false, toolCallIds: false, toolTruncation: false, subagentName: false, unattended: false,
+const facts = (overrides: Partial<Record<"turnResult" | "toolCallIds" | "toolTruncation" | "subagentName" | "unattended" | "outputSchema", boolean>>) => ({
+    turnResult: false, toolCallIds: false, toolTruncation: false, subagentName: false, unattended: false, outputSchema: false,
     ...overrides,
 });
 
@@ -55,6 +55,12 @@ test("each capability alone keeps only its own fields", async () => {
     expect(nameOnly).not.toHaveProperty("truncation");
     const turn = await received({ facts: facts({ turnResult: true }) }, FULL_TURN_FINISHED);
     expect(turn).toMatchObject({ finalText: "Done.", requestId: "r1", joinedRequestIds: ["r2"] });
+    expect(turn).not.toHaveProperty("output");
+    const output = await received({ facts: facts({ outputSchema: true }) }, FULL_TURN_FINISHED);
+    expect(output).toEqual({ type: "turn_finished", seq: 2, output: { gold: 3 } });
+    const failed = { type: "turn_finished", seq: 2, outputError: "the final text has no JSON value" } as unknown as AgentUpdate;
+    expect(await received({ facts: facts({ outputSchema: true }) }, failed)).toHaveProperty("outputError");
+    expect(await received({ facts: facts({ turnResult: true }) }, failed)).not.toHaveProperty("outputError");
 });
 
 test("tool_started loses toolCallId without the capability", async () => {

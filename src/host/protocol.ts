@@ -14,6 +14,7 @@ import {
     parseClientCommand,
     type AttachmentRef,
     type ClientCommand,
+    type PromptCommand,
     type HistoryPageInfo,
     type TranscriptEntry,
 } from "../engine/protocol.ts";
@@ -44,6 +45,7 @@ import type {
 import { isStartupProfile, type StartupProfile } from "../startup-profile.ts";
 import { MAX_SESSION_ROOTS } from "../store/session-roots.ts";
 import type { HostRequester } from "./requester.ts";
+import type { OutputSchema } from "./output-schema.ts";
 import {
     isStorageAgeDays,
     isStorageCleanupArea,
@@ -1357,8 +1359,14 @@ export type HostRequest =
     | LocateAgentRequest
     | StorageRequest
     | AttachRequest;
+/** The host checks the turn's final text against the schema; the engine never sees it. */
+export interface HostPromptCommand extends PromptCommand {
+    readonly outputSchema?: OutputSchema;
+}
+
 export type AttachedClientMessage =
     | ClientToolReply
+    | HostPromptCommand
     | ClientCommand
     | DetachRequest
     | ReleaseAttachmentRequest
@@ -2371,7 +2379,11 @@ export function parseAttachedClientMessage(
             before: value.before,
         };
     }
-    return parseClientCommand(value);
+    const command = parseClientCommand(value);
+    if (command?.type !== "prompt" || value?.outputSchema === undefined) return command;
+    if (!isRecord(value.outputSchema)) return undefined;
+    const prompt: HostPromptCommand = { ...command, outputSchema: value.outputSchema };
+    return prompt;
 }
 
 function isOverviewCount(value: unknown, minimum: number, maximum: number): value is number {

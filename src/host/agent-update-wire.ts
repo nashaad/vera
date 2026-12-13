@@ -320,6 +320,8 @@ function parseKnownAgentUpdate(
             && (update.finalText === undefined || typeof update.finalText === "string")
             && (update.requestId === undefined || isNonEmptyString(update.requestId))
             && (update.joinedRequestIds === undefined || isNonEmptyStringArray(update.joinedRequestIds))
+            && (update.outputError === undefined
+                || (isNonEmptyString(update.outputError) && update.output === undefined))
             ? withoutUnknownStopCause(update) as unknown as AgentUpdate
             : undefined;
     }

@@ -27,6 +27,9 @@ export interface TurnFinishedFacts {
     readonly finalText?: string;
     readonly requestId?: string;
     readonly joinedRequestIds?: readonly string[];
+    /** The JSON value that fits the prompt's schema. Present with any JSON value, null included. */
+    readonly output?: unknown;
+    readonly outputError?: string;
 }
 
 export type HostToolStartedUpdate = ToolStartedUpdate & ToolStartedFacts;

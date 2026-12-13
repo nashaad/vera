@@ -102,6 +102,9 @@ function scriptFor(body: Record<string, any>, paths: Paths): string[] {
     const first = userText(messages);
     const lastTool = [...messages].reverse().find((message) => message.role === "tool");
     const toolId = lastTool?.tool_call_id as string | undefined;
+    if (text([...messages].reverse().find((message) => message.role === "user") ?? {}).includes("E2E gold")) {
+        return finalText('The count:\n```json\n{"gold":3}\n```');
+    }
     if (first.includes("E2E main")) {
         switch (toolId) {
             case undefined: return toolCall("call_read", "read", { path: paths.big });
@@ -353,6 +356,20 @@ async function main(): Promise<number> {
             const resumed = spawnStdio("resume", ["--resume", sessionPath, "--home", home]);
             const again = await waitFor("resumed stdio_attached", () => resumed.frames.find((f) => f.type === "stdio_attached"), 30_000);
             check("resume.session_id", again.session_id === attached.session_id, again.session_id ?? "absent");
+            const schema = { type: "object", properties: { gold: { type: "integer" } }, required: ["gold"] };
+            const turnFor = (id: string) => waitFor(`turn ${id}`, () => resumed.frames.find((f) => f.type === "turn_finished" && f.requestId === id), 30_000);
+            resumed.send({ type: "prompt", content: "E2E gold: count it.", requestId: "req-gold-1", outputSchema: schema });
+            const counted = await turnFor("req-gold-1");
+            check("turn_finished.output", JSON.stringify(counted.output) === '{"gold":3}', counted.output ?? counted.outputError ?? "absent");
+            resumed.send({
+                type: "prompt", content: "E2E gold: count the silver.", requestId: "req-gold-2",
+                outputSchema: { ...schema, required: ["silver"] },
+            });
+            const missing = await turnFor("req-gold-2");
+            check("turn_finished.outputError", missing.outputError === "output.silver is missing" && missing.output === undefined, missing.outputError ?? "absent");
+            resumed.send({ type: "prompt", content: "E2E gold: never runs.", requestId: "req-gold-3", outputSchema: { pattern: "x" } });
+            const refused = await waitFor("prompt_rejected", () => resumed.frames.find((f) => f.type === "prompt_rejected"), 30_000);
+            check("prompt_rejected for an unsupported schema keyword", refused.requestId === "req-gold-3", refused.reason ?? "absent");
             resumed.closeInput();
             const resumeExit = await resumed.child.exited;
             check("resume process exit", resumeExit === 0, resumeExit === 0 ? "0" : `${resumeExit}: ${(await resumed.stderr()).trim()}`);

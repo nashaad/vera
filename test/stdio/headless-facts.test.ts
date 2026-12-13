@@ -11,7 +11,7 @@ const LARGE_FILE_BYTES = 80 * 1_024;
 
 for (const processWorker of [true, false]) {
     socketAndLoopbackTest(
-        `stdio pairs tool call ids, final text, request ids and truncation (process worker ${processWorker})`,
+        `stdio pairs tool call ids, final text, output, request ids and truncation (process worker ${processWorker})`,
         async () => {
             mkdirSync(join(tmpdir(), "vera-dev"), { recursive: true });
             const home = await mkdtemp(join(tmpdir(), "vera-dev", "stdio-facts-"));
@@ -26,7 +26,7 @@ for (const processWorker of [true, false]) {
                     if (!new URL(request.url).pathname.endsWith("/chat/completions")) return new Response("not found", { status: 404 });
                     requests += 1;
                     const chunks = requests > 1
-                        ? [chunk({ role: "assistant", content: "Done." }, "stop")]
+                        ? [chunk({ role: "assistant", content: "{\"gold\":3}" }, "stop")]
                         : [chunk({
                             role: "assistant",
                             tool_calls: [{ index: 0, id: "call_read_1", type: "function", function: { name: "read", arguments: "{\"path\":\"big.txt\"}" } }],
@@ -52,7 +52,10 @@ for (const processWorker of [true, false]) {
                 const input = child.stdin as { write(value: string): unknown; end(): unknown };
                 const seen: Record<string, unknown>[] = [];
                 const frames = collect(child.stdout as ReadableStream<Uint8Array>, () => input.end(), seen);
-                input.write(`${JSON.stringify({ type: "prompt", content: "Read the file.", requestId: "req-headless-1" })}\n`);
+                input.write(`${JSON.stringify({
+                    type: "prompt", content: "Read the file.", requestId: "req-headless-1",
+                    outputSchema: { type: "object", properties: { gold: { type: "integer" } }, required: ["gold"] },
+                })}\n`);
                 const received = await Promise.race([
                     frames,
                     Bun.sleep(30_000).then((): never => { throw new Error(`Stdio did not finish: ${JSON.stringify(seen.map((f) => f.type))}`); }),
@@ -68,7 +71,8 @@ for (const processWorker of [true, false]) {
                 const truncation = finished?.truncation as { originalBytes: number; retainedBytes: number } | undefined;
                 expect(truncation?.originalBytes).toBeGreaterThan(LARGE_FILE_BYTES);
                 expect(truncation?.retainedBytes).toBeLessThan(truncation?.originalBytes ?? 0);
-                expect(turn?.finalText).toBe("Done.");
+                expect(turn?.finalText).toBe("{\"gold\":3}");
+                expect(turn?.output).toEqual({ gold: 3 });
                 expect(turn?.requestId).toBe("req-headless-1");
                 expect(turn?.joinedRequestIds).toBeUndefined();
             } finally {

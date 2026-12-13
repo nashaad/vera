@@ -215,6 +215,7 @@ instead.
 | `agent.tool-truncation.v1` | `tool_finished` | `truncation` with `originalBytes`, `retainedBytes`, `spillPath` |
 | `agent.subagent-name.v1` | `tool_finished`, `task_notification` | `agentName` |
 | `session.unattended.v1` | `create_agent`, `ui_request` | `unattended.answer_timeout_ms`; `timeoutMs` |
+| `agent.output-schema.v1` | `prompt`, `turn_finished` | `outputSchema`; `output`, `outputError` |
 
 `finalText` is the text of the final assistant message. `requestId` is the ID of
 the prompt that started the turn, and `joinedRequestIds` lists the IDs of
@@ -226,6 +227,38 @@ described under [Long tool output](#long-tool-output). `agentName` is the name
 of the agent definition a subagent ran as. The `tool_finished` of a `subagent`
 call and the `task_notification` of an `async_subagent` child carry it when the
 call named an agent.
+
+### Structured output
+
+A prompt can carry a JSON Schema in `outputSchema`. When its turn completes, the
+host reads the JSON in the final text and checks it. `turn_finished` then has
+either `output`, the parsed value, or `outputError`, which says what did not fit:
+
+```text
+{"type":"prompt","content":"Count the gold. Reply only with JSON: {\"gold\": <number>}","requestId":"p1","outputSchema":{"type":"object","properties":{"gold":{"type":"integer"}},"required":["gold"]}}
+{"type":"turn_finished","requestId":"p1","finalText":"{\"gold\":3}","output":{"gold":3},...}
+{"type":"turn_finished","requestId":"p2","finalText":"{}","outputError":"output.gold is missing",...}
+```
+
+The schema is not sent to the model, so the prompt has to ask for the JSON.
+A turn whose output does not fit is still a completed turn and is not retried.
+A failed or aborted turn has neither field. When several prompts join one turn,
+the latest schema among them applies, and a joined prompt without a schema
+leaves it in place. The schema is held in memory: a queued prompt that is
+restored after a host restart runs without it.
+
+The JSON can be the whole final text, the content of a code fence that closes on
+the last line, or everything from the first line that starts with `{` or `[`.
+
+The supported keywords are `type`, `properties`, `required`,
+`additionalProperties`, `items`, `minItems`, `maxItems`, `enum`, `const`,
+`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minLength`,
+`maxLength`, `allOf`, `anyOf`, `oneOf`, and `$ref` to `#` or to a name under
+`$defs` or `definitions`. Annotations such as `title`, `description`, `default`
+and `format` are accepted and not checked. Any other keyword, and a schema over
+64 KiB, is refused with `prompt_rejected` before the prompt runs. An output that
+takes too many steps to check, or is nested more than 256 levels deep, gets an
+`outputError`.
 
 ### Resume a session
 
