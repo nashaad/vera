@@ -1,6 +1,9 @@
 import { stdin, stdout } from "node:process";
 
-import { CLIENT_CAPABILITIES } from "../../src/host/capabilities.ts";
+import {
+    HOST_CAPABILITY_AGENT_CREATE_OPTIONS,
+    STDIO_CAPABILITIES,
+} from "../../src/host/capabilities.ts";
 import { listAgentsThroughHost } from "../../src/host/agent-list-client.ts";
 import {
     createAgentThroughHost,
@@ -8,6 +11,7 @@ import {
     type ReadyAgent,
 } from "../../src/host/agent-start-client.ts";
 import { findOrStartResidentHost, type FindOrStartHostOptions } from "../host/launch.ts";
+import { requestHostIdentity } from "../../src/host/protocol.ts";
 import { hostRequester } from "../../src/host/requester.ts";
 import { attachReconnectingAgent } from "../../src/host/reconnecting-agent-client.ts";
 import { thisProcessBuildId } from "../../src/release/stamp.ts";
@@ -15,52 +19,10 @@ import {
     resolveResumeTarget,
 } from "../tui/session-target.ts";
 import { runAttachedStdioBridge } from "./ndjson-bridge.ts";
+import type { StdioStartTarget } from "./args.ts";
 
-export interface StdioCreateTarget {
-    readonly type: "create";
-}
-
-export interface StdioAttachTarget {
-    readonly type: "attach";
-    readonly agentId: string;
-}
-
-export interface StdioResumeTarget {
-    readonly type: "resume";
-    readonly selector: string;
-}
-
-export type StdioStartTarget =
-    | StdioCreateTarget
-    | StdioAttachTarget
-    | StdioResumeTarget;
-
-export function parseStdioArgs(
-    args: readonly string[],
-): StdioStartTarget | undefined {
-    if (args.length === 1 && args[0] === "stdio") {
-        return { type: "create" };
-    }
-    if (
-        args.length === 3
-        && args[0] === "stdio"
-        && args[1] === "--attach"
-        && args[2] !== undefined
-        && args[2].length > 0
-    ) {
-        return { type: "attach", agentId: args[2] };
-    }
-    if (
-        args.length === 3
-        && args[0] === "stdio"
-        && args[1] === "--resume"
-        && args[2] !== undefined
-        && args[2].length > 0
-    ) {
-        return { type: "resume", selector: args[2] };
-    }
-    return undefined;
-}
+export type { StdioCreateTarget, StdioAttachTarget, StdioResumeTarget, StdioStartTarget } from "./args.ts";
+export { parseStdioCommand, type StdioParsed, type StdioParseResult } from "./args.ts";
 
 export async function runStdioProcess(
     target: StdioStartTarget,
@@ -71,12 +33,13 @@ export async function runStdioProcess(
         ...launch,
         requester: hostRequester("stdio", "startup", target.type === "attach" ? { id: target.agentId } : undefined),
     });
+    await requireCreateOptions(host.socket_path, target);
     const agent = await resolveAgent(host.socket_path, target);
     const client = await attachReconnectingAgent({
         socketPath: () => host.socket_path,
         agentId: agent.id,
         buildId,
-        requestedCapabilities: CLIENT_CAPABILITIES,
+        requestedCapabilities: STDIO_CAPABILITIES,
         ...(agent.location === undefined ? {} : { initialLocation: agent.location }),
     });
     const stopping = new AbortController();
@@ -101,9 +64,18 @@ async function resolveAgent(
     if (target.type === "create") {
         return await createAgentThroughHost(
             socketPath,
-            process.cwd(),
+            target.workspace ?? process.cwd(),
+            target.approvalMode,
+            target.lifetime,
+            target.startupProfile ?? "default",
             undefined,
-            undefined,
+            {
+                writeRoots: target.writeRoots,
+                readRoots: target.readRoots,
+                agent: target.agent,
+                model: target.model,
+                effort: target.effort,
+            },
         );
     }
     if (target.type === "attach") {
@@ -120,4 +92,20 @@ async function resolveAgent(
             socketPath,
             resolved.sessionPath,
         );
+}
+
+// An older host ignores create options it does not know, so the flags are refused instead of dropped.
+async function requireCreateOptions(
+    socketPath: string,
+    target: StdioStartTarget,
+): Promise<void> {
+    if (target.type !== "create") return;
+    const flags: string[] = [];
+    if (target.agent !== undefined) flags.push("--agent");
+    if (target.model !== undefined) flags.push("--model");
+    if (target.effort !== undefined) flags.push("--effort");
+    if (flags.length === 0) return;
+    const identity = await requestHostIdentity(socketPath);
+    if (identity?.capabilities?.includes(HOST_CAPABILITY_AGENT_CREATE_OPTIONS) === true) return;
+    throw new Error(`The running Vera host does not support ${flags.join(", ")}. Update Vera and restart the host.`);
 }
