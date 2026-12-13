@@ -170,6 +170,28 @@ test("@core a reopened background child keeps the parent's limits", async () => 
     });
 }, 20_000);
 
+test("a background child on its parent's model can be reopened", async () => {
+    await withShip({ customProviderIds: () => ["faux"] }, async (ship) => {
+        await ship.spawn({ description: "Look at the harbor" });
+        const { id, session_path: sessionPath } = children(ship.registry)[0]!;
+        await ship.registry.closeAgent(id);
+
+        expect((await ship.registry.resume({ sessionPath })).id).toBe(id);
+    });
+}, 20_000);
+
+test("a background child on its parent's model uses the provider the parent switched to", async () => {
+    await withShip({ customProviderIds: () => ["faux", "harbor"] }, async (ship) => {
+        await ship.registry.updateModelSettings("parent", { provider: "harbor", model: "test" });
+        await ship.spawn({ description: "Look at the harbor" });
+
+        const { session_path: sessionPath } = children(ship.registry)[0]!;
+        const store = await SessionStore.open(sessionPath);
+        expect(store.modelSettings()).toMatchObject({ provider: "harbor", model: "test" });
+        expect(store.header.delegation?.models).toEqual([{ provider: "harbor", model: "test" }]);
+    });
+}, 20_000);
+
 test("async_subagent without an agent selects none", async () => {
     await withShip({}, async (ship) => {
         const updates = await ship.spawn({ description: "Look at the harbor" });

@@ -706,6 +706,7 @@ export async function spawnAsyncSubagent(reg: AgentRegistry, parentStore: Sessio
                     isError: true,
                 };
             }
+            const parentProvider = providerRunningParent(reg, parentStore.header.id, context);
             child = await reg.createWithKind(
                 {
                     workspace: parentStore.header.cwd,
@@ -733,7 +734,7 @@ export async function spawnAsyncSubagent(reg: AgentRegistry, parentStore: Sessio
                     delegation: {
                         kind: "subagent",
                         parentId: parentStore.header.id,
-                        models: subagentModelBoundary(policy, context),
+                        models: subagentModelBoundary(policy, { ...context, provider: parentProvider }),
                     },
                     modelSettings: {
                         provider: resolved.provider ?? reg.defaultProvider,
@@ -786,6 +787,18 @@ export async function spawnAsyncSubagent(reg: AgentRegistry, parentStore: Sessio
             }
         }
     }
+
+/** The call's context can omit the provider, and the parent's selection can change while its turn runs. */
+function providerRunningParent(
+    reg: AgentRegistry,
+    parentId: string,
+    context: Parameters<ApplyToolEffect>[2],
+): string {
+    const selected = reg.agents.get(parentId)?.modelSettings;
+    return context.provider
+        ?? (selected?.model === context.model ? selected.provider : undefined)
+        ?? reg.defaultProvider;
+}
 
 export async function messageSubagent(reg: AgentRegistry, parentStore: SessionStore, effect: MessageSubagentEffect): Promise<ToolOutput> {
         if (reg.subagentSessions !== undefined) {
