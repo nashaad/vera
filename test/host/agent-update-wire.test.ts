@@ -1643,3 +1643,41 @@ test("history page payloads carry validated entries and page information", () =>
         type: "history_page_failed",
     })).toBeUndefined();
 });
+
+test("tool_started accepts an optional non-empty toolCallId and rejects a malformed one", () => {
+    expect(parseAgentUpdate({ type: "tool_started", tool: "read", args: {}, seq: 1, toolCallId: "call_1" }))
+        .toMatchObject({ toolCallId: "call_1" });
+    expect(parseAgentUpdate({ type: "tool_started", tool: "read", args: {}, seq: 1 })).toBeDefined();
+    expect(parseAgentUpdate({ type: "tool_started", tool: "read", args: {}, seq: 1, toolCallId: "" })).toBeUndefined();
+    expect(parseAgentUpdate({ type: "tool_started", tool: "read", args: {}, seq: 1, toolCallId: 7 })).toBeUndefined();
+});
+
+test("tool_finished validates toolCallId, truncation and agentName", () => {
+    const base = { type: "tool_finished", tool: "subagent", output: "ok", isError: false, seq: 2 };
+    const full = {
+        ...base,
+        toolCallId: "call_2",
+        truncation: { originalBytes: 90_000, retainedBytes: 4_096, spillPath: "/tmp/spill.txt" },
+        agentName: "reviewer",
+    };
+    expect(parseAgentUpdate(full)).toMatchObject({ toolCallId: "call_2", agentName: "reviewer" });
+    expect(parseAgentUpdate(base)).toBeDefined();
+    expect(parseAgentUpdate({ ...base, toolCallId: "" })).toBeUndefined();
+    expect(parseAgentUpdate({ ...base, agentName: "" })).toBeUndefined();
+    expect(parseAgentUpdate({ ...base, truncation: { originalBytes: 90_000 } })).toBeUndefined();
+    expect(parseAgentUpdate({ ...base, truncation: { originalBytes: -1, retainedBytes: 4 } })).toBeUndefined();
+    expect(parseAgentUpdate({ ...base, truncation: { originalBytes: 9, retainedBytes: -4 } })).toBeUndefined();
+    expect(parseAgentUpdate({ ...base, truncation: { originalBytes: 9, retainedBytes: 4, spillPath: "" } })).toBeUndefined();
+});
+
+test("turn_finished validates finalText, requestId and joinedRequestIds", () => {
+    const base = { type: "turn_finished" as const, seq: 3 };
+    expect(parseAgentUpdate({ ...base, finalText: "Done.", requestId: "r1", joinedRequestIds: ["r2"] }))
+        .toMatchObject({ finalText: "Done.", requestId: "r1", joinedRequestIds: ["r2"] });
+    expect(parseAgentUpdate({ ...base, finalText: "" })).toMatchObject({ finalText: "" });
+    expect(parseAgentUpdate(base)).toEqual(base);
+    expect(parseAgentUpdate({ ...base, finalText: 3 })).toBeUndefined();
+    expect(parseAgentUpdate({ ...base, requestId: "" })).toBeUndefined();
+    expect(parseAgentUpdate({ ...base, joinedRequestIds: "r2" })).toBeUndefined();
+    expect(parseAgentUpdate({ ...base, joinedRequestIds: ["r2", ""] })).toBeUndefined();
+});

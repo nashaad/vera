@@ -248,7 +248,9 @@ function parseKnownAgentUpdate(
         return isSequence(update.characters) ? value as AgentUpdate : undefined;
     }
     if (update.type === "tool_started") {
-        return typeof update.tool === "string" && asRecord(update.args) !== undefined
+        return typeof update.tool === "string"
+                && asRecord(update.args) !== undefined
+                && (update.toolCallId === undefined || isNonEmptyString(update.toolCallId))
             ? value as AgentUpdate
             : undefined;
     }
@@ -288,6 +290,9 @@ function parseKnownAgentUpdate(
                 && (update.processId === undefined
                     || (typeof update.processId === "string"
                         && update.processId.length > 0))
+                && (update.toolCallId === undefined || isNonEmptyString(update.toolCallId))
+                && (update.truncation === undefined || isToolTruncation(update.truncation))
+                && (update.agentName === undefined || isNonEmptyString(update.agentName))
             ? value as AgentUpdate
             : undefined;
     }
@@ -312,6 +317,9 @@ function parseKnownAgentUpdate(
             && (update.empty === undefined || update.empty === true)
             && (update.usage === undefined || isSessionModelUsage(update.usage))
             && (update.extensionState === undefined || isExtensionSessionStates(update.extensionState))
+            && (update.finalText === undefined || typeof update.finalText === "string")
+            && (update.requestId === undefined || isNonEmptyString(update.requestId))
+            && (update.joinedRequestIds === undefined || isNonEmptyStringArray(update.joinedRequestIds))
             ? withoutUnknownStopCause(update) as unknown as AgentUpdate
             : undefined;
     }
@@ -1372,4 +1380,24 @@ function isHistoryPageInfo(value: unknown): boolean {
 
 function isAgentStatus(value: unknown): value is AgentStatus {
     return value === "idle" || value === "working" || value === "waiting";
+}
+
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === "string" && value.length > 0;
+}
+
+function isNonEmptyStringArray(value: unknown): value is string[] {
+    return Array.isArray(value) && value.every(isNonEmptyString);
+}
+
+function isToolTruncation(value: unknown): boolean {
+    const record = asRecord(value);
+    return record !== undefined
+        && isNonNegativeInteger(record.originalBytes)
+        && isNonNegativeInteger(record.retainedBytes)
+        && (record.spillPath === undefined || isNonEmptyString(record.spillPath));
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+    return Number.isSafeInteger(value) && (value as number) >= 0;
 }

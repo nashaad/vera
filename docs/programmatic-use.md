@@ -130,6 +130,22 @@ session file. Pass that path to `vera stdio --resume` to continue the same
 session later. The file may not exist until the session's first prompt. An
 ephemeral session has no `session_path`.
 
+Updates carry extra fields when the matching capability is in that list:
+
+- `agent.turn-result.v1` adds `finalText` to `turn_finished`, the text of the
+  final assistant message. It also adds `requestId`, the ID of the prompt that
+  started the turn, and `joinedRequestIds`, the IDs of prompts that joined the
+  turn while it ran.
+- `agent.tool-call-ids.v1` adds `toolCallId` to `tool_started` and
+  `tool_finished`, so parallel calls to the same tool can be paired.
+- `agent.tool-truncation.v1` adds `truncation` to `tool_finished` when the
+  output was shortened. It holds `originalBytes`, `retainedBytes` and, when the
+  full output was kept on disk, `spillPath`.
+- `agent.subagent-name.v1` adds `agentName` to `tool_finished` for a `subagent`
+  call that named an agent.
+
+A field is omitted when there is nothing to report.
+
 ## Export a conversation
 
 Export the active conversation branch as Markdown:

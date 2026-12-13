@@ -46,6 +46,10 @@ export const HOST_CAPABILITY_SESSION_SHOW_TERMINAL = "session.show-terminal.v1";
 export const HOST_CAPABILITY_STORAGE = "storage.manage.v1";
 export const HOST_CAPABILITY_AGENT_CREATE_OPTIONS = "agent.create-options.v1";
 export const HOST_CAPABILITY_AGENT_SESSION_PATH = "agent.session-path.v1";
+export const HOST_CAPABILITY_AGENT_TURN_RESULT = "agent.turn-result.v1";
+export const HOST_CAPABILITY_AGENT_TOOL_CALL_IDS = "agent.tool-call-ids.v1";
+export const HOST_CAPABILITY_AGENT_TOOL_TRUNCATION = "agent.tool-truncation.v1";
+export const HOST_CAPABILITY_AGENT_SUBAGENT_NAME = "agent.subagent-name.v1";
 
 export const HOST_CAPABILITIES = [
     HOST_CAPABILITY_AGENT_BRANCH_OPTIONS,
@@ -84,6 +88,10 @@ export const HOST_CAPABILITIES = [
     HOST_CAPABILITY_STORAGE,
     HOST_CAPABILITY_AGENT_CREATE_OPTIONS,
     HOST_CAPABILITY_AGENT_SESSION_PATH,
+    HOST_CAPABILITY_AGENT_TURN_RESULT,
+    HOST_CAPABILITY_AGENT_TOOL_CALL_IDS,
+    HOST_CAPABILITY_AGENT_TOOL_TRUNCATION,
+    HOST_CAPABILITY_AGENT_SUBAGENT_NAME,
 ] as const;
 
 /**
@@ -100,17 +108,25 @@ const REQUESTED_BY_NAME: readonly string[] = [
     HOST_CAPABILITY_CLIENT_TOOLS,
     HOST_CAPABILITY_AGENT_CREATE_OPTIONS,
     HOST_CAPABILITY_AGENT_SESSION_PATH,
+    HOST_CAPABILITY_AGENT_TURN_RESULT,
+    HOST_CAPABILITY_AGENT_TOOL_CALL_IDS,
+    HOST_CAPABILITY_AGENT_TOOL_TRUNCATION,
+    HOST_CAPABILITY_AGENT_SUBAGENT_NAME,
 ];
 
 export const CLIENT_CAPABILITIES: readonly string[] = HOST_CAPABILITIES.filter(
     (capability) => !REQUESTED_BY_NAME.includes(capability),
 );
 
-// The headless stdio client asks for create options and session paths by name; the TUI and desktop do not.
+// The headless stdio client asks for these by name; the TUI and desktop do not.
 export const STDIO_CAPABILITIES: readonly string[] = [
     ...CLIENT_CAPABILITIES,
     HOST_CAPABILITY_AGENT_CREATE_OPTIONS,
     HOST_CAPABILITY_AGENT_SESSION_PATH,
+    HOST_CAPABILITY_AGENT_TURN_RESULT,
+    HOST_CAPABILITY_AGENT_TOOL_CALL_IDS,
+    HOST_CAPABILITY_AGENT_TOOL_TRUNCATION,
+    HOST_CAPABILITY_AGENT_SUBAGENT_NAME,
 ];
 
 export function parseHostCapabilities(

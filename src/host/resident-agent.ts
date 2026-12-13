@@ -32,7 +32,9 @@ import {
     isSessionNameReplyUpdate,
     isOneshotReplyUpdate,
 } from "../engine/protocol.ts";
-import type { UiRequest } from "../engine/events.ts";
+import type { EngineEvent, UiRequest } from "../engine/events.ts";
+import { EngineUpdateFacts } from "./update-facts.ts";
+import { PromptRequestIds } from "./prompt-request-ids.ts";
 import type { MessageChannel } from "../engine/message-channel.ts";
 import {
     historyPageFromEntries,
@@ -165,6 +167,8 @@ export class ResidentAgent {
     };
 
     private readonly inbound = new AsyncQueue<QueuedCommand>();
+    private readonly engineFacts = new EngineUpdateFacts();
+    private readonly requestIds = new PromptRequestIds();
     private readonly attachments = new Map<string, AttachmentUpdateQueue>();
     private readonly attachmentListeners = new Set<
         (attached: boolean) => void
@@ -226,7 +230,15 @@ export class ResidentAgent {
                     }
                     if (queued.command.type === "prompt") {
                         this.pendingPromptCommands -= 1;
-                        if (!this.routerHalted) this.unstartedPrompts += 1;
+                        if (!this.routerHalted) {
+                            this.unstartedPrompts += 1;
+                            const { content, forwarded, requestId } = queued.command;
+                            this.requestIds.recordPrompt({
+                                content,
+                                ...(forwarded === undefined ? {} : { forwarded: forwarded.content }),
+                                ...(requestId === undefined ? {} : { requestId }),
+                            });
+                        }
                     }
                     if (queued.command.type === "trigger_delivery_turn") {
                         this.deliveryTurnQueued = false;
@@ -248,6 +260,12 @@ export class ResidentAgent {
                 });
             },
         };
+    }
+
+    /** Called for each engine event before the update that event encodes reaches `broadcast`. */
+    observeEngineEvent(event: EngineEvent): void {
+        this.engineFacts.observe(event);
+        if (event.type === "delivery_turn_started") this.requestIds.deliveryTurnStarted();
     }
 
     /** Limits bound a client that can fall behind; in-process readers pass none. */
@@ -534,6 +552,7 @@ export class ResidentAgent {
         this.routerHalted = true;
         this.haltClearsOnTurnFinish = clearsOnTurnFinish;
         this.unstartedPrompts = 0;
+        this.requestIds.clearPending();
         this.outstandingDeliveryWakes = 0;
         this.deliveryTurnQueued = false;
         this.notifyRunStateChanged();
@@ -723,9 +742,23 @@ export class ResidentAgent {
             );
         }
         // A history is cut to its latest page before the copy, so the full history is never retained.
-        const snapshot = update.type === "history"
+        let snapshot = update.type === "history"
             ? cloneHistory(this.latestPage(update))
             : clone(update);
+        if (snapshot.type !== "history") snapshot = this.engineFacts.annotate(snapshot) as typeof snapshot;
+        if (snapshot.type === "turn_finished") {
+            snapshot = { ...snapshot, ...this.requestIds.finishTurn() };
+        } else if (snapshot.type === "user_prompt") {
+            this.requestIds.userPrompt(snapshot.content, snapshot.forwarded_from !== undefined);
+        } else if (snapshot.type === "prompt_admission" && snapshot.status === "rejected") {
+            this.requestIds.rejectPrompt(snapshot.requestId);
+        } else if (snapshot.type === "prompt_withdrawn") {
+            this.requestIds.withdrawPrompt(snapshot.requestId);
+        } else if (snapshot.type === "notice" && snapshot.key === "queue_save_failed") {
+            this.requestIds.saveFailed();
+        } else if (snapshot.type === "agent_failed") {
+            this.requestIds.reset();
+        }
         this.lastSequence = snapshot.seq;
         if (snapshot.type === "user_prompt"
             || (snapshot.type === "status" && snapshot.state === "working")) {

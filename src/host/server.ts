@@ -126,6 +126,10 @@ import {
     HOST_CAPABILITY_AGENT_CONTEXT_SYNC,
     HOST_CAPABILITY_AGENT_HISTORY_PAGING,
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
+    HOST_CAPABILITY_AGENT_SUBAGENT_NAME,
+    HOST_CAPABILITY_AGENT_TOOL_CALL_IDS,
+    HOST_CAPABILITY_AGENT_TOOL_TRUNCATION,
+    HOST_CAPABILITY_AGENT_TURN_RESULT,
     HOST_CAPABILITY_SESSION_SHOW_TERMINAL,
     HOST_CAPABILITY_SESSION_SHOW_WINDOW,
     HOST_CAPABILITY_PROJECT_SESSIONS,
@@ -3056,6 +3060,12 @@ function receiveConnection(
             }
             attached = agent.attach(request.after_seq, CLIENT_ATTACHMENT_QUEUE_LIMITS, {
                 reasoningProgress: negotiated.includes(HOST_CAPABILITY_AGENT_REASONING_PROGRESS),
+                facts: {
+                    turnResult: negotiated.includes(HOST_CAPABILITY_AGENT_TURN_RESULT),
+                    toolCallIds: negotiated.includes(HOST_CAPABILITY_AGENT_TOOL_CALL_IDS),
+                    toolTruncation: negotiated.includes(HOST_CAPABILITY_AGENT_TOOL_TRUNCATION),
+                    subagentName: negotiated.includes(HOST_CAPABILITY_AGENT_SUBAGENT_NAME),
+                },
             }, clientToolCalls);
         } catch {
             if (lease !== undefined) {

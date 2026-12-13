@@ -29,9 +29,45 @@ export interface AttachmentPushOptions {
     readonly counted?: boolean;
 }
 
+/** Which host-added update fields this attachment negotiated. */
+export interface AttachmentFactFilter {
+    readonly turnResult: boolean;
+    readonly toolCallIds: boolean;
+    readonly toolTruncation: boolean;
+    readonly subagentName: boolean;
+}
+
 export interface AttachmentFilter {
     /** Replaces reasoning text with `assistant_thinking_progress` counts for this attachment. */
     readonly reasoningProgress?: boolean | ReasoningProgressOptions;
+    /** Removes host-added fields this attachment did not negotiate. Absent keeps every field. */
+    readonly facts?: AttachmentFactFilter;
+}
+
+function withoutFields<T extends object>(update: T, fields: readonly string[]): T {
+    if (!fields.some((field) => field in update)) return update;
+    const copy = { ...update } as unknown as Record<string, unknown>;
+    for (const field of fields) delete copy[field];
+    return copy as T;
+}
+
+function withNegotiatedFacts(update: AgentUpdate, facts: AttachmentFactFilter): AgentUpdate {
+    if (update.type === "tool_started") {
+        return facts.toolCallIds ? update : withoutFields(update, ["toolCallId"]);
+    }
+    if (update.type === "tool_finished") {
+        return withoutFields(update, [
+            ...(facts.toolCallIds ? [] : ["toolCallId"]),
+            ...(facts.toolTruncation ? [] : ["truncation"]),
+            ...(facts.subagentName ? [] : ["agentName"]),
+        ]);
+    }
+    if (update.type === "turn_finished") {
+        return facts.turnResult
+            ? update
+            : withoutFields(update, ["finalText", "requestId", "joinedRequestIds"]);
+    }
+    return update;
 }
 
 export class AttachmentQueueOverflowError extends Error {
@@ -85,10 +121,12 @@ export class AttachmentUpdateQueue {
     private pendingHistory: PendingUpdate | undefined;
     private firstHistory = true;
     private readonly reasoning: ReasoningProgressCoalescer | undefined;
+    private readonly facts: AttachmentFactFilter | undefined;
 
     constructor(limits: AttachmentQueueLimits = {}, filter: AttachmentFilter = {}) {
         this.maxBytes = limits.maxBytes ?? Infinity;
         this.maxUpdates = limits.maxUpdates ?? Infinity;
+        this.facts = filter.facts;
         const progress = filter.reasoningProgress;
         this.reasoning = progress === undefined || progress === false
             ? undefined
@@ -108,6 +146,7 @@ export class AttachmentUpdateQueue {
 
     push(update: AgentUpdate, options: AttachmentPushOptions = {}): void {
         if (this.failed) return;
+        if (this.facts !== undefined) update = withNegotiatedFacts(update, this.facts);
         if (this.reasoning !== undefined) {
             if (update.type === "assistant_thinking") {
                 this.reasoning.add(update.text.length, update.seq, options.counted !== false);

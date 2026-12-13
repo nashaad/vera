@@ -1062,6 +1062,7 @@ export class AgentRegistry {
             turnsHeld: () => this.options.turnsHeld?.() === true,
         });
         const events = new EngineEventBus();
+        events.subscribe((event) => agent.observeEngineEvent(event));
         const instructionRoot = resolveInstructionRoot(store.header.cwd);
         const storedSettings = store.modelSettings();
         const loopReady = Promise.withResolvers<void>();
