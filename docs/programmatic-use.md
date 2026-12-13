@@ -76,8 +76,9 @@ vera stdio --resume <session-id|path>
 
 ### Flags
 
-Flags for a new session create the session with the host. Flags are checked
-before the host is started, so a bad flag starts nothing.
+Flags for a new session create the session with the host. A malformed command
+line is refused before the host is started. Names the host has to look up, such
+as the agent and the model, are checked when it creates the session.
 
 | Flag | Effect |
 | --- | --- |
@@ -200,7 +201,10 @@ is still rejected rather than sent uncorrelated.
 A client names the capabilities it reads in its attach request. `vera stdio`
 requests all of them. Another client gets a field below only after naming its
 capability. Every field in the table is optional and is omitted when there is
-nothing to report.
+nothing to report. The `create_agent` fields are part of a request, so there the
+client checks that the host lists the capability before sending them. An older
+host ignores fields it does not know, and `vera stdio` refuses the flags
+instead.
 
 | Capability | Message | Fields |
 | --- | --- | --- |
