@@ -9,6 +9,7 @@ import {
     symlinkSync,
     writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -17,6 +18,7 @@ import {
     listPlugins,
     pluginStorePaths,
     removePlugin,
+    revokePluginMcpTokens,
     setPluginEnabled,
     showPlugin,
 } from "../../src/plugins/manager.ts";
@@ -750,6 +752,55 @@ test("removing a plugin drops its MCP tokens unless another plugin keeps the nam
         expect(store.read("shared")).toBeDefined();
         expect(store.read("elsewhere")).toBeDefined();
     } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("revoking a plugin's MCP tokens calls its revoke URL", async () => {
+    const { root, home, veraHome } = temporaryHome();
+    const authorizations: (string | undefined)[] = [];
+    const server = createServer((request, response) => {
+        authorizations.push(request.headers.authorization);
+        request.resume();
+        request.on("end", () => {
+            response.writeHead(200, { "content-type": "application/json" })
+                .end("{}");
+        });
+    });
+    await new Promise<void>((resolve) => {
+        server.listen(0, "127.0.0.1", () => resolve());
+    });
+    const { port } = server.address() as { port: number };
+    try {
+        const source = agentPluginSource(root, "revocable-plugin");
+        writeFileSync(join(source, "mcp.json"), JSON.stringify({
+            $schema: AGENT_MCP_SCHEMA,
+            mcpServers: {
+                revocable: {
+                    type: "http",
+                    url: "https://example.test/mcp",
+                    revokeUrl: `http://127.0.0.1:${port}/revoke`,
+                },
+            },
+        }));
+        installPlugin(source, { home });
+        const store = new TokenStore(
+            join(veraHome, "machine", "extension-data", "vera.mcp"),
+        );
+        store.write("revocable", {
+            accessToken: "abc",
+            tokenEndpoint: "https://example.test/token",
+            clientId: "client",
+            resource: "https://example.test/mcp",
+            revokeUrl: `http://127.0.0.1:${port}/revoke`,
+        });
+
+        await revokePluginMcpTokens("revocable-plugin", { home });
+
+        expect(authorizations).toEqual(["Bearer abc"]);
+    } finally {
+        server.closeAllConnections?.();
+        server.close();
         rmSync(root, { recursive: true, force: true });
     }
 });

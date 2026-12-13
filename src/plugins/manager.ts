@@ -37,7 +37,7 @@ import {
     type PluginComponentSummary,
     type PluginComponents,
 } from "./components.ts";
-import { TokenStore } from "../../extensions/mcp/tokens.ts";
+import { TokenStore, type StoredToken } from "../../extensions/mcp/tokens.ts";
 import { PluginManifestError } from "./errors.ts";
 import { withMigratedLegacyRemoval } from "./migrate-remove.ts";
 import { mapPluginMcpServers, type PluginMcpMapping } from "./mcp.ts";
@@ -137,6 +137,55 @@ export interface PluginRemoval {
     readonly data_kept: boolean;
     readonly data_bytes: number;
     readonly legacy_removed?: readonly string[];
+}
+
+const REVOKE_TIMEOUT_MS = 3_000;
+
+/**
+ * Revokes the MCP tokens a plugin owns, before its removal deletes them. Best
+ * effort: a server that offers no revoke URL, or cannot be reached within the
+ * timeout, leaves the local delete as the only effect.
+ */
+export async function revokePluginMcpTokens(
+    name: string,
+    options: PluginManagerOptions = {},
+): Promise<void> {
+    let record: PluginRecord | undefined;
+    try {
+        const paths = pluginStorePaths(options);
+        record = readPluginRegistry(paths.registry_path)
+            .plugins.find((plugin) => plugin.name === name);
+        if (record === undefined || record.components.mcp_servers.length === 0) {
+            return;
+        }
+        const store = new TokenStore(
+            join(paths.vera_home, "machine", "extension-data", "vera.mcp"),
+        );
+        for (const server of record.components.mcp_servers) {
+            const token = store.read(server);
+            if (token?.revokeUrl === undefined) continue;
+            await revokeToken(token);
+        }
+    } catch {
+        // Removal must not fail on a token or network problem.
+    }
+}
+
+async function revokeToken(token: StoredToken): Promise<void> {
+    if (token.revokeUrl === undefined) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REVOKE_TIMEOUT_MS);
+    try {
+        await fetch(token.revokeUrl, {
+            method: "POST",
+            headers: { authorization: `Bearer ${token.accessToken}` },
+            signal: controller.signal,
+        });
+    } catch {
+        // Ignored: removal proceeds without the revoke.
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 export interface PluginManagerOperations {

@@ -213,8 +213,20 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
         }
         if (command === "remove") {
             const result = await bridge.removePlugin(SLACK_LISTING.id);
-            setReport(result.ok ? { ok: true, message: result.message } : { ok: false, message: result.reason });
-            if (result.ok) setRecord(null);
+            if (!result.ok) {
+                setReport({ ok: false, message: result.reason });
+                return;
+            }
+            setRecord(null);
+            setReport({ ok: true, message: result.message });
+            // The running host still holds the tools the plugin registered.
+            const restarted = await bridge.reconnectWhenIdle({ force: true });
+            if (!restarted.ok) {
+                setReport({
+                    ok: false,
+                    message: `Removed Slack, but Vera could not restart (${restarted.reason}). Use Reconnect host (Ctrl+P).`,
+                });
+            }
             return;
         }
         if (command === "reveal" && previewData !== undefined) {
