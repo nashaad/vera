@@ -20,6 +20,7 @@
     "host": "bun run pack:release && bun run clients/host/main.ts",
     "tui": "bun run pack:release && bun run clients/tui/main.ts",
     "dev:sweep": "bun scripts/dev-sweep.ts",
+    "dev:stdio-e2e": "bun dev/stdio-e2e.ts",
     "dev:tui": "bun run scripts/dev-tui.ts",
     "dev:desktop": "bun run scripts/dev-desktop.ts",
     "catalog:build": "bun run catalog/build.ts",
