@@ -62,6 +62,7 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
         deliverCompletion: (parentId, delivery, parentPath) => subagentEndpoint.deliverCompletion(host.registry, parentId, delivery, parentPath),
         completionFailure: (parentId, delivery) => subagentEndpoint.completionFailure(host.registry, parentId, delivery),
         childApproval: (parentId, update, childId, task) => subagentEndpoint.childApproval(host.registry, parentId, update, childId, task),
+        chargeParent: async (parentId, _childId, charge) => subagentEndpoint.chargeParent(host.registry, parentId, charge),
         closeSubagent: async (callerId, targetId) => {
             const result = await host.registry.closeDescendantTree(callerId, targetId);
             return { status: result.status, sessionRetained: result.sessionRetained };

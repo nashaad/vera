@@ -8,7 +8,7 @@ import { ResidentAgent } from "../../src/host/resident-agent.ts";
 
 const SCHEMA = { type: "object", properties: { gold: { type: "integer" } }, required: ["gold"] };
 const FACTS: AttachmentFactFilter = {
-    turnResult: true, toolCallIds: false, toolTruncation: false, subagentName: false, unattended: false, outputSchema: true,
+    turnResult: true, toolCallIds: false, toolTruncation: false, subagentName: false, unattended: false, outputSchema: true, limits: false,
 };
 
 type Client = ReturnType<ResidentAgent["attach"]>;

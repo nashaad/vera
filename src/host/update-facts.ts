@@ -5,6 +5,7 @@ import type {
     ToolStartedUpdate,
     TurnFinishedUpdate,
 } from "../engine/protocol.ts";
+import type { TurnLimitFacts } from "./session-limits.ts";
 import { sessionTurnTextPart } from "../store/session-store.ts";
 
 export interface ToolTruncationFacts {
@@ -30,6 +31,7 @@ export interface TurnFinishedFacts {
     /** The JSON value that fits the prompt's schema. Present with any JSON value, null included. */
     readonly output?: unknown;
     readonly outputError?: string;
+    readonly limits?: TurnLimitFacts;
 }
 
 export type HostToolStartedUpdate = ToolStartedUpdate & ToolStartedFacts;

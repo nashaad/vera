@@ -24,6 +24,7 @@ import { isContextMeasurement } from "../engine/context-measurement.ts";
 import { isModelTurnSettings } from "../engine/model-settings.ts";
 import { isDeliveryFacts, isNoticeFacts } from "../engine/notice-facts.ts";
 import { parseSettingsDestination } from "../engine/settings-destination.ts";
+import { isTurnLimitFacts } from "./session-limits.ts";
 
 export type AgentUpdateFrame =
     | { readonly kind: "update"; readonly update: AgentUpdate }
@@ -322,6 +323,7 @@ function parseKnownAgentUpdate(
             && (update.joinedRequestIds === undefined || isNonEmptyStringArray(update.joinedRequestIds))
             && (update.outputError === undefined
                 || (isNonEmptyString(update.outputError) && update.output === undefined))
+            && (update.limits === undefined || isTurnLimitFacts(update.limits))
             ? withoutUnknownStopCause(update) as unknown as AgentUpdate
             : undefined;
     }

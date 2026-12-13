@@ -35,6 +35,7 @@ import { isApprovalMode } from "../sdk/permissions.ts";
 import type { ScheduleOperation } from "../scheduler/types.ts";
 import { parseHostCapabilities } from "./capabilities.ts";
 import { copyCreateAgentUnattended, isCreateAgentUnattended, type CreateAgentUnattended } from "./unattended.ts";
+import { isCreateAgentLimits, type CreateAgentLimits } from "./session-limits.ts";
 import { parseArcRequest, type ArcRequest, type ArcResult, type ArcFailed } from "./arc-wire.ts";
 import type { WorkIndexSnapshot } from "./work-index.ts";
 import type { BackgroundCommandRequest, BackgroundCommandResult } from "./background-commands.ts";
@@ -487,6 +488,8 @@ export interface CreateAgentRequest {
     readonly effort?: string;
     // Set for a session with nobody to answer its questions. Fixed for the life of the session.
     readonly unattended?: CreateAgentUnattended;
+    // Work limits for the session and its subagents. Fixed for the life of the session.
+    readonly limits?: CreateAgentLimits;
 }
 
 export interface StartProjectCoordinatorRequest {
@@ -1929,6 +1932,7 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
         && (value.model === undefined || isNonEmptyString(value.model))
         && (value.effort === undefined || isNonEmptyString(value.effort))
         && (value.unattended === undefined || isCreateAgentUnattended(value.unattended))
+        && (value.limits === undefined || isCreateAgentLimits(value.limits))
     ) {
         return {
             type: "create_agent",
@@ -1957,6 +1961,7 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             ...(value.unattended === undefined
                 ? {}
                 : { unattended: copyCreateAgentUnattended(value.unattended as CreateAgentUnattended) }),
+            ...(value.limits === undefined ? {} : { limits: { ...value.limits as CreateAgentLimits } }),
         };
     }
     if (

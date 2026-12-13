@@ -32,7 +32,8 @@ export interface SubagentParent {
 }
 
 export function workerAdapterSpecFor(reg: AgentRegistry, store: SessionStore, entry: RegisteredAgentEntry): WorkerAdapterSpec | undefined {
-        if (reg.options.workerAdapterSpec === undefined) {
+        // A worker builds its own adapter, which would bypass the meter.
+        if (reg.options.workerAdapterSpec === undefined || entry.limits !== undefined) {
             return undefined;
         }
         return reg.options.workerAdapterSpec({
@@ -731,6 +732,9 @@ export async function spawnAsyncSubagent(reg: AgentRegistry, parentStore: Sessio
                     ...(parentStore.header.unattended === undefined
                         ? {}
                         : { unattended: parentStore.header.unattended }),
+                    ...(parentStore.header.limits === undefined
+                        ? {}
+                        : { limits: parentStore.header.limits }),
                     delegation: {
                         kind: "subagent",
                         parentId: parentStore.header.id,

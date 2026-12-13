@@ -147,6 +147,9 @@ import {
     type SessionSettingOrigin,
 } from "../../store/session-store.ts";
 import type { SessionUnattended } from "../../store/session-unattended.ts";
+import type { SessionLimits } from "../../store/session-limits.ts";
+import type { ModelPriceSource } from "../metered-adapter.ts";
+import type { SessionLimitMeter } from "../session-limits.ts";
 import type { SessionProjectRole } from "../../store/session-metadata.ts";
 import {
     findCatalogAgent,
@@ -335,6 +338,8 @@ export interface AgentRegistryOptions {
     // Sessions that close_subagent or a trash reaped, which have no caller to report them to the host.
     readonly onSessionsClosed?: (members: readonly ClosedMember[]) => Promise<void>;
     readonly modelMiddleware?: readonly import("../../sdk/model-middleware.ts").SourcedModelMiddleware[];
+    /** Listed prices for sessions with a spend limit. Absent leaves reported and built-in prices. */
+    readonly modelPrices?: ModelPriceSource;
     readonly createAdapter: (
         provider?: string,
         repoRoot?: string,
@@ -530,6 +535,8 @@ export interface CreateRegisteredAgentOptions {
     readonly readRoots?: readonly string[];
     /** Set for a session with nobody to answer its questions. Fixed at creation. */
     readonly unattended?: SessionUnattended;
+    /** Work limits for the session and its subagents. Fixed at creation. */
+    readonly limits?: SessionLimits;
     /** The mode this agent starts in, when it must not be the host default. It is written to the session like any other approval-mode change, so a client that resumes the session later… */
     readonly approvalMode?: ApprovalMode;
 }
@@ -839,6 +846,7 @@ export interface InheritedAgentSettings {
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
     readonly unattended?: SessionUnattended;
+    readonly limits?: SessionLimits;
     // Already narrowed by the parent.
     readonly selectedAgent?: AgentSnapshot;
 }
@@ -901,6 +909,8 @@ export interface RegisteredAgentEntry {
     blockControl?: SessionBlockControl;
     /** True while a block file holds an in-process session. */
     blockHeld?: () => boolean;
+    /** Set for a session created with limits. */
+    readonly limits?: SessionLimitMeter;
     // Set while a stop cut holds the in-process turn; cleared once its turn has ended.
     cutReason?: string;
     completed: boolean;

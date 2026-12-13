@@ -32,6 +32,7 @@ function endpoint(sessions: Map<string, RoutedSession>): SessionEndpoint {
         messageSubagent: async () => { throw new Error("unused"); },
         closeSubagent: async () => ({ status: "not_found" }),
         notifyParent: async () => false,
+        chargeParent: async () => undefined,
         deliverCompletion: async () => "unavailable",
         completionFailure: async () => {},
         childApproval: async () => "deny",

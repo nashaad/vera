@@ -36,6 +36,7 @@ import type { EngineEvent, UiRequest, UiResponse } from "../engine/events.ts";
 import { EngineUpdateFacts, type HostTurnFinishedUpdate } from "./update-facts.ts";
 import { UnattendedAnswers } from "./unattended.ts";
 import type { SessionUnattended } from "../store/session-unattended.ts";
+import type { SessionLimitMeter } from "./session-limits.ts";
 import { PromptRequestIds } from "./prompt-request-ids.ts";
 import { HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA } from "./capabilities.ts";
 import { outputSchemaProblem, readOutput } from "./output-schema.ts";
@@ -126,6 +127,9 @@ export interface ResidentAgentOptions {
     readonly onSessionUsed?: () => void;
     /** Set for a session with nobody to answer. Its requests are answered here, never left open. */
     readonly unattended?: SessionUnattended;
+    readonly limits?: SessionLimitMeter;
+    /** Aborts the running turn when its deadline passes. */
+    readonly onTurnDeadline?: (reason: string) => void;
     /** Names the agent a recorded delivery's subagent ran as, looked up by delivery ID. */
     readonly deliveryAgentName?: (deliveryId: string) => string | undefined;
 }
@@ -670,6 +674,7 @@ export class ResidentAgent {
         } as const;
         this.broadcast(failure);
         this.unattendedAnswers?.clear();
+        this.options.limits?.endTurn();
         this.terminalFailure = failure;
         this.notifyRunStateChanged();
         const error = new ResidentAgentClosedError();
@@ -708,6 +713,7 @@ export class ResidentAgent {
         }
         this.isClosed = true;
         this.unattendedAnswers?.clear();
+        this.options.limits?.endTurn();
         this.pendingCommandCount = 0;
         this.inbound.fail(error);
         for (const outgoing of this.attachments.values()) {
@@ -786,6 +792,9 @@ export class ResidentAgent {
             const { finalText } = snapshot as HostTurnFinishedUpdate;
             const result = schema === undefined || snapshot.outcome !== undefined ? {} : readOutput(schema, finalText);
             snapshot = { ...snapshot, ...this.requestIds.finishTurn(), ...result };
+            const { limits } = this.options;
+            // limits is host-added; the engine types do not declare it.
+            if (limits !== undefined) snapshot = { ...snapshot, limits: limits.facts() } as unknown as typeof snapshot;
         } else if (snapshot.type === "user_prompt") {
             this.requestIds.userPrompt(snapshot.content, snapshot.forwarded_from !== undefined);
         } else if (snapshot.type === "prompt_admission" && snapshot.status === "rejected") {
@@ -885,11 +894,13 @@ export class ResidentAgent {
             if (this.turnStartedAt === undefined) {
                 this.turnStartedAt = Date.now();
                 this.options.onSessionUsed?.();
+                this.options.limits?.startTurn((reason) => this.options.onTurnDeadline?.(reason));
             }
         }
         if (snapshot.type === "turn_finished" || snapshot.type === "agent_failed"
             || (snapshot.type === "status" && snapshot.state === "idle")) {
             this.turnStartedAt = undefined;
+            this.options.limits?.endTurn();
         }
         if (this.currentStatus === "waiting" && previousStatus !== "waiting") {
             this.waitingStartedAt = Date.now();

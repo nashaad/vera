@@ -1,6 +1,7 @@
 import { isAbsolute } from "node:path";
 
 import type { CreateAgentUnattended } from "./unattended.ts";
+import type { CreateAgentLimits } from "./session-limits.ts";
 import { connectHost } from "./connection.ts";
 import type { UserMessage } from "../model/types.ts";
 import type { StartupProfile } from "../startup-profile.ts";
@@ -67,6 +68,7 @@ export interface AgentStartOptions extends AgentStartRoots {
     readonly model?: string | undefined;
     readonly effort?: string | undefined;
     readonly unattended?: CreateAgentUnattended | undefined;
+    readonly limits?: CreateAgentLimits | undefined;
 }
 
 export function createAgentThroughHost(
@@ -78,7 +80,7 @@ export function createAgentThroughHost(
     notesOffer?: boolean,
     options: AgentStartOptions = {},
 ): Promise<ReadyAgent> {
-    const { writeRoots, readRoots, agent, model, effort, unattended } = options;
+    const { writeRoots, readRoots, agent, model, effort, unattended, limits } = options;
     return requestAgentStart(socketPath, {
         type: "create_agent",
         ...(workspace === undefined ? {} : { workspace }),
@@ -100,6 +102,7 @@ export function createAgentThroughHost(
         ...(model === undefined ? {} : { model }),
         ...(effort === undefined ? {} : { effort }),
         ...(unattended === undefined ? {} : { unattended }),
+        ...(limits === undefined ? {} : { limits }),
     });
 }
 
@@ -276,6 +279,7 @@ interface CreateAgentMessage {
     readonly model?: string;
     readonly effort?: string;
     readonly unattended?: CreateAgentUnattended;
+    readonly limits?: CreateAgentLimits;
 }
 
 interface ResumeAgentMessage {

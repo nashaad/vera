@@ -37,6 +37,7 @@ export interface AttachmentFactFilter {
     readonly subagentName: boolean;
     readonly unattended: boolean;
     readonly outputSchema: boolean;
+    readonly limits: boolean;
 }
 
 export interface AttachmentFilter {
@@ -74,6 +75,7 @@ function withNegotiatedFacts(update: AgentUpdate, facts: AttachmentFactFilter): 
         return withoutFields(update, [
             ...(facts.turnResult ? [] : ["finalText", "requestId", "joinedRequestIds"]),
             ...(facts.outputSchema ? [] : ["output", "outputError"]),
+            ...(facts.limits ? [] : ["limits"]),
         ]);
     }
     return update;

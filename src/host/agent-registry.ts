@@ -98,6 +98,9 @@ import { applyConfigDefaults } from "./pool/config-defaults.ts";
 import { trustNoticeSubscriber } from "./trust-notice.ts";
 import { blockedSessionMessage, isSessionBlockedSync } from "./session-block.ts";
 import { createSessionBlockLatch, type SessionBlockLatch } from "./session-block-latch.ts";
+import { SessionLimitMeter } from "./session-limits.ts";
+import type { SessionLimits } from "../store/session-limits.ts";
+import { chargeParent } from "./agent-registry/subagent-endpoint.ts";
 import { mediateReviewDecision } from "./review-decision-mediation.ts";
 
 // A worker that does not confirm the cut in time keeps running; the cut reports it as failed.
@@ -950,6 +953,20 @@ export class AgentRegistry {
         return registryLifecycle.close(this);
     }
 
+    private createLimitMeter(store: SessionStore, limits: SessionLimits, parentId: string | undefined): SessionLimitMeter {
+        const usage = store.limitUsage();
+        return new SessionLimitMeter({
+            limits,
+            ...(usage === undefined ? {} : { usage }),
+            save: (total) => store.appendLimitUsage(total),
+            ...(parentId === undefined ? {} : {
+                chargeParent: async (charge) => this.subagentSessions === undefined
+                    ? chargeParent(this, parentId, charge)
+                    : await this.subagentSessions.chargeParent(parentId, store.header.id, charge),
+            }),
+        });
+    }
+
     async start(
         store: SessionStore,
         kind: RegisteredAgentKind,
@@ -981,6 +998,9 @@ export class AgentRegistry {
             this.options.createFailedRequestCapture
                 ?? ((sessionId) => createFailedRequestCapture({ sessionId }))
         )(store.header.id);
+        const limits = store.header.limits === undefined
+            ? undefined
+            : this.createLimitMeter(store, store.header.limits, kind === "background" ? parentId : undefined);
         const adapter = storedFailure === undefined
             ? sessionModelAdapter(
                 this,
@@ -988,6 +1008,7 @@ export class AgentRegistry {
                 (event) => events.emit(event),
                 "turn",
                 captureFailedRequest,
+                limits,
             )
             : undefined;
         const imageAttachments = new ImageAttachmentService(
@@ -998,6 +1019,11 @@ export class AgentRegistry {
         const agent = new ResidentAgent(store.header.id, store.header.cwd, {
             ...(ephemeral ? {} : { sessionPath: store.path }),
             ...(store.header.unattended === undefined ? {} : { unattended: store.header.unattended }),
+            ...(limits === undefined ? {} : {
+                limits,
+                onTurnDeadline: (reason: string) =>
+                    this.agents.get(store.header.id)?.inbound?.abortActiveTurn(new Error(reason)),
+            }),
             historyPageSource: (before) => historyPageFromStore(store, before),
             overviewSource: (request) => overviewFromStore(store, request),
             olderHistoryOnDisk: () => (store.activeEntries()[0]?.parentId ?? null) !== null,
@@ -1012,7 +1038,8 @@ export class AgentRegistry {
                 imageAttachments.attachFile(path, signal, sourcePath),
             onRunStateChanged: () => this.notifyRosterChanged(),
             deliveryAgentName: (deliveryId) => store.pendingDeliveries().find((delivery) => delivery.id === deliveryId)?.agentName,
-            turnStartRefusal: () => this.blockRefusalFor(store.header.id) ?? this.options.turnStartRefusal?.(store.header.id),
+            turnStartRefusal: () => this.blockRefusalFor(store.header.id) ?? this.options.turnStartRefusal?.(store.header.id)
+                ?? limits?.refusal(),
             onSessionUsed: () => { void this.options.forgetRestartRecords?.(store.header.id); },
             onSessionFactsChanged: (update) => {
                 const current = this.agents.get(store.header.id);
@@ -1088,6 +1115,7 @@ export class AgentRegistry {
                 : { parentId }),
             ...(resolvedProjectRole === undefined ? {} : { projectRole: resolvedProjectRole }),
             ...(adapter === undefined ? {} : { adapter }),
+            ...(limits === undefined ? {} : { limits }),
             ...(setupUnavailable && (storedSettings === undefined || storedSettings.provider === undefined)
                 ? { setupFallback: { provider: storedSettings?.provider === undefined, model: storedSettings === undefined } }
                 : {}),
@@ -1549,7 +1577,7 @@ export class AgentRegistry {
                 applyCommittedToolEffect,
                 clientTools: agent.clientTools,
                 extensionTools,
-                haltCheck: () => blockLatch?.check() ?? entry.cutReason,
+                haltCheck: () => blockLatch?.check() ?? entry.cutReason ?? limits?.haltReason(),
                 ...(startupProfile !== "default"
                     || this.options.loadContextualContributions === undefined
                     ? {}
