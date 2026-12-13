@@ -107,6 +107,7 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
     const { servers, redirectUri, code } = await waitForCallback(
         options.timeoutMs ?? 300_000,
         options.redirectUri,
+        options.signal,
     );
     try {
         const clientId = options.clientId
@@ -323,6 +324,7 @@ interface CallbackWaiter {
 async function waitForCallback(
     timeoutMs: number,
     configured?: string,
+    signal?: AbortSignal,
 ): Promise<CallbackWaiter> {
     const callback = new URL(configured ?? "http://127.0.0.1:0/callback");
     const host = callback.hostname.startsWith("[") && callback.hostname.endsWith("]")
@@ -370,7 +372,18 @@ async function waitForCallback(
         fail(new McpOAuthError("login timed out"));
         closeAll();
     }, timeoutMs);
-    code.finally(() => clearTimeout(timer)).catch(() => {});
+    // Cancelling has to release the loopback port; otherwise the next attempt
+    // cannot listen on a fixed redirectUri.
+    const onAbort = (): void => {
+        fail(new McpOAuthError("login cancelled"));
+        closeAll();
+    };
+    if (signal?.aborted === true) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+    code.finally(() => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+    }).catch(() => {});
 
     if (configured === undefined) {
         const server = createServer(handler);

@@ -6,7 +6,10 @@ import type { TuiRuntime } from "./runtime.ts";
 
 // Manual reconnect confirms and replaces a wedge, and restarts a healthy host while still
 // connected. While disconnected it only attaches. The automatic retry after a drop does neither.
-export function runManualReconnect(rt: TuiRuntime): void {
+export function runManualReconnect(
+    rt: TuiRuntime,
+    options: { readonly clearComposer?: boolean } = {},
+): void {
     if (rt.sessionSwitchPending) {
         renderState(rt);
         return;
@@ -18,5 +21,8 @@ export function runManualReconnect(rt: TuiRuntime): void {
         renderState(rt);
         return;
     }
-    beginHostReconnect(rt, { clearComposer: true, manual: true });
+    beginHostReconnect(rt, {
+        clearComposer: options.clearComposer !== false,
+        manual: true,
+    });
 }

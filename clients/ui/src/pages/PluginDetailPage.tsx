@@ -155,8 +155,11 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
         );
     }
 
-    const loginLabel = loginStatusText(login);
-    const canSignIn = login === undefined || !login.signedIn || login.status === "expired";
+    const loginLabel = record !== null && record !== undefined && record.enabled === false
+        ? "Slack is turned off."
+        : loginStatusText(login);
+    const canSignIn = record?.enabled !== false
+        && (login === undefined || !login.signedIn || login.status === "expired");
     const installed = record !== null && record !== undefined;
     const enabled = record?.enabled ?? false;
     const signIn = SLACK_LISTING.mcp[0]?.signIn === true;
@@ -235,10 +238,19 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
                 setReport({
                     ok: true,
                     message: result.revoked === true
-                        ? "Signed out. Vera revoked the sign-in at Slack and is reconnecting."
+                        ? "Signed out. Vera revoked the sign-in at Slack and is restarting."
                         : "Signed out. Vera deleted the saved token. Slack keeps it valid until it expires; revoke Vera in Slack to end it sooner.",
                 });
-                bridge.reconnect();
+                // A local delete alone leaves the running host with its client
+                // and tools, so the host has to restart. Signing out does not
+                // wait for a running turn.
+                const restarted = await bridge.reconnectWhenIdle({ force: true });
+                if (!restarted.ok) {
+                    setReport({
+                        ok: false,
+                        message: `Signed out, but Vera could not restart (${restarted.reason}). Use Reconnect host (Ctrl+P).`,
+                    });
+                }
             } else {
                 setReport({ ok: false, message: result.reason });
             }
@@ -284,6 +296,8 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
                         showToast("Slack is still connecting. Check the plugin page.", "warning");
                     }
                 }
+            } else if (result.reason === "login cancelled") {
+                setReport({ ok: true, message: "Sign-in cancelled." });
             } else {
                 setReport({ ok: false, message: result.reason });
             }
@@ -384,6 +398,16 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
                                     onClick={() => { void startSignIn(); }}
                                 >
                                     {signingIn ? "Waiting for Slack..." : "Sign in to Slack"}
+                                </button>
+                            ) : null}
+                            {signingIn ? (
+                                <button
+                                    type="button"
+                                    className="ghost-btn"
+                                    data-plugin-sign-in-cancel
+                                    onClick={() => { bridge?.mcpLoginCancel(); }}
+                                >
+                                    Cancel
                                 </button>
                             ) : null}
                             {signIn && login?.signedIn === true ? (

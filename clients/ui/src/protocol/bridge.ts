@@ -437,7 +437,7 @@ export interface DesktopBridge {
     start(): void;
     reconnect(): void;
     // Stops the host once its turns end, then starts a fresh one.
-    reconnectWhenIdle(): Promise<IdleReconnectResult>;
+    reconnectWhenIdle(options?: { readonly force?: boolean }): Promise<IdleReconnectResult>;
     answer(id: string, yes: boolean): void;
     send(text: string): void;
     // Opens the pane's watch connection for a session, closing any earlier one in that pane.
@@ -597,6 +597,8 @@ export interface DesktopBridge {
     readMcpLogin(server: string): Promise<McpLoginState>;
     // Runs the OAuth login for an installed plugin server in a task process and writes the vera.mcp token store.
     mcpLogin(server: string): Promise<McpLoginResult>;
+    // Stops a sign-in that is waiting on the browser and releases its loopback port.
+    mcpLoginCancel(): void;
     // Deletes the stored token; the host drops the server's tools at its next start.
     mcpSignOut(server: string): Promise<McpSignOutResult>;
     // Opens a public http(s) address in the system browser; false when the address is refused.

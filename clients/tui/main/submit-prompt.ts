@@ -871,7 +871,8 @@ export function submitPrompt(rt: TuiRuntime,
                 && result.body.kind === "notice"
                 && result.body.level === "info"
             ) {
-                runManualReconnect(rt);
+                // Text typed while the browser was open belongs to the person.
+                runManualReconnect(rt, { clearComposer: false });
             }
         }).catch((error) => {
             if (rt.shuttingDown || conversationChanged(rt, extensionInvocation)) {

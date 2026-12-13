@@ -106,6 +106,12 @@ async function withStoredToken(
     if (config.kind !== "http" || config.auth !== "oauth") {
         return config;
     }
+    const stored = store.read(config.name);
+    if (stored?.serverUrl !== undefined && stored.serverUrl !== config.url) {
+        // The same server name now points somewhere else; the old credential
+        // belongs to the old endpoint.
+        return undefined;
+    }
     const accessToken = await freshAccessToken(store, config.name, signal);
     if (accessToken === undefined) {
         return undefined;
@@ -128,7 +134,7 @@ function registerLoginCommand(
         description: `Log in to an OAuth MCP server (${names}).`,
         usage: "/mcp-login <server>",
         // The browser flow can take minutes; the command answers when it ends.
-        timeoutMs: 300_000,
+        timeoutMs: 120_000,
         async run(request: { argumentsText: string; signal: AbortSignal }) {
             const name = request.argumentsText.trim();
             const server = byName.get(name);

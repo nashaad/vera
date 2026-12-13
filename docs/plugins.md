@@ -99,12 +99,14 @@ expansion. Unknown server fields are reported and ignored.
 
 `readOnly: true` on a server keeps only the tools it marks read-only, so
 mutating tools never reach the model and the tool list stays smaller. A server
-that marks nothing read-only exposes no tools under this setting. `revokeUrl`
-names an endpoint that **Sign out** calls to revoke the token at the server;
-without it, Sign out only deletes the local copy. Without it
+that marks nothing read-only exposes no tools under this setting. Reads answer
+to `mcp.<server>` and the rest to `mcp.<server>.write`, so approval treats a
+post differently from a read; permission rules cannot name these operations
+yet. `revokeUrl` names an endpoint that **Sign out** calls to revoke the token
+at the server; without it, Sign out only deletes the local copy. Without it
 every tool is offered: reads answer to `mcp.<server>` and tools the server does
-not mark read-only answer to `mcp.<server>.write`, so permission rules can let
-reads run and still review a post.
+not mark read-only answer to `mcp.<server>.write`, so approval treats a post
+differently from a read. Permission rules cannot name these operations yet.
 
 `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` expand in `command`, `args`, `env`, and
 `cwd`. A command or `cwd` that names a path must stay inside the plugin folder

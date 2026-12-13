@@ -103,7 +103,7 @@ const bridge: DesktopBridge = {
     consumeWindowClose: () => ipcRenderer.sendSync(CHANNELS.windowClosing) === true,
     start: () => ipcRenderer.send(CHANNELS.start),
     reconnect: () => ipcRenderer.send(CHANNELS.reconnect),
-    reconnectWhenIdle: async () => (await ipcRenderer.invoke(CHANNELS.reconnectWhenIdle)) as IdleReconnectResult,
+    reconnectWhenIdle: async (options?: { readonly force?: boolean }) => (await ipcRenderer.invoke(CHANNELS.reconnectWhenIdle, options)) as IdleReconnectResult,
     answer: (id: string, yes: boolean) => ipcRenderer.send(CHANNELS.answer, { id, yes }),
     send: (text: string) => ipcRenderer.send(CHANNELS.send, text),
     watchSession: (pane: SessionPane, agentId: string) => ipcRenderer.send(CHANNELS.sessionWatch, pane, agentId),
@@ -141,6 +141,7 @@ const bridge: DesktopBridge = {
     removePlugin: async (name: string) => (await ipcRenderer.invoke(CHANNELS.pluginRemove, name)) as PluginActionAnswer,
     readMcpLogin: async (server: string) => (await ipcRenderer.invoke(CHANNELS.mcpLoginState, server)) as McpLoginState,
     mcpLogin: async (server: string) => (await ipcRenderer.invoke(CHANNELS.mcpLogin, server)) as McpLoginResult,
+    mcpLoginCancel: () => ipcRenderer.send(CHANNELS.mcpLoginCancel),
     mcpSignOut: async (server: string) => (await ipcRenderer.invoke(CHANNELS.mcpSignOut, server)) as McpSignOutResult,
     openUrl: async (url: string) => (await ipcRenderer.invoke(CHANNELS.openUrl, url)) === true,
     setDesktopExtensionEnabled: async (id: string, enabled: boolean) =>

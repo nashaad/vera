@@ -13,7 +13,12 @@ function reasonOf(error: unknown): string {
         : error.message;
 }
 
-export async function runMcpLoginTask(task: McpLoginTask): Promise<McpLoginTaskReply> {
+export async function runMcpLoginTask(
+    task: McpLoginTask,
+    report?: { onCancel(listener: () => void): void },
+): Promise<McpLoginTaskReply> {
+    const controller = new AbortController();
+    report?.onCancel(() => controller.abort());
     try {
         const shown = showPlugin(task.server);
         const server = shown.mcp.servers.find((entry) => entry.name === task.server);
@@ -36,7 +41,8 @@ export async function runMcpLoginTask(task: McpLoginTask): Promise<McpLoginTaskR
             serverName: server.name,
             serverUrl: config.url,
             store,
-            timeoutMs: 300_000,
+            timeoutMs: 120_000,
+            signal: controller.signal,
             ...(typeof config.clientId === "string" ? { clientId: config.clientId } : {}),
             ...(typeof config.authorizationEndpoint === "string"
                 ? { authorizationEndpoint: config.authorizationEndpoint }

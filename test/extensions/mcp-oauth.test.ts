@@ -43,7 +43,7 @@ test("Windows OAuth opener preserves the URL and handles launch failures", () =>
     const url = 'https://example.test/authorize?a=1&b=^%"';
     const calls: (readonly string[])[] = [];
     openInBrowser(url, "win32", (argv) => calls.push(argv));
-    expect(calls).toEqual([["explorer.exe", url]]);
+    expect(calls).toEqual([["rundll32", "url.dll,FileProtocolHandler", url]]);
     expect(() => openInBrowser(url, "win32", () => {
         throw new Error("opener unavailable");
     })).not.toThrow();
@@ -131,6 +131,42 @@ test("renewAccessToken exchanges the refresh token even when the access token lo
     expect(renewed).not.toBe(token.accessToken);
     expect(fixture.issued.refreshGrants).toBe(1);
     expect(store.read("fx")?.accessToken).toBe(renewed!);
+});
+
+test("a token stored for another server URL is not used", async () => {
+    const fixture = await startOAuthFixture();
+    cleanups.push(fixture.close);
+    const veraHome = tempDir();
+    const previous = process.env.VERA_HOME;
+    process.env.VERA_HOME = veraHome;
+    cleanups.push(() => {
+        if (previous === undefined) process.env.VERA_HOME = process.env.VERA_TEST_HOME!;
+        else process.env.VERA_HOME = previous;
+    });
+    const store = new TokenStore(join(veraHome, "machine", "extension-data", "vera.mcp"));
+    store.write("fx", {
+        accessToken: "token-for-another-endpoint",
+        tokenEndpoint: `${fixture.url}/token`,
+        clientId: "client",
+        resource: fixture.url,
+        serverUrl: "https://other.example.test/mcp",
+    });
+
+    const registry = await startExtensionRegistry({
+        extensions: [{
+            path: EXTENSION_DIRECTORY,
+            enabled: true,
+            config: { servers: { fx: { url: fixture.url, auth: "oauth" } } },
+        }],
+        onFailure: (failure) => {
+            throw new Error(failure.message);
+        },
+    });
+    try {
+        expect(registry.tools()).toEqual([]);
+    } finally {
+        await registry.close();
+    }
 });
 
 test("registry skips a logged-out oauth server but offers /mcp-login, then loads it after login", async () => {

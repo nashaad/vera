@@ -260,7 +260,8 @@ const MAX_EXTENSION_LOG_CHARS = 8_192;
 const themeService = new ThemeService(extensionStore, themesDirectory(selectedVeraHome()), () => installMenu());
 const installTasks = new TaskRunner(() => startTaskProcess<InstallTask>(EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE), parseInstallReply);
 const pluginInstallTasks = new TaskRunner(() => startTaskProcess<PluginInstallTask>(PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE), parsePluginInstallTaskReply);
-const mcpLoginTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE), parseMcpLoginTaskReply, 300_000);
+const mcpLoginTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE), parseMcpLoginTaskReply, 120_000);
+let mcpLoginAbort: AbortController | undefined;
 const pluginInstallSources = new Map<string, { readonly source: string; readonly expiresAt: number }>();
 const PLUGIN_INSTALL_TOKEN_TTL_MS = 10 * 60_000;
 
@@ -635,12 +636,15 @@ ipcMain.on(CHANNELS.start, (event) => {
 ipcMain.on(CHANNELS.reconnect, (event) => {
     if (fromWindow(event)) startBoot();
 });
-ipcMain.handle(CHANNELS.reconnectWhenIdle, async (event) => {
+ipcMain.handle(CHANNELS.reconnectWhenIdle, async (event, options: unknown) => {
     if (!fromWindow(event)) return { ok: false, reason: "That window cannot reconnect Vera." };
+    const force = typeof options === "object" && options !== null
+        && (options as { force?: unknown }).force === true;
     const outcome = await reconnectWhenIdle({
         socketPath: hostSocketPath,
         identity: requestHostIdentity,
-        stop: (path, identity, onWaiting) => requestHostStop(path, identity, onWaiting),
+        stop: (path, identity, onWaiting) =>
+            requestHostStop(path, identity, onWaiting, { force }),
         restart: () => startBoot(),
     });
     return outcome.reason === undefined ? { ok: true } : { ok: false, reason: outcome.reason };
@@ -941,11 +945,22 @@ ipcMain.handle(CHANNELS.mcpLogin, async (event, server: unknown) => {
     if (!fromWindow(event) || typeof server !== "string" || server.length === 0 || server.length > 256) {
         return { ok: false, reason: "That is not an MCP server." };
     }
+    const controller = new AbortController();
+    mcpLoginAbort = controller;
     try {
-        return await mcpLoginTasks.run({ kind: "login", server });
+        return await mcpLoginTasks.run(
+            { kind: "login", server },
+            { signal: controller.signal },
+        );
     } catch {
         return { ok: false, reason: "Slack sign-in failed." };
+    } finally {
+        if (mcpLoginAbort === controller) mcpLoginAbort = undefined;
     }
+});
+ipcMain.handle(CHANNELS.mcpLoginCancel, (event) => {
+    if (!fromWindow(event)) return;
+    mcpLoginAbort?.abort();
 });
 ipcMain.handle(CHANNELS.mcpLoginState, async (event, server: unknown): Promise<McpLoginState> => {
     if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) return { signedIn: false };

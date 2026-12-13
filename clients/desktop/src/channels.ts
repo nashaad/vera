@@ -30,6 +30,7 @@ export const CHANNELS = {
     pluginRemove: "vera:plugin-remove",
     mcpLoginState: "vera:mcp-login-state",
     mcpLogin: "vera:mcp-login",
+    mcpLoginCancel: "vera:mcp-login-cancel",
     mcpSignOut: "vera:mcp-sign-out",
     openUrl: "vera:open-url",
     extensionCatalogOpen: "vera:extension-catalog-open",
