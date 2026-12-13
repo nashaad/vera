@@ -11,6 +11,15 @@ import {
     isSessionUnattended,
     type SessionUnattended,
 } from "./session-unattended.ts";
+import {
+    copySessionLimits,
+    copySessionLimitUsage,
+    isSessionLimits,
+    isSessionLimitUsage,
+    type SessionLimits,
+    type SessionLimitUsage,
+    type SessionLimitUsageEntry,
+} from "./session-limits.ts";
 import { randomUUID } from "node:crypto";
 import { scanSessionLines, readSessionLine, SESSION_SCAN_CHUNK_BYTES } from "./session-lines.ts";
 import { SessionRecordIndex, type SessionCompactionAnchor } from "./session-record-index.ts";
@@ -128,6 +137,7 @@ export interface SessionHeader {
     readonly readRoots?: readonly string[];
     // Fixed at creation. Children inherit it, so a subagent never waits for an answer either.
     readonly unattended?: SessionUnattended;
+    readonly limits?: SessionLimits;
 }
 
 export function sessionIsSubagent(header: SessionHeader): boolean {
@@ -434,6 +444,7 @@ export interface CreateSessionStoreOptions {
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
     readonly unattended?: SessionUnattended;
+    readonly limits?: SessionLimits;
     readonly projectRole?: SessionProjectRole | null;
     readonly deferFile?: boolean;
     readonly now?: () => Date;
@@ -452,6 +463,7 @@ export interface SessionCreationMetadata {
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
     readonly unattended?: SessionUnattended;
+    readonly limits?: SessionLimits;
 }
 
 export interface OpenSessionStoreOptions {
@@ -551,6 +563,7 @@ export interface IndexedLiveContext {
     readonly settings?: SessionModelSettingsEntry;
     readonly permissions?: SessionPermissionsEntry;
     readonly identity?: SessionIdentityEntry;
+    readonly limitUsage?: SessionLimitUsageEntry;
     readonly selectedAgent?: SessionSelectedAgentEntry;
     readonly measurement?: ContextMeasurement;
     readonly agentFailure?: SessionAgentFailureEntry;
@@ -585,6 +598,7 @@ export async function readIndexedLiveContext(path: string, source?: FileHandle, 
         const settings = await readFact(scanned.index.recordOfKind("model_settings"), parseModelSettingsEntry);
         const permissions = await readFact(scanned.index.recordOfKind("permissions"), parsePermissionsEntry);
         const identity = await readFact(scanned.index.recordOfKind("session_identity", false), parseSessionIdentityEntry);
+        const limitUsage = await readFact(scanned.index.recordOfKind("limit_usage"), parseLimitUsageEntry);
         const selected = Math.max(scanned.index.recordOfKind("agent_select") ?? -1, scanned.index.recordOfKind("agent_wear") ?? -1);
         const selectedAgent = await readFact(selected < 0 ? undefined : selected, parseSelectedAgentEntry);
         const usage = await readIndexedUsage(path, file, scanned.index, scanned.replyUsage);
@@ -659,6 +673,7 @@ export async function readIndexedLiveContext(path: string, source?: FileHandle, 
             ...(compaction === undefined ? {} : { compaction, compactionNumber }), entries, tail,
             ...(name === undefined ? {} : { name }), ...(settings === undefined ? {} : { settings }),
             ...(permissions === undefined ? {} : { permissions }), ...(identity === undefined ? {} : { identity }),
+            ...(limitUsage === undefined ? {} : { limitUsage }),
             ...(selectedAgent === undefined ? {} : { selectedAgent }), ...(measurement === undefined ? {} : { measurement }),
             ...(scanned.openTurnStartId === undefined ? {} : { openTurnStartId: scanned.openTurnStartId }),
             ...(scanned.agentFailure === undefined ? {} : { agentFailure: scanned.agentFailure }) };
@@ -897,6 +912,9 @@ export class SessionStore {
             ...(options.unattended === undefined
                 ? {}
                 : { unattended: validSessionUnattended(options.unattended) }),
+            ...(options.limits === undefined
+                ? {}
+                : { limits: validSessionLimits(options.limits) }),
         };
 
         await mkdir(dirname(path), { recursive: true, mode: 0o700 });
@@ -1554,6 +1572,10 @@ export class SessionStore {
         return this.projection.nameEntries.at(-1)?.name ?? undefined;
     }
 
+    limitUsage(): SessionLimitUsage | undefined {
+        return this.projection.limitUsage?.usage;
+    }
+
     archived(): boolean {
         return this.archivedState;
     }
@@ -2014,6 +2036,25 @@ export class SessionStore {
         const result = this.pendingAppend.then(() => {
             this.requireActive();
             return this.commitName(name);
+        });
+        this.pendingAppend = result.then(
+            () => undefined,
+            () => undefined,
+        );
+        return result;
+    }
+
+    appendLimitUsage(usage: SessionLimitUsage): Promise<void> {
+        const result = this.pendingAppend.then(async () => {
+            this.requireActive();
+            if (!isSessionLimitUsage(usage)) throw new Error("Invalid session limit usage");
+            const entry: SessionLimitUsageEntry = {
+                type: "limit_usage",
+                timestamp: this.now().toISOString(),
+                usage: copySessionLimitUsage(usage),
+            };
+            await this.appendRecord(entry);
+            this.projection.limitUsage = entry;
         });
         this.pendingAppend = result.then(
             () => undefined,
@@ -3498,6 +3539,7 @@ export interface SessionProjectionState {
     readonly knownDeliveryIds: Set<string>;
     readonly knownAttachmentIds: Set<string>;
     agentFailure: SessionAgentFailureEntry | undefined;
+    limitUsage: SessionLimitUsageEntry | undefined;
     leafId: string | null;
     openTurnStartId: string | undefined;
 }
@@ -3551,6 +3593,7 @@ export function createSessionProjectionState(index?: SessionRecordIndex): Sessio
         knownDeliveryIds: new Set(),
         knownAttachmentIds: new Set(),
         agentFailure: undefined,
+        limitUsage: undefined,
         leafId: null,
         openTurnStartId: undefined,
     };
@@ -3610,6 +3653,7 @@ function copyProjectionState(
         knownDeliveryIds: new Set(state.knownDeliveryIds),
         knownAttachmentIds: new Set(state.knownAttachmentIds),
         agentFailure: state.agentFailure,
+        limitUsage: state.limitUsage,
         leafId: state.leafId,
         openTurnStartId: state.openTurnStartId,
     };
@@ -3950,6 +3994,10 @@ export function ingestSessionRecord(
         nameEntries.splice(0, nameEntries.length, entry);
         return;
     }
+    if (value.type === "limit_usage") {
+        state.limitUsage = parseLimitUsageEntry(path, lineNumber, value);
+        return;
+    }
     if (value.type === "session_identity") {
         if (identityEntries.length > 0) {
             throw invalidSession(
@@ -4099,6 +4147,7 @@ async function scanIndexedSessionFile(
         if (live.settings !== undefined) state.modelSettingsEntries.push(live.settings);
         if (live.permissions !== undefined) state.permissionsEntries.push(live.permissions);
         if (live.identity !== undefined) state.identityEntries.push(live.identity);
+        state.limitUsage = live.limitUsage;
         if (live.selectedAgent !== undefined) state.selectedAgentEntries.push(live.selectedAgent);
         if (live.compaction !== undefined) {
             state.compactionEntries.push(live.compaction);
@@ -4121,7 +4170,7 @@ async function scanIndexedSessionFile(
             return parseJsonObject(path, number + 1, await readSessionLine(path, location.offset, location.length, file));
         };
         const plain = new Set(["message", "turn_start", "rewind", "compaction", "context_measurement", "session_ask",
-            "session_name", "model_settings", "permissions", "session_identity", "agent_select", "agent_wear", "agent_failure"]);
+            "session_name", "model_settings", "permissions", "session_identity", "agent_select", "agent_wear", "agent_failure", "limit_usage"]);
         const liveMessageNumbers = new Set(live.entries.map((entry) => live.index.messageRecord(entry.id)!));
         const unanchoredTail = new Set<number>();
         let harnessTailBudget = INDEXED_HARNESS_TAIL_BYTES;
@@ -4743,6 +4792,8 @@ export function parseHeaderRecord(
             && !isSessionRoots(value.readRoots))
         || (value.unattended !== undefined
             && !isSessionUnattended(value.unattended))
+        || (value.limits !== undefined
+            && !isSessionLimits(value.limits))
     ) {
         throw invalidSession(path, "line 1 is not a valid session header");
     }
@@ -4798,6 +4849,13 @@ function validSessionUnattended(value: SessionUnattended): SessionUnattended {
         throw new Error("Cannot create a session with an invalid unattended setting");
     }
     return copySessionUnattended(value);
+}
+
+function validSessionLimits(value: SessionLimits): SessionLimits {
+    if (!isSessionLimits(value)) {
+        throw new Error("Cannot create a session with invalid limits");
+    }
+    return copySessionLimits(value);
 }
 
 function validSessionRoots(
@@ -5249,6 +5307,17 @@ function parseSessionNameEntry(
         timestamp: value.timestamp,
         name: value.name,
     };
+}
+
+function parseLimitUsageEntry(
+    path: string,
+    lineNumber: number,
+    value: Record<string, unknown>,
+): SessionLimitUsageEntry {
+    if (typeof value.timestamp !== "string" || !isSessionLimitUsage(value.usage)) {
+        throw invalidSession(path, `line ${lineNumber} is not a valid limit usage entry`);
+    }
+    return { type: "limit_usage", timestamp: value.timestamp, usage: copySessionLimitUsage(value.usage) };
 }
 
 function parseSessionIdentityEntry(
