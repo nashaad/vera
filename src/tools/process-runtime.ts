@@ -25,6 +25,8 @@ const PROCESS_STOP_DRAIN_GRACE_MS = 500;
 const PROCESS_TERMINATION_WAIT_MS = 2_000;
 const PROCESS_GROUP_POLL_MS = 50;
 const PROCESS_OBSERVATION_TAIL_BYTES = 8 * 1024;
+const PROCESS_LIMIT_LISTED_COMMANDS = 8;
+const PROCESS_LIMIT_COMMAND_CHARS = 80;
 
 export interface ManagedProcessObservation {
     readonly extensionId: string;
@@ -342,12 +344,12 @@ export class ManagedProcessRegistry {
             return { kind: "rejected", reason: "Process observation is unavailable in this session." };
         }
         this.pruneOwner(ownerId);
-        const live = this.ownerRecords(ownerId)
-            .filter((record) => record.finishedAt === undefined).length;
-        if (live >= this.maxLivePerOwner) {
+        const liveRecords = this.ownerRecords(ownerId)
+            .filter((record) => record.finishedAt === undefined);
+        if (liveRecords.length >= this.maxLivePerOwner) {
             return {
                 kind: "rejected",
-                reason: `Process limit reached (${this.maxLivePerOwner} live for this session).`,
+                reason: this.liveLimitReason(liveRecords),
             };
         }
         this.makeRetainedRoom(ownerId);
@@ -416,7 +418,7 @@ export class ManagedProcessRegistry {
         const windowsTable = options.observation !== undefined && this.spawnPlatform === "win32"
             ? Promise.resolve().then(() => this.readWindowsProcessTable()).catch(() => undefined)
             : undefined;
-        const output = new ProcessOutputBuffer(options.observation !== undefined);
+        const output = new ProcessOutputBuffer(options.observation !== undefined, this.clock);
         const captures = [
             capture(subprocess.stdout, "stdout", output),
             capture(subprocess.stderr, "stderr", output),
@@ -770,6 +772,25 @@ export class ManagedProcessRegistry {
         };
     }
 
+    private liveLimitReason(live: readonly ManagedProcessRecord[]): string {
+        const now = this.clock();
+        const lines = [...live]
+            .sort((left, right) =>
+                left.startedAt - right.startedAt
+                || left.processId.localeCompare(right.processId)
+            )
+            .slice(0, PROCESS_LIMIT_LISTED_COMMANDS)
+            .map((record) => {
+                const lastOutputAt = record.output.lastOutputAt;
+                const outputState = lastOutputAt === undefined
+                    ? "no output yet"
+                    : `last output ${formatAge(now - lastOutputAt)} ago`;
+                return `  ${record.processId}  ${describeCommand(record.command)}  running ${formatAge(now - record.startedAt)}, ${outputState}, output size ${formatOutputSize(record.output.totalSize)}`;
+            });
+        return `Process limit reached (${this.maxLivePerOwner} live for this session). Stop one with process kill:`
+            + `\n${lines.join("\n")}`;
+    }
+
     private visibleRecord(
         ownerId: string,
         processId: string,
@@ -1086,17 +1107,29 @@ class ProcessOutputBuffer {
     private readonly head: OutputChunk[] = [];
     private readonly tail: OutputChunk[] = [];
     private readonly observation: ObservationOutput | undefined;
+    private readonly clock: () => number;
     private headBytes = 0;
     private tailBytes = 0;
     private totalBytes = 0;
+    private lastOutputAtMs: number | undefined;
 
-    constructor(observe: boolean) {
+    constructor(observe: boolean, clock: () => number) {
         this.observation = observe ? new ObservationOutput() : undefined;
+        this.clock = clock;
+    }
+
+    get totalSize(): number {
+        return this.totalBytes;
+    }
+
+    get lastOutputAt(): number | undefined {
+        return this.lastOutputAtMs;
     }
 
     append(channel: OutputChunk["channel"], value: Uint8Array): void {
         if (value.length === 0) return;
         this.observation?.append(channel, value);
+        this.lastOutputAtMs = this.clock();
         this.totalBytes += value.length;
         let offset = 0;
         if (this.headBytes < PROCESS_OUTPUT_HEAD_BYTES) {
@@ -1349,6 +1382,39 @@ function deferred(): {
 
 function formatSeconds(milliseconds: number): string {
     return `${(milliseconds / 1_000).toFixed(1)}s`;
+}
+
+function formatAge(milliseconds: number): string {
+    const value = Math.max(0, milliseconds);
+    if (value < 1_000) return `${Math.round(value)}ms`;
+    const totalSeconds = Math.floor(value / 1_000);
+    if (totalSeconds < 60) return `${totalSeconds}s`;
+    const totalMinutes = Math.floor(totalSeconds / 60);
+    if (totalMinutes < 60) return `${totalMinutes}m`;
+    const totalHours = Math.floor(totalMinutes / 60);
+    if (totalHours < 24) {
+        const minutes = totalMinutes % 60;
+        return minutes === 0 ? `${totalHours}h` : `${totalHours}h ${minutes}m`;
+    }
+    const days = Math.floor(totalHours / 24);
+    const hours = totalHours % 24;
+    return hours === 0 ? `${days}d` : `${days}d ${hours}h`;
+}
+
+function formatOutputSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function describeCommand(command: string): string {
+    const firstLine = command.trim().split(/\r?\n/, 1)[0] ?? "";
+    const singleLine = firstLine.trim().replace(/\s+/g, " ");
+    if (singleLine.length === 0) return "(empty command)";
+    const characters = Array.from(singleLine);
+    if (characters.length <= PROCESS_LIMIT_COMMAND_CHARS) return singleLine;
+    return `${characters.slice(0, PROCESS_LIMIT_COMMAND_CHARS - 3).join("")}...`;
 }
 
 function positiveInteger(value: number, label: string): number {

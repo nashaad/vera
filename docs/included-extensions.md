@@ -162,6 +162,12 @@ older finished records may be discarded sooner to make room for a new command.
 Closing the conversation removes its records. An expired, invalid or
 out-of-conversation ID is reported as unavailable.
 
+A conversation can have at most 8 live commands at once, whether started with
+`bash` or `monitor`. When a new command would exceed that, Vera refuses it and
+lists the live processes with their ID, command, running time, time since
+their last output (or that they have printed nothing) and total output size,
+so one can be stopped with `process kill`.
+
 Disable this extension with `/extension disable vera.monitor` to remove
 `monitor` and prevent new monitor notices; ordinary `bash` and `process` remain
 available.

@@ -353,12 +353,102 @@ test("the live-process cap refuses a new command without disturbing the old one"
             yieldAfterMs: 0,
             interactive: false,
         });
-        expect(second).toEqual({
-            kind: "rejected",
-            reason: "Process limit reached (1 live for this session).",
-        });
+        expect(second.kind).toBe("rejected");
+        if (second.kind !== "rejected") throw new Error("expected a rejected command");
+        expect(second.reason).toMatch(
+            /^Process limit reached \(1 live for this session\)\. Stop one with process kill:\n  p-1  sleep 60  running \d+(?:ms|s|m), no output yet, output size 0 B$/,
+        );
         expect(scope.read(processId)?.status).toBe("running");
         await scope.kill(processId);
+    } finally {
+        await registry.close();
+    }
+});
+
+test("@core the live-process refusal lists each live command with its output activity", async () => {
+    let sequence = 0;
+    let now = 1_000_000;
+    const registry = new ManagedProcessRegistry({
+        maxLivePerOwner: 2,
+        maxRetainedPerOwner: 2,
+        now: () => now,
+        id: () => `p-${++sequence}`,
+    });
+    const scope = registry.scope("session-a");
+    try {
+        const longCommand = `sleep 60 # ${"x".repeat(100)}`;
+        const first = await scope.run({
+            command: longCommand,
+            cwd: process.cwd(),
+            env: ENV,
+            yieldAfterMs: 0,
+            interactive: false,
+        });
+        expectRunning(first);
+        now = 1_010_000;
+        const second = await scope.run({
+            command: "printf 'hello\\nsecond'\nsleep 60",
+            cwd: process.cwd(),
+            env: ENV,
+            yieldAfterMs: 0,
+            interactive: false,
+        });
+        const secondId = expectRunning(second).processId;
+        await untilValue(() => scope.read(secondId)?.output === "hello\nsecond" ? true : undefined);
+        now = 1_070_000;
+        const refused = await scope.run({
+            command: "printf should-not-run",
+            cwd: process.cwd(),
+            env: ENV,
+            yieldAfterMs: 0,
+            interactive: false,
+        });
+        expect(refused).toEqual({
+            kind: "rejected",
+            reason: [
+                "Process limit reached (2 live for this session). Stop one with process kill:",
+                `  p-1  sleep 60 # ${"x".repeat(66)}...  running 1m, no output yet, output size 0 B`,
+                "  p-2  printf 'hello\\nsecond'  running 1m, last output 1m ago, output size 12 B",
+            ].join("\n"),
+        });
+    } finally {
+        await registry.close();
+    }
+});
+
+test("@core the live-process refusal lists at most 8 live commands", async () => {
+    let sequence = 0;
+    const registry = new ManagedProcessRegistry({
+        maxLivePerOwner: 9,
+        maxRetainedPerOwner: 9,
+        id: () => `p-${++sequence}`,
+    });
+    const scope = registry.scope("session-a");
+    try {
+        for (let index = 0; index < 9; index += 1) {
+            expectRunning(await scope.run({
+                command: "sleep 60",
+                cwd: process.cwd(),
+                env: ENV,
+                yieldAfterMs: 0,
+                interactive: false,
+            }));
+        }
+        const refused = await scope.run({
+            command: "printf should-not-run",
+            cwd: process.cwd(),
+            env: ENV,
+            yieldAfterMs: 0,
+            interactive: false,
+        });
+        expect(refused.kind).toBe("rejected");
+        if (refused.kind !== "rejected") throw new Error("expected a rejected command");
+        const lines = refused.reason.split("\n");
+        expect(lines).toHaveLength(9);
+        expect(lines.slice(1).map((line) => line.slice(0, 5))).toEqual([
+            "  p-1", "  p-2", "  p-3", "  p-4",
+            "  p-5", "  p-6", "  p-7", "  p-8",
+        ]);
     } finally {
         await registry.close();
     }
