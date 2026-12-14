@@ -283,6 +283,13 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
         };
     }
 
+    // Open on this worker, with no open, close, trash or move of it under way.
+    isSettledOn(owner: WorkerOwner, id: string): boolean {
+        const location = this.cachedLocation(id);
+        return location?.type === "agent_location" && location.worker_id === owner
+            && this.recoveryOpens.get(id)?.opening !== true;
+    }
+
     create(options: Pick<CreateRegisteredAgentOptions,
         "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title" | "projectRole" | "model" | "effort" | "unattended" | "limits">): Promise<RoutedSession> {
         return this.serial(async () => {
@@ -496,6 +503,11 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
     }
 
     socketFor(from: SessionOwner, id: string): Promise<string | undefined> {
+        // The queue is held while any session opens, so a session already open must not wait in it.
+        const cached = this.cachedLocation(id);
+        if (cached?.type === "agent_location") {
+            return Promise.resolve(cached.worker_id === from ? undefined : cached.socket_path);
+        }
         return this.serial(async () => {
             const owner = await this.resolvedOwner(id) ?? this.hashOwner(id);
             if (owner !== "host" && !this.worker(owner).ready()) throw new UserFacingError("The session process is unavailable.");

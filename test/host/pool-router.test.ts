@@ -1171,6 +1171,62 @@ test("a duplicate resident session is rejected", async () => {
     });
 });
 
+test("@core an attach to an open session does not wait for another session to open", async () => {
+    const opened = deferred();
+    const started = deferred();
+    const sessions = new Map<string, RoutedSession>([["open", { id: "open", workspace: "/work", sessionPath: "/open" }]]);
+    const worker = endpoint(sessions);
+    worker.resume = async (path) => {
+        started.resolve();
+        await opened.promise;
+        const session = { id: "one", workspace: "/work", sessionPath: path };
+        sessions.set("one", session);
+        return session;
+    };
+    const router = new HostRouter({
+        host: endpoint(new Map()), worker, hostSocket: "/host.sock", workerSocket: "/w0.sock", buildId: "test", keepResidentOwner: true,
+    });
+    router.observe("w0", [...sessions.values()]);
+    const opening = router.resume("/one");
+    await started.promise;
+
+    const waiting = Symbol("waiting");
+    const soon = <T>(route: Promise<T>) => Promise.race([route, Bun.sleep(20).then(() => waiting)]);
+    const own = router.socketFor("host", "one");
+    expect(await soon(router.socketFor("host", "open"))).toBe("/w0.sock");
+    expect(await soon(router.socketFor("w0", "open"))).toBeUndefined();
+    expect(await soon(own)).toBe(waiting);
+
+    opened.resolve();
+    expect((await opening).id).toBe("one");
+    expect(await own).toBe("/w0.sock");
+});
+
+test("an attach to a session being moved is refused, not sent to its process", async () => {
+    const moved = deferred();
+    const started = deferred();
+    const sessions = new Map<string, RoutedSession>([["open", { id: "open", workspace: "/work", sessionPath: "/open" }]]);
+    const worker = endpoint(sessions);
+    worker.move = async () => {
+        started.resolve();
+        await moved.promise;
+        return { status: "not_found" };
+    };
+    const router = new HostRouter({
+        host: endpoint(new Map()), worker, hostSocket: "/host.sock", workerSocket: "/w0.sock", buildId: "test", keepResidentOwner: true,
+    });
+    router.observe("w0", [...sessions.values()]);
+    const moving = router.move("open", { workspace: "/next" });
+    await started.promise;
+    expect(router.isSettledOn("w0", "open")).toBe(false);
+    await expect(router.socketFor("host", "open")).rejects.toThrow("being moved");
+
+    moved.resolve();
+    await moving;
+    expect(router.isSettledOn("w0", "open")).toBe(true);
+    expect(await router.socketFor("host", "open")).toBe("/w0.sock");
+});
+
 test("a slow search does not block session location", async () => {
     const session = { id: "one", workspace: "/work", sessionPath: "/sessions/one.jsonl" };
     const host = endpoint(new Map([[session.id, session]]));
