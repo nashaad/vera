@@ -158,7 +158,7 @@ export async function findOrStartResidentHost(
         hostAnswer: () => requestHostIdentity(defaultHostSocketPath(home)),
         inspect: () => inspectHome(),
         adopt: async () => {
-            const workers = loadOptionalVeraConfig()?.host?.workers === 0
+            const workers = loadEffectiveVeraConfig()?.config.host?.workers === 0
                 ? undefined
                 : await adoptableWorkers(await discoverResetProcesses(realResetSystem()), resolve(home));
             if (workers === undefined) return undefined;

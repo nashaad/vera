@@ -9,7 +9,8 @@ const retry: RetryState = { model: "crow-1", nextAttempt: 3, maxAttempts: 7, fai
 function session(retryState?: RetryState): DiagnosticSession {
     const watch: SessionWatch = {
         agentId: "crow", phase: "attached", loaded: true, history: [], live: [],
-        status: "working", hasOlder: false, loadingOlder: false, queue: [], images: [], requests: [],
+        status: "working", hasOlder: false, loadingOlder: false,
+        capabilities: [], queue: [], withdrawals: [], withdrawalNotices: [], images: [], requests: [],
         retry: retryState,
     };
     return { agentId: "crow", title: "Crow", folder: "/crow", chat: false, watch };
