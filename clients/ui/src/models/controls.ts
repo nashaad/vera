@@ -8,7 +8,7 @@ export interface ModelControls {
     // The model and effort the session runs, or the one New Chat will start with.
     readonly choice: ModelChoice | undefined;
     readonly enabled: boolean;
-    // A short line under the pill, such as a refusal or a change waiting for the turn to end.
+    // A short line under the pill, such as a refused switch.
     readonly note?: string;
     // Where Probe and shortlist changes apply; undefined means the home.
     readonly workspace?: string;

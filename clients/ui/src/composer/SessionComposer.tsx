@@ -627,7 +627,7 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
                 onAttach={() => void bridge.chooseImages().then((paths) => selected.add(paths))}
                 attachEnabled={attachEnabled}
                 barStart={
-                    <ApprovalPill approval={watch.approval} refused={watch.approvalRefused} send={send} enabled={attached} running={running} onDefaultSaved={refreshApprovalDefault} />
+                    <ApprovalPill approval={watch.approval} refused={watch.approvalRefused} send={send} enabled={attached} onDefaultSaved={refreshApprovalDefault} />
                 }
                 barEnd={<ModelPills controls={models} originRoute={{ kind: "session", agentId, title: watch.title ?? "Chat", ...(folder === undefined ? {} : { workspace: folder }), ...(chat ? { chat: true } : {}) }} />}
             />
