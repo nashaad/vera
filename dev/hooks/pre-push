@@ -1,12 +1,54 @@
 #!/bin/sh
-# Remind pushers to run the full test suite separately.
+# Print reminders before a push. This hook never blocks one.
 
 trap '' PIPE
+
+is_zero_sha() {
+    case "$1" in
+        ''|*[!0]*) return 1 ;;
+    esac
+    return 0
+}
+
+bot_notice() {
+    local_sha=$1
+    remote_sha=$2
+
+    if is_zero_sha "$local_sha"; then
+        return 0
+    fi
+    command -v git >/dev/null 2>&1 || return 0
+
+    if is_zero_sha "$remote_sha" || ! git cat-file -e "${remote_sha}^{commit}" >/dev/null 2>&1; then
+        set -- "$local_sha" --not --remotes
+    else
+        set -- "${remote_sha}..${local_sha}"
+    fi
+
+    count=$(git rev-list --count --author='nashaad-bot@' "$@" 2>/dev/null) || return 0
+    case "$count" in
+        ''|0) return 0 ;;
+    esac
+
+    if [ "$count" -eq 1 ]; then
+        printf 'pre-push: 1 commit going to main is authored by nashaad-bot:\n' >&2 || :
+    else
+        printf 'pre-push: %s commits going to main are authored by nashaad-bot:\n' "$count" >&2 || :
+    fi
+    git --no-pager log --no-show-signature -10 --author='nashaad-bot@' --format='  %h %s' "$@" >&2 2>/dev/null || :
+    if [ "$count" -gt 10 ]; then
+        printf 'pre-push: %s more not shown.\n' "$((count - 10))" >&2 || :
+    fi
+    printf 'pre-push: this is only a notice; the push continues.\n' >&2 || :
+}
 
 remind=0
 while IFS=' ' read -r local_ref local_sha remote_ref remote_sha || [ -n "$local_ref$local_sha$remote_ref$remote_sha" ]; do
     case "$local_sha" in
         ''|*[!0]*) remind=1 ;;
+    esac
+    case "$remote_ref" in
+        refs/heads/main) bot_notice "$local_sha" "$remote_sha" || : ;;
     esac
 done
 
