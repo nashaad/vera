@@ -310,6 +310,8 @@ export interface VeraConfig {
     // Skill names; a trailing `*` matches a prefix, so `["*"]` turns skills off.
     readonly disabled_skills?: readonly string[];
     readonly disabled_prompt_contributions?: readonly string[];
+    // Tool names to offer; a tool that ships off waits until it is named here.
+    readonly enabled_tools?: readonly string[];
     /**
      * Which pieces of the system prompt render, and in what order. Absent
      * uses the order the build ships. Every piece must be named exactly once;
@@ -1578,6 +1580,8 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
         "disabled_prompt_contributions",
     );
     if (disabledPromptContributions === undefined) return undefined;
+    const enabledTools = parseStringList(config.enabled_tools, "enabled_tools");
+    if (enabledTools === undefined) return undefined;
     const promptContributionOrder = parseStringList(
         config.prompt_contribution_order,
         "prompt_contribution_order",
@@ -1775,6 +1779,7 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
             : {
                 disabled_prompt_contributions: disabledPromptContributions,
             }),
+        ...(config.enabled_tools === undefined ? {} : { enabled_tools: enabledTools }),
         ...(config.prompt_contribution_order === undefined
             ? {}
             : { prompt_contribution_order: promptContributionOrder }),

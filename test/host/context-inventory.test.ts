@@ -35,11 +35,22 @@ test("context inventory follows the selected agent's tool and delegation scope",
             return { kind: "output", output: "done", isError: false };
         },
     };
+    const offTool: RegisteredTool = {
+        definition: {
+            name: "off_probe",
+            description: "Probe that ships off.",
+            inputSchema: { type: "object" },
+        },
+        enabledByDefault: false,
+        async execute() {
+            return { kind: "output", output: "done", isError: false };
+        },
+    };
     const registry = new AgentRegistry({
         createAdapter: () => new FauxAdapter([textResponse("done")]),
         model: "faux/test",
         approvalMode: "auto",
-        extensionTools: [extensionTool, restrictedTool],
+        extensionTools: [extensionTool, restrictedTool, offTool],
         registeredAgents: [{
             name: "restricted",
             description: "Read only",

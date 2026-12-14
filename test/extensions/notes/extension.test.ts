@@ -10,7 +10,7 @@ import { NotesRefusal } from "../../../extensions/notes/store/refusal.ts";
 import { includedExtensions } from "../../../src/extensions/included.ts";
 import { loadExtensionManifest } from "../../../src/extensions/manifest.ts";
 import { startExtensionRegistry } from "../../../src/extensions/registry.ts";
-import type { VeraExtensionRequestContext, VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
+import type { VeraExtensionRequestContext, VeraExtensionRequestHandler, VeraExtensionToolSpec } from "../../../src/sdk/extensions.ts";
 
 const context: VeraExtensionRequestContext = {
     signal: new AbortController().signal,
@@ -19,26 +19,36 @@ const context: VeraExtensionRequestContext = {
 
 function activateAt(profile: string) {
     const handlers = new Map<string, VeraExtensionRequestHandler>();
+    const tools = new Map<string, VeraExtensionToolSpec>();
     let dispose: (() => void | Promise<void>) | undefined;
     activate({
         storage: { profile, machine: profile },
         requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
+        tools: { register: (spec: VeraExtensionToolSpec) => tools.set(spec.name, spec) },
         onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
     } as never);
     return {
         handlers,
+        tools,
         async dispose() { await dispose?.(); },
     };
 }
 
-test("@core the notes extension is included with its page and no tools", () => {
+test("@core the notes extension is included with its page and four opt-in tools", () => {
     const extension = includedExtensions().find((entry) => entry.id === "vera.notes");
     expect(extension?.core).toBe(false);
     const { manifest } = loadExtensionManifest(extension!.path);
     expect(manifest.id).toBe("vera.notes");
     expect(manifest.version).toBe("0.1.0");
-    expect(manifest.capabilities).toEqual(["requests.handle"]);
+    expect(manifest.capabilities).toEqual(["tools.register", "requests.handle"]);
     expect(manifest.openRequests).toEqual(["read", "save", "head", "changes"]);
+    expect(manifest.unreviewedTools).toEqual(["note_find", "note_read", "note_create", "note_patch"]);
+    const root = mkdtempSync(join(tmpdir(), "vera-notes-tools-"));
+    const { tools, dispose } = activateAt(root);
+    expect([...tools.keys()]).toEqual(["note_find", "note_read", "note_create", "note_patch"]);
+    expect([...tools.values()].every((tool) => tool.enabledByDefault === false)).toBe(true);
+    void dispose();
+    rmSync(root, { recursive: true, force: true });
     expect(manifest.contributes.pages).toEqual([
         { id: "notes", label: "Notes", server: "page-server.ts", browser: "page.ts", pane: true, preferred_area: "center" },
     ]);
@@ -72,7 +82,7 @@ test("all Notes request names remain registered and routable", async () => {
     const runtime = openNotes(root);
     const names = [
         "image-lookup", "export-meta", "export-chunk", "export-close",
-        "library", "discover", "list", "read", "head", "changes", "save", "create", "rename", "delete", "trash", "resolve-link",
+        "library", "discover", "list", "read", "read-page", "find", "head", "changes", "save", "create", "patch", "rename", "delete", "trash", "resolve-link",
         "backlinks", "broken-links", "block-id", "restore-block", "history", "revision", "restore",
         "conflicts", "resolve", "endpoint", "view",
     ];

@@ -173,6 +173,7 @@ function toolMetadata(tool: RegisteredTool): Omit<RegisteredTool, "execute"> {
         ...(tool.requiresUserInteraction === undefined ? {} : { requiresUserInteraction: tool.requiresUserInteraction }),
         ...(tool.permissionInputs === undefined ? {} : { permissionInputs: tool.permissionInputs }),
         ...(tool.commandInput === undefined ? {} : { commandInput: tool.commandInput }),
+        ...(tool.enabledByDefault === undefined ? {} : { enabledByDefault: tool.enabledByDefault }),
     };
 }
 

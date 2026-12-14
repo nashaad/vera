@@ -424,6 +424,9 @@ export function workerToolDefinition(tool: RegisteredTool): RegisteredToolDefini
         definition: tool.definition,
         ...(tool.invocation === undefined ? {} : { invocation: tool.invocation }),
         ...(tool.agents === undefined ? {} : { agents: tool.agents }),
+        ...(tool.enabledByDefault === undefined
+            ? {}
+            : { enabledByDefault: tool.enabledByDefault }),
         ...(tool.commandInput === undefined ? {} : { commandInput: tool.commandInput }),
         ...(tool.permissionOperation === undefined ? {} : { permissionOperation: tool.permissionOperation }),
         ...(tool.permissionInputs === undefined ? {} : { permissionInputs: tool.permissionInputs }),

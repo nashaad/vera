@@ -1,6 +1,6 @@
 export const NOTES_REQUESTS = [
     "image-lookup", "export-meta", "export-chunk", "export-close",
-    "library", "discover", "list", "read", "head", "changes", "save", "create", "rename", "delete", "trash", "resolve-link",
+    "library", "discover", "list", "read", "read-page", "find", "head", "changes", "save", "create", "patch", "rename", "delete", "trash", "resolve-link",
     "backlinks", "broken-links", "block-id", "restore-block", "history", "revision", "restore",
     "conflicts", "resolve",
 ] as const;

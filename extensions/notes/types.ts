@@ -1,4 +1,5 @@
 import type { MergeIdChanges } from "./core/merge3.ts";
+import type { PatchOperation, PatchResult, PatchSuccess } from "./core/patch.ts";
 
 export interface NoteSummary {
     readonly id: string;
@@ -80,6 +81,22 @@ export interface SaveNoteInput {
     readonly conflictUpdates?: readonly NoteConflictUpdate[];
     readonly now?: number;
 }
+
+export interface PatchNoteInput {
+    readonly id: string;
+    readonly baseRev: number;
+    readonly ops: readonly PatchOperation[];
+    readonly author: string;
+    readonly now?: number;
+}
+
+export type PatchNoteResult =
+    | Exclude<PatchResult, { ok: true }>
+    | (Omit<PatchSuccess, "broken_links"> & {
+        readonly rev: number;
+        readonly broken_links: readonly BrokenNoteLink[];
+        readonly broken_links_total: number;
+    });
 
 export interface RestoreNoteInput {
     readonly id: string;

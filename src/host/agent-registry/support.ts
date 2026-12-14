@@ -864,6 +864,8 @@ export interface InheritedAgentSettings {
     readonly limits?: SessionLimits;
     // Already narrowed by the parent.
     readonly selectedAgent?: AgentSnapshot;
+    /** The parent session's unavailable tool names, carried into the child's offer. */
+    readonly unavailableTools?: readonly string[];
 }
 
 export function samePair(

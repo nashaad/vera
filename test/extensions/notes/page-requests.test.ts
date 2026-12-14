@@ -27,7 +27,8 @@ test("normal saves attribute creates and text changes to authenticated origins",
         stopHost = () => host.dispose();
         restoreProcess = useFakeNotesProcess(host);
         activate({ storage: { profile: root, machine: root }, onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
-            requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) } } as never);
+            requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
+            tools: { register: () => {} } } as never);
         const signal = AbortSignal.timeout(10_000);
         const page = (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal, origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } });
         const editor = (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal, origin: { kind: "annex-page-server" }, caller: "acme.editor" });
@@ -69,6 +70,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             storage: { profile: root, machine: root },
             onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
             requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
+            tools: { register: () => {} },
         } as never);
         disposePage = activatePage({
             storage: { profile: root, machine: root },
@@ -78,7 +80,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             }) },
         } as never);
         expect([...handlers.keys()].sort()).toEqual([
-            "list", "read", "head", "changes", "save", "create", "rename", "delete", "trash",
+            "list", "read", "read-page", "find", "patch", "head", "changes", "save", "create", "rename", "delete", "trash",
             "history", "revision", "restore", "conflicts", "resolve",
             "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
             "image-lookup", "export-meta", "export-chunk", "export-close",

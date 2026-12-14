@@ -166,6 +166,8 @@ test("text after a real fence is never read as a second fence", () => {
 test("a parse error is a refusal, never a silent no-op", () => {
     expect(() => parseAgentDefinition("x", "---\nwidgets: 3\n---\nb"))
         .toThrow("unknown key");
+    expect(() => parseAgentDefinition("x", "---\nenabled_tools: [note_read]\n---\nb"))
+        .toThrow("unknown key");
     expect(() => parseAgentDefinition("x", "---\ncontext: fresh\n---\nb"))
         .toThrow("not yet supported");
     expect(() =>

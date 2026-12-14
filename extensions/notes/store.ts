@@ -30,7 +30,7 @@ import {
 } from "./queries.ts";
 import { rebuildNoteRevision } from "./revisions.ts";
 import { migrateNotes } from "./schema.ts";
-import { duplicatedTitle, NoteNotFoundError, requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
+import { duplicatedTitle, NoteNotFoundError, patchNote, requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
 import { recordRestoredNoteIds } from "./id-records.ts";
 import type {
     ConflictPage,
@@ -44,6 +44,8 @@ import type {
     NotePageOptions,
     NoteSearchHit,
     NoteSummary,
+    PatchNoteInput,
+    PatchNoteResult,
     RestoreNoteInput,
     RestoreNoteResult,
     RevisionPage,
@@ -202,6 +204,10 @@ export class NotesStore {
 
     save(input: SaveNoteInput): SaveNoteResult {
         return saveNote(this.database, input);
+    }
+
+    patch(input: PatchNoteInput): PatchNoteResult {
+        return patchNote(this.database, input);
     }
 
     backlinks(id: string, options: { cursor?: { updatedAt: number; id: string; line: number }; limit?: number } = {}): {

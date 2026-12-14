@@ -739,6 +739,9 @@ export async function spawnAsyncSubagent(reg: AgentRegistry, parentStore: Sessio
                     ...(parentStore.header.limits === undefined
                         ? {}
                         : { limits: parentStore.header.limits }),
+                    ...(context.unavailableTools === undefined
+                        ? {}
+                        : { unavailableTools: context.unavailableTools }),
                     delegation: {
                         kind: "subagent",
                         parentId: parentStore.header.id,
