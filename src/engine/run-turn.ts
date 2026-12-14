@@ -69,6 +69,7 @@ import {
     executeToolHandler,
     toolDefinitionsForCapabilities,
     toolMayRunInParallel,
+    withIgnoredArgumentsNote,
 } from "../tools/execute.ts";
 import { initBashParser } from "../tools/bash-parser.ts";
 import { ToolRuntime } from "../tools/runtime.ts";
@@ -3548,11 +3549,16 @@ async function executePreparedTool(
     for (const substitution of applied.output.substitutions ?? []) {
         state.events.emit({ type: "model_substituted", substitution });
     }
+    const notedOutput = withIgnoredArgumentsNote(
+        toolCall,
+        applied.output,
+        state.turnTools,
+    );
     const ceiling = state.toolResults?.ceilingBytes ?? toolResultCeilingBytes(capacity);
     const totalBudget = state.toolResults?.totalBudgetBytes ?? toolResultTotalBudgetBytes(capacity);
     const bound = await boundToolResult(
         toolCall,
-        applied.output,
+        notedOutput,
         state.toolResultSpill,
         Math.min(ceiling, totalBudget),
         ceiling > totalBudget ? totalBudget : undefined,

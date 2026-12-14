@@ -6,6 +6,7 @@ import { attachNoteDrag, type NoteDragDesktop } from "./note-drag.ts";
 
 export interface ResultListEvents {
     open(row: Row, newTab?: boolean): void;
+    rename(row: Row, node: HTMLElement): void;
     menu(row: Row, node: HTMLElement): readonly ContextMenuItem[];
     page(step: -1 | 1, pressed: HTMLButtonElement): void;
 }
@@ -138,7 +139,12 @@ export class ResultList {
             for (const item of this.element.querySelectorAll<HTMLElement>(".notes-row")) item.tabIndex = item === node ? 0 : -1;
         });
         node.addEventListener("keydown", event => {
-            if (event.target !== node || (event.key !== "Enter" && event.key !== " ")) return;
+            if (event.target !== node) return;
+            if (event.key === "F2") {
+                event.preventDefault();
+                return this.events.rename(row, node);
+            }
+            if (event.key !== "Enter" && event.key !== " ") return;
             event.preventDefault();
             this.events.open(row, event.metaKey || event.ctrlKey);
         });

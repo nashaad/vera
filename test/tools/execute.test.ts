@@ -18,6 +18,7 @@ import {
     executeToolHandler,
     toolDefinitionsForCapabilities,
 } from "../../src/tools/execute.ts";
+import type { RegisteredTool } from "../../src/tools/types.ts";
 import { ToolRuntime } from "../../src/tools/runtime.ts";
 import { resolveFileToolPermissionCall } from "../../src/tools/files.ts";
 import { editDiffPresentation } from "../../src/tools/diff-presentation.ts";
@@ -585,11 +586,20 @@ test("edit points a top-level old_string and new_string at the edits array", asy
         }), runtime);
 
         expect(topLevel.isError).toBe(true);
-        expect(topLevel.content[0]?.text).toBe(placement);
+        expect(topLevel.content[0]?.text).toBe(
+            `${placement}\nIgnored unknown arguments: old_string, new_string. `
+                + "edit accepts: path, edits",
+        );
         expect(replaceAll.isError).toBe(true);
-        expect(replaceAll.content[0]?.text).toBe(placement);
+        expect(replaceAll.content[0]?.text).toBe(
+            `${placement}\nIgnored unknown argument: replace_all. `
+                + "edit accepts: path, edits",
+        );
         expect(offset.isError).toBe(true);
-        expect(offset.content[0]?.text).toBe("edit tool does not allow offset");
+        expect(offset.content[0]?.text).toBe(
+            "edit tool does not allow offset\n"
+                + "Ignored unknown argument: offset. edit accepts: path, edits",
+        );
     } finally {
         await rm(workspace, { recursive: true, force: true });
     }
@@ -668,6 +678,226 @@ test("a path missing inside an existing working folder keeps its own error", asy
         await rm(workspace, { recursive: true, force: true });
     }
 });
+
+test("unknown top-level arguments are noted after the tool result", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "vera-args-"));
+    const runtime = new ToolRuntime(workspace);
+    try {
+        const ok = await executeToolCall(toolCall("call_bash", "bash", {
+            command: "printf hello",
+            yield_time_ms: 25,
+        }), runtime);
+        expect(ok.isError).toBe(false);
+        expect(ok.content[0]?.text).toBe(
+            "hello\nIgnored unknown argument: yield_time_ms. "
+                + "bash accepts: command, description, yield_after",
+        );
+
+        const failed = await executeToolCall(toolCall("call_bash_fail", "bash", {
+            command: "printf boom >&2; exit 3",
+            yield_time_ms: 25,
+        }), runtime);
+        expect(failed.isError).toBe(true);
+        expect(failed.exitCode).toBe(3);
+        expect(failed.content[0]?.text?.endsWith(
+            "\nIgnored unknown argument: yield_time_ms. "
+                + "bash accepts: command, description, yield_after",
+        )).toBe(true);
+
+        const thrown = await executeToolCall(toolCall("call_bash_missing", "bash", {
+            timeout: 1000,
+        }), runtime);
+        expect(thrown.isError).toBe(true);
+        expect(thrown.content[0]?.text).toBe(
+            "bash tool requires a string command\n"
+                + "Ignored unknown argument: timeout. "
+                + "bash accepts: command, description, yield_after",
+        );
+    } finally {
+        await runtime.close();
+        await rm(workspace, { recursive: true, force: true });
+    }
+});
+
+test("unknown arguments on disabled interactions and effects are noted too", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "vera-args-"));
+    const runtime = new ToolRuntime(workspace);
+    try {
+        const ask = await executeToolCall(toolCall("call_ask", "ask_user", {
+            question: "Pick one",
+            choices: [
+                { id: "a", label: "A" },
+                { id: "b", label: "B" },
+            ],
+            extra: true,
+        }), runtime);
+        expect(ask.isError).toBe(true);
+        expect(ask.content[0]?.text).toBe(
+            "User interaction is not enabled in this agent\n"
+                + "Ignored unknown argument: extra. "
+                + "ask_user accepts: question, choices",
+        );
+
+        const roster = await executeToolCall(toolCall("call_roster", "agent_roster", {
+            details: true,
+            extra: true,
+        }), runtime);
+        expect(roster.isError).toBe(true);
+        expect(roster.content[0]?.text).toBe(
+            "Tool effects are not enabled in this agent\n"
+                + "Ignored unknown argument: extra. "
+                + "agent_roster accepts: details",
+        );
+    } finally {
+        await runtime.close();
+        await rm(workspace, { recursive: true, force: true });
+    }
+});
+
+test("unknown argument notes follow the tool schema and stay top-level", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "vera-args-"));
+    const runtime = new ToolRuntime(workspace);
+    const signal = new AbortController().signal;
+    const jsonTool = (name: string, inputSchema: Readonly<Record<string, unknown>>): RegisteredTool =>
+        registeredTool(name, inputSchema, async (input) => ({
+            kind: "output",
+            output: JSON.stringify({ echoed: input.text ?? null }),
+            isError: false,
+        }));
+    const closed = jsonTool("closed_echo", {
+        type: "object",
+        properties: {
+            text: { type: "string" },
+            nested: {
+                type: "object",
+                properties: { known: { type: "string" } },
+                additionalProperties: false,
+            },
+        },
+        additionalProperties: false,
+    });
+    const open = jsonTool("open_echo", {
+        type: "object",
+        properties: { text: { type: "string" } },
+        additionalProperties: true,
+    });
+    const defaultOpen = jsonTool("default_echo", {
+        type: "object",
+        properties: { text: { type: "string" } },
+    });
+    const tools = [closed, open, defaultOpen];
+
+    try {
+        const closedResult = await executeToolHandler(toolCall(
+            "call_closed",
+            "closed_echo",
+            { text: "hi", extra: true },
+        ), runtime, signal, tools);
+        expect(closedResult.kind).toBe("output");
+        if (closedResult.kind !== "output") throw new Error("expected output");
+        expect(closedResult.output).toBe(
+            '{"echoed":"hi"}\nIgnored unknown argument: extra. '
+                + "closed_echo accepts: text, nested",
+        );
+        expect(JSON.parse(closedResult.output.split("\n")[0]!)).toEqual({ echoed: "hi" });
+
+        const openResult = await executeToolHandler(toolCall(
+            "call_open",
+            "open_echo",
+            { text: "hi", extra: true },
+        ), runtime, signal, tools);
+        expect(openResult.kind).toBe("output");
+        if (openResult.kind !== "output") throw new Error("expected output");
+        expect(openResult.output).toBe('{"echoed":"hi"}');
+
+        const defaultResult = await executeToolHandler(toolCall(
+            "call_default",
+            "default_echo",
+            { text: "hi", extra: true },
+        ), runtime, signal, tools);
+        expect(defaultResult.kind).toBe("output");
+        if (defaultResult.kind !== "output") throw new Error("expected output");
+        expect(defaultResult.output).toBe('{"echoed":"hi"}');
+
+        const nestedUnknown = await executeToolHandler(toolCall(
+            "call_nested",
+            "closed_echo",
+            { text: "hi", nested: { known: "a", extra: true } },
+        ), runtime, signal, tools);
+        expect(nestedUnknown.kind).toBe("output");
+        if (nestedUnknown.kind !== "output") throw new Error("expected output");
+        expect(nestedUnknown.output).toBe('{"echoed":"hi"}');
+
+        const topLevelUnknown = await executeToolHandler(toolCall(
+            "call_top",
+            "closed_echo",
+            { text: "hi", nested: { known: "a" }, outside: 1 },
+        ), runtime, signal, tools);
+        expect(topLevelUnknown.kind).toBe("output");
+        if (topLevelUnknown.kind !== "output") throw new Error("expected output");
+        expect(topLevelUnknown.output).toBe(
+            '{"echoed":"hi"}\nIgnored unknown argument: outside. '
+                + "closed_echo accepts: text, nested",
+        );
+    } finally {
+        await runtime.close();
+        await rm(workspace, { recursive: true, force: true });
+    }
+});
+
+test("unknown argument notes bound echoed names", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "vera-args-"));
+    const runtime = new ToolRuntime(workspace);
+    const signal = new AbortController().signal;
+    const properties: Record<string, unknown> = {};
+    for (let index = 0; index < 30; index += 1) {
+        properties[`property_${index}_${"p".repeat(80)}`] = { type: "string" };
+    }
+    const tool = registeredTool("bounded_echo", {
+        type: "object",
+        properties,
+        additionalProperties: false,
+    }, async () => ({ kind: "output", output: "ok", isError: true }));
+    const input: Record<string, unknown> = {};
+    for (let index = 0; index < 30; index += 1) {
+        input[`unknown_${index}_${"u".repeat(200)}`] = index;
+    }
+
+    try {
+        const result = await executeToolHandler(toolCall(
+            "call_bounded",
+            "bounded_echo",
+            input,
+        ), runtime, signal, [tool]);
+        expect(result.kind).toBe("output");
+        if (result.kind !== "output") throw new Error("expected output");
+        expect(result.isError).toBe(true);
+        expect(result.output.startsWith(
+            "ok\nIgnored unknown arguments: unknown_0_",
+        )).toBe(true);
+        expect(result.output).toContain("…");
+        expect(result.output).not.toContain("u".repeat(200));
+        expect(result.output).not.toContain("p".repeat(80));
+        expect(result.output.length).toBeLessThan(1200);
+        expect(result.output.split("unknown_").length - 1).toBe(5);
+        expect(result.output.split("property_").length - 1).toBe(12);
+    } finally {
+        await runtime.close();
+        await rm(workspace, { recursive: true, force: true });
+    }
+});
+
+function registeredTool(
+    name: string,
+    inputSchema: Readonly<Record<string, unknown>>,
+    execute: RegisteredTool["execute"],
+): RegisteredTool {
+    return {
+        definition: { name, description: name, inputSchema },
+        parallel: true,
+        execute,
+    };
+}
 
 function toolCall(
     id: string,

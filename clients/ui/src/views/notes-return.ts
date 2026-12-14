@@ -1,6 +1,11 @@
-import { NOTES_SELECTION_CHANNEL, validNoteId, type NotesSelectionValue } from "../../../../extensions/notes/desktop-placement.ts";
+import {
+    MAX_NOTES_SESSION_CHARS, NOTES_SELECTION_CHANNEL, NOTES_SESSION_CHANNEL,
+    validNoteId, validNotesSession,
+    type NotesSelectionValue, type NotesSessionState, type NotesSessionValue,
+} from "../../../../extensions/notes/desktop-placement.ts";
 
 const SELECTION_KEY = "vera.desktop.notes.selection";
+const SESSION_KEY = "vera.desktop.notes.session";
 const MAX_RECORD_LENGTH = 1024;
 
 interface Selection {
@@ -30,6 +35,38 @@ function removeSelection(storage: Storage): void {
     try { storage.removeItem(SELECTION_KEY); } catch {}
 }
 
+interface SessionRecord {
+    readonly frame: string;
+    readonly state: NotesSessionState | null;
+}
+
+function readSession(storage: Storage): SessionRecord | undefined {
+    try {
+        const text = storage.getItem(SESSION_KEY);
+        if (text === null || text.length > MAX_NOTES_SESSION_CHARS) return undefined;
+        const value: unknown = JSON.parse(text);
+        if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+        const { frame, state } = value as Record<string, unknown>;
+        if (typeof frame !== "string" || frame.length === 0 || frame.length > 128) return undefined;
+        if (state === null) return { frame, state: null };
+        const checked = validNotesSession(state);
+        return checked ? { frame, state: checked } : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function saveSession(storage: Storage, record: SessionRecord): void {
+    try {
+        const text = JSON.stringify(record);
+        if (text.length <= MAX_NOTES_SESSION_CHARS) storage.setItem(SESSION_KEY, text);
+    } catch {}
+}
+
+function removeSession(storage: Storage): void {
+    try { storage.removeItem(SESSION_KEY); } catch {}
+}
+
 export function listenForNotesSelection(
     target: Window,
     frame: HTMLIFrameElement,
@@ -42,10 +79,30 @@ export function listenForNotesSelection(
         const message: unknown = event.data;
         if (message === null || typeof message !== "object" || Array.isArray(message)) return;
         const data = message as Record<string, unknown>;
-        if (data.channel !== NOTES_SELECTION_CHANNEL || data.frame !== frameName) return;
+        if (data.frame !== frameName) return;
         try {
             const session = target.sessionStorage;
             const durable = target.localStorage;
+            if (data.channel === NOTES_SESSION_CHANNEL) {
+                if (data.kind === "restore" && isCenter()) {
+                    const saved = readSession(session) ?? readSession(durable);
+                    const reply: NotesSessionValue = { channel: NOTES_SESSION_CHANNEL, frame: frameName, kind: "restored", state: saved?.state ?? null };
+                    frame.contentWindow?.postMessage(reply, origin);
+                } else if (data.kind === "state" && isCenter()) {
+                    const state = validNotesSession(data.state);
+                    if (!state) return;
+                    const record: SessionRecord = { frame: frameName, state };
+                    saveSession(session, record);
+                    saveSession(durable, record);
+                } else if (data.kind === "release" && !isCenter()) {
+                    const previous = readSession(session);
+                    if (previous?.frame !== frameName) return;
+                    saveSession(session, { frame: frameName, state: null });
+                    if (readSession(durable)?.frame === frameName) removeSession(durable);
+                }
+                return;
+            }
+            if (data.channel !== NOTES_SELECTION_CHANNEL) return;
             if (data.kind === "restore" && isCenter()) {
                 const selection = readSelection(session) ?? readSelection(durable);
                 const reply: NotesSelectionValue = { channel: NOTES_SELECTION_CHANNEL, frame: frameName, kind: "restored", id: selection?.id ?? null };
