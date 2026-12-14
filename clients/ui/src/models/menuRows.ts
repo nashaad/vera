@@ -57,14 +57,15 @@ export function buildMenuRows(
     const recent: MenuModelRow[] = [];
     if (!searching) {
         // History first, then the current model and favorites, so keys 1 to 4
-        // address whichever rows exist.
-        const offer = (entry: ModelEntry | undefined): void => {
+        // address whichever rows exist. The running model stays even when its
+        // provider dropped it, so its number can say why instead of doing nothing.
+        const offer = (entry: ModelEntry | undefined, running = false): void => {
             if (entry === undefined || recent.length >= RECENT_LIMIT) return;
-            if (!shown(entry) || recent.some((candidate) => sameModel(candidate.entry, entry))) return;
+            if ((!running && !shown(entry)) || recent.some((candidate) => sameModel(candidate.entry, entry))) return;
             recent.push(row(entry));
         };
         for (const ref of options.recent ?? []) offer(settings.catalog.find((candidate) => sameModel(candidate, ref)));
-        if (choice !== undefined) offer(allModels(settings).find((candidate) => sameModel(candidate, choice)));
+        if (choice !== undefined) offer(allModels(settings).find((candidate) => sameModel(candidate, choice)), true);
         for (const favorite of settings.shortlist) offer(favorite);
     }
     // A recommended pick already in Recent is left out, so the two blocks never show a model twice.
@@ -124,7 +125,10 @@ export function moveFocus(count: number, current: number | undefined, step: 1 | 
 }
 
 export function providerLabel(settings: ModelSettings, provider: string): string {
-    return settings.providers?.find((entry) => entry.id === provider)?.label ?? brandName(provider) ?? provider;
+    const declared = settings.providers?.find((entry) => entry.id === provider)?.label;
+    // A custom endpoint's label is its id, so the brand map still decides its casing.
+    if (declared !== undefined && declared !== provider) return declared;
+    return brandName(provider) ?? declared ?? provider;
 }
 
 export function rowTitle(settings: ModelSettings, entry: ModelEntry): string {

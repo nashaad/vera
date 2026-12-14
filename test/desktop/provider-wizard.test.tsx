@@ -8,7 +8,7 @@ import { StarterStep } from "../../clients/ui/src/pages/settings/provider-wizard
 import { DiscoverStep } from "../../clients/ui/src/pages/settings/provider-wizard/DiscoverStep.tsx";
 import { ProviderStep } from "../../clients/ui/src/pages/settings/provider-wizard/ProviderStep.tsx";
 import { ProviderWizardFooter } from "../../clients/ui/src/pages/settings/provider-wizard/ProviderWizardFooter.tsx";
-import { KeySaveConfirmation, keySaveConfirmation, ProviderWizard } from "../../clients/ui/src/pages/settings/ProviderWizard.tsx";
+import { KeySaveConfirmation, keySaveConfirmation, ProviderWizard, showsDiscoverStep } from "../../clients/ui/src/pages/settings/ProviderWizard.tsx";
 import type { ModelEntry } from "../../clients/ui/src/models/settings.ts";
 import { preferredStarter, starterSelection } from "../../clients/ui/src/models/recommendations.ts";
 import type { ProviderStatus } from "../../clients/ui/src/protocol/bridge.ts";
@@ -106,6 +106,12 @@ describe("provider wizard components", () => {
         expect(html).toContain("Off by default. Turn it on or off later from the toolbar.");
         expect(html).toContain("type=\"checkbox\"");
         expect(html).not.toContain("checked");
+    });
+
+    test("the Discover step follows the first-run model step only while the flag is on", () => {
+        expect(showsDiscoverStep(true, true)).toBe(true);
+        expect(showsDiscoverStep(true, false)).toBe(false);
+        expect(showsDiscoverStep(false, true)).toBe(false);
     });
 
     test("wizard footer carries the step's line and is absent on the provider list", () => {

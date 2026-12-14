@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { DISCOVER_PAGE_PATH } from "../../../extensions/discover/placement.ts";
 import { BrowserSync } from "./browser/BrowserSync.tsx";
 import { BrowserToolsStatus } from "./browser/BrowserToolsNotice.tsx";
 import { recordVisit } from "./browser/history.ts";
@@ -14,6 +15,7 @@ import { HostBanner } from "./components/HostBanner.tsx";
 import { useLayout } from "./layout/useLayout.ts";
 import { PageLinksProvider } from "./pagepane/PageLinks.tsx";
 import { PagePaneSync } from "./pagepane/PagePaneSync.tsx";
+import { pageKindId } from "./pagepane/kinds.ts";
 import { useAnnexPanes } from "./pagepane/useAnnexPanes.ts";
 import { Overlays } from "./overlays/Overlays.tsx";
 import { createArcSource } from "./pages/arc/arc-source.ts";
@@ -66,7 +68,11 @@ export function App() {
     useWindowEvidence(state, log);
     const cutShort = useCutShort(state.phase === "attached", window.veraDesktop, listAgents);
     const visible = useVisibility();
-    const unavailable = useMemo(() => unavailableContainers(visible), [visible]);
+    const unavailable = useMemo(() => {
+        const hidden = new Set(unavailableContainers(visible));
+        if (!visible.discover) hidden.add(pageKindId(DISCOVER_PAGE_PATH));
+        return hidden;
+    }, [visible]);
     const { annex, annexFailure, kinds: pageKinds, suspended, generation } = useAnnexPanes(state.phase === "attached" && state.identity !== undefined ? state.ready : undefined);
     const { loaded: layoutLoaded, layout, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, run, commands } = useLayout(unavailable, pageKinds);
     const rightPaneEmpty = layout.locations.rightPane.all.length === 0;

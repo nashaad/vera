@@ -9,6 +9,7 @@ import {
     moveFocus,
     numberKeySlot,
     pickOrder,
+    providerLabel,
     rowTitle,
     sliderLevels,
 } from "../../clients/ui/src/models/menuRows.ts";
@@ -87,6 +88,13 @@ describe("buildMenuRows", () => {
         expect(pickOrder(rows).some((row) => row.entry.model === "gamma")).toBe(false);
     });
 
+    test("Recent keeps the dropped running model so its number can say why", () => {
+        const rows = buildMenuRows(settings([alpha, gamma], []), { provider: "acme", model: "gamma" }, "");
+        expect(rows.recent.map((row) => [row.entry.model, row.current])).toEqual([["gamma", true], ["alpha", false]]);
+        expect(rows.recent[numberKeySlot("1", false)!]?.entry.available).toBe(false);
+        expect(pickOrder(rows).some((row) => row.entry.model === "gamma")).toBe(false);
+    });
+
     test("a dropped favorite returns when its provider offers it again", () => {
         expect(buildMenuRows(settings([alpha, gamma], []), undefined, "").shortlist.map((row) => row.entry.model)).toEqual(["alpha"]);
         const back = entry("gamma");
@@ -161,5 +169,20 @@ describe("effort helpers", () => {
     test("a row title names the model and its provider", () => {
         const named = { ...settings([], []), providers: [{ id: "acme", label: "Acme AI" }] };
         expect(rowTitle(named, alpha)).toBe(`${alpha.label} · Acme AI`);
+    });
+});
+
+describe("providerLabel", () => {
+    test("a custom endpoint labelled with its id still gets the brand casing", () => {
+        const named = { ...settings([], []), providers: [{ id: "xiaomi", label: "xiaomi" }, { id: "mimo", label: "mimo" }] };
+        expect(providerLabel(named, "xiaomi")).toBe("Xiaomi");
+        expect(providerLabel(named, "mimo")).toBe("MiMo");
+    });
+
+    test("a declared name wins over the brand map, and an unknown id stays as it is", () => {
+        const named = { ...settings([], []), providers: [{ id: "acme", label: "Acme AI" }, { id: "my-endpoint", label: "my-endpoint" }] };
+        expect(providerLabel(named, "acme")).toBe("Acme AI");
+        expect(providerLabel(named, "my-endpoint")).toBe("my-endpoint");
+        expect(providerLabel(settings([], []), "openrouter")).toBe("OpenRouter");
     });
 });

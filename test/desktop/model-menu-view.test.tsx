@@ -10,6 +10,9 @@ import { ModelPill } from "../../clients/ui/src/models/ModelPill.tsx";
 import { createRecentModelLoader } from "../../clients/ui/src/models/recent.ts";
 import type { ModelControls } from "../../clients/ui/src/models/controls.ts";
 import { publishFavoriteEntries, resetFavoriteEntries } from "../../clients/ui/src/models/favorites.ts";
+import { currentToasts } from "../../clients/ui/src/overlays/toasts.ts";
+import { DEFAULT_DESKTOP_FLAGS } from "../../clients/ui/src/state/desktopFlags.ts";
+import { resetDesktopFlags, setDesktopFlags } from "../../clients/ui/src/state/useDesktopFlags.ts";
 import type { ModelChoice, ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 
@@ -26,11 +29,14 @@ function fixtureSettings(plainRecommended = false, choiceModel = "Favorite", fav
     const quick = entry("Quick", { recommended: true, recommendedOrder: 0, ...(plainRecommended ? {} : { role: "Quick tasks" }) });
     const favorite = entry("Favorite");
     const recent = entry("Recent model");
+    const gone = entry("Gone", { available: false });
     const byName = new Map([hard, everyday, quick, favorite, recent].map((item) => [item.model, item]));
     const extra = Array.from({ length: 45 }, (_, index) => entry(`Item ${String(index).padStart(2, "0")}`));
+    const catalog = [quick, favorite, everyday, recent, hard, ...extra];
+    if (choiceModel === "Gone") catalog.push(gone);
     return {
         provider: "one", model: choiceModel, efforts: [], shortlist: favoriteModels.map((name) => byName.get(name) ?? entry(name)),
-        catalog: [quick, favorite, everyday, recent, hard, ...extra],
+        catalog,
         refreshableProviders: ["one"], providers: [{ id: "one", label: "Provider One" }],
     };
 }
@@ -42,7 +48,8 @@ afterEach(async () => {
     cleanup = undefined;
 });
 
-async function setup(deferProviders = false, usePill = false, plainRecommended = false, choiceModel = "Favorite", favoriteModels = ["Favorite"]) {
+async function setup(deferProviders = false, usePill = false, plainRecommended = false, choiceModel = "Favorite", favoriteModels = ["Favorite"], discoverOn = true) {
+    setDesktopFlags({ ...DEFAULT_DESKTOP_FLAGS, discover: discoverOn ? "on" : "off" });
     const window = new Window({ url: "https://example.test/" });
     const previous = new Map<string, PropertyDescriptor | undefined>();
     const globals: Record<string, unknown> = {
@@ -92,6 +99,7 @@ async function setup(deferProviders = false, usePill = false, plainRecommended =
     cleanup = async () => {
         await act(async () => { root.unmount(); });
         await window.happyDOM.close();
+        resetDesktopFlags();
         for (const [key, descriptor] of previous) {
             if (descriptor) Object.defineProperty(globalThis, key, descriptor);
             else Reflect.deleteProperty(globalThis, key);
@@ -109,6 +117,9 @@ async function setup(deferProviders = false, usePill = false, plainRecommended =
     async function key(value: string) {
         await act(async () => { input.dispatchEvent(new window.KeyboardEvent("keydown", { key: value, bubbles: true })); });
     }
+    async function documentKey(value: string) {
+        await act(async () => { window.document.body.dispatchEvent(new window.KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true })); });
+    }
     async function fill(value: string) {
         await act(async () => {
             Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, value);
@@ -120,7 +131,7 @@ async function setup(deferProviders = false, usePill = false, plainRecommended =
         if (button === null) throw new Error(`Missing button: ${selector}`);
         await act(async () => { button.click(); });
     }
-    return { state, window, container, key, fill, click, connectProviders, root };
+    return { state, window, container, key, documentKey, fill, click, connectProviders, root };
 }
 
 test("the picker renders recent, a collapsible Recommended group and provider groups", async () => {
@@ -324,6 +335,31 @@ test("number keys choose recent models when the search is empty", async () => {
     await key("1");
     expect(state.picks).toEqual([{ provider: "one", model: "Recent model" }]);
     expect(state.closes).toBe(1);
+});
+
+test("number keys choose recent models when focus has left the menu", async () => {
+    const { state, container, documentKey } = await setup();
+    (container.querySelector(".model-label") as HTMLElement).click();
+    await documentKey("2");
+    expect(state.picks).toEqual([{ provider: "one", model: "Favorite" }]);
+    expect(state.closes).toBe(1);
+});
+
+test("a number key on an unavailable Recent row says why instead of picking", async () => {
+    const { state, container, documentKey } = await setup(false, false, false, "Gone");
+    const gone = Array.from(container.querySelectorAll(".model-row")).find((row) => row.textContent?.includes("Gone"));
+    expect(gone?.querySelector(".model-hint")?.textContent).toBe("2");
+    await documentKey("2");
+    expect(state.picks).toEqual([]);
+    expect(state.closes).toBe(0);
+    expect(currentToasts().at(-1)).toMatchObject({ text: "Gone: Its provider no longer offers this model", tone: "danger" });
+});
+
+test("the Discover footer is absent when the flag is off and More models stays", async () => {
+    const { container } = await setup(false, false, false, "Favorite", ["Favorite"], false);
+    expect(Array.from(container.querySelectorAll(".model-menu-footer .model-item-name")).map((node) => node.textContent))
+        .toEqual(["More models"]);
+    expect(container.querySelector("[title=\"Discover pane\"]")).toBeNull();
 });
 
 test("the favorites tab lists saved models with stars and empty copy without pins", async () => {
