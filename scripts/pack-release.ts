@@ -359,15 +359,15 @@ export async function packReleaseTarball(
         const packed = await packRunnableRelease({ ...options, prefix, force: true });
         const releasesRoot = dirname(packed.releaseRoot);
         const temporary = `${target}.${process.pid}.tmp`;
+        // Inherited Windows handles stall tar on a full release tree (0 bytes); piped output completes.
         const tar = Bun.spawnSync(
-            ...((tarCommand(options.platform) === "tar.exe" ? [["tar.exe", "-czf", temporary, "-C", releasesRoot, packed.manifest.build_id]] : [
-            ["tar", "-czf", temporary, "-C", releasesRoot, packed.manifest.build_id],
-            ]) as [string[]]),
-            { stdout: "inherit", stderr: "inherit" },
+            [tarCommand(options.platform), "-czf", temporary, "-C", releasesRoot, packed.manifest.build_id],
+            { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
         );
         if (tar.exitCode !== 0) {
             rmSync(temporary, { force: true });
-            throw new Error(`tar exited with ${tar.exitCode}`);
+            const detail = tar.stderr.toString().trim();
+            throw new Error(detail.length > 0 ? `tar exited with ${tar.exitCode}: ${detail}` : `tar exited with ${tar.exitCode}`);
         }
         renameSync(temporary, target);
         const digest = new Bun.CryptoHasher("sha256")
