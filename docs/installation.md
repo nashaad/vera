@@ -87,9 +87,9 @@ installer exits with status 1.
 
 ## Install from a checkout
 
-On macOS and Linux, installing a release from a checkout requires Go 1.24 or
-later as well as Bun. A downloaded release does not require Go. From the
-checkout's root directory:
+Installing a release from a checkout requires Go 1.24 or later as well as
+Bun. A downloaded release does not require Go. From the checkout's root
+directory:
 
 ```sh
 bun install
