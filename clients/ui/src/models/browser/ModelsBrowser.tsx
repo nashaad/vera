@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ProviderWizard } from "../../pages/settings/ProviderWizard.tsx";
 import { ChevronDownIcon, SearchIcon } from "../../components/Icons.tsx";
 import { allModels, matchesQuery } from "../catalog.ts";
 import type { ModelControls, ProbeOutcome } from "../controls.ts";
+import type { ProviderStatus } from "../../protocol/bridge.ts";
+import { MODELS_REFRESH_OWNER, REFRESH_RUNNING_NOTICE, beginCatalogRefresh, clearCatalogRefresh, endCatalogRefresh, modelsRefreshedNotice, refreshCatalogs, refreshFailureNotice, refreshTargets, refreshedModelCount, registerCatalogReload, reloadCatalogPages, sameCatalogRefreshOwner, updateCatalogRefresh, useCatalogRefresh } from "../catalog-refresh.ts";
 import { setFavoriteEntry, useFavoriteEntries } from "../favorites.ts";
 import type { ModelEntry } from "../settings.ts";
 import { DefaultsTab } from "./DefaultsTab.tsx";
@@ -39,6 +41,11 @@ interface ProbeResult {
     readonly outcome: ProbeOutcome;
 }
 
+interface RefreshNotice {
+    readonly text: string;
+    readonly tone: "status" | "alert";
+}
+
 export function ModelsBrowser({ controls, initialTab = "All models", initialProvider, onSubagentsChanged }: ModelsBrowserProps) {
     const [connecting, setConnecting] = useState(false);
     const [tab, setTab] = useState<BrowserTab>(initialTab);
@@ -50,9 +57,41 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
     const [probing, setProbing] = useState<string | undefined>(undefined);
     const [probed, setProbed] = useState<ProbeResult | undefined>(undefined);
     const [problem, setProblem] = useState<string | undefined>(undefined);
+    const [catalogProviders, setCatalogProviders] = useState<readonly ProviderStatus[]>([]);
+    const [refreshRefusal, setRefreshRefusal] = useState<string | undefined>(undefined);
+    const [refreshFromPanel, setRefreshFromPanel] = useState(false);
+    const [providerProblem, setProviderProblem] = useState<RefreshNotice | undefined>(undefined);
+    const refreshState = useCatalogRefresh(controls.catalogBridge);
+    const ownedRefresh = sameCatalogRefreshOwner(refreshState.owner, MODELS_REFRESH_OWNER) ? refreshState : undefined;
+    const refreshing = ownedRefresh?.running === true;
+    const reloadRef = useRef(controls.reloadCatalog);
+    reloadRef.current = controls.reloadCatalog;
     const { settings, enabled, choice, actions } = controls;
     const favorites = useFavoriteEntries(settings);
     const liveSettings = settings === undefined || favorites === settings.shortlist ? settings : { ...settings, shortlist: favorites };
+    const refreshable = liveSettings?.refreshableProviders;
+
+    useEffect(() => {
+        let live = true;
+        void controls.catalogBridge.listProviders().then((result) => {
+            if (!live) return;
+            if (result.ok) setCatalogProviders(result.providers);
+            else setProviderProblem({ tone: "alert", text: result.reason });
+        }, () => {
+            if (live) setProviderProblem({ tone: "alert", text: "The host did not list its providers." });
+        });
+        return () => { live = false; };
+    }, [controls.catalogBridge, liveSettings?.providers, refreshable]);
+
+    useEffect(() => {
+        if (!refreshState.running) setRefreshRefusal(undefined);
+    }, [refreshState.running]);
+
+    useEffect(() => () => {
+        clearCatalogRefresh(controls.catalogBridge, MODELS_REFRESH_OWNER, false);
+    }, [controls.catalogBridge]);
+
+    useEffect(() => registerCatalogReload(controls.catalogBridge, () => reloadRef.current()), [controls.catalogBridge]);
 
     const everything = useMemo(() => (liveSettings === undefined ? [] : allModels(liveSettings)), [liveSettings]);
     const pinned = useMemo(
@@ -60,6 +99,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
         [favorites],
     );
     const providers = useMemo(() => (liveSettings === undefined ? [] : providerOrder(liveSettings)), [liveSettings]);
+    const refreshTargetsAll = useMemo(() => refreshTargets(catalogProviders, refreshable), [catalogProviders, refreshable]);
     const pool = useMemo(() => (liveSettings === undefined ? [] : tabRows(tab, liveSettings)), [liveSettings, tab]);
     // A provider that left the catalog falls back to Any rather than emptying the list.
     const shownProvider = providers.includes(provider) ? provider : ANY_PROVIDER;
@@ -93,6 +133,46 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
         setProbed({ key, outcome });
     };
 
+    const refresh = async (targets: readonly ProviderStatus[], fromPanel: boolean): Promise<void> => {
+        if (targets.length === 0) return;
+        setRefreshFromPanel(fromPanel);
+        const owner = MODELS_REFRESH_OWNER;
+        const initial = targets.length === 1 ? `Refreshing ${targets[0]!.name} models…` : "Refreshing models…";
+        if (!beginCatalogRefresh(controls.catalogBridge, owner, initial)) {
+            setRefreshRefusal(REFRESH_RUNNING_NOTICE);
+            return;
+        }
+        setRefreshRefusal(undefined);
+        const counts = new Map<string, number | undefined>();
+        const trackedBridge = {
+            refreshCatalog: async (id: string, workspace?: string) => {
+                const result = await controls.catalogBridge.refreshCatalog(id, workspace);
+                if (result.ok) counts.set(id, refreshedModelCount(result.settings, [id]));
+                return result;
+            },
+        };
+        try {
+            const result = await refreshCatalogs(
+                trackedBridge,
+                targets,
+                controls.workspace,
+                () => reloadCatalogPages(controls.catalogBridge),
+                (name) => updateCatalogRefresh(controls.catalogBridge, owner, `Refreshing ${name} models…`),
+            );
+            if (result.failures.length > 0) {
+                endCatalogRefresh(controls.catalogBridge, { tone: "alert", text: refreshFailureNotice(result.succeeded, result.failures) });
+            } else {
+                const values = targets.map((provider) => counts.get(provider.id));
+                const total = values.every((value): value is number => value !== undefined)
+                    ? values.reduce((sum, value) => sum + value, 0)
+                    : undefined;
+                endCatalogRefresh(controls.catalogBridge, { tone: "status", text: modelsRefreshedNotice(total) });
+            }
+        } catch {
+            endCatalogRefresh(controls.catalogBridge, { tone: "alert", text: "The host is not connected." });
+        }
+    };
+
     const pick = (entry: ModelEntry) => {
         actions.pick({ provider: entry.provider, model: entry.model });
     };
@@ -110,6 +190,9 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
     const providerName = (provider: string): string => (liveSettings === undefined ? provider : providerLabel(liveSettings, provider));
     const showsList = tab === "Favorites" || tab === "All models";
     const notes = [problem, controls.note].filter((text): text is string => text !== undefined);
+    const refreshStatus = refreshRefusal !== undefined
+        ? { tone: "status" as const, text: refreshRefusal }
+        : ownedRefresh?.notice ?? providerProblem;
 
     return (
         <section className="models-settings-browser" aria-label="Models">
@@ -175,11 +258,24 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
                                         <ChevronDownIcon className="models-select-chevron" />
                                     </span>
                                 </label>
+                                {refreshTargetsAll.length === 0 ? null : (
+                                    <button
+                                        type="button"
+                                        className="button models-refresh"
+                                        disabled={refreshing}
+                                        onClick={() => { void refresh(refreshTargetsAll, false); }}
+                                    >
+                                        Refresh all
+                                    </button>
+                                )}
                                 <label className="models-check">
                                     <input type="checkbox" checked={hideNotOffered} onChange={(event) => setHideNotOffered(event.currentTarget.checked)} />
                                     Hide not offered
                                 </label>
                             </div>
+                            {refreshStatus === undefined ? null : (
+                                <p className="models-refresh-status" role={refreshStatus.tone}>{refreshStatus.text}</p>
+                            )}
                             <div className="models-split">
                                 <div className="models-list-column">
                                     <ModelList
@@ -210,9 +306,16 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
                                     probing={selectedId !== undefined && probing === selectedId}
                                     probeBusy={probing !== undefined}
                                     probeResult={probeOutcome}
+                                    refreshNotice={refreshFromPanel ? refreshStatus : undefined}
+                                    canRefresh={selected !== undefined && refreshTargetsAll.some((target) => target.id === selected.provider)}
+                                    refreshing={refreshing}
                                     onPick={pick}
                                     onPin={(entry, on) => void pin(entry, on)}
                                     onProbe={(entry) => void probe(entry)}
+                                    onRefresh={(entry) => {
+                                        const target = refreshTargetsAll.find((candidate) => candidate.id === entry.provider);
+                                        if (target !== undefined) void refresh([target], true);
+                                    }}
                                 />
                             </div>
                         </>

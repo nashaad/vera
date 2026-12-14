@@ -18,7 +18,17 @@ test("selection, keyboard, double click and offered filter in Settings browser",
     const make = (model: string, available: boolean): ModelEntry => ({ provider: "one", model, label: model, available, verified: true, hidden: false, recommended: false, levels: [] });
     const settings: ModelSettings = { provider: "one", model: "alpha", efforts: [], shortlist: [], catalog: [make("alpha", true), make("beta", true), make("gone", false)] };
     const picks: ModelChoice[] = [];
-    const controls = { settings, choice: { provider: "one", model: "alpha" }, enabled: true, actions: { pick: (choice: ModelChoice) => picks.push(choice), shortlist: async () => undefined, probe: async () => ({ ok: true }) } } as unknown as ModelControls;
+    const controls = {
+        settings,
+        choice: { provider: "one", model: "alpha" },
+        enabled: true,
+        catalogBridge: {
+            listProviders: async () => ({ ok: true, providers: [], needsSetup: false }),
+            refreshCatalog: async () => ({ ok: true, settings: {} }),
+        },
+        reloadCatalog: async () => undefined,
+        actions: { pick: (choice: ModelChoice) => picks.push(choice), shortlist: async () => undefined, probe: async () => ({ ok: true }) },
+    } as unknown as ModelControls;
     const container = window.document.createElement("div");
     window.document.body.appendChild(container);
     const { createRoot } = await import("react-dom/client");

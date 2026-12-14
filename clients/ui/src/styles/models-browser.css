@@ -176,6 +176,29 @@
     min-width: 0;
 }
 
+.models-refresh {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.models-refresh-status {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0 calc(var(--vera-space) * 4) calc(var(--vera-space) * 2);
+    font-size: var(--vera-font-size-label);
+    line-height: 1.5;
+    color: var(--vera-text-dim);
+}
+
+.models-refresh-status[role="alert"] {
+    color: var(--vera-danger);
+}
+
+/* In a side panel the toolbar strip stays visible, so the panel keeps no copy. */
+.models-detail-refresh {
+    display: none;
+}
+
 .models-check {
     display: inline-flex;
     align-items: center;
@@ -539,6 +562,7 @@
 .models-button {
     justify-content: center;
     width: 100%;
+    white-space: nowrap;
 }
 
 .models-actions-row {
@@ -568,6 +592,10 @@
     font-size: var(--vera-font-size-label);
     line-height: 1.45;
     color: var(--vera-text-dim);
+}
+
+.models-refresh-provider {
+    margin-top: calc(var(--vera-space) * 1.75);
 }
 
 .models-plain {
@@ -1014,6 +1042,15 @@
 
     .models-detail[data-open="true"] {
         display: flex;
+    }
+
+    .models-detail-refresh {
+        display: block;
+    }
+
+    /* The popover sits over the list, so the panel carries the one visible status. */
+    .sheet-body:has(.models-detail[data-open="true"] .models-detail-refresh) > .models-refresh-status {
+        display: none;
     }
 
     .models-detail-close {

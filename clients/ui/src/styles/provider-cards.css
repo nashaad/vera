@@ -236,3 +236,6 @@
     color: var(--vera-text-muted);
 }
 
+.provider-card-entry [role="alert"] {
+    color: var(--vera-danger);
+}
