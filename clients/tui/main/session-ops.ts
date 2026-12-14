@@ -744,7 +744,12 @@ export function beginCreateSession(rt: TuiRuntime,
         }
         rt.sessionSwitchPending = false;
         rt.homeSubmitPending = false;
+        const text = clearingSidebar ? undefined : draft?.()?.text;
         rt.homeTypedText = undefined;
+        if (text !== undefined && text.length > 0) {
+            rt.composer.setComposerText(text);
+            if (isHomeClient(sourceClient)) rt.homeCommandMode = true;
+        }
         if (previousState !== undefined) {
             rt.state = previousState;
             for (const update of rt.sessionSwitchBufferedUpdates) {

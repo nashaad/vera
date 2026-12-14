@@ -20,6 +20,7 @@ import { createSettingsAnsweringClient } from "../../support/settings-answering-
 import { startTuiTestSession } from "../../support/tui-harness.ts";
 import themeCatalog from "../../../config/tui-themes.json" with { type: "json" };
 import { VERA_TUI_THEME } from "../../../clients/tui/theme.ts";
+import { createHomeClient } from "../../../clients/tui/home-client.ts";
 import {
     saveTuiPersistedAgentPane,
 } from "../../../clients/tui/theme-preference.ts";
@@ -651,6 +652,52 @@ for (const stalled of stalledSwitches) {
         }
     }, 15_000);
 }
+
+test("a stalled Home create restores the draft for another submission", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-tui-home-create-timeout-"));
+    const scenario = createTuiNewSessionScenario({ home, createTimeout: true });
+    let attempts = 0;
+    let submitted = "";
+    const session = await startTuiTestSession({
+        home,
+        width: 100,
+        height: 30,
+        dependencies: () => ({
+            ...scenario.dependencies,
+            client: createHomeClient("/work/vera"),
+            createSession: async (workspace) => {
+                attempts += 1;
+                if (attempts === 1) return scenario.dependencies.createSession!(workspace);
+                return createSettingsAnsweringClient({
+                    agentId: "retry-session",
+                    workspace,
+                    model: "fresh-model",
+                    mode: "auto",
+                    onCommand: (command) => {
+                        if (command.type === "prompt") submitted = command.content;
+                    },
+                });
+            },
+        }),
+    });
+
+    try {
+        await session.waitForVisiblePane("or just start typing");
+        session.sendText("A pirate crow finds a map");
+        session.sendKey("Enter");
+        let pane = await session.waitForVisiblePane("Could not start a new session: timed out");
+        expect(pane).toContain("A pirate crow finds a map");
+        expect(attempts).toBe(1);
+        session.sendKey("Enter");
+        await session.waitForVisiblePaneWhere(
+            () => submitted === "A pirate crow finds a map",
+            "the restored message submitted to the new conversation",
+        );
+        expect(attempts).toBe(2);
+    } finally {
+        await session.close();
+    }
+}, 15_000);
 
 test("a stalled resume returns control to the current session", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-tui-resume-timeout-"));
