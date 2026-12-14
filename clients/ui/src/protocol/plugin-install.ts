@@ -7,7 +7,7 @@ export interface PluginInstallPreview {
     readonly skills: readonly string[];
     readonly agents: readonly string[];
     readonly mcp: {
-        readonly servers: readonly { readonly name: string; readonly transport: "stdio" | "http" }[];
+        readonly servers: readonly { readonly name: string; readonly transport: "stdio" | "http"; readonly auth: "oauth" | null }[];
         readonly skipped: readonly { readonly name: string; readonly reason: string }[];
         readonly notes: readonly string[];
     };

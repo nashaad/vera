@@ -74,6 +74,8 @@ Only the exact lowercase `{env:NAME}` form resolves. Malformed forms such as
 
 A plugin's MCP servers take literal `env` and `headers`. A server with
 `{env:NAME}` anywhere in its configuration is skipped, because the host would
-expand the reference from its own environment, and a server that declares
-OAuth fields is skipped. Put a credential in the home `vera.mcp` configuration
-to keep the reference support described above.
+expand the reference from its own environment. An HTTP server can sign in with
+OAuth instead: declare `auth: "oauth"`, then use the plugin page or
+`/mcp-login`, and the token is kept under `machine/extension-data/vera.mcp/`
+rather than in the plugin. Put any other credential in the home `vera.mcp`
+configuration to keep the reference support described above.

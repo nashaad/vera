@@ -186,6 +186,14 @@ cpSync(index, join(rendererOut, "index.html"));
 // Bundled config code reads provider definitions from this folder.
 cpSync(join(root, "..", "..", "src", "providers", "definitions"), join(out, "definitions"), { recursive: true });
 
+// Catalog plugins ship beside the build, so Install works in an installed app
+// with no checkout around it.
+cpSync(
+    join(root, "..", "..", "examples", "plugins", "slack"),
+    join(out, "plugins", "slack"),
+    { recursive: true },
+);
+
 // Desktop extensions that ship with the app: one folder each, with its vera.desktop.json at the root.
 const included = join(root, "extensions");
 if (existsSync(included)) cpSync(included, join(out, "extensions"), { recursive: true });

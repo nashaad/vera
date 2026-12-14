@@ -8,6 +8,7 @@ import { positionCommandSuggestions } from "../main/chrome.ts";
 import { beginHostReconnect, focusActiveSurface } from "../main/focus-switch.ts";
 import { openPreferencesList, openReviewerMenu, openReviewerPicker, openThemePicker } from "../main/model-pickers.ts";
 import { openSettingsDestination } from "../main/provider-forms.ts";
+import { runManualReconnect } from "./manual-reconnect.ts";
 import { openFooterEditor } from "../main/footer-editor-ops.ts";
 import { renderState } from "../main/render-state.ts";
 import { submitPrompt } from "../main/submit-prompt.ts";
@@ -137,23 +138,6 @@ export function runStandalonePaletteAction(rt: TuiRuntime, action: TuiCommandAct
     if (action.type === "open_help") return openHelp(rt, action.tab);
     renderState(rt);
     focusActiveSurface(rt);
-}
-
-// Manual reconnect confirms and replaces a wedge, and restarts a healthy host while still
-// connected. While disconnected it only attaches. The automatic retry after a drop does neither.
-function runManualReconnect(rt: TuiRuntime): void {
-    if (rt.sessionSwitchPending) {
-        renderState(rt);
-        return;
-    }
-    if (isHomeClient(rt.client)
-        ? rt.dependencies.reconnectHome === undefined
-        : rt.dependencies.reconnectSession === undefined || rt.client.agentId === undefined) {
-        rt.state = appendTuiError(rt.state, "Reconnecting this session is unavailable");
-        renderState(rt);
-        return;
-    }
-    beginHostReconnect(rt, { clearComposer: true, manual: true });
 }
 
 export function runBack(rt: TuiRuntime): void {
