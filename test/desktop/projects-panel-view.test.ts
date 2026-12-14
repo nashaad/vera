@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 
 import type { ProjectPanelElectron } from "../../clients/desktop/src/project-panel/view.ts";
 
@@ -128,6 +128,8 @@ const electronRuntime = {
     },
 } as unknown as ProjectPanelElectron;
 
+// The root install has no electron package.
+mock.module("electron", () => ({ ...electronRuntime }));
 const { CHANNELS } = await import("../../clients/desktop/src/channels.ts");
 const { panelRequestAllowed } = await import("../../clients/desktop/src/project-panel/allow-list.ts");
 const { ProjectPanelView } = await import("../../clients/desktop/src/project-panel/view.ts");
