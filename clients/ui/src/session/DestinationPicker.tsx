@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import type { GitBranch } from "../../../shared/git-wire.ts";
 import { ArrowRightIcon, BranchIcon, CheckIcon } from "../components/Icons.tsx";
@@ -30,6 +30,10 @@ export function DestinationPicker({ branch, destination, branches, partial, onSe
         return branches.filter((entry) => entry.name.toLowerCase().includes(needle));
     }, [branches, query]);
     const current = Math.min(focus, Math.max(0, rows.length - 1));
+
+    useEffect(() => {
+        if (open) root.current?.querySelector<HTMLElement>('.changes-branch-row[data-focused="true"]')?.scrollIntoView({ block: "nearest" });
+    }, [open, current, rows]);
 
     const pick = (name: string): void => {
         setOpen(false);
@@ -86,16 +90,17 @@ export function DestinationPicker({ branch, destination, branches, partial, onSe
                             }}
                         />
                     </label>
+                    {rows.length > 0 ? <p className="changes-branch-heading">Branches</p> : null}
                     <div className="changes-branch-list">
                         {rows.length === 0 ? <p className="changes-branch-note">No branches match.</p> : <>
-                            <p className="changes-branch-heading">Branches</p>
-                            {rows.map((row) => (
+                            {rows.map((row, index) => (
                                 <button
                                     key={row.name}
                                     type="button"
                                     role="option"
                                     aria-selected={row.name === destination}
-                                    className="changes-branch-row menu-row"
+                                    className="changes-branch-row menu-item"
+                                    data-focused={index === current}
                                     data-on={row.name === destination}
                                     data-remote={row.remote}
                                     onClick={() => pick(row.name)}
