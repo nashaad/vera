@@ -214,10 +214,10 @@ test("a wrapped tool row hangs under its own text", async () => {
     try {
         await setup.flush();
         const rows = setup.captureCharFrame().split("\n");
-        expect(rows[0]).toContain("└ grep alpha");
+        expect(rows[0]).toContain("└ grep alpha bravo");
         // The wrap lands under the text, not back at the left edge.
         expect(rows[1]?.startsWith("    ")).toBe(true);
-        expect(rows[1]?.trim()).toBe("bravo charlie");
+        expect(rows[1]?.trim()).toBe("charlie");
     } finally {
         setup.renderer.destroy();
     }
@@ -291,8 +291,8 @@ test("a finished command draws a vertical connector through wrapped lines", asyn
     try {
         await setup.flush();
         const rows = setup.captureCharFrame().split("\n");
-        expect(rows[0]).toContain("│ grep alpha");
-        expect(rows[1]).toContain("│ bravo charlie");
+        expect(rows[0]).toContain("│ grep alpha bravo");
+        expect(rows[1]).toContain("│ charlie");
     } finally {
         setup.renderer.destroy();
     }

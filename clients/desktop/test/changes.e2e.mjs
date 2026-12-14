@@ -163,11 +163,11 @@ async function openFolder(app, page, folder, label) {
 }
 
 async function attach(page, label) {
-    const input = page.locator(".composer-input");
+    const input = page.locator(".home-composer .composer-input").first();
     await input.fill(`Tell me about ${label}`);
     await input.press("Enter");
     await page.getByText(REPLY).waitFor({ timeout: 60_000 });
-    await until("the turn to end", async () => (await page.locator(".send-button").getAttribute("data-mode")) === "send", 60_000);
+    await until("the turn to end", async () => (await page.locator(".session-page:visible .send-button").first().getAttribute("data-mode")) === "send", 60_000);
 }
 
 async function waitForDiff(page) {
@@ -179,7 +179,7 @@ async function waitForDiff(page) {
 async function openChanges(page) {
     if (await page.locator(".changes-view").count() === 0) {
         await page.getByRole("button", { name: "Toggle Right Pane" }).click();
-        await page.locator("[data-pane-launcher]").click();
+        await page.locator('[data-location="rightPane"] [data-pane-launcher]').click();
         await page.locator('[data-pane-option="core.changes"]').click();
     }
     await page.locator(".changes-view").waitFor({ timeout: 15_000 });
@@ -535,8 +535,37 @@ async function separatorCandidate(page) {
             const wrapper = content.closest("[data-separator-wrapper]") ?? content.parentElement;
             const button = wrapper?.querySelector("[data-expand-button]") ?? content;
             button.scrollIntoView({ block: "center" });
-            globalThis.__veraSeparator = button;
             return { text: content.textContent.trim(), html: (wrapper ?? button).outerHTML.slice(0, 400) };
+        }
+        return undefined;
+    });
+}
+
+async function expandSeparator(page) {
+    // Virtualization replaces separator nodes as it scrolls, so resolve the
+    // button again right before the click instead of reusing a captured node.
+    const found = await page.evaluate(() => {
+        for (const container of document.querySelectorAll(".changes-diffs diffs-container")) {
+            const content = container.shadowRoot?.querySelector("[data-separator-content]");
+            if (!content) continue;
+            const wrapper = content.closest("[data-separator-wrapper]") ?? content.parentElement;
+            const button = wrapper?.querySelector("[data-expand-button]") ?? content;
+            button.scrollIntoView({ block: "center" });
+            return true;
+        }
+        return false;
+    });
+    if (!found) return undefined;
+    await page.waitForTimeout(400);
+    return page.evaluate(() => {
+        for (const container of document.querySelectorAll(".changes-diffs diffs-container")) {
+            const content = container.shadowRoot?.querySelector("[data-separator-content]");
+            if (!content) continue;
+            const wrapper = content.closest("[data-separator-wrapper]") ?? content.parentElement;
+            const button = wrapper?.querySelector("[data-expand-button]") ?? content;
+            const rect = button.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) continue;
+            return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
         }
         return undefined;
     });
@@ -1069,7 +1098,8 @@ async function runTrial({ repo, label, large }) {
             if (separator !== undefined) {
                 const beforeLines = await lineCount(page);
                 const beforeTexts = (await processes(app)).started;
-                await page.evaluate(() => globalThis.__veraSeparator.click());
+                const separatorPoint = await expandSeparator(page);
+                if (separatorPoint !== undefined) await page.mouse.click(separatorPoint.x, separatorPoint.y);
                 await page.waitForTimeout(800);
                 await idle(app, `${label}: git idle after expanding a separator`, beforeTexts + 1);
                 const afterLines = await lineCount(page);

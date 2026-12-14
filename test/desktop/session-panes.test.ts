@@ -145,7 +145,7 @@ describe("context segments", () => {
         expect(segments.map((segment) => segment.label)).toEqual(["Skills", "System tools", "Messages", "System prompt"]);
     });
 
-    test("older measurements with the old titles show the repo words", () => {
+    test("older measurements with the old titles still count as instructions", () => {
         const segments = contextSegments({
             tokens: 150,
             estimated: false,
@@ -155,8 +155,7 @@ describe("context segments", () => {
             ],
         });
         expect(segments.map((segment) => [segment.label, segment.tokens])).toEqual([
-            ["Repo instructions", 100],
-            ["Repo rules", 50],
+            ["Instructions", 150],
         ]);
     });
 });
