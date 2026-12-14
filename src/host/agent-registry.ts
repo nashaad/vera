@@ -2,7 +2,7 @@ import { ToolHooks } from "../engine/hooks.ts";
 import { clearCutHaltWhenIdle } from "./cut-release.ts";
 import { modelSelectionCleared } from "./model-catalog-settings.ts";
 import { randomUUID } from "node:crypto";
-import { link, mkdir, mkdtemp, readdir, realpath, rm, rmdir, unlink } from "node:fs/promises";
+import { link, lstat, mkdir, mkdtemp, readdir, realpath, rm, rmdir, unlink } from "node:fs/promises";
 import { tmpdir, totalmem } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -12,6 +12,8 @@ import type { ContextualContributionContext, PromptContribution } from "../engin
 import type { PoolAdmissionVerdict } from "../engine/events.ts";
 import { BUILT_IN_PERMISSION_MODE_NAMES, type ApprovalMode } from "../engine/permissions.ts";
 import { ProviderUnavailableError, UserFacingError } from "../user-facing-error.ts";
+import { applyCreateModelRequest } from "./agent-registry/create-model.ts";
+import { chatFolderPath } from "../store/chat-folder.ts";
 import { isModelReasoningEffort, startingReasoningEffort, type ModelSettingsPatch, type ModelTurnSettings, type OverrideSettingsPatch } from "../engine/model-settings.ts";
 import type { EffectiveCatalogOptions } from "../model/catalog.ts";
 import { runHeadlessLoop } from "../engine/run-turn.ts";
@@ -96,6 +98,9 @@ import { applyConfigDefaults } from "./pool/config-defaults.ts";
 import { trustNoticeSubscriber } from "./trust-notice.ts";
 import { blockedSessionMessage, isSessionBlockedSync } from "./session-block.ts";
 import { createSessionBlockLatch, type SessionBlockLatch } from "./session-block-latch.ts";
+import { SessionLimitMeter } from "./session-limits.ts";
+import type { SessionLimits } from "../store/session-limits.ts";
+import { chargeParent } from "./agent-registry/subagent-endpoint.ts";
 import { mediateReviewDecision } from "./review-decision-mediation.ts";
 
 // A worker that does not confirm the cut in time keeps running; the cut reports it as failed.
@@ -206,22 +211,41 @@ export class AgentRegistry {
     async create(
         options: CreateRegisteredAgentOptions,
     ): Promise<ResidentAgent> {
-        const agent = await registryLifecycle.create(this, options);
+        const id = options.id ?? randomUUID();
+        const path = options.ephemeral === true
+            ? undefined
+            : options.sessionPath ?? this.options.sessionPathForId?.(id) ?? defaultSessionPath(id);
+        // Read before the create: a folder that was already there is not this create's to remove.
+        const ownsFolder = path !== undefined
+            && options.workspace === undefined
+            && !(await pathExists(chatFolderPath(path)));
+        const agent = await registryLifecycle.create(this, { ...options, id });
         try {
             if (options.agentName !== undefined) {
                 const selected = await this.applySelectedAgent(agent.id, options.agentName);
                 if (selected === undefined) {
-                    throw new UserFacingError("The session agent is unavailable.");
+                    throw new UserFacingError(`Agent "${options.agentName}" was not found.`);
                 }
+            }
+            if (options.model !== undefined || options.effort !== undefined) {
+                await applyCreateModelRequest(this, agent.id, options);
             }
             if (options.title !== undefined) {
                 await this.updateSessionName(agent.id, options.title);
             }
         } catch (error) {
             await this.closeAgent(agent.id).catch(() => undefined);
+            if (path !== undefined) await this.discardUnpromptedSession(path, ownsFolder);
             throw error;
         }
         return agent;
+    }
+
+    // A failed create has never run a prompt. SessionStore.create refuses an existing file, so the file
+    // here is the one this create wrote. A chat folder is removed only when this create made it and it is empty.
+    private async discardUnpromptedSession(path: string, ownsFolder: boolean): Promise<void> {
+        await rm(path, { force: true }).catch(() => undefined);
+        if (ownsFolder) await rmdir(chatFolderPath(path)).catch(() => undefined);
     }
 
     async closeAgent(
@@ -929,6 +953,20 @@ export class AgentRegistry {
         return registryLifecycle.close(this);
     }
 
+    private createLimitMeter(store: SessionStore, limits: SessionLimits, parentId: string | undefined): SessionLimitMeter {
+        const usage = store.limitUsage();
+        return new SessionLimitMeter({
+            limits,
+            ...(usage === undefined ? {} : { usage }),
+            save: (total) => store.appendLimitUsage(total),
+            ...(parentId === undefined ? {} : {
+                chargeParent: async (charge) => this.subagentSessions === undefined
+                    ? chargeParent(this, parentId, charge)
+                    : await this.subagentSessions.chargeParent(parentId, store.header.id, charge),
+            }),
+        });
+    }
+
     async start(
         store: SessionStore,
         kind: RegisteredAgentKind,
@@ -960,6 +998,9 @@ export class AgentRegistry {
             this.options.createFailedRequestCapture
                 ?? ((sessionId) => createFailedRequestCapture({ sessionId }))
         )(store.header.id);
+        const limits = store.header.limits === undefined
+            ? undefined
+            : this.createLimitMeter(store, store.header.limits, kind === "background" ? parentId : undefined);
         const adapter = storedFailure === undefined
             ? sessionModelAdapter(
                 this,
@@ -967,6 +1008,7 @@ export class AgentRegistry {
                 (event) => events.emit(event),
                 "turn",
                 captureFailedRequest,
+                limits,
             )
             : undefined;
         const imageAttachments = new ImageAttachmentService(
@@ -975,6 +1017,13 @@ export class AgentRegistry {
         );
         let transferring = ownershipTransfer;
         const agent = new ResidentAgent(store.header.id, store.header.cwd, {
+            ...(ephemeral ? {} : { sessionPath: store.path }),
+            ...(store.header.unattended === undefined ? {} : { unattended: store.header.unattended }),
+            ...(limits === undefined ? {} : {
+                limits,
+                onTurnDeadline: (reason: string) =>
+                    this.agents.get(store.header.id)?.inbound?.abortActiveTurn(new Error(reason)),
+            }),
             historyPageSource: (before) => historyPageFromStore(store, before),
             overviewSource: (request) => overviewFromStore(store, request),
             olderHistoryOnDisk: () => (store.activeEntries()[0]?.parentId ?? null) !== null,
@@ -988,7 +1037,9 @@ export class AgentRegistry {
             attachImage: (path, signal, sourcePath) =>
                 imageAttachments.attachFile(path, signal, sourcePath),
             onRunStateChanged: () => this.notifyRosterChanged(),
-            turnStartRefusal: () => this.blockRefusalFor(store.header.id) ?? this.options.turnStartRefusal?.(store.header.id),
+            deliveryAgentName: (deliveryId) => store.pendingDeliveries().find((delivery) => delivery.id === deliveryId)?.agentName,
+            turnStartRefusal: () => this.blockRefusalFor(store.header.id) ?? this.options.turnStartRefusal?.(store.header.id)
+                ?? limits?.refusal(),
             onSessionUsed: () => { void this.options.forgetRestartRecords?.(store.header.id); },
             onSessionFactsChanged: (update) => {
                 const current = this.agents.get(store.header.id);
@@ -1040,6 +1091,7 @@ export class AgentRegistry {
             turnsHeld: () => this.options.turnsHeld?.() === true,
         });
         const events = new EngineEventBus();
+        events.subscribe((event) => agent.observeEngineEvent(event));
         const instructionRoot = resolveInstructionRoot(store.header.cwd);
         const storedSettings = store.modelSettings();
         const loopReady = Promise.withResolvers<void>();
@@ -1063,6 +1115,7 @@ export class AgentRegistry {
                 : { parentId }),
             ...(resolvedProjectRole === undefined ? {} : { projectRole: resolvedProjectRole }),
             ...(adapter === undefined ? {} : { adapter }),
+            ...(limits === undefined ? {} : { limits }),
             ...(setupUnavailable && (storedSettings === undefined || storedSettings.provider === undefined)
                 ? { setupFallback: { provider: storedSettings?.provider === undefined, model: storedSettings === undefined } }
                 : {}),
@@ -1277,6 +1330,8 @@ export class AgentRegistry {
             ...(store.header.contextAssemblyMode === undefined
                     && store.header.writeRoots === undefined
                     && store.header.readRoots === undefined
+                    && store.header.unattended === undefined
+                    && store.header.limits === undefined
                 ? {}
                 : {
                     sessionMetadata: {
@@ -1292,6 +1347,12 @@ export class AgentRegistry {
                         ...(store.header.readRoots === undefined
                             ? {}
                             : { readRoots: store.header.readRoots }),
+                        ...(store.header.unattended === undefined
+                            ? {}
+                            : { unattended: store.header.unattended }),
+                        ...(store.header.limits === undefined
+                            ? {}
+                            : { limits: store.header.limits }),
                     },
                 }),
             ...(this.options.readPool === undefined
@@ -1520,7 +1581,7 @@ export class AgentRegistry {
                 applyCommittedToolEffect,
                 clientTools: agent.clientTools,
                 extensionTools,
-                haltCheck: () => blockLatch?.check() ?? entry.cutReason,
+                haltCheck: () => blockLatch?.check() ?? entry.cutReason ?? limits?.haltReason(),
                 ...(startupProfile !== "default"
                     || this.options.loadContextualContributions === undefined
                     ? {}
@@ -2093,4 +2154,14 @@ function publishExtensionConfigChange(
         key: EXTENSION_CONFIG_NOTICE_KEY,
         text: extensionConfigNoticeText(change),
     });
+}
+
+async function pathExists(path: string): Promise<boolean> {
+    try {
+        await lstat(path);
+        return true;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+        throw error;
+    }
 }

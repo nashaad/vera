@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import { effectiveCatalog } from "../model/catalog.ts";
 import type { ModelPricing } from "../model/catalog-shape.ts";
 import type { ModelUsage } from "../model/types.ts";
-import { estimateDeepSeekUsd } from "./deepseek-pricing.ts";
+import { priceModelCall } from "../model/call-price.ts";
 import { isUsageSessionId } from "./usage-ids.ts";
 import {
     readWorkflowSpans,
@@ -836,7 +836,11 @@ function priceCall(
     const cachedInputTokens = numeric(usage.cachedInputTokens);
     const cacheWriteInputTokens = numeric(usage.cacheWriteInputTokens);
     const totalTokens = numeric(usage.totalTokens);
-    const base = {
+    const price = priceModelCall(
+        { provider, model, timestamp, usage },
+        provider === "openrouter" ? rates.get(model) : undefined,
+    );
+    return {
         timestamp,
         sessionId,
         provider,
@@ -848,42 +852,9 @@ function priceCall(
         totalTokens,
         callKind,
         tools,
+        kind: price.kind,
+        cost: price.usd,
     };
-    if (typeof usage.cost === "number" && Number.isFinite(usage.cost)) {
-        return { ...base, kind: "reported", cost: usage.cost };
-    }
-    if (provider === "deepseek") {
-        const cost = estimateDeepSeekUsd(model, timestamp, usage);
-        if (cost !== undefined) {
-            return { ...base, kind: "estimated", cost };
-        }
-    }
-    if (provider === "openrouter") {
-        const pricing = rates.get(model);
-        if (pricing !== undefined) {
-            return {
-                ...base,
-                kind: "estimated",
-                cost: estimateUsd(usage, pricing),
-            };
-        }
-    }
-    return { ...base, kind: "unpriced", cost: 0 };
-}
-
-export function estimateUsd(
-    usage: ModelUsage,
-    pricing: ModelPricing,
-): number {
-    const cached = numeric(usage.cachedInputTokens);
-    const written = numeric(usage.cacheWriteInputTokens);
-    const uncached = Math.max(0, numeric(usage.inputTokens) - cached - written);
-    const cacheRate = pricing.cache ?? pricing.input;
-    const cacheWriteRate = pricing.cacheWrite ?? pricing.input;
-    return uncached / 1e6 * pricing.input
-        + cached / 1e6 * cacheRate
-        + written / 1e6 * cacheWriteRate
-        + numeric(usage.outputTokens) / 1e6 * pricing.output;
 }
 
 function numeric(value: unknown): number {

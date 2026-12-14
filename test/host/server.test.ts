@@ -19,7 +19,7 @@ import { connectHost } from "../../src/host/connection.ts";
 import { listExtensionCommandsThroughHost } from "../../src/host/extension-command-list-client.ts";
 import { attachAgent } from "../../src/host/attached-client.ts";
 import { ResidentAgent } from "../../src/host/resident-agent.ts";
-import { HOST_CAPABILITY_AGENT_HISTORY_PAGING, HOST_CAPABILITY_AGENT_OVERVIEW } from "../../src/host/capabilities.ts";
+import { HOST_CAPABILITY_AGENT_HISTORY_PAGING, HOST_CAPABILITY_AGENT_OVERVIEW, HOST_CAPABILITY_AGENT_SESSION_PATH } from "../../src/host/capabilities.ts";
 import { historyPageFromEntries } from "../../src/host/history-page.ts";
 import { startHostServer } from "../../src/host/server.ts";
 import { UNIX_SOCKET_PATH_LIMIT } from "../../src/host/startup-failure.ts";
@@ -911,6 +911,49 @@ socketTest(
             }]);
         } finally {
             connection.close();
+            await server.close();
+        }
+    },
+);
+
+socketTest(
+    "attached sends session id and path only to a client that negotiated session-path, and omits the path for ephemeral sessions",
+    async () => {
+        const directory = temporaryHostDirectory();
+        const socketPath = join(directory, "host.sock");
+        const durable = new ResidentAgent("agent-durable", "/work/one", { sessionPath: "/vera/sessions/agent-durable.jsonl" });
+        const ephemeral = new ResidentAgent("agent-ephemeral", "/work/one");
+        const server = await startHostServer({
+            socketPath,
+            lockPath: join(directory, "host.json"),
+            findAgent: (agentId) => [durable, ephemeral].find((agent) => agent.id === agentId),
+            capabilities: [HOST_CAPABILITY_AGENT_SESSION_PATH],
+        });
+        try {
+            const attachOnce = async (agentId: string, requested: readonly string[]) => {
+                const connection = await connectHost({ socketPath });
+                try {
+                    await connection.send({ type: "attach", agent_id: agentId, requested_capabilities: requested });
+                    return await connection.receive() as Record<string, unknown>;
+                } finally {
+                    connection.close();
+                }
+            };
+            const durableNegotiated = await attachOnce(durable.id, [HOST_CAPABILITY_AGENT_HISTORY_PAGING, HOST_CAPABILITY_AGENT_SESSION_PATH]);
+            expect(durableNegotiated).toMatchObject({
+                type: "attached",
+                session_id: "agent-durable",
+                session_path: "/vera/sessions/agent-durable.jsonl",
+            });
+            const durableNotRequested = await attachOnce(durable.id, [HOST_CAPABILITY_AGENT_HISTORY_PAGING]);
+            expect(durableNotRequested).not.toHaveProperty("session_id");
+            expect(durableNotRequested).not.toHaveProperty("session_path");
+            const ephemeralNegotiated = await attachOnce(ephemeral.id, [HOST_CAPABILITY_AGENT_HISTORY_PAGING, HOST_CAPABILITY_AGENT_SESSION_PATH]);
+            expect(ephemeralNegotiated.session_id).toBe("agent-ephemeral");
+            expect(ephemeralNegotiated).not.toHaveProperty("session_path");
+        } finally {
+            durable.close();
+            ephemeral.close();
             await server.close();
         }
     },

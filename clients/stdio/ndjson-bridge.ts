@@ -13,7 +13,10 @@ import {
     PromptRejectedError,
     type AttachedAgentClient,
 } from "../../src/host/attached-client.ts";
-import { HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED } from "../../src/host/capabilities.ts";
+import {
+    HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA,
+    HOST_CAPABILITY_PROMPT_QUEUE_WITHDRAW_CORRELATED,
+} from "../../src/host/capabilities.ts";
 import {
     HOST_PROTOCOL_VERSION,
     parseAttachedClientMessage,
@@ -94,6 +97,8 @@ export async function runAttachedStdioBridge(
         protocol_version: HOST_PROTOCOL_VERSION,
         build_id: thisProcessBuildId(),
         capabilities: client.capabilities,
+        ...(client.sessionId === undefined ? {} : { session_id: client.sessionId }),
+        ...(client.sessionPath === undefined ? {} : { session_path: client.sessionPath }),
     });
     writeJson(output, {
         type: "background_agents",
@@ -248,7 +253,13 @@ export async function runAttachedStdioBridge(
                     continue;
                 }
                 try {
-                    await client.send(message);
+                    if (message.type === "prompt" && "outputSchema" in message) {
+                        // An older host drops the schema and would run the prompt without it.
+                        const sent = await client.sendIfCapable?.(message, HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA) ?? false;
+                        if (!sent) throw new PromptRejectedError("outputSchema needs a newer host");
+                    } else {
+                        await client.send(message);
+                    }
                 } catch (error) {
                     if (message.type !== "prompt" || !(error instanceof PromptRejectedError)) throw error;
                     writeJson(output, {

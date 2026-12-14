@@ -81,8 +81,9 @@ import { renderCliFailure } from "./failure.ts";
 
 export { renderCliFailure } from "./failure.ts";
 import {
-    parseStdioArgs,
+    parseStdioCommand,
     runStdioProcess,
+    type StdioParsed,
     type StdioStartTarget,
 } from "../stdio/process.ts";
 import {
@@ -114,6 +115,7 @@ import {
 import { inspectLatestModelRequest } from "../../src/model-request-inspector.ts";
 import { workspaceKey } from "../../src/workspace-key.ts";
 import {
+    VERA_HOME_ENV,
     assertProfileLayout,
     veraBlockedDirectory,
     veraHomeDirectory,
@@ -424,12 +426,18 @@ export async function runCli(
     const originalArgs = args;
     const assumeYes = args[0] === "--yes" || args[0] === "-y";
     if (assumeYes) args = args.slice(1);
-    const writeRootArgs = parseRootArgs(args, "--write-root");
+    // Stdio owns its --write-root and --read-root flags; they are parsed with the rest of its arguments.
+    const isStdio = args[0] === "stdio";
+    const writeRootArgs = isStdio
+        ? { args, roots: [] as readonly string[] }
+        : parseRootArgs(args, "--write-root");
     if (writeRootArgs === undefined) {
         errorOutput.write("vera: --write-root needs a directory.\n");
         return 1;
     }
-    const readRootArgs = parseRootArgs(writeRootArgs.args, "--read-root");
+    const readRootArgs = isStdio
+        ? { args: writeRootArgs.args, roots: [] as readonly string[] }
+        : parseRootArgs(writeRootArgs.args, "--read-root");
     if (readRootArgs === undefined) {
         errorOutput.write("vera: --read-root needs a directory.\n");
         return 1;
@@ -524,6 +532,27 @@ export async function runCli(
         return 1;
     }
 
+    let stdioParsed: StdioParsed | undefined;
+    let dispatchArgs: readonly string[] = originalArgs;
+    if (isStdio) {
+        const parsed = parseStdioCommand(args, process.cwd());
+        if (!parsed.ok) {
+            errorOutput.write(`vera: ${parsed.error}\n`);
+            return 1;
+        }
+        stdioParsed = parsed.parsed;
+        if (stdioParsed.home !== undefined) {
+            process.env[VERA_HOME_ENV] = stdioParsed.home;
+            dispatchArgs = withAbsoluteHome(originalArgs, stdioParsed.home);
+        }
+        try {
+            assertProfileLayout();
+        } catch (error) {
+            errorOutput.write(`${renderCliFailure(error)}\n`);
+            return 1;
+        }
+    }
+
     // The dispatch below reads the host lock, which fails with a bare ENOTDIR when the home is a file.
     const unusableHome = hostHomeProblem();
     if (unusableHome !== undefined) throw unusableHome;
@@ -533,7 +562,7 @@ export async function runCli(
             argv,
             lockfile: dependencies.hostLockfile,
             onHost: (host) => { dispatchedHost = host; },
-        })))(originalArgs);
+        })))(dispatchArgs);
     if (dispatched !== undefined) {
         return dispatched;
     }
@@ -875,12 +904,8 @@ export async function runCli(
         return 1;
     }
 
-    if (args[0] === "stdio") {
-        const target = parseStdioArgs(args);
-        if (target === undefined) {
-            errorOutput.write(renderCliUsage());
-            return 1;
-        }
+    if (stdioParsed !== undefined) {
+        const target = stdioParsed.target;
         if (dependencies.runStdio !== undefined) await dependencies.runStdio(target);
         else await runStdioProcess(target, hostLaunch);
         return 0;
@@ -2475,6 +2500,13 @@ function parseRootArgs(
     return { args: rest, roots };
 }
 
+// Rewrites the --home value so a dispatched release resolves it from any working directory.
+function withAbsoluteHome(args: readonly string[], home: string): readonly string[] {
+    const index = args.indexOf("--home");
+    if (index < 0) return args;
+    return args.map((arg, position) => (position === index + 1 ? home : arg));
+}
+
 function isNewSessionLaunch(args: readonly string[]): boolean {
     return args.length === 0
         || (args.length === 1
@@ -2485,6 +2517,8 @@ export function cliRequiresMigratedHome(args: readonly string[]): boolean {
     if (args.length === 1 && isHelpFlag(args[0])) return false;
     if (args.slice(1).some(isHelpFlag) && renderCommandHelp(args[0]!) !== undefined) return false;
     const first = args[0] === "--yes" || args[0] === "-y" ? args[1] : args[0];
+    // Stdio applies its --home before checking the layout of the home it names.
+    if (first === "stdio") return false;
     return first !== "migrate-home"
         && first !== "help"
         && first !== "--version"

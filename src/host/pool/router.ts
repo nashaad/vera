@@ -26,6 +26,8 @@ import type { AttachmentTreeReader } from "../attachment-coordinator.ts";
 import { LIVE_IDLE_WINDOW_MS } from "../agent-registry/support.ts";
 import { mergeRosters, type SessionOwner, type WorkerOwner } from "./roster.ts";
 import { sessionShardIndex } from "../shard.ts";
+import type { SessionTotalLimit } from "../../store/session-limits.ts";
+import type { LimitCharge } from "../session-limits.ts";
 import type { InspectedSession, OwnedSession, RoutedSession, SessionEndpoint } from "./session-endpoint.ts";
 import { blockAcrossOwners, unblockAcrossOwners } from "./block.ts";
 import { searchAcrossOwners } from "./search.ts";
@@ -281,7 +283,7 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
     }
 
     create(options: Pick<CreateRegisteredAgentOptions,
-        "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title" | "projectRole">): Promise<RoutedSession> {
+        "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title" | "projectRole" | "model" | "effort" | "unattended" | "limits">): Promise<RoutedSession> {
         return this.serial(async () => {
             let id = randomUUID();
             while (this.hostOpening.has(id) || this.owners.has(id)
@@ -635,6 +637,10 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
             return endpoint.deliverCompletion(parentId, delivery, path);
         }, true);
         return this.options.reserveDelivery?.(parentId, deliver) ?? deliver();
+    }
+
+    chargeParent(parentId: string, childId: string, charge: LimitCharge): Promise<SessionTotalLimit | undefined> {
+        return this.relatedOperation(childId, parentId, (endpoint) => endpoint.chargeParent(parentId, childId, charge));
     }
 
     completionFailure(parentId: string, delivery: PendingDelivery): Promise<void> {

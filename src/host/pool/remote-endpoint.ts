@@ -12,7 +12,7 @@ const METHODS = {
     setSessionTitle: true, showInSession: true, sendToSession: true, askSession: true, investigate: true,
     peerRoster: true, peerSend: true, peerLabel: true, messageSubagent: true,
     closeSubagent: true, notifyParent: true, deliverCompletion: true,
-    completionFailure: true, childApproval: true, parentClosing: true,
+    completionFailure: true, childApproval: true, chargeParent: true, parentClosing: true,
     canonicalPath: true, inspect: true, residentAt: true, resident: true, residents: true,
     tree: true, find: true, create: true, resume: true, release: true, list: true, indexedWorkspace: true, workRows: true, backgroundCommands: true,
     rememberStored: true, forgetStored: true, rename: true, setArchived: true, move: true, trash: true,

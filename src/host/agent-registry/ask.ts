@@ -21,6 +21,8 @@ import type { ModelAdapterContext } from "../../sdk/model-middleware.ts";
 import { extensionNoticeEvent } from "../extension-notice.ts";
 import type { SessionStore } from "../../store/session-store.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
+import { meteredAdapter } from "../metered-adapter.ts";
+import type { SessionLimitMeter } from "../session-limits.ts";
 import { SessionBlockedError } from "../resident-agent.ts";
 
 export interface SessionAskCall {
@@ -41,6 +43,7 @@ export function sessionModelAdapter(
     emit: (event: NoticeEvent) => void,
     purpose: ModelAdapterContext["purpose"],
     captureFailedRequest: FailedRequestCapture,
+    meter?: SessionLimitMeter,
 ): ProviderRoutingAdapter {
     return new ProviderRoutingAdapter(
         (provider) => {
@@ -71,7 +74,12 @@ export function sessionModelAdapter(
                     }),
                 });
             }
-            return created;
+            return meter === undefined ? created : meteredAdapter(created, {
+                provider,
+                meter,
+                runsTools: purpose === "turn",
+                ...(reg.options.modelPrices === undefined ? {} : { prices: reg.options.modelPrices }),
+            });
         },
         () => reg.defaultProvider,
         reg.options.credentialFingerprint,
@@ -105,7 +113,7 @@ export async function askSession(
     ) {
         throw new Error(`Session ${id} is not open`);
     }
-    const blocked = reg.blockRefusalFor(id) ?? reg.options.turnStartRefusal?.(id);
+    const blocked = reg.blockRefusalFor(id) ?? reg.options.turnStartRefusal?.(id) ?? entry.limits?.refusal();
     if (blocked !== undefined) {
         throw new SessionBlockedError(blocked);
     }
@@ -132,6 +140,7 @@ export async function askSession(
         (event) => entry.events.emit(event),
         "ask",
         capture,
+        entry.limits,
     );
     const question: ModelMessage = {
         role: "user",

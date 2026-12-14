@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { estimateDeepSeekUsd } from "../../src/annex/deepseek-pricing.ts";
+import { estimateDeepSeekUsd } from "../../src/model/deepseek-pricing.ts";
 
 const tokens = {
     inputTokens: 1_000_000,

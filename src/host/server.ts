@@ -1,5 +1,5 @@
 import { AttachmentToolCalls } from "./attachment-tool-calls.ts";
-import { HOST_CAPABILITY_AGENT_OVERVIEW, HOST_CAPABILITY_CLIENT_TOOLS } from "./capabilities.ts";
+import { HOST_CAPABILITY_AGENT_OVERVIEW, HOST_CAPABILITY_AGENT_SESSION_PATH, HOST_CAPABILITY_CLIENT_TOOLS } from "./capabilities.ts";
 import { isArcRequest } from "./arc-wire.ts";
 import { executeHostArc, type HostArcOwner } from "./arc-operations.ts";
 import { contextReport } from "./context-report.ts";
@@ -82,6 +82,8 @@ import type {
     SessionImportOutcome,
 } from "./session-import-service.ts";
 import type { AgentAttachment, ResidentAgent } from "./resident-agent.ts";
+import { unattendedFromWire } from "./unattended.ts";
+import { limitsFromWire } from "./session-limits.ts";
 import { CLIENT_ATTACHMENT_QUEUE_LIMITS } from "./attachment-update-queue.ts";
 import type { HistoryPageResult } from "./history-page.ts";
 import {
@@ -125,7 +127,14 @@ import {
     HOST_CAPABILITY_AGENT_BRANCH_OPTIONS,
     HOST_CAPABILITY_AGENT_CONTEXT_SYNC,
     HOST_CAPABILITY_AGENT_HISTORY_PAGING,
+    HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA,
     HOST_CAPABILITY_AGENT_REASONING_PROGRESS,
+    HOST_CAPABILITY_AGENT_SUBAGENT_NAME,
+    HOST_CAPABILITY_AGENT_TOOL_CALL_IDS,
+    HOST_CAPABILITY_AGENT_TOOL_TRUNCATION,
+    HOST_CAPABILITY_AGENT_TURN_RESULT,
+    HOST_CAPABILITY_SESSION_LIMITS,
+    HOST_CAPABILITY_SESSION_UNATTENDED,
     HOST_CAPABILITY_SESSION_SHOW_TERMINAL,
     HOST_CAPABILITY_SESSION_SHOW_WINDOW,
     HOST_CAPABILITY_PROJECT_SESSIONS,
@@ -398,7 +407,7 @@ export interface StartHostServerOptions {
     readonly createAgent?: (
         options: Pick<
             CreateRegisteredAgentOptions,
-            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title" | "projectRole"
+            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title" | "projectRole" | "model" | "effort" | "unattended" | "limits"
         >,
     ) => Promise<Pick<ResidentAgent, "id" | "workspace">>;
     readonly startProjectCoordinator?: (
@@ -1021,7 +1030,7 @@ function receiveConnection(
     createAgent: (
         options: Pick<
             CreateRegisteredAgentOptions,
-            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots"
+            "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "model" | "effort" | "unattended" | "limits"
         >,
     ) => Promise<Pick<ResidentAgent, "id" | "workspace">>,
     startProjectCoordinator: StartHostServerOptions["startProjectCoordinator"],
@@ -2555,6 +2564,19 @@ function receiveConnection(
                 ...(request.read_roots === undefined
                     ? {}
                     : { readRoots: request.read_roots }),
+                ...(request.agent === undefined
+                    ? {}
+                    : { agentName: request.agent }),
+                ...(request.model === undefined
+                    ? {}
+                    : { model: request.model }),
+                ...(request.effort === undefined
+                    ? {}
+                    : { effort: request.effort }),
+                ...(request.unattended === undefined
+                    ? {}
+                    : { unattended: unattendedFromWire(request.unattended) }),
+                ...(request.limits === undefined ? {} : { limits: limitsFromWire(request.limits) }),
             }));
             return;
         }
@@ -3047,6 +3069,15 @@ function receiveConnection(
             }
             attached = agent.attach(request.after_seq, CLIENT_ATTACHMENT_QUEUE_LIMITS, {
                 reasoningProgress: negotiated.includes(HOST_CAPABILITY_AGENT_REASONING_PROGRESS),
+                facts: {
+                    turnResult: negotiated.includes(HOST_CAPABILITY_AGENT_TURN_RESULT),
+                    toolCallIds: negotiated.includes(HOST_CAPABILITY_AGENT_TOOL_CALL_IDS),
+                    toolTruncation: negotiated.includes(HOST_CAPABILITY_AGENT_TOOL_TRUNCATION),
+                    subagentName: negotiated.includes(HOST_CAPABILITY_AGENT_SUBAGENT_NAME),
+                    unattended: negotiated.includes(HOST_CAPABILITY_SESSION_UNATTENDED),
+                    outputSchema: negotiated.includes(HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA),
+                    limits: negotiated.includes(HOST_CAPABILITY_SESSION_LIMITS),
+                },
             }, clientToolCalls);
         } catch {
             if (lease !== undefined) {
@@ -3094,6 +3125,12 @@ function receiveConnection(
             ...(agent.failed ? { failed: true as const } : {}),
             background_agents: sentBackgroundAgents,
             capabilities: negotiated,
+            ...(negotiated.includes(HOST_CAPABILITY_AGENT_SESSION_PATH)
+                ? {
+                    session_id: attachedId,
+                    ...(agent.sessionPath === undefined ? {} : { session_path: agent.sessionPath }),
+                }
+                : {}),
         }).then(
             () => {
                 if (wantsWorkIndex) sendWorkIndex();

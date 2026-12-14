@@ -57,6 +57,8 @@ export interface SpawnAsyncSubagentEffect {
     readonly description: string;
     readonly model?: string;
     readonly reasoningEffort?: ModelReasoningEffort;
+    /** An agent the child selects, by name. */
+    readonly agent?: string;
 }
 
 export interface MessageSubagentEffect {

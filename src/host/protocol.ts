@@ -14,6 +14,7 @@ import {
     parseClientCommand,
     type AttachmentRef,
     type ClientCommand,
+    type PromptCommand,
     type HistoryPageInfo,
     type TranscriptEntry,
 } from "../engine/protocol.ts";
@@ -33,6 +34,8 @@ import type {
 import { isApprovalMode } from "../sdk/permissions.ts";
 import type { ScheduleOperation } from "../scheduler/types.ts";
 import { parseHostCapabilities } from "./capabilities.ts";
+import { copyCreateAgentUnattended, isCreateAgentUnattended, type CreateAgentUnattended } from "./unattended.ts";
+import { isCreateAgentLimits, type CreateAgentLimits } from "./session-limits.ts";
 import { parseArcRequest, type ArcRequest, type ArcResult, type ArcFailed } from "./arc-wire.ts";
 import type { WorkIndexSnapshot } from "./work-index.ts";
 import type { BackgroundCommandRequest, BackgroundCommandResult } from "./background-commands.ts";
@@ -43,6 +46,7 @@ import type {
 import { isStartupProfile, type StartupProfile } from "../startup-profile.ts";
 import { MAX_SESSION_ROOTS } from "../store/session-roots.ts";
 import type { HostRequester } from "./requester.ts";
+import type { OutputSchema } from "./output-schema.ts";
 import {
     isStorageAgeDays,
     isStorageCleanupArea,
@@ -477,6 +481,15 @@ export interface CreateAgentRequest {
     readonly write_roots?: readonly string[];
     // Absolute directories the session may read as if they were inside its workspace. Fixed for the life of the session.
     readonly read_roots?: readonly string[];
+    // Library agent name, selected before model and effort.
+    readonly agent?: string;
+    // Library name or provider/model, applied after the agent's default pair.
+    readonly model?: string;
+    readonly effort?: string;
+    // Set for a session with nobody to answer its questions. Fixed for the life of the session.
+    readonly unattended?: CreateAgentUnattended;
+    // Work limits for the session and its subagents. Fixed for the life of the session.
+    readonly limits?: CreateAgentLimits;
 }
 
 export interface StartProjectCoordinatorRequest {
@@ -840,6 +853,10 @@ export interface AttachedResponse {
      */
     readonly background_agents: BackgroundAgentsSnapshot;
     readonly capabilities: readonly string[];
+    /** Sent when the attachment negotiated `agent.session-path.v1`. The session's ID. */
+    readonly session_id?: string;
+    /** Sent with `session_id` for a durable session: the absolute session file. Absent for an ephemeral session. */
+    readonly session_path?: string;
 }
 
 /**
@@ -1345,8 +1362,14 @@ export type HostRequest =
     | LocateAgentRequest
     | StorageRequest
     | AttachRequest;
+/** The host checks the turn's final text against the schema; the engine never sees it. */
+export interface HostPromptCommand extends PromptCommand {
+    readonly outputSchema?: OutputSchema;
+}
+
 export type AttachedClientMessage =
     | ClientToolReply
+    | HostPromptCommand
     | ClientCommand
     | DetachRequest
     | ReleaseAttachmentRequest
@@ -1500,6 +1523,10 @@ function parseOptionalFolder(workspace: unknown): { readonly workspace?: string 
         return undefined;
     }
     return { workspace };
+}
+
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === "string" && value.length > 0;
 }
 
 function isCreateRequestRoots(value: unknown): value is readonly string[] {
@@ -1901,6 +1928,11 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             || isCreateRequestRoots(value.write_roots))
         && (value.read_roots === undefined
             || isCreateRequestRoots(value.read_roots))
+        && (value.agent === undefined || isNonEmptyString(value.agent))
+        && (value.model === undefined || isNonEmptyString(value.model))
+        && (value.effort === undefined || isNonEmptyString(value.effort))
+        && (value.unattended === undefined || isCreateAgentUnattended(value.unattended))
+        && (value.limits === undefined || isCreateAgentLimits(value.limits))
     ) {
         return {
             type: "create_agent",
@@ -1923,6 +1955,13 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
             ...(value.read_roots === undefined
                 ? {}
                 : { read_roots: value.read_roots as readonly string[] }),
+            ...(value.agent === undefined ? {} : { agent: value.agent as string }),
+            ...(value.model === undefined ? {} : { model: value.model as string }),
+            ...(value.effort === undefined ? {} : { effort: value.effort as string }),
+            ...(value.unattended === undefined
+                ? {}
+                : { unattended: copyCreateAgentUnattended(value.unattended as CreateAgentUnattended) }),
+            ...(value.limits === undefined ? {} : { limits: { ...value.limits as CreateAgentLimits } }),
         };
     }
     if (
@@ -2345,7 +2384,11 @@ export function parseAttachedClientMessage(
             before: value.before,
         };
     }
-    return parseClientCommand(value);
+    const command = parseClientCommand(value);
+    if (command?.type !== "prompt" || value?.outputSchema === undefined) return command;
+    if (!isRecord(value.outputSchema)) return undefined;
+    const prompt: HostPromptCommand = { ...command, outputSchema: value.outputSchema };
+    return prompt;
 }
 
 function isOverviewCount(value: unknown, minimum: number, maximum: number): value is number {
