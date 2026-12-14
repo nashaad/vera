@@ -86,8 +86,10 @@ parts of the window that Settings > Show can hide; see Showing parts of the
 window.
 
 - New Chat is the home page. It has a greeting, a composer that starts a new
-  session, and under it the sidebar, the right pane and the panel, each with the
-  shortcut that shows or hides it. The composer is described under Composer.
+  session, and under it a New note row and a row for the panel, which carries
+  the shortcut that shows or hides the panel. The New note row opens Notes and
+  starts a note; it is shown while Notes is available. The composer is described
+  under Composer.
 - Search finds sessions by what was said in them and by their titles. The host
   searches the messages, tool commands and file edits of every session, and the
   window matches titles of the sessions it has listed. Each result shows the
@@ -358,7 +360,7 @@ the entries of parts that are off. On other platforms the modifier is Ctrl.
 ## Notes
 
 Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
-In the tree, drag a note or a folder onto a folder to move it there; dropping on a note moves it to that note's folder. Option-click adds a note to a selection and Shift-click selects a range; dragging any selected note moves them all, and Escape clears the selection. Undo appears after the move. The Notes home has a New note button. Delete in a note or folder menu, or the Delete key, removes it after you confirm (the whole selection when several are picked), and leaves a Markdown copy in the Notes `.trash` folder in your Vera home. Images are not copied. A new note left with no name and no text is discarded when you leave it.
+In the tree, drag a note or a folder onto a folder to move it there; dropping on a note moves it to that note's folder. Option-click adds a note to a selection and Shift-click selects a range; dragging any selected note moves them all, and Escape clears the selection. Undo appears after the move. The Notes home has a New note button. Delete in a note or folder menu, or the Delete key, removes it after you confirm (the whole selection when several are picked), and leaves a Markdown copy in the Notes `.trash` folder in your Vera home. Images are not copied. New note opens a blank editor. Notes saves it when you first enter a title or text. Leaving it untouched adds nothing to Recent, the tree, search or Back.
 
 Discovery switches between Folders, Tags and Pinned with the segments above the tree; Left and Right arrows move between them. When no note is open, the editor column shows the Notes home, and Recent at the top of the tree brings it back to the current tab and stays highlighted while it shows. The home lists Pinned items as cards with the opening text of the note, and the ten most recently modified notes with their folder and when they changed. Click a card or row to open it, and the card's Unpin button to remove the pin. A folder has an editable introduction. Include subfolders lists descendant notes. Notes view, in Settings > Notes or under Notes settings… in the ⋯ View menu, chooses between Tree with notes, the default, and Tree and list. The choice is kept in the Vera home. Tree with notes replaces both with one tree of folders and notes: a folder opens in place at any depth, a note opens in the editor, and the notes list is not shown. Clicking a folder also makes it the current folder, so the heading and + follow it. To open a folder's page there, choose Open folder page from its right-click menu. Search scope defaults to All folders. Choose This folder to limit a search to its branch.
 Choose Keyword for field-specific matching or Semantic for local corpus similarity. Filters restrict tags, modified dates and note byte size before the result page is selected. Pin a note or a search to reopen it from Pinned.
@@ -371,7 +373,7 @@ the list shows the limit and keeps the search text so you can shorten it.
 Use Next page or First page to browse the results; the paging buttons hide when every result fits on one page. When a focused paging
 button loads a page, focus stays on an available paging button; if loading
 fails, it stays on the button you pressed.
-Choose New note to create a note. Its name is the title above the text: a new note opens with the title selected, so type the name and press Enter to move into the note. Escape drops an unsaved change. Rename in the Discovery row menu does the same.
+Choose New note to create a note. The New Chat screen's New note row opens Notes and runs the same action, both in a New Chat tab and in an empty center. Its name is the title above the text: a new note opens with the title selected, so type the name and press Enter to move into the note. Escape drops an unsaved change. Rename in the Discovery row menu does the same.
 Click a note to open it in the current tab. Cmd-click opens another tab.
 Cmd+W closes the active note tab. Use Ctrl on Windows and Linux.
 Returning to Notes in the main area reopens its active note, including after
@@ -542,8 +544,9 @@ a limited number of tabs, Chat tabs included; see Center tab limit. Kind limits 
 12 Browser tabs, one Subagents tab and up to 3 tabs of an extension page with its
 own pane. A dedicated page kind is titled with the page's label and has the page icon, and its tile and launcher row open the page's list. Generic page tabs open from page links and addresses, not from a tile or launcher row. The Chat kind's
 tile and launcher row are titled Help and start a new Help chat. With no tabs the
-pane shows a search field, recent pages and a New section with one tile for each
-kind that can be opened. The field filters tiles and recent pages; it also opens a
+right pane shows a search field, recent pages and a New section with one tile for each
+kind that can be opened. The center with no tabs shows the New Chat screen, including its composer.
+The right pane's field filters tiles and recent pages; it also opens a
 web address. Focus the field to see recent pages, use the arrow keys to select one
 and Enter to open it, or Escape to close the list. Other text filters without
 opening a web search. Recent pages stay in the desktop home between launches.
@@ -564,7 +567,8 @@ no tab in a selected pane, or the selected right pane hidden, it does nothing an
 never closes the window. A view with its own tabs gets the command first: Files
 closes its active file tab, and Notes closes its active note tab. Notes with only
 an empty tab left passes the command to its pane. Closing a conversation tab keeps
-its history. Closing the last tab brings the tiles back.
+its history. Closing the last tab in the right pane brings its tiles back;
+closing the center's last tab brings back the New Chat screen.
 
 The desktop keeps up to six ordinary conversation views resident across both
 panes, including visible views. A hidden view is released after ten minutes, or

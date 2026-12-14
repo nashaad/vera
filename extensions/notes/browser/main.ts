@@ -3,7 +3,7 @@ import { divider } from "./discovery-divider.ts";
 import type { VeraAnnexDesktopContext, VeraAnnexOpenQuery } from "../../../src/sdk/annex-page-context.ts";
 import { Discovery } from "./discovery.ts";
 import { NotesApi, NotesApiError } from "./api.ts";
-import type { TabEditorWindow } from "./tab-document.ts";
+import type { DraftFrame, TabEditorWindow } from "./tab-document.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { NotesHome } from "./notes-home.ts";
 import { NEW_TAB_TITLE, NoteTabs } from "./note-tabs.ts";
@@ -82,12 +82,11 @@ class NotesPage {
     private readonly home: NotesHome;
     private editor: HTMLElement;
     private readonly error: HTMLElement;
-    private active?: { id: string; title: string; frame: HTMLIFrameElement; name: NoteTitle };
+    private active?: { id: string; title: string; frame: DraftFrame; name: NoteTitle };
     private switching = false;
     // The folder whose page the editor column shows, if any.
     private folder: string | undefined;
     private stopped = false;
-    private readonly drafts = new Set<string>();
     private restoreVersion = 0;
     private waitingForStored = false;
     private restoring?: { readonly id: string; readonly version: number };
@@ -278,10 +277,14 @@ class NotesPage {
     private placeTab(id: string, newTab: boolean): void {
         const tab = { id, title: this.active!.title };
         const existing = this.tabs.find(id);
+        const current = this.tabs.tabs[this.tabs.active]!.id;
         if (existing >= 0) {
-            this.tabs.set(existing, tab);
-            this.tabs.select(existing);
-        } else if (newTab && this.tabs.tabs[this.tabs.active]!.id !== null) {
+            const draft = current === "" ? this.tabs.active : -1;
+            const target = draft >= 0 && draft < existing ? existing - 1 : existing;
+            if (draft >= 0) this.tabs.remove(draft);
+            this.tabs.set(target, tab);
+            this.tabs.select(target);
+        } else if (newTab && current !== null && current !== "") {
             this.tabs.select(this.tabs.insert(tab));
         } else {
             this.tabs.set(this.tabs.active, tab);
@@ -297,12 +300,15 @@ class NotesPage {
         this.setSwitching(true);
         try {
             if (!await this.flushForNavigation()) return;
+            const draft = this.active?.id === "" ? this.tabs.find("") : -1;
+            const target = draft >= 0 && draft < index ? index - 1 : index;
             if (tab.id === null) this.showEmpty();
             else {
                 await this.showNote(tab.id);
                 if (this.active?.id !== tab.id) return;
             }
-            this.tabs.select(index);
+            if (draft >= 0) this.tabs.remove(draft);
+            this.tabs.select(target);
             this.remember(tab.id ?? undefined);
             this.visit();
         } catch (error) {
@@ -331,7 +337,6 @@ class NotesPage {
         if (this.tabs.tabs.length === 1 && this.tabs.tabs[0]?.id === null) return;
         if (index !== this.tabs.active) {
             this.tabs.remove(index);
-            void this.discardDrafts();
             return;
         }
         this.restoreVersion++;
@@ -361,7 +366,12 @@ class NotesPage {
         this.setSwitching(true);
         try {
             if (!await this.flushForNavigation()) return;
-            this.tabs.select(this.tabs.insert({ id: null, title: NEW_TAB_TITLE }));
+            const leavingDraft = this.active?.id === "";
+            const inserted = this.tabs.insert({ id: null, title: NEW_TAB_TITLE });
+            const draft = leavingDraft ? this.tabs.find("") : -1;
+            const target = draft >= 0 && draft < inserted ? inserted - 1 : inserted;
+            if (draft >= 0) this.tabs.remove(draft);
+            this.tabs.select(target);
             this.showEmpty();
             this.remember(undefined);
             this.visit();
@@ -388,6 +398,8 @@ class NotesPage {
 
     // Back and Forward return here in the current tab; a page link opens a note in a new one.
     private async show(query: VeraAnnexOpenQuery, history: boolean): Promise<boolean> {
+        // The desktop's New note row runs the same action as the New note button on the Notes home.
+        if (query.new !== undefined && !history) return this.create("");
         if (query.note !== undefined) return this.open(query.note, !history);
         if (!history) return false;
         if (query.folder !== undefined) return this.discovery.showFolder(query.folder);
@@ -443,7 +455,7 @@ class NotesPage {
     }
 
     private async rename(id: string, title: string): Promise<void> {
-        await this.api.rename(id, title);
+        await this.api.rename(id, title, true);
         if (this.active?.id === id) {
             this.active.title = title;
             this.active.name.set(title);
@@ -464,7 +476,6 @@ class NotesPage {
                 const note = this.tabs.tabs[index]!.id;
                 if (note !== null && gone.has(note)) this.tabs.remove(index);
             }
-            for (const note of gone) this.drafts.delete(note);
             if (open != null && gone.has(open)) {
                 const next = this.tabs.tabs[this.tabs.active]!;
                 if (next.id === null) this.showEmpty();
@@ -478,36 +489,18 @@ class NotesPage {
         }
     }
 
-    // A new note that is left untouched is not kept.
-    private async discardDrafts(): Promise<void> {
-        for (const id of this.drafts) {
-            if (this.active?.id === id || this.tabs.find(id) >= 0) continue;
-            this.drafts.delete(id);
-            try {
-                const note = await this.api.read(id);
-                if (note.title !== "Untitled note" || note.text.trim()) continue;
-                await this.api.delete(id);
-                this.discovery.refresh();
-            } catch (error) {
-                if (!this.stopped) this.showError(error);
-            }
-        }
-    }
-
     private async create(folder: string): Promise<boolean> {
         if (this.switching) return false;
         this.restoreVersion++;
         this.setSwitching(true);
         try {
             if (!await this.flushForNavigation()) return false;
-            const note = await this.api.create();
-            if (folder) await this.api.library("moveNote", { id: note.id, folder });
             if (this.stopped) return false;
-            await this.showNote(note.id);
-            this.placeTab(note.id, false);
-            this.drafts.add(note.id);
-            this.visit();
-            this.active?.name.focus();
+            const title = "Untitled note";
+            this.mountEditor("", title, folder);
+            this.tabs.set(this.tabs.active, { id: "", title });
+            this.remember(undefined);
+            this.active!.name.focus();
             return true;
         } catch (error) {
             if (!this.stopped) this.showError(error);
@@ -522,8 +515,17 @@ class NotesPage {
         const { frame, name } = this.active;
         const editor = (frame.contentWindow as TabEditorWindow | null)?.noteTab;
         // Both start now: a page being hidden gets no later turn.
-        const saved = await Promise.all([editor ? editor.flush() : true, name.save()]);
-        return saved.every(Boolean);
+        const saved = Promise.all([editor ? editor.flush() : true, name.save()]);
+        if (frame.draftNote && !frame.draftNote.id) {
+            try { await frame.draftNote.ensure(); }
+            catch (error) {
+                this.showError(error);
+                await saved.catch(() => {});
+                return false;
+            }
+        }
+        const values = await saved;
+        return values.every(Boolean);
     }
 
     private async showNote(id: string, current: () => boolean = () => true): Promise<void> {
@@ -532,30 +534,66 @@ class NotesPage {
             throw error;
         });
         if (this.stopped || !current()) return;
-        const frame = document.createElement("iframe");
+        this.mountEditor(id, note.title);
+    }
+
+    private mountEditor(id: string, title: string, folder = ""): void {
+        const frame: DraftFrame = document.createElement("iframe");
         frame.title = "Notes editor";
         frame.className = "notes-tab-editor";
         frame.src = this.api.editorUrl(id);
         const panel = document.createElement("div");
         panel.className = "notes-editor";
-        const name = new NoteTitle(note.title, async title => {
-            await this.rename(id, title);
+        const name = new NoteTitle(title, async value => {
+            if (!id) await frame.draftNote!.ensure();
+            if (!id || this.active?.title === value) return;
+            await this.rename(id, value);
             this.discovery.refresh();
         }, error => this.showError(error), () => {
             frame.contentDocument?.querySelector<HTMLElement>(".cm-content")?.focus();
         });
+        if (!id) {
+            let pending: Promise<void> | undefined;
+            let body = "";
+            const persist = async () => {
+                const firstTitle = name.element.value.trim() || title;
+                if (firstTitle === title && body === "") return;
+                const firstText = body;
+                const note = await this.api.create(firstTitle, firstText);
+                id = note.id;
+                frame.draftNote!.text = firstText;
+                frame.draftNote!.id = id;
+                if (folder) await this.api.library("moveNote", { id, folder }, true).catch(error => this.showError(error));
+                if (this.stopped || this.active?.frame !== frame) return;
+                this.active.id = id;
+                this.active.title = firstTitle;
+                name.set(firstTitle);
+                this.placeTab(id, false);
+                this.visit();
+                if ((name.element.value.trim() || title) !== firstTitle) void name.save();
+                this.discovery.markSelected(id);
+                this.discovery.refresh();
+            };
+            const ensure = () => pending ?? (id ? Promise.resolve() : pending = persist().finally(() => { pending = undefined; }));
+            frame.draftNote = { text: "", ensure };
+            const edited = () => { if (!id) void ensure().catch(error => this.showError(error)); };
+            frame.addEventListener("notes-edit", event => {
+                body = (event as CustomEvent<string>).detail;
+                edited();
+            });
+        }
         this.releaseActive();
         panel.append(name.element, frame);
         this.editor.replaceWith(panel);
         this.editor = panel;
-        this.active = { id, title: note.title, frame, name };
+        this.active = { id, title, frame, name };
         this.desktop.setContextProvider(() => {
             const text = (frame.contentWindow as TabEditorWindow | null)?.noteTab?.context();
-            const label = this.active?.title ?? note.title;
+            const label = this.active?.title ?? title;
             if (text === undefined || new TextEncoder().encode(label + text).length > CONTEXT_ITEM_SIZE_LIMIT) return undefined;
             return { label, text };
         });
-        this.discovery.markSelected(id);
+        this.discovery.markSelected(id || undefined);
         this.discovery.markHome(false);
     }
 
@@ -563,7 +601,6 @@ class NotesPage {
         this.switching = disabled;
         this.discovery.newNote.disabled = disabled;
         if (this.active) this.active.frame.inert = disabled;
-        if (!disabled) void this.discardDrafts();
     }
 
     private showError(error?: unknown): void {

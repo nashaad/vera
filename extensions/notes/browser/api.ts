@@ -68,8 +68,8 @@ function identity(value: unknown): EditorIdentity | null {
 export class NotesApi {
     constructor(private readonly prefix: string) {}
 
-    library<T>(action: string, options: object = {}): Promise<T> {
-        return this.request("library",{...options,action});
+    library<T>(action: string, options: object = {}, keepalive = false): Promise<T> {
+        return this.request("library", {...options, action}, keepalive);
     }
 
     discover(query: string, offset: number, options: object): Promise<{notes: DiscoveryNote[]; nextOffset: number | null; sort: string}> {
@@ -95,8 +95,8 @@ export class NotesApi {
         if (!response.ok) throw new Error("could not save the Notes view");
     }
 
-    create(): Promise<NoteCreateResult> {
-        return this.request("create", { title: "Untitled note", text: "" });
+    create(title = "Untitled note", text = ""): Promise<NoteCreateResult> {
+        return this.request("create", { title, text }, true);
     }
 
     trash(kind: "note" | "folder", id: string): Promise<{ notes: string[] }> {
