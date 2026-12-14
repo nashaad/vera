@@ -1808,6 +1808,7 @@ test("theme picker is curated, searchable, and keeps the current theme selected"
         "nc-navy",
         "windows-31",
         "vera-orange",
+        "gruvbox-drakenlords-dark-draken",
     ]);
     expect(themes.options[themes.selectedIndex]?.value).toBe("nightowl");
     const filtered = updateTuiSettingsPickerSearch(themes, "owl").state!;

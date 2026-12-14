@@ -30,6 +30,7 @@ export const BUILTIN_THEME_REGISTRY = [
     { name: "bsod-blue", label: "BSOD Blue", description: "cobalt blue with ice-white text", colorScheme: "dark" },
     { name: "tokyo-night", label: "Tokyo Night", description: "deep blue-gray with lavender text", colorScheme: "dark" },
     { name: "solarized-purple", label: "Solarized Purple", description: "navy surfaces with blue accents and Solarized syntax colors", colorScheme: "dark" },
+    { name: "gruvbox-drakenlords-dark-draken", label: "Gruvbox DrakenLords Dark Draken", description: "dark teal, warm retro accents", colorScheme: "dark" },
 ] as const satisfies readonly BuiltinTheme[];
 
 export type ThemeName = (typeof BUILTIN_THEME_REGISTRY)[number]["name"];

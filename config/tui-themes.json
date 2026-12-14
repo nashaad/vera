@@ -453,6 +453,32 @@
       "menu": "#111318",
       "chrome": "plain",
       "selectionText": "#0b0c10"
+    },
+    "gruvbox-drakenlords-dark-draken": {
+      "label": "Gruvbox DrakenLords Dark Draken",
+      "description": "dark teal, warm retro accents",
+      "accent": "#fabd2f",
+      "text": "#ebdbb2",
+      "muted": "#a89984",
+      "notice": "#fe8019",
+      "danger": "#fb4934",
+      "success": "#b8bb26",
+      "critical": "#fb4934",
+      "secondary": "#83a598",
+      "focus": "#83a598",
+      "inactive": "#7c6f64",
+      "activityTrail": "#928374",
+      "dangerSurface": "#2b1417",
+      "diffAdded": "#b8bb26",
+      "diffRemoved": "#fb4934",
+      "code": "#8ec07c",
+      "background": "#031417",
+      "panel": "#0a1f22",
+      "element": "#0f272a",
+      "input": "#031417",
+      "menu": "#0a1f22",
+      "chrome": "plain",
+      "selectionText": "#031417"
     }
   }
 }

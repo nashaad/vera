@@ -116,7 +116,7 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.getAttribute("data-theme")), "dark");
     await page.keyboard.type("gruv");
     assert.deepEqual(await rows.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("data-theme-name"))), [
-        "gruvbox-dark-hard", "gruvbox-light-hard",
+        "gruvbox-dark-hard", "gruvbox-light-hard", "gruvbox-drakenlords-dark-draken",
     ]);
     await highlight(0);
     assert.equal(await search.getAttribute("aria-activedescendant"), await rows.nth(0).getAttribute("id"));
