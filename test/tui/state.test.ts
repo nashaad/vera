@@ -2967,6 +2967,18 @@ test("a legacy host advances its client-owned queue after a turn", () => {
     expect(next.entries.at(-1)).toEqual({ kind: "user", text: "second" });
 });
 
+test("TUI queue preview notes a blocking subagent only while it runs", () => {
+    let state = queueTuiPrompt(beginTuiTurn(createTuiState(), "hoist the sails"), "check the rigging");
+    state = applyAgentUpdate(state, { type: "tool_started", tool: "async_subagent", args: {}, seq: 1 });
+    expect(renderTuiQueuedPrompt(state)).toBe("queued · check the rigging");
+    state = applyAgentUpdate(state, { type: "tool_started", tool: "subagent", args: {}, seq: 2 });
+    expect(renderTuiQueuedPrompt(state)).toBe("queued · check the rigging · waits for subagent");
+    expect(renderTuiQueuedPrompt({ ...state, queuedPrompts: [{ content: "check the rigging", state: "released" }] }))
+        .toBe("sending · check the rigging");
+    state = applyAgentUpdate(state, { type: "tool_finished", tool: "subagent", seq: 3 });
+    expect(renderTuiQueuedPrompt(state)).toBe("queued · check the rigging");
+});
+
 test("TUI queue preview compacts prompts and counts the remainder", () => {
     let state = queueTuiPrompt(
         createTuiState(),
