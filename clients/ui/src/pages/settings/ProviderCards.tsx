@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { MenuEntry } from "../../commands/menus.ts";
 import { MoreIcon } from "../../components/Icons.tsx";
 import type { DesktopBridge, ProviderStatus } from "../../protocol/bridge.ts";
 import { ProviderLogo } from "../../models/provider-icons.tsx";
+import { REFRESH_RUNNING_NOTICE, beginCatalogRefresh, clearCatalogRefresh, endCatalogRefresh, modelsRefreshedNotice, providerRefreshOwner, refreshedModelCount, registerCatalogReload, reloadCatalogPages, sameCatalogRefreshOwner, useCatalogRefresh } from "../../models/catalog-refresh.ts";
 import { ContextMenu } from "../../workbench/ContextMenu.tsx";
 import { availableProviderLabel, connectedProviderLabel, customProviderHost } from "./provider-labels.ts";
 import { useSettingRow } from "./RowHighlight.tsx";
@@ -14,6 +15,7 @@ const VISIBLE_ROWS = 5;
 interface ProviderCardsProps {
     readonly bridge: DesktopBridge;
     readonly providers: readonly ProviderStatus[];
+    readonly refreshableProviders?: readonly string[];
     readonly runningProvider: string | undefined;
     readonly modelCounts: ReadonlyMap<string, number>;
     readonly onConnect: (provider: ProviderStatus) => void;
@@ -43,9 +45,12 @@ function labelText(provider: ProviderStatus): string {
     return connectedProviderLabel(provider);
 }
 
-export function ProviderCards({ bridge, providers, runningProvider, modelCounts, onConnect, onCustom, onReload }: ProviderCardsProps) {
+export function ProviderCards({ bridge, providers, refreshableProviders, runningProvider, modelCounts, onConnect, onCustom, onReload }: ProviderCardsProps) {
     const [allConnected, setAllConnected] = useState(false);
     const [allAvailable, setAllAvailable] = useState(false);
+    const reloadRef = useRef(onReload);
+    reloadRef.current = onReload;
+    useEffect(() => registerCatalogReload(bridge, () => reloadRef.current()), [bridge]);
     const connected = providers.filter((provider) => provider.connected);
     const available = providers.filter((provider) => !provider.connected);
     const customRow = useSettingRow("providers.custom");
@@ -71,6 +76,7 @@ export function ProviderCards({ bridge, providers, runningProvider, modelCounts,
                         provider={provider}
                         countText={countText(provider.id)}
                         inUse={provider.id === runningProvider}
+                        canRefresh={(refreshableProviders ?? []).includes(provider.id)}
                         onConnect={() => onConnect(provider)}
                         onReload={onReload}
                     />
@@ -120,6 +126,11 @@ const MENU_ENTRIES: readonly MenuEntry[] = [
     { kind: "item", label: "Forget", command: "forget" },
 ];
 
+function menuEntries(canRefresh: boolean): readonly MenuEntry[] {
+    if (canRefresh) return MENU_ENTRIES;
+    return MENU_ENTRIES.filter((entry) => entry.kind !== "item" || entry.command !== "refresh");
+}
+
 interface ProviderForgetConfirmationProps {
     readonly name: string;
     readonly busy: boolean;
@@ -142,6 +153,7 @@ interface ConnectedProviderRowProps {
     readonly provider: ProviderStatus;
     readonly countText: string;
     readonly inUse: boolean;
+    readonly canRefresh: boolean;
     readonly onConnect: () => void;
     readonly onReload: () => void;
 }
@@ -150,6 +162,7 @@ interface ConnectedProviderRowViewProps {
     readonly provider: ProviderStatus;
     readonly countText?: string;
     readonly inUse: boolean;
+    readonly canRefresh: boolean;
     readonly busy: boolean;
     readonly confirming: boolean;
     readonly failure?: string;
@@ -166,6 +179,7 @@ export function ConnectedProviderRowView({
     provider,
     countText,
     inUse,
+    canRefresh,
     busy,
     confirming,
     failure,
@@ -249,7 +263,7 @@ export function ConnectedProviderRowView({
             {notice === undefined ? null : <p role="status">{notice}</p>}
             {menu === undefined ? null : (
                 <ContextMenu
-                    entries={MENU_ENTRIES}
+                    entries={menuEntries(canRefresh)}
                     x={menu.x}
                     y={menu.y}
                     anchorTop={menu.top}
@@ -266,70 +280,93 @@ export function providerEnabledNotice(enabled: boolean, warning: string | undefi
     return enabled ? warning : undefined;
 }
 
-function ConnectedProviderRow({ bridge, provider, countText, inUse, onConnect, onReload }: ConnectedProviderRowProps) {
+function ConnectedProviderRow({ bridge, provider, countText, inUse, canRefresh, onConnect, onReload }: ConnectedProviderRowProps) {
     const [confirming, setConfirming] = useState(false);
-    const [busy, setBusy] = useState(false);
-    const [failure, setFailure] = useState<string>();
-    const [notice, setNotice] = useState<string>();
+    const [localBusy, setLocalBusy] = useState(false);
+    const [localFailure, setLocalFailure] = useState<string>();
+    const [localNotice, setLocalNotice] = useState<string>();
+    const owner = providerRefreshOwner(provider.id);
+    const refreshState = useCatalogRefresh(bridge);
+    const ownedRefresh = sameCatalogRefreshOwner(refreshState.owner, owner) ? refreshState : undefined;
+    const refreshing = ownedRefresh?.running === true;
+    const busy = localBusy || refreshing;
+    const sharedNotice = ownedRefresh?.notice;
+    const failure = localFailure ?? (sharedNotice?.tone === "alert" ? sharedNotice.text : undefined);
+    const notice = localNotice ?? (sharedNotice?.tone === "status" ? sharedNotice.text : undefined);
+
+    useEffect(() => {
+        if (!refreshState.running) setLocalNotice((current) => current === REFRESH_RUNNING_NOTICE ? undefined : current);
+    }, [refreshState.running]);
+
+    useEffect(() => () => {
+        clearCatalogRefresh(bridge, providerRefreshOwner(provider.id), false);
+    }, [bridge, provider.id]);
 
     function clearStatus(): void {
-        setFailure(undefined);
-        setNotice(undefined);
+        setLocalFailure(undefined);
+        setLocalNotice(undefined);
+        clearCatalogRefresh(bridge, owner);
     }
 
     async function setEnabled(enabled: boolean): Promise<void> {
-        setBusy(true);
+        setLocalBusy(true);
         clearStatus();
         try {
             const result = await bridge.setProviderEnabled(provider.id, enabled);
             if (!result.ok) {
-                setFailure(result.reason);
+                setLocalFailure(result.reason);
                 return;
             }
-            const notice = providerEnabledNotice(enabled, result.warning);
-            if (notice !== undefined) {
-                setNotice(notice);
+            const nextNotice = providerEnabledNotice(enabled, result.warning);
+            if (nextNotice !== undefined) {
+                setLocalNotice(nextNotice);
             }
             onReload();
         } catch {
-            setFailure("The host is not connected.");
+            setLocalFailure("The host is not connected.");
         } finally {
-            setBusy(false);
+            setLocalBusy(false);
         }
     }
 
     async function refresh(): Promise<void> {
-        setBusy(true);
-        clearStatus();
+        if (!beginCatalogRefresh(bridge, owner, "Refreshing models…")) {
+            setLocalFailure(undefined);
+            setLocalNotice(REFRESH_RUNNING_NOTICE);
+            return;
+        }
+        setLocalFailure(undefined);
+        setLocalNotice(undefined);
         try {
             const result = await bridge.refreshCatalog(provider.id);
             if (!result.ok) {
-                setFailure(result.reason);
+                endCatalogRefresh(bridge, { tone: "alert", text: result.reason });
                 return;
             }
-            onReload();
+            const text = modelsRefreshedNotice(refreshedModelCount(result.settings, [provider.id]));
+            const reloading = reloadCatalogPages(bridge);
+            endCatalogRefresh(bridge, { tone: "status", text });
+            await reloading;
         } catch {
-            setFailure("The host is not connected.");
-        } finally {
-            setBusy(false);
+            endCatalogRefresh(bridge, { tone: "alert", text: "The host is not connected." });
         }
     }
 
     async function forget(): Promise<void> {
-        setBusy(true);
+        setLocalBusy(true);
         clearStatus();
         try {
             const result = await bridge.forgetProvider(provider.id);
             if (!result.ok) {
-                setFailure(result.reason);
+                setLocalFailure(result.reason);
                 return;
             }
             setConfirming(false);
             onReload();
         } catch {
-            setFailure("The host is not connected.");
+            setLocalFailure("The host is not connected.");
         } finally {
-            setBusy(false);
+            setLocalBusy(false);
         }
     }
 
@@ -338,6 +375,7 @@ function ConnectedProviderRow({ bridge, provider, countText, inUse, onConnect, o
             provider={provider}
             countText={countText}
             inUse={inUse}
+            canRefresh={canRefresh}
             busy={busy}
             confirming={confirming}
             {...(failure === undefined ? {} : { failure })}

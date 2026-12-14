@@ -2,6 +2,7 @@ import { XIcon } from "../../components/Icons.tsx";
 import { useDiscover } from "../../pagepane/useDiscover.ts";
 import { useDesktopFlags } from "../../state/useDesktopFlags.ts";
 import type { ProbeOutcome } from "../controls.ts";
+import type { CatalogRefreshNotice } from "../catalog-refresh.ts";
 import type { ModelEntry } from "../settings.ts";
 import { modelFacts, probeLine } from "./rows.ts";
 
@@ -16,9 +17,13 @@ export interface ModelDetailProps {
     readonly probing: boolean;
     readonly probeBusy: boolean;
     readonly probeResult: ProbeOutcome | undefined;
+    readonly refreshNotice: CatalogRefreshNotice | undefined;
+    readonly canRefresh: boolean;
+    readonly refreshing: boolean;
     readonly onPick: (entry: ModelEntry) => void;
     readonly onPin: (entry: ModelEntry, on: boolean) => void;
     readonly onProbe: (entry: ModelEntry) => void;
+    readonly onRefresh: (entry: ModelEntry) => void;
 }
 
 export function ModelDetail(props: ModelDetailProps) {
@@ -42,6 +47,11 @@ export function ModelDetail(props: ModelDetailProps) {
                     <XIcon />
                 </button>
             </div>
+            {props.refreshNotice !== undefined && (
+                <p className="models-refresh-status models-detail-refresh" role={props.refreshNotice.tone}>
+                    {props.refreshNotice.text}
+                </p>
+            )}
             <div className="models-detail-info">
                 {entry.description !== undefined && <p className="models-description">{entry.description}</p>}
                 <div className="models-facts">
@@ -87,6 +97,17 @@ export function ModelDetail(props: ModelDetailProps) {
                 {props.probeResult !== undefined && <div className="models-probe">{probeLine(props.probeResult)}</div>}
                 <div className="models-note">Sends one short request to check that the model answers.</div>
                 {flags.discover === "on" ? <p className="models-note models-discover-note">Scores and prices moved to Discover. <button type="button" className="models-text-link" disabled={!discover.available} onClick={discover.open}>Compare in Discover</button></p> : null}
+                {props.canRefresh ? (
+                    <button
+                        type="button"
+                        className="button models-button models-refresh-provider"
+                        title={`Refresh ${props.providerName(entry.provider)} models`}
+                        disabled={!props.enabled || props.refreshing}
+                        onClick={() => props.onRefresh(entry)}
+                    >
+                        Refresh provider
+                    </button>
+                ) : null}
             </div>
         </aside>
     );
