@@ -58,6 +58,7 @@ async function withWorkbench(run: (fixture: FillFixture) => Promise<void>): Prom
         loadPins: async () => { sidebarLoads.push("pins"); return undefined; }, savePins: async () => {},
         loadSessionTags: async () => { sidebarLoads.push("tags"); return { sessions: {}, recent: [], order: [] }; },
         updateState: async () => undefined,
+        reportComposerDraft: () => {},
         gitRead: async (request: { readonly kind: string }) => request.kind === "paths"
             ? { kind: "paths", ok: true, paths: [], truncated: false }
             : { kind: "state", ok: true, state: { repo: false } },
