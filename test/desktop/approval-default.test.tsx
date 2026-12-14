@@ -128,7 +128,7 @@ test("@core only a matching saved-default reply requests a fresh host read", asy
         const saved = (): void => { refreshes += 1; };
         const initial: ApprovalState = { mode: "readonly", pending: false, modes: [], grants: [], preferences: [] };
         const render = async (approval: ApprovalState, refused?: string): Promise<void> => {
-            await act(async () => { root.render(<ApprovalPill approval={approval} refused={refused} enabled running={false} send={(line) => sent.push(JSON.parse(line))} onDefaultSaved={saved} />); });
+            await act(async () => { root.render(<ApprovalPill approval={approval} refused={refused} enabled send={(line) => sent.push(JSON.parse(line))} onDefaultSaved={saved} />); });
         };
         const save = async (): Promise<string> => {
             await act(async () => { container.querySelector<HTMLButtonElement>(".pill-button")!.click(); });
@@ -154,6 +154,30 @@ test("@core only a matching saved-default reply requests a fresh host read", asy
             const warning = await save();
             await render({ ...initial, requestId: warning, warning: "The session changed but saving may have failed" });
             expect(refreshes).toBe(2);
+        } finally {
+            await act(async () => { root.unmount(); });
+        }
+    });
+});
+
+test("@core a mode picked mid-turn shows no wait on the pill", async () => {
+    await withDom(async (container) => {
+        const { createRoot } = await import("react-dom/client");
+        const root = createRoot(container);
+        const sent: Array<{ type: string; requestId: string }> = [];
+        const initial: ApprovalState = { mode: "auto", pending: true, modes: [], grants: [], preferences: [] };
+        const render = async (approval: ApprovalState): Promise<void> => {
+            const props = { approval, refused: undefined, enabled: true, running: true, send: (line: string) => { sent.push(JSON.parse(line)); } };
+            await act(async () => { root.render(<ApprovalPill {...props} />); });
+        };
+        try {
+            await render(initial);
+            const pill = container.querySelector<HTMLButtonElement>(".pill-button")!;
+            await act(async () => { pill.click(); });
+            await act(async () => { choice(container, "Ask for approval").click(); });
+            await render({ ...initial, mode: "ask", requestId: sent.at(-1)!.requestId });
+            expect(pill.textContent).toBe("Ask for approval");
+            expect(pill.title).toBe("Ask for approval\nChoose how tool calls are approved");
         } finally {
             await act(async () => { root.unmount(); });
         }

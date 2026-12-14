@@ -1416,8 +1416,7 @@ and opens a menu:
   calls and asks you about the rest) and `Read only`, then any mode defined in
   the home. `Full access` is listed too once Settings > Approvals offers it, and
   always for a session already in it. Picking one changes this session. A change
-  made while a turn runs applies when the turn ends, and the pill says
-  `after this turn` until then.
+  made while a turn runs applies from that turn's next tool call.
 - `Make this the default for new sessions` saves the session's mode as the
   home's default. It is left out for a session in `Full access` while Full
   access is not offered.
