@@ -151,6 +151,9 @@ code. Vera does not rerun the command. If formatting or saving a notice fails,
 Vera shows an error in the live owning conversation; any saved outcome is
 retried when the host restarts.
 
+For `bash`, a `yield_after` above 60 seconds is treated as 60 seconds. Negative
+and non-finite values are rejected.
+
 The `process` tool can still read or stop a running command. After a command
 exits or is stopped, its conversation can read its final status and captured
 output again for up to ten minutes. Reading does not extend that time. A
