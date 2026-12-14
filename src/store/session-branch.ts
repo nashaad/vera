@@ -245,6 +245,13 @@ export async function createSessionBranch(
         ...(options.source.header.readRoots === undefined
             ? {}
             : { readRoots: options.source.header.readRoots }),
+        ...(options.source.header.unattended === undefined
+            ? {}
+            : { unattended: options.source.header.unattended }),
+        // The branch starts its own totals at zero.
+        ...(options.source.header.limits === undefined
+            ? {}
+            : { limits: options.source.header.limits }),
         // A branch is its own session, not a member of the source's project.
         projectRole: null,
     });

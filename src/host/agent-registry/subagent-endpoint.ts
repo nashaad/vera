@@ -2,6 +2,8 @@ import type { ToolApprovalUiRequestUpdate } from "../../engine/protocol.ts";
 import { SessionStore, type PendingDelivery } from "../../store/session-store.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
 import { recordDeliveryAndNotify } from "../delivery-notifier.ts";
+import type { SessionTotalLimit } from "../../store/session-limits.ts";
+import type { LimitCharge } from "../session-limits.ts";
 import type { ParentDeliveryOutcome } from "./subagent-services.ts";
 import { relayChildToolApproval } from "./subagent.ts";
 
@@ -11,6 +13,11 @@ export async function notifyParent(reg: AgentRegistry, parentId: string, deliver
     await recordDeliveryAndNotify(parent.store, parent.events, delivery);
     parent.agent.triggerDeliveryTurn();
     return true;
+}
+
+export async function chargeParent(reg: AgentRegistry, parentId: string, charge: LimitCharge): Promise<SessionTotalLimit | undefined> {
+    const parent = reg.agents.get(parentId);
+    return parent === undefined || parent.agent.closed ? undefined : parent.limits?.charge(charge);
 }
 
 export async function deliverCompletion(reg: AgentRegistry, parentId: string, delivery: PendingDelivery, parentPath?: string): Promise<ParentDeliveryOutcome> {

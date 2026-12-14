@@ -20,7 +20,10 @@ which waits for the result. Independent calls can run in parallel.
 summary joins the parent's next model request after the current tool step, or
 starts a new turn if the parent is idle. It does not interrupt a running model
 request or tool. The guidance reserves it for substantial independent work the
-parent can continue without the child's answer. To send more work to your
+parent can continue without the child's answer. Both tools take an `agent`
+name. The child then runs on that definition, and its tools and skills are
+limited to those the parent's own agent allows. An unknown name is refused and
+no child starts. To send more work to your
 child, use `message_subagent`; `agent_send` is for peer conversations. When a
 child starts a monitored command, its exit notice belongs to that child's
 conversation and can wake it while detached; the parent does not receive that

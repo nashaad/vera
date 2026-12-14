@@ -25,6 +25,10 @@ export const asyncSubagentTool: RegisteredTool = {
                     type: "string",
                     description: "Reasoning effort for the subagent, from the chosen model's levels. Defaults to this agent's effort.",
                 },
+                agent: {
+                    type: "string",
+                    description: "An agent for the subagent to wear. Its tools and skills are narrowed by what this session can already reach.",
+                },
             },
             required: ["description"],
             additionalProperties: false,
@@ -43,6 +47,9 @@ export const asyncSubagentTool: RegisteredTool = {
                 type: "spawn_async_subagent",
                 description,
                 ...spawnModelChoice("async_subagent", input),
+                ...(typeof input.agent === "string" && input.agent.length > 0
+                    ? { agent: input.agent }
+                    : {}),
             },
         };
     },

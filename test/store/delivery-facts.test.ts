@@ -64,3 +64,32 @@ test("delivery records without facts still reopen", async () => {
     expect(await store.recordDelivery(delivery)).toBe(true);
     expect((await SessionStore.open(path)).pendingDeliveries()[0]).toMatchObject(delivery);
 });
+
+test("@core a delivery's agent name survives reopen and is kept out of the repeat comparison", async () => {
+    const { path, store } = await createStore();
+    const named = { ...delivery, agentName: "reviewer" };
+    expect(await store.recordDelivery(named)).toBe(true);
+    const reopened = await SessionStore.open(path);
+    expect(reopened.pendingDeliveries()[0]).toMatchObject(named);
+    expect(await reopened.recordDelivery(named)).toBe(false);
+    expect(await reopened.recordDelivery(delivery)).toBe(false);
+    expect(JSON.parse(readFileSync(path, "utf8").trim().split("\n")[1]!).agentName).toBe("reviewer");
+});
+
+test("a repeat that carries an agent name matches a delivery stored without one", async () => {
+    const { path, store } = await createStore();
+    expect(await store.recordDelivery(delivery)).toBe(true);
+    const reopened = await SessionStore.open(path);
+    expect(await reopened.recordDelivery({ ...delivery, agentName: "reviewer" })).toBe(false);
+    expect(reopened.pendingDeliveries()[0]).not.toHaveProperty("agentName");
+});
+
+test("an empty or non-string agent name is refused on write and on replay", async () => {
+    for (const agentName of ["", 7, null]) {
+        const { path, store } = await createStore();
+        await expect(store.recordDelivery({ ...delivery, agentName: agentName as unknown as string })).rejects.toThrow("Invalid delivery metadata");
+        expect(readFileSync(path, "utf8").trim().split("\n")).toHaveLength(1);
+        appendFileSync(path, `${JSON.stringify({ type: "delivery", ...delivery, agentName, timestamp: "2026-07-17T12:00:00.000Z" })}\n`);
+        await expect(SessionStore.open(path)).rejects.toThrow("not a valid delivery entry");
+    }
+});

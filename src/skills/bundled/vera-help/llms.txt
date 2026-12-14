@@ -260,6 +260,11 @@ After a crash, unanswered and queued prompts return unsent to the composer or it
 If a client falls behind, Vera can skip an intermediate transcript refresh and show the newer history.
 A program can read a named session's history page by page, newest first (`docs/programmatic-use.md`).
 Run `vera export <name|UUID|path> --last-reply` to print a session's latest saved assistant reply as text (`docs/programmatic-use.md`).
+A program can drive one Vera session over standard input and output with `vera stdio`, sending JSON messages and reading the session's updates (`docs/programmatic-use.md`).
+`vera stdio --resume` continues a saved session, and `vera stdio --unattended` lets a session run without a person answering its requests (`docs/programmatic-use.md`).
+`vera stdio --turn-deadline`, `--max-tool-calls` and `--max-spend` set work limits on a new session, counting its subagents, and a session that reaches one refuses later prompts (`docs/programmatic-use.md`).
+A prompt sent through `vera stdio` can carry a JSON Schema, and the turn's result then has the parsed output or says what did not fit (`docs/programmatic-use.md`).
+`vera stdio --home` uses only the home it names, with no fallback to another home (`docs/programmatic-use.md`).
 Every client receives the latest page of a conversation when it attaches and asks for older pages as it needs them; a client that falls far behind is disconnected and reattaches. Manual: `docs/programmatic-use.md`.
 Finished tool results saved before a crash remain in the transcript.
 The terminal and desktop show a command's non-zero exit code in its tool activity; the terminal marks a bash call that errors without an exit code as failed. Manual: `docs/sessions.md` and `docs/desktop.md`.
@@ -315,7 +320,7 @@ If nothing is assigned and that row is off instead of its default on, no child s
 A substitution is reported in one sentence naming what was asked for, what ran, and why. A first choice that works says nothing.
 The included explorer investigates questions using read, search, and listing tools, then returns concise findings with precise references. The subagent result also identifies the actual agent, model, and reasoning effort. It cannot edit material, run shell commands, or invoke skills.
 Explorer uses Defaults then eco when called through the subagent tool. Its eco model does not also need to be assigned under Subagents. If eco is unset or unavailable, the launch fails with the assignment named; it does not use the parent or the Subagents list. Selecting explorer directly with `/agent` leaves the conversation model unchanged.
-The subagent tool lists available agent names and descriptions so the parent can choose a definition. You can ask for explorer by name. Custom definitions can bind delegated launches to a named assignment with `subagent_assignment`; definitions without this field keep the ordinary Subagents rules.
+The subagent tool lists available agent names and descriptions so the parent can choose a definition. You can ask for explorer by name. `async_subagent` takes an agent name too, with the same rules. Custom definitions can bind delegated launches to a named assignment with `subagent_assignment`; definitions without this field keep the ordinary Subagents rules.
 A delegated child starts without the parent conversation; put the task in the spawn description.
 Vera's delegation guidance defaults to direct work, prefers waiting for delegated results, and reserves background delegation for substantial independent work.
 Every session's system prompt tells the model where material belongs: Notes, artifacts, the session's plan file and its scratch directory. Manual: `docs/agents.md`.

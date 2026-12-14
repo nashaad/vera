@@ -1,4 +1,4 @@
-import type { ModelUsage } from "../model/types.ts";
+import type { ModelUsage } from "./types.ts";
 
 interface DeepSeekRates {
     readonly cachedInput: number;

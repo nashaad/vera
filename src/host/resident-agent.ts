@@ -2,7 +2,7 @@ import type { ClientToolServices } from "../tools/client-tools.ts";
 import type { RegisteredToolDefinition, ToolOutput } from "../tools/types.ts";
 import { randomUUID } from "node:crypto";
 import type { HostModelCatalogSettings } from "./model-catalog-settings.ts";
-import type { WorkRowFacts } from "./protocol.ts";
+import type { HostPromptCommand, WorkRowFacts } from "./protocol.ts";
 import type { ThreadBrief } from "../model/types.ts";
 import type { ForwardedPrompt } from "../model/forwarded-source.ts";
 
@@ -32,7 +32,14 @@ import {
     isSessionNameReplyUpdate,
     isOneshotReplyUpdate,
 } from "../engine/protocol.ts";
-import type { UiRequest } from "../engine/events.ts";
+import type { EngineEvent, UiRequest, UiResponse } from "../engine/events.ts";
+import { EngineUpdateFacts, type HostTurnFinishedUpdate } from "./update-facts.ts";
+import { UnattendedAnswers } from "./unattended.ts";
+import type { SessionUnattended } from "../store/session-unattended.ts";
+import type { SessionLimitMeter } from "./session-limits.ts";
+import { PromptRequestIds } from "./prompt-request-ids.ts";
+import { HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA } from "./capabilities.ts";
+import { outputSchemaProblem, readOutput } from "./output-schema.ts";
 import type { MessageChannel } from "../engine/message-channel.ts";
 import {
     historyPageFromEntries,
@@ -84,6 +91,8 @@ export class AgentCommandQueueFullError extends Error {
 
 export interface ResidentAgentOptions {
     readonly prepareModelCatalog?: () => Promise<void>;
+    /** The absolute session file of a durable session. Absent for an ephemeral one. */
+    readonly sessionPath?: string;
     /** Reads a page outside the current checkpoint from the owner's store. */
     readonly historyPageSource?: (
         before: string,
@@ -116,6 +125,13 @@ export interface ResidentAgentOptions {
     /** Returns the refusal text while the session is blocked; read at each turn start. */
     readonly turnStartRefusal?: () => string | undefined;
     readonly onSessionUsed?: () => void;
+    /** Set for a session with nobody to answer. Its requests are answered here, never left open. */
+    readonly unattended?: SessionUnattended;
+    readonly limits?: SessionLimitMeter;
+    /** Aborts the running turn when its deadline passes. */
+    readonly onTurnDeadline?: (reason: string) => void;
+    /** Names the agent a recorded delivery's subagent ran as, looked up by delivery ID. */
+    readonly deliveryAgentName?: (deliveryId: string) => string | undefined;
 }
 
 const SESSION_FACT_UPDATES: ReadonlySet<AgentUpdate["type"]> = new Set([
@@ -163,6 +179,8 @@ export class ResidentAgent {
     };
 
     private readonly inbound = new AsyncQueue<QueuedCommand>();
+    private readonly engineFacts = new EngineUpdateFacts();
+    private readonly requestIds = new PromptRequestIds();
     private readonly attachments = new Map<string, AttachmentUpdateQueue>();
     private readonly attachmentListeners = new Set<
         (attached: boolean) => void
@@ -201,6 +219,7 @@ export class ResidentAgent {
     private haltClearsOnTurnFinish = false;
     private readonly maxPendingCommands: number;
     private readonly createAttachmentId: () => string;
+    private readonly unattendedAnswers: UnattendedAnswers | undefined;
 
     constructor(
         id: string,
@@ -214,6 +233,9 @@ export class ResidentAgent {
             "maximum pending commands",
         );
         this.createAttachmentId = options.createAttachmentId ?? randomUUID;
+        this.unattendedAnswers = options.unattended === undefined
+            ? undefined
+            : new UnattendedAnswers(options.unattended, (requestId, response) => this.answerUnattended(requestId, response));
         this.engine = {
             send: (update): void => this.broadcast(update),
             receive: (signal): Promise<EngineCommand> => {
@@ -224,7 +246,18 @@ export class ResidentAgent {
                     }
                     if (queued.command.type === "prompt") {
                         this.pendingPromptCommands -= 1;
-                        if (!this.routerHalted) this.unstartedPrompts += 1;
+                        const { outputSchema, ...prompt } = queued.command as typeof queued.command & HostPromptCommand;
+                        if (!this.routerHalted) {
+                            this.unstartedPrompts += 1;
+                            const { content, forwarded, requestId } = prompt;
+                            this.requestIds.recordPrompt({
+                                content,
+                                ...(forwarded === undefined ? {} : { forwarded: forwarded.content }),
+                                ...(requestId === undefined ? {} : { requestId }),
+                                ...(outputSchema === undefined ? {} : { outputSchema }),
+                            });
+                        }
+                        return prompt;
                     }
                     if (queued.command.type === "trigger_delivery_turn") {
                         this.deliveryTurnQueued = false;
@@ -246,6 +279,12 @@ export class ResidentAgent {
                 });
             },
         };
+    }
+
+    /** Called for each engine event before the update that event encodes reaches `broadcast`. */
+    observeEngineEvent(event: EngineEvent): void {
+        this.engineFacts.observe(event);
+        if (event.type === "delivery_turn_started") this.requestIds.deliveryTurnStarted();
     }
 
     /** Limits bound a client that can fall behind; in-process readers pass none. */
@@ -309,7 +348,8 @@ export class ResidentAgent {
                     throw new ResidentAgentClosedError();
                 }
                 const refusal = this.options.turnStartRefusal?.() ?? (typeof this.options.clientPromptRefusal === "function"
-                    ? this.options.clientPromptRefusal() : this.options.clientPromptRefusal);
+                    ? this.options.clientPromptRefusal() : this.options.clientPromptRefusal)
+                    ?? outputSchemaRefusal(command, filter);
                 if (command.type === "prompt" && refusal !== undefined) {
                     outgoing.push({
                         type: "prompt_rejected",
@@ -532,6 +572,7 @@ export class ResidentAgent {
         this.routerHalted = true;
         this.haltClearsOnTurnFinish = clearsOnTurnFinish;
         this.unstartedPrompts = 0;
+        this.requestIds.clearPending();
         this.outstandingDeliveryWakes = 0;
         this.deliveryTurnQueued = false;
         this.notifyRunStateChanged();
@@ -604,6 +645,14 @@ export class ResidentAgent {
         this.closeWithError(new ResidentAgentClosedError(), true);
     }
 
+    private answerUnattended(requestId: string, response: UiResponse): void {
+        if (this.isClosed || this.terminalFailure !== undefined) return;
+        this.inbound.push({
+            command: { type: "ui_response", requestId, response },
+            countsTowardLimit: false,
+        });
+    }
+
     // Cancels the running turn only; queued prompts stay queued.
     abort(): void {
         if (this.isClosed || this.terminalFailure !== undefined) return;
@@ -624,6 +673,8 @@ export class ResidentAgent {
             seq: this.lastSequence + 1,
         } as const;
         this.broadcast(failure);
+        this.unattendedAnswers?.clear();
+        this.options.limits?.endTurn();
         this.terminalFailure = failure;
         this.notifyRunStateChanged();
         const error = new ResidentAgentClosedError();
@@ -661,6 +712,8 @@ export class ResidentAgent {
             });
         }
         this.isClosed = true;
+        this.unattendedAnswers?.clear();
+        this.options.limits?.endTurn();
         this.pendingCommandCount = 0;
         this.inbound.fail(error);
         for (const outgoing of this.attachments.values()) {
@@ -721,9 +774,38 @@ export class ResidentAgent {
             );
         }
         // A history is cut to its latest page before the copy, so the full history is never retained.
-        const snapshot = update.type === "history"
+        let snapshot = update.type === "history"
             ? cloneHistory(this.latestPage(update))
             : clone(update);
+        if (snapshot.type !== "history") snapshot = this.engineFacts.annotate(snapshot) as typeof snapshot;
+        if (snapshot.type === "task_notification" && this.options.deliveryAgentName !== undefined) {
+            // agentName is host-added; the engine types do not declare it.
+            const agentName = this.options.deliveryAgentName(snapshot.deliveryId);
+            if (agentName !== undefined) snapshot = { ...snapshot, agentName } as unknown as typeof snapshot;
+        }
+        if (snapshot.type === "ui_request" && this.unattendedAnswers !== undefined) {
+            // timeoutMs is host-added; the engine types do not declare it.
+            snapshot = { ...snapshot, timeoutMs: this.unattendedAnswers.waitMs(snapshot.request) } as unknown as typeof snapshot;
+        }
+        if (snapshot.type === "turn_finished") {
+            const schema = this.requestIds.outputSchema;
+            const { finalText } = snapshot as HostTurnFinishedUpdate;
+            const result = schema === undefined || snapshot.outcome !== undefined ? {} : readOutput(schema, finalText);
+            snapshot = { ...snapshot, ...this.requestIds.finishTurn(), ...result };
+            const { limits } = this.options;
+            // limits is host-added; the engine types do not declare it.
+            if (limits !== undefined) snapshot = { ...snapshot, limits: limits.facts() } as unknown as typeof snapshot;
+        } else if (snapshot.type === "user_prompt") {
+            this.requestIds.userPrompt(snapshot.content, snapshot.forwarded_from !== undefined);
+        } else if (snapshot.type === "prompt_admission" && snapshot.status === "rejected") {
+            this.requestIds.rejectPrompt(snapshot.requestId);
+        } else if (snapshot.type === "prompt_withdrawn") {
+            this.requestIds.withdrawPrompt(snapshot.requestId);
+        } else if (snapshot.type === "notice" && snapshot.key === "queue_save_failed") {
+            this.requestIds.saveFailed();
+        } else if (snapshot.type === "agent_failed") {
+            this.requestIds.reset();
+        }
         this.lastSequence = snapshot.seq;
         if (snapshot.type === "user_prompt"
             || (snapshot.type === "status" && snapshot.state === "working")) {
@@ -812,11 +894,13 @@ export class ResidentAgent {
             if (this.turnStartedAt === undefined) {
                 this.turnStartedAt = Date.now();
                 this.options.onSessionUsed?.();
+                this.options.limits?.startTurn((reason) => this.options.onTurnDeadline?.(reason));
             }
         }
         if (snapshot.type === "turn_finished" || snapshot.type === "agent_failed"
             || (snapshot.type === "status" && snapshot.state === "idle")) {
             this.turnStartedAt = undefined;
+            this.options.limits?.endTurn();
         }
         if (this.currentStatus === "waiting" && previousStatus !== "waiting") {
             this.waitingStartedAt = Date.now();
@@ -846,6 +930,10 @@ export class ResidentAgent {
             } else {
                 outgoing.push(clone(outgoingUpdate));
             }
+        }
+        if (this.unattendedAnswers !== undefined) {
+            if (snapshot.type === "ui_request") this.unattendedAnswers.open(snapshot.requestId, snapshot.request);
+            else if (snapshot.type === "ui_request_closed") this.unattendedAnswers.close(snapshot.requestId);
         }
         if (
             (this.currentStatus !== previousStatus || pendingPromptChanged)
@@ -917,6 +1005,10 @@ export class ResidentAgent {
         } catch {
             // A listener that throws must not break the update it observed.
         }
+    }
+
+    get sessionPath(): string | undefined {
+        return this.options.sessionPath;
     }
 
     get closed(): boolean {
@@ -1030,6 +1122,16 @@ export class ResidentAgent {
             }
         }
     }
+}
+
+function outputSchemaRefusal(command: ClientCommand, filter: AttachmentFilter | undefined): string | undefined {
+    const schema = command.type === "prompt" ? (command as HostPromptCommand).outputSchema : undefined;
+    if (schema === undefined) return undefined;
+    if (filter?.facts !== undefined && !filter.facts.outputSchema) {
+        return `outputSchema needs the ${HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA} capability`;
+    }
+    const problem = outputSchemaProblem(schema);
+    return problem === undefined ? undefined : `outputSchema cannot be used: ${problem}`;
 }
 
 function clone<T>(value: T): T {

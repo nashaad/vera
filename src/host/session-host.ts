@@ -64,6 +64,7 @@ import { createSessionHandlers } from "./session-host/handlers.ts";
 import { createSessionHooks } from "./session-host/hooks.ts";
 import { indexClosedMembers, indexStoredSessions } from "./session-host/storage.ts";
 import type { ExtensionSessionServices, SessionHost, StartSessionHostOptions } from "./session-host/types.ts";
+import { createModelPriceSource } from "./model-prices.ts";
 
 export type { SessionHost, StartSessionHostOptions } from "./session-host/types.ts";
 
@@ -302,6 +303,10 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         ),
         createAdapter,
         modelMiddleware: extensions.modelMiddleware(),
+        modelPrices: createModelPriceSource({
+            home,
+            ...(options.config.model_prices_url === undefined ? {} : { url: options.config.model_prices_url }),
+        }),
         ...(options.sessionWorker === true || options.disableTurnWorker === true || options.createAdapter !== undefined || hasModelRequestHooks
             || (!workerExtensionsEnabled()
                 && extensions.modelMiddleware().length > 0)

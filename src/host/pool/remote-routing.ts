@@ -5,7 +5,7 @@ import type { ControlChannel } from "./control.ts";
 type WorkerRouter = Pick<HostRouter,
     "setSessionTitle" | "showInSession" | "sendToSession" | "askSession" | "investigate"
     | "peerRoster" | "peerSend" | "peerLabel" | "messageSubagent" | "closeSubagent"
-    | "notifyParent" | "deliverCompletion" | "completionFailure" | "childApproval"
+    | "notifyParent" | "deliverCompletion" | "completionFailure" | "childApproval" | "chargeParent"
     | "parentClosing" | "reserveSubagentStart" | "releaseSubagentStart"
     | "beginBranch" | "endBranch" | "socketFor" | "pumpInbox" | "importedSourceHash"
     | "beginWorkerCreate" | "endWorkerOpen"
@@ -15,7 +15,7 @@ const ROUTER_METHODS = {
     setSessionTitle: true, showInSession: true, sendToSession: true, askSession: true, investigate: true,
     peerRoster: true, peerSend: true, peerLabel: true, messageSubagent: true,
     closeSubagent: true, notifyParent: true, deliverCompletion: true, completionFailure: true,
-    childApproval: true, parentClosing: true, reserveSubagentStart: true, releaseSubagentStart: true,
+    childApproval: true, chargeParent: true, parentClosing: true, reserveSubagentStart: true, releaseSubagentStart: true,
     beginBranch: true, endBranch: true, socketFor: true, pumpInbox: true, importedSourceHash: true,
     beginWorkerCreate: true, endWorkerOpen: true,
 } satisfies Record<keyof WorkerRouter, true>;

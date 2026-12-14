@@ -440,6 +440,26 @@ test("stdio refuses a withdrawal when its attachment cannot check and send atomi
     });
 });
 
+test("stdio sends a prompt with an output schema only to a host that checks it", async () => {
+    const line = { type: "prompt", content: "Count the gold.", requestId: "r1", outputSchema: { type: "object" } };
+    for (const supported of [true, false]) {
+        const client = new FakeAttachedAgentClient();
+        client.capabilities = supported ? ["agent.output-schema.v1"] : ["agent.turn-result.v1"];
+        let output = "";
+        await runAttachedStdioBridge(
+            Readable.from([`${JSON.stringify(line)}\n`, '{"type":"detach"}\n']),
+            { write: (text) => output += text },
+            client,
+        );
+        expect(client.sent).toEqual((supported ? [line] : []) as typeof client.sent);
+        const rejected = output.split("\n").filter(Boolean).map((text) => JSON.parse(text))
+            .filter((frame) => frame.type === "prompt_rejected");
+        expect(rejected).toEqual(supported
+            ? []
+            : [{ type: "prompt_rejected", reason: "outputSchema needs a newer host", requestId: "r1" }]);
+    }
+});
+
 test("stdio forwards a correlated withdrawal and its result unchanged", async () => {
     const client = new FakeAttachedAgentClient();
     client.capabilities = ["prompt-queue.withdraw-correlated.v1"];

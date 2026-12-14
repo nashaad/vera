@@ -2192,6 +2192,56 @@ socketTest(
 );
 
 socketTest(
+    "attached client exposes the session id and path the host sends, and rejects malformed ones",
+    async () => {
+        const cases: readonly { readonly fields: Record<string, unknown>; readonly accepted: boolean }[] = [
+            { fields: { session_id: "agent-1", session_path: "/vera/sessions/agent-1.jsonl" }, accepted: true },
+            { fields: {}, accepted: true },
+            { fields: { session_id: "agent-1" }, accepted: true },
+            { fields: { session_id: "" }, accepted: false },
+            { fields: { session_id: 7 }, accepted: false },
+            { fields: { session_path: "sessions/agent-1.jsonl" }, accepted: false },
+            { fields: { session_path: 3 }, accepted: false },
+        ];
+        for (const { fields, accepted } of cases) {
+            const directory = temporaryDirectory();
+            const socketPath = join(directory, "host.sock");
+            const server = createServer((socket) => {
+                socket.once("data", () => {
+                    socket.write(`${JSON.stringify({
+                        type: "attached",
+                        agent_id: "agent-1",
+                        workspace: "/work/one",
+                        background_agents: NO_BACKGROUND_AGENTS,
+                        ...fields,
+                    })}\n{"type":"history","entries":[],"seq":0}\n`);
+                });
+            });
+            await new Promise<void>((resolve, reject) => {
+                server.once("error", reject);
+                server.listen(socketPath, resolve);
+            });
+            try {
+                const attach = attachAgent({ socketPath, agentId: "agent-1" });
+                if (!accepted) {
+                    await expect(attach).rejects.toThrow("invalid attach response");
+                    continue;
+                }
+                const client = await attach;
+                try {
+                    expect(client.sessionId).toBe(fields.session_id as string | undefined);
+                    expect(client.sessionPath).toBe(fields.session_path as string | undefined);
+                } finally {
+                    client.close();
+                }
+            } finally {
+                await closeServer(server);
+            }
+        }
+    },
+);
+
+socketTest(
     "an attach without an explicit limit keeps the 64 MiB frame ceiling",
     async () => {
         const directory = temporaryDirectory();

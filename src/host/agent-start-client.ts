@@ -1,5 +1,7 @@
 import { isAbsolute } from "node:path";
 
+import type { CreateAgentUnattended } from "./unattended.ts";
+import type { CreateAgentLimits } from "./session-limits.ts";
 import { connectHost } from "./connection.ts";
 import type { UserMessage } from "../model/types.ts";
 import type { StartupProfile } from "../startup-profile.ts";
@@ -60,6 +62,15 @@ export interface AgentStartRoots {
     readonly readRoots?: readonly string[] | undefined;
 }
 
+// The host drops agent, model and effort unless it offers agent.create-options.v1.
+export interface AgentStartOptions extends AgentStartRoots {
+    readonly agent?: string | undefined;
+    readonly model?: string | undefined;
+    readonly effort?: string | undefined;
+    readonly unattended?: CreateAgentUnattended | undefined;
+    readonly limits?: CreateAgentLimits | undefined;
+}
+
 export function createAgentThroughHost(
     socketPath: string,
     workspace: string | undefined,
@@ -67,9 +78,9 @@ export function createAgentThroughHost(
     lifetime?: "ephemeral" | "durable",
     startupProfile: StartupProfile = "default",
     notesOffer?: boolean,
-    roots: AgentStartRoots = {},
+    options: AgentStartOptions = {},
 ): Promise<ReadyAgent> {
-    const { writeRoots, readRoots } = roots;
+    const { writeRoots, readRoots, agent, model, effort, unattended, limits } = options;
     return requestAgentStart(socketPath, {
         type: "create_agent",
         ...(workspace === undefined ? {} : { workspace }),
@@ -87,6 +98,11 @@ export function createAgentThroughHost(
         ...(readRoots === undefined || readRoots.length === 0
             ? {}
             : { read_roots: readRoots }),
+        ...(agent === undefined ? {} : { agent }),
+        ...(model === undefined ? {} : { model }),
+        ...(effort === undefined ? {} : { effort }),
+        ...(unattended === undefined ? {} : { unattended }),
+        ...(limits === undefined ? {} : { limits }),
     });
 }
 
@@ -259,6 +275,11 @@ interface CreateAgentMessage {
     readonly notes_offer?: true;
     readonly write_roots?: readonly string[];
     readonly read_roots?: readonly string[];
+    readonly agent?: string;
+    readonly model?: string;
+    readonly effort?: string;
+    readonly unattended?: CreateAgentUnattended;
+    readonly limits?: CreateAgentLimits;
 }
 
 interface ResumeAgentMessage {

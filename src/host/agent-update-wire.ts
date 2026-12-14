@@ -24,6 +24,7 @@ import { isContextMeasurement } from "../engine/context-measurement.ts";
 import { isModelTurnSettings } from "../engine/model-settings.ts";
 import { isDeliveryFacts, isNoticeFacts } from "../engine/notice-facts.ts";
 import { parseSettingsDestination } from "../engine/settings-destination.ts";
+import { isTurnLimitFacts } from "./session-limits.ts";
 
 export type AgentUpdateFrame =
     | { readonly kind: "update"; readonly update: AgentUpdate }
@@ -248,7 +249,9 @@ function parseKnownAgentUpdate(
         return isSequence(update.characters) ? value as AgentUpdate : undefined;
     }
     if (update.type === "tool_started") {
-        return typeof update.tool === "string" && asRecord(update.args) !== undefined
+        return typeof update.tool === "string"
+                && asRecord(update.args) !== undefined
+                && (update.toolCallId === undefined || isNonEmptyString(update.toolCallId))
             ? value as AgentUpdate
             : undefined;
     }
@@ -288,6 +291,9 @@ function parseKnownAgentUpdate(
                 && (update.processId === undefined
                     || (typeof update.processId === "string"
                         && update.processId.length > 0))
+                && (update.toolCallId === undefined || isNonEmptyString(update.toolCallId))
+                && (update.truncation === undefined || isToolTruncation(update.truncation))
+                && (update.agentName === undefined || isNonEmptyString(update.agentName))
             ? value as AgentUpdate
             : undefined;
     }
@@ -312,6 +318,12 @@ function parseKnownAgentUpdate(
             && (update.empty === undefined || update.empty === true)
             && (update.usage === undefined || isSessionModelUsage(update.usage))
             && (update.extensionState === undefined || isExtensionSessionStates(update.extensionState))
+            && (update.finalText === undefined || typeof update.finalText === "string")
+            && (update.requestId === undefined || isNonEmptyString(update.requestId))
+            && (update.joinedRequestIds === undefined || isNonEmptyStringArray(update.joinedRequestIds))
+            && (update.outputError === undefined
+                || (isNonEmptyString(update.outputError) && update.output === undefined))
+            && (update.limits === undefined || isTurnLimitFacts(update.limits))
             ? withoutUnknownStopCause(update) as unknown as AgentUpdate
             : undefined;
     }
@@ -342,6 +354,7 @@ function parseKnownAgentUpdate(
                     || update.kind === "peer")
                 && (update.sourceKind === undefined || isDeliverySourceKind(update.sourceKind))
                 && (update.facts === undefined || isDeliveryFacts(update.facts))
+                && (update.agentName === undefined || isNonEmptyString(update.agentName))
             ? value as AgentUpdate
             : undefined;
     }
@@ -525,18 +538,20 @@ function parseKnownAgentUpdate(
         if (
             typeof update.requestId !== "string"
             || update.requestId.length === 0
+            || (update.timeoutMs !== undefined && !isNonNegativeInteger(update.timeoutMs))
         ) {
             return undefined;
         }
+        const { timeoutMs: _timeoutMs, ...uiRequestKeys } = update;
         if (request?.type === "user_question") {
-            return hasExactKeys(update, ["type", "requestId", "request", "seq"])
+            return hasExactKeys(uiRequestKeys, ["type", "requestId", "request", "seq"])
                     && isUserQuestionRequest(request)
                 ? value as AgentUpdate
                 : undefined;
         }
         if (request?.type === "configuration_required") {
             const pendingAction = asRecord(request.pendingAction);
-            return hasExactKeys(update, ["type", "requestId", "request", "seq"])
+            return hasExactKeys(uiRequestKeys, ["type", "requestId", "request", "seq"])
                     && parseSettingsDestination(request.destination) !== undefined
                     && typeof request.reason === "string"
                     && request.reason.trim().length > 0
@@ -1372,4 +1387,24 @@ function isHistoryPageInfo(value: unknown): boolean {
 
 function isAgentStatus(value: unknown): value is AgentStatus {
     return value === "idle" || value === "working" || value === "waiting";
+}
+
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === "string" && value.length > 0;
+}
+
+function isNonEmptyStringArray(value: unknown): value is string[] {
+    return Array.isArray(value) && value.every(isNonEmptyString);
+}
+
+function isToolTruncation(value: unknown): boolean {
+    const record = asRecord(value);
+    return record !== undefined
+        && isNonNegativeInteger(record.originalBytes)
+        && isNonNegativeInteger(record.retainedBytes)
+        && (record.spillPath === undefined || isNonEmptyString(record.spillPath));
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+    return Number.isSafeInteger(value) && (value as number) >= 0;
 }

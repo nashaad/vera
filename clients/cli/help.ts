@@ -67,9 +67,9 @@ export const CLI_COMMANDS: readonly CliCommandHelp[] = [
     { usage: "vera host reset [-y|--yes]", docs: "runtime-and-worktrees.md", description: "Back up this home's runtime records, stop its Vera processes and clear stale sockets; the next vera starts a fresh host" },
     { usage: "vera host supervise [off|status]", description: "Let launchd restart the resident host when it dies, so schedules keep running with nobody at the keyboard" },
     { usage: "vera login", description: "Sign in to a Vera account (not available yet)" },
-    { usage: "vera stdio", docs: "programmatic-use.md", description: "Create an agent and bridge it as NDJSON" },
-    { usage: "vera stdio --attach <agent-id>", description: "Bridge a live agent as NDJSON" },
-    { usage: "vera stdio --resume <session-id|path>", description: "Resume and bridge a session as NDJSON" },
+    { usage: "vera stdio [--workspace DIR] [--permission-mode MODE] [--lifetime ephemeral|durable] [--startup-profile MODE] [--write-root DIR]... [--read-root DIR]... [--agent NAME] [--model NAME] [--effort LEVEL] [--unattended] [--answer-timeout SECONDS] [--turn-deadline SECONDS] [--max-tool-calls N] [--max-spend USD] [--home DIR]", docs: "programmatic-use.md", description: "Create an agent and bridge it as NDJSON" },
+    { usage: "vera stdio --attach <agent-id> [--home DIR]", description: "Bridge a live agent as NDJSON" },
+    { usage: "vera stdio --resume <session-id|path> [--home DIR]", description: "Resume and bridge a session as NDJSON" },
 ] as const;
 
 // Resolves to the repo's docs/ in a checkout and to the bundled docs/ in a release.

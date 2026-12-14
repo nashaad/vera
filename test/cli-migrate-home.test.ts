@@ -51,6 +51,10 @@ test("--help and migrate-home skip the unmigrated-home refuse", () => {
     expect(cliRequiresMigratedHome(["ls"])).toBe(true);
     expect(cliRequiresMigratedHome(["migrate-home"])).toBe(false);
     expect(cliRequiresMigratedHome(["--yes", "migrate-home"])).toBe(false);
+    expect(cliRequiresMigratedHome(["stdio"])).toBe(false);
+    expect(cliRequiresMigratedHome(["stdio", "--home", "/elsewhere"])).toBe(false);
+    expect(cliRequiresMigratedHome(["--yes", "stdio"])).toBe(false);
+    expect(cliRequiresMigratedHome(["-y", "stdio", "--home", "/elsewhere"])).toBe(false);
     expect(cliRequiresMigratedHome(["--help"])).toBe(false);
     expect(cliRequiresMigratedHome(["help"])).toBe(false);
     expect(cliRequiresMigratedHome(["ls", "--help"])).toBe(false);

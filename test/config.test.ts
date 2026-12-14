@@ -886,6 +886,42 @@ test("Vera config keeps an http model feed url and defaults it absent", () => {
         .toBe("https://example.test/vera-curated.json");
 });
 
+test("Vera config keeps a model prices url, accepts an empty one, and refuses a non-URL", () => {
+    const bare = temporaryConfigPath();
+    writeFileSync(bare, JSON.stringify({
+        schema_version: 1,
+        model: "anthropic/example-model",
+    }));
+    expect(loadVeraConfig({ path: bare }).model_prices_url).toBeUndefined();
+
+    const set = temporaryConfigPath();
+    writeFileSync(set, JSON.stringify({
+        schema_version: 1,
+        model: "anthropic/example-model",
+        model_prices_url: " https://example.test/api.json ",
+    }));
+    expect(loadVeraConfig({ path: set }).model_prices_url)
+        .toBe("https://example.test/api.json");
+
+    const off = temporaryConfigPath();
+    writeFileSync(off, JSON.stringify({
+        schema_version: 1,
+        model: "anthropic/example-model",
+        model_prices_url: "",
+    }));
+    expect(loadVeraConfig({ path: off }).model_prices_url).toBe("");
+
+    for (const url of ["not a url", "file:///etc/passwd", 7]) {
+        const path = temporaryConfigPath();
+        writeFileSync(path, JSON.stringify({
+            schema_version: 1,
+            model: "anthropic/example-model",
+            model_prices_url: url,
+        }));
+        expect(() => loadVeraConfig({ path })).toThrow();
+    }
+});
+
 test("Vera config rejects a model feed url that is not http", () => {
     for (const url of ["", "not a url", "file:///etc/passwd", 7]) {
         const path = temporaryConfigPath();

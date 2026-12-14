@@ -280,6 +280,8 @@ export async function createWithKind(reg: AgentRegistry, options: CreateRegister
             const readRoots = options.readRoots === undefined
                 ? inherited?.readRoots
                 : await resolveSessionReadRoots(options.readRoots);
+            const unattended = options.unattended ?? inherited?.unattended;
+            const limits = options.limits ?? inherited?.limits;
             ephemeralDirectory = options.ephemeral === true
                 ? await mkdtemp(join(tmpdir(), "vera-ephemeral-agent-"))
                 : undefined;
@@ -310,6 +312,8 @@ export async function createWithKind(reg: AgentRegistry, options: CreateRegister
                     ...(readRoots === undefined || readRoots.length === 0
                         ? {}
                         : { readRoots }),
+                    ...(unattended === undefined ? {} : { unattended }),
+                    ...(limits === undefined ? {} : { limits }),
                     // A root session records that its project role is known, so a
                     // resume does not ask the projects extension for it.
                     ...(options.projectRole !== undefined
@@ -339,6 +343,12 @@ export async function createWithKind(reg: AgentRegistry, options: CreateRegister
                 await store.appendApprovalMode(inherited.approvalMode);
                 if (inherited.modelSettings !== undefined) {
                     await store.appendModelSettings(inherited.modelSettings);
+                }
+                if (inherited.selectedAgent !== undefined) {
+                    await store.appendSelectedAgent(
+                        inherited.selectedAgent.name,
+                        inherited.selectedAgent,
+                    );
                 }
             }
             reg.requireOpen();
