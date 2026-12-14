@@ -709,7 +709,7 @@ export async function receiveAgentUpdates(rt: TuiRuntime): Promise<void> {
                     rt.settingsPicker = undefined;
                 }
                 if (rt.state.working) {
-                    rt.workingSince = Date.now();
+                    rt.workingSince = performance.now();
                     rt.phaseSince = rt.workingSince;
                     rt.quietSince = rt.workingSince;
                     rt.activity = "thinking";

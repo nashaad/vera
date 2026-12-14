@@ -35,6 +35,8 @@ that started the process. Each read replaces the result under the row, and
 Ctrl+T shows the newest result in full. An observed non-zero command exit shows
 a neutral `exit N` on the row and its group heading.
 Reasoning summary rows show the time spent on that phase while it is live.
+On macOS, the working timer and reasoning durations exclude time spent asleep.
+The working timer includes approval waits, unlike the finished turn's Worked for time.
 When a conversation is reopened, its saved summaries return without a duration.
 Ctrl+O shows or hides the readable reasoning text returned by the provider.
 

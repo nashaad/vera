@@ -211,9 +211,9 @@ export function routeVisibleAgentPrompt(rt: TuiRuntime, prompt: string, origin =
                     : beginTuiTurn(side.state.state, sideText, sideImages);
             } else if (!queueing) side.state.state = { ...side.state.state, working: true };
             if (!queueing) {
-                side.state.workingSince ??= Date.now();
+                side.state.workingSince ??= performance.now();
                 side.state.phaseSince ??= side.state.workingSince;
-                side.state.quietSince = Date.now();
+                side.state.quietSince = performance.now();
                 side.state.activity = "thinking";
             }
         }
@@ -227,9 +227,9 @@ export function routeVisibleAgentPrompt(rt: TuiRuntime, prompt: string, origin =
                     : beginTuiTurn(rt.state, mainText, mainImages);
             } else if (!queueing) rt.state = { ...rt.state, working: true };
             if (!queueing) {
-                rt.workingSince ??= Date.now();
+                rt.workingSince ??= performance.now();
                 rt.phaseSince ??= rt.workingSince;
-                rt.quietSince = Date.now();
+                rt.quietSince = performance.now();
                 rt.activity = "thinking";
             }
             adoptFallbackSessionTitle(rt, mainText);

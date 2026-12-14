@@ -115,12 +115,12 @@ export function applyBackgroundAgents(rt: TuiRuntime,
 export function observeActivity(rt: TuiRuntime, update: AgentUpdate): void {
     if (update.type === "status" && update.state === "working") {
         // Only a delivery turn sends this; the previous turn's start can still be set.
-        rt.workingSince = Date.now();
+        rt.workingSince = performance.now();
         rt.phaseSince = rt.workingSince;
         rt.quietSince = rt.phaseSince;
         rt.activity = "thinking";
     } else if (update.type === "status" && update.state === "waiting") {
-        rt.workingSince ??= Date.now();
+        rt.workingSince ??= performance.now();
         rt.phaseSince = undefined;
         rt.quietSince = undefined;
         rt.activity = "waiting";
@@ -132,11 +132,11 @@ export function observeActivity(rt: TuiRuntime, update: AgentUpdate): void {
         rt.activity = "ready";
         rt.reasoning = false;
     } else if (update.type === "model_activity") {
-        rt.workingSince ??= Date.now();
+        rt.workingSince ??= performance.now();
         if (update.replacesPartialAttempt === true) {
             rt.phaseSince = undefined;
         }
-        rt.quietSince = Date.now();
+        rt.quietSince = performance.now();
         rt.activity = `retrying ${update.model}`;
         rt.reasoning = false;
     } else if (
@@ -144,32 +144,32 @@ export function observeActivity(rt: TuiRuntime, update: AgentUpdate): void {
         && update.phase === "started"
         && update.trigger === "automatic"
     ) {
-        rt.workingSince ??= Date.now();
+        rt.workingSince ??= performance.now();
     } else if (update.type === "user_prompt") {
-        rt.workingSince ??= Date.now();
-        rt.phaseSince = Date.now();
+        rt.workingSince ??= performance.now();
+        rt.phaseSince = performance.now();
         rt.quietSince = rt.phaseSince;
         rt.activity = "thinking";
         rt.reasoning = false;
     } else if (update.type === "assistant_thinking") {
-        rt.workingSince ??= Date.now();
-        rt.phaseSince ??= Date.now();
+        rt.workingSince ??= performance.now();
+        rt.phaseSince ??= performance.now();
         rt.activity = "thinking";
         rt.reasoning = true;
     } else if (update.type === "assistant_delta") {
         finishThoughtPhase(rt);
-        rt.workingSince ??= Date.now();
+        rt.workingSince ??= performance.now();
         rt.activity = "responding";
         rt.reasoning = false;
     } else if (update.type === "tool_started") {
         finishThoughtPhase(rt);
-        rt.workingSince ??= Date.now();
+        rt.workingSince ??= performance.now();
         rt.activity = `running ${update.tool}`;
         rt.reasoning = false;
     } else if (update.type === "tool_finished") {
         rt.activity = "thinking";
         rt.reasoning = false;
-        rt.phaseSince = Date.now();
+        rt.phaseSince = performance.now();
         rt.quietSince = rt.phaseSince;
     } else if (
         update.type === "turn_finished"
@@ -187,7 +187,7 @@ export function finishThoughtPhase(rt: TuiRuntime): void {
         rt.state = dropTuiThinking(rt.state);
         return;
     }
-    const seconds = Math.max(0, Date.now() - rt.phaseSince) / 1_000;
+    const seconds = Math.max(0, performance.now() - rt.phaseSince) / 1_000;
     if ((rt.state.pendingThinking ?? "").trim().length > 0) {
         rt.turnMeter = meterThought(rt.turnMeter, rt.workingSince, seconds * 1_000);
     }
@@ -201,7 +201,7 @@ export function elapsedWorkingTime(rt: TuiRuntime): string {
     }
     const elapsedSeconds = Math.max(
         0,
-        Math.floor((Date.now() - rt.workingSince) / 1_000),
+        Math.floor((performance.now() - rt.workingSince) / 1_000),
     );
     const minutes = Math.floor(elapsedSeconds / 60);
     const seconds = elapsedSeconds % 60;
@@ -213,7 +213,7 @@ export function elapsedWorkingTime(rt: TuiRuntime): string {
 // Meter segments drop from the end first, so the interrupt hint always fits.
 export function workingLineText(rt: TuiRuntime, columns: number): string {
     const liveThoughtMs = rt.reasoning && rt.phaseSince !== undefined
-        ? Date.now() - rt.phaseSince
+        ? performance.now() - rt.phaseSince
         : 0;
     const segments = turnMeterSegments(rt.turnMeter, rt.workingSince, liveThoughtMs);
     for (let kept = segments.length; kept >= 0; kept -= 1) {

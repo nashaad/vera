@@ -29,7 +29,7 @@ export class TuiAgentPaneState {
     reasoning = false;
     abortRequested = false;
 
-    apply(update: AgentUpdate, now: number = Date.now()): void {
+    apply(update: AgentUpdate, now: number = performance.now()): void {
         if (update.type === "history") {
             resetHistoryPagingState(this.historyPaging, true);
             this.state = setEarlierHistoryStatus(this.state, undefined);
@@ -68,7 +68,7 @@ export class TuiAgentPaneState {
         };
     }
 
-    elapsedWorkingTime(now: number = Date.now()): string {
+    elapsedWorkingTime(now: number = performance.now()): string {
         if (this.workingSince === undefined) {
             return "0s";
         }

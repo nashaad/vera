@@ -1470,9 +1470,9 @@ export function submitPrompt(rt: TuiRuntime,
                     rt.state = { ...rt.state, working: true };
                 }
                 adoptFallbackSessionTitle(rt, prompt);
-                rt.workingSince ??= Date.now();
+                rt.workingSince ??= performance.now();
                 rt.phaseSince = rt.workingSince;
-                rt.quietSince = Date.now();
+                rt.quietSince = performance.now();
                 rt.activity = "thinking";
             }
             renderState(rt);
@@ -1509,9 +1509,9 @@ export function submitPrompt(rt: TuiRuntime,
                 rt.state = { ...rt.state, working: true };
             }
             adoptFallbackSessionTitle(rt, prompt, injectedPrefix);
-            rt.workingSince ??= Date.now();
+            rt.workingSince ??= performance.now();
             rt.phaseSince ??= rt.workingSince;
-            rt.quietSince = Date.now();
+            rt.quietSince = performance.now();
             rt.activity = "thinking";
         }
         renderState(rt);

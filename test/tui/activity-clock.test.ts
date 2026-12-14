@@ -1,4 +1,4 @@
-import { afterEach, expect, test, setSystemTime } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { tuiActivityKind } from "../../clients/tui/activity-bar.ts";
 import type { TuiRuntime } from "../../clients/tui/main/runtime.ts";
@@ -7,8 +7,11 @@ import { applyAgentUpdate, createTuiState } from "../../clients/tui/state.ts";
 import { EMPTY_TURN_METER } from "../../clients/tui/turn-meter.ts";
 import type { AgentUpdate } from "../../src/engine/protocol.ts";
 
+let now = 0;
+const clock = spyOn(performance, "now").mockImplementation(() => now);
+afterAll(() => clock.mockRestore());
 afterEach(() => {
-    setSystemTime();
+    now = 0;
 });
 
 function runtime(): TuiRuntime {
@@ -25,7 +28,7 @@ function runtime(): TuiRuntime {
 }
 
 function at(rt: TuiRuntime, nowMs: number, update: AgentUpdate): void {
-    setSystemTime(new Date(nowMs));
+    now = nowMs;
     observeActivity(rt, update);
     rt.state = applyAgentUpdate(rt.state, update);
 }

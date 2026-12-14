@@ -311,7 +311,7 @@ export function handleSidebarAgentUpdate(rt: TuiRuntime,
             pane.state.state = beginNextQueuedTuiTurn(pane.state.state);
         }
         if (pane.state.state.working) {
-            pane.state.workingSince = Date.now();
+            pane.state.workingSince = performance.now();
             pane.state.phaseSince = pane.state.workingSince;
             pane.state.quietSince = pane.state.workingSince;
             pane.state.activity = "thinking";

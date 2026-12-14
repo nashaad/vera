@@ -487,7 +487,7 @@ export function receiveSkillInvocation(rt: TuiRuntime,
         : beginTuiTurn(rt.state, update.prompt);
     adoptFallbackSessionTitle(rt, update.prompt);
     if (!update.queued && rt.workingSince === undefined) {
-        rt.workingSince = Date.now();
+        rt.workingSince = performance.now();
         rt.phaseSince = rt.workingSince;
         rt.quietSince = rt.workingSince;
         rt.activity = "thinking";

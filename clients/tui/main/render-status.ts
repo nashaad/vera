@@ -515,7 +515,7 @@ function activityBarChunks(
 ): TuiStatusChunk[] {
     if (stopping || !working || isWorkerFreeClient(rt.client)) return [];
     const now = Date.now();
-    const quietMs = quietSince === undefined ? 0 : Math.max(0, now - quietSince);
+    const quietMs = quietSince === undefined ? 0 : Math.max(0, performance.now() - quietSince);
     const kind = tuiActivityKind(activity, reasoning, quietMs);
     const cells = renderTuiActivityBar(kind, animationLevelNow(rt), now, { active: TUI_ACCENT, dim: TUI_ELEMENT });
     return cells.map((cell): TuiStatusChunk => ({ text: cell.glyph, tone: "accent", color: cell.color }));
