@@ -1331,6 +1331,7 @@ export class AgentRegistry {
                     && store.header.writeRoots === undefined
                     && store.header.readRoots === undefined
                     && store.header.unattended === undefined
+                    && store.header.limits === undefined
                 ? {}
                 : {
                     sessionMetadata: {
@@ -1349,6 +1350,9 @@ export class AgentRegistry {
                         ...(store.header.unattended === undefined
                             ? {}
                             : { unattended: store.header.unattended }),
+                        ...(store.header.limits === undefined
+                            ? {}
+                            : { limits: store.header.limits }),
                     },
                 }),
             ...(this.options.readPool === undefined

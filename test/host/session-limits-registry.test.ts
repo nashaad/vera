@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,7 +7,7 @@ import type { AgentUpdate } from "../../src/engine/protocol.ts";
 import { AgentRegistry } from "../../src/host/agent-registry.ts";
 import type { ResidentAgent } from "../../src/host/resident-agent.ts";
 import { emptyUsage, type AssistantMessage, type ModelAdapter } from "../../src/model/types.ts";
-import { readSessionHeader } from "../../src/store/session-store.ts";
+import { defaultSessionDirectory, readSessionHeader } from "../../src/store/session-store.ts";
 import type { SessionLimits } from "../../src/store/session-limits.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
 
@@ -138,6 +138,24 @@ test("@core a foreground subagent's calls and spend count toward its parent", as
         const attachment = (await create({ maxToolCalls: 10 })).attach();
         const { finished } = await turn(attachment, "Send a hand.");
         expect(finished.limits).toEqual({ toolCalls: 2, spendUsd: 0.4, unpricedCalls: 0 });
+    });
+});
+
+test("@core a foreground subagent's session keeps the limits when it is resumed", async () => {
+    const parent = [calls(["subagent"], { description: "Count the gold" }), say("Three."), say("Three coins.")];
+    const resumed = [calls(["read", "read", "read"], { path: "gold.txt" }), say("never sent")];
+    await withRegistry((index) => new FauxAdapter(index === 0 ? parent : resumed), async (registry, _root, create) => {
+        await turn((await create({ maxToolCalls: 2 })).attach(), "Send a hand.");
+        const directory = defaultSessionDirectory();
+        const files = (await readdir(directory)).filter((name) => name.endsWith(".jsonl"));
+        expect(files).toHaveLength(1);
+        const sessionPath = join(directory, files[0]!);
+        expect((await readSessionHeader(sessionPath)).limits).toEqual({ maxToolCalls: 2 });
+
+        const child = (await registry.resume({ sessionPath })).attach();
+        const { finished, updates } = await turn(child, "Count it three times.");
+        expect(finished.limits).toMatchObject({ toolCalls: 0, reached: "max_tool_calls" });
+        expect(JSON.stringify(updates)).not.toContain("three coins");
     });
 });
 
