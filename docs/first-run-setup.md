@@ -17,9 +17,15 @@ list.
 Open the same window later from Settings > Providers or the Models browser. A
 provider setup request can open it from the conversation. Settings > Providers
 lists connected providers and connections to add. Each connected row has a
-switch and a `⋯` menu with **Refresh models**, **Edit key** and **Forget**. Settings >
-Models searches and refreshes connected catalogs and controls which models appear
-in the model picker.
+switch and a `⋯` menu with **Refresh models** when Vera can refresh that
+provider, **Edit key** and **Forget**. A refresh shows that it is running in the
+row, then **Models refreshed. 9 models.** or the failure. Settings > Models
+searches connected catalogs and controls which models appear in the model
+picker. A **Refresh all** button beside the provider select refreshes every
+enabled refreshable provider and is hidden when none can be refreshed. A
+selected model's details offer **Refresh provider** for that model's provider
+when it can be refreshed and is on, and the page reports progress, a model
+count or failures.
 
 In the terminal, open **Configure providers** from Ctrl+P to add a connection, refresh its
 models, or change its credentials. You can also choose **Connect a provider**

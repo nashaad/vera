@@ -96,6 +96,7 @@ export function ProvidersSection() {
                 <ProviderCards
                     bridge={bridge}
                     providers={state.data.providers}
+                    refreshableProviders={state.data.settings.refreshableProviders}
                     runningProvider={state.data.settings.provider}
                     modelCounts={modelCounts}
                     onConnect={(provider) => setWizard({ provider, custom: false, replace: false })}

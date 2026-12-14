@@ -1526,8 +1526,8 @@ has the full name and the provider. It opens a menu:
   starts open and the others start closed. A group shows its first five models,
   then `Show all N in Settings ›`, where N is the number Settings shows for
   that provider, which opens Settings > Models filtered to that provider. A
-  heading has no refresh control; refresh a provider from its row menu in
-  Settings > Providers.
+  heading has no refresh control; refresh a provider from Settings > Models or
+  its row menu in Settings > Providers.
 - A divider line separates Recent from Recommended and Recommended from
   Providers, so the three blocks read as separate.
 - Every row is one 36-pixel line and ends with the same slots: the
@@ -1589,10 +1589,22 @@ Settings > Models has four tabs, in this order: `All models`, `Favorites`,
   in a picker updates this list. The title row has `Models` on the left and
   `+ Add provider` on the right. Under the tabs, one controls row holds the
   search box, a compact provider select that reads `Any provider` until one is
-  picked, and a `Hide not offered` checkbox; it wraps only when the section is
-  narrow. Search, the provider select and `Hide not offered` narrow the list.
-  Select a row to see its details, add or remove it from favorites, or use
-  `Probe it` to send a short test request. `Use in chat`, double-clicking a row
+  picked, a `Refresh all` button, and a `Hide not offered` checkbox; it wraps
+  only when the section is narrow. Search, the provider select and `Hide not
+  offered` narrow the list. `Refresh all` refreshes every enabled refreshable
+  provider and is hidden when none can be refreshed. A selected model's
+  details include `Refresh provider`, which refreshes only that model's
+  provider; its title names the provider, and it is hidden when that provider
+  cannot be refreshed or is off, while staying available on a model marked not
+  offered now. Both buttons are disabled while the Models page runs a refresh.
+  A status line directly under the controls row names the provider being
+  refreshed; when the details are a popover, the message shows inside the
+  panel instead. When the refresh finishes, it says `Models refreshed. 9
+  models.`; a failure shows in the error style, with `Refresh failed.` and the
+  provider's reason, and a mixed `Refresh all` run names what refreshed too, as
+  `Refreshed 3 providers. failprov: <reason>`. Each refreshed provider reloads
+  the list. Select a row to see its details, add or remove it from favorites,
+  refresh its provider, or use `Probe it` to send a short test request. `Use in chat`, double-clicking a row
   or pressing Enter returns to the current chat and switches its model.
   Without a current chat, `Use in chat` opens New Chat with that model
   selected. `Use in chat` also sits at the end of the name row, so it never
@@ -1674,9 +1686,13 @@ provider's logo in a 36-pixel tile, its name and a muted line with its kind, mod
 this chat uses it, and `Off` when it is switched off. A switch on the right
 turns the provider off or on; turning it off keeps its setup but stops new use,
 and a session already running on its models finishes. The `⋯` menu offers
-`Refresh models`, `Edit key` and `Forget`; `Forget` asks first, then removes
-the provider's saved connection and what Vera learned about its models. The
-add list uses full-width rows with `+ Connect`, then `and N more` when some
+`Refresh models` when Vera can refresh that provider's model list, then `Edit
+key` and `Forget`; a provider whose models ship with Vera leaves `Refresh
+models` out. `Forget` asks first, then removes the provider's saved connection
+and what Vera learned about its models. A refresh shows `Refreshing models…` in
+the row, then `Models refreshed. 9 models.` or the host's failure in the error
+style. `A refresh is already running.` clears from the row when that refresh
+ends. The add list uses full-width rows with `+ Connect`, then `and N more` when some
 are hidden.
 Select an available provider or `Custom provider` to connect with a key or
 browser sign-in. Choose a model and select `Check and use` to check it and make
