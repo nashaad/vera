@@ -88,7 +88,10 @@ function chargeFor(message: AssistantMessage, request: ModelRequest, options: Me
         { provider: options.provider, model: request.model, timestamp: new Date().toISOString(), usage },
         options.prices?.listed(options.provider, request.model, usage.inputTokens),
     );
-    const unpriced = price.kind === "unpriced" && (usage.inputTokens > 0 || usage.outputTokens > 0);
+    const measured = usage.inputTokens > 0 || usage.outputTokens > 0;
+    const completed = message.stopReason !== "error" && message.stopReason !== "aborted";
+    // A completed reply without usage has no price, even when its model has a listed rate.
+    const unpriced = measured ? price.kind === "unpriced" : completed && price.kind !== "reported";
     return { toolCalls, spendUsd: Math.max(0, price.usd), unpricedCalls: unpriced ? 1 : 0 };
 }
 

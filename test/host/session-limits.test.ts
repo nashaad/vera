@@ -155,3 +155,20 @@ test("a nested subagent's use reaches every session above it", async () => {
     await leaf.charge(charge(1));
     expect([top, middle, leaf].map((meter) => meter.facts().reached)).toEqual(Array(3).fill("max_tool_calls"));
 });
+
+test("@core a completed reply without usage is unpriced, and a failed one is not counted", async () => {
+    const prices: ModelPriceSource = { ready: async () => {}, listed: () => ({ input: 1, output: 2 }) };
+    const withoutUsage = (cost?: number): AssistantMessage => ({
+        ...reply(0), usage: { ...emptyUsage(), ...(cost === undefined ? {} : { cost }) },
+    });
+    const { meter } = meterFor({ maxSpendUsd: 1 });
+    const inner = new FauxAdapter([
+        withoutUsage(), withoutUsage(0), { ...withoutUsage(), stopReason: "error", errorMessage: "offline" },
+    ]);
+    const adapter = meteredAdapter(inner, { provider: "stub", meter, prices, runsTools: true });
+    await ask(adapter);
+    expect(meter.facts()).toEqual({ toolCalls: 0, spendUsd: 0, unpricedCalls: 1 });
+    await ask(adapter);
+    await ask(adapter);
+    expect(meter.facts()).toEqual({ toolCalls: 0, spendUsd: 0, unpricedCalls: 1 });
+});

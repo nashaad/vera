@@ -234,8 +234,9 @@ Once a total is reached, later prompts are refused. A new session is needed.
 Spend uses the cost the provider reports, then Vera's own rates, then the list
 price from the address in `model_prices_url`. That setting defaults to models.dev,
 and an empty string turns the fetch off. The result is an estimate, not a bill.
-A call with no known price never stops the session. It is counted in
-`unpricedCalls` and adds nothing to the spend.
+A call with no known price, or whose provider reports neither usage nor cost,
+never stops the session. It is counted in `unpricedCalls` and adds nothing to
+the spend.
 
 `turn_finished` carries a `limits` object for a session created with limits:
 
