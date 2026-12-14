@@ -1,3 +1,4 @@
+import { retryStatus } from "../../../shared/retry-status.ts";
 import { CHAT_FOLDER_LABEL } from "../protocol/sessionGroups.ts";
 import type { ActiveSession } from "../session/activeSession.ts";
 import { tokenCount } from "../session/notices.ts";
@@ -5,7 +6,7 @@ import type { ContextState } from "../session/model.ts";
 import type { ModelSettings } from "../models/settings.ts";
 import { phaseLabel, type UiState } from "../state/connection.ts";
 
-export type DiagnosticSection = "Session" | "Host";
+export type DiagnosticSection = "Session" | "Model" | "Host";
 
 export interface DiagnosticFact {
     readonly section: DiagnosticSection;
@@ -26,7 +27,8 @@ export function diagnosticFacts(
     platform: string,
 ): readonly DiagnosticFact[] {
     const sessionFacts = session === undefined ? [] : sessionSection(session);
-    return [...sessionFacts, ...hostSection(connection, platform)];
+    const modelFacts = session?.watch.retry === undefined ? [] : retrySection(session.watch.retry);
+    return [...sessionFacts, ...modelFacts, ...hostSection(connection, platform)];
 }
 
 // One `label: value` line per fact, for the clipboard.
@@ -49,6 +51,18 @@ function sessionSection(session: DiagnosticSession): readonly DiagnosticFact[] {
         fact("Session", "Open requests", String(watch.requests.length)),
         fact("Session", "Loaded blocks", String(watch.history.length + watch.live.length)),
     ];
+}
+
+function retrySection(retry: NonNullable<DiagnosticSession["watch"]["retry"]>): readonly DiagnosticFact[] {
+    const status = retryStatus(retry, Date.now());
+    const facts = [
+        fact("Model", "Request", `${status.state === "waiting" ? "Retry" : "Attempt"} ${status.attempt} of ${status.maxAttempts}`),
+        fact("Model", "Last failure", status.failure),
+    ];
+    if (status.state === "waiting" && retry.retryAt !== undefined) {
+        facts.push(fact("Model", "Next attempt", new Date(retry.retryAt).toLocaleTimeString(undefined, { hour12: false })));
+    }
+    return facts;
 }
 
 function hostSection(connection: UiState, platform: string): readonly DiagnosticFact[] {

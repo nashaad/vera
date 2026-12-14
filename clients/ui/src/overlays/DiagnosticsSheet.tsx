@@ -11,7 +11,7 @@ export interface DiagnosticsSheetProps {
     readonly onClose: () => void;
 }
 
-const SECTIONS: readonly DiagnosticSection[] = ["Session", "Host"];
+const SECTIONS: readonly DiagnosticSection[] = ["Session", "Model", "Host"];
 
 export function DiagnosticsSheet({ onClose }: DiagnosticsSheetProps) {
     const { connection } = useViewEnvironment();

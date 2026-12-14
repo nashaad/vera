@@ -493,8 +493,10 @@ Escape closes only the dialog on top.
   and a session that cannot be renamed, and the sheet says which.
 - Session Diagnostics lists the open session's facts (id, title, folder, model,
   queued prompts, open requests; a chat's folder reads `Chat`) and the host's (connection, process id, build,
-  protocol, home, platform). Copy puts them on the clipboard as text. The
-  session menu opens it for the session on screen.
+  protocol, home, platform). During a retry it also shows the attempt, last
+  failure and, while waiting, the next attempt's local time. Copy puts the
+  facts on the clipboard as text. The session menu opens it for the session on
+  screen.
 - Check Vera's Health checks the connection, the protocol version, the session
   list, extensions and providers from what this window knows, with Run again.
   For a full check it suggests `vera doctor` in a terminal and copies it.
