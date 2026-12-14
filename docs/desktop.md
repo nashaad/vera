@@ -1561,10 +1561,11 @@ model its provider no longer offers stays in Recent, and its number says why
 instead of picking it.
 
 Picking a model in a session switches it and makes it the default for new
-sessions. A switch made while a turn runs applies when the turn ends, and the
-pill says `after this turn` until then. When Vera refuses the switch, the pill
-says so. On New Chat the pick applies to the new session only; if Vera cannot
-start the session on it, the message stays in the box with a line saying why.
+sessions. A switch made while a turn runs applies from that turn's next model
+request; a reply already streaming finishes on the model it started with. When
+Vera refuses the switch, the pill says so. On New Chat the pick applies to the
+new session only; if Vera cannot start the session on it, the message stays in
+the box with a line saying why.
 
 The effort pill next to it shows the effort level and is hidden when the model
 has only one. It opens a small popover with the current level's name at the
