@@ -104,6 +104,7 @@ export function discoveryQuery(db: Database, input: Record<string, unknown>) {
                 ? "v.similarity DESC,d.id"
                 : "bm25(notes_fts,8,1),d.id"
             : ordering[sort];
+    const pinned = input.pinned === true;
     const rows = db
         .query<DiscoveryNote, (string | number)[]>(
             `
@@ -111,11 +112,15 @@ export function discoveryQuery(db: Database, input: Record<string, unknown>) {
             d.updated_at AS updatedAt,d.deleted_at AS deletedAt,
             ${matched ? "snippet(notes_fts,-1,'⟦','⟧','…',16)" : "substr(d.text,1,125)"} AS snippet,
             (SELECT folder FROM note_membership WHERE doc=d.id) AS folder
+            ${pinned ? ",EXISTS(SELECT 1 FROM note_pins p WHERE p.kind='note' AND p.id=d.id) AS pinned" : ""}
         FROM documents d ${vector ? "JOIN (" + vectorCandidates + ") v ON v.doc=d.id" : matched ? "JOIN notes_fts ON notes_fts.rowid=d.seq" : ""}
         WHERE ${conditions.join(" AND ")} ORDER BY ${order} LIMIT 51 OFFSET ?`,
         )
         .all(...bindings, offset);
     const notes = rows.slice(0, 50);
+    if (pinned) {
+        for (const note of notes) note.pinned = (note.pinned as unknown as number) === 1;
+    }
     if (input.paths === true) {
         const paths = new Map<string, string>();
         for (const note of notes) {
