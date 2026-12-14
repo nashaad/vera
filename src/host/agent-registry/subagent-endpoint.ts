@@ -4,8 +4,9 @@ import type { AgentRegistry } from "../agent-registry.ts";
 import { recordDeliveryAndNotify } from "../delivery-notifier.ts";
 import type { SessionTotalLimit } from "../../store/session-limits.ts";
 import type { LimitCharge } from "../session-limits.ts";
-import type { ParentDeliveryOutcome } from "./subagent-services.ts";
+import type { ChildApprovalRelayOutcome, ChildToolApprovalSettlement, ParentDeliveryOutcome } from "./subagent-services.ts";
 import { relayChildToolApproval } from "./subagent.ts";
+import { isDirectAsyncChild } from "./child-ownership.ts";
 
 export async function notifyParent(reg: AgentRegistry, parentId: string, delivery: PendingDelivery): Promise<boolean> {
     const parent = reg.agents.get(parentId);
@@ -42,7 +43,18 @@ export async function completionFailure(reg: AgentRegistry, parentId: string, de
     });
 }
 
-export async function childApproval(reg: AgentRegistry, parentId: string, update: ToolApprovalUiRequestUpdate, childId: string, task: string): Promise<"allow_once" | "deny"> {
+export async function settleChildToolApproval(reg: AgentRegistry, parentId: string, childId: string, input: ChildToolApprovalSettlement): Promise<boolean> {
+    const entry = reg.agents.get(childId);
+    if (entry === undefined || entry.agent.closed || entry.agent.failed
+        || !isDirectAsyncChild(parentId, entry.kind, entry.parentId)) return false;
+    if (entry.workerOwnerRouter?.settleToolApproval(input.requestId, input.result) === true) return true;
+    if (entry.worker !== undefined) return entry.worker.settleToolApproval(input);
+    return entry.inbound?.settleToolApproval(input.requestId, input.result) ?? false;
+}
+
+export async function childApproval(reg: AgentRegistry, parentId: string, update: ToolApprovalUiRequestUpdate, childId: string, task: string, signal?: AbortSignal): Promise<ChildApprovalRelayOutcome> {
     const parent = reg.agents.get(parentId);
-    return parent === undefined ? "deny" : relayChildToolApproval(reg, parent, update, childId, task);
+    return parent === undefined
+        ? { decision: "deny", timedOut: false }
+        : relayChildToolApproval(reg, parent, update, childId, task, signal);
 }

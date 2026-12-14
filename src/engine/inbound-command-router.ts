@@ -14,6 +14,7 @@ import type {
     ConfigurationRequiredUiResponse,
     EngineEventBus,
     PoolAdmissionVerdict,
+    ToolApprovalDenyCause,
     ToolApprovalUiResponse,
     UserQuestionChoice,
     UserQuestionUiRequest,
@@ -136,6 +137,7 @@ function outsideWorkspace(path: string | undefined, workspace: string | undefine
 export interface ToolApprovalOptions {
     readonly timeoutMs: number;
     readonly signal?: AbortSignal;
+    readonly onRequestId?: (requestId: string) => void;
     readonly sourceAgentId?: string;
     readonly sourceTask?: string;
     readonly permissionGrants?: readonly PermissionGrantProposal[];
@@ -153,13 +155,22 @@ export interface ToolApprovalOptions {
     readonly chat?: boolean;
 }
 
+export interface ParentApprovalAnswer {
+    readonly sessionId: string;
+    readonly requestId: string;
+    readonly decision: "allow_once" | "deny";
+}
+
 export interface ToolApprovalAllowed {
     readonly behavior: "allow";
+    readonly parentApprovalAnswer?: ParentApprovalAnswer;
 }
 
 export interface ToolApprovalDenied {
     readonly behavior: "deny";
+    readonly parentApprovalAnswer?: ParentApprovalAnswer;
     readonly reason: string;
+    readonly cause?: ToolApprovalDenyCause;
     /** What the person typed with the denial, already normalized. */
     readonly notes?: string;
 }
@@ -176,6 +187,7 @@ interface PendingApproval {
     readonly restrictedChoices?: true;
     readonly allowNotes?: false;
     readonly pendingLimitKey?: string;
+    standingGrantWrite?: boolean;
 }
 
 export interface UserQuestionOptions {
@@ -787,7 +799,13 @@ export class InboundCommandRouter {
         this.signalTurnAvailable();
     }
 
-    private releaseQueuedPrompts(mode: "one" | "all"): void {
+    private releaseQueuedPrompts(mode: "one" | "all", ifHeld = false): void {
+        if (ifHeld && (
+            this.queuedDirectAbortId !== undefined
+            || this.queuedDirectFollowUp !== undefined
+            || (this.release !== undefined && this.release.mode !== "direct")
+            || (this.release?.mode === "direct" && this.activeTurn === undefined)
+        )) return;
         if (
             this.queuedDirectFollowUp?.mode === "one"
             || this.queuedDirectFollowUp?.mode === "all"
@@ -807,6 +825,7 @@ export class InboundCommandRouter {
                 : []
         );
         if (promptIndices.length === 0) {
+            if (ifHeld) return;
             this.events.emit({
                 type: "notice",
                 key: "queue_release_empty",
@@ -838,7 +857,7 @@ export class InboundCommandRouter {
         this.release = this.newRelease(mode, boundary);
         this.resumeAfterAbort = false;
         this.emitPromptQueue();
-        if (this.activeTurn !== undefined) {
+        if (!ifHeld && this.activeTurn !== undefined) {
             this.events.emit({ type: "abort_requested" });
             this.activeTurn.abort(new TurnSteeredError());
         }
@@ -1250,6 +1269,21 @@ export class InboundCommandRouter {
             || this.pendingConfigurations.has(requestId);
     }
 
+    settleToolApproval(requestId: string, result: ToolApprovalResult): boolean {
+        const pending = this.pendingApprovals.get(requestId);
+        if (pending === undefined || pending.standingGrantWrite === true) return false;
+        this.pendingApprovals.delete(requestId);
+        this.events.emit({
+            type: "ui_response",
+            requestId,
+            response: result.behavior === "allow"
+                ? { type: "tool_approval", decision: "allow_once" }
+                : { type: "tool_approval", decision: "deny", ...(result.notes === undefined ? {} : { notes: result.notes }) },
+        });
+        this.completeApproval(requestId, pending, result);
+        return true;
+    }
+
     requestToolApproval(
         toolCall: HookToolCall,
         reason: string,
@@ -1284,6 +1318,7 @@ export class InboundCommandRouter {
                 this.finishApproval(requestId, {
                     behavior: "deny",
                     reason: "Tool approval timed out.",
+                    cause: "timeout",
                 });
             }, options.timeoutMs);
             const turnClock = this.pauseActiveTurnClock();
@@ -1352,6 +1387,11 @@ export class InboundCommandRouter {
                 ...(options.chat === true ? { chat: true as const } : {}),
             },
         });
+        try {
+            options.onRequestId?.(requestId);
+        } catch {
+            this.finishApproval(requestId, noClientDenial());
+        }
         return result;
     }
 
@@ -1556,7 +1596,7 @@ export class InboundCommandRouter {
                 }
 
                 if (command.type === "release_queued_prompts") {
-                    this.releaseQueuedPrompts(command.mode);
+                    this.releaseQueuedPrompts(command.mode, command.ifHeld);
                     continue;
                 }
 
@@ -2566,6 +2606,9 @@ export class InboundCommandRouter {
             ) {
                 return;
             }
+            if (decision === "allow_similar" || decision === "allow_always") {
+                pending.standingGrantWrite = true;
+            }
             if (decision === "allow_similar") {
                 try {
                     await this.options.addPermissionGrants!(
@@ -2595,6 +2638,7 @@ export class InboundCommandRouter {
                     return;
                 }
             }
+            pending.standingGrantWrite = true;
             this.events.emit({
                 type: "ui_response",
                 requestId: command.requestId,
@@ -2636,12 +2680,20 @@ export class InboundCommandRouter {
             return;
         }
         this.pendingApprovals.delete(requestId);
+        this.completeApproval(requestId, pending, result);
+    }
+
+    private completeApproval(requestId: string, pending: PendingApproval, result: ToolApprovalResult): void {
         pending.turnClock?.resume();
         clearTimeout(pending.timer);
         if (pending.signal !== undefined && pending.onAbort !== undefined) {
             pending.signal.removeEventListener("abort", pending.onAbort);
         }
-        this.events.emit({ type: "ui_request_closed", requestId });
+        this.events.emit({
+            type: "ui_request_closed",
+            requestId,
+            ...(result.behavior === "deny" && result.cause !== undefined ? { cause: result.cause } : {}),
+        });
         pending.resolve(result);
     }
 
@@ -2877,12 +2929,13 @@ function questionResult(
 }
 
 function abortedDenial(): ToolApprovalDenied {
-    return { behavior: "deny", reason: "Tool approval was cancelled." };
+    return { behavior: "deny", reason: "Tool approval was cancelled.", cause: "cancelled" };
 }
 
 function noClientDenial(): ToolApprovalDenied {
     return {
         behavior: "deny",
         reason: "No client is available to approve this tool.",
+        cause: "no_client",
     };
 }

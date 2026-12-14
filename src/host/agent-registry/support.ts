@@ -622,6 +622,21 @@ export function entryStatus(entry: RegisteredAgentEntry): RegisteredAgentStatus 
 /** Unattached idle leftovers stay live this long, then the host parks them. */
 export const LIVE_IDLE_WINDOW_MS = 10 * 60 * 1_000;
 
+export function parentMayAllowChildApproval(parent: RegisteredAgentEntry, request: ToolApprovalUiRequestUpdate["request"]): boolean {
+    return parent.allowChildApprovals === true
+        && request.restrictedChoices !== true
+        && request.review?.decision !== "deny";
+}
+
+export function asyncChildStatus(entry: RegisteredAgentEntry, interrupted = false): "idle" | "working" | "waiting" | "finished" | "failed" | "interrupted" | "unavailable" {
+    if (entry.agent.closed) return "unavailable";
+    if (entry.agent.failed || entry.failure !== undefined) return "failed";
+    if (entry.agent.status !== "idle") return entry.agent.status;
+    if (entry.pendingAsyncTurns) return "idle";
+    if (entry.interrupted ?? interrupted) return "interrupted";
+    return entry.completed ? "finished" : "idle";
+}
+
 export function entryIsLive(entry: RegisteredAgentEntry): boolean {
     return !entry.agent.closed
         && !entry.agent.failed
@@ -914,9 +929,14 @@ export interface RegisteredAgentEntry {
     // Set while a stop cut holds the in-process turn; cleared once its turn has ended.
     cutReason?: string;
     completed: boolean;
+    interrupted?: boolean;
+    allowChildApprovals?: boolean;
     pendingAsyncTurns: number;
     resumeAsyncQueueOnMessage?: boolean;
+    interruptPending?: boolean;
+    followupAfterInterrupt?: boolean;
     pendingCompletionDeliveries: number;
+    completionDeliveryTail?: Promise<void>;
     completionSequence: number;
     failure?: unknown;
     closeFailure?: unknown;

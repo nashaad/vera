@@ -30,12 +30,18 @@ function endpoint(sessions: Map<string, RoutedSession>): SessionEndpoint {
         peerSend: async () => { throw new Error("unused"); },
         peerLabel: async () => undefined,
         messageSubagent: async () => { throw new Error("unused"); },
+        readSubagent: async () => { throw new Error("unused"); },
+        answerSubagent: async () => { throw new Error("unused"); },
+        listSubagents: async () => ({ children: [], nextCursor: null, total: 0 }),
+        interruptSubagent: async () => { throw new Error("unused"); },
         closeSubagent: async () => ({ status: "not_found" }),
         notifyParent: async () => false,
         chargeParent: async () => undefined,
         deliverCompletion: async () => "unavailable",
         completionFailure: async () => {},
-        childApproval: async () => "deny",
+        childApproval: async () => ({ decision: "deny", timedOut: false }),
+        settleChildToolApproval: async () => false,
+        answerSubagentApproval: async () => { throw new Error("unused"); },
         parentClosing: async () => false,
         inspect: async (path) => ({ id: "one", sessionPath: path }),
         residentAt: async (path) => [...sessions.values()].find((session) => session.sessionPath === path),
@@ -1102,6 +1108,42 @@ test("@core resident peer delivery does not scan stored indexes", async () => {
         { id: "sender", workspace: "/work", label: "Crow", hop: 0, readThrough: 0 },
         { type: "agent_send", to: recipient.id, text: "Map found." },
     )).toMatchObject({ output: "delivered" });
+});
+
+test("@core child reads route their complete bounded request to the owning worker", async () => {
+    const parent = { id: "parent", workspace: "/work", sessionPath: "/sessions/parent.jsonl" };
+    const child = { id: "child", workspace: "/work", sessionPath: "/sessions/child.jsonl", parentId: parent.id };
+    const host = endpoint(new Map([[parent.id, parent]]));
+    const worker = endpoint(new Map([[child.id, child]]));
+    host.readSubagent = async () => { throw new Error("wrong owner"); };
+    const effect = {
+        type: "read_subagent" as const, subagentId: child.id,
+        requestId: "request-1", requestOffset: 16384, requestsOffset: 40, limit: 7,
+    };
+    worker.readSubagent = async (callerId, received) => {
+        expect(callerId).toBe(parent.id);
+        expect(received).toEqual(effect);
+        return { kind: "output", isError: false, output: JSON.stringify({ text: "next", nextOffset: null }) };
+    };
+    const router = new HostRouter({ host, worker, hostSocket: "/host.sock", workerSocket: "/w0.sock", buildId: "test" });
+    expect(await router.readSubagent(parent.id, effect)).toEqual({
+        kind: "output", isError: false, output: JSON.stringify({ text: "next", nextOffset: null }),
+    });
+});
+
+test("child interrupts route to the resident owner", async () => {
+    const parent = { id: "parent", workspace: "/work", sessionPath: "/sessions/parent.jsonl" };
+    const child = { id: "child", workspace: "/work", sessionPath: "/sessions/child.jsonl", parentId: parent.id };
+    const host = endpoint(new Map([[parent.id, parent]]));
+    const worker = endpoint(new Map([[child.id, child]]));
+    const effect = { type: "interrupt_subagent" as const, subagentId: child.id };
+    worker.interruptSubagent = async (caller, received) => {
+        expect(caller).toBe(parent.id);
+        expect(received).toEqual(effect);
+        return { kind: "output", isError: false, output: JSON.stringify({ status: "interrupted" }) };
+    };
+    const router = new HostRouter({ host, worker, hostSocket: "/host.sock", workerSocket: "/w0.sock", buildId: "test" });
+    expect(await router.interruptSubagent(parent.id, effect)).toMatchObject({ output: JSON.stringify({ status: "interrupted" }) });
 });
 
 test("closing a child that disappears during the request returns not found", async () => {

@@ -57,6 +57,35 @@ mode fits, the session switches to the default agent and keeps its mode. Only
 the four built-in modes can be compared, so a custom mode never counts as
 narrower and a custom posture never applies.
 
+## Check on delegated work
+
+A session can list its background subagents, read one of them, stop its
+current turn, and answer a question it asked. `list_subagents` returns
+children with their status and a cursor for the next page. `read_subagent`
+returns one child's status, current tool, any question or approval it is
+waiting on, and its recent activity, newest first; `request_id` reads one
+waiting approval in full. `interrupt_subagent` stops the child's current turn
+and leaves its session open, so `message_subagent` can send it more work. A
+blocking subagent returns its result in the same turn, so it has none of these
+tools.
+
+An agent definition with its own tools list offers only the tools it names. A
+background explorer therefore has no `ask_parent`, because explorer's list is
+`read`, `grep` and `list`. A custom definition that starts subagents must list
+`subagent` or `async_subagent` and each control tool it should have, such as
+`list_subagents` and `read_subagent`.
+
+A background subagent asks one question at a time with `ask_parent` and waits
+up to five minutes for the answer. Its parent receives the question and
+answers it with `answer_subagent`. If no answer arrives within five minutes,
+the subagent is told so and continues on a stated assumption or finishes and
+reports the open question. Its parent can still answer later with
+`message_subagent`.
+
+When a background subagent's tool approval expires after 60 seconds without
+an answer, the call is refused and the subagent continues without it. The
+parent gets one notice naming the subagent and the tool.
+
 ## Use the explorer
 
 Explorer is an included role for investigating questions. It reads, searches,

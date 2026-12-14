@@ -8,6 +8,7 @@ import type {
     ConfigurationRequiredUiRequest,
     EngineEventSubscriber,
     PoolAdmissionVerdict,
+    ToolApprovalDenyCause,
     ToolApprovalUiRequest,
     ToolApprovalUiResponse,
     UiResponse,
@@ -285,6 +286,7 @@ export interface AbortCommand {
 export interface ReleaseQueuedPromptsCommand {
     readonly type: "release_queued_prompts";
     readonly mode: "one" | "all";
+    readonly ifHeld?: boolean;
 }
 
 /**
@@ -935,6 +937,7 @@ export function isConfigurationRequiredUiRequestUpdate(
 export interface UiRequestClosedUpdate {
     readonly type: "ui_request_closed";
     readonly requestId: string;
+    readonly cause?: ToolApprovalDenyCause;
     readonly seq: number;
 }
 
@@ -1327,8 +1330,13 @@ export function parseClientCommand(value: unknown): ClientCommand | undefined {
     if (
         command.type === "release_queued_prompts"
         && (command.mode === "one" || command.mode === "all")
+        && (command.ifHeld === undefined || typeof command.ifHeld === "boolean")
     ) {
-        return { type: "release_queued_prompts", mode: command.mode };
+        return {
+            type: "release_queued_prompts",
+            mode: command.mode,
+            ...(command.ifHeld === undefined ? {} : { ifHeld: command.ifHeld }),
+        };
     }
     if (
         command.type === "withdraw_queued_prompt"
@@ -2130,6 +2138,7 @@ export function createProtocolEncoder(
             sender.send({
                 type: "ui_request_closed",
                 requestId: event.requestId,
+                ...(event.cause === undefined ? {} : { cause: event.cause }),
                 seq,
             });
             return;

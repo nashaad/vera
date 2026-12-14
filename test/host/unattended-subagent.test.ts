@@ -179,8 +179,16 @@ test("@core a background subagent's approval is answered by the host with nobody
         expect(approvals).toHaveLength(1);
         expect(approvals[0]).toMatchObject({ timeoutMs: 0 });
         expect(history.some((update) => update.type === "ui_request_closed" && update.requestId === approvals[0]!.requestId)).toBe(true);
+        expect(history.filter((update) =>
+            update.type === "task_notification"
+            && typeof update.deliveryId === "string"
+            && update.deliveryId.startsWith("attention:approval-timeout:"),
+        )).toEqual([]);
         const child = registry.list().find((agent) => agent.id !== "parent");
         expect(child?.status).toBe("completed");
+        const childEntries = (await Bun.file(child!.session_path).text()).trim().split("\n").map((line) => JSON.parse(line));
+        const denied = childEntries.find((entry) => entry.message?.role === "tool_result" && entry.message.toolCallId === "write-note");
+        expect(denied?.message.isError).toBe(true);
         await expect(Bun.file(outside).exists()).resolves.toBe(false);
     } finally {
         await registry.close();

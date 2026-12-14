@@ -1,11 +1,12 @@
 import type { AttachmentCoordinator } from "../attachment-coordinator.ts";
 import type { HostRouter } from "./router.ts";
 import type { ControlChannel } from "./control.ts";
+import { isAnswerSubagentEffect, isAnswerSubagentApprovalEffect, isChildToolApprovalSettlement } from "../agent-registry/subagent-services.ts";
 
 type WorkerRouter = Pick<HostRouter,
     "setSessionTitle" | "showInSession" | "sendToSession" | "askSession" | "investigate"
-    | "peerRoster" | "peerSend" | "peerLabel" | "messageSubagent" | "closeSubagent"
-    | "notifyParent" | "deliverCompletion" | "completionFailure" | "childApproval" | "chargeParent"
+    | "peerRoster" | "peerSend" | "peerLabel" | "messageSubagent" | "answerSubagent" | "readSubagent" | "listSubagents" | "interruptSubagent" | "answerSubagentApproval" | "closeSubagent"
+    | "notifyParent" | "deliverCompletion" | "completionFailure" | "childApproval" | "chargeParent" | "settleChildToolApproval"
     | "parentClosing" | "reserveSubagentStart" | "releaseSubagentStart"
     | "beginBranch" | "endBranch" | "socketFor" | "pumpInbox" | "importedSourceHash"
     | "beginWorkerCreate" | "endWorkerOpen"
@@ -13,9 +14,9 @@ type WorkerRouter = Pick<HostRouter,
 
 const ROUTER_METHODS = {
     setSessionTitle: true, showInSession: true, sendToSession: true, askSession: true, investigate: true,
-    peerRoster: true, peerSend: true, peerLabel: true, messageSubagent: true,
+    peerRoster: true, peerSend: true, peerLabel: true, messageSubagent: true, answerSubagent: true, readSubagent: true, listSubagents: true, interruptSubagent: true, answerSubagentApproval: true,
     closeSubagent: true, notifyParent: true, deliverCompletion: true, completionFailure: true,
-    childApproval: true, chargeParent: true, parentClosing: true, reserveSubagentStart: true, releaseSubagentStart: true,
+    childApproval: true, chargeParent: true, settleChildToolApproval: true, parentClosing: true, reserveSubagentStart: true, releaseSubagentStart: true,
     beginBranch: true, endBranch: true, socketFor: true, pumpInbox: true, importedSourceHash: true,
     beginWorkerCreate: true, endWorkerOpen: true,
 } satisfies Record<keyof WorkerRouter, true>;
@@ -36,7 +37,7 @@ function remoteMethods(peer: ControlChannel, prefix: string, names: Record<strin
     const result: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
     for (const method of Object.keys(names)) {
         result[method] = (...args) => {
-            const signal = method === "askSession" || method === "investigate"
+            const signal = method === "askSession" || method === "investigate" || method === "childApproval"
                 ? args.pop() as AbortSignal : undefined;
             return peer.request(`${prefix}.${method}`, args, signal);
         };
@@ -50,9 +51,21 @@ export async function serveRoutedMethod(
 ): Promise<unknown> {
     const allowed = kind === "router" ? ROUTER_METHODS : ATTACHMENT_METHODS;
     if (!Object.hasOwn(allowed, method)) throw new Error("Unknown routed control request");
+    if (kind === "router" && method === "settleChildToolApproval"
+        && (typeof args[0] !== "string" || typeof args[1] !== "string" || !isChildToolApprovalSettlement(args[2]))) {
+        throw new Error("Invalid approval settlement request");
+    }
+    if (kind === "router" && method === "answerSubagent"
+        && (typeof args[0] !== "string" || !isAnswerSubagentEffect(args[1]))) {
+        throw new Error("Invalid child question answer request");
+    }
+    if (kind === "router" && method === "answerSubagentApproval"
+        && (typeof args[0] !== "string" || !isAnswerSubagentApprovalEffect(args[1]))) {
+        throw new Error("Invalid child approval answer request");
+    }
     const invoke = (target as unknown as Record<string, (...values: unknown[]) => unknown>)[method]!;
     const values = method === "beginWorkerCreate"
         ? [args[0], args[1], args[2], args[3], signal]
-        : method === "askSession" || method === "investigate" ? [...args, signal] : [...args];
+        : method === "askSession" || method === "investigate" || method === "childApproval" ? [...args, signal] : [...args];
     return await invoke.apply(target, values);
 }

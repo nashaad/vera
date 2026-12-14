@@ -23,6 +23,10 @@ import { startSeededWorker, type WorkerHandle } from "../worker/handle.ts";
 import type { WorkerAdapterSpec } from "../worker/start.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
 import { denialApprovalLimitForRequest } from "../review-decision-mediation.ts";
+import { isDirectAsyncChild } from "./child-ownership.ts";
+import type { ChildApprovalRelayOutcome } from "./subagent-services.ts";
+
+export type { ChildApprovalRelayOutcome } from "./subagent-services.ts";
 
 const CLOSE_ABORT_TIMEOUT_MS = 2_000;
 
@@ -815,8 +819,7 @@ export async function localMessageSubagent(reg: AgentRegistry, parentId: string,
         const child = reg.agents.get(effect.subagentId);
         if (
             child === undefined
-            || child.kind !== "background"
-            || child.parentId !== parentId
+            || !isDirectAsyncChild(parentId, child.kind, child.parentId)
         ) {
             return {
                 kind: "output",
@@ -832,8 +835,9 @@ export async function localMessageSubagent(reg: AgentRegistry, parentId: string,
             };
         }
 
-        const releaseHeld = child.resumeAsyncQueueOnMessage === true
-            && child.agent.status === "idle" && child.agent.hasPendingTurn();
+        const releaseHeld = child.interruptPending === true
+            || (child.resumeAsyncQueueOnMessage === true
+                && child.agent.status === "idle" && child.agent.hasPendingTurn());
         try {
             child.agent.sendPrompt(effect.message, releaseHeld);
         } catch (error) {
@@ -846,6 +850,7 @@ export async function localMessageSubagent(reg: AgentRegistry, parentId: string,
             }
             throw error;
         }
+        if (child.interruptPending === true) child.followupAfterInterrupt = true;
         child.resumeAsyncQueueOnMessage = false;
         reg.trackAsyncSubagentTurn(effect.subagentId);
         return {
@@ -892,8 +897,9 @@ export function trackAsyncSubagentTurn(reg: AgentRegistry, childId: string): voi
             return;
         }
 
-        const attachment = child.agent.attach();
+        const attachment = child.agent.attach(child.agent.sequence);
         child.completed = false;
+        child.interrupted = false;
         child.pendingAsyncTurns = 1;
         child.completionSequence += 1;
         reg.monitorAsyncSubagent(
@@ -980,8 +986,25 @@ export async function notifyParent(reg: AgentRegistry, childStore: SessionStore,
 
 export async function deliverBackgroundResult(reg: AgentRegistry, parent: SubagentParent, childEntry: RegisteredAgentEntry, attachment: AgentAttachment, completionSequence: number): Promise<void> {
         const childId = childEntry.agent.id;
+        const childAgentName = subagentAgentName(childEntry.store);
         let content = "Async subagent failed before producing a summary.";
         let failed = true;
+        const approvals = new Map<string, AbortController>();
+        const approvalTools = new Map<string, string>();
+        const closedRequests = new Set<string>();
+        const approvalTasks = new Set<Promise<void>>();
+        let continueMonitoring = false;
+        let interrupted = false;
+        const previousDelivery = childEntry.completionDeliveryTail;
+        let finishDelivery!: () => void;
+        childEntry.completionDeliveryTail = new Promise<void>((resolve) => { finishDelivery = resolve; });
+        let finished = false;
+        const finish = (): void => {
+            if (finished) return;
+            finished = true;
+            finishDelivery();
+        };
+        try {
         try {
             while (true) {
                 const update = await attachment.receive();
@@ -989,20 +1012,58 @@ export async function deliverBackgroundResult(reg: AgentRegistry, parent: Subage
                     update.type === "ui_request"
                     && isToolApprovalUiRequestUpdate(update)
                 ) {
-                    const parentEntry = reg.agents.get(parent.id);
-                    const child = reg.agents.get(childId);
-                    const task = await firstUserTask(child?.store) ?? "Background task";
-                    const decision = reg.subagentSessions !== undefined
-                        ? await reg.subagentSessions.childApproval(parent.id, update, childId, task)
-                        : parentEntry === undefined ? "deny" : await reg.relayChildToolApproval(parentEntry, update, childId, task);
-                    attachment.send({
-                        type: "ui_response",
-                        requestId: update.requestId,
-                        response: {
-                            type: "tool_approval",
-                            decision,
-                        },
-                    });
+                    const controller = new AbortController();
+                    approvals.set(update.requestId, controller);
+                    approvalTools.set(update.requestId, update.request.toolCall.name);
+                    const relay = (async () => {
+                        const parentEntry = reg.agents.get(parent.id);
+                        let outcome: ChildApprovalRelayOutcome = { decision: "deny", timedOut: false };
+                        try {
+                            const child = reg.agents.get(childId);
+                            const task = await firstUserTask(child?.store) ?? "Background task";
+                            if (!controller.signal.aborted) {
+                                outcome = reg.subagentSessions !== undefined
+                                    ? await reg.subagentSessions.childApproval(parent.id, update, childId, task, controller.signal)
+                                    : parentEntry === undefined ? outcome : await reg.relayChildToolApproval(parentEntry, update, childId, task, controller.signal);
+                            }
+                        } catch {
+                            outcome = { decision: "deny", timedOut: false };
+                        }
+                        if (controller.signal.aborted) outcome = { decision: "deny", timedOut: outcome.timedOut };
+                        // Prefer the child's own request state; its close update may still be queued.
+                        const childWaiting = childEntry.inbound?.ownsUiRequest(update.requestId)
+                            ?? !closedRequests.has(update.requestId);
+                        if (outcome.timedOut && childWaiting) {
+                            await deliverApprovalTimeoutNotice(reg, parent.id, childId, update.requestId, update.request.toolCall.name, parentEntry, childAgentName);
+                        }
+                        attachment.send({
+                            type: "ui_response",
+                            requestId: update.requestId,
+                            response: { type: "tool_approval", decision: outcome.decision },
+                        });
+                    })();
+                    approvalTasks.add(relay);
+                    void relay.finally(() => {
+                        if (approvals.get(update.requestId) === controller) approvals.delete(update.requestId);
+                        approvalTools.delete(update.requestId);
+                        closedRequests.delete(update.requestId);
+                        approvalTasks.delete(relay);
+                    }).catch(() => {});
+                }
+                if (update.type === "ui_request_closed") {
+                    if (approvals.has(update.requestId)) closedRequests.add(update.requestId);
+                    // An unattended child with no answer wait is already answered by the host; its card still goes to the parent.
+                    const unattended = childEntry.store.header.unattended;
+                    const hostAnswered = unattended !== undefined
+                        && unattended.answerTimeoutMs === undefined
+                        && update.cause === undefined;
+                    if (!hostAnswered) approvals.get(update.requestId)?.abort();
+                    if (update.cause === "timeout") {
+                        const tool = approvalTools.get(update.requestId);
+                        if (tool !== undefined) {
+                            await deliverApprovalTimeoutNotice(reg, parent.id, childId, update.requestId, tool, undefined, childAgentName);
+                        }
+                    }
                 }
                 if (update.type === "turn_finished") {
                     failed = update.outcome !== undefined;
@@ -1014,14 +1075,20 @@ export async function deliverBackgroundResult(reg: AgentRegistry, parent: Subage
                     if (!failed && pendingTurn) {
                         continue;
                     }
-                    entry.resumeAsyncQueueOnMessage = failed && pendingTurn;
-                    entry.pendingAsyncTurns = 0;
+                    interrupted = update.outcome === "aborted";
+                    continueMonitoring = interrupted && entry.followupAfterInterrupt === true;
+                    entry.interruptPending = false;
+                    entry.followupAfterInterrupt = false;
+                    entry.interrupted = interrupted && !continueMonitoring;
+                    entry.resumeAsyncQueueOnMessage = failed && pendingTurn && !continueMonitoring;
+                    entry.pendingAsyncTurns = continueMonitoring ? 1 : 0;
                     entry.pendingCompletionDeliveries += 1;
                     break;
                 }
             }
+            if (interrupted) content = "Async subagent was interrupted; its session remains available.";
             const childStore = reg.agents.get(childId)?.store;
-            const summary = await lastAssistantText(childStore);
+            const summary = interrupted ? undefined : await lastAssistantText(childStore);
             if (summary !== undefined && summary.length > 0) {
                 content = summary;
             } else {
@@ -1035,8 +1102,11 @@ export async function deliverBackgroundResult(reg: AgentRegistry, parent: Subage
                 childEntry.pendingCompletionDeliveries += 1;
             }
         } finally {
-            attachment.detach();
+            for (const controller of approvals.values()) controller.abort();
+            await Promise.allSettled(approvalTasks);
+            if (!continueMonitoring) attachment.detach();
         }
+        await previousDelivery;
         if (
             reg.suppressedCompletionDeliveries.has(childEntry)
             || (parent.store !== undefined && reg.closingCompletionRecipients.has(parent.store))
@@ -1044,6 +1114,7 @@ export async function deliverBackgroundResult(reg: AgentRegistry, parent: Subage
         ) {
             childEntry.pendingAsyncTurns = 0;
             childEntry.pendingCompletionDeliveries = 0;
+            if (continueMonitoring) attachment.detach();
             return;
         }
         reg.options.onSubagentFinished?.({
@@ -1094,17 +1165,23 @@ export async function deliverBackgroundResult(reg: AgentRegistry, parent: Subage
                 entry.completed = true;
             }
         }
-        if (!recorded) {
-            return;
+        if (recorded) {
+            const parentAgent = reg.agents.get(parent.id)?.agent;
+            if (reg.subagentSessions === undefined && parentAgent !== undefined && !parentAgent.closed && !parentAgent.failed) {
+                parentAgent.triggerDeliveryTurn();
+            }
         }
-        const parentAgent = reg.agents.get(parent.id)?.agent;
-        if (reg.subagentSessions === undefined && parentAgent !== undefined && !parentAgent.closed && !parentAgent.failed) {
-            parentAgent.triggerDeliveryTurn();
+        } finally {
+            finish();
+        }
+        if (continueMonitoring) {
+            childEntry.completionSequence += 1;
+            await deliverBackgroundResult(reg, parent, childEntry, attachment, childEntry.completionSequence);
         }
     }
 
 /** The agent a subagent's durable selection names; the default agent is not a named agent. */
-function subagentAgentName(store: SessionStore | undefined): string | undefined {
+export function subagentAgentName(store: SessionStore | undefined): string | undefined {
     const name = store?.selectedAgent()?.name;
     return name === undefined || name === DEFAULT_AGENT.name ? undefined : name;
 }
@@ -1131,14 +1208,25 @@ async function lastAssistantText(store: SessionStore | undefined): Promise<strin
     return undefined;
 }
 
-export async function relayChildToolApproval(_reg: AgentRegistry, parent: RegisteredAgentEntry, update: ToolApprovalUiRequestUpdate, sourceAgentId: string, sourceTask: string, signal?: AbortSignal): Promise<"allow_once" | "deny"> {
+export async function relayChildToolApproval(reg: AgentRegistry, parent: RegisteredAgentEntry, update: ToolApprovalUiRequestUpdate, sourceAgentId: string, sourceTask: string, signal?: AbortSignal, timeoutMs: number = CHILD_TOOL_APPROVAL_TIMEOUT_MS): Promise<ChildApprovalRelayOutcome> {
+        const { registerChildApprovalRelay } = await import("./approval-relay.ts");
         const inbound = parent.workerOwnerRouter ?? parent.inbound;
         const pendingLimit = denialApprovalLimitForRequest(update.request);
+        let unregister: (() => void) | undefined;
+        try {
         const result = await inbound?.requestToolApproval(
             update.request.toolCall,
             update.request.reason,
             {
-                timeoutMs: CHILD_TOOL_APPROVAL_TIMEOUT_MS,
+                timeoutMs,
+                onRequestId: (parentRequestId) => {
+                    if (inbound === undefined) return;
+                    unregister = registerChildApprovalRelay(reg, parent.agent.id, sourceAgentId, update.requestId, {
+                        parentRequestId,
+                        router: inbound,
+                        request: update.request,
+                    });
+                },
                 sourceAgentId,
                 sourceTask,
                 ...(update.request.restrictedChoices === true ? { restrictedChoices: true as const } : {}),
@@ -1153,8 +1241,37 @@ export async function relayChildToolApproval(_reg: AgentRegistry, parent: Regist
             },
             update.request.warning,
         );
-        return result?.behavior === "allow" ? "allow_once" : "deny";
+        return {
+            decision: result?.behavior === "allow" ? "allow_once" : "deny",
+            timedOut: result?.behavior === "deny" && result.cause === "timeout",
+        };
+        } finally {
+            unregister?.();
+        }
     }
+
+async function deliverApprovalTimeoutNotice(reg: AgentRegistry, parentId: string, childId: string, requestId: string, tool: string, localParent?: RegisteredAgentEntry, agentName?: string): Promise<void> {
+    const delivery = {
+        id: `attention:approval-timeout:${childId}:${requestId}`,
+        sourceAgentId: childId,
+        kind: "attention" as const,
+        content: `Subagent ${childId} could not run ${tool}: nobody answered the approval within 60 seconds. It is continuing without it.`,
+        ...(agentName === undefined ? {} : { agentName }),
+    };
+    try {
+        if (localParent === undefined && reg.subagentSessions !== undefined) {
+            await reg.subagentSessions.notifyParent(parentId, delivery);
+            return;
+        }
+        const parent = localParent ?? reg.agents.get(parentId);
+        if (parent === undefined || parent.agent.closed || parent.agent.failed) return;
+        if (await recordDeliveryAndNotify(parent.store, parent.events, delivery)) {
+            parent.agent.triggerDeliveryTurn();
+        }
+    } catch {
+        // The parent may close while the approval is pending.
+    }
+}
 
 export function trackDelivery(reg: AgentRegistry, task: Promise<void>): void {
         reg.deliveryTasks.add(task);

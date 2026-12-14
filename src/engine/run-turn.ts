@@ -230,6 +230,7 @@ import {
     type SessionDeliveryEntry,
     type SessionDeliveryInbox,
     type SessionMessageStore,
+    type ParentApprovalAnswer,
 } from "../store/session-store.ts";
 import {
     reasoningEffortForModel,
@@ -1209,6 +1210,7 @@ export async function runTurn(
                 state.turnTools,
                 state.toolRuntime.invocation,
                 state.toolRuntime.agentName,
+                state.toolRuntime.allowedTools,
             );
         let scopedTools = selected?.tools === undefined
             ? offered
@@ -2957,6 +2959,7 @@ interface TurnInterrupt {
 }
 
 interface CompletedToolCall {
+    readonly parentApprovalAnswers?: readonly ParentApprovalAnswer[];
     readonly imagePaths?: readonly string[];
     readonly result: ToolResultMessage;
     readonly afterCommit?: CommitEffect;
@@ -3115,6 +3118,12 @@ async function executePreparedTool(
 ): Promise<CompletedToolCall> {
     throwIfTurnInterrupted(signal);
     const toolCall = prepared.toolCall;
+    const parentApprovalAnswers: ParentApprovalAnswer[] = [];
+    const rememberApproval = (answer: ParentApprovalAnswer | undefined): void => {
+        if (answer === undefined) return;
+        parentApprovalAnswers.push(answer);
+        if (parentApprovalAnswers.length > 8) parentApprovalAnswers.shift();
+    };
     const hookCall = hookToolCall(toolCall);
     const autoDenial = (
         reason: string,
@@ -3130,7 +3139,7 @@ async function executePreparedTool(
         );
         const trip = denialBreaker.recordDenial(toolCall.name);
         if (trip === undefined) {
-            return { result };
+            return { result, parentApprovalAnswers };
         }
         state.events.emit({
             type: "tool_breaker_tripped",
@@ -3139,8 +3148,8 @@ async function executePreparedTool(
             action: trip.action,
         });
         return trip.action === "withheld"
-            ? { result }
-            : { result, interrupt: { detail: toolDenialBreakerInterrupt(trip) } };
+            ? { result, parentApprovalAnswers }
+            : { result, parentApprovalAnswers, interrupt: { detail: toolDenialBreakerInterrupt(trip) } };
     };
     if (denialBreaker.isWithheld(toolCall.name)) {
         return autoDenial(
@@ -3323,6 +3332,7 @@ async function executePreparedTool(
                                 signal,
                             },
                         ));
+                        rememberApproval(approval.parentApprovalAnswer);
                         approved = approval.behavior === "allow" && !signal.aborted;
                     }
                     state.events.emit({
@@ -3353,6 +3363,7 @@ async function executePreparedTool(
                                     reason: review.reason,
                                 },
                             },
+                            parentApprovalAnswers,
                             ...(interrupt === undefined ? {} : { interrupt: { detail: interrupt } }),
                         };
                     }
@@ -3412,9 +3423,11 @@ async function executePreparedTool(
                     ...(state.chatFolder === true ? { chat: true as const } : {}),
                 },
             );
+            rememberApproval(approval.parentApprovalAnswer);
             throwIfTurnInterrupted(signal);
             if (approval.behavior === "deny") {
                 return {
+                    parentApprovalAnswers,
                     result: deniedToolResult(
                         toolCall,
                         approval.reason,
@@ -3523,8 +3536,8 @@ async function executePreparedTool(
         signal,
     );
     return !completed.result.isError && sameToolResult(completed.result, bound.result)
-        ? { ...completed, ...(applied.output.imagePaths === undefined ? {} : { imagePaths: applied.output.imagePaths }) }
-        : completed;
+        ? { ...completed, parentApprovalAnswers, ...(applied.output.imagePaths === undefined ? {} : { imagePaths: applied.output.imagePaths }) }
+        : { ...completed, parentApprovalAnswers };
 }
 
 function throwIfTurnInterrupted(signal: AbortSignal): void {
@@ -3821,7 +3834,9 @@ async function finishToolCalls(
             const settled = await outcome;
             if (settled.status === "rejected") return undefined;
             try {
-                const entry = await state.store.appendMessage(settled.value.result);
+                const entry = await state.store.appendMessage(settled.value.result, {
+                    parentApprovalAnswers: settled.value.parentApprovalAnswers,
+                });
                 if (settled.value.afterCommit !== undefined
                     && !(signal.reason instanceof TurnMessageInterruptedError)) {
                     try {
