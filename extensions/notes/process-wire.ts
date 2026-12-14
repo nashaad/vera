@@ -4,8 +4,8 @@ import type { JsonValue } from "../../src/sdk/hooks.ts";
 import type { VeraExtensionRequestContext, VeraExtensionRequestOrigin } from "../../src/sdk/extensions.ts";
 import { NotesRefusal } from "./store/refusal.ts";
 
-// Bound at load, so a page that replaces globalThis.fetch does not reroute the Notes wire.
-const nativeFetch = globalThis.fetch;
+// The runtime's own fetch, so a replaced globalThis.fetch cannot reroute the Notes wire.
+const nativeFetch = Bun.fetch;
 
 export const NOTES_PROCESS_MAX_BODY_BYTES = 16 * 1024 * 1024;
 
