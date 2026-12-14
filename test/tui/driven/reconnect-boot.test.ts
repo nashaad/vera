@@ -183,6 +183,8 @@ test("a reconnect boot question takes focus from an open command palette", async
         gate.resolve();
         const pane = await session.waitForVisiblePane("Move the runtime aside?");
         expect(pane).not.toContain("Commands 1/");
+        // A newly opened question ignores Escape for 400 ms.
+        await session.settle(600);
         session.sendKey("Escape");
         await session.waitForVisiblePane("Recovered voyage");
         expect(answer).toBe(false);
