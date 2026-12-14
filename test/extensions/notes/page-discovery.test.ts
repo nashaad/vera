@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mount } from "../../../extensions/notes/browser/main.ts";
+import { validNotesSession } from "../../../extensions/notes/desktop-placement.ts";
 import { installDOM } from "../../dom.ts";
 import { FakeDesktop } from "./page-desktop-fake.ts";
 
@@ -13,6 +14,7 @@ let originalFetch: typeof fetch;
 let folders: FakeFolder[];
 let notes: FakeNote[];
 let pins: FakePin[];
+let failMove: boolean;
 let desktop: FakeDesktop;
 let calls: Call[];
 let root: HTMLElement;
@@ -25,18 +27,32 @@ function json(value: unknown, status = 200): Response {
 function library(body: Record<string, unknown>): Response {
     const folder = (body.folder as string | undefined) || null;
     const children = (parent: string | null) => folders.filter(item => item.parent === parent);
+    const isPinned = (kind: string, id: string) => pins.some(pin => pin.kind === kind && pin.id === id);
+    const maybePin = (row: Record<string, unknown>, kind: string) =>
+        body.pinned === true ? { ...row, pinned: isPinned(kind, String(row.id)) } : row;
     switch (body.action) {
         case "folders":
-            return json(children(folder).map(item => ({ id: item.id, title: item.title, hasChildren: children(item.id).length > 0 })));
+            return json(children(folder).map(item => maybePin({ id: item.id, title: item.title, hasChildren: children(item.id).length > 0 }, "folder")));
         case "entries":
             return json([
-                ...children(folder).map(item => ({ id: item.id, title: item.title, kind: "folder", hasChildren: children(item.id).length > 0 })),
-                ...notes.filter(note => note.folder === folder).map(note => ({ id: note.id, title: note.title, kind: "note" })),
+                ...children(folder).map(item => maybePin({ id: item.id, title: item.title, kind: "folder", hasChildren: children(item.id).length > 0 }, "folder")),
+                ...notes.filter(note => note.folder === folder).map(note => maybePin({ id: note.id, title: note.title, kind: "note" }, "note")),
             ]);
         case "path": {
             const steps: FakeFolder[] = [];
             for (let at = folders.find(item => item.id === folder); at; at = folders.find(item => item.id === at!.parent)) steps.unshift(at);
             return json(steps);
+        }
+        case "notePath": {
+            const note = notes.find(item => item.id === body.id);
+            const steps: FakeFolder[] = [];
+            for (let at = folders.find(item => item.id === note?.folder); at; at = folders.find(item => item.id === at!.parent)) steps.unshift(at);
+            return json(steps);
+        }
+        case "createFolder": {
+            const id = `f${folders.length + 1}`;
+            folders.push({ id, title: body.title as string, parent: folder });
+            return json({ id });
         }
         case "folder": {
             const record = folders.find(item => item.id === folder)!;
@@ -53,6 +69,7 @@ function library(body: Record<string, unknown>): Response {
             folders.find(item => item.id === folder)!.title = body.title as string;
             return json({});
         case "moveNote": {
+            if (failMove) return json({ error: "The note could not be moved." }, 500);
             const note = notes.find(item => item.id === body.id)!;
             if (body.from !== undefined && ((body.from as string) || null) !== note.folder) {
                 return json({ error: "Note moved elsewhere. Reopen it to see its current location." }, 409);
@@ -69,8 +86,13 @@ function discover(body: Record<string, unknown>): Response {
     const words = String(body.query).toLowerCase();
     const scoped = body.folder === undefined ? notes : notes.filter(note => note.folder === ((body.folder as string) || null));
     const found = scoped.filter(note => !words || note.title.toLowerCase().includes(words));
+    const isPinned = (id: string) => pins.some(pin => pin.kind === "note" && pin.id === id);
     return json({
-        notes: found.map((note, index) => ({ id: note.id, title: note.title, updatedAt: index, snippet: "", folder: note.folder, path: body.paths ? "Notes" : undefined })),
+        notes: found.map((note, index) => ({
+            id: note.id, title: note.title, updatedAt: index, snippet: "", folder: note.folder,
+            path: body.paths ? "Notes" : undefined,
+            ...(body.pinned === true ? { pinned: isPinned(note.id) } : {}),
+        })),
         nextOffset: null,
         sort: "relevance",
     });
@@ -89,6 +111,7 @@ beforeEach(() => {
     folders = [{ id: "f1", title: "Projects", parent: null }, { id: "f2", title: "Vera", parent: "f1" }];
     notes = [{ id: "n1", title: "Harbor log", folder: null }, { id: "n2", title: "Drift log", folder: "f1" }, { id: "n3", title: "Quay log", folder: null }];
     pins = [];
+    failMove = false;
     calls = [];
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const name = new URL(String(input)).pathname.slice(1);
@@ -113,6 +136,15 @@ beforeEach(() => {
             const note = { id: `n${notes.length + 1}`, title: body.title as string, folder: null };
             notes.push(note);
             return json({ id: note.id });
+        }
+        if (name === "trash") {
+            const id = body.id as string;
+            const gone = body.kind === "folder"
+                ? notes.filter(note => !note.folder || note.folder === id).map(note => note.id)
+                : [id];
+            if (body.kind === "folder") folders = folders.filter(item => item.id !== id);
+            else notes = notes.filter(note => note.id !== id);
+            return json({ notes: gone });
         }
         throw new Error(`Unexpected route ${name}`);
     }) as typeof fetch;
@@ -761,4 +793,195 @@ test("@core Notes records each note, folder and home it shows, and Back or Forwa
     expect(desktop.visits.slice(before).every(visit => !visit.replace)).toBe(true);
     expect(await desktop.openHandler!({}, { history: false })).toBe(false);
     expect(await desktop.openHandler!({ folder: "f1" }, { history: false })).toBe(false);
+});
+
+test("a folder row menu creates a folder inside that folder", async () => {
+    await waitFor(() => row("Projects") !== undefined);
+    const menu = openMenu(row("Projects")!);
+    const labels = Array.from(menu.querySelectorAll("[role=menuitem]"), item => item.textContent);
+    expect(labels).toContain("New note");
+    expect(labels).toContain("New folder");
+    byText("New folder", menu)!.click();
+    const dialog = root.querySelector<HTMLDialogElement>(".notes-name-dialog:not(.notes-settings)")!;
+    const input = dialog.querySelector<HTMLInputElement>("input")!;
+    input.value = "Logs";
+    dialog.querySelector("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+    await waitFor(() => calls.some(call => call.name === "library" && call.body.action === "createFolder"
+        && call.body.folder === "f1" && call.body.title === "Logs"));
+});
+
+test("a folder row menu creates a note inside that folder", async () => {
+    await waitFor(() => row("Projects") !== undefined);
+    byText("New note", openMenu(row("Projects")!))!.click();
+    await waitFor(() => openTitle() === "Untitled note");
+    const frame = root.querySelector("iframe")!;
+    frame.dispatchEvent(new window.CustomEvent("notes-edit", { detail: "Log body" }));
+    await waitFor(() => calls.some(call => call.name === "library" && call.body.action === "moveNote" && call.body.folder === "f1"));
+});
+
+test("opening a note from the desktop reveals it in the tree", async () => {
+    await waitFor(() => row("Projects") !== undefined);
+    expect(root.querySelector('.notes-tree-item[data-key="n2"]')).toBeNull();
+    expect(await desktop.openHandler!({ note: "n2" }, { history: false })).toBe(true);
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="n2"]') !== null);
+    expect(root.querySelector('.notes-tree-item[data-key="n2"]')!.getAttribute("aria-current")).toBe("true");
+});
+
+test("switching to a note tab reveals it in the tree", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    row("Harbor log")!.click();
+    await waitFor(() => openTitle() === "Harbor log");
+    expect(await desktop.openHandler!({ note: "n2" }, { history: false })).toBe(true);
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="n2"]') !== null);
+    tab("Harbor log").click();
+    await waitFor(() => openTitle() === "Harbor log");
+    tab("Drift log").click();
+    await waitFor(() => openTitle() === "Drift log");
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="n2"]')?.getAttribute("aria-current") === "true");
+});
+
+test("renaming a note in the tree updates the Notes home list", async () => {
+    await waitFor(() => root.querySelectorAll(".notes-home-row").length === 3);
+    key(openMenu(row("Harbor log")!), "r");
+    const input = root.querySelector<HTMLInputElement>(".notes-rename")!;
+    input.value = "Harbor diary";
+    key(input, "Enter");
+    await waitFor(() => Array.from(root.querySelectorAll(".notes-home-title")).some(item => item.textContent === "Harbor diary"));
+});
+
+test("deleting a note in the tree updates the Notes home list", async () => {
+    await waitFor(() => root.querySelectorAll(".notes-home-row").length === 3);
+    byText("Delete", openMenu(row("Quay log")!))!.click();
+    root.querySelector<HTMLButtonElement>(".notes-name-dialog:not(.notes-settings) .notes-button-primary")!.click();
+    await waitFor(() => row("Quay log") === undefined);
+    await waitFor(() => root.querySelectorAll(".notes-home-row").length === 2);
+});
+
+test("a failed drag leaves its error visible", async () => {
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="f1"]') !== null);
+    failMove = true;
+    const line = root.querySelector<HTMLElement>('.notes-tree-item[data-key="f1"]')!;
+    const drop = new window.Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: {
+        types: ["application/x-vera-item"],
+        getData: (type: string) => type === "application/x-vera-item" ? JSON.stringify({ type: "notes.note", id: "n1" }) : "",
+    } });
+    line.dispatchEvent(drop);
+    await waitFor(() => calls.some(call => call.name === "library" && call.body.action === "moveNote"));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    const error = root.querySelector<HTMLElement>(".notes-error")!;
+    expect(error.hidden).toBe(false);
+    expect(error.textContent).toContain("The note could not be moved.");
+});
+
+test("a drag after a failed one clears the earlier error", async () => {
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="f1"]') !== null);
+    failMove = true;
+    const drop = () => {
+        // The tree redraws after a move, so each drop needs the row as it is now.
+        const line = root.querySelector<HTMLElement>('.notes-tree-item[data-key="f1"]')!;
+        const event = new window.Event("drop", { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "dataTransfer", { value: {
+            types: ["application/x-vera-item"],
+            getData: (type: string) => type === "application/x-vera-item" ? JSON.stringify({ type: "notes.note", id: "n1" }) : "",
+        } });
+        line.dispatchEvent(event);
+    };
+    drop();
+    await waitFor(() => calls.some(call => call.name === "library" && call.body.action === "moveNote"));
+    await waitFor(() => root.querySelector<HTMLElement>(".notes-error")?.hidden === false);
+    failMove = false;
+    drop();
+    await waitFor(() => calls.filter(call => call.name === "library" && call.body.action === "moveNote").length === 2);
+    await waitFor(() => root.querySelector<HTMLElement>(".notes-error")?.hidden === true);
+});
+
+test("dropping a note on the root keeps the session restorable", async () => {
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="f1"]') !== null);
+    const dropOn = (key: string): void => {
+        // The tree redraws after a move, so each drop needs the row as it is now.
+        const target = root.querySelector<HTMLElement>(`.notes-tree-item[data-key="${key}"]`)!;
+        const event = new window.Event("drop", { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "dataTransfer", { value: {
+            types: ["application/x-vera-item"],
+            getData: (type: string) => type === "application/x-vera-item" ? JSON.stringify({ type: "notes.note", id: "n1" }) : "",
+        } });
+        target.dispatchEvent(event);
+    };
+    dropOn("f1");
+    await waitFor(() => calls.filter(call => call.name === "library" && call.body.action === "moveNote").length === 1);
+    await waitFor(() => root.querySelector<HTMLElement>('.notes-tree-item[data-key="n1"]')?.dataset.parent === "f1");
+    dropOn("");
+    await waitFor(() => calls.filter(call => call.name === "library" && call.body.action === "moveNote").length === 2);
+    const stored = window.sessionStorage.getItem(`vera.notes.session:${window.name}`);
+    expect(stored).not.toBeNull();
+    const state = (JSON.parse(stored!) as { state: unknown }).state;
+    expect((state as { expanded: readonly string[] }).expanded).not.toContain("");
+    expect(validNotesSession(state)).toBeDefined();
+});
+
+test("a pinned row offers Unpin in its row menu", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    const before = calls.filter(call => call.name === "discover").length;
+    key(openMenu(row("Harbor log")!), "p");
+    await waitFor(() => pins.length === 1 && calls.filter(call => call.name === "discover").length > before);
+    const labels = Array.from(openMenu(row("Harbor log")!).querySelectorAll("[role=menuitem]"), item => item.textContent);
+    expect(labels.some(label => label?.startsWith("Unpin") === true)).toBe(true);
+    expect(labels.some(label => label?.startsWith("Pin") === true)).toBe(false);
+});
+
+test("F2 renames the focused list and tree rows", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    const item = row("Harbor log")!;
+    item.focus();
+    key(item, "F2");
+    expect(root.querySelector<HTMLInputElement>(".notes-list .notes-rename")!.value).toBe("Harbor log");
+    key(root.querySelector<HTMLInputElement>(".notes-list .notes-rename")!, "Escape");
+    const folder = root.querySelector<HTMLElement>('.notes-tree-item[data-key="f1"]')!;
+    folder.focus();
+    key(folder, "F2");
+    expect(root.querySelector<HTMLInputElement>(".notes-tree .notes-rename")!.value).toBe("Projects");
+});
+
+test("CmdOrCtrl+Shift+N starts a new note in the current folder", async () => {
+    await waitFor(() => row("Projects") !== undefined);
+    row("Projects")!.click();
+    await waitFor(() => root.querySelector(".notes-folder-page h2")?.textContent === "Projects");
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "N", code: "KeyN", metaKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    await waitFor(() => openTitle() === "Untitled note");
+    const frame = root.querySelector("iframe")!;
+    frame.dispatchEvent(new window.CustomEvent("notes-edit", { detail: "Log body" }));
+    await waitFor(() => calls.some(call => call.name === "library" && call.body.action === "moveNote" && call.body.folder === "f1"));
+});
+
+test("tabs and open folders survive a reload", async () => {
+    stop?.();
+    stop = undefined;
+    root.remove();
+    root = document.createElement("div");
+    document.body.append(root);
+    window.name = "pane-context-test-notes-center";
+    desktop = new FakeDesktop();
+    stop = mount(root, { api: "http://localhost/", desktop });
+    await waitFor(() => row("Harbor log") !== undefined);
+    row("Harbor log")!.click();
+    await waitFor(() => openTitle() === "Harbor log");
+    root.querySelector<HTMLButtonElement>('[aria-label="Toggle Projects"]')!.click();
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="n2"]') !== null);
+    expect(await desktop.openHandler!({ note: "n2" }, { history: false })).toBe(true);
+    await waitFor(() => openTitle() === "Drift log");
+    expect(tabTitles()).toEqual(["Harbor log", "*Drift log"]);
+    const previous = root;
+    stop?.();
+    stop = undefined;
+    previous.remove();
+    root = document.createElement("div");
+    document.body.append(root);
+    desktop = new FakeDesktop();
+    stop = mount(root, { api: "http://localhost/", desktop });
+    await waitFor(() => openTitle() === "Drift log");
+    expect(tabTitles()).toEqual(["Harbor log", "*Drift log"]);
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="n2"]') !== null);
+    expect(root.querySelector('.notes-tree-item[data-key="n2"]')!.getAttribute("aria-current")).toBe("true");
+    expect(root.querySelector<HTMLElement>('[aria-label="Toggle Projects"]')!.getAttribute("aria-expanded")).toBe("true");
 });

@@ -373,15 +373,15 @@ the list shows the limit and keeps the search text so you can shorten it.
 Use Next page or First page to browse the results; the paging buttons hide when every result fits on one page. When a focused paging
 button loads a page, focus stays on an available paging button; if loading
 fails, it stays on the button you pressed.
-Choose New note to create a note. The New Chat screen's New note row opens Notes and runs the same action, both in a New Chat tab and in an empty center. Its name is the title above the text: a new note opens with the title selected, so type the name and press Enter to move into the note. Escape drops an unsaved change. Rename in the Discovery row menu does the same.
+Choose New note to create a note. The New Chat screen's New note row opens Notes and runs the same action, both in a New Chat tab and in an empty center. Its name is the title above the text: a new note opens with the title selected, so type the name and press Enter to move into the note. Escape drops an unsaved change. Rename in the Discovery row menu does the same, and `F2` renames the focused row. A folder row's menu also has `New note` and `New folder`. Use `CmdOrCtrl+Shift+N` while Notes is showing to make a note in the current folder. The Home list refreshes after a rename or delete, and opening a note from search or switching to its tab reveals that note in the file tree.
 Click a note to open it in the current tab. Cmd-click opens another tab.
 Cmd+W closes the active note tab. Use Ctrl on Windows and Linux.
-Returning to Notes in the main area reopens its active note, including after
-quitting and reopening the desktop. When the desktop restores Notes as the
-main page, it reopens that note. If another page was open, the desktop keeps
-its usual startup page and restores the note when you open Notes. Closing the note or
-leaving an empty tab active keeps it closed after a restart. The desktop keeps
-only the active note's identity for each home, not its other note tabs. A
+Returning to Notes in the main area reopens its active note and its other note
+tabs, including after quitting and reopening the desktop. When the desktop
+restores Notes as the main page, it reopens that note. If another page was open,
+the desktop keeps its usual startup page and restores the note when you open
+Notes. Closing the note or leaving an empty tab active keeps it closed after a
+restart. Notes tabs and the folders left open survive a desktop restart. A
 right-pane Notes tab keeps its own selection while open; a new right-pane tab
 starts empty.
 

@@ -30,6 +30,15 @@ async function selectedNote(notes) {
     return new URL(src, "http://localhost").searchParams.get("note");
 }
 
+// Route restoration runs after load, so the current page settles a moment later.
+async function waitForPageToSettle(locator, expected) {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+        if (await locator.getAttribute("aria-current") === expected) return;
+        await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error("page never settled");
+}
+
 try {
     await new Promise((resolve, reject) => {
         provider.once("error", reject);
@@ -44,31 +53,33 @@ try {
     await view.editor.waitFor({ timeout: 30_000 });
     await view.editor.click();
     await view.editor.pressSequentially(word);
-    const id = await selectedNote(view.notes);
     await closeApp(app);
 
     app = await trial.launch();
     view = await notesWindow(app, false);
     await view.editor.getByText(word).waitFor({ timeout: 30_000 });
-    assert.equal(await selectedNote(view.notes), id);
+    // The draft is a saved note by the time the desktop quits, so it comes back under that id.
+    const id = await selectedNote(view.notes);
+    assert.notEqual(id, "");
     await view.page.locator('[data-extension-page="/x/vera.artifacts/artifacts"]').click();
     await view.page.locator('iframe.browser-frame[title="Artifacts"]:visible').first().waitFor();
     await closeApp(app);
 
     app = await trial.launch();
     view = await notesWindow(app, false);
-    assert.equal(await view.entry.getAttribute("aria-current"), null);
+    await waitForPageToSettle(view.entry, null);
     await view.entry.click();
     await view.editor.getByText(word).waitFor({ timeout: 30_000 });
     assert.equal(await selectedNote(view.notes), id);
     const title = await view.notes.locator('[role="tab"][aria-selected="true"] .notes-tab-title').innerText();
     await view.notes.getByRole("button", { name: `Close ${title}`, exact: true }).click({ force: true });
-    await view.notes.getByText("Select a note or create one.", { exact: true }).waitFor();
+    // The note was saved by the time its tab closed, so the Home list shows it.
+    await view.notes.locator(".notes-home-row").filter({ hasText: "Untitled note" }).first().waitFor({ timeout: 30_000 });
     await closeApp(app);
 
     app = await trial.launch();
     view = await notesWindow(app, false);
-    await view.notes.getByText("Select a note or create one.", { exact: true }).waitFor({ timeout: 30_000 });
+    await view.notes.locator(".notes-home-row").filter({ hasText: "Untitled note" }).first().waitFor({ timeout: 30_000 });
     assert.equal(await view.notes.locator("iframe.notes-tab-editor").count(), 0);
     console.log("notes quit e2e passed");
 } finally {

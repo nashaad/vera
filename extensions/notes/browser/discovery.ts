@@ -29,6 +29,8 @@ export interface DiscoveryActions {
     search(query: string, options: Readonly<Record<string, string>>): boolean;
     pinsChanged(): void;
     home(): void;
+    changed(): void;
+    sessionChanged(): void;
 }
 
 interface State {
@@ -79,6 +81,7 @@ export class Discovery {
     private pendingSort: string | undefined;
     private ticket = 0;
     private stopped = false;
+    private restoreExpansion: { readonly expanded: readonly string[]; readonly collapsed: readonly string[] } | undefined;
 
     constructor(private readonly api: NotesApi, private readonly actions: DiscoveryActions, layout: HTMLElement, private readonly desktop: NoteDragDesktop) {
         this.element.className = "notes-discovery";
@@ -105,6 +108,7 @@ export class Discovery {
         titled.append(this.crumbs.back, this.heading, this.search, this.parts.menu, this.newNote);
         this.list = new ResultList(this.element, {
             open: (row, newTab) => void this.openItem(row, newTab),
+            rename: (row, node) => this.renameNode(row, node, () => this.list.focus(row.id)),
             menu: (row, node) => this.menu(row, node, "list"),
             page: (step, pressed) => void this.turn(step, pressed),
         }, this.desktop);
@@ -134,12 +138,20 @@ export class Discovery {
             pin: pin => { void this.openPin(pin); },
             menu: (row, node) => this.menu(row, node, "tree"),
             pinMenu: pin => [{ label: "Unpin", run: () => void this.unpin(pin) }],
+            rename: (row, node) => this.renameNode(row, node, () => this.treeFocus(row.id)),
+            foldersChanged: () => this.actions.sessionChanged(),
             home: () => this.actions.home(),
             drop: (items, folder) => { void this.dropItems(items, folder); },
             remove: row => void this.deleteRows(this.tree.selection(row.id) ?? [row]),
             error: error => this.actions.error(error),
         }, this.desktop);
-        this.parts.onShape = treeOnly => this.tree.setDeep(treeOnly);
+        this.parts.onShape = treeOnly => {
+            this.tree.setDeep(treeOnly);
+            if (treeOnly && this.restoreExpansion) {
+                this.tree.restoreFolders(this.restoreExpansion.expanded, this.restoreExpansion.collapsed);
+                void this.tree.render();
+            }
+        };
         this.parts.onChoose = view => {
             void this.api.setNotesView(view).catch((error: unknown) => this.actions.error(connectionError(error)));
         };
@@ -187,7 +199,49 @@ export class Discovery {
     private change(next: State): void {
         this.say("");
         this.state = next;
+        this.actions.sessionChanged();
         void this.draw();
+    }
+
+    sessionState(): { readonly folder: string; readonly expanded: readonly string[]; readonly collapsed: readonly string[] } {
+        return { folder: this.state.folder, ...this.tree.snapshotFolders() };
+    }
+
+    restoreSession(folder: string, expanded: readonly string[], collapsed: readonly string[]): void {
+        if (this.stopped) return;
+        this.restoreExpansion = { expanded, collapsed };
+        this.tree.reset(folder);
+        this.tree.restoreFolders(expanded, collapsed);
+        this.state = { ...this.state, folder, page: 0 };
+        this.say("");
+        void this.draw().then(() => {
+            if (!this.stopped) this.tree.scrollTo(this.state.selected ?? this.state.folder);
+        });
+    }
+
+    async revealNote(id: string): Promise<void> {
+        if (this.stopped || !id) return;
+        let steps: FolderStep[];
+        try {
+            steps = await this.api.library<FolderStep[]>("notePath", { id });
+        } catch {
+            return;
+        }
+        if (this.stopped) return;
+        const folder = steps.at(-1)?.id ?? "";
+        if (this.state.folder !== folder) {
+            this.folderPage = undefined;
+            this.tree.reset(folder);
+            this.state = { ...this.state, folder, page: 0 };
+        }
+        this.tree.revealFolders(steps.map(step => step.id));
+        this.actions.sessionChanged();
+        await this.draw();
+        this.tree.scrollTo(id);
+    }
+
+    createNoteHere(): void {
+        void this.createNote();
     }
 
     private async draw(restore?: Restore, pressed?: { readonly page: number }): Promise<boolean> {
@@ -206,9 +260,10 @@ export class Discovery {
                     descendants: flat,
                     saveSort: this.pendingSort,
                     paths: flat,
+                    pinned: true,
                 }),
                 listFolders
-                    ? this.api.library<Entry[]>("folders", { folder: state.folder }).catch((error: unknown) => {
+                    ? this.api.library<Entry[]>("folders", { folder: state.folder, pinned: true }).catch((error: unknown) => {
                         folderError = connectionError(error);
                         return [];
                     })
@@ -228,6 +283,7 @@ export class Discovery {
                 title: note.title,
                 kind: "note",
                 parent: note.folder ?? "",
+                pinned: note.pinned,
                 snippet: note.snippet,
                 path: note.path,
             }));
@@ -324,6 +380,7 @@ export class Discovery {
         this.tree.reset(snapshot.folder);
         this.say("");
         this.state = { folder: snapshot.folder, selected: snapshot.selected, page: snapshot.page };
+        this.actions.sessionChanged();
         await this.draw({ scroll: snapshot.scroll, focus: snapshot.focus });
     }
 
@@ -338,18 +395,26 @@ export class Discovery {
     }
 
     private menu(row: Row, node: HTMLElement, where: "list" | "tree"): readonly ContextMenuItem[] {
-        if (!row.id && row.kind === "folder") return [];
+        const creating: ContextMenuItem[] = row.kind === "folder" ? [
+            { label: "New note", run: () => void this.createNote(row.id) },
+            { label: "New folder", run: () => void this.createFolder(row.id) },
+        ] : [];
+        if (!row.id && row.kind === "folder") return creating;
         const many = where === "tree" ? this.tree.selection(row.id) : undefined;
         if (many) return [
             { label: `Move ${many.length} items to…`, run: () => this.move(many[0]!, many.slice(1)) },
             { label: `Delete ${many.length} items`, run: () => void this.deleteRows(many) },
         ];
         const refocus = where === "list" ? () => this.list.focus(row.id) : () => this.treeFocus(row.id);
+        const pinItem: ContextMenuItem = row.pinned
+            ? { label: "Unpin", key: "P", run: () => void this.unpin({ id: row.id, title: row.title, kind: row.kind, value: row.id, snippet: "" }) }
+            : { label: "Pin", key: "P", run: () => void this.pin(row) };
         return [
+            ...creating,
             ...(row.kind === "folder" ? [] : [{ label: "Open in new tab", run: () => void this.openItem(row, true) }]),
             // A single tree only opens and closes folders on click, so the page is reached here.
             ...(row.kind === "folder" && this.element.classList.contains("tree-only") ? [{ label: "Open folder page", run: () => void this.nav(row.id) }] : []),
-            { label: "Pin", key: "P", run: () => void this.pin(row) },
+            pinItem,
             { label: "Rename", key: "R", run: () => this.renameNode(row, node, refocus) },
             { label: "Move to…", run: () => this.move(row) },
             { label: "Delete", run: () => void this.deleteRows([row]) },
@@ -373,6 +438,7 @@ export class Discovery {
             error: error => this.actions.error(connectionError(error)),
             done: (saved, hadFocus) => {
                 this.tree.settle();
+                if (saved) this.actions.changed();
                 void (saved ? this.draw() : Promise.resolve(true)).then(() => {
                     if (hadFocus) refocus();
                 });
@@ -386,18 +452,23 @@ export class Discovery {
         const question = !one ? `Delete ${rows.length} items${inside}?`
             : one.kind === "folder" ? `Delete “${one.title}” and everything in it?` : `Delete “${one.title}”?`;
         if (!await askConfirm(this.element, question, "A Markdown copy goes to the Notes .trash folder.", "Delete")) return;
+        let failure: unknown;
+        let removed = false;
         try {
             let leave: string | undefined;
             for (const row of rows) {
                 const open = row.kind === "folder" && this.chain.some(step => step.id === row.id);
                 if (!await this.actions.remove(row.kind === "folder" ? "folder" : "note", row.id)) break;
+                removed = true;
                 if (open) leave = row.parent;
             }
             if (leave !== undefined) await this.nav(leave);
         } catch (error) {
-            this.actions.error(connectionError(error));
+            failure = connectionError(error);
         }
-        await this.draw();
+        if (removed) this.actions.changed();
+        const drew = await this.draw();
+        if (failure && drew && !this.stopped) this.actions.error(failure);
     }
 
     private async pin(row: Row): Promise<void> {
@@ -405,7 +476,7 @@ export class Discovery {
             await this.api.library("pin", { id: row.id, title: row.title, kind: row.kind, value: row.id });
             this.say(`Pinned “${row.title}”.`);
             this.actions.pinsChanged();
-            await this.tree.render();
+            await this.draw();
         } catch (error) {
             this.actions.error(connectionError(error));
         }
@@ -415,7 +486,7 @@ export class Discovery {
         try {
             await this.api.library("unpin", { id: pin.id });
             this.actions.pinsChanged();
-            await this.tree.render();
+            await this.draw();
         } catch (error) {
             this.actions.error(connectionError(error));
         }
@@ -452,6 +523,7 @@ export class Discovery {
             moved: destination => {
                 this.lastMove = [subject, ...rest].filter(each => each.parent !== destination).map(each => ({ subject: each, at: destination }));
                 this.undo.hidden = false;
+                this.actions.changed();
                 if (row.kind === "folder") void this.nav(destination);
                 else void this.draw();
             },
@@ -460,7 +532,10 @@ export class Discovery {
     }
 
     private async dropItems(items: readonly Dropped[], folder: string): Promise<void> {
+        // A new drop replaces the failure of the last one at once.
+        this.actions.error();
         const moved: Undo[] = [];
+        let failure: unknown;
         try {
             for (const { id, kind, from } of items) {
                 const subject = { id, kind, title: "", parent: from ?? "" };
@@ -470,13 +545,15 @@ export class Discovery {
                 if (from !== undefined) moved.push({ subject, at: folder });
             }
         } catch (error) {
-            if (!this.stopped) this.actions.error(connectionError(error));
+            failure = connectionError(error);
         }
         if (moved.length) {
             this.lastMove = moved;
             this.undo.hidden = false;
+            this.actions.changed();
         }
-        await this.draw();
+        const drew = await this.draw();
+        if (failure && drew && !this.stopped) this.actions.error(failure);
     }
 
     private async undoMove(): Promise<void> {
@@ -496,24 +573,32 @@ export class Discovery {
         }
         this.lastMove = undefined;
         this.undo.hidden = true;
+        this.actions.changed();
         const folder = moves.find(move => move.subject.kind === "folder");
         if (folder) await this.nav(folder.subject.parent);
         else await this.draw();
     }
 
-    private async createNote(): Promise<void> {
-        if (!await this.actions.create(this.state.folder)) return;
-        this.tree.reveal();
-        this.change({ ...this.state, page: 0 });
+    private async createNote(folder = this.state.folder): Promise<void> {
+        if (!await this.actions.create(folder)) return;
+        if (folder !== this.state.folder) {
+            this.tree.reset(folder);
+            this.state = { ...this.state, folder, page: 0 };
+        }
+        this.say("");
+        this.tree.revealFolders([...this.chain.map(step => step.id), folder]);
+        this.actions.sessionChanged();
+        await this.draw();
     }
 
-    private async createFolder(): Promise<void> {
+    private async createFolder(folder = this.state.folder): Promise<void> {
         const title = await askName(this.element, "New folder name");
         if (title === null) return;
         try {
-            const { id } = await this.api.library<{ id: string }>("createFolder", { folder: this.state.folder, title });
-            this.tree.reveal();
+            const { id } = await this.api.library<{ id: string }>("createFolder", { folder, title });
+            this.tree.revealFolders([...this.chain.map(step => step.id), folder]);
             await this.nav(id);
+            this.tree.revealFolders([id]);
         } catch (error) {
             this.actions.error(connectionError(error));
         }

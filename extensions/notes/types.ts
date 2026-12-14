@@ -16,6 +16,7 @@ export interface DiscoveryNote extends NoteSummary {
     readonly snippet: string;
     readonly folder: string | null;
     path?: string;
+    pinned?: boolean;
 }
 
 export interface NoteDocument extends NoteSummary {
