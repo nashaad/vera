@@ -119,6 +119,8 @@ export function renderStatus(rt: TuiRuntime): void {
             },
             animationLevelNow(rt) > 0,
         );
+    } else if (rt.preparingFiles) {
+        lifecycleHint = "preparing files…";
     } else if (statusState.working) {
         const modelActivity = statusState.modelActivity;
         retryLine = modelActivity === undefined

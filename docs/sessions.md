@@ -217,8 +217,10 @@ the message. When you send it, a chat copies the file into its own folder; a
 folder session refers to it in place. Paths inside the workspace become
 relative and paths outside it stay absolute. A message can name up to eight
 files including images, each at most 20 MB. Chats refuse folders. Non-image
-paths stay as text in the composer. The read tool reads UTF-8 text and refuses
-binary files, including local PDFs.
+paths stay as text in the composer. While preparing files, the terminal shows a
+status. If preparation fails or the session folder lookup times out, it reports
+the cause and keeps the draft for another attempt. The read tool reads UTF-8
+text and refuses binary files, including local PDFs.
 
 Session files live in `~/.vera/runtime/sessions/`. A conversation started
 without a repo folder, a chat, keeps its files in a folder beside its session

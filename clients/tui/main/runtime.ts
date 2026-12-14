@@ -396,6 +396,7 @@ export interface TuiRuntime {
     resumeListVersion: number;
     importListVersion: number;
     promptSubmitting: boolean;
+    preparingFiles?: boolean;
     sessionSwitchPending: boolean;
     sessionSwitchActivity: string;
     sessionSwitchStartedAt: number | undefined;

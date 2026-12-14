@@ -1,6 +1,5 @@
-import { prepareTuiFileText, tuiFileLocation } from "../file-preparation.ts";
+import { prepareTuiFiles } from "../file-preparation.ts";
 import { filePathMentions } from "../file-paths.ts";
-import { fileErrorMessage } from "../../../src/attachments/files.ts";
 import { FILE_COUNT_LIMIT } from "../../../src/attachments/file-limits.ts";
 import type { AgentUpdate, AttachmentRef } from "../../../src/engine/protocol.ts";
 import type { IdentifiedTuiAgentClient, TuiAgentClient } from "../agent-client.ts";
@@ -191,10 +190,12 @@ export function routeVisibleAgentPrompt(rt: TuiRuntime, prompt: string, origin =
         const prepare = async (agentId: string | undefined, count: number): Promise<string> => {
             if (filePathMentions(route.text).length === 0) return route.text;
             if (agentId === undefined) throw new Error("The session folder is not available.");
+            rt.preparingFiles = true;
+            renderStatus(rt);
             try {
-                return await prepareTuiFileText(route.text, await tuiFileLocation(rt, agentId), count);
-            } catch (error) {
-                throw new Error(fileErrorMessage(error));
+                return await prepareTuiFiles(rt, agentId, route.text, count);
+            } finally {
+                rt.preparingFiles = false;
             }
         };
         const sideText = sendsToSidebar ? await prepare(side.agentId, sideImages.length) : "";

@@ -1,6 +1,5 @@
 import { FILE_COUNT_LIMIT } from "../../../src/attachments/file-limits.ts";
-import { prepareTuiFileText, tuiFileLocation } from "../file-preparation.ts";
-import { fileErrorMessage } from "../../../src/attachments/files.ts";
+import { prepareTuiFiles } from "../file-preparation.ts";
 import { filePathMentions } from "../file-paths.ts";
 import { loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../../../src/config/effective.ts";
 import { PLUGIN_BROWSER_COMMAND, PLUGIN_BROWSER_EXTENSION } from "../../../src/core-extensions/customize/commands.ts";
@@ -1416,14 +1415,17 @@ export function submitPrompt(rt: TuiRuntime,
             const draft = origin.text;
             const imageCount = origin.draft.pendingImages.length;
             origin.draft.promptSubmitting = true;
-            void tuiFileLocation(rt, agentId).then(async (location) => {
-                const content = await prepareTuiFileText(prompt, location, imageCount);
+            rt.preparingFiles = true;
+            renderStatus(rt);
+            void prepareTuiFiles(rt, agentId, prompt, imageCount).then((content) => {
+                rt.preparingFiles = false;
                 origin.draft.promptSubmitting = false;
                 if (promptOriginIsCurrent(rt, origin)) submitPrompt(rt, prompt, injectedPrefix, { content, draft }, origin);
             }).catch((error) => {
+                rt.preparingFiles = false;
                 origin.draft.promptSubmitting = false;
                 if (!promptOriginIsCurrent(rt, origin)) return;
-                rt.state = appendTuiNotice(rt.state, fileErrorMessage(error));
+                rt.state = appendTuiNotice(rt.state, error instanceof Error ? error.message : String(error));
                 renderState(rt);
             });
             return;
