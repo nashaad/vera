@@ -10,6 +10,7 @@ import {
     contextReportLines,
     contextReportMarkdown,
     formatKilobytes,
+    formatTokens,
     instructionBudgetNotice,
     snapshotInstructionBudget,
 } from "../../src/core-extensions/context/context-report.ts";
@@ -474,7 +475,7 @@ test("the instruction budget is the INSTRUCTIONS section total, skills included"
     ]);
     expect(snapshotInstructionBudget(over)?.tokens).toBe(8_500);
     expect(instructionBudgetNotice(over)).toBe(
-        "Starting instructions are 8.5k tokens, over the 8.0k budget. See /context to trim.",
+        "Starting instructions are 8.5k tokens, over the 8.0k budget. See /context to trim. Biggest: User rules (6.0k).",
     );
 });
 
@@ -491,7 +492,7 @@ test("budget notices and the report distinguish totals that round to the same va
             instruction("core.user-rules", "Rules", tokens),
         ]);
         expect(instructionBudgetNotice(snapshot, budget)).toBe(
-            `Starting instructions are ${displayedTokens} tokens, over the ${displayedBudget} budget. See /context to trim.`,
+            `Starting instructions are ${displayedTokens} tokens, over the ${displayedBudget} budget. See /context to trim. Biggest: Rules (${formatTokens(tokens)}).`,
         );
         expect(contextReportMarkdown(snapshot, false, 72, budget)).toContain(
             `!  ${displayedTokens}, over the ${displayedBudget} budget.`,
@@ -522,7 +523,7 @@ test("instruction_budget_tokens in the extension config sets the budget, and 0 t
     expect(instructionBudgetNotice(snapshot, 8_000)).toBeUndefined();
     expect(contextReportMarkdown(snapshot, false, 72, 8_000)).not.toContain("budget");
     expect(instructionBudgetNotice(snapshot, 6_000)).toBe(
-        "Starting instructions are 7.0k tokens, over the 6.0k budget. See /context to trim.",
+        "Starting instructions are 7.0k tokens, over the 6.0k budget. See /context to trim. Biggest: User rules (7.0k).",
     );
     expect(snapshotInstructionBudget(snapshot, 0)?.over).toBe(false);
     expect(instructionBudgetNotice(snapshot, 0)).toBeUndefined();
@@ -540,7 +541,7 @@ test("a 7k global rules file is over the budget and Sundr's files are not", () =
     ]);
     expect(snapshotInstructionBudget(global)?.over).toBe(true);
     expect(instructionBudgetNotice(global)).toBe(
-        "Starting instructions are 8.5k tokens, over the 8.0k budget. See /context to trim.",
+        "Starting instructions are 8.5k tokens, over the 8.0k budget. See /context to trim. Biggest: User rules (7.0k).",
     );
     expect(snapshotInstructionBudget(sundr)?.over).toBe(false);
     expect(contextReportMarkdown(sundr, false, 72)).not.toContain("budget");
@@ -564,6 +565,9 @@ test("/context shows one red budget line with the biggest file and drops the per
         }]),
         instruction("host.skills", "Skills", 700),
     ]);
+    expect(instructionBudgetNotice(snapshot)).toBe(
+        "Starting instructions are 8.1k tokens, over the 8.0k budget. See /context to trim. Biggest: <home>/rules/house-style.md (5.8k).",
+    );
     const markdown = contextReportMarkdown(snapshot, false, 72);
     const lines = markdown.split("\n");
     const warning = lines.indexOf(
@@ -720,7 +724,7 @@ test("the context extension posts one soft budget notice per conversation", asyn
 
         fire("agent_event", { type: "turn_finished" });
         expect(notices).toEqual([{
-            text: "Starting instructions are 9.0k tokens, over the 8.0k budget. See /context to trim.",
+            text: "Starting instructions are 9.0k tokens, over the 8.0k budget. See /context to trim. Biggest: User rules (9.0k).",
             tone: "soft",
         }]);
 
