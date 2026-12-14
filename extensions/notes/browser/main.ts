@@ -7,6 +7,7 @@ import type { TabEditorWindow } from "./tab-document.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { NotesHome } from "./notes-home.ts";
 import { NEW_TAB_TITLE, NoteTabs } from "./note-tabs.ts";
+import { NoteTitle } from "./note-title.ts";
 import { installStyle } from "./styles.ts";
 import { MAX_NOTE_ID_LENGTH, NOTES_PLACEMENT_CHANNEL, NOTES_SELECTION_CHANNEL, validNoteId, type NotesSelectionRequest, type NotesSelectionValue } from "../desktop-placement.ts";
 
@@ -81,11 +82,12 @@ class NotesPage {
     private readonly home: NotesHome;
     private editor: HTMLElement;
     private readonly error: HTMLElement;
-    private active?: { id: string; title: string; frame: HTMLIFrameElement };
+    private active?: { id: string; title: string; frame: HTMLIFrameElement; name: NoteTitle };
     private switching = false;
     // The folder whose page the editor column shows, if any.
     private folder: string | undefined;
     private stopped = false;
+    private readonly drafts = new Set<string>();
     private restoreVersion = 0;
     private waitingForStored = false;
     private restoring?: { readonly id: string; readonly version: number };
@@ -141,6 +143,7 @@ class NotesPage {
             open: id => void this.open(id),
             openPin: pin => void this.discovery.openPin(pin),
             unpin: pin => void this.discovery.unpin(pin),
+            create: () => void this.create(""),
             error: error => this.showError(error),
         });
         this.editor.append(this.home.element);
@@ -154,6 +157,7 @@ class NotesPage {
             showFolder: (folder, folderPage) => this.showFolder(folder, folderPage),
             create: folder => this.create(folder),
             rename: (id, title) => this.rename(id, title),
+            remove: (kind, id) => this.remove(kind, id),
             error: error => this.showError(error),
             search: (query, options) => this.desktop.openSearch({ tab: "notes", query, options }),
             pinsChanged: () => {
@@ -327,6 +331,7 @@ class NotesPage {
         if (this.tabs.tabs.length === 1 && this.tabs.tabs[0]?.id === null) return;
         if (index !== this.tabs.active) {
             this.tabs.remove(index);
+            void this.discardDrafts();
             return;
         }
         this.restoreVersion++;
@@ -439,8 +444,54 @@ class NotesPage {
 
     private async rename(id: string, title: string): Promise<void> {
         await this.api.rename(id, title);
-        if (this.active?.id === id) this.active.title = title;
+        if (this.active?.id === id) {
+            this.active.title = title;
+            this.active.name.set(title);
+        }
         this.tabs.rename(id, title);
+    }
+
+    // The open note saves first, so its latest text reaches the trash copy.
+    private async remove(kind: "note" | "folder", id: string): Promise<boolean> {
+        if (this.switching) return false;
+        this.restoreVersion++;
+        this.setSwitching(true);
+        try {
+            if (!await this.flushForNavigation()) return false;
+            const gone = new Set((await this.api.trash(kind, id)).notes);
+            const open = this.tabs.tabs[this.tabs.active]?.id;
+            for (let index = this.tabs.tabs.length - 1; index >= 0; index--) {
+                const note = this.tabs.tabs[index]!.id;
+                if (note !== null && gone.has(note)) this.tabs.remove(index);
+            }
+            for (const note of gone) this.drafts.delete(note);
+            if (open != null && gone.has(open)) {
+                const next = this.tabs.tabs[this.tabs.active]!;
+                if (next.id === null) this.showEmpty();
+                else await this.showNote(next.id);
+                this.remember(next.id ?? undefined);
+                this.visit();
+            }
+            return true;
+        } finally {
+            this.setSwitching(false);
+        }
+    }
+
+    // A new note that is left untouched is not kept.
+    private async discardDrafts(): Promise<void> {
+        for (const id of this.drafts) {
+            if (this.active?.id === id || this.tabs.find(id) >= 0) continue;
+            this.drafts.delete(id);
+            try {
+                const note = await this.api.read(id);
+                if (note.title !== "Untitled note" || note.text.trim()) continue;
+                await this.api.delete(id);
+                this.discovery.refresh();
+            } catch (error) {
+                if (!this.stopped) this.showError(error);
+            }
+        }
     }
 
     private async create(folder: string): Promise<boolean> {
@@ -454,7 +505,9 @@ class NotesPage {
             if (this.stopped) return false;
             await this.showNote(note.id);
             this.placeTab(note.id, false);
+            this.drafts.add(note.id);
             this.visit();
+            this.active?.name.focus();
             return true;
         } catch (error) {
             if (!this.stopped) this.showError(error);
@@ -465,10 +518,12 @@ class NotesPage {
     }
 
     private async flushForNavigation(): Promise<boolean> {
-        const frame = this.active?.frame;
-        if (!frame) return true;
+        if (!this.active) return true;
+        const { frame, name } = this.active;
         const editor = (frame.contentWindow as TabEditorWindow | null)?.noteTab;
-        return editor ? editor.flush() : true;
+        // Both start now: a page being hidden gets no later turn.
+        const saved = await Promise.all([editor ? editor.flush() : true, name.save()]);
+        return saved.every(Boolean);
     }
 
     private async showNote(id: string, current: () => boolean = () => true): Promise<void> {
@@ -483,11 +538,17 @@ class NotesPage {
         frame.src = this.api.editorUrl(id);
         const panel = document.createElement("div");
         panel.className = "notes-editor";
+        const name = new NoteTitle(note.title, async title => {
+            await this.rename(id, title);
+            this.discovery.refresh();
+        }, error => this.showError(error), () => {
+            frame.contentDocument?.querySelector<HTMLElement>(".cm-content")?.focus();
+        });
         this.releaseActive();
-        panel.append(frame);
+        panel.append(name.element, frame);
         this.editor.replaceWith(panel);
         this.editor = panel;
-        this.active = { id, title: note.title, frame };
+        this.active = { id, title: note.title, frame, name };
         this.desktop.setContextProvider(() => {
             const text = (frame.contentWindow as TabEditorWindow | null)?.noteTab?.context();
             const label = this.active?.title ?? note.title;
@@ -502,6 +563,7 @@ class NotesPage {
         this.switching = disabled;
         this.discovery.newNote.disabled = disabled;
         if (this.active) this.active.frame.inert = disabled;
+        if (!disabled) void this.discardDrafts();
     }
 
     private showError(error?: unknown): void {

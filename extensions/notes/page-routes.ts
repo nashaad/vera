@@ -4,6 +4,7 @@ import type { VeraAnnexPageApi } from "../../src/sdk/annex-pages.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import { installImageRoutes } from "./page-images.ts";
 import { parseEditorPreference, readEditorPreference, writeEditorPreference } from "./editor-preferences.ts";
+import { parseNotesView, readNotesView, writeNotesView } from "./view-preference.ts";
 import { createPageBundle } from "./page-bundle.ts";
 import { decodePageRefusal } from "./page-refusal.ts";
 import { notesClient } from "./notes-client.ts";
@@ -60,6 +61,22 @@ export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
             return new Response("invalid pagination", { status: 400 });
         }
     });
+    page.route("view-preference", async (request) => {
+        if (request.method === "GET") return Response.json({ view: readNotesView(page.storage.profile) });
+        if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
+        let view;
+        try {
+            view = parseNotesView(((await jsonBody(request, MAX_PREFERENCE_BYTES)) as { view?: unknown }).view);
+        } catch {
+            return new Response("invalid Notes view", { status: 400 });
+        }
+        try {
+            writeNotesView(page.storage.profile, view);
+            return Response.json({ view });
+        } catch {
+            return new Response("could not save the Notes view", { status: 500 });
+        }
+    });
     page.route("editor-default", async (request) => {
         if (request.method === "GET") {
             try {
@@ -83,7 +100,7 @@ export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
         }
     });
     for (const name of [
-        "library", "discover", "list", "head", "changes", "save", "create", "rename", "delete",
+        "library", "discover", "list", "head", "changes", "save", "create", "rename", "delete", "trash",
         "history", "revision", "restore", "conflicts", "resolve",
         "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
     ]) {

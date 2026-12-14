@@ -42,6 +42,8 @@ export const discoveryStyles = `
     .discovery-parts label::after { content: ''; width: 5px; height: 10px; margin-right: calc(var(--vera-space) * 0.75); border: solid transparent; border-width: 0 1.5px 1.5px 0; transform: translateY(-1px) rotate(45deg); }
     .discovery-parts label:has(input:checked)::after { border-color: var(--vera-text-muted); }
     .notes-discovery.hide-tree .notes-tree, .notes-discovery.hide-results .notes-list, .notes-discovery:is(.hide-tree, .hide-results) .notes-branchbody > .notes-divider, .notes-discovery.hide-results > .notes-paging { display: none; }
+    .notes-discovery.tree-only .notes-list, .notes-discovery.tree-only .notes-branchbody > .notes-divider, .notes-discovery.tree-only > .notes-paging { display: none; }
+    .notes-discovery.tree-only .notes-tree { flex: 1; width: auto; max-width: none; }
     .notes-discovery.hide-results .notes-tree { flex: 1; width: auto; max-width: none; }
     .notes-discovery-head { flex: none; padding: calc(var(--vera-space) * 2.5) calc(var(--vera-space) * 3); }
     .discovery-heading { display: flex; align-items: center; gap: calc(var(--vera-space) * 1.5); margin: 0 0 calc(var(--vera-space) * 2.5); }
@@ -55,6 +57,12 @@ export const discoveryStyles = `
     .notes-notice:empty { display: none; }
     .notes-page .discovery-heading .notes-search-open { display: flex; align-items: center; justify-content: center; padding: 0; }
     .notes-search-open svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+    .discovery-parts > div > [hidden] { display: none; }
+    .notes-page .discovery-parts-settings { display: block; width: 100%; min-height: 30px; border: 0; background: transparent; text-align: left; padding: var(--vera-space) calc(var(--vera-space) * 2.25); border-radius: var(--vera-radius-sm); color: var(--vera-text); cursor: pointer; }
+    .notes-page .discovery-parts-settings:hover { background: color-mix(in srgb, var(--vera-text) 8%, transparent); }
+    .notes-settings h2 { margin: 0 0 calc(var(--vera-space) * 3); font-size: calc(var(--vera-font-size) * 16 / 13); }
+    .notes-settings footer { margin-top: calc(var(--vera-space) * 4); }
+    .notes-settings select { margin-inline-start: calc(var(--vera-space) * 3); background: var(--vera-surface-raised); color: var(--vera-text); border: 0; border-radius: var(--vera-radius-sm); padding: var(--vera-space); }
     .discovery-parts hr { margin: var(--vera-space) 0; border: 0; border-top: 1px solid var(--vera-border); }
     .discovery-parts .discovery-parts-sort { cursor: default; gap: calc(var(--vera-space) * 2); }
     .discovery-parts .discovery-parts-sort::after { display: none; }
@@ -84,6 +92,10 @@ export const discoveryStyles = `
     .notes-page .notes-tree-entry .notes-tree-item { display: block; min-width: 0; width: 100%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .notes-page .notes-tree-entry .notes-tree-item[aria-current=true] { color: var(--vera-text); }
     .notes-page .notes-tree-entry button:hover { color: var(--vera-text); }
+    .notes-tree-entry[data-marked] { background: var(--vera-surface-selected); border-radius: var(--vera-radius); box-shadow: inset 0 0 0 100px color-mix(in srgb, var(--vera-accent) 14%, transparent); }
+    .notes-tree-items { user-select: none; }
+    .notes-drag-count { position: fixed; top: 0; left: 0; padding: calc(var(--vera-space) * 1) calc(var(--vera-space) * 2.5); border-radius: var(--vera-radius); background: var(--vera-surface-raised); color: var(--vera-text); }
+    .notes-tree-entry[data-drop] { background: var(--vera-surface-hover); border-radius: var(--vera-radius); outline: thin solid var(--vera-accent); outline-offset: -1px; }
     .notes-tree-item[data-kind=folder]::before { content: ""; display: inline-block; width: 16px; height: 16px; vertical-align: -3px; margin-right: calc(var(--vera-space) * 1.25); background: currentColor; mask: ${FOLDER_ICON}; }
     .notes-tree button:focus-visible { outline: 2px solid var(--vera-focus); outline-offset: -2px; }
     .notes-tree .notes-rename, .notes-list .notes-rename { box-sizing: border-box; width: 100%; padding: var(--vera-space) calc(var(--vera-space) * 1.5); border: 1px solid var(--vera-focus); border-radius: var(--vera-radius); background: var(--vera-surface-input); color: var(--vera-text); }

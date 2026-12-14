@@ -1208,6 +1208,16 @@ ipcMain.handle(CHANNELS.fileOpen, async (event, path: unknown): Promise<boolean>
 });
 ipcMain.handle(CHANNELS.extensionFailures, (event) =>
     fromWindow(event) ? readExtensionFailures(hostSocketPath) : { ok: false, reason: "The host is not running." });
+ipcMain.handle(CHANNELS.notesView, async (event, view: unknown) => {
+    if (!fromWindow(event) || hostSocketPath === undefined || (view !== undefined && view !== "tree" && view !== "split")) return undefined;
+    try {
+        const reply = await requestExtensionThroughHost(hostSocketPath, "vera.notes", "view", view === undefined ? {} : { view }, AbortSignal.timeout(5000));
+        const saved = (reply as { view?: unknown } | null)?.view;
+        return saved === "tree" || saved === "split" ? saved : undefined;
+    } catch {
+        return undefined;
+    }
+});
 ipcMain.handle(CHANNELS.storageMeasure, (event, refresh: unknown) => {
     if (!fromWindow(event) || typeof refresh !== "boolean") return { ok: false, reason: "That is not a storage request." };
     return measureStorage(hostSocketPath, refresh);

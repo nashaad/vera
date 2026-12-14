@@ -164,7 +164,7 @@ test("R renames only from the open row menu", async () => {
     key(target, "r");
     expect(root.querySelector(".notes-rename")).toBeNull();
     const menu = openMenu(target);
-    expect(Array.from(menu.querySelectorAll("[role=menuitem]"), item => item.textContent)).toEqual(["Open in new tab", "PinP", "RenameR", "Move to…"]);
+    expect(Array.from(menu.querySelectorAll("[role=menuitem]"), item => item.textContent)).toEqual(["Open in new tab", "PinP", "RenameR", "Move to…", "Delete"]);
     key(menu, "r");
     const input = root.querySelector<HTMLInputElement>(".notes-rename")!;
     expect(input.value).toBe("Harbor log");
@@ -293,6 +293,56 @@ test("the folder tree expands a folder with the arrow keys", async () => {
     await waitFor(() => root.querySelector('.notes-tree-item[data-key="f2"]') === null);
 });
 
+test("a folder hidden before Tree with notes does not leave Discovery empty", async () => {
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="f1"]') !== null);
+    const discovery = root.querySelector<HTMLElement>(".notes-discovery")!;
+    const check = root.querySelector<HTMLInputElement>(".discovery-parts input[data-part=tree]")!;
+    check.checked = false;
+    check.dispatchEvent(new window.Event("change"));
+    expect(discovery.classList.contains("hide-tree")).toBe(true);
+    const select = root.querySelector<HTMLSelectElement>('.notes-settings select[aria-label="Notes view"]')!;
+    select.value = "tree";
+    select.dispatchEvent(new window.Event("change"));
+    expect(discovery.classList.contains("hide-tree")).toBe(false);
+});
+
+test("Notes view in View swaps the tree and list for one tree with notes, and back", async () => {
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="f1"]') !== null);
+    const discovery = root.querySelector<HTMLElement>(".notes-discovery")!;
+    const select = root.querySelector<HTMLSelectElement>('.notes-settings select[aria-label="Notes view"]')!;
+    expect(Array.from(select.options, option => option.textContent)).toEqual(["Tree and list", "Tree with notes"]);
+    select.value = "tree";
+    select.dispatchEvent(new window.Event("change"));
+    expect(discovery.classList.contains("tree-only")).toBe(true);
+    const panel = root.querySelector<HTMLElement>(".discovery-parts > div")!;
+    const shown = () => Array.from(panel.children).filter(item => !(item as HTMLElement).hidden).length;
+    expect(shown()).toBe(3);
+    expect(panel.querySelector<HTMLElement>("select[aria-label=Layout]")!.closest("label")!.hidden).toBe(false);
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="n1"]') !== null);
+    const projects = root.querySelector<HTMLElement>('.notes-tree-item[data-key="f1"]')!;
+    projects.click();
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="f2"]') !== null);
+    expect(root.querySelector('.notes-tree-item[data-key="n2"]')).not.toBeNull();
+    root.querySelector<HTMLElement>('.notes-tree-item[data-key="f2"]')!.click();
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="f2"]')?.getAttribute("aria-current") === "true");
+    await waitFor(() => root.querySelector(".discovery-heading h1")!.textContent !== "Projects");
+    expect(root.querySelector(".notes-folder-page")).toBeNull();
+    // Switching views away and back keeps the path to the current folder open.
+    for (const value of ["split", "tree"]) {
+        select.value = value;
+        select.dispatchEvent(new window.Event("change"));
+    }
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="f2"]') !== null);
+    const menu = openMenu(root.querySelector<HTMLElement>('.notes-tree-item[data-key="f1"]')!);
+    byText("Open folder page", menu)!.click();
+    await waitFor(() => root.querySelector(".notes-folder-page h2")?.textContent === "Projects");
+    expect(root.querySelector('.notes-tree-item[data-key="n2"]')).not.toBeNull();
+    select.value = "split";
+    select.dispatchEvent(new window.Event("change"));
+    expect(discovery.classList.contains("tree-only")).toBe(false);
+    expect(shown()).toBe(8);
+});
+
 function tabTitles(): string[] {
     return Array.from(root.querySelectorAll(".notes-tab"), tab => `${tab.getAttribute("aria-selected") === "true" ? "*" : ""}${tab.querySelector(".notes-tab-title")!.textContent}`);
 }
@@ -305,6 +355,18 @@ function openTitle(): string | undefined {
     if (!root.querySelector("iframe.notes-tab-editor")) return undefined;
     return root.querySelector('.notes-tab[aria-selected=true] .notes-tab-title')?.textContent ?? undefined;
 }
+
+test("the title above an open note renames it", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    row("Harbor log")!.click();
+    await waitFor(() => openTitle() === "Harbor log");
+    const title = root.querySelector<HTMLInputElement>(".notes-title")!;
+    expect(title.value).toBe("Harbor log");
+    title.value = "  Harbor diary  ";
+    title.dispatchEvent(new window.Event("change"));
+    await waitFor(() => openTitle() === "Harbor diary");
+    expect(calls.filter(call => call.name === "rename").map(call => call.body)).toEqual([{ id: "n1", title: "Harbor diary" }]);
+});
 
 test("@core reading tabs: a click replaces the tab, Cmd-click adds one, and an open note switches to its tab", async () => {
     await waitFor(() => row("Quay log") !== undefined);

@@ -32,6 +32,26 @@ export function message(error: unknown): string {
     return error instanceof Error && error.message ? error.message : "Please try again.";
 }
 
+// Resolves true only when the action button is pressed.
+export function askConfirm(host: HTMLElement, question: string, detail: string, action: string): Promise<boolean> {
+    const dialog = document.createElement("dialog");
+    dialog.className = "notes-name-dialog";
+    dialog.setAttribute("aria-label", question);
+    const footer = document.createElement("footer");
+    const confirm = button(action, () => dialog.close("yes"), "notes-button notes-button-primary");
+    footer.append(button("Cancel", () => dialog.close(), "notes-button"), confirm);
+    dialog.append(text("p", question), text("p", detail), footer);
+    host.append(dialog);
+    dialog.showModal();
+    confirm.focus();
+    return new Promise(resolve => {
+        dialog.addEventListener("close", () => {
+            dialog.remove();
+            resolve(dialog.returnValue === "yes");
+        });
+    });
+}
+
 // Resolves to the trimmed name, or null when cancelled or left empty.
 export function askName(host: HTMLElement, label: string, initial = ""): Promise<string | null> {
     const dialog = document.createElement("dialog");

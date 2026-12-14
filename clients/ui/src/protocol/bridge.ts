@@ -498,6 +498,8 @@ export interface DesktopBridge {
     pinNotesSearch(request: NotesPinRequest): Promise<NotesPinResult>;
     listArtifacts(): Promise<ArtifactListResult>;
     listSchedules(): Promise<ScheduleListResult>;
+    // Reads the Notes view, or saves it when given one. Undefined when Notes does not answer.
+    notesView?(view?: "tree" | "split"): Promise<"tree" | "split" | undefined>;
     // Extensions the host tried to load at start and could not.
     readExtensionFailures(): Promise<ExtensionFailuresResult>;
     // The agents a session created in a folder would offer, or in a chat when there is no folder.

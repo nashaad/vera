@@ -42,6 +42,12 @@ export interface FrameDragItem {
     readonly nonce: string;
 }
 
+function areaOf(source: Element): "center" | "rightPane" | undefined {
+    const placement = source.closest("[data-placement], [data-content-area]");
+    const area = placement?.getAttribute("data-placement") ?? placement?.getAttribute("data-content-area");
+    return area === "center" || area === "rightPane" ? area : undefined;
+}
+
 export function frameDragItem(value: unknown): FrameDragItem | undefined {
     if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
     const item = value as Record<string, unknown>;
@@ -85,8 +91,7 @@ export function DragProvider({ children }: { readonly children: ReactNode }) {
         else event.dataTransfer.clearData("text/plain");
         event.dataTransfer.effectAllowed = "move";
         const source = event.currentTarget;
-        const placement = source.closest("[data-placement], [data-content-area]");
-        const area = placement?.getAttribute("data-placement") ?? placement?.getAttribute("data-content-area");
+        const area = areaOf(source);
         const observer = new MutationObserver(() => {
             if (current.current?.source === source && !source.isConnected) end();
         });
@@ -98,7 +103,7 @@ export function DragProvider({ children }: { readonly children: ReactNode }) {
             if (current.current === drag) {
                 if (!source.isConnected) end();
                 else {
-                    setSourceArea(area === "center" || area === "rightPane" ? area : undefined);
+                    setSourceArea(area);
                     setPayload(next);
                 }
             }
@@ -114,6 +119,8 @@ export function DragProvider({ children }: { readonly children: ReactNode }) {
         const drag = { payload: next, source, observer, frame: { item, verify, dropping: false } };
         current.current = drag;
         observer.observe(source.ownerDocument, { childList: true, subtree: true });
+        // The page takes its own drops, so its area gets no drop layer.
+        setSourceArea(areaOf(source));
         setPayload(next);
     }, [end]);
 

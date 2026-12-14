@@ -84,8 +84,27 @@ export class NotesApi {
         return this.request("read", { id }, false, undefined, liveUpdate);
     }
 
+    async notesView(): Promise<"tree" | "split" | undefined> {
+        const response = await fetch(`${this.prefix}view-preference`);
+        const view = response.ok ? (await response.json() as { view?: unknown }).view : undefined;
+        return view === "tree" || view === "split" ? view : undefined;
+    }
+
+    async setNotesView(view: "tree" | "split"): Promise<void> {
+        const response = await fetch(`${this.prefix}view-preference`, { method: "POST", body: JSON.stringify({ view }) });
+        if (!response.ok) throw new Error("could not save the Notes view");
+    }
+
     create(): Promise<NoteCreateResult> {
         return this.request("create", { title: "Untitled note", text: "" });
+    }
+
+    trash(kind: "note" | "folder", id: string): Promise<{ notes: string[] }> {
+        return this.request("trash", { kind, id });
+    }
+
+    delete(id: string): Promise<{ deleted: boolean }> {
+        return this.request("delete", { id });
     }
 
     rename(id: string, title: string, keepalive = false): Promise<Record<string, never>> {
