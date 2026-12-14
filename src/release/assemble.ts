@@ -150,18 +150,39 @@ interface WindowsPackage {
 
 // A standard Windows user cannot create symlinks and an isolated install's
 // junctions are rejected by RedirectionGuard. Build one real package per name
-// instead, and nest a dependency when it differs from that flat choice or an
-// ancestor already provides another version.
+// at the tree's top level instead, and nest a dependency only when its version
+// differs from that flat choice or an ancestor already provides another version.
 function copyWindowsModules(from: string, to: string): void {
-    const base = new Map<string, WindowsPackage>();
-    forEachWindowsPackage(from, (path) => addWindowsPackage(path, base));
-    forEachWindowsPackage(join(from, ".bun", "node_modules"), (path) => addWindowsPackage(path, base));
+    const entries: WindowsPackage[] = [];
+    forEachWindowsPackage(from, (path) => {
+        const pkg = readWindowsPackage(path);
+        if (pkg !== undefined) entries.push(pkg);
+    });
+    const base = windowsPackageBase(entries);
     mkdirSync(to, { recursive: true });
     for (const pkg of base.values()) {
         copyWindowsPackage(pkg, join(to, ...pkg.name.split("/")), base, new Set());
     }
     const bin = join(from, ".bin");
     if (existsSync(bin)) copyWindowsTree(bin, join(to, ".bin"));
+}
+
+// Hoist every package reachable from the tree's entries to the top level, one
+// version per name. Transitive dependencies then stay as shallow as direct ones.
+function windowsPackageBase(entries: readonly WindowsPackage[]): Map<string, WindowsPackage> {
+    const base = new Map<string, WindowsPackage>();
+    const visited = new Set<string>();
+    const pending = [...entries];
+    for (let index = 0; index < pending.length; index++) {
+        const pkg = pending[index]!;
+        if (visited.has(pkg.target)) continue;
+        visited.add(pkg.target);
+        if (!base.has(pkg.name)) base.set(pkg.name, pkg);
+        for (const dependency of windowsDependencies(pkg).values()) {
+            if (!visited.has(dependency.target)) pending.push(dependency);
+        }
+    }
+    return base;
 }
 
 function forEachWindowsPackage(root: string, visit: (path: string, fallback: string) => void): void {
@@ -260,9 +281,10 @@ function copyWindowsPackage(
     const own = new Map<string, WindowsPackage>();
     for (const dependency of windowsDependencies(pkg).values()) {
         if (next.has(dependency.target)) continue;
+        const inheritedTarget = inherited.get(dependency.name);
+        if (inheritedTarget === dependency.target) continue;
         const matchesBase = base.get(dependency.name)?.target === dependency.target;
-        const shadowed = inherited.get(dependency.name) !== undefined
-            && inherited.get(dependency.name) !== dependency.target;
+        const shadowed = inheritedTarget !== undefined && inheritedTarget !== dependency.target;
         if (matchesBase && !shadowed) continue;
         own.set(dependency.name, dependency);
     }

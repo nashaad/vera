@@ -142,6 +142,32 @@ describe("Windows release packing", () => {
         }
     });
 
+    test("@core hoists a transitive editor chain into the editor node_modules", async () => {
+        const root = mkdtempSync(join(tmpdir(), "vera-win-editor-chain-"));
+        try {
+            const { source, release, bun } = isolatedWindowsFixture(root, "arm64");
+            const editorModules = join(source, "packages", "markdown-editor", "node_modules");
+            const store = join(source, "node_modules", ".bun");
+            const a = storePackage(store, "a", "1");
+            const b = storePackage(store, "b", "1");
+            const c = storePackage(store, "c", "1");
+            const d = storePackage(store, "d", "1");
+            relativeLink(b, join(dirname(a), "b"));
+            relativeLink(c, join(dirname(b), "c"));
+            relativeLink(d, join(dirname(c), "d"));
+            relativeLink(a, join(editorModules, "a"));
+            await assembleRunnableRelease(release, source, "win32", bun, "arm64");
+            const to = join(release, "packages", "markdown-editor", "node_modules");
+            for (const [name, version] of [["a", "1"], ["b", "1"], ["c", "1"], ["d", "1"]] as const) {
+                expect(readFileSync(join(to, name, "version.txt"), "utf8")).toBe(version);
+                expect(existsSync(join(to, name, "node_modules"))).toBe(false);
+            }
+            expectNoLinks(release);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     test("@core nests only dependency versions that differ from the flat package", async () => {
         const root = mkdtempSync(join(tmpdir(), "vera-win-conflict-"));
         try {
@@ -155,7 +181,7 @@ describe("Windows release packing", () => {
                 writeFileSync(join(path, "package.json"), JSON.stringify({ name: path === owner ? "a" : "b", version }));
                 writeFileSync(join(path, "version.txt"), version);
             }
-            relativeLink(first, join(store, "node_modules", "b"));
+            relativeLink(first, join(source, "node_modules", "b"));
             relativeLink(second, join(owner, "node_modules", "b"));
             relativeLink(owner, join(source, "node_modules", "a"));
             await assembleRunnableRelease(release, source, "win32", bun, "arm64");
@@ -187,8 +213,8 @@ describe("Windows release packing", () => {
                 writeFileSync(join(path, "package.json"), JSON.stringify({ name, version }));
                 writeFileSync(join(path, "version.txt"), version);
             }
-            relativeLink(baseB, join(store, "node_modules", "b"));
-            relativeLink(baseC, join(store, "node_modules", "c"));
+            relativeLink(baseB, join(source, "node_modules", "b"));
+            relativeLink(baseC, join(source, "node_modules", "c"));
             relativeLink(ancestorB, join(dirname(ancestor), "b"));
             relativeLink(ancestorC, join(dirname(ancestor), "c"));
             relativeLink(baseB, join(dirname(ancestorC), "b"));
@@ -198,6 +224,35 @@ describe("Windows release packing", () => {
             expect(readFileSync(join(modules, "b", "version.txt"), "utf8")).toBe("2");
             expect(readFileSync(join(modules, "a", "node_modules", "b", "version.txt"), "utf8")).toBe("1");
             expect(readFileSync(join(modules, "a", "node_modules", "c", "node_modules", "b", "version.txt"), "utf8")).toBe("2");
+            expectNoLinks(release);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    test("@core does not repeat a nested version an ancestor already provides", async () => {
+        const root = mkdtempSync(join(tmpdir(), "vera-win-inherited-"));
+        try {
+            const { source, release, bun } = isolatedWindowsFixture(root, "arm64");
+            const store = join(source, "node_modules", ".bun");
+            const baseB = storePackage(store, "b", "1");
+            const baseC = storePackage(store, "c", "1");
+            const nestedB = storePackage(store, "b", "2");
+            const nestedC = storePackage(store, "c", "2");
+            const owner = storePackage(store, "a", "1");
+            relativeLink(baseB, join(source, "node_modules", "b"));
+            relativeLink(baseC, join(source, "node_modules", "c"));
+            relativeLink(nestedB, join(dirname(owner), "b"));
+            relativeLink(nestedC, join(dirname(owner), "c"));
+            relativeLink(nestedB, join(dirname(nestedC), "b"));
+            relativeLink(owner, join(source, "node_modules", "a"));
+            await assembleRunnableRelease(release, source, "win32", bun, "arm64");
+            const modules = join(release, "node_modules");
+            expect(readFileSync(join(modules, "b", "version.txt"), "utf8")).toBe("1");
+            expect(readFileSync(join(modules, "c", "version.txt"), "utf8")).toBe("1");
+            expect(readFileSync(join(modules, "a", "node_modules", "b", "version.txt"), "utf8")).toBe("2");
+            expect(readFileSync(join(modules, "a", "node_modules", "c", "version.txt"), "utf8")).toBe("2");
+            expect(existsSync(join(modules, "a", "node_modules", "c", "node_modules", "b"))).toBe(false);
             expectNoLinks(release);
         } finally {
             rmSync(root, { recursive: true, force: true });
@@ -275,6 +330,14 @@ function relativeLink(target: string, path: string): void {
     // A standard Windows user can create a junction but not a symlink.
     if (process.platform === "win32") symlinkSync(target, path, "junction");
     else symlinkSync(relative(dirname(path), target), path);
+}
+
+function storePackage(store: string, name: string, version: string): string {
+    const path = join(store, `${name}@${version}`, "node_modules", name);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, "package.json"), JSON.stringify({ name, version }));
+    writeFileSync(join(path, "version.txt"), version);
+    return path;
 }
 
 function expectNoLinks(root: string): void {
