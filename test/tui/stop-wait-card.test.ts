@@ -5,7 +5,7 @@ import type { UiResponseCommand } from "../../src/engine/protocol.ts";
 import type { TuiRuntime } from "../../clients/tui/main/runtime.ts";
 import type { RequestStopWaitWrapUpOutcome } from "../../src/host/stop-wait-wrap-up-client.ts";
 import { answerStopWaitCard, stopWaitNow } from "../../clients/tui/main/agents-dials.ts";
-import { createTuiQuestionView } from "../../clients/tui/question.ts";
+import { createTuiQuestionView as createQuestionView } from "../../clients/tui/question.ts";
 import {
     nextStopWaitCard,
     STOP_WAIT_KEEP_CHOICE,
@@ -14,6 +14,13 @@ import {
     stopWaitCardUpdate,
     type TuiStopWait,
 } from "../../clients/tui/stop-wait.ts";
+
+function createTuiQuestionView(
+    renderer: Parameters<typeof createQuestionView>[0],
+): ReturnType<typeof createQuestionView> {
+    let time = 0;
+    return createQuestionView(renderer, () => time += 500);
+}
 
 const waitingOn = [
     { session_id: "a1", name: "Fix parser", status: "working" as const },

@@ -63,6 +63,10 @@ export interface TuiTestSession {
     close(): Promise<void>;
 }
 
+export async function waitForAnswerKeys(session: TuiTestSession): Promise<void> {
+    await session.settle(500);
+}
+
 export interface TuiTestSessionOptions {
     /**
      * Stands in for the tmux test's fake `$HOME`; `VERA_HOME` points into it.

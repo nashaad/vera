@@ -113,8 +113,10 @@ interface ApprovalRow {
 
 export function createTuiApprovalView(
     renderer: RenderContext,
+    now: () => number = () => performance.now(),
 ): TuiApprovalView {
     let currentRequestId: string | undefined;
+    let openedAt = 0;
     let lastUpdate: ToolApprovalUiRequestUpdate | undefined;
     let lastSession: TuiApprovalSession = {};
     let selectedIndex = 0;
@@ -470,6 +472,7 @@ export function createTuiApprovalView(
                 return;
             }
             currentRequestId = update.requestId;
+            openedAt = now();
             layoutKey = nextKey;
             selectedIndex = 0;
             expanded = false;
@@ -481,6 +484,11 @@ export function createTuiApprovalView(
             details.scrollTo(0);
         },
         handleKey(update, key): TuiApprovalKeyResult {
+            if (!key.ctrl && !key.meta && !key.option && !key.shift && !key.super && !key.hyper
+                && now() - openedAt < 400 && (
+                key.name === "return" || key.name === "enter" || key.name === "escape"
+                || /^[0-9]$/.test(key.name) || /^[0-9]$/.test(key.sequence ?? "")
+            )) return { handled: true };
             const binding = tuiBindingId("approval", key);
             if (binding === "expand_call") {
                 expanded = !expanded;

@@ -97,7 +97,8 @@ function typed(text: string): TuiApprovalKey[] {
 
 async function openView(width = 80, height = 18) {
     const setup = await createTestRenderer({ width, height, kittyKeyboard: true });
-    const view = createTuiApprovalView(setup.renderer);
+    let time = 0;
+    const view = createTuiApprovalView(setup.renderer, () => time += 500);
     setup.renderer.root.add(view.box);
     view.box.visible = true;
     return { setup, view };

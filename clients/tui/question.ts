@@ -94,8 +94,10 @@ export interface TuiQuestionView {
 
 export function createTuiQuestionView(
     renderer: RenderContext,
+    now: () => number = () => performance.now(),
 ): TuiQuestionView {
     let currentRequestId: string | undefined;
+    let openedAt = 0;
     let lastUpdate: UserQuestionUiRequestUpdate | undefined;
     let selectedIndex = 0;
     let enteringCustom = false;
@@ -378,6 +380,7 @@ export function createTuiQuestionView(
                 return;
             }
             currentRequestId = update.requestId;
+            openedAt = now();
             selectedIndex = 0;
             enteringCustom = false;
             customEditor.setText("");
@@ -393,6 +396,10 @@ export function createTuiQuestionView(
             details.scrollTo(0);
         },
         handleKey(update, key): TuiQuestionKeyResult {
+            if (!hasModifier(key) && now() - openedAt < 400 && (
+                key.name === "return" || key.name === "enter" || key.name === "escape"
+                || /^[0-9]$/.test(key.name) || /^[0-9]$/.test(key.sequence ?? "")
+            )) return { handled: true };
             if (update.request.allowNotes === false && notesBinding(key)) return { handled: true };
             const choices = displayedQuestionChoices(update);
             const allowCustom = update.request.allowCustom !== false;

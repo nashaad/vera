@@ -224,6 +224,7 @@ async function captureRelaunch(successor: Successor): Promise<void> {
                 && card.includes("2. Ask them to wrap up")
                 && card.includes("3. Stop them now");
         }, "stop card choices");
+        await Bun.sleep(500);
         send("3");
         await until(() => pane().includes("host stopped · Ctrl+L restart"), "stopped host");
         expect(await stopCommand.exited).toBe(0);

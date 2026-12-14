@@ -5,7 +5,7 @@ import { createTestRenderer } from "@opentui/core/testing";
 import {
     applyTuiApprovalUpdate,
     approvalRows,
-    createTuiApprovalView,
+    createTuiApprovalView as createApprovalView,
     renderTuiApproval,
     selectableApprovalKeys,
     tuiApprovalHint,
@@ -19,6 +19,14 @@ import {
 import type {
     ToolApprovalUiRequestUpdate,
 } from "../../src/engine/protocol.ts";
+
+function createTuiApprovalView(
+    renderer: Parameters<typeof createApprovalView>[0],
+    clock?: () => number,
+): ReturnType<typeof createApprovalView> {
+    let time = 0;
+    return createApprovalView(renderer, clock ?? (() => time += 500));
+}
 
 const ask: TuiApprovalSession = {
     mode: "ask",
@@ -203,6 +211,26 @@ test("without a grant the first answer is this time and the switch still shows",
         "3 Don't allow",
     ].join("\n"));
     expect(selectableApprovalKeys(noGrants, ask)).toEqual(["1", "2", "3"]);
+});
+
+test("@core approval ignores answer keys until 400 ms after opening", async () => {
+    const setup = await createTestRenderer({ width: 80, height: 18 });
+    let now = 0;
+    const view = createTuiApprovalView(setup.renderer, () => now);
+    try {
+        for (const name of ["return", "enter", "1", "escape"]) {
+            now += 1000;
+            view.update({ ...request, requestId: `${name}-${now}` }, ask);
+            const opened = now;
+            now = opened + 399;
+            expect(view.handleKey(request, { name })).toEqual({ handled: true });
+            view.update({ ...request, requestId: `${name}-${opened}` }, ask);
+            now = opened + 401;
+            expect(view.handleKey(request, { name }).response).toBeDefined();
+        }
+    } finally {
+        setup.renderer.destroy();
+    }
 });
 
 test("TUI approval answers map to the rows in order", async () => {

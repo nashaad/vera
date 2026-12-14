@@ -17,7 +17,7 @@ import {
 import {
     createTuiQuestionDependencies,
 } from "../../support/tui-question-child.ts";
-import { startTuiTestSession } from "../../support/tui-harness.ts";
+import { startTuiTestSession, waitForAnswerKeys } from "../../support/tui-harness.ts";
 import { SessionStore } from "../../../src/store/session-store.ts";
 
 test("auto reviews a boundary crossing without asking the user", async () => {
@@ -124,6 +124,7 @@ test("a denied classifier action can be approved once and persists as a normal r
         expect(pane).not.toContain("3 ");
         expect(pane).not.toContain("Tab to tell Vera what to do instead");
         expect(pane).not.toContain("Always allow");
+        await waitForAnswerKeys(session);
 
         session.sendKey("1");
         const completed = await session.waitForVisiblePane("AUTO REVIEW COMPLETED");
@@ -174,6 +175,7 @@ test("a denied classifier action refused by the user persists its denial", async
         expect(pane).toContain("2 Don't allow");
         expect(pane).not.toContain("3 ");
         expect(pane).not.toContain("Tab to tell Vera what to do instead");
+        await waitForAnswerKeys(session);
 
         session.sendKey("2");
         const completed = await session.waitForVisiblePane("AUTO REVIEW COMPLETED");
@@ -227,6 +229,7 @@ test("a classifier timeout asks the user and keeps the turn going", async () => 
         expect(flat).toContain("did not answer within 60s, so Vera is asking you instead.");
         expect(flat).toContain("Fix: open /settings, then Classifier");
         expect(pane).not.toContain("CLASSIFIER FAILED");
+        await waitForAnswerKeys(session);
 
         session.sendKey("C-r");
         await session.waitForVisiblePane("Ctrl+R collapse");
@@ -301,6 +304,7 @@ test("approval Tab and Ctrl+R work in the list and typed answer", async () => {
 
     try {
         await session.waitForVisiblePane("Tab to tell Vera what to do instead");
+        await waitForAnswerKeys(session);
         session.sendKey("C-r");
         await session.waitForVisiblePane("Ctrl+R collapse");
         session.sendKey("C-r");
@@ -337,6 +341,7 @@ test("answer 4 sends the allow, then the session mode change", async () => {
         expect(pane).toContain("2 Allow for this chat");
         expect(pane).toContain("3 Always allow");
         expect(pane).toContain("5 Don't allow");
+        await waitForAnswerKeys(session);
 
         session.sendKey("4");
         await session.waitForVisiblePane("RESPONSE AFTER APPROVAL");
@@ -394,6 +399,7 @@ test("an extension modal cannot intercept a native approval answer", async () =>
             await Bun.sleep(10);
         }
         expect(readFileSync(mountedPath, "utf8")).toBe("mounted");
+        await waitForAnswerKeys(session);
 
         session.sendKey("1");
         const pane = await session.waitForVisiblePane("RESPONSE AFTER APPROVAL");
@@ -425,6 +431,7 @@ test("child approval shows only exact allow and deny", async () => {
         expect(pane).not.toContain("to tell Vera");
         expect(pane).not.toContain("this chat");
         expect(pane).not.toContain("ask.default");
+        await waitForAnswerKeys(session);
 
         session.sendKey("1");
         await session.waitForVisiblePaneWhere(
@@ -436,7 +443,7 @@ test("child approval shows only exact allow and deny", async () => {
     }
 }, 15_000);
 
-test("user question accepts a digit immediately and restores composer focus", async () => {
+test("user question accepts a digit after the guard and restores composer focus", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-tui-question-"));
     const session = await startTuiTestSession({
         home,
@@ -466,6 +473,7 @@ test("user question accepts a digit immediately and restores composer focus", as
         // The 42x10 approval test covers the other side of the threshold,
         // where the row goes back to the content.
         expect(pane).toContain("esc dismiss");
+        await waitForAnswerKeys(session);
 
         session.sendText("1");
         pane = await session.waitForVisiblePane(

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { TuiAgentClient, TuiDependencies } from "../../../clients/tui/main.ts";
 import type { HostStopWaitEvent } from "../../../src/host/protocol.ts";
 import { createTuiChildDependencies } from "../../support/tui-child.ts";
-import { startTuiTestSession } from "../../support/tui-harness.ts";
+import { startTuiTestSession, waitForAnswerKeys } from "../../support/tui-harness.ts";
 
 let cuts = 0;
 let cutSession: string | undefined;
@@ -108,6 +108,7 @@ test("Down twice then Enter on the stop-wait card cuts once and releases nothing
         expect(pane).toContain("3. Stop them now");
         expect(pane).not.toContain("recommended");
         expect(pane).not.toContain("Other");
+        await waitForAnswerKeys(session);
         const before = sent.length;
         session.sendKey("Down");
         session.sendKey("Down");
@@ -130,6 +131,7 @@ test("Enter alone with a draft keeps waiting and leaves the draft in the compose
         await session.waitForVisiblePane("draft text");
         openCard();
         await session.waitForVisiblePane("Vera is shutting down");
+        await waitForAnswerKeys(session);
         const before = sent.length;
         session.sendKey("Enter");
         await session.waitForVisiblePaneWhere(
@@ -153,6 +155,7 @@ test("typing while the card is open cannot submit a freeform answer", async () =
         await session.waitForVisiblePane("draft text");
         openCard();
         await session.waitForVisiblePane("Vera is shutting down");
+        await waitForAnswerKeys(session);
         const before = sent.length;
         session.sendText("lets stop");
         session.sendKey("Enter");
@@ -177,6 +180,7 @@ test("Stop them now with a draft cuts once and leaves the draft in the composer"
         await session.waitForVisiblePane("draft text");
         openCard();
         await session.waitForVisiblePane("Vera is shutting down");
+        await waitForAnswerKeys(session);
         const before = sent.length;
         session.sendKey("Down");
         session.sendKey("Down");
@@ -202,6 +206,7 @@ test("an empty wrap-up offer reports the exact message and allows retry", async 
         wrapUpOffered = [];
         openCard();
         await session.waitForVisiblePane("Vera is shutting down");
+        await waitForAnswerKeys(session);
         session.sendKey("Down");
         session.sendKey("Enter");
         let pane = await session.waitForVisiblePane("No running turn took the wrap-up request");
@@ -209,6 +214,7 @@ test("an empty wrap-up offer reports the exact message and allows retry", async 
         expect(wrapUpRequests).toBe(1);
 
         wrapUpOffered = ["s1"];
+        await waitForAnswerKeys(session);
         session.sendKey("Down");
         session.sendKey("Enter");
         pane = await session.waitForVisiblePane("Asked them to wrap up");
@@ -228,11 +234,13 @@ test("a sent wrap-up row stays visible and focused when selected again", async (
     try {
         openCard();
         await session.waitForVisiblePane("Vera is shutting down");
+        await waitForAnswerKeys(session);
         session.sendKey("Down");
         session.sendKey("Enter");
         let pane = await session.waitForVisiblePane("Asked them to wrap up");
         expect(pane).toContain("2. Asked them to wrap up");
         expect(wrapUpRequests).toBe(1);
+        await waitForAnswerKeys(session);
 
         session.sendKey("Down");
         session.sendKey("Enter");
@@ -258,6 +266,7 @@ test("Escape closes the stop-wait card and sends nothing", async () => {
     try {
         openCard();
         await session.waitForVisiblePane("Vera is shutting down");
+        await waitForAnswerKeys(session);
         const before = sent.length;
         session.sendKey("Escape");
         await session.waitForVisiblePaneWhere(

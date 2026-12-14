@@ -5,11 +5,19 @@ import { createTestRenderer } from "@opentui/core/testing";
 import {
     applyTuiQuestionUpdate,
     createTuiQuestionResponse,
-    createTuiQuestionView,
+    createTuiQuestionView as createQuestionView,
     QUESTION_CHOICE_MAX_WIDTH,
 } from "../../clients/tui/question.ts";
 import { applyTuiTheme } from "../../clients/tui/state.ts";
 import { VERA_TUI_THEME } from "../../clients/tui/theme.ts";
+
+function createTuiQuestionView(
+    renderer: Parameters<typeof createQuestionView>[0],
+    clock?: () => number,
+): ReturnType<typeof createQuestionView> {
+    let time = 0;
+    return createQuestionView(renderer, clock ?? (() => time += 500));
+}
 
 test("question view repaints every persistent themed surface", async () => {
     const setup = await createTestRenderer({ width: 60, height: 20 });
@@ -59,6 +67,27 @@ const request: UserQuestionUiRequestUpdate = {
     },
     seq: 1,
 };
+
+test("@core question ignores answer keys until 400 ms after opening", async () => {
+    const setup = await createTestRenderer({ width: 80, height: 18 });
+    let now = 0;
+    const view = createTuiQuestionView(setup.renderer, () => now);
+    try {
+        for (const name of ["return", "enter", "1", "escape"]) {
+            now += 1000;
+            const update = { ...request, requestId: `${name}-${now}` };
+            view.update(update);
+            const opened = now;
+            now = opened + 399;
+            expect(view.handleKey(update, { name })).toEqual({ handled: true });
+            view.update(update);
+            now = opened + 401;
+            expect(view.handleKey(update, { name }).response).toBeDefined();
+        }
+    } finally {
+        setup.renderer.destroy();
+    }
+});
 
 test("TUI question renders the choices as a highlighted list", async () => {
     const setup = await createTestRenderer({ width: 60, height: 20 });

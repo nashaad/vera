@@ -9,7 +9,7 @@ import { AsyncQueue } from "../../../src/engine/async-queue.ts";
 import type { AgentUpdate } from "../../../src/engine/protocol.ts";
 import type { HostStopWaitEvent } from "../../../src/host/protocol.ts";
 import { HostBuildChangedError } from "../../../src/host/reconnecting-agent-client.ts";
-import { startTuiTestSession } from "../../support/tui-harness.ts";
+import { startTuiTestSession, waitForAnswerKeys } from "../../support/tui-harness.ts";
 
 function controlledClient(label: string) {
     const updates = new AsyncQueue<AgentUpdate>();
@@ -159,6 +159,7 @@ test("a second stop in the same TUI names the current waiting session", async ()
             waiting_on: [{ session_id: "updated-session", name: null, status: "working" }],
         });
         await session.waitForVisiblePane("working: updated-session.");
+        await waitForAnswerKeys(session);
         session.sendKey("Down");
         session.sendKey("Escape");
         initial.notice({ type: "host_stop_wait_cleared", reason: "stopped" });
@@ -172,6 +173,7 @@ test("a second stop in the same TUI names the current waiting session", async ()
         });
         const pane = await session.waitForVisiblePane("working: second-session.");
         expect(pane).not.toContain("working: first-session.");
+        await waitForAnswerKeys(session);
         session.sendKey("Enter");
         await session.waitForVisiblePaneWhere((text) => !text.includes("Vera is shutting down"), "stop card dismissed");
         expect(cuts).toBe(0);
