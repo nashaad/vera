@@ -2,6 +2,7 @@ import { runtimePath } from "../release/runtime-path.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { envReferenceName } from "../config/env-reference.ts";
 import { isUserProviderUrl } from "./endpoint-url.ts";
 import { isSafeProviderId } from "./provider-id.ts";
 
@@ -255,7 +256,7 @@ export function resolveProviders(
         if (current.definition.fixed_endpoint === true) {
             throw new Error(`Provider ${id} has a fixed endpoint`);
         }
-        if (!isUserProviderUrl(endpoint)) {
+        if (!isUserProviderUrl(endpoint) && envReferenceName(endpoint) === undefined) {
             throw new Error(`Endpoint override for ${id}: unsafe base_url`);
         }
         byId.set(id, { ...current, baseUrl: endpoint });
@@ -344,7 +345,9 @@ export function parseProviderDefinition(
     }
     if (!isProviderProtocol(value.protocol)) throw new Error(`${context}: invalid protocol`);
     const userAuthored = options.userAuthoredBaseUrl === true;
-    const baseUrlAllowed = userAuthored ? isUserProviderUrl : validProviderUrl;
+    const baseUrlAllowed = userAuthored
+        ? (url: string) => isUserProviderUrl(url) || envReferenceName(url) !== undefined
+        : validProviderUrl;
     if (typeof value.default_base_url !== "string" || !baseUrlAllowed(value.default_base_url)) {
         throw new Error(`${context}: unsafe ${userAuthored ? "base_url" : "default_base_url"}`);
     }

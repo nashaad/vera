@@ -1,6 +1,5 @@
+import { envReferenceName } from "../config/env-reference.ts";
 import type { JsonValue } from "./contributions.ts";
-
-const ENV_REFERENCE = /^\{env:([A-Za-z_][A-Za-z0-9_]*)\}$/;
 
 export class EnvReferenceError extends Error {
     readonly extensionId: string;
@@ -32,11 +31,10 @@ function resolve(
     path: string,
 ): JsonValue {
     if (typeof value === "string") {
-        const match = ENV_REFERENCE.exec(value);
-        if (match === null) {
+        const variable = envReferenceName(value);
+        if (variable === undefined) {
             return value;
         }
-        const variable = match[1] as string;
         const resolved = env[variable];
         if (resolved === undefined || resolved.length === 0) {
             throw new EnvReferenceError(extensionId, variable, path);

@@ -72,6 +72,29 @@ test("@core the first launch writes the file from the launcher once, owner-only"
     expect(later.OPENROUTER_API_KEY).toBe("sk-crow");
 });
 
+test("@core first host launch seeds references in URL fields and hook arguments", () => {
+    const home = temporaryHome();
+    writeFileSync(join(home, "config.json"), JSON.stringify({
+        providers: { crow: { base_url: "{env:CROW_URL}" } },
+        provider_endpoints: { cerebras: "{env:REGION_URL}" },
+        model_feed_url: "{env:FEED_URL}",
+        curated_models_url: "{env:PICKS_URL}",
+        hooks: [{ phase: "pre_turn", argv: ["crow", "{env:HOOK_TOKEN}"] }],
+    }));
+    const first = hostLaunchEnvironment(home, { source: {
+        PATH: "/bin", CROW_URL: "crow-value", REGION_URL: "region-value",
+        FEED_URL: "feed-value", PICKS_URL: "picks-value", HOOK_TOKEN: "hook-value",
+    } });
+    expect(first.CROW_URL).toBe("crow-value");
+    expect(first.REGION_URL).toBe("region-value");
+    expect(first.FEED_URL).toBe("feed-value");
+    expect(first.PICKS_URL).toBe("picks-value");
+    expect(first.HOOK_TOKEN).toBe("hook-value");
+    expect(statSync(hostEnvironmentPath(home)).mode & 0o777).toBe(0o600);
+    const later = hostLaunchEnvironment(home, { source: { CROW_URL: "changed" } });
+    expect(later.CROW_URL).toBe("crow-value");
+});
+
 test("a file without PATH gets the system default", () => {
     const home = temporaryHome();
     writeEnvFile(home, "# empty hold\n\n");

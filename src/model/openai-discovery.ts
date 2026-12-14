@@ -5,7 +5,7 @@ import {
     type ProviderCatalogCacheOptions,
 } from "./catalog-cache.ts";
 import type { CatalogModel, ProviderCatalog } from "./catalog-shape.ts";
-import { providerEndpointUrl } from "../providers/endpoint-url.ts";
+import { endpointRequest, providerEndpointUrl, responseContainsUrlSecrets } from "../providers/endpoint-url.ts";
 import { modelNameFromId } from "./model-names.ts";
 import { isOpenAIChatModelId, openAIReasoningLevels } from "./openai-models.ts";
 
@@ -17,6 +17,7 @@ export interface OpenAIProviderDiscoveryOptions {
     readonly catalogLayers?: readonly string[];
     readonly apiKey?: string;
     readonly endpoint?: string;
+    readonly endpointIdentity?: string;
     readonly cacheDir?: string;
     readonly maxAgeMs?: number;
     readonly timeoutMs?: number;
@@ -72,11 +73,12 @@ export async function refreshOpenAIProviderCatalog(
         ? {}
         : { cacheDir: options.cacheDir };
     const endpoint = options.endpoint ?? providerEndpointUrl(options.baseUrl, "/models");
+    const identity = options.endpointIdentity ?? endpoint;
     const fresh = readFreshProviderCatalogSnapshot(
         options.provider,
         options.maxAgeMs ?? 0,
         cacheOptions,
-        endpoint,
+        identity,
     );
     if (fresh !== undefined) return { status: "fresh", catalog: fresh };
     const headers: Record<string, string> = {};
@@ -85,13 +87,13 @@ export async function refreshOpenAIProviderCatalog(
     }
     let response: Response;
     try {
-        response = await (options.fetch ?? globalThis.fetch)(endpoint, {
-            method: "GET",
-            headers,
-            signal: AbortSignal.timeout(options.timeoutMs ?? 2_500),
-        });
+        const init: RequestInit = {
+            method: "GET", headers, signal: AbortSignal.timeout(options.timeoutMs ?? 2_500),
+        };
+        const request = options.endpointIdentity === undefined ? { url: endpoint, init } : endpointRequest(endpoint, init);
+        response = await (options.fetch ?? globalThis.fetch)(request.url, request.init);
     } catch {
-        return failedRefresh(options.provider, cacheOptions, "unavailable", endpoint);
+        return failedRefresh(options.provider, cacheOptions, "unavailable", identity);
     }
     if (!response.ok) {
         return failedRefresh(
@@ -100,7 +102,7 @@ export async function refreshOpenAIProviderCatalog(
             response.status === 401 || response.status === 403
                 ? "authentication"
                 : "unavailable",
-            endpoint,
+            identity,
         );
     }
     let raw: unknown;
@@ -111,7 +113,7 @@ export async function refreshOpenAIProviderCatalog(
             options.provider,
             cacheOptions,
             "malformed_response",
-            endpoint,
+            identity,
         );
     }
     if (!isRecord(raw) || !Array.isArray(raw.data)) {
@@ -119,7 +121,7 @@ export async function refreshOpenAIProviderCatalog(
             options.provider,
             cacheOptions,
             "malformed_response",
-            endpoint,
+            identity,
         );
     }
     const catalog = {
@@ -128,14 +130,17 @@ export async function refreshOpenAIProviderCatalog(
             raw,
             options.catalogLayers ?? [],
         ),
-        endpoint,
+        endpoint: identity,
     };
+    if (options.endpointIdentity !== undefined && responseContainsUrlSecrets(catalog.models, options.baseUrl)) {
+        return failedRefresh(options.provider, cacheOptions, "malformed_response", identity);
+    }
     if (raw.data.length > 0 && catalog.models.length === 0) {
         return failedRefresh(
             options.provider,
             cacheOptions,
             "malformed_response",
-            endpoint,
+            identity,
         );
     }
     if (catalog.models.length === 0 && options.preserveEmpty !== true) {
@@ -143,7 +148,7 @@ export async function refreshOpenAIProviderCatalog(
             options.provider,
             cacheOptions,
             "empty_response",
-            endpoint,
+            identity,
         );
     }
     try {

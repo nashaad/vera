@@ -1,4 +1,5 @@
 import { runtimePath } from "../release/runtime-path.ts";
+import { feedRequest, feedResponseContainsUrlSecrets } from "./feed-http.ts";
 import { createFileReadCache } from "../store/read-cache.ts";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -52,6 +53,7 @@ export interface RefreshCuratedOptions {
     readonly path?: string;
     readonly now?: number;
     readonly signal?: AbortSignal;
+    readonly protectUrl?: boolean;
 }
 
 export interface CuratedResult {
@@ -201,16 +203,21 @@ async function fetchCurated(
 ): Promise<CuratedList | string> {
     const doFetch = options.fetch ?? globalThis.fetch;
     try {
-        const response = await doFetch(url, {
-            ...(options.signal === undefined ? {} : { signal: options.signal }),
-        });
+        const request = feedRequest(url, options.signal);
+        const response = await doFetch(request.url, request.init);
         if (!response.ok) {
             return `curated fetch answered ${response.status}`;
         }
         const parsed = parseCuratedList(await response.json());
-        return parsed ?? "curated list did not parse";
+        if (parsed === undefined) return "curated list did not parse";
+        if (options.protectUrl === true && feedResponseContainsUrlSecrets(parsed, url)) {
+            return "curated list contains URL credentials";
+        }
+        return parsed;
     } catch (error) {
-        return error instanceof Error ? error.message : "curated fetch failed";
+        return options.protectUrl === true
+            ? "curated fetch failed"
+            : error instanceof Error ? error.message : "curated fetch failed";
     }
 }
 

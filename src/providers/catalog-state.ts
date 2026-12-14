@@ -5,7 +5,7 @@ import { catalogRefreshScope, readCatalogRefreshRecord, type CatalogRefreshAttem
 import { reduceModels } from "../model/catalog-reduction.ts";
 import type { SuggestedModel } from "../model/supported-models.ts";
 import type { ProviderCatalog } from "../model/catalog-shape.ts";
-import { catalogMatchesEndpoint } from "./catalog-endpoint.ts";
+import { catalogMatchesEndpoint, catalogReferenceIdentity } from "./catalog-endpoint.ts";
 import { providerEnabled } from "./provider-enabled.ts";
 import { configuredProviders, isProviderConnected, type ProviderConnectionOptions, type ProviderDescriptor } from "./registry.ts";
 
@@ -34,14 +34,17 @@ export function connectedProviderCatalogs(config: Pick<VeraConfig, "providers" |
     const snapshots = connected.map((provider) => {
         const snapshot = options.snapshot?.provider === provider.id
             ? options.snapshot : readSavedProviderCatalogSnapshot(provider.id, options);
-        return snapshot !== undefined && catalogMatchesEndpoint(provider, snapshot) ? snapshot : undefined;
+        return snapshot !== undefined && catalogMatchesEndpoint(provider, snapshot, options) ? snapshot : undefined;
     });
     const records = connected.map((provider) => readCatalogRefreshRecord(provider.id, options));
-    return connectionCache("connected", [descriptors, ...connected, ...snapshots, ...records], () => connected.flatMap((provider, index) => {
+    const scopes = connected.map((provider, index) =>
+        catalogRefreshScope(provider, catalogReferenceIdentity(provider, options, snapshots[index])));
+    return connectionCache("connected", [descriptors, ...connected, ...snapshots, ...records, ...scopes], () => connected.flatMap((provider, index) => {
         const snapshot = snapshots[index];
         const candidate = records[index];
-        const record = candidate?.scope === catalogRefreshScope(provider) ? candidate : undefined;
-        if (isShippedLocalEndpoint(provider) && snapshot === undefined) return [];
+        const record = candidate?.scope === scopes[index] ? candidate : undefined;
+        if ((provider.credential === "none" || provider.credential === "api_key_optional")
+            && !provider.custom && !provider.endpointOverridden && snapshot === undefined) return [];
         const refreshedAt = snapshot === undefined ? undefined : snapshot.fetched_at ?? record?.lastSuccessAt;
         const lastAttempt = record === undefined ? undefined : {
             at: record.at, outcome: record.outcome, hasSavedList: snapshot !== undefined && record.hasSavedList,
@@ -61,7 +64,7 @@ export function modelsFromConnectedCatalogs(config: VeraConfig, models: readonly
             const snapshot = options.snapshot?.provider === provider.id
                 ? options.snapshot : readProviderCatalogSnapshot(provider.id, options);
             const descriptor = descriptors.find((row) => row.id === provider.id);
-            if (descriptor === undefined || !catalogMatchesEndpoint(descriptor, snapshot)) return [];
+            if (descriptor === undefined || !catalogMatchesEndpoint(descriptor, snapshot, options)) return [];
             if (snapshot.fetched_at === undefined) {
                 return descriptors.find((row) => row.id === provider.id)?.credential === "oauth"
                     ? models.filter((model) => model.provider === provider.id) : [];

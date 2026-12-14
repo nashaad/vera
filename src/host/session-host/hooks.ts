@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 
 import type { VeraConfig } from "../../config.ts";
+import { resolveConfigEnvReference } from "../../config/env-reference.ts";
 import {
     applyModelRequestOptions,
     mergeModelRequestBody,
@@ -236,7 +237,7 @@ interface ObserverEntry<Payload> {
 }
 
 function configuredCommands(config: VeraConfig): readonly ConfiguredCommand[] {
-    return (config.hooks ?? []).map((spec) => ({
+    return (config.hooks ?? []).map((spec, hookIndex) => ({
         phase: commandHookPhase(spec.phase, spec.protocol),
         name: basename(spec.argv[0]!),
         run: createCommandHook({
@@ -246,6 +247,8 @@ function configuredCommands(config: VeraConfig): readonly ConfiguredCommand[] {
             ...(spec.timeout_ms === undefined
                 ? {}
                 : { timeoutMs: spec.timeout_ms }),
+        }, {
+            resolveArgument: (value, argIndex) => resolveConfigEnvReference(value, `hooks[${hookIndex}].argv[${argIndex}]`),
         }),
     }));
 }

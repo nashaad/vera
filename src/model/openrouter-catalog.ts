@@ -6,6 +6,7 @@ import {
 import { mergeCatalogReleaseDates } from "./catalog-release-dates.ts";
 import { modelNameFromId } from "./model-names.ts";
 import { EFFORT_LADDER } from "./effort-ladder.ts";
+import { endpointRequest, responseContainsUrlSecrets } from "../providers/endpoint-url.ts";
 import type {
     CatalogModel,
     ModelPricing,
@@ -21,6 +22,7 @@ const DEFAULT_TIMEOUT_MS = 2500;
 
 export interface OpenRouterCatalogRefreshOptions {
     readonly endpoint?: string;
+    readonly endpointIdentity?: string;
     readonly cacheDir?: string;
     readonly timeoutMs?: number;
     readonly fetch?: typeof globalThis.fetch;
@@ -50,38 +52,43 @@ export async function refreshOpenRouterCatalogResult(
         ? {}
         : { cacheDir: options.cacheDir };
     const endpoint = options.endpoint ?? MODELS_ENDPOINT;
+    const identity = options.endpointIdentity ?? endpoint;
     const fresh = readFreshProviderCatalogSnapshot(
         PROVIDER,
         options.maxAgeMs ?? 0,
         cacheOptions,
+        options.endpointIdentity,
     );
-    if (fresh !== undefined && matchesEndpoint(fresh, endpoint)) {
+    if (fresh !== undefined && matchesEndpoint(fresh, identity)) {
         return { catalog: fresh, attempted: false, keptModels: 0 };
     }
     let raw: unknown;
     try {
-        const response = await (options.fetch ?? globalThis.fetch)(
-            endpoint,
-            { signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS) },
-        );
+        const init: RequestInit = { signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS) };
+        const request = options.endpointIdentity === undefined ? { url: endpoint, init } : endpointRequest(endpoint, init);
+        const response = await (options.fetch ?? globalThis.fetch)(request.url, request.init);
         if (!response.ok) {
-            return keptOrFailure(cacheOptions, "unavailable", endpoint);
+            return keptOrFailure(cacheOptions, "unavailable", identity);
         }
         raw = await response.json();
     } catch {
-        return keptOrFailure(cacheOptions, "unavailable", endpoint);
+        return keptOrFailure(cacheOptions, "unavailable", identity);
     }
 
+    if (options.endpointIdentity !== undefined && options.endpoint !== undefined
+        && responseContainsUrlSecrets(raw, options.endpoint)) {
+        return keptOrFailure(cacheOptions, "unavailable", identity);
+    }
     const fetched = normalizeOpenRouterModels(raw);
     if (fetched.models.length === 0) {
-        return keptOrFailure(cacheOptions, "empty_response", endpoint);
+        return keptOrFailure(cacheOptions, "empty_response", identity);
     }
-    const catalog = { ...mergeCatalogReleaseDates(fetched, cachedCatalog(cacheOptions, endpoint)), endpoint };
+    const catalog = { ...mergeCatalogReleaseDates(fetched, cachedCatalog(cacheOptions, identity)), endpoint: identity };
 
     try {
         writeProviderCatalogSnapshot(catalog, cacheOptions);
     } catch {
-        return keptOrFailure(cacheOptions, "persistence_failed", endpoint);
+        return keptOrFailure(cacheOptions, "persistence_failed", identity);
     }
     return { catalog, attempted: true, keptModels: 0 };
 }

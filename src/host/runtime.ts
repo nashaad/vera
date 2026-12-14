@@ -15,6 +15,9 @@ import { forgetProviderConnection } from "../providers/forget-provider.ts";
 import { providerDisableRefusal } from "../providers/provider-disable-refusal.ts";
 import { providerEnabled } from "../providers/provider-enabled.ts";
 import { readModelCatalog } from "../providers/read-model-catalog.ts";
+import { resolveFeedUrl } from "./config-feed-url.ts";
+import { ConfigEnvReferenceError, envReferenceName } from "../config/env-reference.ts";
+import { ConfigEnvEndpointError, providerEndpointIdentity, resolveProviderEndpoint } from "../providers/config-env-endpoint.ts";
 
 import {
     defaultVeraConfigPath,
@@ -141,6 +144,7 @@ import {
 } from "../model/deepseek-catalog.ts";
 import { createPoolEffortPool } from "../model/effort-pool.ts";
 import { createFeedRowReader } from "../model/feed-cache.ts";
+import { feedResponseContainsUrlSecrets } from "../model/feed-http.ts";
 import {
     refreshOpenAIProviderCatalog,
     type ProviderCatalogFailure,
@@ -175,8 +179,8 @@ import {
     defaultAuthStoragePath,
     type AuthStorage,
 } from "../providers/auth-storage.ts";
-import { providerEndpointUrl } from "../providers/endpoint-url.ts";
-import { catalogDiscoveryEndpoint, catalogMatchesEndpoint } from "../providers/catalog-endpoint.ts";
+import { endpointRequest, providerEndpointUrl } from "../providers/endpoint-url.ts";
+import { catalogDiscoveryEndpoint, catalogMatchesEndpoint, catalogReferenceIdentity } from "../providers/catalog-endpoint.ts";
 import { normalizeOllamaHost } from "../providers/ollama-openai.ts";
 import { OPENAI_CODEX_PROVIDER_ID } from "../providers/openai-codex-oauth.ts";
 import {
@@ -623,13 +627,15 @@ async function startHostRuntime(
     ): void => {
         const descriptor = findConfiguredProvider(provider, config);
         if (descriptor === undefined || !providerEnabled(config, provider)) return;
-        const snapshot = readSavedProviderCatalogSnapshot(provider, { cacheDir: cacheDirectory });
-        const usableSnapshot = snapshot !== undefined && catalogMatchesEndpoint(descriptor, snapshot) ? snapshot : undefined;
+        const cacheOptions = { cacheDir: cacheDirectory };
+        const snapshot = readSavedProviderCatalogSnapshot(provider, cacheOptions);
+        const usableSnapshot = snapshot !== undefined && catalogMatchesEndpoint(descriptor, snapshot, cacheOptions) ? snapshot : undefined;
         const hasSavedList = retainedCatalogList(provider, usableSnapshot, previousModels);
         try {
-            writeCatalogRefreshRecord(provider, catalogRefreshScope(descriptor), {
+            const identity = catalogReferenceIdentity(descriptor, cacheOptions, usableSnapshot);
+            writeCatalogRefreshRecord(provider, catalogRefreshScope(descriptor, identity), {
                 at: new Date().toISOString(), outcome, hasSavedList,
-            }, { cacheDir: cacheDirectory });
+            }, cacheOptions);
         } catch (error) {
             hostLog({ type: "catalog_refresh_record_failed", provider, ...hostErrorFields(error) });
         }
@@ -697,6 +703,7 @@ async function startHostRuntime(
         const listings = await refreshProviderCatalogListings(config, {
             authStorage,
             cacheDir: cacheDirectory,
+            log: hostLog,
             ...(codexAuthorization === undefined ? {} : { authorization: codexAuthorization }),
             ...(options.catalogFetch === undefined ? {} : { fetch: options.catalogFetch }),
         });
@@ -929,7 +936,11 @@ async function startHostRuntime(
             const schedulePath = options.schedulePath ?? defaultSchedulePath(home);
             scheduleStore = workerReservations === undefined
                 ? ScheduleStore.open(schedulePath) : ScheduleStore.openReadOnly(schedulePath);
-            curatedRefresh = workerReservations === undefined
+            const curatedUrl = resolveFeedUrl(options.config.curated_models_url, "curated_models_url", hostLog);
+            const feedUrl = resolveFeedUrl(options.config.model_feed_url, "model_feed_url", hostLog);
+            const curatedUnavailable = options.config.curated_models_url !== undefined
+                && envReferenceName(options.config.curated_models_url) !== undefined && curatedUrl === undefined;
+            curatedRefresh = workerReservations === undefined && !curatedUnavailable
                 ? startCuratedRefresh({
                     path: curatedCachePath(home),
                     ...(options.processWorker === true ? {
@@ -937,9 +948,9 @@ async function startHostRuntime(
                             if (result.source === "fetched") announceGlobalChange("catalog");
                         },
                     } : {}),
-                    ...(options.config.curated_models_url === undefined
-                        ? {}
-                        : { url: options.config.curated_models_url }),
+                    ...(curatedUrl === undefined ? {} : { url: curatedUrl }),
+                    ...(options.config.curated_models_url !== undefined
+                        && envReferenceName(options.config.curated_models_url) !== undefined ? { protectUrl: true } : {}),
                 })
                 : { close: () => {} };
             catalogRefreshTimer = modelAvailability === undefined
@@ -950,11 +961,11 @@ async function startHostRuntime(
                     log: hostLog,
                     ...(options.catalogScan ?? {}),
                 });
-            const readFeedRow = createFeedRowReader(
-                options.config.model_feed_url === undefined
-                    ? {}
-                    : { url: options.config.model_feed_url },
-            );
+            const readFeedRow = createFeedRowReader({
+                ...(feedUrl === undefined ? {} : { url: feedUrl }),
+                ...(options.config.model_feed_url !== undefined
+                    && envReferenceName(options.config.model_feed_url) !== undefined ? { protectUrl: true } : {}),
+            });
             const refreshProviderCatalogNow = async (
                 provider: string,
             ): Promise<readonly SuggestedModel[] | undefined> => {
@@ -972,8 +983,17 @@ async function startHostRuntime(
                         const stored = authStorage.getCredential(provider);
                         const key = stored?.type === "api_key" ? stored.key : descriptor.envVar === undefined ? undefined : process.env[descriptor.envVar];
                         attempted = true;
+                        const resolved = resolveProviderEndpoint(descriptor, config);
                         const catalog = await readModelCatalog({
-                            provider, baseUrl: descriptor.baseUrl, protocol: descriptor.protocol, apiKey: key,
+                            provider, baseUrl: resolved.baseUrl!, protocol: descriptor.protocol, apiKey: key,
+                            ...(envReferenceName(descriptor.baseUrl) === undefined ? {} : {
+                                endpointIdentity: providerEndpointIdentity(
+                                    providerEndpointUrl(descriptor.baseUrl, "/models"),
+                                    providerEndpointUrl(resolved.baseUrl!, "/models"),
+                                    cacheDirectory,
+                                ),
+                            }),
+                            ...(options.catalogFetch === undefined ? {} : { fetch: options.catalogFetch }),
                             ...(descriptor.behaviorId === "openrouter" ? { normalize: normalizeOpenRouterModels } : {})
                         })
                             .catch(() => undefined);
@@ -1012,13 +1032,11 @@ async function startHostRuntime(
                     if (!isRefreshableProvider(provider, config)) return undefined;
                     if (descriptor?.behaviorId === "ollama") {
                         attempted = true;
-                        const discovered = await discoverOllamaModelCatalog({
+                        const discovered = await discoverConfiguredOllama(config, {
                             log: hostLog,
                             cacheDir: cacheDirectory,
-                            ...(config.provider_endpoints?.ollama === undefined
-                                ? {}
-                                : { host: config.provider_endpoints.ollama }),
-                        });
+                            ...(options.catalogFetch === undefined ? {} : { fetch: options.catalogFetch }),
+                        }, true);
                         if (!discovered.available) {
                             return undefined;
                         }
@@ -1043,7 +1061,11 @@ async function startHostRuntime(
                         descriptor,
                         config,
                         authStorage,
-                        { cacheDir: cacheDirectory, maxAgeMs: 0 },
+                        {
+                            cacheDir: cacheDirectory,
+                            maxAgeMs: 0,
+                            ...(options.catalogFetch === undefined ? {} : { fetch: options.catalogFetch }),
+                        },
                     );
                     attempted = standard.attempted;
                     if (standard.failure !== undefined || !standard.attempted) return undefined;
@@ -1065,7 +1087,18 @@ async function startHostRuntime(
                     );
                     succeeded = true;
                     return models;
+                } catch (error) {
+                    const rawEndpoint = findConfiguredProvider(provider, config)?.baseUrl;
+                    if (error instanceof ConfigEnvReferenceError || error instanceof ConfigEnvEndpointError
+                        || (rawEndpoint !== undefined && envReferenceName(rawEndpoint) !== undefined)) {
+                        hostLog({ type: "provider_discovery_failed", provider, message: safeDiscoveryError(error, rawEndpoint) });
+                        return undefined;
+                    }
+                    throw error;
                 } finally {
+                    if (attempted && !succeeded) {
+                        models = withoutMismatchedReferenceRows(models, config, provider, cacheDirectory);
+                    }
                     if (attempted) recordCatalogAttempt(provider, config, succeeded ? "success" : "failure", succeeded ? undefined : previousModels);
                     announceGlobalChange("catalog");
                 }
@@ -2112,6 +2145,7 @@ async function startHostRuntime(
                         const listings = await refreshProviderCatalogListings(config, {
                             authStorage,
                             cacheDir: cacheDirectory,
+                            log: hostLog,
                             ...(codexAuthorization === undefined ? {} : { authorization: codexAuthorization }),
                             ...(options.catalogFetch === undefined ? {} : { fetch: options.catalogFetch }),
                         });
@@ -2393,9 +2427,9 @@ export type CatalogRefreshFailure =
 export interface CatalogRefreshOptions {
     readonly authStorage?: AuthStorage;
     readonly cacheDir?: string;
-    // Codex catalog requests only.
     readonly fetch?: typeof globalThis.fetch;
     readonly authorization?: CodexCatalogAuthorization;
+    readonly log?: HostLog;
 }
 
 /** A refresh outcome plus the provider's full list when the answer was authoritative. */
@@ -2431,23 +2465,28 @@ export async function refreshProviderCatalogListings(
     const codexEnabled = providerEnabled(config, OPENAI_CODEX_PROVIDER_ID);
     const [ollama, openrouter, standard, codex, anthropic] = await Promise.all([
         ollamaEnabled
-            ? discoverOllamaModelCatalog({
+            ? discoverConfiguredOllama(config, {
                 ...cacheOptions,
-                ...(config.provider_endpoints?.ollama === undefined
-                    ? {}
-                    : { host: config.provider_endpoints.ollama }),
+                ...(options.log === undefined ? {} : { log: options.log }),
+                ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
             })
             : undefined,
-        openrouterEnabled && hasOpenRouterCredential(config)
+        openrouterEnabled
             ? discoveredOpenRouterModelsResult(config, {
                 ...cacheOptions,
                 maxAgeMs: 0,
+                ...(options.log === undefined ? {} : { log: options.log }),
+                ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
             })
             : undefined,
         Promise.all(descriptors.map((descriptor) =>
             standardProviderModels(descriptor, config, authStorage, {
                 ...cacheOptions,
                 maxAgeMs: 0,
+                ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+            }).catch((error) => {
+                options.log?.({ type: "provider_discovery_failed", message: safeDiscoveryError(error, descriptor.baseUrl) });
+                return { models: [], attempted: true, failure: "invalid" as const };
             })
         )),
         codexEnabled
@@ -2458,7 +2497,11 @@ export async function refreshProviderCatalogListings(
             })
             : undefined,
         Promise.all(anthropicDescriptors.map((descriptor) =>
-            anthropicProviderModels(descriptor, authStorage, { ...cacheOptions, maxAgeMs: 0, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) })
+            anthropicProviderModels(descriptor, config, authStorage, {
+                ...cacheOptions, maxAgeMs: 0,
+                ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+                ...(options.log === undefined ? {} : { log: options.log }),
+            })
         )),
     ]);
     const listings: CatalogRefreshListing[] = [];
@@ -2480,7 +2523,7 @@ export async function refreshProviderCatalogListings(
     }
     if (!openrouterEnabled) {
         // Off providers get no listing, so the daily scan records no miss for them.
-    } else if (openrouter === undefined) {
+    } else if (openrouter === undefined || (!openrouter.attempted && !hasOpenRouterCredential(config))) {
         listings.push({
             provider: "openrouter",
             outcome: { provider: "openrouter", failure: "missing_credential" },
@@ -2609,7 +2652,10 @@ export function applyCatalogRefreshListings(
 ): readonly SuggestedModel[] {
     let updated = models;
     for (const listing of listings) {
-        if (listing.outcome.failure !== undefined || listing.rows === undefined) continue;
+        if (listing.outcome.failure !== undefined || listing.rows === undefined) {
+            if (listing.attempted) updated = withoutMismatchedReferenceRows(updated, config, listing.provider, cacheDir);
+            continue;
+        }
         const named = new Set(listing.rows.map((row) => row.model));
         const configured = updated.filter((row) => row.provider === listing.provider
             && row.description === "configured model" && !named.has(row.model));
@@ -2619,6 +2665,20 @@ export function applyCatalogRefreshListings(
         updated.filter((model) => providerEnabled(config, model.provider)),
         readCachedWindowIndex(cacheDir === undefined ? {} : { cacheDir }),
     ), config);
+}
+
+function withoutMismatchedReferenceRows(
+    models: readonly SuggestedModel[],
+    config: VeraConfig,
+    provider: string,
+    cacheDir?: string,
+): readonly SuggestedModel[] {
+    const descriptor = findConfiguredProvider(provider, config);
+    if (descriptor?.baseUrl === undefined || envReferenceName(descriptor.baseUrl) === undefined) return models;
+    const options = cacheDir === undefined ? {} : { cacheDir };
+    const snapshot = readSavedProviderCatalogSnapshot(provider, options);
+    if (snapshot !== undefined && catalogMatchesEndpoint(descriptor, snapshot, options)) return models;
+    return models.filter((model) => model.provider !== provider || model.description === "configured model");
 }
 
 function standardRefreshOutcome(
@@ -2655,11 +2715,28 @@ function anthropicProviderDescriptors(config: VeraConfig): readonly ProviderDesc
 
 async function anthropicProviderModels(
     descriptor: ProviderDescriptor,
+    config: VeraConfig,
     authStorage: Pick<AuthStorage, "getCredential">,
-    options: { readonly cacheDir?: string; readonly maxAgeMs: number; readonly fetch?: typeof fetch },
+    options: { readonly cacheDir?: string; readonly maxAgeMs: number; readonly fetch?: typeof fetch; readonly log?: HostLog },
 ): Promise<StandardProviderModelsResult> {
     const cacheOptions = options.cacheDir === undefined ? {} : { cacheDir: options.cacheDir };
-    const endpoint = `${descriptor.baseUrl!.replace(/\/+$/, "")}/models`;
+    let resolved: ProviderDescriptor;
+    try {
+        resolved = resolveProviderEndpoint(descriptor, config);
+    } catch (error) {
+        options.log?.({ type: "provider_discovery_failed", message: safeDiscoveryError(error, descriptor.baseUrl) });
+        return { models: [], attempted: true, failure: "invalid" };
+    }
+    let identity: string | undefined;
+    try {
+        identity = descriptor.baseUrl !== undefined && envReferenceName(descriptor.baseUrl) !== undefined
+            ? providerEndpointIdentity(providerEndpointUrl(descriptor.baseUrl, "/models"), providerEndpointUrl(resolved.baseUrl!, "/models"), options.cacheDir)
+            : undefined;
+    } catch (error) {
+        options.log?.({ type: "provider_discovery_failed", message: safeDiscoveryError(error, descriptor.baseUrl) });
+        return { models: [], attempted: true, failure: "persistence_failed" };
+    }
+    const endpoint = identity ?? providerEndpointUrl(resolved.baseUrl!, "/models");
     const fresh = readFreshProviderCatalogSnapshot(descriptor.id, options.maxAgeMs, cacheOptions, endpoint);
     const rows = (catalog: ProviderCatalog | undefined): SuggestedModel[] => catalog?.models.map((model) => ({
         provider: descriptor.id, model: model.id, label: model.label, description: model.description ?? "",
@@ -2669,7 +2746,8 @@ async function anthropicProviderModels(
     if (descriptor.credential === "api_key" && !key) return { models: [], attempted: false, failure: "missing_credential" };
     let catalog: ProviderCatalog;
     try {
-        catalog = await readModelCatalog({ provider: descriptor.id, baseUrl: descriptor.baseUrl!, protocol: descriptor.protocol!,
+        catalog = await readModelCatalog({ provider: descriptor.id, baseUrl: resolved.baseUrl!, protocol: descriptor.protocol!,
+            ...(identity === undefined ? {} : { endpointIdentity: identity }),
             ...(key === undefined ? {} : { apiKey: key }), ...(options.fetch === undefined ? {} : { fetch: options.fetch }) });
     } catch {
         const saved = readSavedProviderCatalogSnapshot(descriptor.id, cacheOptions);
@@ -2688,7 +2766,7 @@ async function standardProviderModels(
     descriptor: ProviderDescriptor | undefined,
     config: VeraConfig,
     authStorage: Pick<AuthStorage, "getCredential">,
-    options: { readonly cacheDir?: string; readonly maxAgeMs: number },
+    options: { readonly cacheDir?: string; readonly maxAgeMs: number; readonly fetch?: typeof globalThis.fetch },
 ): Promise<StandardProviderModelsResult> {
     if (
         descriptor === undefined
@@ -2697,6 +2775,7 @@ async function standardProviderModels(
     ) {
         return { models: [], attempted: false, failure: "invalid" };
     }
+    const resolved = resolveProviderEndpoint(descriptor, config);
     const key = descriptor.discovery.credential === "none"
         ? undefined
         : apiKey(authStorage, descriptor.id)
@@ -2711,21 +2790,27 @@ async function standardProviderModels(
     }
     const catalog = await refreshOpenAIProviderCatalog({
         provider: descriptor.id,
-        baseUrl: descriptor.baseUrl,
+        baseUrl: resolved.baseUrl!,
         ...(key === undefined ? {} : { apiKey: key }),
         ...(descriptor.discovery.credential === "required"
             ? {}
             : { preserveEmpty: true }),
         catalogLayers: descriptor.compatibility?.catalog ?? [],
-        endpoint: standardProviderDiscoveryEndpoint(descriptor),
+        endpoint: standardProviderDiscoveryEndpoint(resolved),
+        ...(envReferenceName(descriptor.baseUrl) === undefined ? {} : {
+            endpointIdentity: providerEndpointIdentity(
+                standardProviderDiscoveryEndpoint(descriptor), standardProviderDiscoveryEndpoint(resolved), options.cacheDir,
+            ),
+        }),
         ...(options.cacheDir === undefined ? {} : { cacheDir: options.cacheDir }),
+        ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
         maxAgeMs: options.maxAgeMs,
     });
     const previous = catalog.status === "persistence_failed"
         ? readSavedProviderCatalogSnapshot(descriptor.id, options.cacheDir === undefined ? {} : { cacheDir: options.cacheDir })
         : undefined;
     const selected = catalog.status === "persistence_failed"
-        ? previous?.endpoint === standardProviderDiscoveryEndpoint(descriptor) ? previous : undefined
+        ? previous !== undefined && catalogMatchesEndpoint(descriptor, previous, options) ? previous : undefined
         : providerCatalog(catalog);
     const models = selected?.models.map((model) => ({
         provider: descriptor.id,
@@ -2800,24 +2885,21 @@ async function discoverAvailableModels(
     const anthropicDescriptors = anthropicProviderDescriptors(config);
     const [ollama, openrouter, standard, anthropic] = await Promise.all([
         providerEnabled(config, "ollama")
-            ? discoverOllamaModelCatalog({
-                log,
-                ...cacheOptions,
-                ...(config.provider_endpoints?.ollama === undefined
-                    ? {}
-                    : { host: config.provider_endpoints.ollama }),
-            })
+            ? discoverConfiguredOllama(config, { log, ...cacheOptions })
             : Promise.resolve(undefined),
         providerEnabled(config, "openrouter")
-            ? discoveredOpenRouterModelsResult(config, { ...cacheOptions, maxAgeMs })
+            ? discoveredOpenRouterModelsResult(config, { ...cacheOptions, maxAgeMs, log })
             : Promise.resolve(undefined),
         Promise.all(descriptors.map((descriptor) =>
             standardProviderModels(descriptor, config, authStorage, {
                 ...cacheOptions,
                 maxAgeMs,
+            }).catch((error) => {
+                log({ type: "provider_discovery_failed", message: safeDiscoveryError(error, descriptor.baseUrl) });
+                return { models: [], attempted: true, failure: "invalid" as const };
             })
         )),
-        Promise.all(anthropicDescriptors.map((descriptor) => anthropicProviderModels(descriptor, authStorage, { ...cacheOptions, maxAgeMs }))),
+        Promise.all(anthropicDescriptors.map((descriptor) => anthropicProviderModels(descriptor, config, authStorage, { ...cacheOptions, maxAgeMs, log }))),
     ]);
     catalog.push(...(ollama?.models ?? []));
     catalog.push(...standard.flatMap((result) => result.models));
@@ -2844,7 +2926,7 @@ async function discoverAvailableModels(
             ...cacheOptions,
             acceptSnapshot: (provider, snapshot) => {
                 const descriptor = configuredProviders(config).find((entry) => entry.id === provider);
-                return descriptor !== undefined && catalogMatchesEndpoint(descriptor, snapshot);
+                return descriptor !== undefined && catalogMatchesEndpoint(descriptor, snapshot, cacheOptions);
             },
         },
     ));
@@ -2891,6 +2973,7 @@ function withProviderRefreshability(
 
 export interface CerebrasDiscoveryOptions {
     readonly authStorage?: Pick<AuthStorage, "getCredential">;
+    readonly log?: HostLog;
     readonly fetch?: (
         input: string | URL | Request,
         init?: RequestInit,
@@ -2919,49 +3002,65 @@ export async function discoveredCerebrasModels(
     const cacheOptions = options.cacheDir === undefined
         ? {}
         : { cacheDir: options.cacheDir };
-    const remembered = readFreshProviderCatalogSnapshot(
-        "cerebras",
-        options.maxAgeMs ?? 0,
-        cacheOptions,
-    );
-    if (remembered !== undefined) {
-        return remembered.models.map(cerebrasSuggestion);
+    const moved = config.provider_endpoints?.cerebras;
+    const referenced = moved !== undefined && envReferenceName(moved) !== undefined;
+    let resolved = moved;
+    const descriptor = findConfiguredProvider("cerebras", config);
+    try {
+        if (moved !== undefined && descriptor !== undefined) resolved = resolveProviderEndpoint(descriptor, config).baseUrl;
+    } catch (error) {
+        options.log?.({ type: "provider_discovery_failed", message: safeDiscoveryError(error, moved) });
+        const saved = readSavedProviderCatalogSnapshot("cerebras", cacheOptions);
+        return descriptor !== undefined && saved !== undefined && catalogMatchesEndpoint(descriptor, saved, cacheOptions)
+            ? saved.models.map(cerebrasSuggestion) : [];
     }
+    const identity = referenced && resolved !== undefined
+        ? providerEndpointIdentity(providerEndpointUrl(moved, "/models"), providerEndpointUrl(resolved, "/models"), options.cacheDir)
+        : undefined;
+    const remembered = readFreshProviderCatalogSnapshot(
+        "cerebras", options.maxAgeMs ?? 0, cacheOptions, identity,
+    );
+    if (remembered !== undefined) return remembered.models.map(cerebrasSuggestion);
     try {
         const fetchImplementation = options.fetch ?? globalThis.fetch;
-        const moved = config.provider_endpoints?.cerebras;
-        const response = await fetchImplementation(
-            moved === undefined
-                ? "https://api.cerebras.ai/public/v1/models"
-                : providerEndpointUrl(moved, "/models"),
-            { signal: AbortSignal.timeout(2_000) },
-        );
-        if (!response.ok) return staleCerebrasModels(cacheOptions);
+        const url = resolved === undefined
+            ? "https://api.cerebras.ai/public/v1/models"
+            : providerEndpointUrl(resolved, "/models");
+        const init: RequestInit = { signal: AbortSignal.timeout(2_000) };
+        const request = identity === undefined ? { url, init } : endpointRequest(url, init);
+        const response = await fetchImplementation(request.url, request.init);
+        if (!response.ok) return staleCerebrasModels(cacheOptions, identity);
         const models = cerebrasModels(await response.json());
-        if (models.length === 0) return staleCerebrasModels(cacheOptions);
-        rememberCerebrasModels(models, cacheOptions);
+        if (identity !== undefined && resolved !== undefined && feedResponseContainsUrlSecrets(models, resolved)) {
+            return staleCerebrasModels(cacheOptions, identity);
+        }
+        if (models.length === 0) return staleCerebrasModels(cacheOptions, identity);
+        rememberCerebrasModels(models, cacheOptions, identity);
         return models;
     } catch {
-        return staleCerebrasModels(cacheOptions);
+        return staleCerebrasModels(cacheOptions, identity);
     }
 }
 
 function staleCerebrasModels(
     cacheOptions: { readonly cacheDir?: string },
+    endpointIdentity?: string,
 ): readonly SuggestedModel[] {
-    return readProviderCatalogSnapshot("cerebras", cacheOptions)
-        .models
-        .map(cerebrasSuggestion);
+    const cached = readProviderCatalogSnapshot("cerebras", cacheOptions);
+    return endpointIdentity !== undefined && cached.endpoint !== endpointIdentity
+        ? [] : cached.models.map(cerebrasSuggestion);
 }
 
 function rememberCerebrasModels(
     models: readonly SuggestedModel[],
     cacheOptions: { readonly cacheDir?: string },
+    endpoint?: string,
 ): void {
     try {
         writeProviderCatalogSnapshot({
             schema_version: 2,
             provider: "cerebras",
+            ...(endpoint === undefined ? {} : { endpoint }),
             fetched_at: new Date().toISOString(),
             models: models.map((model) => ({
                 id: model.model,
@@ -3070,6 +3169,36 @@ function hasCodexCredential(authStorage?: AuthStorage): boolean {
     }
 }
 
+function safeDiscoveryError(error: unknown, rawEndpoint?: string): string {
+    if (error instanceof ConfigEnvReferenceError || error instanceof ConfigEnvEndpointError) return error.message;
+    if (rawEndpoint !== undefined && envReferenceName(rawEndpoint) !== undefined) return "Provider discovery failed";
+    return error instanceof Error ? error.message : "Provider discovery failed";
+}
+
+async function discoverConfiguredOllama(
+    config: VeraConfig,
+    options: OllamaDiscoveryOptions,
+    throwConfigError = false,
+): Promise<OllamaDiscoveryResult> {
+    const descriptor = findConfiguredProvider("ollama", config);
+    const raw = descriptor?.baseUrl;
+    try {
+        const resolved = descriptor === undefined ? undefined : resolveProviderEndpoint(descriptor, config);
+        return await discoverOllamaModelCatalog({
+            ...options,
+            ...(config.provider_endpoints?.ollama === undefined ? {} : { host: resolved?.baseUrl }),
+            ...(raw === undefined || envReferenceName(raw) === undefined || resolved?.baseUrl === undefined
+                ? {} : { hostIdentity: providerEndpointIdentity(raw, resolved.baseUrl, options.cacheDir) }),
+        });
+    } catch (error) {
+        if (throwConfigError && (error instanceof ConfigEnvReferenceError || error instanceof ConfigEnvEndpointError)) {
+            throw error;
+        }
+        options.log?.({ type: "provider_discovery_failed", message: safeDiscoveryError(error, raw) });
+        return { available: false, models: [] };
+    }
+}
+
 export interface OllamaDiscoveryOptions {
     readonly host?: string;
     readonly cacheDir?: string;
@@ -3078,6 +3207,7 @@ export interface OllamaDiscoveryOptions {
         init?: RequestInit,
     ) => Promise<Response>;
     readonly log?: HostLog;
+    readonly hostIdentity?: string;
 }
 
 export interface OllamaDiscoveryResult {
@@ -3098,19 +3228,22 @@ export async function discoverOllamaModelCatalog(
 ): Promise<OllamaDiscoveryResult> {
     const host = normalizeOllamaHost(
         options.host ?? process.env.OLLAMA_HOST ?? "http://127.0.0.1:11434",
+        options.hostIdentity !== undefined,
     );
     const fetchImplementation = options.fetch ?? globalThis.fetch;
     const log = options.log ?? (() => {});
+    const loggedHost = options.hostIdentity ?? host;
 
     let ids: readonly string[];
     try {
-        const response = await fetchImplementation(`${host}/v1/models`, {
-            signal: AbortSignal.timeout(750),
-        });
+        const url = providerEndpointUrl(host, "/v1/models");
+        const init: RequestInit = { signal: AbortSignal.timeout(750) };
+        const request = options.hostIdentity === undefined ? { url, init } : endpointRequest(url, init);
+        const response = await fetchImplementation(request.url, request.init);
         if (!response.ok) {
             log({
                 type: "ollama_discovery_unavailable",
-                host,
+                host: loggedHost,
                 reason: `HTTP ${response.status}`,
             });
             return { available: false, models: [] };
@@ -3123,28 +3256,40 @@ export async function discoverOllamaModelCatalog(
             .flatMap((item) => typeof item === "object" && item !== null
                 && typeof Reflect.get(item, "id") === "string" && Reflect.get(item, "id") !== ""
                 ? [Reflect.get(item, "id") as string] : []);
+        if (options.hostIdentity !== undefined && feedResponseContainsUrlSecrets(ids, host)) {
+            throw new Error("The model list contains URL credentials");
+        }
     } catch (error) {
         log({
             type: "ollama_discovery_unavailable",
-            host,
-            reason: error instanceof Error ? error.message : String(error),
+            host: loggedHost,
+            reason: options.hostIdentity === undefined
+                ? error instanceof Error ? error.message : String(error)
+                : "No response from that host",
         });
         return { available: false, models: [] };
     }
-    log({ type: "ollama_discovery_listed", host, models: ids });
+    log({ type: "ollama_discovery_listed", host: loggedHost, models: ids });
 
     const described = await Promise.allSettled(ids.map(async (id) => {
-        const response = await fetchImplementation(`${host}/api/show`, {
+        const url = providerEndpointUrl(host, "/api/show");
+        const init: RequestInit = {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ model: id }),
             signal: AbortSignal.timeout(750),
-        });
+        };
+        const request = options.hostIdentity === undefined ? { url, init } : endpointRequest(url, init);
+        const response = await fetchImplementation(request.url, request.init);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const body: unknown = await response.json();
+        const capabilities = ollamaCapabilities(body);
+        if (options.hostIdentity !== undefined && feedResponseContainsUrlSecrets(capabilities, host)) {
+            throw new Error("The model description contains URL credentials");
+        }
         return {
             id,
-            capabilities: ollamaCapabilities(body),
+            capabilities,
             contextWindow: ollamaContextWindow(body),
         };
     }));
@@ -3161,9 +3306,8 @@ export async function discoverOllamaModelCatalog(
             log({
                 type: "ollama_model_probe_failed",
                 model: id,
-                reason: outcome.reason instanceof Error
-                    ? outcome.reason.message
-                    : String(outcome.reason),
+                reason: options.hostIdentity !== undefined ? "Model probe failed"
+                    : outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason),
             });
         } else {
             log({
@@ -3216,7 +3360,9 @@ export async function discoverOllamaModelCatalog(
             schema_version: 2,
             provider: "ollama",
             fetched_at: new Date().toISOString(),
-            endpoint: `${host}/v1/models`,
+            ...(options.hostIdentity === undefined
+                ? { endpoint: `${host}/v1/models` }
+                : { endpoint: options.hostIdentity }),
             models: entries,
         }, options.cacheDir === undefined ? {} : { cacheDir: options.cacheDir });
         log({
@@ -3502,8 +3648,9 @@ function hasOpenRouterCredential(config: VeraConfig): boolean {
         || Boolean(process.env.OPENROUTER_API_KEY);
 }
 
-export interface OpenRouterDiscoveryOptions
-    extends OpenRouterCatalogRefreshOptions {}
+export interface OpenRouterDiscoveryOptions extends OpenRouterCatalogRefreshOptions {
+    readonly log?: HostLog;
+}
 
 export async function discoveredOpenRouterModels(
     config: VeraConfig,
@@ -3527,15 +3674,39 @@ export async function discoveredOpenRouterModelsResult(
     if (!providerEnabled(config, "openrouter")) {
         return { models: [], attempted: false, keptModels: 0 };
     }
+    const moved = config.provider_endpoints?.openrouter;
+    const descriptor = findConfiguredProvider("openrouter", config);
+    let endpoint = moved;
+    if (moved !== undefined && options.endpoint === undefined && descriptor !== undefined) {
+        try {
+            endpoint = resolveProviderEndpoint(descriptor, config).baseUrl;
+        } catch (error) {
+            options.log?.({ type: "provider_discovery_failed", message: safeDiscoveryError(error, moved) });
+            return { models: [], attempted: true, keptModels: 0, failure: "unavailable" };
+        }
+    }
     if (!hasOpenRouterCredential(config)) {
         return { models: [], attempted: false, keptModels: 0 };
     }
-    const moved = config.provider_endpoints?.openrouter;
-    const refreshed = await refreshOpenRouterCatalogResult(
-        moved === undefined || options.endpoint !== undefined
-            ? options
-            : { ...options, endpoint: providerEndpointUrl(moved, "/models") },
-    );
+    let refreshed: Awaited<ReturnType<typeof refreshOpenRouterCatalogResult>>;
+    try {
+        refreshed = await refreshOpenRouterCatalogResult(
+            endpoint === undefined || options.endpoint !== undefined
+                ? options
+                : {
+                    ...options,
+                    endpoint: providerEndpointUrl(endpoint, "/models"),
+                    ...(moved === undefined || envReferenceName(moved) === undefined
+                        ? {} : { endpointIdentity: providerEndpointIdentity(
+                            providerEndpointUrl(moved, "/models"), providerEndpointUrl(endpoint, "/models"), options.cacheDir,
+                        ) }),
+                },
+        );
+    } catch (error) {
+        if (moved === undefined || envReferenceName(moved) === undefined) throw error;
+        options.log?.({ type: "provider_discovery_failed", message: safeDiscoveryError(error, moved) });
+        return { models: [], attempted: true, keptModels: 0, failure: "unavailable" };
+    }
     const catalog = refreshed.catalog;
     if (catalog === undefined) {
         return {

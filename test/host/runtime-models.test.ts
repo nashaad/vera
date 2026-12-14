@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { VeraConfig } from "../../src/config.ts";
 import { availableModelsWithLevels } from "../../src/model/catalog-view.ts";
 import type { AuthStorage } from "../../src/providers/auth-storage.ts";
+import { configuredProviders } from "../../src/providers/registry.ts";
 import {
     discoveredCodexModels,
     discoveredDeepSeekModels,
@@ -27,7 +28,7 @@ test("full refresh includes an enabled messages-protocol catalog", async () => {
     try {
         const config = {
             provider: "crow", model: "old", approval_mode: "ask",
-            disabled_providers: ["ollama", "openrouter", "openai-codex", "anthropic"],
+            disabled_providers: configuredProviders(undefined).map((provider) => provider.id),
             providers: { crow: { protocol: "anthropic-messages", base_url: "https://crow.example/v1", credential: "none" } },
         } as unknown as VeraConfig;
         let calls = 0;

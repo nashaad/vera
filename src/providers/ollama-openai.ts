@@ -10,12 +10,13 @@ import {
 import type { OpenRouterChatRequest } from "./openrouter-wire.ts";
 import type { FailedRequestCapture } from "./failed-request-capture.ts";
 import { providerHttpDiagnostics, providerHttpError } from "./http-error.ts";
-import { normalizeOllamaHost } from "./endpoint-url.ts";
+import { endpointRequest, normalizeOllamaHost, providerEndpointUrl } from "./endpoint-url.ts";
 
 export { normalizeOllamaHost } from "./endpoint-url.ts";
 
 export interface OllamaAdapterOptions {
     readonly host?: string;
+    readonly preserveUrlCredentials?: boolean;
     readonly fetch?: (
         input: string | URL | Request,
         init?: RequestInit,
@@ -38,8 +39,8 @@ export function createOllamaAdapter(
     options: OllamaAdapterOptions = {},
 ): ModelAdapter {
     const fetchImplementation = options.fetch ?? globalThis.fetch;
-    const host = normalizeHost(options.host ?? "http://127.0.0.1:11434");
-    const endpoint = `${host}/v1/chat/completions`;
+    const host = normalizeOllamaHost(options.host ?? "http://127.0.0.1:11434", options.preserveUrlCredentials);
+    const endpoint = providerEndpointUrl(host, "/v1/chat/completions");
     const thinking = new Map<string, boolean>();
     const log = options.log ?? (() => {});
     return new OpenRouterAdapter(
@@ -50,6 +51,7 @@ export function createOllamaAdapter(
                 host,
                 request.model,
                 log,
+                options.preserveUrlCredentials === true,
             );
             if (request.reasoning !== undefined && !supportsThinking) {
                 log({
@@ -58,12 +60,15 @@ export function createOllamaAdapter(
                     effort: request.reasoning.effort,
                 });
             }
-            const response = await fetchImplementation(endpoint, {
+            const init: RequestInit = {
                 method: "POST",
                 headers: { "content-type": "application/json" },
                 body: buildModelRequest(() => JSON.stringify(encodeRequest(request, supportsThinking))),
                 signal,
-            });
+            };
+            const prepared = options.preserveUrlCredentials === true
+                ? endpointRequest(endpoint, init) : { url: endpoint, init };
+            const response = await fetchImplementation(prepared.url, prepared.init);
             if (!response.ok) {
                 throw await providerHttpError("Ollama", response);
             }
@@ -90,17 +95,21 @@ async function resolveThinkingSupport(
     log: (
         entry: { readonly type: string } & Record<string, unknown>,
     ) => void,
+    preserveUrlCredentials: boolean,
 ): Promise<boolean> {
     const cached = cache.get(model);
     if (cached !== undefined) return cached;
     let capabilities: readonly unknown[] | undefined;
     try {
-        const response = await fetchImplementation(`${host}/api/show`, {
+        const url = providerEndpointUrl(host, "/api/show");
+        const init: RequestInit = {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ model }),
             signal: AbortSignal.timeout(750),
-        });
+        };
+        const prepared = preserveUrlCredentials ? endpointRequest(url, init) : { url, init };
+        const response = await fetchImplementation(prepared.url, prepared.init);
         if (!response.ok) {
             log({
                 type: "ollama_thinking_probe",
@@ -332,8 +341,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function normalizeHost(value: string): string {
-    return normalizeOllamaHost(value);
+function normalizeHost(value: string, preserveUrlCredentials = false): string {
+    return normalizeOllamaHost(value, preserveUrlCredentials);
 }
 
 function ollamaReasoningEffort(effort: ModelReasoningEffort): string {

@@ -115,7 +115,9 @@ Add it to the home `config.json`:
 
 `argv` is the executable's file name, then any arguments. The name is resolved
 inside `hooks/`. A path that leaves that directory is refused when the config
-loads. Vera does not start a shell, expand variables, or interpret redirects.
+loads. Vera does not start a shell or interpret redirects. An argument after the
+executable may be a whole-value `{env:NAME}` reference; see
+[config credentials](extension-credentials.md#references-in-other-settings).
 
 `timeout_ms` defaults to 1000 and can be set up to 30000. Restart the resident
 host after changing hook configuration.

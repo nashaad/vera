@@ -19,6 +19,7 @@ export interface ExecutableProviderContribution {
     createAdapter(
         provider: ProviderDescriptor,
         options: ConfiguredProviderOptions,
+        endpointFromEnvironment: boolean,
     ): ModelAdapter;
 }
 
@@ -58,16 +59,15 @@ const CONTRIBUTIONS: Readonly<Record<string, ExecutableProviderContribution>> = 
     },
     ollama: {
         behaviorId: "ollama",
-        createAdapter: (provider, options) => createOllamaAdapter({
-            host: ollamaHost(
-                provider.endpointOverridden !== true
+        createAdapter: (provider, options, endpointFromEnvironment) => createOllamaAdapter({
+            host: provider.endpointOverridden !== true
                 && provider.envVar === "OLLAMA_HOST"
-                    ? (options.env ?? process.env).OLLAMA_HOST
-                        ?? provider.baseUrl
-                        ?? "http://127.0.0.1:11434"
-                    : provider.baseUrl ?? "http://127.0.0.1:11434",
-            ),
+                ? (options.env ?? process.env).OLLAMA_HOST
+                    ?? provider.baseUrl
+                    ?? "http://127.0.0.1:11434"
+                : provider.baseUrl ?? "http://127.0.0.1:11434",
             ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+            ...(endpointFromEnvironment ? { preserveUrlCredentials: true } : {}),
             ...(options.log === undefined ? {} : { log: options.log }),
             ...capture(options),
         }),
@@ -78,6 +78,7 @@ export function createExecutableProviderAdapter(
     behaviorId: string | undefined,
     provider: ProviderDescriptor,
     options: ConfiguredProviderOptions,
+    endpointFromEnvironment = false,
 ): ModelAdapter {
     if (behaviorId === undefined) {
         throw new Error(`Provider ${provider.id} has no executable contribution`);
@@ -86,7 +87,7 @@ export function createExecutableProviderAdapter(
     if (contribution === undefined) {
         throw new Error(`Unknown executable provider behavior ${behaviorId}`);
     }
-    return contribution.createAdapter(provider, options);
+    return contribution.createAdapter(provider, options, endpointFromEnvironment);
 }
 
 export function executableProviderBehaviorIds(): readonly string[] {
@@ -119,8 +120,4 @@ function capture(
     return options.captureFailedRequest === undefined
         ? {}
         : { captureFailedRequest: options.captureFailedRequest };
-}
-
-function ollamaHost(value: string): string {
-    return value.replace(/\/+$/, "").replace(/\/v1$/, "");
 }

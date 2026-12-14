@@ -17,8 +17,11 @@ export interface CatalogRefreshRecord extends CatalogRefreshAttempt {
     readonly lastSuccessAt?: string;
 }
 
-export function catalogRefreshScope(provider: { readonly baseUrl?: string; readonly protocol?: string }): string {
-    return createHash("sha256").update(JSON.stringify([provider.baseUrl ?? null, provider.protocol ?? null])).digest("hex");
+export function catalogRefreshScope(
+    provider: { readonly baseUrl?: string; readonly protocol?: string },
+    endpointIdentity?: string,
+): string {
+    return createHash("sha256").update(JSON.stringify([endpointIdentity ?? provider.baseUrl ?? null, provider.protocol ?? null])).digest("hex");
 }
 
 function recordPath(provider: string, options: ProviderCatalogCacheOptions): string {

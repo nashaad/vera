@@ -20,6 +20,10 @@ import {
     type OpenRouterAllowanceGuard,
 } from "./openrouter-allowance-guard.ts";
 import type { OpenAICodexAdapterOptions } from "./openai-codex.ts";
+import { envReferenceName } from "../config/env-reference.ts";
+import { resolveProviderEndpoint } from "./config-env-endpoint.ts";
+import { protectEndpointAdapter, redactEndpoint } from "./config-env-safety.ts";
+import { endpointRequest } from "./endpoint-url.ts";
 
 export interface ConfiguredProviderOptions {
     readonly authStorage?: AuthStorage;
@@ -43,7 +47,55 @@ export function createConfiguredModelAdapter(
     config: VeraConfig,
     options: ConfiguredProviderOptions = {},
 ): ModelAdapter {
-    const descriptor = findConfiguredProvider(config.provider, config);
+    const raw = findConfiguredProvider(config.provider, config);
+    const descriptor = raw === undefined ? undefined : resolveProviderEndpoint(raw, config);
+    const secret = raw?.baseUrl !== undefined && envReferenceName(raw.baseUrl) !== undefined
+        ? descriptor?.baseUrl
+        : undefined;
+    if (secret === undefined) return createAdapter(config, options, descriptor, false);
+    const safeOptions: ConfiguredProviderOptions = {
+        ...options,
+        ...(options.captureFailedRequest === undefined ? {} : {
+            captureFailedRequest: (detail) => options.captureFailedRequest!(redactEndpoint(detail, secret) as typeof detail),
+        }),
+        ...(options.log === undefined ? {} : {
+            log: (entry) => options.log!(redactEndpoint(entry, secret) as typeof entry),
+        }),
+    };
+    try {
+        const prepared = endpointRequest(secret);
+        const authorization = new Headers(prepared.init.headers).get("authorization");
+        if (authorization === null) {
+            return protectEndpointAdapter(createAdapter(config, safeOptions, descriptor, true), secret);
+        }
+        const origin = new URL(prepared.url).origin;
+        const fetchImplementation = options.fetch ?? globalThis.fetch;
+        const authorizedOptions: ConfiguredProviderOptions = {
+            ...safeOptions,
+            fetch: (input, init) => {
+                const target = input instanceof Request ? input.url : String(input);
+                if (new URL(target).origin !== origin) return fetchImplementation(input, init);
+                const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+                if (headers.has("authorization")) {
+                    throw new Error("URL credentials cannot be combined with an Authorization header");
+                }
+                headers.set("authorization", authorization);
+                return fetchImplementation(input, { ...init, headers });
+            },
+        };
+        const authorizedDescriptor = { ...descriptor!, baseUrl: prepared.url };
+        return protectEndpointAdapter(createAdapter(config, authorizedOptions, authorizedDescriptor, true), secret);
+    } catch (error) {
+        throw redactEndpoint(error, secret);
+    }
+}
+
+function createAdapter(
+    config: VeraConfig,
+    options: ConfiguredProviderOptions,
+    descriptor: ReturnType<typeof findConfiguredProvider>,
+    endpointFromEnvironment: boolean,
+): ModelAdapter {
     if (descriptor?.custom === true) {
         return createGenericProviderAdapter({
             provider: descriptor,
@@ -60,7 +112,7 @@ export function createConfiguredModelAdapter(
         });
     }
     if (descriptor?.behaviorId !== undefined) {
-        return createExecutableProviderAdapter(descriptor.behaviorId, descriptor, options);
+        return createExecutableProviderAdapter(descriptor.behaviorId, descriptor, options, endpointFromEnvironment);
     }
     if (descriptor !== undefined && descriptor.behaviorId === undefined) {
         return createGenericProviderAdapter({

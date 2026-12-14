@@ -58,6 +58,7 @@ import {
 } from "./config/model-assignments.ts";
 import { parsePermissionModes } from "./config/permission-modes.ts";
 import { parsePermissionRules } from "./config/permission-rules.ts";
+import { envReferenceName } from "./config/env-reference.ts";
 import {
     DEFAULT_SANDBOX_CONFIG,
     parseSandboxConfig,
@@ -1879,7 +1880,10 @@ function parseCustomProviders(
                 expectedValue("openai-chat or anthropic-messages", raw.protocol),
             );
         }
-        if (typeof raw.base_url !== "string" || !isUserProviderUrl(raw.base_url)) {
+        if (
+            typeof raw.base_url !== "string"
+            || (envReferenceName(raw.base_url) === undefined && !isUserProviderUrl(raw.base_url))
+        ) {
             return configProblem(
                 `providers.${id}.base_url`,
                 expectedValue("an http or https URL", raw.base_url),
@@ -2043,7 +2047,10 @@ function parseProviderEndpoints(
                 "this provider's endpoint is fixed, so it cannot be changed",
             );
         }
-        if (typeof rawUrl !== "string" || !isUserProviderUrl(rawUrl.trim())) {
+        if (
+            typeof rawUrl !== "string"
+            || (envReferenceName(rawUrl) === undefined && !isUserProviderUrl(rawUrl.trim()))
+        ) {
             return configProblem(
                 `provider_endpoints.${rawId}`,
                 expectedValue("an http or https URL", rawUrl),
@@ -2298,6 +2305,7 @@ function parseModelFeedUrl(value: unknown): string | undefined {
     if (typeof value !== "string") {
         return undefined;
     }
+    if (envReferenceName(value) !== undefined) return value;
     const trimmed = value.trim();
     let parsed: URL;
     try {

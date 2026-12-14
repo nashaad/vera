@@ -1,4 +1,5 @@
 import { runtimePath } from "../release/runtime-path.ts";
+import { feedRequest, feedResponseContainsUrlSecrets } from "./feed-http.ts";
 
 import { fileURLToPath } from "node:url";
 
@@ -40,6 +41,7 @@ export interface LoadModelFeedOptions {
     readonly fetch?: FeedFetch;
     readonly shippedPath?: string;
     readonly signal?: AbortSignal;
+    readonly protectUrl?: boolean;
 }
 
 export async function loadModelFeed(
@@ -67,22 +69,23 @@ async function fetchRefusalOrFeed(
     const doFetch = options.fetch ?? globalThis.fetch;
     let value: unknown;
     try {
-        const response = await doFetch(options.url as string, {
-            ...(options.signal === undefined
-                ? {}
-                : { signal: options.signal }),
-        });
+        const request = feedRequest(options.url as string, options.signal);
+        const response = await doFetch(request.url, request.init);
         if (!response.ok) {
             return `feed fetch answered ${response.status}`;
         }
         value = await response.json();
     } catch (error) {
-        return error instanceof Error
-            ? error.message
-            : "feed fetch failed";
+        return options.protectUrl === true
+            ? "feed fetch failed"
+            : error instanceof Error ? error.message : "feed fetch failed";
     }
-    return parseModelFeed(value)
-        ?? "feed has an unknown schema version or shape";
+    const parsed = parseModelFeed(value);
+    if (parsed === undefined) return "feed has an unknown schema version or shape";
+    if (options.protectUrl === true && feedResponseContainsUrlSecrets(parsed, options.url as string)) {
+        return "feed contains URL credentials";
+    }
+    return parsed;
 }
 
 export interface FeedRowReader {

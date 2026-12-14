@@ -114,6 +114,7 @@ const PHASE_CLAUDE_EVENTS: Readonly<Partial<Record<CommandHookPhase, ClaudeHookE
 interface CommandRun {
     readonly argv: readonly string[];
     readonly timeoutMs: number;
+    readonly resolveArgument?: (value: string, index: number) => string;
     readonly spawnPlatform: NodeJS.Platform;
     readonly spawn: typeof spawn;
 }
@@ -121,6 +122,7 @@ interface CommandRun {
 export interface CommandHookSpawnOptions {
     readonly platform?: NodeJS.Platform;
     readonly spawn?: typeof spawn;
+    readonly resolveArgument?: (value: string, index: number) => string;
 }
 
 interface CommandLimits {
@@ -174,6 +176,7 @@ export function createCommandHook(spec: CommandHookSpec, options: CommandHookSpa
     const command: CommandRun = {
         argv: spec.argv,
         timeoutMs: spec.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+        ...(options.resolveArgument === undefined ? {} : { resolveArgument: options.resolveArgument }),
         spawnPlatform: options.platform ?? process.platform,
         spawn: options.spawn ?? spawn,
     };
@@ -186,14 +189,18 @@ export function createCommandHook(spec: CommandHookSpec, options: CommandHookSpa
     return veraCommandHook(command, phase);
 }
 
-function validateCommandHookSpec(spec: CommandHookSpec): void {
-    if (!Array.isArray(spec.argv)
-        || spec.argv.length === 0
-        || spec.argv.length > MAX_ARG_COUNT
-        || spec.argv.some((arg) => typeof arg !== "string" || arg.length === 0)
-        || Buffer.byteLength(JSON.stringify(spec.argv), "utf8") > MAX_ARG_BYTES) {
+function validateCommandHookArgv(argv: readonly string[]): void {
+    if (!Array.isArray(argv)
+        || argv.length === 0
+        || argv.length > MAX_ARG_COUNT
+        || argv.some((arg) => typeof arg !== "string" || arg.length === 0)
+        || Buffer.byteLength(JSON.stringify(argv), "utf8") > MAX_ARG_BYTES) {
         throw new Error("Command hook argv must be a bounded non-empty array");
     }
+}
+
+function validateCommandHookSpec(spec: CommandHookSpec): void {
+    validateCommandHookArgv(spec.argv);
     if (!Number.isSafeInteger(spec.timeoutMs ?? DEFAULT_TIMEOUT_MS)
         || (spec.timeoutMs ?? DEFAULT_TIMEOUT_MS) <= 0
         || (spec.timeoutMs ?? DEFAULT_TIMEOUT_MS) > 30_000) {
@@ -294,10 +301,31 @@ async function runCommand(
     if (Buffer.byteLength(input, "utf8") > MAX_INPUT_BYTES) {
         throw new Error("Command hook input exceeded its byte bound");
     }
-    if (command.spawnPlatform === "win32") {
-        command = { ...command, argv: windowsScriptArgv(command.argv[0]!, command.argv.slice(1), { platform: command.spawnPlatform }) };
+    const { timeoutMs, spawnPlatform } = command;
+    let argv = command.resolveArgument === undefined
+        ? command.argv
+        : command.argv.map((arg, index) => index === 0 ? arg : command.resolveArgument!(arg, index));
+    const secretArguments = command.resolveArgument === undefined
+        ? []
+        : argv.filter((arg, index) => index > 0 && arg !== command.argv[index]);
+    if (command.resolveArgument !== undefined) {
+        validateCommandHookArgv(argv);
+        if (secretArguments.some((arg) => arg.includes("\0"))) {
+            throw new Error("Command hook argv must not contain NUL bytes");
+        }
     }
-    const { argv, timeoutMs, spawnPlatform } = command;
+    const secretPattern = secretArguments.length === 0
+        ? undefined
+        : new RegExp([...new Set(secretArguments)]
+            .sort((left, right) => right.length - left.length)
+            .map((secret) => secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+            .join("|"), "g");
+    const redact = (text: string): string => secretPattern === undefined
+        ? text
+        : text.replace(secretPattern, "[redacted]");
+    if (spawnPlatform === "win32") {
+        argv = windowsScriptArgv(argv[0]!, argv.slice(1), { platform: spawnPlatform });
+    }
     const { maxOutputBytes, waitForExit } = limits;
     return await new Promise<CommandOutput>((resolve, reject) => {
         const startedAt = new Date().toISOString();
@@ -355,7 +383,12 @@ async function runCommand(
             if (settled) return;
             settled = true;
             clearTimeout(timer);
-            error === undefined ? resolve(value!) : reject(error);
+            if (error === undefined) {
+                resolve(value!);
+            } else {
+                const message = redact(error.message);
+                reject(message === error.message ? error : new Error(message));
+            }
         };
         child.once("error", (error) => finish(error));
         child.stdin.once("error", (error) => {
@@ -386,7 +419,9 @@ async function runCommand(
             finish(undefined, {
                 status: code,
                 stdout: Buffer.concat(chunks).toString("utf8").trim(),
-                stderr: Buffer.concat(errorChunks).toString("utf8").trim(),
+                stderr: secretArguments.length > 0 && errorBytes >= MAX_STDERR_BYTES
+                    ? "[stderr withheld]"
+                    : redact(Buffer.concat(errorChunks).toString("utf8")).trim(),
             });
         });
         child.stdin.end(input);

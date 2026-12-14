@@ -1,5 +1,6 @@
 import type { ProviderCatalog } from "../model/catalog-shape.ts";
 import { EFFORT_LADDER } from "../model/effort-ladder.ts";
+import { endpointRequest, providerEndpointUrl, responseContainsUrlSecrets } from "./endpoint-url.ts";
 import { providerHttpReason } from "./http-error.ts";
 import { modelNameFromId } from "../model/model-names.ts";
 
@@ -45,6 +46,7 @@ export function providerEndpointError(value: string): string | undefined {
 export interface ReadModelCatalogOptions {
     readonly provider: string;
     readonly baseUrl: string;
+    readonly endpointIdentity?: string;
     readonly protocol: string;
     readonly apiKey?: string;
     readonly fetch?: typeof fetch;
@@ -55,7 +57,7 @@ export interface ReadModelCatalogOptions {
 export async function readModelCatalog(options: ReadModelCatalogOptions): Promise<ProviderCatalog> {
     const invalid = providerEndpointError(options.baseUrl);
     if (invalid !== undefined) throw new Error(invalid);
-    const endpoint = `${options.baseUrl.replace(/\/+$/, "")}/models`;
+    const endpoint = providerEndpointUrl(options.baseUrl, "/models");
     const headers: Record<string, string> = options.protocol === "anthropic-messages"
         ? { "anthropic-version": "2023-06-01", ...(options.apiKey ? { "x-api-key": options.apiKey } : {}) }
         : options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {};
@@ -67,10 +69,12 @@ export async function readModelCatalog(options: ReadModelCatalogOptions): Promis
         pages.add(next);
         let response: Response;
         try {
-            response = await (options.fetch ?? fetch)(next, { headers, signal: AbortSignal.timeout(15_000), redirect: "error" });
+            const init: RequestInit = { headers, signal: AbortSignal.timeout(15_000), redirect: "error" };
+            const request = options.endpointIdentity === undefined ? { url: next, init } : endpointRequest(next, init);
+            response = await (options.fetch ?? fetch)(request.url, request.init);
         } catch { throw new Error("No response from that host"); }
         if (!response.ok) {
-            const reason = await providerHttpReason(response);
+            const reason = options.endpointIdentity === undefined ? await providerHttpReason(response) : undefined;
             throw new Error(`Catalog request returned HTTP ${response.status}${reason === undefined ? "" : `: ${reason}`}`);
         }
         let body: { data?: unknown; has_more?: boolean; last_id?: string };
@@ -82,10 +86,18 @@ export async function readModelCatalog(options: ReadModelCatalogOptions): Promis
             if (typeof row?.id !== "string" || row.id.length === 0) continue;
             models.set(row.id, listedModel(row, options.protocol));
         }
-        const following: string | undefined = options.protocol === "anthropic-messages" && body.has_more && body.last_id
-            ? `${endpoint}?after_id=${encodeURIComponent(body.last_id)}` : undefined;
+        let following: string | undefined;
+        if (options.protocol === "anthropic-messages" && body.has_more && body.last_id) {
+            const url = new URL(endpoint);
+            url.searchParams.set("after_id", body.last_id);
+            following = url.toString();
+        }
         if (following === next) throw new Error("The host repeated a catalog page");
         next = following;
     }
-    return { schema_version: 2, provider: options.provider, endpoint, fetched_at: new Date().toISOString(), models: [...models.values()] };
+    const result = [...models.values()];
+    if (options.endpointIdentity !== undefined && responseContainsUrlSecrets(result, options.baseUrl)) {
+        throw new Error("Provider model catalog contains URL credentials");
+    }
+    return { schema_version: 2, provider: options.provider, endpoint: options.endpointIdentity ?? endpoint, fetched_at: new Date().toISOString(), models: result };
 }
