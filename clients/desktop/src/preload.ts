@@ -168,6 +168,7 @@ const bridge: DesktopBridge = {
     loadSessionTags: async () => (await ipcRenderer.invoke(CHANNELS.sessionTagsLoad)) as SavedSessionTags,
     updateSessionTag: async (id: string, field: "color" | "icon", value: SessionTagColor | SessionIcon | undefined) => (await ipcRenderer.invoke(CHANNELS.sessionTagsUpdate, id, field, value)) as SavedSessionTags,
     showEmojiPanel: () => ipcRenderer.send(CHANNELS.showEmojiPanel),
+    notesView: async (view?: "tree" | "split") => (await ipcRenderer.invoke(CHANNELS.notesView, view)) as "tree" | "split" | undefined,
     loadSidebarSettings: async () => (await ipcRenderer.invoke(CHANNELS.sidebarSettingsLoad)) as SidebarSettings,
     saveSidebarSettings: (settings: SidebarSettings) => ipcRenderer.send(CHANNELS.sidebarSettingsSave, settings),
     loadFlags: async () => (await ipcRenderer.invoke(CHANNELS.flagsLoad)) as DesktopFlags,

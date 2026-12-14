@@ -72,6 +72,7 @@ test("@core Notes attributes create, restore and resolution to the verified orig
         activate({
             storage: { profile: root, machine: root },
             requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
+            tools: { register: () => {} },
             onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
         } as never);
         const signal = AbortSignal.timeout(10_000);
@@ -110,6 +111,7 @@ test("@core Notes paragraph revisions use the host-verified origin", async () =>
         activate({
             storage: { profile: root, machine: root },
             requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
+            tools: { register: () => {} },
             onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
         } as never);
         const signal = AbortSignal.timeout(10_000);
@@ -156,6 +158,7 @@ test("@core Notes refuses an absent, unknown, or incomplete save origin", async 
         activate({
             storage: { profile: root, machine: root },
             requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
+            tools: { register: () => {} },
             onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
         } as never);
         const signal = AbortSignal.timeout(10_000);

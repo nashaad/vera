@@ -5,6 +5,7 @@ import { updateConflicts, validateConflictUpdates } from "./conflict-updates.ts"
 import { syncImageLinks } from "./image-links.ts";
 import { merge3 } from "./core/merge3.ts";
 import type { MergeConflict, MergeFailure } from "./core/merge3.ts";
+import { applyAnchoredPatch } from "./core/patch.ts";
 import { createReversePatch } from "./core/revs.ts";
 import { recordNoteIds, recordRestoredNoteIds } from "./id-records.ts";
 import { noteBytes } from "./limits.ts";
@@ -15,6 +16,8 @@ import type {
     NoteConflict,
     NoteDocument,
     NoteRevision,
+    PatchNoteInput,
+    PatchNoteResult,
     RestoreNoteInput,
     RestoreNoteResult,
     SaveNoteInput,
@@ -90,6 +93,36 @@ export function saveNote(database: Database, input: SaveNoteInput): SaveNoteResu
     return save.immediate();
 }
 
+export function patchNote(database: Database, input: PatchNoteInput): PatchNoteResult {
+    const patch = database.transaction(() => {
+        const note = requireNote(database, input.id);
+        if (!Number.isSafeInteger(input.baseRev) || input.baseRev < 1 || input.baseRev > note.headRev) {
+            throw new InvalidBaseRevisionError();
+        }
+        const now = input.now ?? Date.now();
+        const base = input.baseRev === note.headRev
+            ? note.text
+            : rebuildNoteRevision(database, note, input.baseRev);
+        const result = applyAnchoredPatch(base, note.text, input.ops, note.headRev);
+        if (!result.ok) return result;
+        const bytes = noteBytes(result.text);
+        const rev = result.text === note.text
+            ? note.headRev
+            : writeRevision(database, note, result.text, bytes, input.baseRev, input.author, "patch", now);
+        syncImageLinks(database, input.id, result.text, now);
+        recordNoteIds(database, input.id, rev, result.text, {
+            aliases: result.aliases, deletedIds: result.deleted_ids,
+        });
+        indexSource(database, input.id, result.text);
+        if ((blockIdsChanged(note.text, result.text) || result.aliases.length)
+            && duplicatedTitle(database, note.title)) refreshTitle(database, note.title);
+        const broken = brokenLinks(database, input.id, result.deleted_ids);
+        pruneDeletedIds(database);
+        return { ...result, rev, broken_links: broken.links, broken_links_total: broken.total };
+    });
+    return patch.immediate();
+}
+
 export function restoreNote(database: Database, input: RestoreNoteInput): RestoreNoteResult {
     const restore = database.transaction(() => {
         const note = requireNote(database, input.id);
@@ -129,7 +162,7 @@ export function writeRevision(
     bytes: number,
     baseRev: number,
     author: string,
-    kind: Extract<NoteRevision["kind"], "save" | "merge" | "restore">,
+    kind: Extract<NoteRevision["kind"], "save" | "merge" | "patch" | "restore">,
     now: number,
 ): number {
     const rev = note.headRev + 1;

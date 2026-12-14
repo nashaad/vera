@@ -1,12 +1,16 @@
 import type { ReactNode } from "react";
 
+import { pageAt } from "../browser/address.ts";
 import { Composer } from "../composer/Composer.tsx";
 import type { DraftCaptureOwner } from "../composer/draft-capture-owner.ts";
 import { LAYOUT_COMMANDS } from "../commands/layout-commands.ts";
-import { PanelIcon, SidebarIcon, SidebarRightIcon } from "../components/Icons.tsx";
+import { PanelIcon, PencilIcon } from "../components/Icons.tsx";
 import type { IconProps } from "../components/Icons.tsx";
+import { NOTES_PAGE } from "../overlays/search-open.ts";
+import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import type { HomeRoute } from "./routes.ts";
+import { requestPageShow } from "../views/page-show.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { shortcutKeys } from "../workbench/hints.ts";
 
@@ -18,12 +22,10 @@ interface Hint {
 }
 
 const HINTS: readonly Hint[] = [
-    { title: "Sidebar", detail: "Pages and sessions", command: LAYOUT_COMMANDS.toggleSidebar, Icon: SidebarIcon },
-    { title: "Right pane", detail: "Review, plan, files and browser", command: LAYOUT_COMMANDS.toggleRightPane, Icon: SidebarRightIcon },
     { title: "Panel", detail: "Connection output", command: LAYOUT_COMMANDS.togglePanel, Icon: PanelIcon },
 ];
 
-// New Chat: the greeting, the composer that starts a session, then the window's toggles.
+// New Chat: the greeting, the composer that starts a session, then New note and the window's panel toggle.
 export interface HomePageProps {
     readonly platform: string;
     readonly folder?: string;
@@ -35,6 +37,13 @@ export interface HomePageProps {
 export function HomePage({ platform, folder, active = true, captureOwner, draftRoute }: HomePageProps) {
     const bridge = window.veraDesktop as DesktopBridge | undefined;
     const { hidden } = useWorkbench();
+    const { annex, open } = usePageLinks();
+    const notes = pageAt(NOTES_PAGE, annex?.pages ?? []);
+    const startNote = (): void => {
+        if (notes === undefined) return;
+        const tab = open({ page: notes, path: NOTES_PAGE });
+        if (tab !== undefined) void requestPageShow(NOTES_PAGE, { new: "1" }, tab);
+    };
     return (
         <div className="page-scroll">
             <div className="home">
@@ -46,6 +55,15 @@ export function HomePage({ platform, folder, active = true, captureOwner, draftR
                         </div>
                     )}
                     <ul className="home-keys">
+                        {notes === undefined ? null : (
+                            <li className="home-key home-key-row">
+                                <button type="button" className="home-key-action" data-new-note onClick={startNote}>
+                                    <PencilIcon className="home-key-icon" />
+                                    <span className="home-key-title">New note</span>
+                                    <span className="home-key-detail">Write in Notes</span>
+                                </button>
+                            </li>
+                        )}
                         {HINTS.filter((hint) => !hidden.has(hint.command)).map(({ title, detail, command, Icon }) => (
                             <li key={command} className="home-key" data-command={command}>
                                 <Icon className="home-key-icon" />

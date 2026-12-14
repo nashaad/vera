@@ -3,11 +3,12 @@
     "version": "0.1.0",
     "sdk": "1",
     "entrypoint": "extension.ts",
-    "capabilities": ["requests.handle"],
+    "capabilities": ["tools.register", "requests.handle"],
+    "unreviewed_tools": ["note_find", "note_read", "note_create", "note_patch"],
     "open_requests": ["read", "save", "head", "changes"],
     "contributes": {
         "pages": [
-            { "id": "notes", "label": "Notes", "server": "page-server.ts", "browser": "page.ts", "pane": true }
+            { "id": "notes", "label": "Notes", "server": "page-server.ts", "browser": "page.ts", "pane": true, "preferred_area": "center" }
         ]
     }
 }

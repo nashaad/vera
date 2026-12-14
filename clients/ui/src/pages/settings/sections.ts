@@ -44,6 +44,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
         terms: "browser pane tools ask refuse settings",
     },
     {
+        id: "notes",
+        name: "Notes",
+        group: "Settings",
+        Icon: FolderIcon,
+        terms: "notes view tree list folders",
+    },
+    {
         id: "agents",
         name: "Agents",
         group: "Settings",

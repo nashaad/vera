@@ -68,8 +68,8 @@ function identity(value: unknown): EditorIdentity | null {
 export class NotesApi {
     constructor(private readonly prefix: string) {}
 
-    library<T>(action: string, options: object = {}): Promise<T> {
-        return this.request("library",{...options,action});
+    library<T>(action: string, options: object = {}, keepalive = false): Promise<T> {
+        return this.request("library", {...options, action}, keepalive);
     }
 
     discover(query: string, offset: number, options: object): Promise<{notes: DiscoveryNote[]; nextOffset: number | null; sort: string}> {
@@ -84,8 +84,27 @@ export class NotesApi {
         return this.request("read", { id }, false, undefined, liveUpdate);
     }
 
-    create(): Promise<NoteCreateResult> {
-        return this.request("create", { title: "Untitled note", text: "" });
+    async notesView(): Promise<"tree" | "split" | undefined> {
+        const response = await fetch(`${this.prefix}view-preference`);
+        const view = response.ok ? (await response.json() as { view?: unknown }).view : undefined;
+        return view === "tree" || view === "split" ? view : undefined;
+    }
+
+    async setNotesView(view: "tree" | "split"): Promise<void> {
+        const response = await fetch(`${this.prefix}view-preference`, { method: "POST", body: JSON.stringify({ view }) });
+        if (!response.ok) throw new Error("could not save the Notes view");
+    }
+
+    create(title = "Untitled note", text = ""): Promise<NoteCreateResult> {
+        return this.request("create", { title, text }, true);
+    }
+
+    trash(kind: "note" | "folder", id: string): Promise<{ notes: string[] }> {
+        return this.request("trash", { kind, id });
+    }
+
+    delete(id: string): Promise<{ deleted: boolean }> {
+        return this.request("delete", { id });
     }
 
     rename(id: string, title: string, keepalive = false): Promise<Record<string, never>> {

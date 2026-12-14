@@ -79,14 +79,25 @@ test("tree and pinned notes use the note ID rather than the pin ID", async () =>
             : [],
     } as unknown as NotesApi;
     const opened: Row[] = [];
+    const drops: unknown[] = [];
     const tree = new Tree(api, document.createElement("div"), {
         view: () => ({ folder: "", selected: undefined, chain: [{ id: "", title: "Notes" }], rows: [folder, note], tags: [] }),
-        open: row => opened.push(row), nav: () => {}, tag: () => {}, pin: () => {}, menu: () => [], pinMenu: () => [], home: () => {}, error: error => { throw error; },
+        open: row => opened.push(row), nav: () => {}, select: () => {}, tag: () => {}, pin: () => {}, menu: () => [], pinMenu: () => [], home: () => {}, drop: (items, to) => drops.push([items, to]), remove: () => {}, error: error => { throw error; },
     }, desktop);
     await tree.render();
     const line = tree.element.querySelector<HTMLElement>('[data-key="note / 1"]')!;
-    expect(tree.element.querySelector<HTMLElement>('[data-key="folder"]')!.draggable).toBe(false);
+    expect(tree.element.querySelector<HTMLElement>('[data-key="folder"]')!.draggable).toBe(true);
     assertDrag(line);
+    const items = tree.element.querySelector<HTMLElement>(".notes-tree-items")!;
+    const over = (type: string, target: string): Event => {
+        const event = new window.Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "dataTransfer", { value: { types: ["application/x-vera-item"], getData: (type: string) => type === "application/x-vera-item" ? JSON.stringify({ type: "notes.note", id: note.id }) : "" } });
+        items.querySelector<HTMLElement>(`[data-key="${target}"]`)!.dispatchEvent(event);
+        return event;
+    };
+    expect(over("dragover", "folder").defaultPrevented).toBe(true);
+    over("drop", "folder");
+    expect(drops).toEqual([[[{ kind: "note", id: note.id, from: note.parent }], "folder"]]);
     line.click();
     expect(opened).toEqual([note]);
     tree.element.querySelector<HTMLButtonElement>('[role="tab"][data-value="pins"]')!.click();

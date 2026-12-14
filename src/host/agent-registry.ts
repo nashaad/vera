@@ -38,6 +38,7 @@ import { admittedEffortIds, availableModelsWithLevels, knownReasoningEfforts, ty
 import { projectTranscript } from "../engine/protocol.ts";
 import type { AgentInboxEffect, AgentSendEffect, AppliedToolEffectOutput, ApplyCommittedToolEffect, ApplyToolEffect, CloseSubagentEffect, MessageSubagentEffect, NotifyParentEffect, RegisteredTool, SpawnAsyncSubagentEffect, ToolEffect, ToolEffectContext, ToolOutput } from "../tools/types.ts";
 import { toolOpenToAgent } from "../tools/agent-scope.ts";
+import { mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
 import { SessionStore, defaultSessionPath, type SessionDeliveryEntry, type SessionSettingOrigin } from "../store/session-store.ts";
 import type { SessionProjectRole } from "../store/session-metadata.ts";
@@ -1021,6 +1022,7 @@ export class AgentRegistry {
         sessionStartReason: "start" | "resume" = "start",
         ownershipTransfer = false,
         projectRole?: SessionProjectRole,
+        inheritedUnavailableTools?: readonly string[],
     ): Promise<ResidentAgent> {
         const identity = await this.bindSessionIdentity(store);
         const setupUnavailable = this.options.turnStartRefusal?.(store.header.id) !== undefined;
@@ -1210,6 +1212,17 @@ export class AgentRegistry {
                 () => this.agents.get(agent.id) === entry && !agent.closed && !agent.failed,
             ) ?? [...(this.options.extensionTools ?? [])]
             : [];
+        const turnPolicy = this.options.readConfiguredTurnPolicy?.();
+        const unavailableForSession = mergeUnavailableTools(
+            inheritedUnavailableTools === undefined
+                ? undefined
+                : new Set(inheritedUnavailableTools),
+            unavailableTools(
+                extensionTools,
+                turnPolicy?.enabledTools,
+                turnPolicy?.permissionRules ?? this.options.permissionRules,
+            ),
+        ) ?? new Set<string>();
         const trustNotices = this.options.trustNotices;
         if (trustNotices !== undefined && kind === "interactive" && startupProfile === "default") {
             events.subscribe(trustNoticeSubscriber({
@@ -1292,7 +1305,7 @@ export class AgentRegistry {
             }
             return {
                 extensionTools: extensionTools
-                    .filter((tool) => agentAllowsTool(selected, tool.definition.name) && toolOpenToAgent(tool, selected?.name))
+                    .filter((tool) => agentAllowsTool(selected, tool.definition.name) && toolOpenToAgent(tool, selected?.name) && !unavailableForSession.has(tool.definition.name))
                     .map((tool) => ({
                         name: tool.definition.name,
                         ...(tool.definition.description === undefined ? {} : { description: tool.definition.description }),
@@ -1326,6 +1339,10 @@ export class AgentRegistry {
             adapter,
             hooks,
             readWindowSettings: readSubagentWindowSettings,
+            unavailableTools: unavailableForSession,
+            readPermissionRules: () => this.options.readConfiguredTurnPolicy?.().permissionRules
+                ?? this.options.permissionRules
+                ?? [],
             // The child's own model summarizes its session unless compaction slots name another.
             bindCompaction: (route) => bindCompaction(
                 this.options.compaction,
@@ -1356,6 +1373,10 @@ export class AgentRegistry {
                 return registry.options.promptContributionOrder
                     ?? registry.options.readConfiguredTurnPolicy?.()
                         .promptContributionOrder;
+            },
+            get enabledTools() {
+                return registry.options.readConfiguredTurnPolicy?.()
+                    .enabledTools;
             },
             extensionTools,
             ...(startupProfile !== "default"
@@ -1577,6 +1598,7 @@ export class AgentRegistry {
                 sessionStartReason,
                 eventLogPath,
                 approvalMode: entry.approvalMode,
+                unavailableTools: [...unavailableForSession],
                 toolEnv: entry.identity?.env ?? {},
                 instructionRoot,
                 enabledToolEffects: this.toolEffectsFor(kind),

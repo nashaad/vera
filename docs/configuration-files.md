@@ -45,6 +45,29 @@ host. A positive integer sets the number of session processes. Other values are 
 errors. The host reads this setting when it starts; choose Reconnect host from
 Ctrl+P after saving a change.
 
+## Tool availability
+
+Some tools ship off. Switch one on by naming it in Home config:
+
+```json
+{
+    "enabled_tools": ["note_read", "note_create"]
+}
+```
+
+The four Notes tools, `note_find`, `note_read`, `note_create` and `note_patch`,
+ship off. A project config, skill or agent definition cannot switch one on.
+A new session reads the list when it starts. An already-open session keeps the
+tools it started with, even after the host reloads config. A permission rule
+that denies a whole tool also removes it from new sessions, while an open
+session blocks its calls immediately. Removing that rule reaches new sessions;
+an open session keeps the tool unavailable until it ends. A deny from a
+permission mode, including readonly, blocks calls without removing the tool
+from the offer; only a whole-tool deny rule changes the offer. `resume` reads
+the current config and resolves the offered list again. A child session
+inherits the parent's unavailable tools, even when the config changed after
+the parent started.
+
 ## Assistant message dots
 
 Set `assistant_marker` at the top level of the home's `tui.json`:

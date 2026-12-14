@@ -39,6 +39,7 @@ export const SHOW_TARGETS: readonly ShowTarget[] = [
     dialog("feedback", "Feedback", false),
     settings("appearance", "Appearance", true),
     settings("browser", "Browser", false),
+    settings("notes", "Notes", false),
     settings("agents", "Agents", true),
     settings("approvals", "Approvals", true),
     settings("providers", "Providers", true),

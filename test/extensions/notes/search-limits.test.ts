@@ -84,7 +84,8 @@ test("list request bodies are bounded before forwarding and host refusals use 40
     let dispose: (() => void | Promise<void>) | undefined;
     let forwarded = 0;
     activate({ storage: { profile: root, machine: root }, onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
-        requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) } } as never);
+        requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
+        tools: { register: () => {} } } as never);
     const stop = activatePage({
         storage: { profile: root, machine: root },
         route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),

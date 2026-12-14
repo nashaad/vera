@@ -184,11 +184,13 @@ export function toolDefinitionsForCapabilities(
     invocation: ToolRuntime["invocation"] = "top_level",
     agentName?: string,
     allowedTools?: readonly string[],
+    unavailable?: ReadonlySet<string>,
 ): readonly ModelTool[] {
     const enabled = new Set(enabledEffects);
     return [...registeredTools, ...extensionTools]
         .filter((tool) =>
-            (tool.effectType === undefined || enabled.has(tool.effectType))
+            unavailable?.has(tool.definition.name) !== true
+            && (tool.effectType === undefined || enabled.has(tool.effectType))
             && (
                 tool.requiresUserInteraction !== true
                 || enableUserInteraction
@@ -279,6 +281,7 @@ export async function executeToolHandler(
     runtime: ToolRuntime,
     signal: AbortSignal,
     extensionTools: readonly RegisteredTool[] = [],
+    unavailable?: ReadonlySet<string>,
 ): Promise<ToolExecutionResult> {
     const tool = toolFor(toolCall.name, extensionTools);
     if (tool === undefined) {
@@ -286,6 +289,11 @@ export async function executeToolHandler(
     }
     const withNote = (result: ToolExecutionResult): ToolExecutionResult =>
         ignoredArgumentsResult(tool, toolCall.input, result);
+    if (unavailable?.has(toolCall.name) === true) {
+        return withNote(errorOutput(
+            `The ${toolCall.name} tool is not available in this session.`,
+        ));
+    }
     if (tool.invocation === "top_level" && runtime.invocation !== "top_level") {
         return withNote(errorOutput(
             `The ${toolCall.name} tool is available only to top-level sessions.`,

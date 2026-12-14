@@ -3,13 +3,14 @@ import type { NotesApi } from "./api.ts";
 import { showContextMenu, type ContextMenuItem } from "./context-menu.ts";
 import { Crumbs } from "./discovery-crumbs.ts";
 import { divider } from "./discovery-divider.ts";
-import { askName, button, text } from "./discovery-dom.ts";
+import { askConfirm, askName, button, text } from "./discovery-dom.ts";
 import { FolderPage } from "./discovery-folder-page.ts";
 import { ResultList } from "./discovery-list.ts";
 import { moveRequest, pickMove, type MoveSubject } from "./discovery-move.ts";
 import { DiscoveryParts } from "./discovery-parts.ts";
 import { renameInline } from "./discovery-rename.ts";
 import { Tree } from "./discovery-tree.ts";
+import type { Dropped } from "./discovery-tree.ts";
 import type { NoteDragDesktop } from "./note-drag.ts";
 import {
     connectionError, PAGE_SIZE, ROOT_TITLE,
@@ -22,6 +23,7 @@ export interface DiscoveryActions {
     showFolder(folder: string, page: HTMLElement): Promise<boolean>;
     create(folder: string): Promise<boolean>;
     rename(id: string, title: string): Promise<void>;
+    remove(kind: "note" | "folder", id: string): Promise<boolean>;
     error(error?: unknown): void;
     // Opens the desktop search on the Notes tab. False when no desktop is listening.
     search(query: string, options: Readonly<Record<string, string>>): boolean;
@@ -73,7 +75,7 @@ export class Discovery {
     private rows: readonly Row[] = [];
     private folderRows: readonly Row[] | undefined;
     private folderPage: FolderPage | undefined;
-    private lastMove: Undo | undefined;
+    private lastMove: Undo[] | undefined;
     private pendingSort: string | undefined;
     private ticket = 0;
     private stopped = false;
@@ -127,13 +129,29 @@ export class Discovery {
             view: () => ({ folder: this.state.folder, selected: this.state.selected, chain: this.chain, rows: this.folderRows, tags: [] }),
             open: (row, newTab) => { void this.openItem(row, newTab); },
             nav: folder => { void this.nav(folder); },
+            select: folder => this.select(folder),
             tag: tag => { this.openSearch("", { tag }); },
             pin: pin => { void this.openPin(pin); },
             menu: (row, node) => this.menu(row, node, "tree"),
             pinMenu: pin => [{ label: "Unpin", run: () => void this.unpin(pin) }],
             home: () => this.actions.home(),
+            drop: (items, folder) => { void this.dropItems(items, folder); },
+            remove: row => void this.deleteRows(this.tree.selection(row.id) ?? [row]),
             error: error => this.actions.error(error),
         }, this.desktop);
+        this.parts.onShape = treeOnly => this.tree.setDeep(treeOnly);
+        this.parts.onChoose = view => {
+            void this.api.setNotesView(view).catch((error: unknown) => this.actions.error(connectionError(error)));
+        };
+        // The server holds the choice and its default. The app's Settings page changes it while this one is hidden.
+        const readView = (): void => void this.api.notesView().then(view => {
+            if (view !== undefined && view !== shown && !this.stopped) this.parts.setView(shown = view);
+        }, () => {});
+        let shown: string | undefined;
+        readView();
+        if (typeof IntersectionObserver === "function") {
+            new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) readView(); }).observe(this.element);
+        }
         this.body.className = "notes-branchbody";
         this.body.append(this.tree.element, divider(this.body, "--notes-nav-width", "Resize collection tree", 45, 18, 65), this.list.element);
         this.element.append(head, this.body, this.list.paging);
@@ -289,6 +307,12 @@ export class Discovery {
         return true;
     }
 
+    // Moves the heading and + to a folder without opening its page.
+    private select(folder: string): void {
+        this.state = { folder, selected: undefined, page: 0 };
+        this.change(this.state);
+    }
+
     private async back(): Promise<void> {
         const snapshot = this.history.at(-1);
         if (snapshot === undefined) return;
@@ -315,12 +339,20 @@ export class Discovery {
 
     private menu(row: Row, node: HTMLElement, where: "list" | "tree"): readonly ContextMenuItem[] {
         if (!row.id && row.kind === "folder") return [];
+        const many = where === "tree" ? this.tree.selection(row.id) : undefined;
+        if (many) return [
+            { label: `Move ${many.length} items to…`, run: () => this.move(many[0]!, many.slice(1)) },
+            { label: `Delete ${many.length} items`, run: () => void this.deleteRows(many) },
+        ];
         const refocus = where === "list" ? () => this.list.focus(row.id) : () => this.treeFocus(row.id);
         return [
             ...(row.kind === "folder" ? [] : [{ label: "Open in new tab", run: () => void this.openItem(row, true) }]),
+            // A single tree only opens and closes folders on click, so the page is reached here.
+            ...(row.kind === "folder" && this.element.classList.contains("tree-only") ? [{ label: "Open folder page", run: () => void this.nav(row.id) }] : []),
             { label: "Pin", key: "P", run: () => void this.pin(row) },
             { label: "Rename", key: "R", run: () => this.renameNode(row, node, refocus) },
             { label: "Move to…", run: () => this.move(row) },
+            { label: "Delete", run: () => void this.deleteRows([row]) },
         ];
     }
 
@@ -346,6 +378,26 @@ export class Discovery {
                 });
             },
         });
+    }
+
+    private async deleteRows(rows: readonly Row[]): Promise<void> {
+        const one = rows.length === 1 ? rows[0]! : undefined;
+        const inside = rows.some(row => row.kind === "folder") ? " and everything in them" : "";
+        const question = !one ? `Delete ${rows.length} items${inside}?`
+            : one.kind === "folder" ? `Delete “${one.title}” and everything in it?` : `Delete “${one.title}”?`;
+        if (!await askConfirm(this.element, question, "A Markdown copy goes to the Notes .trash folder.", "Delete")) return;
+        try {
+            let leave: string | undefined;
+            for (const row of rows) {
+                const open = row.kind === "folder" && this.chain.some(step => step.id === row.id);
+                if (!await this.actions.remove(row.kind === "folder" ? "folder" : "note", row.id)) break;
+                if (open) leave = row.parent;
+            }
+            if (leave !== undefined) await this.nav(leave);
+        } catch (error) {
+            this.actions.error(connectionError(error));
+        }
+        await this.draw();
     }
 
     private async pin(row: Row): Promise<void> {
@@ -388,14 +440,17 @@ export class Discovery {
         this.openSearch(typeof saved.query === "string" ? saved.query : "", options);
     }
 
-    private move(row: Row): void {
-        const subject: MoveSubject = { id: row.id, title: row.title, kind: row.kind, parent: row.parent };
+    private move(row: Row, others: readonly Row[] = []): void {
+        const of = ({ id, title, kind, parent }: Row): MoveSubject => ({ id, title, kind, parent });
+        const subject = of(row);
+        const rest = others.map(of);
         pickMove({
             api: this.api,
             host: this.element,
             subject,
+            others: rest,
             moved: destination => {
-                this.lastMove = { subject, at: destination };
+                this.lastMove = [subject, ...rest].filter(each => each.parent !== destination).map(each => ({ subject: each, at: destination }));
                 this.undo.hidden = false;
                 if (row.kind === "folder") void this.nav(destination);
                 else void this.draw();
@@ -404,27 +459,51 @@ export class Discovery {
         });
     }
 
-    private async undoMove(): Promise<void> {
-        const last = this.lastMove;
-        if (last === undefined) return;
-        const call = moveRequest(last.subject, last.subject.parent, last.at);
+    private async dropItems(items: readonly Dropped[], folder: string): Promise<void> {
+        const moved: Undo[] = [];
         try {
-            await this.api.library(call.action, call.options);
-        } catch (error) {
-            if (!(error instanceof Error) || !/moved elsewhere/.test(error.message)) {
-                this.actions.error(connectionError(error));
-                return;
+            for (const { id, kind, from } of items) {
+                const subject = { id, kind, title: "", parent: from ?? "" };
+                // Only a note can lack a tree row, and then its old folder is unknown.
+                const call = from === undefined ? { action: "moveNote", options: { id, folder } } : moveRequest(subject, folder, from);
+                await this.api.library(call.action, call.options);
+                if (from !== undefined) moved.push({ subject, at: folder });
             }
-            this.say("Item moved again. Reopen it to see its current location.");
+        } catch (error) {
+            if (!this.stopped) this.actions.error(connectionError(error));
+        }
+        if (moved.length) {
+            this.lastMove = moved;
+            this.undo.hidden = false;
+        }
+        await this.draw();
+    }
+
+    private async undoMove(): Promise<void> {
+        const moves = this.lastMove;
+        if (moves === undefined) return;
+        for (const move of moves) {
+            const call = moveRequest(move.subject, move.subject.parent, move.at);
+            try {
+                await this.api.library(call.action, call.options);
+            } catch (error) {
+                if (!(error instanceof Error) || !/moved elsewhere/.test(error.message)) {
+                    this.actions.error(connectionError(error));
+                    return;
+                }
+                this.say("Item moved again. Reopen it to see its current location.");
+            }
         }
         this.lastMove = undefined;
         this.undo.hidden = true;
-        if (last.subject.kind === "folder") await this.nav(last.subject.parent);
+        const folder = moves.find(move => move.subject.kind === "folder");
+        if (folder) await this.nav(folder.subject.parent);
         else await this.draw();
     }
 
     private async createNote(): Promise<void> {
         if (!await this.actions.create(this.state.folder)) return;
+        this.tree.reveal();
         this.change({ ...this.state, page: 0 });
     }
 
@@ -433,6 +512,7 @@ export class Discovery {
         if (title === null) return;
         try {
             const { id } = await this.api.library<{ id: string }>("createFolder", { folder: this.state.folder, title });
+            this.tree.reveal();
             await this.nav(id);
         } catch (error) {
             this.actions.error(connectionError(error));

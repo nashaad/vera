@@ -14,6 +14,7 @@ import { addMarker, blockAt, blocks, blockText, mapBlock, restoreText } from "./
 import { liftIds } from "./core/ids.ts";
 import { newBlockId } from "./store/block-id.ts";
 import { indexNotesBatch } from "./store/indexing.ts";
+import { trashItem, type TrashKind } from "./trash.ts";
 import { countTitles, indexSource, indexTitle, listBrokenLinks, pruneDeletedIds, refreshTitle, resolveTitle } from "./store/refs.ts";
 import { IMAGE_RETENTION_MS, noteBytes } from "./limits.ts";
 import { closeImageStatements, syncImageLinks } from "./image-links.ts";
@@ -29,7 +30,7 @@ import {
 } from "./queries.ts";
 import { rebuildNoteRevision } from "./revisions.ts";
 import { migrateNotes } from "./schema.ts";
-import { duplicatedTitle, NoteNotFoundError, requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
+import { duplicatedTitle, NoteNotFoundError, patchNote, requireNote, restoreNote, saveNote, writeRevision } from "./writes.ts";
 import { recordRestoredNoteIds } from "./id-records.ts";
 import type {
     ConflictPage,
@@ -43,6 +44,8 @@ import type {
     NotePageOptions,
     NoteSearchHit,
     NoteSummary,
+    PatchNoteInput,
+    PatchNoteResult,
     RestoreNoteInput,
     RestoreNoteResult,
     RevisionPage,
@@ -201,6 +204,10 @@ export class NotesStore {
 
     save(input: SaveNoteInput): SaveNoteResult {
         return saveNote(this.database, input);
+    }
+
+    patch(input: PatchNoteInput): PatchNoteResult {
+        return patchNote(this.database, input);
     }
 
     backlinks(id: string, options: { cursor?: { updatedAt: number; id: string; line: number }; limit?: number } = {}): {
@@ -424,6 +431,10 @@ export class NotesStore {
             return deleted;
         });
         return remove.immediate();
+    }
+
+    trash(kind: TrashKind, id: string, root: string): string[] {
+        return this.database.transaction(() => trashItem(this.database, root, kind, id, note => void this.delete(note))).immediate();
     }
 
     library(input: Record<string,unknown>) {

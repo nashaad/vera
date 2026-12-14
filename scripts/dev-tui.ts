@@ -48,6 +48,7 @@ import {
 } from "../src/profile-paths.ts";
 import { checkpointStoresThroughHost } from "../src/host/store-checkpoint-client.ts";
 import { releaseBuildId } from "../src/release/build-id.ts";
+import { buildNotesPage } from "../src/release/notes-page.ts";
 import { requestHostIdentity } from "../src/host/protocol.ts";
 import { controlSocketPath } from "../src/host/pool/supervisor.ts";
 import { inProcessWorkerSocket } from "../src/host/pool/in-process.ts";
@@ -287,6 +288,7 @@ export async function runDevTui(
     }
     const stale = await stopOtherBuildHost(destinationHome, buildId, stderr);
     if (stale !== 0) return stale;
+    buildNotesPage(worktreeRoot, join(worktreeRoot, "extensions", "notes", "editor.html"));
 
     if (existsSync(destinationHome) && request.fresh) {
         const confirm = dependencies.confirm ?? confirmDiscard;

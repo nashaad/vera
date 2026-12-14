@@ -39,6 +39,28 @@ test("broken links are counted and paged by source position across saves", () =>
     }
 });
 
+test("broken links are reported by patch like save", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-broken-patch-"));
+    const path = join(root, "notes.db");
+    const store = NotesStore.open(path);
+    try {
+        const target = store.create({ title: "Crow", text: "North ^abc123\nSouth\n", author: "user" });
+        const source = store.create({ title: "Map", text: "[[Crow#^abc123]]", author: "user" });
+        const patched = store.patch({
+            id: target.id,
+            baseRev: 1,
+            author: "user",
+            ops: [{ op: "replace", anchor: "North ^abc123\n", text: "" }],
+        });
+        if (!patched.ok) throw new Error(JSON.stringify(patched));
+        expect(patched.broken_links).toEqual([{ fromDoc: source.id, fromId: null, toDoc: target.id, toId: "abc123" }]);
+        expect(patched.broken_links_total).toBe(1);
+    } finally {
+        store.close();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test("broken links include aliases and disappear when their source is deleted", () => {
     const root = mkdtempSync(join(tmpdir(), "vera-broken-alias-"));
     const store = NotesStore.open(join(root, "notes.db"));

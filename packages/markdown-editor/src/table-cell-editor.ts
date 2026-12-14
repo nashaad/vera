@@ -33,13 +33,30 @@ export function editTableCell(view: EditorView, cell: HTMLTableCellElement, star
     let previous = initial;
     let firstEdit = true;
     let toolbar: TableToolbar | undefined;
+    // A table preview re-renders after every edit, so the cell under the input can move or resize.
+    const targetRect = () => {
+        const table = view.contentDOM.querySelector<HTMLTableElement>(`.notes-table[data-from="${tableStart}"] table`);
+        return table?.rows[row]?.cells[column]?.getBoundingClientRect() ?? null;
+    };
+    const place = () => view.requestMeasure({
+        key: place,
+        read: targetRect,
+        write: next => {
+            if (!next || !input.isConnected) return;
+            Object.assign(input.style, {
+                top: next.top + "px", left: next.left + "px", height: next.height + "px", width: next.width + "px",
+            });
+        },
+    });
+    // Text longer than the input scrolls the input itself; only the page moving closes the editor.
+    const onScroll = (event: Event) => { if (event.target !== input) close(); };
     const close = () => {
         if (openEditors.get(view) === close) openEditors.delete(view);
         input.onblur = null;
         input.remove();
         toolbar?.remove();
         window.removeEventListener("resize", close);
-        window.removeEventListener("scroll", close, true);
+        window.removeEventListener("scroll", onScroll, true);
     };
     input.onblur = close;
     input.oninput = () => {
@@ -51,6 +68,7 @@ export function editTableCell(view: EditorView, cell: HTMLTableCellElement, star
         view.dispatch({changes:{from:start+prefix,to:start+previous.length-suffix,insert:text.slice(prefix,text.length-suffix)},annotations:firstEdit?isolateHistory.of("before"):[],userEvent:"input.type"});
         firstEdit=false;
         previous = text;
+        place();
     };
     input.onkeydown = event => {
         const key=event.key.toLowerCase();
@@ -64,6 +82,7 @@ export function editTableCell(view: EditorView, cell: HTMLTableCellElement, star
                 before.sliceString(start+previous.length)!==after.sliceString(end)) { close(); return; }
             previous=after.sliceString(start,end);
             input.value=previous;
+            place();
             input.focus({preventScroll:true});
             return;
         }
@@ -110,7 +129,7 @@ export function editTableCell(view: EditorView, cell: HTMLTableCellElement, star
         }
     };
     window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
+    window.addEventListener("scroll", onScroll, true);
     openEditors.set(view, close);
     toolbar = openTableToolbar(view, wrapper, { row, column }, close);
     input.focus({preventScroll:true});

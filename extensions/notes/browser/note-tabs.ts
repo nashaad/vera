@@ -93,6 +93,8 @@ export class NoteTabs {
     private render(): void {
         const focused = this.list.contains(document.activeElement);
         this.list.replaceChildren(...this.items.map((tab, index) => this.tab(tab, index)));
+        // A home on its own is not a document, so the strip shows no tab for it.
+        this.element.classList.toggle("lone-home", this.items.length === 1 && this.items[0]!.id === null);
         const active = this.list.querySelector<HTMLElement>("[aria-selected=true]");
         active?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
         if (focused) active?.focus();

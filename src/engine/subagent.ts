@@ -40,6 +40,7 @@ import {
     type PermissionRule,
 } from "./permissions.ts";
 import { sessionAttachmentName } from "../attachments/service.ts";
+import { mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
 import {
     createProtocolEncoder,
     isToolApprovalUiRequestUpdate,
@@ -99,6 +100,7 @@ export interface CreateSubagentEffectApplierOptions {
     readonly scratchDir?: string;
     readonly processRegistry?: ManagedProcessRegistry;
     readonly disabledPromptContributions?: readonly string[];
+    readonly enabledTools?: readonly string[];
     readonly modelFallback?: ModelFallbackPolicy;
     readonly sessionPathForId?: (sessionId: string) => string;
     readonly relayToolApproval?: ChildToolApprovalRelay;
@@ -133,6 +135,9 @@ export interface CreateSubagentEffectApplierOptions {
     readonly mediateReviewDecision?: MediateReviewDecision;
     readonly permissionModes?: Readonly<Record<string, PermissionMode>>;
     readonly permissionRules?: readonly PermissionRule[];
+    /** Reads the current whole-tool deny rules; config can change while a session is open. */
+    readonly readPermissionRules?: () => readonly PermissionRule[];
+    readonly unavailableTools?: ReadonlySet<string>;
     readonly loadAgent?: (
         name: string,
     ) => Promise<AgentDefinition | undefined>;
@@ -409,6 +414,7 @@ export interface RunSubagentOptions {
     readonly scratchDir?: string;
     readonly processRegistry?: ManagedProcessRegistry;
     readonly disabledPromptContributions?: readonly string[];
+    readonly enabledTools?: readonly string[];
     readonly approvalMode: ApprovalMode;
     readonly reasoningEffort?: ModelReasoningEffort;
     readonly modelFallback?: ModelFallbackPolicy;
@@ -434,6 +440,9 @@ export interface RunSubagentOptions {
     readonly mediateReviewDecision?: MediateReviewDecision;
     readonly permissionModes?: Readonly<Record<string, PermissionMode>>;
     readonly permissionRules?: readonly PermissionRule[];
+    /** Reads the current whole-tool deny rules; config can change while a session is open. */
+    readonly readPermissionRules?: () => readonly PermissionRule[];
+    readonly unavailableTools?: ReadonlySet<string>;
     readonly selectedAgent?: AgentSnapshot;
     readonly clampPermissionMode?: ApprovalMode;
     readonly availableModels?: ModelTurnSettings["availableModels"];
@@ -639,12 +648,19 @@ export function createSubagentSpawner(
         const sessionId = randomUUID();
         const {
             disabledPromptContributions,
+            enabledTools,
             reviewer,
             reviewers,
             permissionModes,
             permissionRules,
         } = options;
         const parentSessionId = context.sessionId ?? options.parentSessionId;
+        const inheritedUnavailable = mergeUnavailableTools(
+            options.unavailableTools,
+            context.unavailableTools === undefined
+                ? undefined
+                : new Set(context.unavailableTools),
+        );
         const parentWindow = options.readWindowSettings?.() ?? {};
         const reviewerFallbackEffort = options.reviewerFallbackEffort;
         const provider = resolved.provider ?? context.provider;
@@ -689,6 +705,11 @@ export function createSubagentSpawner(
                 ...(disabledPromptContributions === undefined ? {} : {
                     disabledPromptContributions,
                 }),
+                ...(enabledTools === undefined ? {} : { enabledTools }),
+                ...(inheritedUnavailable === undefined ? {} : { unavailableTools: inheritedUnavailable }),
+                ...(options.readPermissionRules === undefined
+                    ? {}
+                    : { readPermissionRules: options.readPermissionRules }),
                 approvalMode: childApprovalMode,
                 extensionTools: options.extensionTools,
                 ...(options.loadContextualContributions === undefined ? {} : {
@@ -778,6 +799,8 @@ export async function runSubagent(
     const channel = createInProcessChannel();
     const childSignal = options.signal ?? new AbortController().signal;
     const onAbort = (): void => channel.client.send({ type: "abort" });
+    const readPermissionRules = (): readonly PermissionRule[] =>
+        options.readPermissionRules?.() ?? options.permissionRules ?? [];
     let toolRuntime: ToolRuntime | undefined;
     options.signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -947,9 +970,9 @@ export async function runSubagent(
             ...(options.permissionModes === undefined
                 ? {}
                 : { permissionModes: options.permissionModes }),
-            ...(options.permissionRules === undefined
-                ? {}
-                : { permissionRules: options.permissionRules }),
+            get permissionRules() {
+                return readPermissionRules();
+            },
             promptPrefixTracker: new PromptPrefixTracker(),
             promptHistoryTracker: new PromptHistoryTracker(),
             ...(options.scratchDir === undefined
@@ -962,6 +985,14 @@ export async function runSubagent(
                 disabledPromptContributions:
                     options.disabledPromptContributions,
             }),
+            unavailableTools: mergeUnavailableTools(
+                options.unavailableTools,
+                unavailableTools(
+                    options.extensionTools ?? [],
+                    options.enabledTools,
+                    readPermissionRules(),
+                ),
+            ) ?? new Set<string>(),
             ...(options.modelFallback === undefined
                 ? {}
                 : { modelFallback: options.modelFallback }),

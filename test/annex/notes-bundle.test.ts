@@ -25,6 +25,7 @@ test("the Notes page serves a self-contained browser bundle through the annex", 
                 label: "Notes",
                 href: "/x/vera.notes/notes",
                 pane: true,
+                preferredArea: "center",
             }],
         });
         const route = `${server.url}x/vera.notes/notes/api/bundle`;

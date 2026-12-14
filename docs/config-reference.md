@@ -45,6 +45,18 @@ names the field in a config warning; see [config.json has invalid
 settings](troubleshooting.md#configjson-has-invalid-settings). See Center tab
 limit in [Desktop](desktop.md).
 
+### Tool availability
+
+Some tools ship off. To switch one on, add its name to `enabled_tools` in
+Home config, for example `"enabled_tools": ["note_read", "note_create"]`. The
+four Notes tools, `note_find`, `note_read`, `note_create` and `note_patch`,
+ship off. A project config, skill or agent definition cannot switch one on.
+A new session reads the list when it starts; an open session keeps the tools
+it started with. A `permission_rules` deny that names only a tool removes that
+tool from new sessions, and blocks its calls immediately in open ones;
+removing that rule takes effect for new sessions. See
+[Permission rules](permission-rules.md#deny-a-whole-tool).
+
 ## Files you can customize
 
 These paths are inside `~/.vera`:

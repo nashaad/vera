@@ -12,6 +12,7 @@ export interface MoveRequest {
     readonly api: NotesApi;
     readonly host: HTMLElement;
     readonly subject: MoveSubject;
+    readonly others?: readonly MoveSubject[];
     moved(destination: string): void;
     closed(): void;
 }
@@ -29,12 +30,13 @@ export function moveRequest(subject: MoveSubject, destination: string, from: str
 
 export function pickMove(request: MoveRequest): void {
     const { api, subject } = request;
+    const subjects = [subject, ...request.others ?? []];
     const doc = request.host.ownerDocument;
     const dialog = doc.createElement("dialog");
     dialog.className = "notes-move-dialog";
     const heading = doc.createElement("h3");
     heading.id = `notes-move-${subject.id}`;
-    heading.textContent = `Move ${subject.title}`;
+    heading.textContent = subjects.length > 1 ? `Move ${subjects.length} items` : `Move ${subject.title}`;
     dialog.setAttribute("aria-labelledby", heading.id);
     let destination = subject.parent;
     let offset = 0;
@@ -66,7 +68,7 @@ export function pickMove(request: MoveRequest): void {
         picks.className = "notes-dialog-picks";
         if (destination) picks.append(button("↑ Parent", () => go(steps.at(-2)?.id ?? "")));
         for (const child of children.slice(0, PAGE_SIZE)) {
-            if (child.id !== subject.id) picks.append(button(child.title, () => go(child.id)));
+            if (!subjects.some(each => each.id === child.id)) picks.append(button(child.title, () => go(child.id)));
         }
         if (offset) picks.append(button("Previous", () => go(destination, offset - PAGE_SIZE)));
         if (children.length > PAGE_SIZE) picks.append(button("Next", () => go(destination, offset + PAGE_SIZE)));
@@ -79,8 +81,14 @@ export function pickMove(request: MoveRequest): void {
         const confirm = button(`Move to ${titles.at(-1)}`, () => {
             confirm.disabled = true;
             const target = destination;
-            const call = moveRequest(subject, target, subject.parent);
-            void api.library(call.action, call.options).then(() => {
+            const move = async (): Promise<void> => {
+                for (const each of subjects) {
+                    if (subjects.length > 1 && each.parent === target) continue;
+                    const call = moveRequest(each, target, each.parent);
+                    await api.library(call.action, call.options);
+                }
+            };
+            void move().then(() => {
                 dialog.close();
                 request.moved(target);
             }, (error: unknown) => {
@@ -90,7 +98,7 @@ export function pickMove(request: MoveRequest): void {
             });
         });
         confirm.classList.add("notes-button-primary");
-        confirm.disabled = destination === subject.parent;
+        confirm.disabled = subjects.every(each => each.parent === destination);
         actions.append(button("Cancel", () => dialog.close()), confirm);
         dialog.replaceChildren(heading, where, picks, status, actions);
     };

@@ -14,6 +14,7 @@ const STRING_LISTS = new Set([
     "disabled_providers",
     "disabled_prompt_contributions",
     "disabled_skills",
+    "enabled_tools",
 ]);
 
 export function recoverIndexedArray(

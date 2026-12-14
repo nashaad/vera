@@ -78,6 +78,13 @@ export const SETTINGS_ROWS: readonly SettingsRowEntry[] = [
         terms: "approval transcript card history",
     },
     {
+        sectionId: "notes",
+        rowId: "notes.view",
+        name: "Notes view",
+        description: "One tree that holds the notes, or a folder tree beside a list of notes.",
+        terms: "notes tree list layout folders",
+    },
+    {
         sectionId: "browser",
         rowId: "browser.tools-off",
         name: "When Browser tools are off",

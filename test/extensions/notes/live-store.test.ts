@@ -24,7 +24,8 @@ test("head and changes routes forward to the real store", async () => {
     let dispose: (() => void) | undefined;
     try {
         activate({ storage: { profile: root }, onDispose: (fn: () => void) => { dispose = fn; },
-            requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) } } as never);
+            requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
+            tools: { register: () => {} } } as never);
         activatePage({ route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
             host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal: AbortSignal.timeout(30_000), origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } }) } } as never);
         const post = async (name: string, payload: JsonValue) => {
