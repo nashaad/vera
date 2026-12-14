@@ -50,6 +50,7 @@ import {
 } from "./approval-layout.ts";
 import { tuiApprovalQuestion } from "./approval-title.ts";
 import { tuiBindingId, tuiKeyChordLabel } from "./keymap.ts";
+import { monotonicNow } from "./monotonic-clock.ts";
 import {
     createTuiSingleLineTextarea,
     insertTuiSingleLinePaste,
@@ -113,7 +114,7 @@ interface ApprovalRow {
 
 export function createTuiApprovalView(
     renderer: RenderContext,
-    now: () => number = () => performance.now(),
+    now: () => number = monotonicNow,
 ): TuiApprovalView {
     let currentRequestId: string | undefined;
     let openedAt = 0;

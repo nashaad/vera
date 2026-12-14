@@ -140,16 +140,7 @@ for (const choice of ["escape", "yes"] as const) {
             expect(pane).not.toContain("Other");
             await session.settle(600);
             expect(session.captureVisiblePane()).toContain("Move the runtime aside?");
-            if (choice === "escape") {
-                // A newly opened question ignores Escape for 400 ms, and a
-                // reissued question opens the window again, so press until it takes.
-                for (let attempt = 0; attempt < 5 && !session.captureVisiblePane().includes("Recovered voyage"); attempt++) {
-                    session.sendKey("Escape");
-                    await session.settle(500);
-                }
-            } else {
-                session.sendKey("Enter");
-            }
+            session.sendKey(choice === "escape" ? "Escape" : "Enter");
             await session.waitForVisiblePane("Recovered voyage");
             expect(answer).toBe(choice === "yes");
             expect(sent.some((command) => command.type === "ui_response")).toBe(false);

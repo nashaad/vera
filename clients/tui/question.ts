@@ -32,6 +32,7 @@ import {
     type DialogRowPointer,
 } from "./dialog-chrome.ts";
 import { tuiBindingId } from "./keymap.ts";
+import { monotonicNow } from "./monotonic-clock.ts";
 import {
     createTuiSingleLineTextarea,
     insertTuiSingleLinePaste,
@@ -94,7 +95,7 @@ export interface TuiQuestionView {
 
 export function createTuiQuestionView(
     renderer: RenderContext,
-    now: () => number = () => performance.now(),
+    now: () => number = monotonicNow,
 ): TuiQuestionView {
     let currentRequestId: string | undefined;
     let openedAt = 0;
