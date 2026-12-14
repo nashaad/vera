@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import type { AgentUpdate } from "../../src/engine/protocol.ts";
 import { AgentRegistry } from "../../src/host/agent-registry.ts";
+import { localAnswerSubagent } from "../../src/host/agent-registry/child-question-effect.ts";
 import type { ResidentAgent } from "../../src/host/resident-agent.ts";
 import { emptyUsage, type AssistantMessage, type ModelAdapter } from "../../src/model/types.ts";
 import { defaultSessionDirectory, readSessionHeader } from "../../src/store/session-store.ts";
@@ -156,6 +157,51 @@ test("@core a foreground subagent's session keeps the limits when it is resumed"
         const { finished, updates } = await turn(child, "Count it three times.");
         expect(finished.limits).toMatchObject({ toolCalls: 0, reached: "max_tool_calls" });
         expect(JSON.stringify(updates)).not.toContain("three coins");
+    });
+});
+
+test("@core a turn deadline ends ask_parent and a later answer starts nothing", async () => {
+    const parent = [
+        calls(["async_subagent"], { description: "Ask the parent" }),
+        say("Sent."), say("Ack."), say("Ack."), say("Ack."),
+    ];
+    let childRequests = 0;
+    const childScript = new FauxAdapter([
+        calls(["ask_parent"], { question: "Where to?" }),
+        say("after the deadline"),
+    ]);
+    const child: ModelAdapter = {
+        stream(request) {
+            childRequests += 1;
+            return childScript.stream(request);
+        },
+    };
+    await withRegistry((index) => index === 0 ? new FauxAdapter(parent) : child, async (registry, _root, create) => {
+        const attachment = (await create({ turnDeadlineMs: 200 })).attach();
+        await turn(attachment, "Spawn the asker.");
+        attachment.detach();
+        const childId = registry.list().find((agent) => agent.id !== "parent")!.id;
+        const deadline = Date.now() + 5_000;
+        while (registry.childQuestions.get("parent", childId) === undefined) {
+            if (Date.now() > deadline) throw new Error("Timed out waiting for the child question");
+            await Bun.sleep(5);
+        }
+        const question = registry.childQuestions.get("parent", childId)!;
+        while (registry.agents.get(childId)!.interrupted !== true) {
+            if (Date.now() > deadline) throw new Error("Timed out waiting for the child deadline");
+            await Bun.sleep(5);
+        }
+        const requestsBefore = childRequests;
+        const answer = await localAnswerSubagent(registry, "parent", {
+            type: "answer_subagent",
+            subagentId: childId,
+            requestId: question.requestId,
+            answer: "Aft",
+        });
+        expect(answer.isError).toBe(false);
+        expect(JSON.parse(answer.output)).toEqual({ status: "cancelled" });
+        expect(childRequests).toBe(requestsBefore);
+        expect(registry.agents.get(childId)!.agent.hasPendingTurn()).toBe(false);
     });
 });
 

@@ -22,6 +22,7 @@ import type { RunHeadlessLoopData } from "../../engine/loop-services.ts";
 import type { RunHeadlessLoopServices } from "../../engine/loop-services.ts";
 import type { AgentUpdate } from "../../engine/protocol.ts";
 import type { EngineCommand } from "../../engine/timeline-control.ts";
+import type { ChildToolApprovalSettlement } from "../agent-registry/subagent-services.ts";
 import type { EngineEvent, ModelRequestEvent } from "../../engine/events.ts";
 import type { ModelReasoningEffort, StopCause } from "../../model/types.ts";
 import type { SessionStore } from "../../store/session-store.ts";
@@ -95,6 +96,7 @@ export interface WorkerHandle {
     cutWait(reason: string, timeoutMs: number, stopCause?: StopCause): Promise<boolean>;
     offerTurnMessage?(message: { readonly text: string; readonly transcript: string }, timeoutMs: number): Promise<boolean>;
     interruptTurnMessage?(message: { readonly text: string; readonly transcript: string; readonly deadlineAt: number }, timeoutMs: number): Promise<boolean>;
+    settleToolApproval(input: ChildToolApprovalSettlement): Promise<boolean>;
     kill(): void;
 }
 
@@ -395,6 +397,11 @@ export async function startWorker(
             askCut(reason, timeoutMs, stopCause),
         offerTurnMessage: (message, timeoutMs) => askTurnMessage(message, timeoutMs, false),
         interruptTurnMessage: (message, timeoutMs) => askTurnMessage(message, timeoutMs, true),
+        async settleToolApproval(input) {
+            const result = await pipe.request({ method: "session.settleToolApproval", input });
+            if (typeof result !== "boolean") throw new Error("Invalid approval settlement acknowledgment");
+            return result;
+        },
         kill(): void {
             supervisor?.killNow();
             if (process.platform === "win32") {

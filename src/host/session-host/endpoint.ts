@@ -9,6 +9,11 @@ import type { SessionEndpoint, RoutedSession } from "../pool/router.ts";
 import type { SessionHost } from "./types.ts";
 import { applyBranchSync, branchSourceReady, branchSyncDelta, branchSyncInfo } from "../agent-registry/context-sync.ts";
 import { localMessageSubagent } from "../agent-registry/subagent.ts";
+import { localReadSubagent } from "../agent-registry/read-subagent.ts";
+import { localAnswerSubagent } from "../agent-registry/child-question-effect.ts";
+import { localListSubagents } from "../agent-registry/list-subagents.ts";
+import { localInterruptSubagent } from "../agent-registry/interrupt-subagent.ts";
+import { localAnswerSubagentApproval } from "../agent-registry/answer-subagent-approval.ts";
 import { localPeerRosterWithStored } from "../agent-registry/roster.ts";
 import * as subagentEndpoint from "../agent-registry/subagent-endpoint.ts";
 import * as lifecycle from "../agent-registry/lifecycle.ts";
@@ -58,10 +63,16 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
         peerSend: (caller, effect) => host.registry.sendToPeer(caller, effect),
         peerLabel: async (id) => host.registry.localPeerLabel(id),
         messageSubagent: (parentId, effect) => localMessageSubagent(host.registry, parentId, effect),
+        readSubagent: (parentId, effect) => localReadSubagent(host.registry, parentId, effect),
+        answerSubagent: (parentId, effect) => localAnswerSubagent(host.registry, parentId, effect),
+        listSubagents: (parentId, effect) => localListSubagents(host.registry, parentId, effect),
+        interruptSubagent: (parentId, effect) => localInterruptSubagent(host.registry, parentId, effect),
         notifyParent: (parentId, delivery) => subagentEndpoint.notifyParent(host.registry, parentId, delivery),
         deliverCompletion: (parentId, delivery, parentPath) => subagentEndpoint.deliverCompletion(host.registry, parentId, delivery, parentPath),
         completionFailure: (parentId, delivery) => subagentEndpoint.completionFailure(host.registry, parentId, delivery),
-        childApproval: (parentId, update, childId, task) => subagentEndpoint.childApproval(host.registry, parentId, update, childId, task),
+        childApproval: (parentId, update, childId, task, signal) => subagentEndpoint.childApproval(host.registry, parentId, update, childId, task, signal),
+        settleChildToolApproval: (parentId, childId, input) => subagentEndpoint.settleChildToolApproval(host.registry, parentId, childId, input),
+        answerSubagentApproval: (parentId, effect) => localAnswerSubagentApproval(host.registry, parentId, effect),
         chargeParent: async (parentId, _childId, charge) => subagentEndpoint.chargeParent(host.registry, parentId, charge),
         closeSubagent: async (callerId, targetId) => {
             const result = await host.registry.closeDescendantTree(callerId, targetId);

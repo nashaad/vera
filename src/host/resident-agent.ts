@@ -508,7 +508,7 @@ export class ResidentAgent {
             });
             if (releaseHeld) {
                 this.inbound.push({
-                    command: { type: "release_queued_prompts", mode: "all" },
+                    command: { type: "release_queued_prompts", mode: "all", ifHeld: true },
                     countsTowardLimit: false,
                 });
             }
@@ -1019,12 +1019,34 @@ export class ResidentAgent {
         return this.terminalFailure !== undefined;
     }
 
+    get sequence(): number {
+        return this.lastSequence;
+    }
+
     get status(): AgentStatus {
         return this.currentStatus;
     }
 
     get pendingRequests(): readonly UiRequest[] {
         return [...this.openRequests.values()];
+    }
+
+    pendingRequest(requestId: string): UiRequest | undefined {
+        return this.openRequests.get(requestId);
+    }
+
+    pendingRequestPage(offset: number, limit: number): {
+        readonly requests: readonly { readonly id: string; readonly type: UiRequest["type"] }[];
+        readonly nextOffset: number | null;
+    } {
+        const requests: { id: string; type: UiRequest["type"] }[] = [];
+        let index = 0;
+        for (const [id, request] of this.openRequests) {
+            if (index++ < offset) continue;
+            if (requests.length === limit) return { requests, nextOffset: offset + limit };
+            requests.push({ id, type: request.type });
+        }
+        return { requests, nextOffset: null };
     }
 
     /** The oldest open request that holds the turn; out-of-band questions do not. */

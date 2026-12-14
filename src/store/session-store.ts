@@ -156,6 +156,12 @@ export interface SessionOrigin {
     readonly position: "before" | "at";
 }
 
+export interface ParentApprovalAnswer {
+    readonly sessionId: string;
+    readonly requestId: string;
+    readonly decision: "allow_once" | "deny";
+}
+
 export interface SessionMessageEntry {
     readonly type: "message";
     readonly id: string;
@@ -166,6 +172,7 @@ export interface SessionMessageEntry {
     readonly deliveryId?: string;
     readonly queuedPromptId?: string;
     readonly unsentPrompts?: readonly UnsentPrompt[];
+    readonly parentApprovalAnswers?: readonly ParentApprovalAnswer[];
     readonly message: ModelMessage;
 }
 
@@ -482,6 +489,7 @@ export interface StoredMessage {
 }
 
 export interface SessionMessageOptions {
+    readonly parentApprovalAnswers?: readonly ParentApprovalAnswer[];
     readonly turnStart?: true;
     readonly queuedPromptId?: string;
 }
@@ -1642,7 +1650,7 @@ export class SessionStore {
     appendMessage(message: ModelMessage, options?: SessionMessageOptions): Promise<SessionMessageEntry> {
         const result = this.pendingAppend.then(() => {
             this.requireActive();
-            return this.commitMessage(message, undefined, options?.turnStart, options?.queuedPromptId);
+            return this.commitMessage(message, undefined, options?.turnStart, options?.queuedPromptId, undefined, options?.parentApprovalAnswers);
         });
         this.pendingAppend = result.then(
             () => undefined,
@@ -2302,6 +2310,7 @@ export class SessionStore {
         turnStart?: true,
         queuedPromptId?: string,
         unsentPrompts?: readonly UnsentPrompt[],
+        parentApprovalAnswers?: readonly ParentApprovalAnswer[],
     ): Promise<SessionMessageEntry> {
         const snapshot = structuredClone(message);
         if (!isModelMessage(snapshot)) {
@@ -2330,6 +2339,9 @@ export class SessionStore {
             ...(deliveryId === undefined ? {} : { deliveryId }),
             ...(queuedPromptId === undefined ? {} : { queuedPromptId }),
             ...(unsentPrompts === undefined ? {} : { unsentPrompts: structuredClone(unsentPrompts) }),
+            ...(parentApprovalAnswers === undefined || parentApprovalAnswers.length === 0 ? {} : {
+                parentApprovalAnswers: structuredClone(parentApprovalAnswers.slice(-8)),
+            }),
             message: snapshot,
         };
         if (this.recordIndex.messageRecord(entry.id) !== undefined || this.projection.knownMessageIds.has(entry.id)) {

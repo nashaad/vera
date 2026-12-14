@@ -369,9 +369,12 @@ export interface UiRequestMessage {
     readonly request: OpenRequest;
 }
 
+export type ToolApprovalDenyCause = "timeout" | "cancelled" | "no_client";
+
 export interface UiRequestClosedMessage {
     readonly type: "ui_request_closed";
     readonly requestId: string;
+    readonly cause?: ToolApprovalDenyCause;
 }
 
 export interface PermissionsMessage {
@@ -629,7 +632,9 @@ function parseMessage(type: string, value: Fields): SessionMessage | undefined {
         }
         case "ui_request_closed": {
             const requestId = str(value.requestId);
-            return requestId === undefined ? undefined : { type: "ui_request_closed", requestId };
+            if (requestId === undefined) return undefined;
+            const cause = denialCause(value.cause);
+            return { type: "ui_request_closed", requestId, ...(cause === undefined ? {} : { cause }) };
         }
         case "permissions": {
             const approval = parsePermissions(value);
@@ -1000,6 +1005,10 @@ function outcomeOf(value: unknown): "error" | "aborted" | undefined {
 
 function str(value: unknown): string | undefined {
     return typeof value === "string" ? value : undefined;
+}
+
+function denialCause(value: unknown): ToolApprovalDenyCause | undefined {
+    return value === "timeout" || value === "cancelled" || value === "no_client" ? value : undefined;
 }
 
 function finite(value: unknown): number | undefined {
