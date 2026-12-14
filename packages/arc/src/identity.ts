@@ -1,4 +1,4 @@
-import { constants, Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { ArcStoreError } from "./errors.ts";
@@ -24,16 +24,25 @@ export function readArcStoreIdentity(path: string): { account: string; place: st
     return hasArcWal(path) ? probeIdentity(path, false) : identity;
 }
 
+// A WAL-mode database cannot be opened with immutable=1 once its -wal file is
+// gone; SQLite answers SQLITE_CANTOPEN. A normal read-only connection is fine,
+// so the probe falls back to one.
+function openForProbe(path: string, source: string, immutable: boolean): Database {
+    try {
+        return new Database(source, { readonly: true });
+    } catch (error) {
+        if (!immutable) throw error;
+        return new Database(path, { readonly: true });
+    }
+}
+
 function hasArcWal(path: string): boolean {
     return existsSync(`${path}-wal`);
 }
 
 function probeIdentity(path: string, immutable: boolean): { account: string; place: string } {
     const source = immutable ? `${pathToFileURL(path).href}?immutable=1` : path;
-    const flags = immutable
-        ? constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI
-        : constants.SQLITE_OPEN_READONLY;
-    const db = new Database(source, flags);
+    const db = openForProbe(path, source, immutable);
     try {
         const table = db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'meta'").get();
         if (!table) throw new Error("arc.db is not an Arc store.");
