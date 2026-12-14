@@ -258,7 +258,7 @@ A program can read a named session's history page by page, newest first (`docs/p
 Run `vera export <name|UUID|path> --last-reply` to print a session's latest saved assistant reply as text (`docs/programmatic-use.md`).
 Every client receives the latest page of a conversation when it attaches and asks for older pages as it needs them; a client that falls far behind is disconnected and reattaches. Manual: `docs/programmatic-use.md`.
 Finished tool results saved before a crash remain in the transcript.
-The terminal and desktop show a command's non-zero exit code in its tool activity. Manual: `docs/sessions.md` and `docs/desktop.md`.
+The terminal and desktop show a command's non-zero exit code in its tool activity; the terminal marks a bash call that errors without an exit code as failed. Manual: `docs/sessions.md` and `docs/desktop.md`.
 In the terminal transcript a `write`, `edit` or generic extension tool that ran and returned an error is headed `Failed`, live and after reopening; a denied or halted call is headed `Did not run`. Manual: `docs/sessions.md`.
 While Vera works or compacts, Escape stops it and leaves any draft in the composer; when idle, Escape clears a draft.
 Ctrl+C stops the active turn without sending queued work. While a stop is already in progress it exits the TUI. When idle, it clears a composer draft first; with an empty composer, pressing it twice exits, and Escape between the presses cancels. On the quit prompt for background commands, Ctrl+C stops them and quits, the same as `1. Stop them and quit`.
