@@ -73,12 +73,9 @@ export function parseHostEnvironment(text: string, path: string, platform: NodeJ
     return entries;
 }
 
-// The names a new file copies from the launching shell: what tools need to run, provider keys, and every {env:NAME} the home's config uses.
-export function seededHostEnvironmentNames(veraHome: string, source: NodeJS.ProcessEnv): string[] {
+export function configuredHostEnvironmentNames(veraHome?: string): Set<string> {
     const names = new Set(["PATH", "LANG"]);
-    for (const name of Object.keys(source)) {
-        if (SEEDED_SUFFIX.test(name)) names.add(name);
-    }
+    if (!veraHome) return names;
     for (const file of ["config.json", "extensions.json"]) {
         let text: string;
         try {
@@ -86,12 +83,34 @@ export function seededHostEnvironmentNames(veraHome: string, source: NodeJS.Proc
         } catch {
             continue;
         }
-        for (const match of text.matchAll(ENV_REFERENCE)) names.add(match[1] as string);
+        for (const match of text.matchAll(ENV_REFERENCE)) {
+            const name = match[1] as string;
+            if (!LAUNCHER_ONLY.has(name)) names.add(name);
+        }
     }
-    return [...names].filter((name) => {
-        const value = source[name];
-        return value !== undefined && value.length > 0 && !value.includes("\n") && !LAUNCHER_ONLY.has(name);
-    }).sort();
+    return names;
+}
+
+export function isSeededHostEnvironmentName(name: string, configured: ReadonlySet<string>): boolean {
+    return NAME.test(name) && !LAUNCHER_ONLY.has(name) && (configured.has(name) || SEEDED_SUFFIX.test(name));
+}
+
+export function seededHostEnvironmentAwkCondition(configured: ReadonlySet<string>): string {
+    const names = [...configured].filter((name) => name !== "PATH" && isSeededHostEnvironmentName(name, configured));
+    const selected = names.map((name) => `name == "${name}"`).join(" || ");
+    return `name ~ /${NAME.source}/ && (name ~ /${SEEDED_SUFFIX.source}/ || ${selected || "0"})`;
+}
+
+export function isSeededHostEnvironmentValue(value: string | undefined): value is string {
+    return value !== undefined && value.length > 0 && !value.includes("\n");
+}
+
+export function seededHostEnvironmentNames(veraHome: string, source: NodeJS.ProcessEnv): string[] {
+    const names = configuredHostEnvironmentNames(veraHome);
+    for (const name of Object.keys(source)) {
+        if (SEEDED_SUFFIX.test(name)) names.add(name);
+    }
+    return [...names].filter((name) => isSeededHostEnvironmentValue(source[name]) && !LAUNCHER_ONLY.has(name)).sort();
 }
 
 export function seedHostEnvironmentFile(veraHome: string, source: NodeJS.ProcessEnv): void {

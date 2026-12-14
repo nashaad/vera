@@ -46,6 +46,28 @@ test("@core retries use the same login shell result", async () => {
     }
 });
 
+test("desktop probe uses the selected home's configuration names", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-desktop-path-"));
+    try {
+        writeFileSync(join(home, "config.json"), '{"token":"{env:CROW_TOKEN}"}');
+        let calls = 0;
+        const prepare = createDesktopBootSource((source, options) => loginShellEnvironment(source, {
+            ...options,
+            shell: "/fake/sh",
+            runShell: async ({ command }) => {
+                calls += 1;
+                const markers = [...command.matchAll(/'(__vera_[^']+)'/g)].map((match) => match[1]);
+                return `${markers[0]}/opt/crow/bin${markers[1]}CROW_TOKEN\0crow-value\0${markers[2]}`;
+            },
+        }), "darwin");
+        const result = await prepare(home, "desktop", { PATH: "/usr/bin" });
+        expect(result?.CROW_TOKEN).toBe("crow-value");
+        expect(calls).toBe(1);
+    } finally {
+        rmSync(home, { recursive: true, force: true });
+    }
+});
+
 test("@core shell failure falls back and writes one value-free boot log line", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-desktop-path-"));
     try {
