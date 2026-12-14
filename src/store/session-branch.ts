@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 
 import { AttachmentStore } from "../attachments/store.ts";
 import type { ModelMessage, UserMessage } from "../model/types.ts";
+import { clearSessionMetadata } from "./session-metadata.ts";
 import { SessionStore, sessionTurnTextPart, startsSessionTurn, type SessionMessageEntry } from "./session-store.ts";
 
 export interface CreateSessionBranchOptions {
@@ -283,6 +284,7 @@ export async function createSessionBranch(
         };
     } catch (error) {
         await rm(options.destinationPath, { force: true });
+        await clearSessionMetadata(options.destinationPath);
         await rm(`${options.destinationPath}.attachments`, {
             recursive: true,
             force: true,

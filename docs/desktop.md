@@ -488,8 +488,9 @@ Escape closes only the dialog on top.
   Enter or clicking a theme saves it. Escape clears a search, then closes the
   sheet; closing restores the last saved theme.
 - Rename Session, in the palette, opens a sheet with the open session's name to
-  edit. Enter or `Rename` saves it. The host refuses an empty name, one over
-  200 bytes, and a session that cannot be renamed, and the sheet says which.
+  edit. Enter or `Rename` saves it. A saved session's name survives parking,
+  closing and a host restart. The host refuses an empty name, one over 200 bytes,
+  and a session that cannot be renamed, and the sheet says which.
 - Session Diagnostics lists the open session's facts (id, title, folder, model,
   queued prompts, open requests; a chat's folder reads `Chat`) and the host's (connection, process id, build,
   protocol, home, platform). Copy puts them on the clipboard as text. The

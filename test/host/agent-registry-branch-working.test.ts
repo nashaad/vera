@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,7 +10,8 @@ import {
     emptyUsage,
     type AssistantMessage,
 } from "../../src/model/types.ts";
-import { SessionStore } from "../../src/store/session-store.ts";
+import { sessionMetadataPath, sessionNamePath } from "../../src/store/session-metadata.ts";
+import { SessionStore, readSessionIndexMetadata } from "../../src/store/session-store.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
 
 function textResponse(text: string): AssistantMessage {
@@ -90,6 +92,34 @@ test("a branch snapshots a source that is still working", async () => {
             .not.toContain("assistant");
 
         await receiveTurnFinished(client);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("@core published branches discard an orphaned destination sidecar", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-branch-metadata-"));
+    const registry = new AgentRegistry({
+        createAdapter: () => new FauxAdapter([]),
+        model: "faux/test",
+        approvalMode: "auto",
+    });
+    try {
+        await registry.create({ id: "source", workspace: root, sessionPath: join(root, "source.jsonl") });
+        const source = registry.agents.get("source")!.store;
+        await source.appendMessage({ role: "user", content: [{ type: "text", text: "First map" }] });
+        await source.appendName("Source map");
+        const path = join(root, "branch.jsonl");
+        await writeFile(sessionMetadataPath(path), '{"archived":true}');
+        await writeFile(sessionNamePath(path), '{"name":"Orphaned map"}');
+        const branched = await registry.branch({ sourceId: "source", id: "branch", position: "at", sessionPath: path });
+        expect(branched?.agent.id).toBe("branch");
+        const metadata = await readSessionIndexMetadata(path);
+        expect(metadata.title).toBe("First map");
+        expect(metadata.archived).toBe(false);
+        expect(existsSync(sessionMetadataPath(path))).toBe(false);
+        expect(existsSync(sessionNamePath(path))).toBe(false);
     } finally {
         await registry.close();
         await rm(root, { recursive: true, force: true });

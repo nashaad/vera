@@ -3,6 +3,8 @@ import { open, rename, rm } from "node:fs/promises";
 
 const MAX_METADATA_BYTES = 256;
 const MAX_ROLE_BYTES = 64;
+const MAX_NAME_BYTES = 2_048;
+const pendingNameWrites = new Map<string, Promise<void>>();
 
 /** The projects role a session was started with. */
 export type SessionProjectRole = "coordinator" | "thread";
@@ -28,6 +30,11 @@ export function sessionProjectRolePath(sessionPath: string): string {
     return `${sessionPath}.project-role.json`;
 }
 
+/** A saved name lives beside the session, in a file older builds ignore. */
+export function sessionNamePath(sessionPath: string): string {
+    return `${sessionPath}.name.json`;
+}
+
 export async function readSessionMetadata(sessionPath: string): Promise<SessionMetadata> {
     const path = sessionMetadataPath(sessionPath);
     const text = await readBoundedText(path, MAX_METADATA_BYTES);
@@ -51,6 +58,31 @@ export async function readSessionMetadata(sessionPath: string): Promise<SessionM
         archived: Reflect.get(value, "archived") as boolean,
         ...(role === undefined ? {} : { projectRole: role as SessionProjectRole | null }),
     };
+}
+
+/**
+ * The stored name, or undefined when no file exists or the file is unreadable
+ * or malformed. `null` records that a rename cleared the name, so the listing
+ * falls back to the first prompt even when an earlier name sits in the file.
+ */
+export async function readSessionName(sessionPath: string): Promise<string | null | undefined> {
+    const path = sessionNamePath(sessionPath);
+    let text: string | undefined;
+    try {
+        text = await readBoundedText(path, MAX_NAME_BYTES);
+    } catch {
+        return undefined;
+    }
+    if (text === undefined) return undefined;
+    let value: unknown;
+    try { value = JSON.parse(text); }
+    catch { return undefined; }
+    if (typeof value !== "object" || value === null || Array.isArray(value)
+        || Object.keys(value).length !== 1) {
+        return undefined;
+    }
+    const name = Reflect.get(value, "name");
+    return typeof name === "string" || name === null ? name : undefined;
 }
 
 /**
@@ -133,6 +165,26 @@ export async function writeSessionArchived(sessionPath: string, archived: boolea
     await writeMetadataFile(sessionMetadataPath(sessionPath), { archived });
 }
 
+export async function writeSessionName(sessionPath: string, name: string | null): Promise<void> {
+    if (typeof name !== "string" && name !== null) {
+        throw new Error("Session name must be a string or null");
+    }
+    const data = JSON.stringify({ name });
+    if (Buffer.byteLength(data, "utf8") > MAX_NAME_BYTES) {
+        throw new Error(`Invalid session metadata ${sessionNamePath(sessionPath)}`);
+    }
+    const path = sessionNamePath(sessionPath);
+    const previous = pendingNameWrites.get(path) ?? Promise.resolve();
+    const write = previous.then(() => writeMetadataFile(path, { name }));
+    const settled = write.then(() => {}, () => {});
+    pendingNameWrites.set(path, settled);
+    try {
+        await write;
+    } finally {
+        if (pendingNameWrites.get(path) === settled) pendingNameWrites.delete(path);
+    }
+}
+
 export async function writeSessionProjectRole(
     sessionPath: string,
     projectRole: SessionProjectRole | null,
@@ -143,10 +195,11 @@ export async function writeSessionProjectRole(
     await writeMetadataFile(sessionProjectRolePath(sessionPath), { role: projectRole });
 }
 
-/** Removes both files that carry a session's metadata. */
+/** Removes every file that carries a session's metadata. */
 export async function clearSessionMetadata(sessionPath: string): Promise<void> {
     await Promise.all([
         rm(sessionMetadataPath(sessionPath), { force: true }),
         rm(sessionProjectRolePath(sessionPath), { force: true }),
+        rm(sessionNamePath(sessionPath), { force: true }),
     ]);
 }

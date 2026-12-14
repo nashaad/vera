@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
-import { sessionMetadataPath } from "../../src/store/session-metadata.ts";
+import { sessionMetadataPath, sessionNamePath } from "../../src/store/session-metadata.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { writeImportedSession } from "../../src/store/imported-session-writer.ts";
-import { SessionStore, readSessionSnapshot } from "../../src/store/session-store.ts";
+import { SessionStore, readSessionIndexMetadata, readSessionSnapshot } from "../../src/store/session-store.ts";
 
 const provenance = {
     tool: "claude-code",
@@ -64,8 +64,9 @@ test("an imported session records where it came from and chains its messages", a
         expect([...snapshot.messageStamps.values()].map((stamp) => stamp.id)).toEqual(["m1", "m2"]);
         expect(snapshot.messages.map((message) => message.role))
             .toEqual(["user", "assistant"]);
+        expect((await readSessionIndexMetadata(path)).title).toBe("Fix the build");
         expect((await SessionStore.open(path)).name()).toBe("Fix the build");
-        expect(await readdir(join(root, "sessions"))).toEqual(["imported.jsonl"]);
+        expect((await readdir(join(root, "sessions"))).sort()).toEqual(["imported.jsonl", "imported.jsonl.name.json"]);
     } finally {
         await rm(root, { recursive: true, force: true });
     }
@@ -76,10 +77,13 @@ test("a new import does not inherit orphaned archive metadata", async () => {
     try {
         const path = join(root, "imported.jsonl");
         await writeFile(sessionMetadataPath(path), '{"archived":true}');
+        await writeFile(sessionNamePath(path), '{"name":"Old map"}');
         const store = await writeImportedSession(path, {
             sessionId: "imported", cwd: "/work", provenance, messages: exchange(),
         });
         expect(store.archived()).toBe(false);
+        expect(store.name()).toBeUndefined();
+        expect((await readSessionIndexMetadata(path)).title).toBe("hi");
         expect((await SessionStore.open(path)).archived()).toBe(false);
     } finally {
         await rm(root, { recursive: true, force: true });

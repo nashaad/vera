@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { SessionStore, readSessionIndexMetadata } from "../../src/store/session-store.ts";
-import { sessionMetadataPath, sessionProjectRolePath, writeSessionArchived } from "../../src/store/session-metadata.ts";
+import { sessionMetadataPath, sessionNamePath, sessionProjectRolePath, writeSessionArchived } from "../../src/store/session-metadata.ts";
 import { createSessionBranch } from "../../src/store/session-branch.ts";
 import { trashSessionArtifacts } from "../../src/host/session-trash.ts";
 import { rewriteSessionCwd } from "../../src/store/session-cwd.ts";
@@ -48,11 +48,27 @@ test("archive metadata is bounded and strictly parsed", async () => {
     await store.setArchived(true);
     expect((await readSessionIndexMetadata(path)).archived).toBe(true);
     expect(await readFile(path, "utf8")).not.toContain("session_archived");
-    for (const value of ['{"archived":"true"}', '{"archived":true,"extra":1}', " ".repeat(257)]) {
+    for (const value of ['{"archived":"true"}', '{"name":false}', "null", "[]", '"name"', " ".repeat(2_049)]) {
         await writeFile(sessionMetadataPath(path), value);
         await expect(readSessionIndexMetadata(path)).rejects.toThrow("Invalid session metadata");
         await expect(SessionStore.open(path)).rejects.toThrow("Invalid session metadata");
     }
+    await writeFile(sessionMetadataPath(path), '{"archived":true,"name":null}');
+    await expect(readSessionIndexMetadata(path)).rejects.toThrow("Invalid session metadata");
+    await writeFile(sessionMetadataPath(path), '{"extra":1}');
+    await expect(readSessionIndexMetadata(path)).rejects.toThrow("Invalid session metadata");
+});
+
+test("@core session metadata accepts a fully escaped 200-byte name", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "vera-archive-name-"));
+    directories.push(directory);
+    const path = join(directory, "session.jsonl");
+    const store = await SessionStore.create(path, { sessionId: "escaped", cwd: directory });
+    const name = `a${"\u0001".repeat(198)}z`;
+    await store.appendName(name);
+    await store.setArchived(true);
+    expect((await readSessionIndexMetadata(path)).title).toBe(name);
+    expect((await SessionStore.open(path)).name()).toBe(name);
 });
 
 test("archiving rewrites a corrupt or newer sidecar to the one-key shape", async () => {
@@ -138,18 +154,42 @@ test("clone starts unarchived and trash bundles and restores metadata", async ()
     directories.push(directory);
     const path = join(directory, "session.jsonl");
     const store = await SessionStore.create(path, { sessionId: "original", cwd: directory });
+    await store.appendMessage({ role: "user", content: [{ type: "text", text: "First map" }] });
+    await store.appendName("Crow's map");
     await store.setArchived(true);
     const clone = await createSessionBranch({ source: store, destinationPath: join(directory, "clone.jsonl"), sessionId: "clone", position: "at" });
     expect(clone.store.archived()).toBe(false);
+    expect(clone.store.name()).toBeUndefined();
+    expect((await readSessionIndexMetadata(clone.store.path)).title).toBe("First map");
     expect((await SessionStore.open(clone.store.path)).archived()).toBe(false);
     const bundle = join(directory, "trash-copy");
     await trashSessionArtifacts({ sessionPath: path, attachmentsPath: `${path}.attachments`, filesPath: join(directory, "files") }, {
         moveToTrash: async ([staged]) => { await cp(staged!, bundle, { recursive: true }); },
     });
     expect(JSON.parse(await readFile(join(bundle, "session.jsonl.metadata.json"), "utf8"))).toEqual({ archived: true });
+    expect(JSON.parse(await readFile(join(bundle, "session.jsonl.name.json"), "utf8"))).toEqual({ name: "Crow's map" });
     await cp(join(bundle, "session.jsonl"), path);
     await cp(join(bundle, "session.jsonl.metadata.json"), sessionMetadataPath(path));
-    expect((await SessionStore.open(path)).archived()).toBe(true);
+    await cp(join(bundle, "session.jsonl.name.json"), sessionNamePath(path));
+    const restored = await SessionStore.open(path);
+    expect(restored.archived()).toBe(true);
+    expect(restored.name()).toBe("Crow's map");
+});
+
+test("fork omits a source name and rewind preserves it", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "vera-archive-fork-"));
+    directories.push(directory);
+    const path = join(directory, "source.jsonl");
+    const source = await SessionStore.create(path, { sessionId: "source", cwd: directory });
+    const first = await source.appendMessage({ role: "user", content: [{ type: "text", text: "First map" }] });
+    await source.appendName("Crow's map");
+    const second = await source.appendMessage({ role: "user", content: [{ type: "text", text: "x".repeat(100_000) }] });
+    const fork = await createSessionBranch({ source, destinationPath: join(directory, "fork.jsonl"), sessionId: "fork", position: "before", entryId: second.id });
+    expect(fork.store.name()).toBeUndefined();
+    expect((await readSessionIndexMetadata(fork.store.path)).title).toBe("First map");
+    await source.rewindBefore(first.id);
+    expect(source.name()).toBe("Crow's map");
+    expect((await readSessionIndexMetadata(path)).title).toBe("Crow's map");
 });
 
 test("workspace move preserves archive metadata", async () => {
@@ -157,9 +197,12 @@ test("workspace move preserves archive metadata", async () => {
     directories.push(directory);
     const path = join(directory, "session.jsonl");
     const store = await SessionStore.create(path, { sessionId: "move", cwd: directory });
+    await store.appendName("Crow's map");
     await store.setArchived(true);
     await rewriteSessionCwd(path, join(directory, "workspace"));
-    expect((await SessionStore.open(path)).archived()).toBe(true);
+    const moved = await SessionStore.open(path);
+    expect(moved.archived()).toBe(true);
+    expect(moved.name()).toBe("Crow's map");
 });
 
 test("trash rollback restores metadata after removal failure", async () => {

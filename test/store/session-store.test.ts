@@ -1,6 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
 import {
     appendFileSync,
+    existsSync,
+    mkdirSync,
     mkdtempSync,
     readFileSync,
     renameSync,
@@ -25,6 +27,7 @@ import type { SessionCompactionEntry, SessionImageAttachmentMetadata, SessionMes
 import { projectTranscript, summarizeSessionModelUsage } from "../../src/engine/protocol.ts";
 import { scanSessionLines, SESSION_SCAN_CHUNK_BYTES } from "../../src/store/session-lines.ts";
 import { createSessionBranch } from "../../src/store/session-branch.ts";
+import { sessionMetadataPath, sessionNamePath, writeSessionArchived, writeSessionName } from "../../src/store/session-metadata.ts";
 
 const temporaryDirectories: string[] = [];
 
@@ -429,6 +432,226 @@ test("session index metadata finds a title without loading the store", async () 
         header: { id: "indexed", cwd: directory },
         title: "Find this conversation",
     });
+});
+
+test("@core session index keeps late names and clears to the first prompt", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "late-name.jsonl");
+    const store = await SessionStore.create(path, { sessionId: "late-name", cwd: directory });
+    await store.appendMessage(userMessage("  The crow's first   map  "));
+    await store.appendName("Old name");
+    await store.appendMessage(userMessage("x".repeat(100_000)));
+    await store.appendName("The crow's new map");
+    expect(store.name()).toBe("The crow's new map");
+    expect((await readSessionIndexMetadata(path)).title).toBe("The crow's new map");
+    await store.appendName(null);
+    expect(JSON.parse(readFileSync(sessionNamePath(path), "utf8"))).toEqual({ name: null });
+    expect((await readSessionIndexMetadata(path)).title).toBe("The crow's first map");
+    expect(await store.appendFirstName("Automatic name")).toBeUndefined();
+});
+
+test("@core writable open heals missing or stale session names without read-only writes", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "heal-name.jsonl");
+    const metadataPath = sessionMetadataPath(path);
+    const namePath = sessionNamePath(path);
+    const store = await SessionStore.create(path, { sessionId: "heal-name", cwd: directory });
+    await store.appendMessage(userMessage("First map"));
+    await store.appendName("Old map");
+    await store.appendMessage(userMessage("x".repeat(100_000)));
+    await store.setArchived(true);
+    appendFileSync(path, `${JSON.stringify({ type: "session_name", timestamp: new Date().toISOString(), name: "New map" })}\n`);
+    const stale = readFileSync(namePath, "utf8");
+    const snapshot = await SessionStore.openReadOnly(path);
+    expect(snapshot.name()).toBe("New map");
+    await snapshot.closeReadOnly();
+    expect(readFileSync(namePath, "utf8")).toBe(stale);
+    expect((await SessionStore.open(path)).name()).toBe("New map");
+    expect(JSON.parse(readFileSync(namePath, "utf8"))).toEqual({ name: "New map" });
+    expect(JSON.parse(readFileSync(metadataPath, "utf8"))).toEqual({ archived: true });
+    expect((await readSessionIndexMetadata(path)).title).toBe("New map");
+
+    rmSync(namePath);
+    const missingSnapshot = await SessionStore.openReadOnly(path);
+    await missingSnapshot.closeReadOnly();
+    expect(existsSync(namePath)).toBe(false);
+    expect((await readSessionIndexMetadata(path)).title).toBe("Old map");
+    await SessionStore.open(path);
+    expect((await readSessionIndexMetadata(path)).title).toBe("New map");
+    expect(JSON.parse(readFileSync(namePath, "utf8"))).toEqual({ name: "New map" });
+    appendFileSync(path, `${JSON.stringify({ type: "session_name", timestamp: new Date().toISOString(), name: null })}\n`);
+    await SessionStore.open(path);
+    expect(JSON.parse(readFileSync(namePath, "utf8"))).toEqual({ name: null });
+    expect((await readSessionIndexMetadata(path)).title).toBe("First map");
+});
+
+test("@core a failed name-index heal does not prevent opening a session", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, `${"c".repeat(210)}.jsonl`);
+    const metadataPath = sessionMetadataPath(path);
+    const namePath = sessionNamePath(path);
+    const store = await SessionStore.create(path, { sessionId: "heal-failure", cwd: directory });
+    await store.appendMessage(userMessage("First map"));
+    appendFileSync(path, `${JSON.stringify({ type: "session_name", timestamp: new Date().toISOString(), name: "New map" })}\n`);
+    writeFileSync(metadataPath, JSON.stringify({ archived: true }));
+    writeFileSync(namePath, JSON.stringify({ name: "Old map" }));
+    await expect(writeSessionName(path, "New map")).rejects.toThrow();
+    const opened = await SessionStore.open(path);
+    expect(opened.name()).toBe("New map");
+    expect(opened.archived()).toBe(true);
+    expect(JSON.parse(readFileSync(namePath, "utf8"))).toEqual({ name: "Old map" });
+
+    const shortPath = join(directory, "short.jsonl");
+    renameSync(path, shortPath);
+    renameSync(metadataPath, sessionMetadataPath(shortPath));
+    renameSync(namePath, sessionNamePath(shortPath));
+    const healed = await SessionStore.open(shortPath);
+    expect(healed.name()).toBe("New map");
+    expect(JSON.parse(readFileSync(sessionNamePath(shortPath), "utf8"))).toEqual({ name: "New map" });
+});
+
+test("@core concurrent archive and rename keep both sidecar fields", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "concurrent.jsonl");
+    const store = await SessionStore.create(path, { sessionId: "concurrent", cwd: directory });
+    await store.appendMessage(userMessage("First map"));
+    await Promise.all([store.appendName("Crow's map"), writeSessionArchived(path, true)]);
+    expect(JSON.parse(readFileSync(sessionNamePath(path), "utf8"))).toEqual({ name: "Crow's map" });
+    expect(JSON.parse(readFileSync(sessionMetadataPath(path), "utf8"))).toEqual({ archived: true });
+    await store.appendName(null);
+    expect(JSON.parse(readFileSync(sessionNamePath(path), "utf8"))).toEqual({ name: null });
+    expect(JSON.parse(readFileSync(sessionMetadataPath(path), "utf8"))).toEqual({ archived: true });
+    const indexed = await readSessionIndexMetadata(path);
+    expect(indexed.title).toBe("First map");
+    expect(indexed.archived).toBe(true);
+});
+
+test("@core a failed name index write is repaired on the next writable open", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "failed-name.jsonl");
+    const namePath = sessionNamePath(path);
+    const store = await SessionStore.create(path, { sessionId: "failed-name", cwd: directory });
+    await store.appendMessage(userMessage("First map"));
+    await store.appendMessage(userMessage("x".repeat(100_000)));
+    mkdirSync(namePath);
+    await expect(store.appendName("Recovered map")).rejects.toThrow();
+    expect(store.name()).toBe("Recovered map");
+    expect(await store.appendFirstName("Automatic map")).toBeUndefined();
+    expect(readFileSync(path, "utf8")).toContain('"name":"Recovered map"');
+    rmSync(namePath, { recursive: true });
+    expect((await SessionStore.open(path)).name()).toBe("Recovered map");
+    expect((await readSessionIndexMetadata(path)).title).toBe("Recovered map");
+});
+
+test("@core a deferred rename publishes the session before its sidecar", async () => {
+    const directory = temporaryDirectory();
+    for (const foreign of [false, true]) {
+        const path = join(directory, `deferred-name-${foreign}.jsonl`);
+        const namePath = sessionNamePath(path);
+        let atAppend: { session: boolean; sidecar: boolean } | undefined;
+        const store = await SessionStore.create(path, {
+            sessionId: `deferred-${foreign}`,
+            cwd: directory,
+            deferFile: true,
+            onRecordAppended: (_line, record) => {
+                if (record.type === "session_name") atAppend = { session: existsSync(path), sidecar: existsSync(namePath) };
+            },
+        });
+        await store.appendApprovalMode("ask");
+        expect(store.isMaterialized()).toBe(false);
+        expect(existsSync(path)).toBe(false);
+        expect(existsSync(namePath)).toBe(false);
+        if (foreign) {
+            await store.appendForeignRecord({ type: "session_name", timestamp: new Date().toISOString(), name: "Crow's map" });
+        } else {
+            await store.appendName("Crow's map");
+            expect(atAppend).toEqual({ session: true, sidecar: false });
+        }
+        expect(store.isMaterialized()).toBe(true);
+        expect(JSON.parse(readFileSync(namePath, "utf8"))).toEqual({ name: "Crow's map" });
+        await store.appendMessage(userMessage("First prompt"));
+        expect((await readSessionIndexMetadata(path)).title).toBe("Crow's map");
+        await store.appendName(null);
+        expect(JSON.parse(readFileSync(namePath, "utf8"))).toEqual({ name: null });
+        expect((await readSessionIndexMetadata(path)).title).toBe("First prompt");
+    }
+});
+
+test("@core deferred rename retries after removing a blocked sidecar", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "deferred-named-failure.jsonl");
+    const namePath = sessionNamePath(path);
+    const store = await SessionStore.create(path, { sessionId: "deferred-named-failure", cwd: directory, deferFile: true });
+    await store.appendApprovalMode("ask");
+    mkdirSync(namePath);
+    await expect(store.appendName("Crow's map")).rejects.toThrow();
+    expect(store.isMaterialized()).toBe(false);
+    expect(existsSync(path)).toBe(false);
+    expect(store.name()).toBeUndefined();
+    rmSync(namePath, { recursive: true });
+    await store.appendName("Crow's map");
+    expect(JSON.parse(readFileSync(namePath, "utf8"))).toEqual({ name: "Crow's map" });
+    expect((await readSessionIndexMetadata(path)).title).toBe("Crow's map");
+});
+
+test("@core a failed deferred name-index write leaves the durable session usable", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, `${"c".repeat(200)}.jsonl`);
+    const temporary = `${path}.${"a".repeat(36)}.tmp`;
+    writeFileSync(temporary, "");
+    rmSync(temporary);
+    const store = await SessionStore.create(path, { sessionId: "deferred-index-failure", cwd: directory, deferFile: true });
+    await expect(writeSessionName(path, "Crow's map")).rejects.toThrow();
+    await expect(store.appendName("Crow's map")).rejects.toThrow();
+    expect(store.isMaterialized()).toBe(true);
+    expect(existsSync(path)).toBe(true);
+    expect(existsSync(sessionNamePath(path))).toBe(false);
+    expect(store.name()).toBe("Crow's map");
+    expect((await SessionStore.open(path)).name()).toBe("Crow's map");
+    expect(store.pendingRecords()).toEqual([]);
+});
+
+test("deferred creation discards an orphaned name before publishing the session", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "deferred.jsonl");
+    writeFileSync(sessionMetadataPath(path), '{"archived":true}');
+    writeFileSync(sessionNamePath(path), '{"name":"Old map"}');
+    const store = await SessionStore.create(path, { sessionId: "deferred", cwd: directory, deferFile: true });
+    await store.appendMessage(userMessage("New map"));
+    expect((await readSessionIndexMetadata(path)).title).toBe("New map");
+    expect((await readSessionIndexMetadata(path)).archived).toBe(false);
+    await store.appendName("Crow's map");
+    expect((await readSessionIndexMetadata(path)).title).toBe("Crow's map");
+});
+
+test("deferred creation rolls back if it cannot remove an orphaned sidecar", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "deferred-failure.jsonl");
+    const namePath = sessionNamePath(path);
+    mkdirSync(namePath);
+    const store = await SessionStore.create(path, { sessionId: "deferred-failure", cwd: directory, deferFile: true });
+    await expect(store.appendMessage(userMessage("New map"))).rejects.toThrow();
+    expect(existsSync(path)).toBe(false);
+    rmSync(namePath, { recursive: true });
+    await store.appendMessage(userMessage("New map"));
+    expect((await readSessionIndexMetadata(path)).title).toBe("New map");
+});
+
+test("@core foreign names update the indexed-live store and session index", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "foreign-name.jsonl");
+    const store = await SessionStore.create(path, { sessionId: "foreign", cwd: directory });
+    await store.appendMessage(userMessage("First map"));
+    await store.appendMessage(userMessage("x".repeat(100_000)));
+    const name = { type: "session_name" as const, timestamp: new Date().toISOString(), name: "Crow's map" };
+    const line = await store.appendForeignRecord(name);
+    expect(store.name()).toBe("Crow's map");
+    expect(await store.readRecord(line - 1)).toEqual(name);
+    const records = [];
+    for await (const item of store.walkRecords("session_name")) records.push(item.record);
+    expect(records).toEqual([name]);
+    expect((await readIndexedLiveContext(path)).name).toEqual(name);
+    expect((await readSessionIndexMetadata(path)).title).toBe("Crow's map");
 });
 
 test("session origins persist an immutable branch parent edge", async () => {

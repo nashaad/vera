@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,6 +9,7 @@ import { finishDistributedCloseMember } from "../../src/host/agent-registry/life
 import { sessionEndpoint } from "../../src/host/session-host/endpoint.ts";
 import type { SessionHost } from "../../src/host/session-host/types.ts";
 import { chatFolderPath } from "../../src/store/chat-folder.ts";
+import { sessionNamePath } from "../../src/store/session-metadata.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
 
@@ -105,10 +106,31 @@ test("@core an unwritten resident is not released for transfer", async () => {
         expect(await endpoint.release("pending")).toBeUndefined();
         expect(registry.find("pending")).toBeDefined();
         expect(existsSync(sessionPath)).toBe(false);
+        expect(existsSync(sessionNamePath(sessionPath))).toBe(false);
 
-        await registry.renameSession("pending", "saved");
-        expect(await endpoint.release("pending")).toHaveLength(1);
+        expect(await registry.renameSession("pending", "saved")).toEqual({ status: "renamed", name: "saved" });
         expect(existsSync(sessionPath)).toBe(true);
+        expect(JSON.parse(readFileSync(sessionNamePath(sessionPath), "utf8"))).toEqual({ name: "saved" });
+        expect(await endpoint.release("pending")).toHaveLength(1);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("@core an unwritten resident rename reports a materialization failure and retries", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-lazy-rename-"));
+    const sessionPath = join(root, "pending.jsonl");
+    const metadataPath = sessionNamePath(sessionPath);
+    const registry = createRegistry();
+    try {
+        await registry.create({ id: "pending", workspace: root, sessionPath });
+        await mkdir(metadataPath);
+        expect(await registry.renameSession("pending", "Crow's map")).toEqual({ status: "failed" });
+        expect(existsSync(sessionPath)).toBe(false);
+        await rm(metadataPath, { recursive: true });
+        expect(await registry.renameSession("pending", "Crow's map")).toEqual({ status: "renamed", name: "Crow's map" });
+        expect(JSON.parse(readFileSync(metadataPath, "utf8"))).toEqual({ name: "Crow's map" });
     } finally {
         await registry.close();
         await rm(root, { recursive: true, force: true });

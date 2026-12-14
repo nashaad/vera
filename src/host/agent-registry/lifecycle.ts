@@ -7,6 +7,7 @@ import { basename, dirname, join } from "node:path";
 import type { SessionIdentity } from "../../sdk/extensions.ts";
 import { storedStartupProfile } from "../../startup-profile.ts";
 import { chatFolderPath, isChatFolder } from "../../store/chat-folder.ts";
+import { clearSessionMetadata } from "../../store/session-metadata.ts";
 import { completedBranchDelta, copySessionMessageAttachments, createSessionBranch } from "../../store/session-branch.ts";
 import { SessionStore, defaultSessionPath, openSessionForRecovery, readSessionHeader } from "../../store/session-store.ts";
 import { ProviderUnavailableError, UserFacingError } from "../../user-facing-error.ts";
@@ -364,6 +365,7 @@ export async function createWithKind(reg: AgentRegistry, options: CreateRegister
                 if (createdPath !== undefined
                     && (createdStore === undefined || createdStore.isMaterialized())) {
                     await rm(createdPath, { force: true }).catch(() => {});
+                    await clearSessionMetadata(createdPath).catch(() => {});
                 }
                 if (createdFolder !== undefined) {
                     await rm(createdFolder, { recursive: true, force: true })
@@ -511,6 +513,7 @@ export async function branch(reg: AgentRegistry, options: BranchRegisteredAgentO
                 options.signal?.throwIfAborted();
                 await link(stagingPath, destinationPath);
                 createdPath = destinationPath;
+                await clearSessionMetadata(destinationPath);
                 await rm(stagingPath, { force: true });
                 stagingPath = undefined;
                 store = await SessionStore.open(destinationPath);
@@ -541,6 +544,7 @@ export async function branch(reg: AgentRegistry, options: BranchRegisteredAgentO
                     .catch(() => {});
             } else if (createdPath !== undefined) {
                 await rm(createdPath, { force: true }).catch(() => {});
+                await clearSessionMetadata(createdPath).catch(() => {});
                 await rm(`${createdPath}.attachments`, {
                     recursive: true,
                     force: true,
@@ -548,6 +552,7 @@ export async function branch(reg: AgentRegistry, options: BranchRegisteredAgentO
             }
             if (stagingPath !== undefined) {
                 await rm(stagingPath, { force: true }).catch(() => {});
+                await clearSessionMetadata(stagingPath).catch(() => {});
                 await rm(`${stagingPath}.attachments`, {
                     recursive: true,
                     force: true,

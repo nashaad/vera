@@ -13,8 +13,10 @@ import { scanSessionIndex } from "./session-index-scan.ts";
 import {
     clearSessionMetadata,
     readSessionMetadata,
+    readSessionName,
     readSessionProjectRole,
     writeSessionArchived,
+    writeSessionName,
     writeSessionProjectRole,
     type SessionProjectRole,
 } from "./session-metadata.ts";
@@ -954,12 +956,17 @@ export class SessionStore {
         const loaded = await scanIndexedSessionFile(path, true);
         await chmod(path, 0o600);
         const store = new SessionStore(path, loaded.header, loaded.state, options, loaded.lineCount, loaded.index);
-        const [metadata, role] = await Promise.all([
+        const [metadata, role, savedName] = await Promise.all([
             readSessionMetadata(path),
             readSessionProjectRole(path),
+            readSessionName(path),
         ]);
         store.archivedState = metadata.archived;
         store.projectRoleState = role === undefined ? metadata.projectRole : role;
+        const latestName = loaded.state.nameEntries.at(-1)?.name;
+        if (savedName !== latestName) {
+            await writeSessionName(path, latestName ?? null).catch(() => {});
+        }
         return store;
     }
 
@@ -2861,6 +2868,15 @@ export class SessionStore {
             lineNumber,
             record as Record<string, unknown>,
         );
+        if ((record as { type?: unknown }).type === "session_name" && this.pendingSetupLines === undefined) {
+            const entry = record as SessionNameEntry;
+            try {
+                await writeSessionName(this.path, entry.name);
+            } catch (error) {
+                this.projection.nameEntries.splice(0, this.projection.nameEntries.length, entry);
+                throw error;
+            }
+        }
     }
 
     private async refreshIndexedUsage(): Promise<void> {
@@ -2940,9 +2956,7 @@ export class SessionStore {
             const lineNumber = await this.writeRecordLine(stored);
             if (this.pendingSetupLines !== undefined) {
                 ingestSessionRecord(this.path, lineNumber, stored, this.projection, true);
-                return lineNumber;
-            }
-            if (this.projection.indexedLive && !(await this.applyIndexedForeignMessage(lineNumber, stored))) {
+            } else if (this.projection.indexedLive && !(await this.applyIndexedForeignMessage(lineNumber, stored))) {
                 const loaded = await scanIndexedSessionFile(this.path, false, this.readSource,
                     stored.type === "compaction" ? { value: carried } : undefined);
                 if (stored.type === "compaction" && loaded.state.currentCompactionNumber !== lineNumber - 1) {
@@ -2956,9 +2970,12 @@ export class SessionStore {
                 }
                 this.projection = loaded.state;
                 this.recordIndex = loaded.index;
-                return lineNumber;
+            } else if (!this.projection.indexedLive) {
+                ingestSessionRecord(this.path, lineNumber, stored, this.projection, true);
             }
-            if (!this.projection.indexedLive) ingestSessionRecord(this.path, lineNumber, stored, this.projection, true);
+            if (stored.type === "session_name" && this.pendingSetupLines === undefined) {
+                await writeSessionName(this.path, this.projection.nameEntries.at(-1)?.name ?? null);
+            }
             return lineNumber;
         });
         this.pendingAppend = result.then(() => {}, () => {});
@@ -3080,9 +3097,17 @@ export class SessionStore {
                 await file.close();
             }
             await link(temporary, this.path);
+            try {
+                await clearSessionMetadata(this.path);
+                const pendingName = this.projection.nameEntries.at(-1);
+                if (pendingName !== undefined) await writeSessionName(this.path, pendingName.name);
+            } catch (error) {
+                await rm(this.path, { force: true });
+                await clearSessionMetadata(this.path).catch(() => {});
+                throw error;
+            }
             this.pendingSetupLines = undefined;
             this.pendingSetupBytes = 0;
-            await clearSessionMetadata(this.path).catch(() => {});
         } finally {
             if (created) await rm(temporary, { force: true }).catch(() => {});
         }
@@ -3210,12 +3235,15 @@ export async function readSessionIndexMetadata(
             position += bytesRead;
             pending = Buffer.concat([pending, buffer.subarray(0, bytesRead)]);
         }
-        const title = name ?? firstPrompt;
-        const archived = (await readSessionMetadata(path)).archived;
+        const [metadata, savedName] = await Promise.all([
+            readSessionMetadata(path),
+            readSessionName(path),
+        ]);
+        const title = (savedName === undefined ? name : savedName) ?? firstPrompt;
         return {
             header,
             hasUserContent,
-            archived,
+            archived: metadata.archived,
             ...(identityName === undefined ? {} : { identityName }),
             ...(title === undefined ? {} : { title }),
         };

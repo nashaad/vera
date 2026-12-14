@@ -100,6 +100,7 @@ for (const variant of VARIANTS) {
             expect(ended).not.toContain("fork");
             expect(registry.list().map((agent) => agent.id)).toEqual(["source"]);
             expect(existsSync(forkPath)).toBe(false);
+            expect(existsSync(`${forkPath}.name.json`)).toBe(false);
             expect(existsSync(`${forkPath}.attachments`)).toBe(false);
             expect((await readdir(root)).sort()).toEqual(["source.jsonl"]);
             expect(await readFile(sourcePath, "utf8")).toBe(sourceBytes);

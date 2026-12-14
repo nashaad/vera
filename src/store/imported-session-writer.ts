@@ -87,16 +87,18 @@ export async function writeImportedSession(
         } finally {
             await file.close();
         }
-        await SessionStore.open(staged);
+        const validation = await SessionStore.openReadOnly(staged);
+        await validation.closeReadOnly();
         await link(staged, path);
         try {
             await clearSessionMetadata(path);
+            return await SessionStore.open(path);
         } catch (error) {
             await rm(path, { force: true });
+            await clearSessionMetadata(path).catch(() => {});
             throw error;
         }
     } finally {
         await rm(staged, { force: true });
     }
-    return SessionStore.open(path);
 }
