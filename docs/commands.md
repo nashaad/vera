@@ -85,10 +85,11 @@ depends on the active definition and enabled extensions. Use `/help` for the
 commands currently loaded, or read [Included extensions](included-extensions.md).
 On the TUI Home screen and desktop New Chat, the slash list includes the
 host's available extension commands. The TUI command palette includes them on
-Home too. Running one starts a conversation and shows its result there. An
+Home too. Running one starts a conversation and shows its result there. A
 client extension command needs an open conversation, except `/plugins`, which
-starts one. An unknown slash command does not start a conversation; Home hints
-suggest only commands available there.
+starts one. `/rewind` and `/fork` also need an open conversation and show a
+notice saying so. An unknown slash command does not start a conversation; Home
+hints suggest only commands available there.
 
 ## For another tool
 

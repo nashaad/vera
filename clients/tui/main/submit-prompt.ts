@@ -713,11 +713,7 @@ export function submitPrompt(rt: TuiRuntime,
                         && command.source === commandAction.source
                     ))
             ) {
-                rt.state = appendTuiNotice(
-                    rt.state,
-                    `/${commandAction.command} needs an open conversation. Start one, then run it.`,
-                );
-                renderState(rt);
+                showNeedsOpenConversation(rt, commandAction.command);
                 return;
             }
             rt.composer.rememberSubmittedText(prompt);
@@ -1352,6 +1348,10 @@ export function submitPrompt(rt: TuiRuntime,
         return;
     }
     if (commandAction?.type === "open_rewind") {
+        if (isHomeClient(rt.client)) {
+            showNeedsOpenConversation(rt, "rewind");
+            return;
+        }
         if (
             rt.state.working
             || rt.state.queuedPrompts.length > 0
@@ -1370,6 +1370,10 @@ export function submitPrompt(rt: TuiRuntime,
         return;
     }
     if (commandAction?.type === "open_fork") {
+        if (isHomeClient(rt.client)) {
+            showNeedsOpenConversation(rt, "fork");
+            return;
+        }
         if (
             rt.state.working
             || rt.state.queuedPrompts.length > 0
@@ -1522,6 +1526,14 @@ export function submitPrompt(rt: TuiRuntime,
         origin.draft.promptSubmitting = false;
         if (promptOriginIsCurrent(rt, origin)) reportPromptSendError(rt, error);
     });
+}
+
+function showNeedsOpenConversation(rt: TuiRuntime, command: string): void {
+    rt.state = appendTuiNotice(
+        rt.state,
+        `/${command} needs an open conversation. Start one, then run it.`,
+    );
+    renderState(rt);
 }
 
 function reportPromptSendError(rt: TuiRuntime, error: unknown): void {

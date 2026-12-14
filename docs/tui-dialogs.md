@@ -52,6 +52,8 @@ Ctrl+O shows or hides the readable reasoning text returned by the provider.
 | Manage extensions | `/extensions` |
 
 The rewind and fork pickers show prompt times in the terminal's local time zone.
+On the TUI Home screen, `/rewind` and `/fork` show a notice that they need an
+open conversation instead of opening a picker.
 Rewind previews the change before confirmation. It changes conversation
 history, not workspace files or external effects. Enter confirms; Escape
 returns to the previous screen.

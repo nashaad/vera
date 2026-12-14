@@ -593,6 +593,42 @@ test("home refuses client extension commands without suggesting them", async () 
     }
 }, 15_000);
 
+test("@core home refuses /rewind and /fork without opening the timeline picker", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-tui-home-timeline-commands-"));
+    let created = 0;
+    const session = await startTuiTestSession({
+        home,
+        dependencies: () => ({
+            ...homeDependencies(home, true),
+            createSession: async () => {
+                created += 1;
+                return createSettingsAnsweringClient({
+                    agentId: "unexpected-timeline-session",
+                    model: "new-model",
+                });
+            },
+        }),
+    });
+
+    try {
+        await session.waitForVisiblePane("V  E  R  A");
+        for (const command of ["rewind", "fork"]) {
+            session.sendText(`/${command}`);
+            session.sendKey("Enter");
+            const pane = await session.waitForVisiblePane(
+                `/${command} needs an open conversation. Start one, then run it.`,
+            );
+            expect(pane).not.toContain("Loading conversation timeline");
+            expect(pane).not.toContain("Rewind: select a point");
+            expect(created).toBe(0);
+            session.sendKey("Escape");
+            await session.waitForVisiblePane("V  E  R  A");
+        }
+    } finally {
+        await session.close();
+    }
+}, 15_000);
+
 test("@core an unknown extension-command typo on home does not create a conversation", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-tui-home-unknown-extension-command-"));
     let created = 0;
