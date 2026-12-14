@@ -3,6 +3,7 @@ import { createTestRenderer } from "@opentui/core/testing";
 
 import {
     applyTuiTimelineReply,
+    boundaryTime,
     createTuiTimelinePickerView,
     handleTuiTimelineKey,
     startTuiTimelinePicker,
@@ -162,6 +163,13 @@ test("fork picker returns the selected prompt without rewinding", () => {
     expect(transition.command).toBeUndefined();
 });
 
+test("timeline boundary times use the requested time zone", () => {
+    expect(boundaryTime(firstBoundary.timestamp, "America/New_York")).toBe("05:51");
+    expect(boundaryTime(secondBoundary.timestamp, "America/New_York")).toBe("06:42");
+    expect(boundaryTime("2026-01-19T05:03:00.000Z", "America/New_York")).toBe("00:03");
+    expect(boundaryTime("short", "America/New_York")).toBe("short");
+});
+
 test("timeline picker searches, moves, goes back, and closes locally", async () => {
     let state = selectState();
     state = requiredState(updateTuiTimelineSearch(state, "b").state);
@@ -178,8 +186,8 @@ test("timeline picker searches, moves, goes back, and closes locally", async () 
     ).state);
     expect(state).toMatchObject({ screen: "select", selectedIndex: 1 });
     frame = await timelineFrame(state);
-    expect(frame).toContain("09:51");
-    expect(frame).toContain("10:42");
+    expect(frame).toContain(boundaryTime(firstBoundary.timestamp));
+    expect(frame).toContain(boundaryTime(secondBoundary.timestamp));
 
     state = requiredState(handleTuiTimelineKey(
         state,
