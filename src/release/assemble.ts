@@ -1,5 +1,5 @@
 import { buildNotesPage } from "./notes-page.ts";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
 import { bundleRelease } from "./bundle.ts";
@@ -62,20 +62,23 @@ export async function assembleRunnableRelease(
             `Release source has no node_modules at ${modules}. Run bun install.`,
         );
     }
-    if (platform === "win32" && !existsSync(join(modules, "@opentui", `core-win32-${arch}`))) {
-        throw new Error(`Release source has no Windows OpenTUI package for ${arch} in ${modules}. Run bun install on Windows.`);
+    if (platform === "win32") {
+        if (windowsPackageDirectory(modules, `@opentui/core-win32-${arch}`) === undefined) {
+            throw new Error(`Release source has no Windows OpenTUI package for ${arch} in ${modules}. Run bun install on Windows.`);
+        }
+        const ripgrep = windowsPackageDirectory(modules, `@vscode/ripgrep-win32-${arch}`);
+        if (ripgrep === undefined || !existsSync(join(ripgrep, "bin", "rg.exe"))) {
+            throw new Error(`Release source has no Windows ripgrep package for ${arch} in ${modules}. Run bun install on Windows.`);
+        }
+        copyWindowsModules(modules, join(releaseRoot, "node_modules"));
+    } else {
+        copyInto(modules, join(releaseRoot, "node_modules"));
     }
-    if (platform === "win32" && !existsSync(join(modules, "@vscode", `ripgrep-win32-${arch}`, "bin", "rg.exe"))) {
-        throw new Error(`Release source has no Windows ripgrep package for ${arch} in ${modules}. Run bun install on Windows.`);
-    }
-    if (platform === "win32") copyWindowsModules(modules, join(releaseRoot, "node_modules"));
-    else
-    copyInto(modules, join(releaseRoot, "node_modules"));
     // An isolated install links the editor's dependencies only from its own node_modules.
     const editorModules = join(sourceRoot, "packages", "markdown-editor", "node_modules");
     if (existsSync(editorModules)) {
         const to = join(releaseRoot, "packages", "markdown-editor", "node_modules");
-        if (platform === "win32") copyWindowsInto(editorModules, to);
+        if (platform === "win32") copyWindowsModules(editorModules, to);
         else copyInto(editorModules, to);
     }
     pruneWorkspaceDevelopmentDependencies(sourceRoot, releaseRoot);
@@ -140,17 +143,172 @@ export function copyRuntimeEntries(
     }
 }
 
+interface WindowsPackage {
+    readonly name: string;
+    readonly target: string;
+}
+
+// A standard Windows user cannot create symlinks and an isolated install's
+// junctions are rejected by RedirectionGuard. Build one real package per name
+// instead, and nest a dependency when it differs from that flat choice or an
+// ancestor already provides another version.
 function copyWindowsModules(from: string, to: string): void {
-    mkdirSync(dirname(to), { recursive: true });
-    cpSync(from, to, {
-        recursive: true,
-        dereference: true,
-        filter: (path) => {
-            const name = path.slice(from.length).replaceAll("\\", "/");
-            return !/^\/@opentui\/core-(?:darwin|linux)-[^/]+$/.test(name)
-                && !/^\/@img\/sharp(?:-libvips)?-(?:darwin|linux|linuxmusl)-[^/]+$/.test(name);
-        },
-    });
+    const base = new Map<string, WindowsPackage>();
+    forEachWindowsPackage(from, (path) => addWindowsPackage(path, base));
+    forEachWindowsPackage(join(from, ".bun", "node_modules"), (path) => addWindowsPackage(path, base));
+    mkdirSync(to, { recursive: true });
+    for (const pkg of base.values()) {
+        copyWindowsPackage(pkg, join(to, ...pkg.name.split("/")), base, new Set());
+    }
+    const bin = join(from, ".bin");
+    if (existsSync(bin)) copyWindowsTree(bin, join(to, ".bin"));
+}
+
+function forEachWindowsPackage(root: string, visit: (path: string, fallback: string) => void): void {
+    let names: string[];
+    try {
+        names = readdirSync(root);
+    } catch {
+        return;
+    }
+    for (const name of names) {
+        if (name === ".bun" || name === ".bin" || name.startsWith(".old_modules")) continue;
+        const path = join(root, name);
+        if (!name.startsWith("@") || !isRealDirectory(path)) {
+            visit(path, name);
+            continue;
+        }
+        let children: string[];
+        try {
+            children = readdirSync(path);
+        } catch {
+            continue;
+        }
+        for (const child of children) visit(join(path, child), `${name}/${child}`);
+    }
+}
+
+function isRealDirectory(path: string): boolean {
+    try {
+        const entry = lstatSync(path);
+        return entry.isDirectory() && !entry.isSymbolicLink();
+    } catch {
+        return false;
+    }
+}
+
+function addWindowsPackage(path: string, packages: Map<string, WindowsPackage>): void {
+    const pkg = readWindowsPackage(path);
+    if (pkg === undefined || packages.has(pkg.name)) return;
+    packages.set(pkg.name, pkg);
+}
+
+function readWindowsPackage(path: string): WindowsPackage | undefined {
+    let entry;
+    try {
+        entry = lstatSync(path);
+    } catch {
+        return undefined;
+    }
+    let target: string;
+    if (entry.isSymbolicLink()) {
+        try {
+            target = realpathSync(path);
+            if (!statSync(path).isDirectory()) return undefined;
+        } catch {
+            return undefined;
+        }
+    } else if (entry.isDirectory()) {
+        target = realpathSync(path);
+    } else {
+        return undefined;
+    }
+    const name = windowsPackageName(target) ?? packageNameFromPath(path);
+    if (name === undefined || foreignNativePackage(name)) return undefined;
+    return { name, target };
+}
+
+function windowsPackageName(directory: string): string | undefined {
+    try {
+        const parsed: unknown = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+        const name = (parsed as Record<string, unknown>).name;
+        return typeof name === "string" && name.length > 0 ? name : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function packageNameFromPath(path: string): string | undefined {
+    const parts = path.split(/[\\/]/);
+    const name = parts.at(-1);
+    const parent = parts.at(-2);
+    if (name === undefined || name.length === 0) return undefined;
+    return parent?.startsWith("@") ? `${parent}/${name}` : name;
+}
+
+function copyWindowsPackage(
+    pkg: WindowsPackage,
+    to: string,
+    base: ReadonlyMap<string, WindowsPackage>,
+    active: ReadonlySet<string>,
+    inherited: ReadonlyMap<string, string> = new Map(),
+): void {
+    if (active.has(pkg.target)) return;
+    copyWindowsPackageFiles(pkg.target, to, active);
+    const next = new Set(active).add(pkg.target);
+    const own = new Map<string, WindowsPackage>();
+    for (const dependency of windowsDependencies(pkg).values()) {
+        if (next.has(dependency.target)) continue;
+        const matchesBase = base.get(dependency.name)?.target === dependency.target;
+        const shadowed = inherited.get(dependency.name) !== undefined
+            && inherited.get(dependency.name) !== dependency.target;
+        if (matchesBase && !shadowed) continue;
+        own.set(dependency.name, dependency);
+    }
+    const visible = new Map(inherited);
+    for (const [name, dependency] of own) visible.set(name, dependency.target);
+    for (const [name, dependency] of own) {
+        const nested = join(to, "node_modules", ...name.split("/"));
+        if (existsSync(nested)) continue;
+        copyWindowsPackage(dependency, nested, base, next, visible);
+    }
+}
+
+function windowsDependencies(pkg: WindowsPackage): Map<string, WindowsPackage> {
+    const dependencies = new Map<string, WindowsPackage>();
+    const store = windowsStoreEntry(pkg.target);
+    if (store !== undefined) {
+        forEachWindowsPackage(join(store, "node_modules"), (path) => addWindowsPackage(path, dependencies));
+    }
+    // Node checks a package's own node_modules before the store entry's.
+    const local = join(pkg.target, "node_modules");
+    if (existsSync(local)) {
+        const localDependencies = new Map<string, WindowsPackage>();
+        forEachWindowsPackage(local, (path) => addWindowsPackage(path, localDependencies));
+        for (const [name, dependency] of localDependencies) dependencies.set(name, dependency);
+    }
+    return dependencies;
+}
+
+function copyWindowsPackageFiles(from: string, to: string, active: ReadonlySet<string>): void {
+    const real = realpathSync(from);
+    if (active.has(real)) return;
+    const next = new Set(active).add(real);
+    mkdirSync(to, { recursive: true });
+    for (const name of readdirSync(from)) {
+        // An isolated install keeps a package's links in its own node_modules;
+        // windowsDependencies rebuilds that tree from the store instead.
+        if (name === "node_modules") continue;
+        copyWindowsTree(join(from, name), join(to, name), next);
+    }
+}
+
+function windowsStoreEntry(target: string): string | undefined {
+    const parts = target.split(sep);
+    const index = parts.indexOf(".bun");
+    if (index < 0 || parts[index + 1] === undefined || parts[index + 2] !== "node_modules") return undefined;
+    return parts.slice(0, index + 2).join(sep);
 }
 
 function copyWindowsClients(from: string, to: string): void {
@@ -162,8 +320,76 @@ function copyWindowsClients(from: string, to: string): void {
 }
 
 function copyWindowsInto(from: string, to: string): void {
-    mkdirSync(dirname(to), { recursive: true });
-    cpSync(from, to, { recursive: true, dereference: true });
+    copyWindowsTree(from, to);
+}
+
+function copyWindowsTree(from: string, to: string, active: ReadonlySet<string> = new Set()): void {
+    const entry = lstatSync(from);
+    if (entry.isSymbolicLink()) {
+        let target: string;
+        try {
+            target = realpathSync(from);
+        } catch {
+            return;
+        }
+        let info;
+        try {
+            info = statSync(from);
+        } catch {
+            return;
+        }
+        if (info.isDirectory()) {
+            if (active.has(target)) return;
+            const next = new Set(active).add(target);
+            mkdirSync(to, { recursive: true });
+            for (const name of readdirSync(target)) {
+                copyWindowsTree(join(target, name), join(to, name), next);
+            }
+            return;
+        }
+        mkdirSync(dirname(to), { recursive: true });
+        copyFileSync(target, to);
+        return;
+    }
+    if (!entry.isDirectory()) {
+        mkdirSync(dirname(to), { recursive: true });
+        copyFileSync(from, to);
+        return;
+    }
+    const real = realpathSync(from);
+    if (active.has(real)) return;
+    const next = new Set(active).add(real);
+    mkdirSync(to, { recursive: true });
+    for (const name of readdirSync(from)) {
+        copyWindowsTree(join(from, name), join(to, name), next);
+    }
+}
+
+// Matches both a package directory and its mangled entry in the .bun store.
+function foreignNativePackage(name: string): boolean {
+    return /(?:^|\/)@opentui\/core-(?:darwin|linux)-[^/]+(?:\/|$)/.test(name)
+        || /(?:^|\/)@img\/sharp(?:-libvips)?-(?:darwin|linux|linuxmusl)-[^/]+(?:\/|$)/.test(name)
+        || /(?:^|\/)@opentui\+core-(?:darwin|linux)-[^/]+@[^/]*(?:\/|$)/.test(name)
+        || /(?:^|\/)@img\+sharp(?:-libvips)?-(?:darwin|linux|linuxmusl)-[^/]+@[^/]*(?:\/|$)/.test(name);
+}
+
+function windowsPackageDirectory(modules: string, name: string): string | undefined {
+    const direct = join(modules, ...name.split("/"));
+    if (existsSync(direct)) return direct;
+    const store = join(modules, ".bun");
+    let entries: string[];
+    try {
+        entries = readdirSync(store);
+    } catch {
+        return undefined;
+    }
+    const mangled = name.split("/").join("+");
+    for (const entry of entries) {
+        if (!entry.startsWith(`${mangled}@`)) continue;
+        const candidate = join(store, entry, "node_modules", ...name.split("/"));
+        if (existsSync(candidate)) return candidate;
+    }
+    return undefined;
 }
 
 function copyClients(from: string, to: string): void {
