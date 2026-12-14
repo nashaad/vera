@@ -75,15 +75,20 @@ jobs:
           & (Join-Path $env:VERA_INSTALL_PREFIX 'bin/vera.cmd') --version
           if ($LASTEXITCODE -ne 0) { throw 'Installed launcher failed' }
       - name: Try host and client from source
-        continue-on-error: true
         shell: pwsh
         run: |
           $env:VERA_HOME = Join-Path $env:RUNNER_TEMP 'vera-host-smoke'
+          $env:VERA_DEV_INSTANCE = 'vera source-smoke'
           New-Item -ItemType Directory -Force $env:VERA_HOME | Out-Null
+          $log = Join-Path $env:VERA_HOME 'runtime/logs/host.jsonl'
           $server = Start-Process bun -ArgumentList @('run', 'clients/host/main.ts') -PassThru
           try {
-            Start-Sleep -Seconds 3
-            if ($server.HasExited) { throw "Host exited with $($server.ExitCode)" }
+            $deadline = (Get-Date).AddSeconds(60)
+            while (-not ((Test-Path $log) -and (Select-String -Path $log -Pattern '"type":"host_startup_complete"' -Quiet))) {
+              if ($server.HasExited) { throw "Host exited with $($server.ExitCode)" }
+              if ((Get-Date) -gt $deadline) { throw 'Host did not finish starting in 60 seconds' }
+              Start-Sleep -Milliseconds 500
+            }
             bun run clients/cli/main.ts ls --all
             if ($LASTEXITCODE -ne 0) { throw "Client exited with $LASTEXITCODE" }
           } finally {
