@@ -37,7 +37,9 @@ body .change-card footer,body #popup h4{color:var(--vera-text-muted)}
 body #popup .command-list .picked,body button:hover,body .change-card footer button{background:var(--vera-surface-hover);color:var(--ink)}
 body .cm-saved-changes .saved-marker>button::before{background:var(--vera-success)}
 body .marker-panel code:first-child{color:var(--vera-diff-removed)}body .marker-panel code+code{color:var(--vera-diff-added)}
-</style><style>.cm-editor>.insert-only{position:absolute;width:23px;padding:0;color:var(--vera-text-muted);background:transparent;font:20px/24px system-ui}.selecting-note-text .insert-only{pointer-events:none}</style><style>.cm-editor>.insert-only{top:0;transition:transform 320ms ease}@media(prefers-reduced-motion:reduce){.cm-editor>.insert-only{transition:none}}</style><style>
+</style><style>.cm-editor>.insert-only{position:absolute;width:24px;height:24px;padding:0;border:0;color:var(--vera-text-muted);background:transparent;opacity:.55}
+.cm-editor>.insert-only::before,.cm-editor>.insert-only::after{content:"";position:absolute;inset:0;margin:auto;background:currentColor;width:12px;height:1.5px}
+.cm-editor>.insert-only::after{width:1.5px;height:12px}.cm-editor>.insert-only:hover{opacity:.85}.selecting-note-text .insert-only{pointer-events:none}</style><style>.cm-editor>.insert-only{top:0;transition:transform 320ms ease,opacity 120ms ease}@media(prefers-reduced-motion:reduce){.cm-editor>.insert-only{transition:none}}</style><style>
 @keyframes applied-sweep{from{background-position:100% 50%}to{background-position:0% 50%}}
 .applied-shine{color:transparent;background:linear-gradient(105deg,var(--vera-text-muted) 36%,var(--vera-text) 48%,var(--vera-accent) 51%,var(--vera-text-muted) 64%);background-size:260% 100%;background-clip:text;animation:applied-sweep 700ms ease-out 1}
 @media(prefers-reduced-motion:reduce){.applied-shine{animation:none;background:none;color:var(--vera-text)}}
