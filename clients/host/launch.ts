@@ -51,7 +51,7 @@ import { releaseLaunchWarning } from "../../src/host/release-launch-warning.ts";
 import { activateRelease } from "../../src/release/activate.ts";
 import { releaseProblem } from "../../src/release/handoff.ts";
 import { bootResidentHost, renderBootBox, waitForLaunchedHost, type BootCheck, type BootInspection, type BootQuestion, type HostMode } from "../../src/host/boot.ts";
-import { discoverResetProcesses, stoppableResetCandidates } from "../../src/host/reset-discovery.ts";
+import { discoverResetProcesses, stoppableResetCandidates, type ResetDiscovery } from "../../src/host/reset-discovery.ts";
 import { runHostReset } from "../../src/host/reset.ts";
 import { realResetSystem } from "../../src/host/reset-system.ts";
 import { processIsAlive } from "../../src/host/process-identity.ts";
@@ -158,7 +158,9 @@ export async function findOrStartResidentHost(
         hostAnswer: () => requestHostIdentity(defaultHostSocketPath(home)),
         inspect: () => inspectHome(),
         adopt: async () => {
-            const workers = await adoptableWorkers();
+            const workers = loadOptionalVeraConfig()?.host?.workers === 0
+                ? undefined
+                : await adoptableWorkers(await discoverResetProcesses(realResetSystem()), resolve(home));
             if (workers === undefined) return undefined;
             const { inspectWorkerRecords } = await import("../../src/host/pool/worker-record.ts");
             pool = true;
@@ -178,7 +180,7 @@ export async function findOrStartResidentHost(
             );
             const deadline = performance.now() + 30_000;
             while (performance.now() < deadline && processIsAlive(host.pid)) {
-                const current = await inspectWorkerRecords(home, thisProcessBuildId(), { removeStale: false }).catch(() => undefined);
+                const current = await inspectWorkerRecords(resolve(home), thisProcessBuildId(), { removeStale: false }).catch(() => undefined);
                 const identity = await requestHostIdentity(host.socket_path);
                 if (adoptionComplete(host, identity, current, workers)) return host;
                 await Bun.sleep(100);
@@ -253,9 +255,7 @@ function adoptionComplete(
         && record.host_pid === host.pid));
 }
 
-async function adoptableWorkers(): Promise<readonly WorkerRecord[] | undefined> {
-    if (loadEffectiveVeraConfig()?.config.host?.workers === 0) return undefined;
-    const discovery = await discoverResetProcesses(realResetSystem());
+export async function adoptableWorkers(discovery: ResetDiscovery, home: string): Promise<readonly WorkerRecord[] | undefined> {
     if (discovery.hostAnswer !== undefined) return undefined;
     if (discovery.unproven.length > 0) return undefined;
     for (const candidate of discovery.candidates) {
@@ -264,7 +264,7 @@ async function adoptableWorkers(): Promise<readonly WorkerRecord[] | undefined> 
         return undefined;
     }
     const { inspectWorkerRecords } = await import("../../src/host/pool/worker-record.ts");
-    const scan = await inspectWorkerRecords(discovery.home, thisProcessBuildId(), { removeStale: false });
+    const scan = await inspectWorkerRecords(home, thisProcessBuildId(), { removeStale: false });
     if (scan.recoverable.length === 0) return undefined;
     if (scan.pending.length > 0) return undefined;
     if (scan.stale.length > 0) return undefined;
@@ -276,7 +276,7 @@ async function adoptableWorkers(): Promise<readonly WorkerRecord[] | undefined> 
     if (candidates.length !== workers.length) return undefined;
     if (candidates.some((candidate) => !workers.some((record) => record.pid === candidate.pid))) return undefined;
     const { occupiedWorkerSockets } = await import("../../src/host/pool/worker-sockets.ts");
-    const sockets = await occupiedWorkerSockets(discovery.home, 0);
+    const sockets = await occupiedWorkerSockets(home, 0);
     if (sockets.some((socket) => !workers.some((record) => record.socket_path === socket.path))) return undefined;
     return workers;
 }
