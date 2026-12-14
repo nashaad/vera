@@ -167,11 +167,14 @@ function harness(options: { readonly mark?: (input: ProjectReportCarried) => Pro
         },
     } as unknown as AgentRegistry;
 
+    const drain = async (): Promise<void> => {
+        while (deliveries.length > 0) await Promise.all(deliveries.splice(0));
+    };
+    // The debounce starts only once a report is stored.
     const settle = async (): Promise<void> => {
+        await drain();
         await Bun.sleep(PROJECT_THREAD_WAKE_DEBOUNCE_MS + 100);
-        for (let pass = 0; pass < 3; pass += 1) {
-            await Promise.all(deliveries.splice(0));
-        }
+        await drain();
     };
 
     const addProject = (
