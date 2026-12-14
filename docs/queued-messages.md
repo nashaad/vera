@@ -10,7 +10,8 @@ current conversation's queue without interrupting the active turn.
 
 When Vera finishes a tool step and is about to call the model again, waiting
 prompts join the running turn in order. Vera reads them before its next step
-and answers them without stopping its work.
+and answers them without stopping its work. In the terminal, the queue preview
+says when a waiting prompt must wait for a running subagent to finish.
 
 A prompt queued under a different model or effort, or with an image the
 current model cannot read, waits for its own turn. If the turn ends before a

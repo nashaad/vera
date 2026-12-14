@@ -26,7 +26,8 @@ for moving between active tasks.
 `/close` leaves a saved conversation's file on screen for reading. That view has
 no worker attached for this client. Use its resume overlay when you want to
 continue working. Closing an unsaved, unused conversation returns to Home
-instead. Home means no conversation is open.
+instead. Home means no conversation is open. If starting a conversation from
+Home fails, the message you typed stays in the composer for you to retry.
 
 ## Read the transcript
 
@@ -55,8 +56,9 @@ classifier or skipped by a halt is headed Did not run. Tools with their own
 headings, such as Ran or Explored, keep them when they return errors. A command
 that exits with a non-zero code shows a neutral `exit N` on its row and group
 heading. The heading shows the first three distinct codes, counts repetitions
-and counts any further distinct codes. A timeout or a failure to start or observe
-an exit is not an exit code.
+and counts any further distinct codes. A bash call that errors without an exit
+code shows a neutral `failed` on its row. A timeout or a failure to start or
+observe an exit is not an exit code.
 
 Older parts of a long conversation load as you scroll up, in the main transcript
 and in a side pane.
@@ -163,6 +165,7 @@ five minutes, whether they finished, failed or were interrupted. It counts
 model and tool work but pauses while Vera waits for your response or approval.
 Shorter turns omit it during live conversation.
 Reopening finished work shows its final divider even for a short turn.
+Loading earlier history does not repeat a restored divider.
 When the classifier allowed low-risk actions during a turn, the divider also
 shows how many, such as `Worked for 6m 00s · 3 auto-approved`. A short turn's
 divider then shows only the count.

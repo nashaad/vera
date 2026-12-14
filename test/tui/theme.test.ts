@@ -252,7 +252,7 @@ test("every configured theme declares the complete Vera role set", () => {
 test("each new built-in theme resolves to its own configured palette", async () => {
     const renderer = { async getPalette() { return terminalColors(); } };
     const configured: Record<string, { background: string; accent: string }> = themeCatalog.themes;
-    for (const name of ["github-light", "gruvbox-dark-hard", "gruvbox-light-hard"]) {
+    for (const name of ["github-light", "gruvbox-dark-hard", "gruvbox-light-hard", "gruvbox-drakenlords-dark-draken"]) {
         expect(Object.keys(configured)).toContain(name);
         const theme = await resolveTuiTheme(renderer, name as TuiThemeName);
         expect([name, theme.background, theme.accent])

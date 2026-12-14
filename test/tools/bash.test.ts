@@ -76,6 +76,27 @@ test("bash runs a described command and ignores the description", async () => {
     }
 });
 
+test("bash clamps excessive yield values and rejects invalid ones", async () => {
+    const runtime = new ToolRuntime(".");
+    let receivedYield: number | undefined;
+    runtime.processes.run = async (options) => {
+        receivedYield = options.yieldAfterMs;
+        return { kind: "rejected", reason: "checked" };
+    };
+    const signal = new AbortController().signal;
+    try {
+        for (const [value, expected] of [[120, 60_000], [60, 60_000], [0.125, 125], [0, 0]]) {
+            await bashTool.execute({ command: "example", yield_after: value }, runtime, signal);
+            expect(receivedYield).toBe(expected);
+        }
+        for (const value of [-1, Infinity, NaN, "120"]) {
+            expect(() => bashTool.execute({ command: "example", yield_after: value }, runtime, signal)).toThrow();
+        }
+    } finally {
+        await runtime.close();
+    }
+});
+
 test("bash offers description as an optional schema field", () => {
     const schema = bashTool.definition.inputSchema as {
         readonly properties: Readonly<Record<string, { readonly type?: string }>>;

@@ -17,6 +17,13 @@ While a dialog is open, Escape still belongs to the dialog and the overlay
 clears after a few seconds. Clicking it also closes it. Another overlay
 waits its turn. It does not change the dialog's size.
 
+## Answer a question
+
+Use Up and Down to highlight a choice and Enter to answer. When Other is
+available, highlight it and press Enter to type an answer, then Enter again to
+submit. Tab opens notes for a listed choice when notes are available; it does
+nothing on Other.
+
 ## Read conversation activity
 
 Successful web searches show a count and a short query for each search in the
@@ -42,6 +49,7 @@ Ctrl+O shows or hides the readable reasoning text returned by the provider.
 | Manage standing preferences | `/nudges` |
 | Manage extensions | `/extensions` |
 
+The rewind and fork pickers show prompt times in the terminal's local time zone.
 Rewind previews the change before confirmation. It changes conversation
 history, not workspace files or external effects. Enter confirms; Escape
 returns to the previous screen.

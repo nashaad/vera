@@ -24,12 +24,13 @@ import misanthropic from "./themes/misanthropic.json";
 import bsodBlue from "./themes/bsod-blue.json";
 import tokyoNight from "./themes/tokyo-night.json";
 import solarizedPurple from "./themes/solarized-purple.json";
+import gruvboxDrakenlordsDarkDraken from "./themes/gruvbox-drakenlords-dark-draken.json";
 
 const files: readonly ThemeFile[] = [
     dark, light, highContrast, veraBlue, veraPurple, mutedBlue, onyx, palenight,
     synthwave, nightOwl, github, githubLight, gruvboxDarkHard, gruvboxLightHard,
     midnightBlue, midnightBlueII, nc, ncNavy, retro31, veraOrange, misanthropic, bsodBlue,
-    tokyoNight, solarizedPurple,
+    tokyoNight, solarizedPurple, gruvboxDrakenlordsDarkDraken,
 ];
 const filesByName = new Map(files.map((file) => [file.name, file]));
 

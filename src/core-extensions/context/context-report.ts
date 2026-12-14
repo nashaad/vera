@@ -264,11 +264,8 @@ export function instructionBudgetWarning(
     budget: InstructionBudget,
 ): string | undefined {
     if (!budget.over) return undefined;
-    const biggest = budget.biggest === undefined
-        ? ""
-        : ` Biggest: ${budget.biggest.displayName} (${formatTokens(budget.biggest.estimatedTokens)}).`;
     const [tokens, limit] = formatInstructionBudgetValues(budget);
-    return `${tokens}, over the ${limit} budget.${biggest}`;
+    return `${tokens}, over the ${limit} budget.${biggestInstructionSuffix(budget)}`;
 }
 
 export function instructionBudgetNotice(
@@ -279,7 +276,13 @@ export function instructionBudgetNotice(
     if (budget === undefined || !budget.over) return undefined;
     const [tokens, limit] = formatInstructionBudgetValues(budget);
     return `Starting instructions are ${tokens} tokens,`
-        + ` over the ${limit} budget. See /context to trim.`;
+        + ` over the ${limit} budget. See /context to trim.${biggestInstructionSuffix(budget)}`;
+}
+
+function biggestInstructionSuffix(budget: InstructionBudget): string {
+    return budget.biggest === undefined
+        ? ""
+        : ` Biggest: ${budget.biggest.displayName} (${formatTokens(budget.biggest.estimatedTokens)}).`;
 }
 
 function formatInstructionBudgetValues(budget: InstructionBudget): [string, string] {

@@ -994,7 +994,30 @@ test("exit summaries fold repeated and capped codes without changing failure hea
     });
     expect(old.entries.find((entry) => entry.kind === "tool_header")?.text).toBe("+ Ran");
     expect(old.entries.find((entry) => entry.kind === "tool" && entry.result !== true)?.text)
-        .toBe("legacy");
+        .toBe("legacy · failed");
+});
+
+test("bash errors without an exit code are tagged live and after replay", () => {
+    let live = applyAgentUpdate(createTuiState(), {
+        type: "tool_started", tool: "bash", args: { command: "missing" }, seq: 1,
+    });
+    live = applyAgentUpdate(live, {
+        type: "tool_finished", tool: "bash", output: "could not start", isError: true, seq: 2,
+    });
+    expect(live.entries.find((entry) => entry.kind === "tool_header")?.text).toBe("+ Ran");
+    expect(live.entries.find((entry) => entry.kind === "tool" && entry.result !== true)?.text)
+        .toBe("missing · failed");
+    const replay = applyAgentUpdate(createTuiState(), {
+        type: "history",
+        entries: [
+            { kind: "tool", tool: "bash", args: { command: "missing" } },
+            { kind: "tool_result", tool: "bash", output: "could not start", isError: true },
+        ],
+        seq: 3,
+    });
+    expect(replay.entries.find((entry) => entry.kind === "tool_header")?.text).toBe("+ Ran");
+    expect(replay.entries.find((entry) => entry.kind === "tool" && entry.result !== true)?.text)
+        .toBe("missing · failed");
 });
 
 test("zero exits add no tag and nonzero exits do not promote failed tool rows", () => {
@@ -1058,6 +1081,7 @@ test("withheld results stay Did not run and hide their exit code", () => {
     });
     expect(state.entries.find((entry) => entry.kind === "tool_header")?.text).toBe("+ Did not run");
     expect(state.entries.some((entry) => entry.kind === "tool" && entry.text.includes("exit"))).toBe(false);
+    expect(state.entries.some((entry) => entry.kind === "tool" && entry.text.includes("failed"))).toBe(false);
 
     const grouped = applyAgentUpdate(createTuiState(), {
         type: "history",
@@ -2941,6 +2965,18 @@ test("a legacy host advances its client-owned queue after a turn", () => {
     expect(next.working).toBe(true);
     expect(next.queuedPrompts).toEqual([]);
     expect(next.entries.at(-1)).toEqual({ kind: "user", text: "second" });
+});
+
+test("TUI queue preview notes a blocking subagent only while it runs", () => {
+    let state = queueTuiPrompt(beginTuiTurn(createTuiState(), "hoist the sails"), "check the rigging");
+    state = applyAgentUpdate(state, { type: "tool_started", tool: "async_subagent", args: {}, seq: 1 });
+    expect(renderTuiQueuedPrompt(state)).toBe("queued · check the rigging");
+    state = applyAgentUpdate(state, { type: "tool_started", tool: "subagent", args: {}, seq: 2 });
+    expect(renderTuiQueuedPrompt(state)).toBe("queued · check the rigging · waits for subagent");
+    expect(renderTuiQueuedPrompt({ ...state, queuedPrompts: [{ content: "check the rigging", state: "released" }] }))
+        .toBe("sending · check the rigging");
+    state = applyAgentUpdate(state, { type: "tool_finished", tool: "subagent", seq: 3 });
+    expect(renderTuiQueuedPrompt(state)).toBe("queued · check the rigging");
 });
 
 test("TUI queue preview compacts prompts and counts the remainder", () => {
@@ -4987,6 +5023,42 @@ test("an older page prepends without dropping the loaded window", () => {
     expect(state.historyWindow?.hasEarlier).toBe(false);
     expect(state.knownUserTexts).toEqual(["first", "second"]);
     expect(historyWindowFirstUserText(state.historyWindow!)).toBe("first");
+});
+
+test("earlier history pages do not duplicate the final worked divider", () => {
+    let state = applyAgentUpdate(createTuiState(), {
+        type: "history",
+        entries: [{ kind: "assistant", id: "m-2", text: "done", turnTiming: { durationMs: 301_000, finishedAt: 9_000 } }],
+        page: { pageVersion: 1, hasMore: true, olderBefore: "m-2", headId: "m-2", tailId: "m-2" },
+        seq: 1,
+    });
+    state = applyHistoryPage(state, {
+        before: "m-2",
+        entries: [historyRow("m-1")],
+        page: { pageVersion: 1, hasMore: true, olderBefore: "m-1", headId: "m-2", tailId: "m-1" },
+    });
+    expect(state.entries.filter((entry) => entry.kind === "worked")).toHaveLength(1);
+    state = applyHistoryPage(state, {
+        before: "m-1",
+        entries: [historyRow("m-0")],
+        page: { pageVersion: 1, hasMore: false, headId: "m-2", tailId: "m-0" },
+    });
+    expect(state.entries.filter((entry) => entry.kind === "worked")).toHaveLength(1);
+});
+
+test("earlier history keeps a reopened short turn divider", () => {
+    let state = applyAgentUpdate(createTuiState(), {
+        type: "history",
+        entries: [{ kind: "assistant", id: "m-1", text: "done", turnTiming: { durationMs: 1_000, finishedAt: 9_000 } }],
+        page: { pageVersion: 1, hasMore: true, olderBefore: "m-1", headId: "m-1", tailId: "m-1" },
+        seq: 1,
+    });
+    state = applyHistoryPage(state, {
+        before: "m-1",
+        entries: [historyRow("m-0")],
+        page: { pageVersion: 1, hasMore: false, headId: "m-1", tailId: "m-0" },
+    });
+    expect(state.entries.filter((entry) => entry.kind === "worked")).toHaveLength(1);
 });
 
 test("a stale older page is ignored", () => {

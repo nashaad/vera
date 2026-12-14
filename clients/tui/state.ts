@@ -413,7 +413,11 @@ export function renderTuiQueuedPrompt(state: TuiState): string {
     const compact = [imageLabel, text].filter((part) => part !== "").join(" ");
     const remaining = state.queuedPrompts.length - 1;
     const phase = prompt.state === "released" ? "sending" : "queued";
-    return `${phase} · ${compact}${remaining === 0 ? "" : ` · +${remaining}`}`;
+    const waiting = prompt.state === "held" && state.entries.some((entry) =>
+        entry.kind === "tool" && entry.tool === "subagent" && entry.active === true
+    );
+    return `${phase} · ${compact}${remaining === 0 ? "" : ` · +${remaining}`}`
+        + (waiting ? " · waits for subagent" : "");
 }
 
 export function isLateSubagentUpdate(state: TuiState, update: AgentUpdate): boolean {
@@ -562,6 +566,7 @@ function trailingLiveRows(
     entries: readonly TuiTranscriptEntry[],
     loaded: HistoryWindow,
     merged: HistoryWindow,
+    reopenedTurnFinishedAt: number | undefined,
 ): TuiTranscriptEntry[] {
     const loadedIds = new Set(
         loaded.entries.flatMap((entry) => {
@@ -585,7 +590,15 @@ function trailingLiveRows(
     const storedUserTexts = new Set(
         merged.entries.flatMap((entry) => entry.kind === "user" ? [entry.text] : []),
     );
+    const rebuiltLast = toTuiTranscriptEntries(merged.entries, reopenedTurnFinishedAt).at(-1);
+    let atRebuiltEnd = true;
     return entries.slice(lastStored + 1).filter((row) => {
+        if (atRebuiltEnd && row.kind === "worked" && row.liveOnly !== true
+            && row.autoApprovals === undefined
+            && rebuiltLast?.kind === "worked" && row.text === rebuiltLast.text) {
+            return false;
+        }
+        atRebuiltEnd = false;
         if (row.kind === "diff") return true;
         if (row.entryId !== undefined && mergedIds.has(row.entryId)) return false;
         if (row.kind === "user" && storedUserTexts.has(row.text)) return false;
@@ -612,7 +625,7 @@ export function applyHistoryPage(
         state,
         merged.window.entries,
         state.reopenedTurnFinishedAt,
-        trailingLiveRows(state.entries, loaded, merged.window),
+        trailingLiveRows(state.entries, loaded, merged.window, state.reopenedTurnFinishedAt),
         true,
     );
     const facts = state.threadFacts ?? EMPTY_THREAD_FACTS;
@@ -2536,9 +2549,11 @@ function finishToolEntry(
                 ...completed,
                 ...(output === undefined ? {} : { prefix: "  │ " }),
                 ...(exitCode === undefined ? {} : { exitCode }),
-                ...(toolExitCode({ exitCode }) === undefined
-                    ? {}
-                    : { text: `${entry.text} · exit ${toolExitCode({ exitCode })}` }),
+                ...(toolExitCode({ exitCode }) !== undefined
+                    ? { text: `${entry.text} · exit ${toolExitCode({ exitCode })}` }
+                    : tool === "bash" && isError && exitCode === undefined
+                        ? { text: `${entry.text} · failed` }
+                        : {}),
                 ...(hasAnotherActiveCall ? {} : { header: completedHeader }),
                 ...(tool === "bash" && processId !== undefined
                     ? { startedProcessId: processId }
@@ -3043,6 +3058,7 @@ function toTuiTranscriptEntries(
                     entry.id,
                     entry.exitCode,
                     entry.withheld,
+                    entry.isError,
                 )
                 : withWaitResult(
                     converted,
@@ -3265,6 +3281,7 @@ function withHistoricalToolResult(
     entryId?: string,
     exitCode?: number,
     withheld?: boolean,
+    isError?: boolean,
 ): TuiTranscriptEntry[] {
     const callIndex = entries.findIndex((entry) =>
         entry.kind === "tool"
@@ -3295,10 +3312,12 @@ function withHistoricalToolResult(
         ...(classifierOutcome === undefined && tool === "bash" && processId !== undefined
             ? { startedProcessId: processId }
             : {}),
-        ...(toolExitCode({ exitCode, withheld }) === undefined ? {} : {
+        ...(toolExitCode({ exitCode, withheld }) !== undefined ? {
             exitCode: toolExitCode({ exitCode, withheld }),
             text: `${call.text} · exit ${toolExitCode({ exitCode, withheld })}`,
-        }),
+        } : tool === "bash" && isError === true && exitCode === undefined && withheld !== true
+            ? { text: `${call.text} · failed` }
+            : {}),
     };
     const markedCall = classifierOutcome === undefined
         ? completed

@@ -22,8 +22,8 @@ test("@core theme search keeps the original order for empty and whitespace queri
 });
 
 test("@core theme search matches case-insensitive terms in labels and descriptions", () => {
-    expect(choices("GRUVBOX")).toEqual(["gruvbox-dark-hard", "gruvbox-light-hard"]);
-    expect(choices("  WARM\tGrUvBoX  ")).toEqual(["gruvbox-dark-hard", "gruvbox-light-hard"]);
+    expect(choices("GRUVBOX")).toEqual(["gruvbox-dark-hard", "gruvbox-light-hard", "gruvbox-drakenlords-dark-draken"]);
+    expect(choices("  WARM\tGrUvBoX  ")).toEqual(["gruvbox-dark-hard", "gruvbox-light-hard", "gruvbox-drakenlords-dark-draken"]);
     expect(choices("ink light")).toEqual(["gruvbox-light-hard"]);
     expect(choices("surface light")).toEqual(["dark", "light"]);
     expect(choices("gruvbox purple")).toEqual([]);

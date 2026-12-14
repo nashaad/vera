@@ -399,13 +399,13 @@ export interface SearchOverlayLine {
 }
 
 export function searchRowId(selection: SearchSelection): string {
-    return `${selection.sessionId} ${selection.hitIndex}`;
+    return `${selection.sessionId}\u0000${selection.hitIndex}`;
 }
 
 export function searchSelectionOf(
     rowId: string,
 ): SearchSelection | undefined {
-    const split = rowId.lastIndexOf(" ");
+    const split = rowId.lastIndexOf("\u0000");
     if (split === -1) return undefined;
     const hitIndex = Number(rowId.slice(split + 1));
     return Number.isSafeInteger(hitIndex) && hitIndex >= 0

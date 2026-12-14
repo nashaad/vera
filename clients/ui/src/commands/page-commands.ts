@@ -1,4 +1,5 @@
 import { ANNEX_BUILT_IN_PAGES, type AnnexPageId } from "../../../../src/annex/built-in-pages.ts";
+import { DISCOVER_PAGE_PATH } from "../../../../extensions/discover/placement.ts";
 import type { AnnexPage } from "../protocol/bridge.ts";
 import type { CommandRegistry } from "./registry.ts";
 
@@ -11,6 +12,11 @@ export const PAGE_COMMANDS = {
 export interface PageCommandTarget {
     readonly open: (page: AnnexPage, path: string) => void;
     readonly list: (pages: readonly AnnexPage[]) => void;
+}
+
+// Discover is listed only while its flag is on; every other page is always a Pages entry.
+export function pageCommandsPages(pages: readonly AnnexPage[], discoverOn: boolean): readonly AnnexPage[] {
+    return pages.filter((page) => page.path !== DISCOVER_PAGE_PATH || discoverOn);
 }
 
 export function registerPageCommands(registry: CommandRegistry, target: PageCommandTarget, pages: readonly AnnexPage[]): () => void {

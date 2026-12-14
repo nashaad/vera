@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 
-import { PAGE_COMMANDS, registerPageCommands } from "../../clients/ui/src/commands/page-commands.ts";
+import { PAGE_COMMANDS, pageCommandsPages, registerPageCommands } from "../../clients/ui/src/commands/page-commands.ts";
 import { showPagePicker } from "../../clients/ui/src/commands/page-picker.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { buildCommandItems } from "../../clients/ui/src/overlays/palette.ts";
 import { closePicker, openedPicker } from "../../clients/ui/src/overlays/store.ts";
 import type { AnnexPage } from "../../clients/ui/src/protocol/bridge.ts";
+import { DISCOVER_PAGE_PATH } from "../../extensions/discover/placement.ts";
 
 const USAGE: AnnexPage = { label: "Usage", path: "/usage" };
 const RUNS: AnnexPage = { label: "Workflow runs", path: "/runs" };
@@ -44,6 +45,17 @@ test("@core Vera's Pages lists all pages and opens the chosen page", () => {
     picker?.choose(plain.path);
     expect(opened).toEqual([plain.path]);
     closePicker();
+    dispose();
+});
+
+test("Discover is a page command only while its flag is on", () => {
+    const discover: AnnexPage = { label: "Discover", path: DISCOVER_PAGE_PATH, extensionId: "vera.discover", pane: true };
+    expect(pageCommandsPages([USAGE, discover], true).map((page) => page.path)).toEqual(["/usage", DISCOVER_PAGE_PATH]);
+    expect(pageCommandsPages([USAGE, discover], false).map((page) => page.path)).toEqual(["/usage"]);
+
+    const registry = new CommandRegistry();
+    const dispose = registerPageCommands(registry, { open: () => {}, list: () => {} }, pageCommandsPages([USAGE, discover], false));
+    expect(buildCommandItems(registry.list(), "darwin").map((item) => item.label)).toEqual(["Usage", "Vera's Pages", "Workflow runs"]);
     dispose();
 });
 

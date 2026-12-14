@@ -3,6 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { ChevronRightIcon } from "../components/Icons.tsx";
 import type { ProviderStatus } from "../protocol/bridge.ts";
 import { useDiscover } from "../pagepane/useDiscover.ts";
+import { showToast } from "../overlays/toasts.ts";
+import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { NUMBERED_ROWS, type ModelRef } from "./catalog.ts";
 import type { ModelControls } from "./controls.ts";
 import { favoriteKey, setFavoriteEntry, useFavoriteEntries } from "./favorites.ts";
@@ -19,7 +21,7 @@ import {
     type MenuModelRow,
     type ModelMenuTab,
 } from "./menuRows.ts";
-import { ModelMenuRow } from "./ModelMenuRow.tsx";
+import { ModelMenuRow, UNAVAILABLE } from "./ModelMenuRow.tsx";
 import type { RecentModelLoader } from "./recent.ts";
 import type { ModelEntry, ModelSettings } from "./settings.ts";
 import { useWindowedSpans } from "./useWindowedRows.ts";
@@ -53,6 +55,7 @@ export interface ModelMenuProps {
 
 export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, style, initialQuery = "" }: ModelMenuProps) {
     const discover = useDiscover();
+    const flags = useDesktopFlags();
     const [query, setQuery] = useState(initialQuery);
     const [tab, setTab] = useState<ModelMenuTab>("all");
     const [recent, setRecent] = useState<readonly ModelRef[]>([]);
@@ -186,6 +189,29 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
         controls.actions.pick({ provider: entry.provider, model: entry.model });
         onClose();
     };
+    // Number keys are handled for the whole document: clicking a heading or the list can take focus
+    // out of the menu while it stays open, and the keys must still pick.
+    const latestKeys = useRef({ rows, tab, pick });
+    useEffect(() => {
+        latestKeys.current = { rows, tab, pick };
+    });
+    useEffect(() => {
+        const onNumberKey = (event: globalThis.KeyboardEvent): void => {
+            if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+            if (document.querySelector("[aria-modal='true']") !== null) return;
+            const { rows: current, tab: activeTab, pick: choose } = latestKeys.current;
+            const slot = activeTab === "all" ? numberKeySlot(event.key, current.searching) : undefined;
+            if (slot === undefined) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const row = current.recent[slot];
+            if (row === undefined) return;
+            if (row.entry.available) choose(row.entry);
+            else showToast(`${row.entry.shortLabel ?? row.entry.label}: ${UNAVAILABLE}`, "danger");
+        };
+        document.addEventListener("keydown", onNumberKey, true);
+        return () => document.removeEventListener("keydown", onNumberKey, true);
+    }, []);
     const toggleFavorite = (entry: ModelEntry, on: boolean): void => {
         setFavoriteEntry(entry, on);
         void controls.actions.shortlist({ provider: entry.provider, model: entry.model }, on).then((reason) => {
@@ -193,13 +219,6 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
         });
     };
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-        const slot = tab === "all" ? numberKeySlot(event.key, rows.searching) : undefined;
-        if (slot !== undefined) {
-            event.preventDefault();
-            const row = rows.recent[slot];
-            if (row?.entry.available) pick(row.entry);
-            return;
-        }
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             setFocus(moveFocus(order.length, focus, event.key === "ArrowDown" ? 1 : -1));
@@ -297,10 +316,10 @@ export function ModelMenu({ controls, settings, loadRecent, onClose, onBrowse, s
                     <span className="model-item-name">More models</span>
                     <ChevronRightIcon className="model-chevron" />
                 </button>
-                <button type="button" className="menu-item model-item model-menu-footer" title="Discover pane" disabled={!discover.available} onClick={() => { onClose(); discover.open(); }}>
+                {flags.discover === "on" ? <button type="button" className="menu-item model-item model-menu-footer" title="Discover pane" disabled={!discover.available} onClick={() => { onClose(); discover.open(); }}>
                     <span className="model-item-name">Discover models</span>
                     <ChevronRightIcon className="model-chevron" />
-                </button>
+                </button> : null}
             </div>
             <div className="model-menu-tools">
                 <label className="model-search">

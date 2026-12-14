@@ -92,13 +92,12 @@ function parseYieldAfter(value: unknown): number {
         typeof value !== "number"
         || !Number.isFinite(value)
         || value < 0
-        || value * 1_000 > MAX_BASH_YIELD_MS
     ) {
         throw new Error(
             `bash yield_after must be between 0 and ${MAX_BASH_YIELD_MS / 1_000} seconds`,
         );
     }
-    return Math.round(value * 1_000);
+    return Math.round(Math.min(value * 1_000, MAX_BASH_YIELD_MS));
 }
 
 function bashOutput(result: ManagedProcessRunResult): ToolOutput {

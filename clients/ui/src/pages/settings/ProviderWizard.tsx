@@ -10,7 +10,7 @@ import { StarterStep } from "./provider-wizard/StarterStep.tsx";
 import { DiscoverStep } from "./provider-wizard/DiscoverStep.tsx";
 import { starterSelection } from "../../models/recommendations.ts";
 import { assignOnboardingBackground } from "../../models/onboarding-background.ts";
-import { chooseDesktopFlag } from "../../state/useDesktopFlags.ts";
+import { chooseDesktopFlag, useDesktopFlags } from "../../state/useDesktopFlags.ts";
 import { ProviderStep } from "./provider-wizard/ProviderStep.tsx";
 import { ProviderWizardFooter } from "./provider-wizard/ProviderWizardFooter.tsx";
 import { selectProviderModel } from "./provider-wizard/select-model.ts";
@@ -21,6 +21,11 @@ type ProviderWizardStep = "provider" | "key" | "model" | "extras";
 
 export function keySaveConfirmation(providerName: string, submittedKey: string, saved: boolean): string | undefined {
     return saved && submittedKey.trim().length > 0 ? `${providerName} key works` : undefined;
+}
+
+// The Discover opt-in step belongs in first-run setup only while Discover is enabled.
+export function showsDiscoverStep(firstRun: boolean, discoverOn: boolean): boolean {
+    return firstRun && discoverOn;
 }
 
 export function KeySaveConfirmation({ message }: { readonly message: string }) {
@@ -40,6 +45,7 @@ interface ProviderWizardProps {
 
 export function ProviderWizard({ onClose, onComplete, firstRun = false, mode = firstRun ? "page" : "modal", initialProvider, initialProviderStatus, initialCustom = false, initialReplace = false }: ProviderWizardProps) {
     const bridge = window.veraDesktop as DesktopBridge | undefined;
+    const flags = useDesktopFlags();
     const [providers, setProviders] = useState<readonly ProviderStatus[]>([]);
     const [providersLoaded, setProvidersLoaded] = useState(initialProviderStatus !== undefined);
     const [runningProvider, setRunningProvider] = useState<string | undefined>();
@@ -244,7 +250,8 @@ export function ProviderWizard({ onClose, onComplete, firstRun = false, mode = f
             if (firstRun) {
                 await assignOnboardingBackground(bridge, models, selected?.id ?? id);
                 if (requestVersion.current !== version) return;
-                setStep("extras");
+                if (showsDiscoverStep(firstRun, flags.discover === "on")) setStep("extras");
+                else { onComplete?.(); onClose(); }
             } else { onComplete?.(); onClose(); }
         } catch { if (requestVersion.current === version) setError("The model did not answer."); }
         finally { if (requestVersion.current === version) setBusy(false); }
