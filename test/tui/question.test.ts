@@ -91,6 +91,38 @@ test("TUI question renders the choices as a highlighted list", async () => {
     }
 });
 
+test("Other hints at custom entry and ignores notes", async () => {
+    const setup = await createTestRenderer({ width: 80, height: 20 });
+    const view = createTuiQuestionView(setup.renderer);
+    setup.renderer.root.add(view.box);
+    view.box.visible = true;
+    view.update(request);
+    try {
+        await setup.flush();
+        expect(setup.captureCharFrame()).toContain("tab notes");
+        view.handleKey(request, { name: "down" });
+        view.handleKey(request, { name: "down" });
+        await setup.flush();
+        expect(setup.captureCharFrame()).toContain("enter to type your answer");
+        expect(setup.captureCharFrame()).not.toContain("tab notes");
+        expect(view.handleKey(request, { name: "tab" })).toEqual({ handled: true });
+        expect(view.handleKey(request, { name: "a", sequence: "a" })).toEqual({ handled: false });
+        await setup.flush();
+        expect(setup.captureCharFrame()).not.toContain("Notes:");
+        view.handleKey(request, { name: "enter" });
+        await setup.flush();
+        expect(setup.captureCharFrame()).toContain("Type another answer");
+        view.handleKey(request, { name: "escape" });
+        await setup.flush();
+        expect(setup.captureCharFrame()).toContain("enter to type your answer");
+        view.handleKey(request, { name: "up" });
+        await setup.flush();
+        expect(setup.captureCharFrame()).toContain("tab notes");
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
 test("TUI question accepts a typed custom answer", async () => {
     const setup = await createTestRenderer({ width: 60, height: 20 });
     const view = createTuiQuestionView(setup.renderer);

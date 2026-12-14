@@ -17,6 +17,13 @@ While a dialog is open, Escape still belongs to the dialog and the overlay
 clears after a few seconds. Clicking it also closes it. Another overlay
 waits its turn. It does not change the dialog's size.
 
+## Answer a question
+
+Use Up and Down to highlight a choice and Enter to answer. When Other is
+available, highlight it and press Enter to type an answer, then Enter again to
+submit. Tab opens notes for a listed choice when notes are available; it does
+nothing on Other.
+
 ## Read conversation activity
 
 Successful web searches show a count and a short query for each search in the

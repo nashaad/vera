@@ -293,6 +293,11 @@ export function createTuiQuestionView(
         }
         choiceRows = [];
         const choices = displayedQuestionChoices(update);
+        if (!enteringCustom && !enteringNotes) {
+            choiceAction.content = update.request.allowCustom !== false && selectedIndex === choices.length
+                ? "↑↓ select · enter to type your answer "
+                : questionChoiceHint(update.request.allowNotes !== false);
+        }
         choices.forEach((choice, index) => {
             const row = questionChoiceRow(renderer, {
                 number: index + 1,
@@ -420,6 +425,7 @@ export function createTuiQuestionView(
                 return { handled: false };
             }
             if (notesBinding(key) && !enteringCustom) {
+                if (allowCustom && selectedIndex === choices.length) return { handled: true };
                 enteringNotes = true;
                 notesEditor.focus();
                 choiceAction.content = "type notes · ⏎ answer · esc back ";
@@ -432,7 +438,6 @@ export function createTuiQuestionView(
                     customEditor.setText("");
                     details.focus();
                     renderChoices(update);
-                    choiceAction.content = questionChoiceHint(update.request.allowNotes !== false);
                     return { handled: true };
                 }
                 if (key.name === "return" || key.name === "enter") {
