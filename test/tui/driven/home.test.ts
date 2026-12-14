@@ -553,6 +553,46 @@ test("@core home lists extension commands and runs one in the created conversati
     }
 }, 15_000);
 
+test("home refuses client extension commands without suggesting them", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-tui-home-client-command-"));
+    let created = 0;
+    const session = await startTuiTestSession({
+        home,
+        dependencies: () => ({
+            ...homeDependencies(home, true),
+            clientExtensions: [{
+                path: join(import.meta.dir, "../../support/fixtures/compose-write-extension"),
+                enabled: true,
+                config: {},
+            }],
+            createSession: async () => {
+                created += 1;
+                return createSettingsAnsweringClient({ agentId: "unexpected-session", model: "new-model" });
+            },
+        }),
+    });
+
+    try {
+        await session.waitForVisiblePane("V  E  R  A");
+        session.sendText("/compose-write");
+        await session.settle();
+        const menu = await session.waitForVisiblePane("/compose-write");
+        expect(menu).not.toContain("Insert text into the composer");
+        session.sendKey("Enter");
+        const pane = await session.waitForVisiblePane("needs an open conversation");
+        expect(pane).not.toContain("Did you mean /compose-write");
+        session.sendKey("Escape");
+        await session.waitForVisiblePane("V  E  R  A");
+        session.sendText("/compose-wirte");
+        session.sendKey("Enter");
+        const typo = await session.waitForVisiblePane("Unknown command: /compose-wirte");
+        expect(typo).not.toContain("Did you mean /compose-write");
+        expect(created).toBe(0);
+    } finally {
+        await session.close();
+    }
+}, 15_000);
+
 test("@core an unknown extension-command typo on home does not create a conversation", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-tui-home-unknown-extension-command-"));
     let created = 0;

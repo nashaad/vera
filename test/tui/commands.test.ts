@@ -1152,6 +1152,23 @@ test("an unknown slash command names the commands it could have meant", () => {
     );
 });
 
+test("unknown command hints can be restricted to available names", () => {
+    const registry = createBuiltinTuiCommandRegistry();
+    registerExtensionTuiCommands(registry, [{
+        name: "budget",
+        description: "Set a budget",
+        usage: "/budget",
+        source: "test.extension",
+    }], "client");
+
+    expect(registry.unknownCommandMessage("/budegt", new Set(["resume"])))
+        .toBe("Unknown command: /budegt");
+    expect(registry.unknownCommandMessage("/resmue", new Set(["resume"])))
+        .toBe("Unknown command: /resmue. Did you mean /resume?");
+    expect(registry.unknownCommandMessage("/budegt"))
+        .toBe("Unknown command: /budegt. Did you mean /budget?");
+});
+
 test("a slash path is not an unknown command", () => {
     const registry = createBuiltinTuiCommandRegistry();
 

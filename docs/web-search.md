@@ -16,7 +16,7 @@ or Brave in **Settings > Web search** in the desktop app, or in
 
 ## Connect a search provider
 
-1. Run `/search-providers`, or choose **Search providers** from Ctrl+P.
+1. In an open conversation, run `/search-providers`, or choose **Search providers** from Ctrl+P.
 2. Choose **Connect provider**, then a service.
 3. For a keyed service, paste its API key and press Enter to save.
 4. Open the provider's actions and choose **Verify** to try a small search.

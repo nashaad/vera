@@ -23,6 +23,7 @@ import { runPluginCommand } from "./plugin-ops.ts";
 import { importSessionFromTui, openImportPicker } from "./import-ops.ts";
 import { runUpdateCommand } from "./update-ops.ts";
 import { holdHomeSessionName } from "./home-session-name.ts";
+import { availableCommandSuggestions } from "./prompt-routing.ts";
 import { holdHomeReasoningEffort } from "./home-reasoning-effort.ts";
 import {
     currentModelLevels,
@@ -163,7 +164,12 @@ export function submitPrompt(rt: TuiRuntime,
         rt.jsonlCommandMode = false;
     }
     const unknownCommand = commandAction === undefined
-        ? rt.commandRegistry.unknownCommandMessage(prompt)
+        ? rt.commandRegistry.unknownCommandMessage(
+            prompt,
+            isHomeClient(rt.client)
+                ? new Set(availableCommandSuggestions(rt, "/").map((entry) => entry.name))
+                : undefined,
+        )
         : undefined;
     if (
         isHomeClient(rt.client)
@@ -710,8 +716,7 @@ export function submitPrompt(rt: TuiRuntime,
             ) {
                 rt.state = appendTuiNotice(
                     rt.state,
-                    rt.commandRegistry.unknownCommandMessage(prompt)
-                        ?? `Unknown command: /${commandAction.command}`,
+                    `/${commandAction.command} needs an open conversation. Start one, then run it.`,
                 );
                 renderState(rt);
                 return;

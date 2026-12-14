@@ -43,7 +43,7 @@ export function availableCommandSuggestions(rt: TuiRuntime,
 ): readonly TuiCommandCatalogEntry[] {
     const suggestions = rt.commandRegistry.suggestions(input);
     const viewingFile = isJsonlViewClient(rt.client) && rt.jsonlCommandMode;
-    const homeMode = isHomeClient(rt.client) && rt.homeCommandMode;
+    const homeMode = isHomeClient(rt.client);
     return viewingFile || homeMode
         ? suggestions.filter((entry) => {
             const action = rt.commandRegistry.dispatch(`/${entry.name}`);

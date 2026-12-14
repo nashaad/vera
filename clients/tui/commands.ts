@@ -867,13 +867,13 @@ export class TuiCommandRegistry {
     }
 
     // Only called when dispatch found nothing. "/Users/x" or "/tmp/a.txt" is a path, not a command.
-    unknownCommandMessage(input: string): string | undefined {
+    unknownCommandMessage(input: string, availableNames?: ReadonlySet<string>): string | undefined {
         const match = /^\s*\/([^\s/.]+)(\s|$)/.exec(input);
         const name = match?.[1];
         if (name === undefined) {
             return undefined;
         }
-        const names = this.registeredCommands().map((command) => command.name);
+        const names = this.registeredCommands(availableNames).map((command) => command.name);
         const sharingPrefix = names.filter((candidate) => candidate.startsWith(name));
         let closest = sharingPrefix.slice(0, 3);
         if (closest.length === 0) {
