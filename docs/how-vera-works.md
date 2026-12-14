@@ -50,6 +50,13 @@ because access is denied, returns the other entries, and ends with `Some folders
 could not be read and were skipped.` The line does not name the folders. An
 unreadable listed folder itself is still an error.
 
+A tool whose input schema sets `additionalProperties: false` still runs when the
+call includes unknown top-level arguments. Its result ends with a note naming
+the ignored arguments and the arguments the tool accepts, such as `Ignored
+unknown argument: yield_time_ms. bash accepts: command, description,
+yield_after`. Error results get the note too, and nested arguments are not
+checked. Echoed names and lists are shortened when they are long.
+
 ### Folders skipped by file search
 
 When `grep` or a `list` pattern searches below a parent of a skipped folder,

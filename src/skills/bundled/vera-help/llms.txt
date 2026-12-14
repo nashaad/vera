@@ -345,6 +345,7 @@ Stopping a turn ends a running file search or listing call; a search that reache
 Broad `grep` searches and descending `list` patterns skip configured folders by default, which can prevent macOS access prompts; name a folder directly to search it, or change `search.skip_folders` in Home config. Manual: `docs/how-vera-works.md#folders-skipped-by-file-search`.
 A descending `list` returns the other entries and reports when it cannot read a folder below the listed path; an unreadable listed folder is still an error. Manual: `docs/how-vera-works.md`.
 If a conversation's working folder is deleted, `bash`, `read`, `list`, `grep`, `write`, and `edit` report `The working folder <path> does not exist.` Vera does not recreate it, except a chat's own folder on resume.
+When a tool's input schema declares `additionalProperties: false`, an unknown top-level argument does not refuse the call: the tool runs and its result ends with `Ignored unknown argument: <name>. <tool> accepts: <names>.` Error results get the note too, nested arguments are not checked, and long names or lists are shortened.
 Manual: `docs/agents.md`, `docs/permission-rules.md`, `docs/how-vera-works.md`.
 
 ## Skills, rules, and standing instructions

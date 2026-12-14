@@ -113,6 +113,9 @@ const workingFolderTools = new Set([
     "write",
     "edit",
 ]);
+const MAX_UNKNOWN_ARGUMENT_NAMES = 5;
+const MAX_ACCEPTED_ARGUMENT_NAMES = 12;
+const MAX_ECHOED_ARGUMENT_NAME_CHARS = 40;
 
 export function isBuiltInToolName(name: string): boolean {
     return toolRegistry.has(name) || hostToolNames.has(name);
@@ -220,7 +223,10 @@ export async function executeToolCall(
         : execution.kind === "interaction"
             ? errorOutput("User interaction is not enabled in this agent")
             : errorOutput("Tool effects are not enabled in this agent");
-    return (await boundToolResult(toolCall, output)).result;
+    return (await boundToolResult(
+        toolCall,
+        withIgnoredArgumentsNote(toolCall, output),
+    )).result;
 }
 
 export interface BoundToolResult {
@@ -278,24 +284,26 @@ export async function executeToolHandler(
     if (tool === undefined) {
         return errorOutput(`Unknown tool: ${toolCall.name}`);
     }
+    const withNote = (result: ToolExecutionResult): ToolExecutionResult =>
+        ignoredArgumentsResult(tool, toolCall.input, result);
     if (tool.invocation === "top_level" && runtime.invocation !== "top_level") {
-        return errorOutput(
+        return withNote(errorOutput(
             `The ${toolCall.name} tool is available only to top-level sessions.`,
-        );
+        ));
     }
     if (!toolOpenToAgent(tool, runtime.agentName)) {
-        return errorOutput(
+        return withNote(errorOutput(
             `The agent you are wearing does not offer the ${toolCall.name} tool.`,
-        );
+        ));
     }
     if (
         runtime.allowedTools !== undefined
         && (!runtime.allowedTools.includes(toolCall.name)
             || !toolRequirementsMet(tool, runtime.allowedTools))
     ) {
-        return errorOutput(
+        return withNote(errorOutput(
             `The agent you are wearing does not offer the ${toolCall.name} tool.`,
-        );
+        ));
     }
 
     try {
@@ -306,15 +314,78 @@ export async function executeToolHandler(
         const previous = runtime.currentToolCallId;
         if (serial) runtime.currentToolCallId = toolCall.id;
         try {
-            return await tool.execute(toolCall.input, runtime, signal);
+            return withNote(await tool.execute(toolCall.input, runtime, signal));
         } finally {
             if (serial && runtime.currentToolCallId === toolCall.id) runtime.currentToolCallId = previous;
         }
     } catch (error) {
-        return errorOutput(
+        return withNote(errorOutput(
             await toolFailureMessage(error, toolCall.name, runtime.workspace),
-        );
+        ));
     }
+}
+
+export function withIgnoredArgumentsNote(
+    toolCall: ToolCallContent,
+    output: ToolOutput,
+    extensionTools: readonly RegisteredTool[] = [],
+): ToolOutput {
+    const tool = toolFor(toolCall.name, extensionTools);
+    return tool === undefined
+        ? output
+        : ignoredArgumentsResult(tool, toolCall.input, output) as ToolOutput;
+}
+
+function ignoredArgumentsResult(
+    tool: RegisteredTool,
+    input: Readonly<Record<string, unknown>>,
+    result: ToolExecutionResult,
+): ToolExecutionResult {
+    if (result.kind !== "output") return result;
+    const note = ignoredArgumentsNote(tool, input);
+    return note === undefined ? result : appendNote(result, note);
+}
+
+function ignoredArgumentsNote(
+    tool: RegisteredTool,
+    input: Readonly<Record<string, unknown>>,
+): string | undefined {
+    const schema = tool.definition.inputSchema;
+    if (schema.additionalProperties !== false) return undefined;
+    const properties = inputSchemaProperties(schema);
+    const accepted = properties === undefined ? [] : Object.keys(properties);
+    const known = new Set(accepted);
+    const unknown = Object.keys(input).filter((name) => !known.has(name));
+    if (unknown.length === 0) return undefined;
+    const label = unknown.length === 1 ? "argument" : "arguments";
+    const acceptedText = accepted.length === 0
+        ? `${tool.definition.name} accepts no arguments`
+        : `${tool.definition.name} accepts: `
+            + formatArgumentNames(accepted, MAX_ACCEPTED_ARGUMENT_NAMES);
+    return `Ignored unknown ${label}: `
+        + `${formatArgumentNames(unknown, MAX_UNKNOWN_ARGUMENT_NAMES)}. `
+        + acceptedText;
+}
+
+function formatArgumentNames(names: readonly string[], maxNames: number): string {
+    const shown = names.slice(0, maxNames).map(echoedArgumentName);
+    if (names.length > maxNames) shown.push("…");
+    return shown.join(", ");
+}
+
+function echoedArgumentName(name: string): string {
+    const escaped = JSON.stringify(name).slice(1, -1);
+    const chars = Array.from(escaped);
+    if (chars.length <= MAX_ECHOED_ARGUMENT_NAME_CHARS) return escaped;
+    return `${chars.slice(0, MAX_ECHOED_ARGUMENT_NAME_CHARS - 1).join("")}…`;
+}
+
+function appendNote(output: ToolOutput, note: string): ToolOutput {
+    if (output.output === note || output.output.endsWith(`\n${note}`)) return output;
+    const text = output.output.length === 0 || output.output.endsWith("\n")
+        ? `${output.output}${note}`
+        : `${output.output}\n${note}`;
+    return { ...output, output: text };
 }
 
 // Runs only after a failure, so a tool call that succeeds costs no extra stat.
