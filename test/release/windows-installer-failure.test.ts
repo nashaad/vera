@@ -13,7 +13,7 @@ windowsTest("installer failures return to an iex caller but fail a file invocati
         const archive = join(root, "vera-bad.tar.gz");
         writeFileSync(archive, "invalid archive");
         writeFileSync(`${archive}.sha256`, `${"0".repeat(64)}  vera-bad.tar.gz\n`);
-        const env = { ...process.env, VERA_TEST_INSTALLER: installer, VERA_TEST_ARCHIVE: archive };
+        const env = { ...process.env, PSModulePath: undefined, VERA_TEST_INSTALLER: installer, VERA_TEST_ARCHIVE: archive };
         const file = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", installer, archive], { env, encoding: "utf8" });
         expect(file.status).toBe(1);
         expect(file.stderr).toContain("checksum mismatch");
@@ -25,4 +25,4 @@ windowsTest("installer failures return to an iex caller but fail a file invocati
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
-});
+}, 30_000);

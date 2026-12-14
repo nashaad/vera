@@ -9,6 +9,7 @@ import { arcOperationNames } from "../../packages/arc/src/operation-names.ts";
 import { isArcArgument, parseArcReply } from "../../clients/desktop/src/arc-ipc.ts";
 import { callArc } from "../../clients/desktop/src/arc-requests.ts";
 import { desktopArcOperations } from "../../clients/ui/src/protocol/arc-operations.ts";
+import { ELECTRON_EXPORTS } from "../support/electron-exports.ts";
 
 interface EventFixture {
     ipc: EventEmitter;
@@ -22,7 +23,8 @@ function eventFixture(): Promise<EventFixture> {
         const ipc = new EventEmitter();
         let bridge: DesktopBridge | undefined;
         mock.module("electron", () => ({
-            ipcRenderer: ipc,
+            ...ELECTRON_EXPORTS,
+            ipcRenderer: Object.assign(ipc, { sendSync: () => true }),
             contextBridge: { exposeInMainWorld: (_name: string, value: DesktopBridge) => { bridge = value; } },
             webUtils: {},
         }));

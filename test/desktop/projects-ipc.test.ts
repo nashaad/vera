@@ -18,10 +18,12 @@ import {
     type ProjectFilesPage,
     type ProjectSummary,
 } from "../../clients/ui/src/protocol/projects.ts";
+import { ELECTRON_EXPORTS } from "../support/electron-exports.ts";
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
 const listeners = new Map<string, (...args: unknown[]) => unknown>();
 mock.module("electron", () => ({
+    ...ELECTRON_EXPORTS,
     ipcMain: {
         handle: (channel: string, handler: (...args: unknown[]) => unknown) => {
             handlers.set(channel, handler);

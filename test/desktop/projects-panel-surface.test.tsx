@@ -65,7 +65,8 @@ async function mount(snapshot: ProjectPanelSnapshot): Promise<{
         commands,
         close: async () => {
             await act(async () => { root.unmount(); });
-            if (pristineRect !== undefined) Object.defineProperty(window.HTMLElement.prototype, "getBoundingClientRect", pristineRect);
+            if (pristineRect === undefined) Reflect.deleteProperty(window.HTMLElement.prototype, "getBoundingClientRect");
+            else Object.defineProperty(window.HTMLElement.prototype, "getBoundingClientRect", pristineRect);
             await window.happyDOM.close();
             for (const [key, descriptor] of previous) {
                 if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);

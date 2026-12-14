@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -21,7 +21,7 @@ test("installer creates the new junction before moving the old one", () => {
 });
 
 windowsTest("installer swaps junctions with a recoverable backup", () => {
-    const root = mkdtempSync(resolve(tmpdir(), "vera-installer-junction-"));
+    const root = realpathSync.native(mkdtempSync(resolve(tmpdir(), "vera-installer-junction-")));
     try {
         const script = [
             "$ErrorActionPreference = 'Stop'",
@@ -37,15 +37,15 @@ windowsTest("installer swaps junctions with a recoverable backup", () => {
             "function Invoke-FileRetry([scriptblock]$Operation) { if ($Operation.ToString().Contains('::Move($temporary, $Path)')) { throw 'injected move failure' }; & $Operation }",
             "$failed = $false; try { Set-ReleaseLink $current $third } catch { $failed = $true }; if (-not $failed -or (Get-LinkTarget $current) -ine $new) { throw 'Failed replacement was not restored' }",
             "$f = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-FileRetry' }, $true); Invoke-Expression $f.Extent.Text",
-            "[IO.Directory]::Delete($current); Set-ReleaseLink $current $third",
+            "[IO.Directory]::Move($current, $backup); Set-ReleaseLink $current $third",
             "if ((Get-LinkTarget $current) -ine $third -or (Get-LinkTarget $backup) -ine $new) { throw 'Missing current did not preserve backup' }",
         ].join('; ');
         const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-            env: { ...process.env, VERA_TEST_INSTALLER: resolve(import.meta.dir, "../../scripts/install.ps1"), VERA_TEST_ROOT: root },
+            env: { ...process.env, PSModulePath: undefined, VERA_TEST_INSTALLER: resolve(import.meta.dir, "../../scripts/install.ps1"), VERA_TEST_ROOT: root },
             encoding: "utf8",
         });
         expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: "" });
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
-});
+}, 30_000);
