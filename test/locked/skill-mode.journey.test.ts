@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { ModelAdapter, ModelInputMessage, ToolResultMessage } from "../../src/model/types.ts";
+import { waitForAnswerKeys } from "../support/tui-harness.ts";
 import { journeyHome, scriptedModel, textReply, toolReply } from "./support/conversation-fixtures.ts";
 import { createLockedJourney } from "./support/locked-journey.ts";
 
@@ -117,6 +118,7 @@ async function askJourney(invocation: "user" | "model"): Promise<void> {
         expect(existsSync(markerPath)).toBe(false);
         const noKey = prompt.match(/\b(\d+) Don't allow\b/)?.[1];
         if (noKey === undefined) throw new Error("Approval prompt has no Don't allow answer");
+        await waitForAnswerKeys(tui);
         tui.sendKey(noKey);
         const finished = await tui.waitForVisiblePane(REPLY);
         expect(finished).toMatch(/\bdefault\s+·\s+ask\b/);
@@ -186,6 +188,7 @@ test("running a skill script once cannot change ask mode or approve an outside w
         expectSkillRead(model.requests[1]);
         const allowKey = scriptPrompt.match(/\b(\d+) Allow once\b/)?.[1];
         if (allowKey === undefined) throw new Error("Approval prompt has no Allow once answer");
+        await waitForAnswerKeys(tui);
         tui.sendKey(allowKey);
         const writePrompt = await tui.waitForVisiblePaneWhere(
             (pane) => pane.includes("crow-map.txt") && /\b\d+ Don't allow\b/.test(pane),
@@ -197,6 +200,7 @@ test("running a skill script once cannot change ask mode or approve an outside w
         expect(existsSync(markerPath)).toBe(false);
         const noKey = writePrompt.match(/\b(\d+) Don't allow\b/)?.[1];
         if (noKey === undefined) throw new Error("Approval prompt has no Don't allow answer");
+        await waitForAnswerKeys(tui);
         tui.sendKey(noKey);
         const finished = await tui.waitForVisiblePane(REPLY);
         expect(finished).toMatch(/\bdefault\s+·\s+ask\b/);

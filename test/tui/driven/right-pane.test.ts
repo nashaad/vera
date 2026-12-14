@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { createTuiCatalogRefreshDependencies } from "../../support/tui-catalog-refresh-child.ts";
-import { startTuiTestSession } from "../../support/tui-harness.ts";
+import { startTuiTestSession, waitForAnswerKeys } from "../../support/tui-harness.ts";
 import { createSettingsAnsweringClient } from "../../support/settings-answering-client.ts";
 import { AsyncQueue } from "../../../src/engine/async-queue.ts";
 import type { AgentUpdate, ClientCommand } from "../../../src/engine/protocol.ts";
@@ -383,6 +383,7 @@ test("a pending approval takes precedence over the sidebar picker", async () => 
             request: { type: "tool_approval", toolCall: { id: "call", name: "bash", input: { command: "ls" } }, reason: "Confirm the command", warning: "" },
         });
         await session.waitForVisiblePane("Confirm the command");
+        await waitForAnswerKeys(session);
         session.sendKey("1");
         await session.settle();
         expect(sent.some((command) => command.type === "ui_response" && command.requestId === "approval")).toBe(true);

@@ -213,27 +213,21 @@ test("without a grant the first answer is this time and the switch still shows",
     expect(selectableApprovalKeys(noGrants, ask)).toEqual(["1", "2", "3"]);
 });
 
-test("@core approval ignores enter and escape until 400 ms after opening", async () => {
+test("@core approval ignores answer keys until 400 ms after opening", async () => {
     const setup = await createTestRenderer({ width: 80, height: 18 });
     let now = 0;
     const view = createTuiApprovalView(setup.renderer, () => now);
     try {
-        for (const name of ["return", "enter", "escape"]) {
+        for (const name of ["return", "enter", "1", "escape"]) {
             now += 1000;
-            const update = { ...request, requestId: `${name}-${now}` };
-            view.update(update, ask);
+            view.update({ ...request, requestId: `${name}-${now}` }, ask);
             const opened = now;
             now = opened + 399;
-            expect(view.handleKey(update, { name })).toEqual({ handled: true });
+            expect(view.handleKey(request, { name })).toEqual({ handled: true });
+            view.update({ ...request, requestId: `${name}-${opened}` }, ask);
             now = opened + 401;
-            expect(view.handleKey(update, { name }).response).toBeDefined();
+            expect(view.handleKey(request, { name }).response).toBeDefined();
         }
-
-        now += 1000;
-        const digit = { ...request, requestId: `digit-${now}` };
-        view.update(digit, ask);
-        now += 399;
-        expect(view.handleKey(digit, { name: "1" }).response).toBeDefined();
     } finally {
         setup.renderer.destroy();
     }

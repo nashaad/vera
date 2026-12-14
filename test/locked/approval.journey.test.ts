@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { waitForAnswerKeys } from "../support/tui-harness.ts";
 import { journeyHome, scriptedModel, textReply, toolReply } from "./support/conversation-fixtures.ts";
 import { createLockedJourney } from "./support/locked-journey.ts";
 
@@ -32,6 +33,7 @@ async function approvalJourney(decision: "yes" | "no"): Promise<void> {
         expect(existsSync(markerPath)).toBe(false);
         const noKey = prompt.match(/\b(\d+) Don't allow\b/)?.[1];
         if (noKey === undefined) throw new Error("Approval prompt has no Don't allow answer");
+        await waitForAnswerKeys(tui);
         tui.sendKey(decision === "yes" ? "1" : noKey);
         await tui.waitForVisiblePane(REPLY);
 

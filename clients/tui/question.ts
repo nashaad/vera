@@ -399,6 +399,7 @@ export function createTuiQuestionView(
         handleKey(update, key): TuiQuestionKeyResult {
             if (!hasModifier(key) && now() - openedAt < 400 && (
                 key.name === "return" || key.name === "enter" || key.name === "escape"
+                || /^[0-9]$/.test(key.name) || /^[0-9]$/.test(key.sequence ?? "")
             )) return { handled: true };
             if (update.request.allowNotes === false && notesBinding(key)) return { handled: true };
             const choices = displayedQuestionChoices(update);
