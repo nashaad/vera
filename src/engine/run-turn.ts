@@ -72,6 +72,7 @@ import {
 } from "../tools/execute.ts";
 import { initBashParser } from "../tools/bash-parser.ts";
 import { ToolRuntime } from "../tools/runtime.ts";
+import { mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
 import { newStashingToolRuntime } from "./preimage.ts";
 import { resolveFileToolPermissionContext } from "../tools/files.ts";
@@ -355,6 +356,8 @@ export interface RunTurnState {
     readonly readPermissionPreferences?: () => readonly PermissionPreference[];
     readonly permissionModes?: Readonly<Record<string, PermissionMode>>;
     readonly permissionRules?: readonly PermissionRule[];
+    /** Resolved once when the loop starts; the offered list stays fixed for its life. */
+    readonly unavailableTools?: ReadonlySet<string>;
     readonly reviewToolCall?: ReviewToolCall;
     readonly mediateReviewDecision?: import("./loop-services.ts").MediateReviewDecision;
     readonly requestMediatedApproval?: import("./loop-services.ts").RequestMediatedApproval;
@@ -796,6 +799,7 @@ export async function runHeadlessLoop(
             get disabledPromptContributions() {
                 return policy().disabledPromptContributions;
             },
+            get enabledTools() { return policy().enabledTools; },
             get promptContributionOrder() {
                 return policy().promptContributionOrder;
             },
@@ -987,6 +991,16 @@ export async function runHeadlessLoop(
         readPermissionPreferences,
         get permissionModes() { return policy().permissionModes; },
         get permissionRules() { return policy().permissionRules; },
+        unavailableTools: mergeUnavailableTools(
+            data.unavailableTools === undefined
+                ? undefined
+                : new Set(data.unavailableTools),
+            unavailableTools(
+                owned.extensionTools ?? [],
+                policy().enabledTools,
+                policy().permissionRules,
+            ),
+        ) ?? new Set<string>(),
         reviewToolCall,
         ...(boundary.mediateReviewDecision === undefined ? {} : {
             mediateReviewDecision: boundary.mediateReviewDecision,
@@ -1209,6 +1223,7 @@ export async function runTurn(
                 state.turnTools,
                 state.toolRuntime.invocation,
                 state.toolRuntime.agentName,
+                state.unavailableTools,
             );
         let scopedTools = selected?.tools === undefined
             ? offered
@@ -3026,6 +3041,15 @@ async function prepareAssistantToolCalls(
             });
             continue;
         }
+        if (state.unavailableTools?.has(block.name) === true) {
+            preparedById.set(block.id, {
+                toolCall: block,
+                hookResult: { power: "observe" },
+                scopeDenial:
+                    `The ${block.name} tool is not available in this session.`,
+            });
+            continue;
+        }
         let outcome: PreToolUseOutcome;
         try {
             outcome = await state.hooks.runPreToolUse({
@@ -3462,7 +3486,13 @@ async function executePreparedTool(
     state.events.emit({ type: "tool_execution_started", toolCall });
     const startedAt = performance.now();
     let execution = await toolResultUntilInterrupted(
-        executeToolHandler(toolCall, state.toolRuntime, signal, state.turnTools),
+        executeToolHandler(
+            toolCall,
+            state.toolRuntime,
+            signal,
+            state.turnTools,
+            state.unavailableTools,
+        ),
         signal,
         state.toolRuntime,
         toolCall.id,
@@ -3497,6 +3527,9 @@ async function executePreparedTool(
                 ...(state.readSelectedAgent?.() === undefined
                     ? {}
                     : { selectedAgent: state.readSelectedAgent() }),
+                ...(state.unavailableTools === undefined
+                    ? {}
+                    : { unavailableTools: [...state.unavailableTools] }),
             },
         );
     for (const substitution of applied.output.substitutions ?? []) {

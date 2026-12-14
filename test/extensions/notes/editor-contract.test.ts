@@ -24,6 +24,7 @@ async function withNotes(run: (store: NotesStore, request: (name: string, payloa
         activate({
             storage: { profile: root, machine: join(root, "machine") },
             requests: { handle: (name: string, handler: Handler) => { handlers.set(name, handler); } },
+            tools: { register: () => {} },
             onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
         } as never);
         store = NotesStore.open(join(root, "notes.db"));

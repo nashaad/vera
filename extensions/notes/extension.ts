@@ -1,6 +1,7 @@
 import type { VeraExtensionApi, VeraExtensionRequestContext } from "../../src/sdk/extensions.ts";
 import { NotesProcess } from "./notes-process.ts";
 import { NOTES_REQUESTS } from "./request-names.ts";
+import { registerNotesTools } from "./tools/index.ts";
 
 export type { NotesRequestName } from "./request-names.ts";
 
@@ -14,6 +15,7 @@ export function activate(vera: VeraExtensionApi): void {
     for (const name of NOTES_REQUESTS) {
         vera.requests.handle(name, async (payload, context) => await process().request(name, payload, context));
     }
+    registerNotesTools(vera, process);
     vera.requests.handle("endpoint", async (_payload, context) => {
         if (!fromNotesPage(context)) throw new Error("The Notes endpoint is only for Notes pages");
         const endpoint = await process().endpoint(context);

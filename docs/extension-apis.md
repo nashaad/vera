@@ -180,6 +180,16 @@ restarts later registers the tools again. It changes only the calling
 extension's tools: another extension's tool or a name it did not register
 throws. Passing the current text does nothing.
 
+## Ship a tool off by default
+
+Set `enabledByDefault: false` in a `vera.tools.register` spec to keep the tool
+out of every session until the user names it in `enabled_tools` in Home config.
+The tool still registers and its manifest entry still applies. Naming it in
+`enabled_tools` offers it to a new session; an open session keeps the tool
+list it started with. A project config, skill or agent definition cannot
+switch it on, and a `permission_rules` deny that names only the tool also
+removes it from new sessions. The four Notes tools ship this way.
+
 ## Command tools in included extensions
 
 An included extension that declares `tools.register` can register a tool with
@@ -875,7 +885,9 @@ target note ID, and target block ID. The built-in Notes page can use
 The host attributes a save from the Notes page to `person`, and a direct host
 request to `host`. A host extension or annex page server call is attributed to
 `editor:<extension id>`, using the host-verified caller, not a payload field.
-Revision writes, renames and deletes require a valid identified origin.
+A Note agent tool write records `agent:<session id>` and fails without a
+stored session. Revision writes, renames and deletes require a valid
+identified origin.
 Conflicts carry the same attribution.
 The store refuses note text over 1 MiB; calls also have the extension request
 and transport limits.

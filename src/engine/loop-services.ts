@@ -62,6 +62,7 @@ export interface LoopPolicy {
     readonly reviewerFallbackLevels?: readonly ModelReasoningEffort[];
     readonly reviewers?: Readonly<Record<string, ToolReviewerSettings>>;
     readonly disabledPromptContributions?: readonly string[];
+    readonly enabledTools?: readonly string[];
     readonly promptContributionOrder?: readonly string[];
     readonly subagentPolicy?: SubagentPoolPolicy;
 }
@@ -79,6 +80,8 @@ export interface RunHeadlessLoopData {
     readonly loadOptionalContext?: boolean;
     readonly toolEnv?: Readonly<Record<string, string>>;
     readonly instructionRoot?: InstructionRoot;
+    /** The unavailable set inherited from a parent session, if any. */
+    readonly unavailableTools?: readonly string[];
 }
 
 export interface InboundRouterHostHooks {

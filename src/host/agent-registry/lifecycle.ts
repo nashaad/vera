@@ -353,6 +353,7 @@ export async function createWithKind(reg: AgentRegistry, options: CreateRegister
                 "start",
                 false,
                 options.projectRole,
+                inherited?.unavailableTools,
             );
             return agent;
         } catch (error) {

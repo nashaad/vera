@@ -831,6 +831,8 @@ export interface InheritedAgentSettings {
     // Copied from the parent header; the child does not revalidate the directories.
     readonly writeRoots?: readonly string[];
     readonly readRoots?: readonly string[];
+    /** The parent session's unavailable tool names, carried into the child's offer. */
+    readonly unavailableTools?: readonly string[];
 }
 
 export function samePair(

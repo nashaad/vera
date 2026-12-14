@@ -12,8 +12,11 @@ import { NotesRefusal } from "./store/refusal.ts";
 import { pageRefusal } from "./page-refusal.ts";
 import { SEARCH_LIMIT_MESSAGE, searchWords } from "./search-query.ts";
 import { MAX_NOTE_BYTES } from "./limits.ts";
+import { readSection } from "./core/parse.ts";
 
 const PURGE_INTERVAL_MS = 60 * 60 * 1000;
+const PAGE_MAX_LINES = 2_000;
+const PAGE_MAX_BYTES = 256 * 1024;
 
 export type NotesRequestContext = Omit<VeraExtensionRequestContext, "origin"> & Partial<Pick<VeraExtensionRequestContext, "origin">>;
 type NotesRequestHandler = (payload: JsonValue, context: NotesRequestContext) => JsonValue | Promise<JsonValue>;
@@ -74,6 +77,41 @@ export function openNotes(profile: string): NotesRuntime {
         const note = store.read(stringField(record(payload), "id"));
         if (note === undefined) throw new NoteNotFoundError();
         return { rev: note.headRev, title: note.title, text: note.text };
+    });
+    register("read-page", (payload) => {
+        const input = record(payload);
+        const note = store.read(stringField(input, "id"));
+        if (note === undefined) throw new NoteNotFoundError();
+        let text = note.text;
+        if (input.heading !== undefined) {
+            const section = readSection(text, stringField(input, "heading"));
+            if (section === undefined) throw new NotesRefusal("heading not found", 404);
+            text = section;
+        }
+        const offset = optionalPositiveInteger(input, "offset") ?? 1;
+        const limit = Math.min(optionalPositiveInteger(input, "limit") ?? PAGE_MAX_LINES, PAGE_MAX_LINES);
+        return { rev: note.headRev, title: note.title, ...readPage(text, offset, limit) };
+    });
+    register("find", (payload) => {
+        const input = record(payload);
+        const limit = optionalPositiveInteger(input, "limit");
+        const page = store.find(stringField(input, "query"), { limit });
+        return { notes: page.notes, next_cursor: page.nextCursor } as unknown as JsonValue;
+    });
+    register("patch", (payload, context) => {
+        const input = record(payload);
+        if (!Number.isSafeInteger(input.base_rev) || (input.base_rev as number) < 1) {
+            throw new NotesRefusal("invalid base revision", 400);
+        }
+        if (!Array.isArray(input.ops)) throw new NotesRefusal("invalid ops", 400);
+        const id = stringField(input, "id");
+        const note = store.read(id);
+        if (note === undefined) throw new NoteNotFoundError();
+        const result = store.patch({
+            id, baseRev: input.base_rev as number,
+            ops: input.ops as never, author: saveAuthor(context),
+        });
+        return (result.ok ? { ...result, title: note.title } : result) as unknown as JsonValue;
     });
     register("head", (payload) => store.headState(stringField(record(payload), "id")));
     register("changes", (payload) => {
@@ -279,6 +317,10 @@ function saveAuthor(context: NotesRequestContext | undefined): string {
     if (origin?.kind === "extension-page" && origin.extensionId === "vera.notes" && origin.pageId === "notes") {
         return "person";
     }
+    if (origin?.kind === "host-extension" && typeof context?.caller === "string"
+        && context.caller.startsWith("agent:")) {
+        return context.caller;
+    }
     if ((origin?.kind === "host-extension" || origin?.kind === "annex-page-server")
         && typeof context?.caller === "string" && isExtensionId(context.caller)) {
         return `editor:${context.caller}`;
@@ -307,6 +349,62 @@ function brokenLinkCursor(value: unknown): { fromDoc: string; fromLine: number; 
         throw new NotesRefusal("invalid broken-link cursor", 400);
     }
     return { fromDoc: stringField(input, "fromDoc"), fromLine: input.fromLine as number, ordinal: input.ordinal as number };
+}
+
+interface ReadPage {
+    readonly text: string;
+    readonly total_lines: number;
+    readonly next_offset: number | null;
+    readonly truncated_lines: readonly { readonly index: number; readonly bytes: number }[];
+}
+
+function readPage(text: string, offset: number, limit: number): ReadPage {
+    const parts: string[] = [];
+    const truncated: { index: number; bytes: number }[] = [];
+    let position = 0;
+    let total = 0;
+    let bytes = 0;
+    let included = 0;
+    let next: number | null = null;
+    while (position < text.length) {
+        const newline = text.indexOf("\n", position);
+        const end = newline < 0 ? text.length : newline + 1;
+        total++;
+        if (total >= offset && next === null) {
+            if (included === limit) {
+                next = total;
+            } else {
+                const line = text.slice(position, end);
+                const size = Buffer.byteLength(line, "utf8");
+                if (size > PAGE_MAX_BYTES && bytes === 0) {
+                    parts.push(utf8Prefix(line, PAGE_MAX_BYTES));
+                    truncated.push({ index: total, bytes: size });
+                    next = total + 1;
+                    included++;
+                } else if (bytes + size > PAGE_MAX_BYTES) {
+                    next = total;
+                } else {
+                    parts.push(line);
+                    bytes += size;
+                    included++;
+                }
+            }
+        }
+        position = end;
+    }
+    return {
+        text: parts.join(""),
+        total_lines: total,
+        next_offset: next !== null && next <= total ? next : null,
+        truncated_lines: truncated,
+    };
+}
+
+function utf8Prefix(text: string, limit: number): string {
+    const bytes = Buffer.from(text, "utf8");
+    let end = Math.min(limit, bytes.length);
+    while (end > 0 && end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end--;
+    return bytes.subarray(0, end).toString("utf8");
 }
 
 function stringField(input: Record<string, unknown>, field: string): string {

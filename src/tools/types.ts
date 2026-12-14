@@ -227,6 +227,11 @@ export interface ToolEffectContext {
      * and has nothing to narrow against.
      */
     readonly selectedAgent?: AgentSnapshot;
+    /**
+     * The parent session's resolved unavailable tool names. A delegated
+     * session also adds what the current config makes unavailable.
+     */
+    readonly unavailableTools?: readonly string[];
 }
 
 export interface ToolEffectRequest {
@@ -273,6 +278,8 @@ export interface RegisteredTool {
     readonly invocation?: "top_level";
     /** Agents that may be offered and run this tool. Absent means every agent. */
     readonly agents?: readonly string[];
+    /** Absent or true offers the tool; false waits for `enabled_tools`. */
+    readonly enabledByDefault?: boolean;
     readonly parallel?: boolean;
     readonly effectType?: ToolEffect["type"];
     /** A deliberately recognized permission operation for this whole tool. */
@@ -290,6 +297,6 @@ export interface RegisteredTool {
 
 /** Plain metadata for carrying an extension tool across a worker boundary. */
 export type RegisteredToolDefinition = Pick<RegisteredTool,
-    "definition" | "invocation" | "agents" | "commandInput"
+    "definition" | "invocation" | "agents" | "enabledByDefault" | "commandInput"
     | "permissionOperation" | "permissionInputs"
 >;

@@ -1569,6 +1569,7 @@ function registerTool(
         commandInput,
         invocation,
         agents,
+        enabledByDefault,
         timeoutMs,
         run,
     } = spec;
@@ -1595,6 +1596,7 @@ function registerTool(
         ))
         || (invocation !== undefined && invocation !== "top_level")
         || !validToolAgents(agents)
+        || (enabledByDefault !== undefined && typeof enabledByDefault !== "boolean")
         || !validHandlerTimeout(timeoutMs)
         || typeof run !== "function"
     ) {
@@ -1644,6 +1646,7 @@ function registerTool(
         },
         ...(invocation === undefined ? {} : { invocation }),
         ...(agents === undefined ? {} : { agents: [...agents] }),
+        ...(enabledByDefault === undefined ? {} : { enabledByDefault }),
         ...(parallel === undefined ? {} : { parallel }),
         ...(permissionOperation === undefined
             ? {}

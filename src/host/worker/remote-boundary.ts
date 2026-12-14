@@ -155,6 +155,9 @@ export function createRemoteHostBoundary(
             ...(registered.agents === undefined
                 ? {}
                 : { agents: registered.agents }),
+            ...(registered.enabledByDefault === undefined
+                ? {}
+                : { enabledByDefault: registered.enabledByDefault }),
             ...(registered.commandInput === undefined
                 ? {}
                 : { commandInput: registered.commandInput }),

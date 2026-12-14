@@ -106,20 +106,26 @@ describe("structured data tool permissions", () => {
         const read = tool("help_guide", "extension.storage.read");
         const arcRead = tool("arc_task_list", "data.read");
         const arcWrite = tool("arc_task_create", "data.write");
+        const offTool = { ...tool("browser_read"), enabledByDefault: false };
         const registry = {
-            extensionIds: () => ["vera.mcp", "vera.arc"],
+            extensionIds: () => ["vera.mcp", "vera.arc", "vera.builtin-browser"],
             toolsByExtension: () => [
                 { extensionId: "vera.mcp", tool: read },
                 { extensionId: "vera.arc", tool: arcRead },
                 { extensionId: "vera.arc", tool: arcWrite },
+                { extensionId: "vera.builtin-browser", tool: offTool },
             ],
             commands: () => [],
         } as unknown as ExtensionRegistry;
         const catalog = JSON.parse(JSON.stringify(buildExtensionCatalog(registry)));
+        expect(catalog.toolCatalog.find((entry: { tool: { definition: { name: string } } }) =>
+            entry.tool.definition.name === "browser_read").tool.enabledByDefault).toBe(false);
         const pooledTools = remoteExtensions({} as ControlChannel, catalog).tools.map((entry) => entry.tool);
         const pooled = pooledTools[0]!;
         const pooledArcRead = pooledTools[1]!;
         const pooledArcWrite = pooledTools[2]!;
+        const pooledOff = pooledTools[3]!;
+        expect(pooledOff.enabledByDefault).toBe(false);
         expect(pooledArcWrite.permissionOperation).toBe("data.write");
         expect(decide("auto", pooledArcWrite)).toMatchObject({ behavior: "allow", actions: [{ rule: "routine.data_write" }] });
         expect(pooled.permissionOperation).toBe("extension.storage.read");
@@ -127,7 +133,8 @@ describe("structured data tool permissions", () => {
         expect(pooledArcRead.permissionOperation).toBe("data.read");
         expect(decide("readonly", pooledArcRead).behavior).toBe("allow");
 
-        const definitions = JSON.parse(JSON.stringify([workerToolDefinition(pooled), workerToolDefinition(pooledArcWrite), workerToolDefinition(pooledArcRead)]));
+        const definitions = JSON.parse(JSON.stringify([workerToolDefinition(pooled), workerToolDefinition(pooledArcWrite), workerToolDefinition(pooledArcRead), workerToolDefinition(pooledOff)]));
+        expect(workerToolDefinition(pooledOff).enabledByDefault).toBe(false);
         const options = {
             pipe: { notify() {}, request() {} },
             session: { path: "/nonexistent-session", header: { type: "session", version: 1, id: "test", timestamp: "2026-01-01", cwd: "/workspace" }, lineCount: 1 },

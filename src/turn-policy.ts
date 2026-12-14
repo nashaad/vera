@@ -13,6 +13,7 @@ export type ConfiguredTurnPolicy = Pick<
     | "permissionModes"
     | "permissionRules"
     | "disabledPromptContributions"
+    | "enabledTools"
     | "promptContributionOrder"
 >;
 
@@ -32,6 +33,9 @@ export function configuredTurnPolicy(
         ...(config.disabled_prompt_contributions === undefined ? {} : {
             disabledPromptContributions: config.disabled_prompt_contributions,
         }),
+        ...(config.enabled_tools === undefined
+            ? {}
+            : { enabledTools: config.enabled_tools }),
         ...(config.prompt_contribution_order === undefined ? {} : {
             promptContributionOrder: config.prompt_contribution_order,
         }),

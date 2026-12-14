@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import {
     isSkillDisabled,
+    readRepoSkillSettings,
     rememberSkillSettings,
     resolveSkillSources,
 } from "../../src/skills/sources.ts";
@@ -123,4 +124,17 @@ test("a home config that was absent and then breaks keeps every skill on", () =>
         expect(sources.disabledSkills).toEqual([]);
         expect(sources.warnings[0]).toEndWith(". Skills use the last settings that loaded.");
     });
+});
+
+test("@core a repo config cannot enable a tool", () => {
+    const repoRoot = realpathSync(mkdtempSync(join(tmpdir(), "vera-skill-repo-tools-")));
+    mkdirSync(join(repoRoot, ".vera"), { recursive: true });
+    writeFileSync(join(repoRoot, ".vera", "config.json"), JSON.stringify({
+        disabled_skills: ["review"],
+        enabled_tools: ["note_read"],
+    }));
+
+    const settings = readRepoSkillSettings(repoRoot);
+    expect(settings.disabledSkills).toEqual(["review"]);
+    expect(settings.warnings).toEqual([]);
 });

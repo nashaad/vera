@@ -411,6 +411,30 @@ conversation without review.
 > use lowercase letters, digits, `-`, and `_`. A custom mode cannot replace a
 > built-in one.
 
+### Deny a whole tool
+
+A rule whose `when` names only `tool` and whose `then` is `deny` removes that
+tool from the session's offered list as well as refusing every call:
+
+```json
+"permission_rules": [
+  { "when": { "tool": "note_patch" }, "then": "deny" }
+]
+```
+
+A new session starts without that tool. An open session keeps the list it
+started with, but the rule still refuses its calls immediately. Removing the
+rule reaches new sessions; an open session keeps the tool unavailable until it
+ends. Add any other field, such as `path` or `host`, and the rule decides
+matching calls without removing the tool from the offer.
+
+A `deny` from a mode's own rules, including readonly, refuses calls without
+removing the tool from the offer. Only a home `permission_rules` entry that
+names a tool and denies it changes the offered list. `resume` reads the current
+config again, so a resumed session resolves its offered list from the rules and
+enabled tools in place when it resumes. A child session inherits the parent's
+unavailable tools, even when the config changed after the parent started.
+
 ### Websites
 
 `host` lets a rule name a website. On shore leave the crow may download

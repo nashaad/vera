@@ -256,7 +256,11 @@ with [Plugins](plugins.md).
 
 ### Definition reference
 
-An omitted tool list allows all available tools. An empty list allows none.
+An omitted tool list allows all available tools. An empty list allows none. A
+tool that ships off is available only after the user names it in
+`enabled_tools`; a definition cannot switch one on. A delegated session also
+inherits the tools its open parent lacks, even when the config changed after
+the parent started.
 
 Frontmatter is the block of fields between two `---` lines, and it must open
 the file. A file is refused, with an error naming the fields, if it lists

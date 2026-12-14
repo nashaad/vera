@@ -24,6 +24,7 @@ async function withPage(run: (post: (name: string, payload: JsonValue) => Promis
             storage: { profile: root, machine: root },
             onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
             requests: { handle: (name: string, handler: (payload: JsonValue, context: VeraExtensionRequestContext) => JsonValue | Promise<JsonValue>) => handlers.set(name, handler) },
+            tools: { register: () => {} },
         } as never);
         activatePage({
             route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
