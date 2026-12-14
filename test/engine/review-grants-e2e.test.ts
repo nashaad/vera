@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createInProcessChannel } from "../../src/engine/message-channel.ts";
+import { extractPermissionActions } from "../../src/engine/permissions.ts";
+import { initBashParser } from "../../src/tools/bash-parser.ts";
 import type { AgentUpdate } from "../../src/engine/protocol.ts";
 import type { ReviewToolCall } from "../../src/engine/reviewer.ts";
 import { runHeadlessLoop } from "../../src/engine/run-turn.ts";
@@ -115,6 +117,61 @@ test("a classifier allow on an extension operation covers the rest of the sessio
     expect(reopened.permissionGrants().map((grant) => grant.when)).toEqual([
         { operation: "crow.lookout" },
     ]);
+});
+
+test("@core reviewer allows an unidentified bash call without storing a broad grant", async () => {
+    await initBashParser();
+    const workspace = temporaryDirectory();
+    const store = await SessionStore.create(join(workspace, "session.jsonl"), {
+        sessionId: "crow-command", cwd: workspace,
+    });
+    const command = "$CROW";
+    const toolCall = { id: "call_1", name: "crow_command", input: { script: command } };
+    const ran: string[] = [];
+    const tool: RegisteredTool = {
+        definition: {
+            name: "crow_command",
+            description: "Run a crow command.",
+            inputSchema: { type: "object", properties: { script: { type: "string" } } },
+        },
+        commandInput: "script",
+        async execute(input) {
+            ran.push(String(input.script));
+            return { kind: "output", output: "done", isError: false };
+        },
+    };
+    expect(extractPermissionActions({ toolCall, workspace, homeDirectory: workspace }, [tool]))
+        .toEqual([{ tool: "bash", verb: "unknown" }]);
+    const reviewed: string[] = [];
+    const channel = createInProcessChannel();
+    void runHeadlessLoop(channel.engine, new FauxAdapter([
+        {
+            role: "assistant", content: [{ type: "tool_call", ...toolCall }],
+            source: { provider: "faux", api: "scripted", model: "test" },
+            usage: emptyUsage(), stopReason: "tool_use",
+        },
+        {
+            role: "assistant", content: [{ type: "text", text: "done" }],
+            source: { provider: "faux", api: "scripted", model: "test" },
+            usage: emptyUsage(), stopReason: "stop",
+        },
+    ]), "test", undefined, { approvalMode: "auto" }, {
+        sessionStore: store,
+        extensionTools: [tool],
+        reviewToolCall: async (request) => {
+            reviewed.push(String(request.toolCall.input.command));
+            return { decision: "allow", reason: "Allowed once.", riskLevel: "low", userAuthorization: "unknown" };
+        },
+        readApprovalMode: () => "auto",
+        updateApprovalMode: async () => undefined,
+    });
+    channel.client.send({ type: "prompt", content: "Run the crow command." });
+    const updates = await drainTurn(channel);
+    expect(updates.some((update) => update.type === "turn_finished")).toBe(true);
+    expect(updates.some((update) => update.type === "ui_request")).toBe(false);
+    expect(reviewed).toEqual([command]);
+    expect(ran).toEqual([command]);
+    expect((await SessionStore.open(store.path)).permissionGrants()).toEqual([]);
 });
 
 function lookoutCall(

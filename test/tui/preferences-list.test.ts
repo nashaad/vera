@@ -65,6 +65,29 @@ test("both tiers are listed, grants first, under their own headings", () => {
     ].join("\n"));
 });
 
+test("an existing broad unknown bash entry shows its status and remains removable", async () => {
+    const entry: PermissionPreference = {
+        id: "old", when: { tool: "bash", verb: "unknown" }, createdAt: "2026-07-25T00:00:00.000Z",
+    };
+    const state = startTuiPreferencesList(inspection([], [entry]));
+    expect(renderTuiPreferencesList(state)).toContain("This entry no longer allows anything. Unidentified bash commands ask each time.");
+    expect(handleTuiPreferencesListKey(state, { name: "delete" }).remove?.id).toBe("old");
+    const setup = await createTestRenderer({ width: 60, height: 20 });
+    const view = createTuiPreferencesListView(setup.renderer);
+    setup.renderer.root.add(view.box);
+    view.box.visible = true;
+    try {
+        view.update(state);
+        await setup.flush();
+        const frame = setup.captureCharFrame().split("\n").map((line) => line.trim()).join(" ");
+        expect(frame).toContain("no longer allows anything.");
+        expect(frame).toContain("commands ask each time.");
+        expect(frame).toContain("[esc] close");
+    } finally {
+        setup.renderer.destroy();
+    }
+});
+
 test("a section with nothing in it prints no heading", () => {
     const state = startTuiPreferencesList(
         inspection([], [preference("p1", "git")]),

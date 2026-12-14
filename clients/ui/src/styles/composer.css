@@ -645,6 +645,17 @@
     white-space: nowrap;
 }
 
+.approval-standing-text[data-note="true"] {
+    overflow: visible;
+    white-space: normal;
+}
+
+.approval-standing-note {
+    display: block;
+    padding-bottom: calc(var(--vera-space) * 1);
+    color: var(--vera-text-dim);
+}
+
 .approval-remove {
     display: inline-flex;
     flex: 0 0 auto;

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isAbsolute, relative, sep } from "node:path";
 
 import { AsyncQueue } from "./async-queue.ts";
+import { isBroadUnknownBashPredicate, isPermissionGrantProposal, isPermissionPredicate } from "./permission-grants.ts";
 import { TurnWorkClock } from "./turn-work-clock.ts";
 import {
     closeTurnMessageSlot,
@@ -1278,6 +1279,9 @@ export class InboundCommandRouter {
             if (matching >= max) return Promise.resolve(noClientDenial());
         }
 
+        const permissionGrants = options.permissionGrants?.every(isPermissionGrantProposal)
+            ? options.permissionGrants
+            : undefined;
         const requestId = randomUUID();
         const result = new Promise<ToolApprovalResult>((resolve) => {
             const timer = setTimeout(() => {
@@ -1291,10 +1295,10 @@ export class InboundCommandRouter {
                 resolve,
                 timer,
                 ...(turnClock === undefined ? {} : { turnClock }),
-                ...(options.permissionGrants === undefined
+                ...(permissionGrants === undefined
                     ? {}
                     : {
-                        permissionGrants: options.permissionGrants.map(
+                        permissionGrants: permissionGrants.map(
                             copyPermissionGrantProposal,
                         ),
                     }),
@@ -1334,10 +1338,10 @@ export class InboundCommandRouter {
                 ...(options.sourceTask === undefined
                     ? {}
                     : { sourceTask: options.sourceTask }),
-                ...(options.permissionGrants === undefined
+                ...(permissionGrants === undefined
                     ? {}
                     : {
-                        permissionGrants: options.permissionGrants.map(
+                        permissionGrants: permissionGrants.map(
                             copyPermissionGrantProposal,
                         ),
                     }),
@@ -2466,6 +2470,10 @@ export class InboundCommandRouter {
         requestId: string,
         when: PermissionPredicate,
     ): Promise<void> {
+        if (!isPermissionPredicate(when) || isBroadUnknownBashPredicate(when)) {
+            this.emitPermissionsRejected(requestId, "invalid");
+            return;
+        }
         let added: PermissionPreference | undefined;
         try {
             added = await this.options.addPermissionPreference?.(when);
@@ -2558,7 +2566,7 @@ export class InboundCommandRouter {
             if (
                 (decision === "allow_similar" || decision === "allow_always")
                 && (
-                    pending.permissionGrants === undefined
+                    (pending.permissionGrants?.length ?? 0) === 0
                     || (decision === "allow_similar"
                         ? this.options.addPermissionGrants === undefined
                         : this.options.addPermissionPreference === undefined)

@@ -53,7 +53,8 @@ export function applyPermissionGrant(
         return decision;
     }
     const grant = grants.find((candidate) =>
-        permissionPredicateMatches(candidate.when, decision.action)
+        !isBroadUnknownBashPredicate(candidate.when)
+        && permissionPredicateMatches(candidate.when, decision.action)
     );
     return grant === undefined
         ? decision
@@ -66,6 +67,9 @@ export function permissionGrantProposals(
     if (decision.behavior !== "ask" && decision.behavior !== "review") {
         return [];
     }
+    if (decision.actions.some(({ action }) => isUnidentifiedBashAction(action))) {
+        return [];
+    }
     const proposals: PermissionGrantProposal[] = [];
     for (const actionDecision of decision.actions) {
         if (
@@ -76,12 +80,30 @@ export function permissionGrantProposals(
         }
         const proposal = grantProposalForAction(actionDecision.action);
         if (
-            !proposals.some((existing) => sameGrantProposal(existing, proposal))
+            proposal !== undefined
+            && !isBroadUnknownBashPredicate(proposal.when)
+            && !proposals.some((existing) => sameGrantProposal(existing, proposal))
         ) {
             proposals.push(proposal);
         }
     }
     return proposals;
+}
+
+export function isBroadUnknownBashPredicate(predicate: PermissionPredicate): boolean {
+    return permissionPredicateMatches(predicate, { tool: "bash", verb: "unknown" });
+}
+
+function isUnidentifiedBashAction(action: PermissionAction): boolean {
+    return action.tool === "bash"
+        && action.verb === "unknown"
+        && action.executable === undefined
+        && action.operation === undefined
+        && action.path === undefined
+        && action.host === undefined
+        && action.scope === undefined
+        && action.otherWorktree !== true
+        && action.writeRoot !== true;
 }
 
 export function isPermissionGrantProposal(
@@ -94,7 +116,8 @@ export function isPermissionGrantProposal(
         && isPermissionGrantKind(value.kind)
         && value.scope === "session"
         && value.lifetime === "session"
-        && isPermissionPredicate(value.when);
+        && isPermissionPredicate(value.when)
+        && !isBroadUnknownBashPredicate(value.when);
 }
 
 export function isPermissionGrant(value: unknown): value is PermissionGrant {
@@ -181,7 +204,10 @@ function escapeRegExpLiteral(segment: string): string {
 
 function grantProposalForAction(
     action: PermissionAction,
-): PermissionGrantProposal {
+): PermissionGrantProposal | undefined {
+    if (isUnidentifiedBashAction(action)) {
+        return undefined;
+    }
     const base = {
         scope: "session" as const,
         lifetime: "session" as const,
@@ -226,6 +252,9 @@ function grantProposalForAction(
             tool: action.tool,
             verb: action.verb,
             ...(action.scope === undefined ? {} : { scope: action.scope }),
+            ...(action.host === undefined ? {} : { host: action.host }),
+            ...(action.otherWorktree === undefined ? {} : { otherWorktree: action.otherWorktree }),
+            ...(action.writeRoot === undefined ? {} : { writeRoot: action.writeRoot }),
             ...(action.executable === undefined
                 ? {}
                 : { executable: action.executable }),

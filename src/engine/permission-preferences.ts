@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 
 import { isLegacyUnscopedGrant } from "./permission-compat.ts";
 import {
+    isBroadUnknownBashPredicate,
     isPermissionPredicate,
     permissionPredicateMatches,
 } from "./permission-grants.ts";
@@ -66,7 +67,7 @@ export async function addPermissionPreference(
     when: PermissionPredicate,
     path: string = defaultPermissionPreferencesPath(),
 ): Promise<PermissionPreference> {
-    if (!isPermissionPredicate(when)) {
+    if (!isPermissionPredicate(when) || isBroadUnknownBashPredicate(when)) {
         throw new Error(
             "Cannot add a permission preference with an invalid predicate",
         );
@@ -168,7 +169,8 @@ export function applyPermissionPreference(
         return decision;
     }
     const preference = preferences.find((candidate) =>
-        permissionPredicateMatches(candidate.when, decision.action)
+        !isBroadUnknownBashPredicate(candidate.when)
+        && permissionPredicateMatches(candidate.when, decision.action)
     );
     return preference === undefined
         ? decision

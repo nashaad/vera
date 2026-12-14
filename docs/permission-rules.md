@@ -300,6 +300,13 @@ When the call comes from a subagent, when the ask comes from
 Allow once and Don't allow. A subagent's prompt and a classifier denial have
 no line to tell Vera what to do instead.
 
+A bash command Vera cannot identify offers no reusable approval, even when it
+is mixed with a command Vera can identify; you can allow the call once. An old
+grant or saved permission broad enough to match an unidentified bash command
+no longer allows anything, though it remains listed so it can be removed.
+Legacy unscoped `unknown` entries without a tool are still dropped on load.
+Permissions that cannot match such a command remain in effect.
+
 A prompt warns `Deleted files don't go to the Trash.` when the call includes a
 delete action, and `This is outside the repo folder.` when it includes a
 write outside the workspace. A delete outside the workspace alone gets only

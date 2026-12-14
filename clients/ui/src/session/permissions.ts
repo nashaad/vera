@@ -1,6 +1,7 @@
 // A session's approval mode and what it has already allowed, read from `permissions` updates,
 // and the commands that change them.
 
+import { standingPermissionNote } from "../../../shared/standing-permission-note.ts";
 import {
     isSandboxInspection,
     type SandboxInspection,
@@ -9,6 +10,7 @@ import {
 export interface StandingPermission {
     readonly id: string;
     readonly description: string;
+    readonly note?: string;
 }
 
 export interface ApprovalState {
@@ -98,7 +100,9 @@ function standing(value: unknown): readonly StandingPermission[] {
         if (!isRecord(raw)) continue;
         const id = str(raw.id);
         if (id === undefined) continue;
-        entries.push({ id, description: describePredicate(isRecord(raw.when) ? raw.when : {}) });
+        const when = isRecord(raw.when) ? raw.when : {};
+        const note = standingPermissionNote(when);
+        entries.push({ id, description: describePredicate(when), ...(note === undefined ? {} : { note }) });
     }
     return entries;
 }

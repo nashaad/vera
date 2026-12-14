@@ -301,7 +301,7 @@ A folder that has neither `.git` nor `.vera` cannot gain either from a sandboxed
 A custom mode rule can name a website by its host, such as github.com or every subdomain of it.
 An unanswered tool approval expires after 60 seconds and the call is refused; headless runs refuse it immediately. Manual: `docs/permission-rules.md`.
 An approval can allow an action once, switch from ask to Approve for me, or deny the call.
-Remember answers appear only when the action can be remembered, for this chat or every session.
+Remember answers appear only when the action can be remembered, for this chat or every session. A bash command Vera cannot identify offers no reusable approval, even when mixed with identifiable commands; you can allow that call once. An old permission broad enough to match an unidentified bash command no longer allows anything, though entries Vera loads remain listed and removable. Legacy unscoped unknown entries without a tool are still dropped on load.
 An approval card may show a short warning for deletes and for writes outside the repo.
 A web fetch or download grant names the host, so another host still asks; a saved rule naming only the operation matches every host.
 Typing what Vera should do instead (Tab in the terminal, or the card's field on the desktop) refuses the call and passes the text to Vera.

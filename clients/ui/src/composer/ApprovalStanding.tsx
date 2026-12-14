@@ -19,7 +19,10 @@ export function ApprovalStanding({ heading, entries, onRemove }: ApprovalStandin
             <div className="menu-label">{heading}</div>
             {shown.map((entry) => (
                 <div key={entry.id} className="approval-standing-row">
-                    <span className="approval-standing-text">{entry.description}</span>
+                    <span className="approval-standing-text" data-note={entry.note !== undefined}>
+                        {entry.description}
+                        {entry.note === undefined ? null : <span className="approval-standing-note">{entry.note}</span>}
+                    </span>
                     {onRemove === undefined ? null : (
                         <button
                             type="button"

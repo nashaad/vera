@@ -15,6 +15,7 @@ import type {
     PermissionInspection,
     PermissionPredicate,
 } from "../../src/engine/permissions.ts";
+import { standingPermissionNote } from "../shared/standing-permission-note.ts";
 import { TUI_MUTED, TUI_PANEL } from "./state.ts";
 import {
     dialogHeaderNode,
@@ -331,8 +332,7 @@ function rowWidth(renderer: RenderContext): number {
     );
 }
 
-// Breaks after ", " or "/" when one falls in the back half of the line, so a
-// path splits between folders; anything else breaks at the width.
+// Break at spaces or path separators in the back half of the line.
 function wrappedLines(text: string, width: number): readonly string[] {
     const lines: string[] = [];
     let rest = text;
@@ -341,6 +341,7 @@ function wrappedLines(text: string, width: number): readonly string[] {
         const breakAt = Math.max(
             window.lastIndexOf(", ") + 2,
             window.lastIndexOf("/") + 1,
+            window.lastIndexOf(" ") + 1,
         );
         const cut = breakAt > width / 2 ? breakAt : width;
         lines.push(rest.slice(0, cut).trimEnd());
@@ -368,7 +369,9 @@ export function handleTuiPreferencesListScroll(
 }
 
 function formatPredicate(predicate: PermissionPredicate): string {
-    return Object.entries(predicate)
+    const fields = Object.entries(predicate)
         .map(([field, value]) => `${field}=${String(value)}`)
         .join(", ");
+    const note = standingPermissionNote({ ...predicate });
+    return note === undefined ? fields : `${fields}. ${note}`;
 }
