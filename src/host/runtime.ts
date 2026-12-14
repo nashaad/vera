@@ -158,7 +158,7 @@ import {
     applyCatalogScan,
     trackedModels,
 } from "../model/model-availability.ts";
-import { loadPoolFile } from "../model/pool-file-loader.ts";
+import { loadPoolFile, userPoolFilePath } from "../model/pool-file-loader.ts";
 import type { PoolFile } from "../model/pool-file.ts";
 import {
     movePoolModel,
@@ -1518,7 +1518,7 @@ async function startHostRuntime(
             ? await timed("scheduler", () => startSchedulerRuntime(schedulerOptions))
             : new SchedulerRuntime(schedulerOptions);
         const providerGenerations = new Map<string, number>();
-        const providerSignIn = createProviderSignInService({ configPath, cacheDir: cacheDirectory, authStorage });
+        const providerSignIn = createProviderSignInService({ configPath, cacheDir: cacheDirectory, authStorage, poolPath: poolPath ?? userPoolFilePath() });
         setupCatalogConfig = () => {
             const config = currentConfig();
             return config.model === "" ? providerSignIn.setupConfig() ?? config : config;

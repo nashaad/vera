@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAuthStorage } from "../../src/providers/auth-storage.ts";
@@ -9,8 +9,154 @@ import { connectedProviderCatalogs, modelsFromConnectedCatalogs } from "../../sr
 import { findConfiguredProvider } from "../../src/providers/registry.ts";
 import { selectOnboardingModel } from "../../src/providers/select-onboarding-model.ts";
 import { loadOptionalVeraConfig, VERA_CONFIG_SCHEMA_VERSION } from "../../src/config.ts";
+import { describeProviders, MAX_LISTED_ROWS } from "../../src/core-extensions/help/checks.ts";
 
 const declaration = { protocol: "openai-chat" as const, credential: "api_key" as const, base_url: "https://example.invalid/v1" };
+
+test("@core setup is required when Ollama answered but nothing was chosen", () => {
+    withSetupHome(({ service, cacheDir }) => {
+        answeredOllama(cacheDir);
+        expect(service.list().find((provider) => provider.id === "ollama")).toMatchObject({ connected: true, catalog_connected: true, connected_by: "none" });
+        expect(service.needsSetup()).toBe(true);
+    });
+});
+
+interface SetupHome {
+    readonly root: string;
+    readonly service: ReturnType<typeof createProviderSignInService>;
+    readonly auth: ReturnType<typeof createAuthStorage>;
+    readonly cacheDir: string;
+}
+
+function withSetupHome(run: (home: SetupHome) => void): void {
+    const root = mkdtempSync(join(tmpdir(), "vera-provider-setup-"));
+    const cacheDir = join(root, "cache");
+    const auth = createAuthStorage({ path: join(root, "auth.json") });
+    const service = createProviderSignInService({
+        env: {}, configPath: join(root, "config.json"), poolPath: join(root, "pool.json"), cacheDir, authStorage: auth,
+    });
+    try { run({ root, service, auth, cacheDir }); }
+    finally { rmSync(root, { recursive: true, force: true }); }
+}
+
+function answeredOllama(cacheDir: string): void {
+    writeProviderCatalogSnapshot({ schema_version: 2, provider: "ollama", models: [{ id: "crow", label: "Crow", levels: [] }] }, { cacheDir });
+}
+
+test("provider help does not claim an answered Ollama is disconnected", () => {
+    withSetupHome(({ service, cacheDir }) => {
+        answeredOllama(cacheDir);
+        const ollama = service.list().find((provider) => provider.id === "ollama")!;
+        const disconnected = { ...ollama, connected: false, catalog_connected: false };
+        expect(describeProviders({ needsSetup: service.needsSetup(), providers: [ollama] })).toBe(`${ollama.name} (ollama): connected`);
+        expect(describeProviders({ needsSetup: true, providers: [disconnected] })).toStartWith("No provider is connected yet.\n");
+        expect(describeProviders({ needsSetup: true, providers: [...Array(MAX_LISTED_ROWS).fill(disconnected), ollama] })).not.toContain("No provider is connected yet.");
+    });
+});
+
+test("setup assumes no kept models without a pool path", () => {
+    withSetupHome(({ root, auth, cacheDir }) => {
+        answeredOllama(cacheDir);
+        writeFileSync(join(root, "pool.json"), JSON.stringify({ models: { "ollama/crow": { added: true } } }));
+        const service = createProviderSignInService({ env: {}, configPath: join(root, "config.json"), cacheDir, authStorage: auth });
+        expect(service.needsSetup()).toBe(true);
+    });
+});
+
+test("setup without a pool path preserves other provider decisions", () => {
+    withSetupHome(({ root, auth, cacheDir }) => {
+        const service = createProviderSignInService({ env: {}, configPath: join(root, "config.json"), cacheDir, authStorage: auth });
+        expect(service.needsSetup()).toBe(true);
+        writeFileSync(join(root, "config.json"), JSON.stringify({ schema_version: 1, model: "crow", providers: {
+            crow: { protocol: "openai-chat", credential: "none", base_url: "https://crow.example/v1" },
+        } }));
+        expect(service.needsSetup()).toBe(false);
+        writeFileSync(join(root, "config.json"), JSON.stringify({ schema_version: 1, model: "crow", provider_endpoints: { ollama: "https://crow.example/v1" } }));
+        expect(service.needsSetup()).toBe(false);
+        writeFileSync(join(root, "config.json"), JSON.stringify({ schema_version: 1, model: "crow" }));
+        auth.setCredential("openrouter", { type: "api_key", key: "test-key" });
+        expect(service.needsSetup()).toBe(false);
+    });
+});
+
+test("setup is satisfied when Ollama is the default", () => {
+    withSetupHome(({ root, service, cacheDir }) => {
+        answeredOllama(cacheDir);
+        writeFileSync(join(root, "config.json"), JSON.stringify({ schema_version: 1, provider: "ollama", model: "crow" }));
+        expect(service.needsSetup()).toBe(false);
+    });
+});
+
+test("setup is satisfied by a kept Ollama model", () => {
+    withSetupHome(({ root, service, cacheDir }) => {
+        answeredOllama(cacheDir);
+        writeFileSync(join(root, "pool.json"), JSON.stringify({ models: { "ollama/crow": { added: true } } }));
+        expect(service.needsSetup()).toBe(false);
+    });
+});
+
+test("setup ignores unkept and other providers' pool entries", () => {
+    withSetupHome(({ root, service, cacheDir }) => {
+        answeredOllama(cacheDir);
+        writeFileSync(join(root, "pool.json"), JSON.stringify({ models: { "ollama/crow": { added: false }, "other/crow": { added: true } } }));
+        expect(service.needsSetup()).toBe(true);
+    });
+});
+
+test("setup ignores project pool choices", () => {
+    withSetupHome(({ root, service, cacheDir }) => {
+        answeredOllama(cacheDir);
+        mkdirSync(join(root, "project", ".vera"), { recursive: true });
+        writeFileSync(join(root, "project", ".vera", "pool.json"), JSON.stringify({ models: { "ollama/crow": { added: true } } }));
+        expect(service.needsSetup()).toBe(true);
+    });
+});
+
+test("setup sees pool choices made after the first check", () => {
+    withSetupHome(({ root, service, cacheDir }) => {
+        answeredOllama(cacheDir);
+        expect(service.needsSetup()).toBe(true);
+        writeFileSync(join(root, "pool.json"), JSON.stringify({ models: { "ollama/crow": { added: true } } }));
+        expect(service.needsSetup()).toBe(false);
+    });
+});
+
+test("setup is satisfied when the pool cannot be parsed", () => {
+    withSetupHome(({ root, service, cacheDir }) => {
+        answeredOllama(cacheDir);
+        writeFileSync(join(root, "pool.json"), "{");
+        expect(service.needsSetup()).toBe(false);
+    });
+});
+
+test("setup is satisfied by a custom keyless provider", () => {
+    withSetupHome(({ root, service }) => {
+        writeFileSync(join(root, "config.json"), JSON.stringify({ schema_version: 1, model: "crow", providers: {
+            crow: { protocol: "openai-chat", credential: "none", base_url: "https://crow.example/v1" },
+        } }));
+        expect(service.needsSetup()).toBe(false);
+    });
+});
+
+test("setup is satisfied by an overridden Ollama endpoint", () => {
+    withSetupHome(({ root, service }) => {
+        writeFileSync(join(root, "config.json"), JSON.stringify({ schema_version: 1, model: "crow", provider_endpoints: { ollama: "https://crow.example/v1" } }));
+        expect(service.needsSetup()).toBe(false);
+    });
+});
+
+test("setup is satisfied by a provider with a key", () => {
+    withSetupHome(({ service, auth }) => {
+        auth.setCredential("openrouter", { type: "api_key", key: "test-key" });
+        expect(service.needsSetup()).toBe(false);
+    });
+});
+
+test("setup is required when no provider is connected", () => {
+    withSetupHome(({ service }) => {
+        expect(service.needsSetup()).toBe(true);
+    });
+});
 
 test("sign-in refuses empty keys, bad endpoints and unknown providers", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-provider-service-"));

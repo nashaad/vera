@@ -1680,12 +1680,13 @@ Select an available provider or `Custom provider` to connect with a key or
 browser sign-in. Choose a model and select `Check and use` to check it and make
 it the default. Escape and the back arrow return to the previous setup screen,
 or close setup from the provider list. The same window opens on first run when
-no provider is connected, and from the Models browser. On first run, when the
-picks offer Quick tasks and Best for hard problems roles, a successful check
-also sets snappy and eco to the Quick tasks pick and extra to the Best for hard
-problems pick, leaving tiers that are already set alone. Outrider guided setup
-remains in the terminal. Fallback after failures is not available from the
-window.
+no provider is connected, or when only shipped local providers are connected and
+none is the home's default or has a kept model. It also opens from the Models
+browser. On first run, when the picks offer Quick tasks and Best for hard
+problems roles, a successful check also sets snappy and eco to the Quick tasks
+pick and extra to the Best for hard problems pick, leaving tiers that are
+already set alone. Outrider guided setup remains in the terminal. Fallback
+after failures is not available from the window.
 
 ## Session tools
 

@@ -1,4 +1,4 @@
-import { connectedProviderCatalogs } from "./catalog-state.ts";
+import { connectedProviderCatalogs, isShippedLocalEndpoint } from "./catalog-state.ts";
 import { defaultVeraConfigPath, type VeraConfig } from "../config.ts";
 import { loadEffectiveVeraConfig, loadOptionalSetupAwareVeraConfig as loadOptionalVeraConfig } from "../config/effective.ts";
 import { fileReadStamp } from "../store/read-cache.ts";
@@ -6,6 +6,8 @@ import { createAuthStorage, hasMatchingCredential, type AuthStorage } from "./au
 import { declarationProtocolFor, type ProviderDeclarationProtocol } from "./definitions.ts";
 import { writeProviderCatalogSnapshot } from "../model/catalog-cache.ts";
 import type { ProviderCatalog } from "../model/catalog-shape.ts";
+import { loadPoolFile } from "../model/pool-file-loader.ts";
+import { isCuratedPoolEntry, issueSeverity, providerOf } from "../model/pool-file.ts";
 import { loginOpenAICodex } from "./openai-codex-oauth.ts";
 import { isSafeProviderId } from "./provider-id.ts";
 import { providerEndpointError } from "./read-model-catalog.ts";
@@ -30,6 +32,7 @@ export interface ProviderSignInStatus {
 export interface ProviderSignInOptions {
     readonly configPath?: string;
     readonly cacheDir?: string;
+    readonly poolPath?: string;
     readonly authStorage?: AuthStorage;
     readonly env?: Readonly<Record<string, string | undefined>>;
     readonly login?: typeof loginOpenAICodex;
@@ -144,7 +147,7 @@ export function createProviderSignInService(options: ProviderSignInOptions = {})
             writeProviderCatalogSnapshot(candidate.catalog, { cacheDir: options.cacheDir });
             if (draft === candidate) draft = undefined;
         },
-        needsSetup: () => providerSetupRequired(loadEffectiveVeraConfig({ path })?.config, { authStorage: auth, cacheDir: options.cacheDir, env: options.env }),
+        needsSetup: () => providerSetupRequired(loadEffectiveVeraConfig({ path })?.config, { authStorage: auth, cacheDir: options.cacheDir, env: options.env, poolPath: options.poolPath }),
         async save(input) {
             if (!isSafeProviderId(input.id) || input.id.length > 128) throw new Error("Invalid provider name");
             const provider = findConfiguredProvider(input.id, setupConfig());
@@ -213,8 +216,23 @@ function safeEndpoint(value: string | undefined): string | undefined {
 }
 
 export function providerSetupRequired(
-    config: (Pick<VeraConfig, "providers" | "provider_endpoints"> & Partial<Pick<VeraConfig, "model">>) | undefined,
-    options: Parameters<typeof connectedProviderCatalogs>[1] = {},
+    config: (Pick<VeraConfig, "providers" | "provider_endpoints"> & Partial<Pick<VeraConfig, "model" | "provider">>) | undefined,
+    options: Parameters<typeof connectedProviderCatalogs>[1] & { readonly poolPath?: string } = {},
 ): boolean {
-    return config?.model === "" || connectedProviderCatalogs(config, options).length === 0;
+    if (config?.model === "") return true;
+    const connected = connectedProviderCatalogs(config, options);
+    if (connected.length === 0) return true;
+    const descriptors = configuredProviders(config);
+    if (connected.some(({ id }) => {
+        const descriptor = descriptors.find((provider) => provider.id === id);
+        return descriptor === undefined || !isShippedLocalEndpoint(descriptor) || config?.provider === id;
+    })) return false;
+    if (options.poolPath === undefined) return true;
+    const pool = loadPoolFile({ userPath: options.poolPath });
+    if (pool.issues.some((issue) => issueSeverity(issue) === "error")) return false;
+    const ids = new Set(connected.map((provider) => provider.id));
+    return !Object.entries(pool.user.models).some(([id, entry]) => {
+        const provider = providerOf(id);
+        return provider !== undefined && ids.has(provider) && isCuratedPoolEntry(entry);
+    });
 }

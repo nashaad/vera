@@ -7,13 +7,18 @@ import type { SuggestedModel } from "../model/supported-models.ts";
 import type { ProviderCatalog } from "../model/catalog-shape.ts";
 import { catalogMatchesEndpoint } from "./catalog-endpoint.ts";
 import { providerEnabled } from "./provider-enabled.ts";
-import { configuredProviders, isProviderConnected, type ProviderConnectionOptions } from "./registry.ts";
+import { configuredProviders, isProviderConnected, type ProviderConnectionOptions, type ProviderDescriptor } from "./registry.ts";
 
 export interface ProviderCatalogState {
     readonly id: string;
     readonly label: string;
     readonly refreshedAt?: string;
     readonly lastAttempt?: CatalogRefreshAttempt;
+}
+
+export function isShippedLocalEndpoint(provider: ProviderDescriptor): boolean {
+    return (provider.credential === "none" || provider.credential === "api_key_optional")
+        && !provider.custom && !provider.endpointOverridden;
 }
 
 const connectionCache = createReadCache<readonly ProviderCatalogState[]>(1);
@@ -36,8 +41,7 @@ export function connectedProviderCatalogs(config: Pick<VeraConfig, "providers" |
         const snapshot = snapshots[index];
         const candidate = records[index];
         const record = candidate?.scope === catalogRefreshScope(provider) ? candidate : undefined;
-        if ((provider.credential === "none" || provider.credential === "api_key_optional")
-            && !provider.custom && !provider.endpointOverridden && snapshot === undefined) return [];
+        if (isShippedLocalEndpoint(provider) && snapshot === undefined) return [];
         const refreshedAt = snapshot === undefined ? undefined : snapshot.fetched_at ?? record?.lastSuccessAt;
         const lastAttempt = record === undefined ? undefined : {
             at: record.at, outcome: record.outcome, hasSavedList: snapshot !== undefined && record.hasSavedList,

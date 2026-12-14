@@ -14,7 +14,7 @@ import type { ModelAssignmentId, ModelAssignmentRow } from "../../../src/config/
 import { addedModel, assignModelToAll, assignmentRefusal, assignmentRows, modelRefusal, needsFavorite, writeAssignmentEdit, type AssignmentEdit, type EditedAssignment } from "../../../src/model/assignment-edits.ts";
 import type { ReasoningLevel, ReasoningLevelId } from "../../../src/model/catalog-shape.ts";
 import { levelsForModel } from "../../../src/model/catalog-view.ts";
-import { loadPoolFile } from "../../../src/model/pool-file-loader.ts";
+import { loadPoolFile, userPoolFilePath } from "../../../src/model/pool-file-loader.ts";
 import { openGate, providerAnswerLabel, type OnboardingInput } from "../../../src/providers/onboarding.ts";
 import { configuredProviders, findConfiguredProvider, isProviderConnected, setupProviders, type ProviderDescriptor } from "../../../src/providers/registry.ts";
 import { openFileInEditor, veraConfigPath } from "../../editor.ts";
@@ -678,6 +678,7 @@ export function homeNeedsProvider(rt: TuiRuntime): boolean {
     try {
         return providerSetupRequired(loadOptionalVeraConfig(), {
             authStorage: rt.authStorage ?? rt.dependencies.authStorage ?? createAuthStorage(),
+            poolPath: userPoolFilePath(),
         });
     } catch {
         return false;

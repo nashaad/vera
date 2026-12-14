@@ -17,7 +17,7 @@ export function describeProviders(answer: ProviderListAnswer): string {
             ? `connected${HOW_CONNECTED[provider.connected_by ?? "none"]}`
             : "not connected"}`);
     return [
-        ...(answer.needsSetup ? ["No provider is connected yet."] : []),
+        ...(answer.needsSetup && !answer.providers.some((provider) => provider.connected) ? ["No provider is connected yet."] : []),
         ...rows,
         ...(answer.providers.length > MAX_LISTED_ROWS
             ? [`${answer.providers.length - MAX_LISTED_ROWS} more are not listed.`]
