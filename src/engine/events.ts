@@ -232,9 +232,12 @@ export interface UiResponseEvent {
     readonly response: UiResponse;
 }
 
+export type ToolApprovalDenyCause = "timeout" | "cancelled" | "no_client";
+
 export interface UiRequestClosedEvent {
     readonly type: "ui_request_closed";
     readonly requestId: string;
+    readonly cause?: ToolApprovalDenyCause;
 }
 
 export interface ModelSettingsChangedEvent {

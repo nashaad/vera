@@ -36,7 +36,7 @@ import type { ModelReasoningEffort, StopCause } from "../model/types.ts";
 import type { SuggestedModel } from "../model/supported-models.ts";
 import { admittedEffortIds, availableModelsWithLevels, knownReasoningEfforts, type PooledModel } from "../model/catalog-view.ts";
 import { projectTranscript } from "../engine/protocol.ts";
-import type { AgentInboxEffect, AgentSendEffect, AppliedToolEffectOutput, ApplyCommittedToolEffect, ApplyToolEffect, CloseSubagentEffect, MessageSubagentEffect, NotifyParentEffect, RegisteredTool, SpawnAsyncSubagentEffect, ToolEffectContext, ToolOutput } from "../tools/types.ts";
+import type { AgentInboxEffect, AgentSendEffect, AppliedToolEffectOutput, ApplyCommittedToolEffect, ApplyToolEffect, CloseSubagentEffect, MessageSubagentEffect, NotifyParentEffect, RegisteredTool, SpawnAsyncSubagentEffect, ToolEffect, ToolEffectContext, ToolOutput } from "../tools/types.ts";
 import { toolOpenToAgent } from "../tools/agent-scope.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
 import { SessionStore, defaultSessionPath, type SessionDeliveryEntry, type SessionSettingOrigin } from "../store/session-store.ts";
@@ -102,6 +102,12 @@ import { SessionLimitMeter } from "./session-limits.ts";
 import type { SessionLimits } from "../store/session-limits.ts";
 import { chargeParent } from "./agent-registry/subagent-endpoint.ts";
 import { mediateReviewDecision } from "./review-decision-mediation.ts";
+import { localReadSubagent } from "./agent-registry/read-subagent.ts";
+import { localListSubagents, subagentListLimit } from "./agent-registry/list-subagents.ts";
+import { localInterruptSubagent } from "./agent-registry/interrupt-subagent.ts";
+import { localAnswerSubagentApproval } from "./agent-registry/answer-subagent-approval.ts";
+import { ChildQuestionRouting } from "./agent-registry/child-question-routing.ts";
+import { localAskParent, localAnswerSubagent } from "./agent-registry/child-question-effect.ts";
 
 // A worker that does not confirm the cut in time keeps running; the cut reports it as failed.
 const STOP_CUT_ACK_TIMEOUT_MS = 2000;
@@ -125,6 +131,7 @@ export class AgentRegistry {
     markProjectReportCarried: ((carried: ProjectReportCarried) => Promise<void>) | undefined;
     shouldWakeStoredDelivery: ((id: string, delivery: SessionDeliveryEntry) => boolean) | undefined;
     readonly agents = new Map<string, RegisteredAgentEntry>();
+    readonly childQuestions = new ChildQuestionRouting(this);
     readonly startingIds = new Set<string>();
     readonly trashingIds = new Set<string>();
     // Subset of trashingIds: the same gates apply, with a message that says a move is under way.
@@ -967,6 +974,39 @@ export class AgentRegistry {
         });
     }
 
+    toolEffectsFor(kind: RegisteredAgentKind): readonly ToolEffect["type"][] {
+        if (kind === "interactive") {
+            return [
+                "spawn_subagent",
+                "spawn_async_subagent",
+                "message_subagent",
+                "read_subagent",
+                "list_subagents",
+                "interrupt_subagent",
+                "answer_subagent",
+                "close_subagent",
+                "pool_add",
+                "agent_roster",
+                "start_thread",
+                "message_thread",
+                "read_thread",
+                "thread_status",
+                "close_thread",
+                "report_thread",
+                "read_description",
+                "write_description",
+                ...(this.options.inboxDelivery === undefined
+                    ? []
+                    : ["agent_send" as const, "agent_inbox" as const]),
+            ];
+        }
+        return [
+            "notify_parent",
+            "agent_roster",
+            ...(kind === "background" ? ["ask_parent" as const] : []),
+        ];
+    }
+
     async start(
         store: SessionStore,
         kind: RegisteredAgentKind,
@@ -1377,14 +1417,14 @@ export class AgentRegistry {
                     context,
                     signal,
                 ),
-            relayToolApproval: (update, sourceAgentId, sourceTask, signal) =>
-                this.relayChildToolApproval(
+            relayToolApproval: async (update, sourceAgentId, sourceTask, signal) =>
+                (await this.relayChildToolApproval(
                     entry,
                     update,
                     sourceAgentId,
                     sourceTask,
                     signal,
-                ),
+                )).decision,
             ...(this.options.modelFallback === undefined
                 ? {}
                 : { modelFallback: this.options.modelFallback }),
@@ -1452,6 +1492,40 @@ export class AgentRegistry {
                     signal,
                 );
             }
+            if (effect.type === "list_subagents") {
+                if (subagentListLimit(effect) === undefined) {
+                    return Promise.resolve({ kind: "output", isError: true, output: JSON.stringify({ error: "invalid_page" }) });
+                }
+                const page = this.subagentSessions?.listSubagents(agent.id, effect)
+                    ?? localListSubagents(this, agent.id, effect);
+                return page.then((result) => ({
+                    kind: "output" as const, isError: false,
+                    output: JSON.stringify({
+                        children: result.children.map(({ resident: _resident, ...row }) => row),
+                        total: result.total,
+                        next_cursor: result.nextCursor,
+                    }),
+                }));
+            }
+            if (effect.type === "read_subagent") {
+                return this.subagentSessions?.readSubagent(agent.id, effect)
+                    ?? localReadSubagent(this, agent.id, effect);
+            }
+            if (effect.type === "interrupt_subagent") {
+                return this.subagentSessions?.interruptSubagent(agent.id, effect)
+                    ?? localInterruptSubagent(this, agent.id, effect);
+            }
+            if (effect.type === "ask_parent") {
+                return localAskParent(this, agent.id, effect, signal);
+            }
+            if (effect.type === "answer_subagent") {
+                return this.subagentSessions?.answerSubagent(agent.id, effect)
+                    ?? localAnswerSubagent(this, agent.id, effect);
+            }
+            if (effect.type === "answer_subagent_approval") {
+                return this.subagentSessions?.answerSubagentApproval(agent.id, effect)
+                    ?? localAnswerSubagentApproval(this, agent.id, effect);
+            }
             if (effect.type === "message_subagent") {
                 return this.messageSubagent(store, effect);
             }
@@ -1505,27 +1579,7 @@ export class AgentRegistry {
                 approvalMode: entry.approvalMode,
                 toolEnv: entry.identity?.env ?? {},
                 instructionRoot,
-                enabledToolEffects: kind === "interactive"
-                    ? [
-                        "spawn_subagent",
-                        "spawn_async_subagent",
-                        "message_subagent",
-                        "close_subagent",
-                        "pool_add",
-                        "agent_roster",
-                        "start_thread",
-                        "message_thread",
-                        "read_thread",
-                        "thread_status",
-                        "close_thread",
-                        "report_thread",
-                        "read_description",
-                        "write_description",
-                        ...(this.options.inboxDelivery === undefined
-                            ? []
-                            : ["agent_send" as const, "agent_inbox" as const]),
-                    ]
-                    : ["notify_parent", "agent_roster"],
+                enabledToolEffects: this.toolEffectsFor(kind),
                 enableUserInteraction: kind === "interactive",
                 offerTools: startupProfile !== "prompt_only",
                 loadOptionalContext: startupProfile === "default",
@@ -1558,8 +1612,8 @@ export class AgentRegistry {
                         ? Promise.resolve({ behavior: "deny" as const, reason: "" })
                         : inbound.requestToolApproval(call, reason, options);
                 },
-                relayToolApproval: (update, sourceAgentId, sourceTask, signal) =>
-                    this.relayChildToolApproval(entry, update, sourceAgentId, sourceTask, signal),
+                relayToolApproval: async (update, sourceAgentId, sourceTask, signal) =>
+                    (await this.relayChildToolApproval(entry, update, sourceAgentId, sourceTask, signal)).decision,
                 ...(this.options.reviewLog === undefined
                     ? {}
                     : { reviewLog: this.options.reviewLog }),
@@ -2109,8 +2163,17 @@ export class AgentRegistry {
         sourceAgentId: string,
         sourceTask: string,
         signal?: AbortSignal,
-    ): Promise<"allow_once" | "deny"> {
-        return registrySubagent.relayChildToolApproval(this, parent, update, sourceAgentId, sourceTask, signal);
+        timeoutMs?: number,
+    ): Promise<registrySubagent.ChildApprovalRelayOutcome> {
+        return registrySubagent.relayChildToolApproval(
+            this,
+            parent,
+            update,
+            sourceAgentId,
+            sourceTask,
+            signal,
+            timeoutMs,
+        );
     }
 
     trackDelivery(task: Promise<void>): void {

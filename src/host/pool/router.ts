@@ -17,9 +17,10 @@ import type { PeerCaller, PeerRosterEntry, PeerSessionServices } from "../agent-
 import type { AgentSendEffect, ToolOutput } from "../../tools/types.ts";
 import type { BranchSyncDelta, BranchSyncOutcome, BranchSyncPrepared, ProjectContextRequest } from "../agent-registry/context-sync.ts";
 import type { SessionImportOutcome, ImportableSessionListing } from "../session-import-service.ts";
-import type { ParentDeliveryOutcome, SubagentAdmission, SubagentSessionServices } from "../agent-registry/subagent-services.ts";
+import type { ChildApprovalRelayOutcome, ChildToolApprovalSettlement, ParentDeliveryOutcome, SubagentAdmission, SubagentSessionServices } from "../agent-registry/subagent-services.ts";
 import { readSessionSnapshot, type PendingDelivery } from "../../store/session-store.ts";
-import type { MessageSubagentEffect } from "../../tools/types.ts";
+import type { AnswerSubagentEffect, AnswerSubagentApprovalEffect, InterruptSubagentEffect, ListSubagentsEffect, MessageSubagentEffect, ReadSubagentEffect } from "../../tools/types.ts";
+import { subagentListLimit, subagentPage, type SubagentListPage, type SubagentListRow } from "../agent-registry/list-subagents.ts";
 import type { ToolApprovalUiRequestUpdate } from "../../engine/protocol.ts";
 import type { StopWaitTarget } from "../stop-when-idle.ts";
 import type { AttachmentTreeReader } from "../attachment-coordinator.ts";
@@ -282,6 +283,13 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
         };
     }
 
+    // Open on this worker, with no open, close, trash or move of it under way.
+    isSettledOn(owner: WorkerOwner, id: string): boolean {
+        const location = this.cachedLocation(id);
+        return location?.type === "agent_location" && location.worker_id === owner
+            && this.recoveryOpens.get(id)?.opening !== true;
+    }
+
     create(options: Pick<CreateRegisteredAgentOptions,
         "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title" | "projectRole" | "model" | "effort" | "unattended" | "limits">): Promise<RoutedSession> {
         return this.serial(async () => {
@@ -495,6 +503,11 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
     }
 
     socketFor(from: SessionOwner, id: string): Promise<string | undefined> {
+        // The queue is held while any session opens, so a session already open must not wait in it.
+        const cached = this.cachedLocation(id);
+        if (cached?.type === "agent_location") {
+            return Promise.resolve(cached.worker_id === from ? undefined : cached.socket_path);
+        }
         return this.serial(async () => {
             const owner = await this.resolvedOwner(id) ?? this.hashOwner(id);
             if (owner !== "host" && !this.worker(owner).ready()) throw new UserFacingError("The session process is unavailable.");
@@ -604,6 +617,57 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
         return this.relatedOperation(parentId, effect.subagentId, (endpoint) => endpoint.messageSubagent(parentId, effect));
     }
 
+    answerSubagent(parentId: string, effect: AnswerSubagentEffect): Promise<ToolOutput> {
+        return this.relatedOperation(parentId, effect.subagentId, (endpoint) => endpoint.answerSubagent(parentId, effect), false, true);
+    }
+
+    readSubagent(parentId: string, effect: ReadSubagentEffect): Promise<ToolOutput> {
+        return this.relatedOperation(parentId, effect.subagentId, (endpoint) => endpoint.readSubagent(parentId, effect), false, true);
+    }
+
+    async listSubagents(parentId: string, effect: ListSubagentsEffect): Promise<SubagentListPage> {
+        const limit = subagentListLimit(effect);
+        if (limit === undefined) throw new Error("Invalid subagent listing cursor or limit");
+        this.requireAllWorkers();
+        const sources = await Promise.all([...this.endpoints.values()].map(async (endpoint) => ({
+            endpoint,
+            page: await endpoint.listSubagents(parentId, { type: "list_subagents", limit: 40 }),
+            index: 0,
+        })));
+        const rows: SubagentListRow[] = [];
+        let total = 0;
+        while (true) {
+            for (const source of sources) {
+                if (source.index >= source.page.children.length && source.page.nextCursor !== null) {
+                    source.page = await source.endpoint.listSubagents(parentId, {
+                        type: "list_subagents", limit: 40, cursor: source.page.nextCursor,
+                    });
+                    source.index = 0;
+                }
+            }
+            let id: string | undefined;
+            for (const source of sources) {
+                const candidate = source.page.children[source.index];
+                if (candidate !== undefined && (id === undefined || candidate.id < id)) id = candidate.id;
+            }
+            if (id === undefined) break;
+            let selected: SubagentListRow | undefined;
+            for (const source of sources) {
+                const candidate = source.page.children[source.index];
+                if (candidate?.id !== id) continue;
+                if (selected === undefined || (candidate.resident && !selected.resident)) selected = candidate;
+                source.index += 1;
+            }
+            total += 1;
+            if ((effect.cursor === undefined || id > effect.cursor) && rows.length <= limit) rows.push(selected!);
+        }
+        return subagentPage(rows, limit, total);
+    }
+
+    interruptSubagent(parentId: string, effect: InterruptSubagentEffect): Promise<ToolOutput> {
+        return this.relatedOperation(parentId, effect.subagentId, (endpoint) => endpoint.interruptSubagent(parentId, effect), false, true);
+    }
+
     async closeSubagent(callerId: string, targetId: string): Promise<CloseAgentOutcome> {
         return this.relatedOperation(callerId, targetId, async (endpoint) => {
             const sessions = await this.allResidents();
@@ -647,8 +711,24 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
         return this.relatedOperation(delivery.sourceAgentId, parentId, (endpoint) => endpoint.completionFailure(parentId, delivery));
     }
 
-    childApproval(parentId: string, update: ToolApprovalUiRequestUpdate, childId: string, task: string): Promise<"allow_once" | "deny"> {
-        return this.relatedOperation(childId, parentId, (endpoint) => endpoint.childApproval(parentId, update, childId, task));
+    answerSubagentApproval(parentId: string, effect: AnswerSubagentApprovalEffect): Promise<ToolOutput> {
+        return this.extensionOperation(parentId, (endpoint) => endpoint.answerSubagentApproval(parentId, effect), false);
+    }
+
+    async settleChildToolApproval(parentId: string, childId: string, input: ChildToolApprovalSettlement): Promise<boolean> {
+        const owner = this.residents.get(childId);
+        if (owner === undefined) {
+            const matches = (await this.allResidents()).filter((entry) => entry.session.id === childId);
+            if (matches.length > 1) throw new Error("Session is resident on multiple hosts");
+            if (matches[0] === undefined) return false;
+            return this.endpoint(matches[0].owner).settleChildToolApproval(parentId, childId, input);
+        }
+        if (owner !== "host" && !this.worker(owner).ready()) throw new Error("The session process is unavailable.");
+        return this.endpoint(owner).settleChildToolApproval(parentId, childId, input);
+    }
+
+    childApproval(parentId: string, update: ToolApprovalUiRequestUpdate, childId: string, task: string, signal?: AbortSignal): Promise<ChildApprovalRelayOutcome> {
+        return this.relatedOperation(childId, parentId, (endpoint) => endpoint.childApproval(parentId, update, childId, task, signal));
     }
 
     async parentClosing(parentId: string): Promise<boolean> {

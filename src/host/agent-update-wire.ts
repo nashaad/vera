@@ -378,7 +378,10 @@ function parseKnownAgentUpdate(
             : undefined;
     }
     if (update.type === "ui_request_closed") {
-        return typeof update.requestId === "string" ? value as AgentUpdate : undefined;
+        return typeof update.requestId === "string"
+                && (update.cause === undefined || isToolApprovalDenyCause(update.cause))
+            ? value as AgentUpdate
+            : undefined;
     }
     if (update.type === "model_settings") {
         return typeof update.requestId === "string"
@@ -1308,6 +1311,10 @@ function isSequence(value: unknown): value is number {
 
 function isPositiveInteger(value: unknown): value is number {
     return Number.isSafeInteger(value) && (value as number) > 0;
+}
+
+function isToolApprovalDenyCause(value: unknown): boolean {
+    return value === "timeout" || value === "cancelled" || value === "no_client";
 }
 
 function isProviderFailureKind(value: unknown): boolean {

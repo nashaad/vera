@@ -375,7 +375,7 @@ export async function startControlledWorker(
             onRosterChanged: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
             listBackgroundAgents: () => summaries,
             readWorkIndex: () => workIndex,
-            findAgent: async (id) => await peer.request<boolean>("host.findWorker", [id])
+            findAgent: async (id) => await peer.request<boolean>("host.findWorker", [id, host.registry.find(id) !== undefined])
                 ? host.registry.find(id) : undefined,
             branchAgent: async (request) => {
                 if (!await router.beginBranch(hello.id as `w${number}`, request.sourceId)) return undefined;

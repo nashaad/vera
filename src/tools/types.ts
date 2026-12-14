@@ -67,6 +67,48 @@ export interface MessageSubagentEffect {
     readonly message: string;
 }
 
+export interface ListSubagentsEffect {
+    readonly type: "list_subagents";
+    readonly cursor?: string;
+    readonly limit?: number;
+}
+
+export interface ReadSubagentEffect {
+    readonly type: "read_subagent";
+    readonly subagentId: string;
+    /** Encoded history cursor from a previous `history.next`. */
+    readonly cursor?: string;
+    readonly limit?: number;
+    readonly requestsOffset?: number;
+    readonly requestId?: string;
+    readonly requestOffset?: number;
+}
+
+export interface InterruptSubagentEffect {
+    readonly type: "interrupt_subagent";
+    readonly subagentId: string;
+}
+
+export interface AnswerSubagentApprovalEffect {
+    readonly type: "answer_subagent_approval";
+    readonly subagentId: string;
+    readonly requestId: string;
+    readonly decision: "allow_once" | "deny";
+    readonly reason?: string;
+}
+
+export interface AskParentEffect {
+    readonly type: "ask_parent";
+    readonly question: string;
+}
+
+export interface AnswerSubagentEffect {
+    readonly type: "answer_subagent";
+    readonly subagentId: string;
+    readonly requestId: string;
+    readonly answer: string;
+}
+
 export interface CloseSubagentEffect {
     readonly type: "close_subagent";
     readonly subagentId: string;
@@ -178,6 +220,12 @@ export type ToolEffect =
     | SpawnSubagentEffect
     | SpawnAsyncSubagentEffect
     | MessageSubagentEffect
+    | ReadSubagentEffect
+    | ListSubagentsEffect
+    | InterruptSubagentEffect
+    | AnswerSubagentApprovalEffect
+    | AskParentEffect
+    | AnswerSubagentEffect
     | CloseSubagentEffect
     | NotifyParentEffect
     | PoolAddEffect
@@ -275,6 +323,8 @@ export interface RegisteredTool {
     readonly invocation?: "top_level";
     /** Agents that may be offered and run this tool. Absent means every agent. */
     readonly agents?: readonly string[];
+    /** Offered only when the session may also run one of these tools. */
+    readonly requiresTools?: readonly string[];
     readonly parallel?: boolean;
     readonly effectType?: ToolEffect["type"];
     /** A deliberately recognized permission operation for this whole tool. */

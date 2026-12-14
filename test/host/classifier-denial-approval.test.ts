@@ -216,7 +216,7 @@ for (const worker of [false, true]) {
             }
             const entry = registry.agents.get("crow");
             if (entry === undefined) throw new Error("Expected the parent session");
-            const pending: Promise<"allow_once" | "deny">[] = [];
+            const pending: Promise<{ decision: "allow_once" | "deny" }>[] = [];
             const childRequestIds: string[] = [];
             for (let index = 0; index < 15; index += 1) {
                 pending.push(registry.relayChildToolApproval(
@@ -243,13 +243,13 @@ for (const worker of [false, true]) {
             expect(await Promise.race([
                 overflow,
                 Bun.sleep(2_000).then(() => "timed_out" as const),
-            ])).toBe("deny");
+            ])).toEqual({ decision: "deny", timedOut: false });
             attachment.send({
                 type: "ui_response",
                 requestId: childRequestIds.shift()!,
                 response: { type: "tool_approval", decision: "deny" },
             });
-            expect(await pending[0]).toBe("deny");
+            expect((await pending[0]!).decision).toBe("deny");
             const replacement = registry.relayChildToolApproval(
                 entry, rootRequest, "child-replacement", "Inspect the hold", abort.signal,
             );
@@ -266,7 +266,7 @@ for (const worker of [false, true]) {
                 requestId: replacementRequest.requestId,
                 response: { type: "tool_approval", decision: "deny" },
             });
-            expect(await replacement).toBe("deny");
+            expect((await replacement).decision).toBe("deny");
             for (const requestId of childRequestIds) {
                 attachment.send({
                     type: "ui_response",

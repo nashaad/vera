@@ -464,6 +464,8 @@ export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies
                     if (method === "host.findWorker" && typeof args[0] === "string") {
                         if (recoveryPending()) throw new Error("The session processes are starting.");
                         const id = args[0];
+                        // The worker's word that it holds the session open; find() would queue behind every other open.
+                        if (args[1] === true && routed.router.isSettledOn(slot.id, id)) return true;
                         await routed.router.waitForImports();
                         return await routed.reserveAgent(id, async (reserved, path) => {
                             if (!await routed.router.find(slot.id, id, reserved, path)) return false;

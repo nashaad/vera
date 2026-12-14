@@ -3,6 +3,7 @@ import { createInProcessChannel } from "../../engine/message-channel.ts";
 import { runHeadlessLoop } from "../../engine/run-turn.ts";
 import { sessionScratchDir } from "../../session-scratch.ts";
 import type { InboundCommandRouter } from "../../engine/inbound-command-router.ts";
+import { isChildToolApprovalSettlement } from "../agent-registry/subagent-services.ts";
 import type { ModelRequestEvent } from "../../engine/events.ts";
 import type { ManagedProcessRegistry } from "../../tools/process-runtime.ts";
 import { clearCutHaltWhenIdle } from "../cut-release.ts";
@@ -63,7 +64,17 @@ export async function runWorker(
 
     const pipe: JsonPipe = createJsonPipe({ input, output }, {
         async onRequest(body: unknown): Promise<unknown> {
-            const request = body as { method?: string; ownerId?: unknown; processId?: unknown; action?: unknown };
+            const request = body as {
+                method?: string;
+                ownerId?: unknown;
+                processId?: unknown;
+                action?: unknown;
+                input?: unknown;
+            };
+            if (request.method === "session.settleToolApproval") {
+                if (!isChildToolApprovalSettlement(request.input)) throw new Error("Invalid approval settlement request");
+                return inbound?.settleToolApproval(request.input.requestId, request.input.result) ?? false;
+            }
             if (request.method === "session.currentModelRequest") return currentModelRequest() ?? null;
             if (request.method === "process.background") {
                 if (cleanupProcesses === undefined || request.ownerId !== processOwnerId || typeof request.ownerId !== "string") {

@@ -11,7 +11,7 @@ import { projectTranscript } from "../../src/engine/protocol.ts";
 import { restoreContextAfterCompaction, type RunTurnState } from "../../src/engine/run-turn.ts";
 import { emptyUsage, type AssistantMessage, type UserMessage } from "../../src/model/types.ts";
 import { createSessionBranch } from "../../src/store/session-branch.ts";
-import { CRASH_CUT_MESSAGE, openSessionForRecovery, readSessionIndexMetadata, readSessionSnapshot, readSessionTurnState, SessionStore } from "../../src/store/session-store.ts";
+import { CRASH_CUT_MESSAGE, CRASHED_TOOL_RESULT, openSessionForRecovery, readSessionIndexMetadata, readSessionSnapshot, readSessionTurnState, SessionStore } from "../../src/store/session-store.ts";
 import { sessionRecordForWire } from "../../src/store/session-record-projection.ts";
 import { searchSessionFile } from "../../src/store/session-search.ts";
 import { ToolRuntime } from "../../src/tools/runtime.ts";
@@ -239,6 +239,40 @@ for (const stopReason of ["stop", "length"] as const) {
         }
     });
 }
+
+test("@core restart recovers an unfinished ask_parent as an interrupted tool call", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-question-crash-"));
+    const path = join(root, "session.jsonl");
+    try {
+        const store = await SessionStore.create(path, { sessionId: "crow", cwd: root });
+        await store.appendMessage(user("chart the cove"), { turnStart: true });
+        await store.appendMessage({
+            role: "assistant", content: [{ type: "tool_call", id: "question-1", name: "ask_parent", input: { question: "Where is the map?" } }],
+            source: { provider: "faux", api: "scripted", model: "test" }, usage: emptyUsage(), stopReason: "tool_use",
+        });
+        const before = await readFile(path, "utf8");
+        expect((await readSessionTurnState(path)).turnOpen).toBe(true);
+
+        await openSessionForRecovery(path);
+        const after = await readFile(path, "utf8");
+        expect(after.startsWith(before)).toBe(true);
+        const added = after.slice(before.length).trimEnd().split("\n").map((line) => JSON.parse(line));
+        expect(added.map((record) => record.type)).toEqual(["message", "harness_message"]);
+        const snapshot = await readSessionSnapshot(path);
+        expect(snapshot.messages.at(-1)).toEqual({
+            role: "tool_result", toolCallId: "question-1", toolName: "ask_parent",
+            content: [{ type: "text", text: CRASHED_TOOL_RESULT }], isError: true,
+        });
+        expect(snapshot.harnessMessages).toHaveLength(1);
+        expect(added[1]).toMatchObject({ type: "harness_message", text: CRASH_CUT_MESSAGE, crashCut: true });
+        expect(snapshot.harnessMessages[0]).toMatchObject({ text: CRASH_CUT_MESSAGE });
+        expect((await readSessionTurnState(path)).turnOpen).toBe(false);
+        await openSessionForRecovery(path);
+        expect(await readFile(path, "utf8")).toBe(after);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
 
 test("an interrupted close pairs calls and writes the existing abort outcome", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-abort-tail-"));

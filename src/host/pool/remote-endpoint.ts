@@ -7,12 +7,13 @@ import {
 } from "../agent-registry/project-context-text.ts";
 import type { SessionEndpoint } from "./session-endpoint.ts";
 import type { ControlPeer } from "./control.ts";
+import { isAnswerSubagentEffect, isAnswerSubagentApprovalEffect, isChildToolApprovalSettlement } from "../agent-registry/subagent-services.ts";
 
 const METHODS = {
     setSessionTitle: true, showInSession: true, sendToSession: true, askSession: true, investigate: true,
-    peerRoster: true, peerSend: true, peerLabel: true, messageSubagent: true,
+    peerRoster: true, peerSend: true, peerLabel: true, messageSubagent: true, answerSubagent: true, readSubagent: true, listSubagents: true, interruptSubagent: true, answerSubagentApproval: true,
     closeSubagent: true, notifyParent: true, deliverCompletion: true,
-    completionFailure: true, childApproval: true, chargeParent: true, parentClosing: true,
+    completionFailure: true, childApproval: true, chargeParent: true, settleChildToolApproval: true, parentClosing: true,
     canonicalPath: true, inspect: true, residentAt: true, resident: true, residents: true,
     tree: true, find: true, create: true, resume: true, release: true, list: true, indexedWorkspace: true, workRows: true, backgroundCommands: true,
     rememberStored: true, forgetStored: true, rename: true, setArchived: true, move: true, trash: true,
@@ -35,8 +36,11 @@ export function remoteSessionEndpoint(connection: ControlPeer | Promise<ControlP
     const methods: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
     for (const method of Object.keys(METHODS)) {
         methods[method] = (...args) => {
-            const signal = method === "askSession" || method === "investigate"
-                ? args.pop() as AbortSignal : method === "indexedWorkspace" || method === "backgroundCommands" ? AbortSignal.timeout(8_000) : undefined;
+            const signal = method === "askSession" || method === "investigate" || method === "childApproval"
+                ? args.pop() as AbortSignal
+                : method === "indexedWorkspace" || method === "backgroundCommands"
+                    ? AbortSignal.timeout(8_000)
+                    : undefined;
             return connected().then((peer) => peer.request(`session.${method}`, args, signal));
         };
     }
@@ -47,6 +51,15 @@ export async function serveSessionEndpoint(
     endpoint: SessionEndpoint, method: string, args: readonly unknown[], signal: AbortSignal,
 ): Promise<unknown> {
     if (!Object.hasOwn(METHODS, method)) throw new Error("Unknown session control request");
+    if (method === "settleChildToolApproval" && (typeof args[0] !== "string" || typeof args[1] !== "string" || !isChildToolApprovalSettlement(args[2]))) {
+        throw new Error("Invalid approval settlement request");
+    }
+    if (method === "answerSubagent" && (typeof args[0] !== "string" || !isAnswerSubagentEffect(args[1]))) {
+        throw new Error("Invalid child question answer request");
+    }
+    if (method === "answerSubagentApproval" && (typeof args[0] !== "string" || !isAnswerSubagentApprovalEffect(args[1]))) {
+        throw new Error("Invalid child approval answer request");
+    }
     if (method === "workRows") {
         const ids = args[0];
         if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) throw new Error("Invalid work rows request");
@@ -73,7 +86,7 @@ export async function serveSessionEndpoint(
     validateProjectContextRequest(method, args[2]);
     if (method === "applyBranchSync") validateProjectContextDelta(args[1]);
     const invoke = endpoint[method as keyof SessionEndpoint] as (...values: unknown[]) => Promise<unknown>;
-    return await invoke.apply(endpoint, method === "askSession" || method === "investigate" ? [...args, signal] : [...args]);
+    return await invoke.apply(endpoint, method === "askSession" || method === "investigate" || method === "childApproval" ? [...args, signal] : [...args]);
 }
 
 function isFolderGrantPath(value: unknown): value is string {

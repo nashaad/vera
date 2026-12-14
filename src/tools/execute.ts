@@ -44,6 +44,13 @@ import { poolAddTool } from "./pool-add.ts";
 import { agentRosterTool } from "./agent-roster.ts";
 import { agentSendTool } from "./agent-send.ts";
 import { agentInboxTool } from "./agent-inbox.ts";
+import {
+    answerSubagentTool,
+    askParentTool,
+    interruptSubagentTool,
+    listSubagentsTool,
+    readSubagentTool,
+} from "./subagent-control.ts";
 import { MEMORY_ENABLED } from "../engine/memory.ts";
 import { memoryWriteTool } from "./memory-write.ts";
 import {
@@ -85,6 +92,11 @@ const registeredTools: readonly RegisteredTool[] = [
     agentRosterTool,
     agentSendTool,
     agentInboxTool,
+    listSubagentsTool,
+    readSubagentTool,
+    interruptSubagentTool,
+    answerSubagentTool,
+    askParentTool,
 ];
 for (const tool of registeredTools) {
     assertValidPermissionInputs(tool);
@@ -168,6 +180,7 @@ export function toolDefinitionsForCapabilities(
     extensionTools: readonly RegisteredTool[] = [],
     invocation: ToolRuntime["invocation"] = "top_level",
     agentName?: string,
+    allowedTools?: readonly string[],
 ): readonly ModelTool[] {
     const enabled = new Set(enabledEffects);
     return [...registeredTools, ...extensionTools]
@@ -179,8 +192,14 @@ export function toolDefinitionsForCapabilities(
             )
             && (tool.invocation !== "top_level" || invocation === "top_level")
             && toolOpenToAgent(tool, agentName)
+            && toolRequirementsMet(tool, allowedTools)
         )
         .map((tool) => tool.definition);
+}
+
+function toolRequirementsMet(tool: RegisteredTool, allowedTools?: readonly string[]): boolean {
+    if (tool.requiresTools === undefined || allowedTools === undefined) return true;
+    return tool.requiresTools.some((name) => allowedTools.includes(name));
 }
 
 export function toolMayRunInParallel(
@@ -271,7 +290,8 @@ export async function executeToolHandler(
     }
     if (
         runtime.allowedTools !== undefined
-        && !runtime.allowedTools.includes(toolCall.name)
+        && (!runtime.allowedTools.includes(toolCall.name)
+            || !toolRequirementsMet(tool, runtime.allowedTools))
     ) {
         return errorOutput(
             `The agent you are wearing does not offer the ${toolCall.name} tool.`,
