@@ -1159,9 +1159,9 @@ On New Chat or in a session, begin a message with the exact prefix `@all ` to
 send its text as Work's Message all. The prefix is removed, and the composer
 shows the recipient count once it loads and refreshes it as session rows change.
 On New Chat, this does not create a chat or leave the page. Broadcasts need text
-and cannot include staged files, images, page captures or review comments; the
-composer keeps the draft and asks you to remove them first. See Work above for
-recipients, delivery and results.
+and cannot include staged files, images, page captures, pane context items or
+review comments; the composer keeps the draft and asks you to remove them first.
+See Work above for recipients, delivery and results.
 
 In a session:
 

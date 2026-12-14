@@ -40,6 +40,7 @@ export interface MessageAllStagedContent {
     readonly images: number;
     readonly pageCaptures: number;
     readonly reviewComments: number;
+    readonly paneContexts: number;
     readonly preparingFiles: boolean;
 }
 
@@ -64,7 +65,7 @@ export function messageAllHint(count: number): string {
 export function messageAllSubmission(text: string, staged: MessageAllStagedContent): MessageAllSubmission {
     const content = parseMessageAllPrefix(text);
     if (content === undefined) return { kind: "normal" };
-    if (staged.preparingFiles || staged.files > 0 || staged.images > 0 || staged.pageCaptures > 0 || staged.reviewComments > 0) {
+    if (staged.preparingFiles || staged.files > 0 || staged.images > 0 || staged.pageCaptures > 0 || staged.reviewComments > 0 || staged.paneContexts > 0) {
         return { kind: "refused", reason: MESSAGE_ALL_TEXT_ONLY };
     }
     if (content.trim().length === 0) return { kind: "refused", reason: "Enter a message after @all." };

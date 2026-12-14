@@ -234,7 +234,14 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
     const submit = async (): Promise<void> => {
         if (busy || messageAll.isSending()) return;
         if (messageAll.isBroadcast) {
-            await messageAll.submit({ files: files.length, images: imageRef.current.length, pageCaptures: capturesRef.current.length, reviewComments: 0, preparingFiles: checkingFiles });
+            await messageAll.submit({
+                files: files.length,
+                images: imageRef.current.length,
+                pageCaptures: capturesRef.current.length,
+                reviewComments: 0,
+                paneContexts: contextItems.length,
+                preparingFiles: checkingFiles,
+            });
             return;
         }
         const content = text.trim();

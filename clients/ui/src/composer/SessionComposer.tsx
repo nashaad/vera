@@ -394,6 +394,7 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
                 images: images.length,
                 pageCaptures: pageCaptures.length,
                 reviewComments: comments.length,
+                paneContexts: contextItems.length,
                 preparingFiles: selected.busy,
             });
             return;

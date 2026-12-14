@@ -235,7 +235,7 @@ test("message all rejects a repeated cursor and stops a cancelled listing", asyn
     expect(cancelledPages).toBe(1);
 });
 
-const unstaged = { files: 0, images: 0, pageCaptures: 0, reviewComments: 0, preparingFiles: false };
+const unstaged = { files: 0, images: 0, pageCaptures: 0, reviewComments: 0, paneContexts: 0, preparingFiles: false };
 
 test("@core broadcast refuses each staged item and leaves normal messages alone", () => {
     for (const staged of [
@@ -243,6 +243,7 @@ test("@core broadcast refuses each staged item and leaves normal messages alone"
         { ...unstaged, images: 1 },
         { ...unstaged, pageCaptures: 1 },
         { ...unstaged, reviewComments: 1 },
+        { ...unstaged, paneContexts: 1 },
         { ...unstaged, preparingFiles: true },
     ]) {
         expect(messageAllSubmission("@all Check this", staged)).toEqual({ kind: "refused", reason: MESSAGE_ALL_TEXT_ONLY });

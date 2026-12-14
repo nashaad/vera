@@ -45,7 +45,7 @@ In the desktop, use Work's Message all or start a message with `@all ` on New Ch
 Recipients are live, non-archived, top-level interactive conversations, including idle ones and the sending session when eligible, except those explicitly known to have no user message.
 A broadcast from New Chat stays on the page and creates no chat.
 If Vera cannot list the open conversations before sending, it sends nothing and keeps the draft.
-A broadcast refuses staged files, images, page captures and review comments until they are removed.
+A broadcast refuses staged files, images, page captures, pane context items and review comments until they are removed.
 Escape stops a running turn from the desktop composer or transcript, after any open card or menu has handled it. The desktop accepts files from the picker, a drop on the composer or transcript, or a paste; sending copies non-image files into a chat's folder or refers to them in place in a folder session. Images go to the model as images and can be sent without text. Sent images appear as cards with the message, including in reopened conversations.
 When the desktop window reloads, built-in pages, individual Arc task tabs, eligible conversations and durable annex pages return in either pane, including inactive tabs.
 Browser and generic app pages do not return after a restart.
