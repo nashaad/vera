@@ -46,6 +46,15 @@ export class TabDocument {
     }
 }
 
+// The same-origin editor and title share the first write, including while it is in flight.
+export interface DraftFrame extends HTMLIFrameElement {
+    draftNote?: {
+        id?: string;
+        text: string;
+        ensure(): Promise<void>;
+    };
+}
+
 export interface TabEditorWindow extends Window {
     noteTab?: {
         flush(): Promise<boolean>;

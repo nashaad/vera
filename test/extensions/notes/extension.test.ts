@@ -40,7 +40,7 @@ test("@core the notes extension is included with its page and no tools", () => {
     expect(manifest.capabilities).toEqual(["requests.handle"]);
     expect(manifest.openRequests).toEqual(["read", "save", "head", "changes"]);
     expect(manifest.contributes.pages).toEqual([
-        { id: "notes", label: "Notes", server: "page-server.ts", browser: "page.ts", pane: true },
+        { id: "notes", label: "Notes", server: "page-server.ts", browser: "page.ts", pane: true, preferred_area: "center" },
     ]);
 });
 
@@ -72,9 +72,9 @@ test("all Notes request names remain registered and routable", async () => {
     const runtime = openNotes(root);
     const names = [
         "image-lookup", "export-meta", "export-chunk", "export-close",
-        "library", "discover", "list", "read", "head", "changes", "save", "create", "rename", "delete", "resolve-link",
+        "library", "discover", "list", "read", "head", "changes", "save", "create", "rename", "delete", "trash", "resolve-link",
         "backlinks", "broken-links", "block-id", "restore-block", "history", "revision", "restore",
-        "conflicts", "resolve", "endpoint",
+        "conflicts", "resolve", "endpoint", "view",
     ];
     try {
         expect([...extension.handlers.keys()]).toEqual(names);

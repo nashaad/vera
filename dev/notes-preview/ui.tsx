@@ -7,7 +7,7 @@ import {BUILTIN_THEME_REGISTRY} from "../../clients/ui/src/theme/registry";
 import {markers,addGutter} from './markers';
 import {applyIncoming, edits, hunks, inspectDraft, preview, rebaseDraft, type Edit} from './incoming';
 import {NotesApi} from '../../extensions/notes/browser/api';
-import {TabDocument, type TabEditorWindow} from '../../extensions/notes/browser/tab-document';
+import {TabDocument, type DraftFrame, type TabEditorWindow} from '../../extensions/notes/browser/tab-document';
 import {imageURL as demoImageURL} from './demo-images';
 import {tableReviewMarkers} from './table-review';
 import {AutosaveScheduler} from './autosave';
@@ -16,12 +16,24 @@ import {createRoot} from 'react-dom/client';
 import {EditorView} from '@codemirror/view';
 const commands=[['Heading 1','# '],['Heading 2','## '],['Heading 3','### '],['Bullet list','- '],['Numbered list','1. '],['Checklist','- [ ] '],['Columns','> [!col]\n>> [!col-md]\n>> Left column\n>\n>> [!col-md]\n>> Right column'],['Table','| Column A | Column B |\n| -------- | -------- |\n|          |          |'],['Divider','---'],['Image','![]()'],['Quote','> '],['Code block','```\n\n```']];
 const noteId = inDesktopNotesPane() ? new URL(location.href).searchParams.get('note') : null;
-const tab = noteId ? new TabDocument(new NotesApi(new URL('.', location.href).href), noteId) : undefined;
-const imageURL = tab ? (ref: string) => tab.image(ref) : demoImageURL;
-const readState = () => tab ? tab.read() : fetch('state').then(r=>r.json());
+const frame = inDesktopNotesPane() ? window.frameElement as DraftFrame : undefined;
+const local = frame?.draftNote;
+const api = new NotesApi(new URL('.', location.href).href);
+let tab = noteId ? new TabDocument(api, noteId) : undefined;
+const imageURL = (ref: string) => tab ? tab.image(ref) : demoImageURL(ref);
+const readState = async () => {
+    if (tab) return tab.read();
+    if (local) return { text: '', headRev: 1, version: 0, conflicts: [] };
+    return fetch('state').then(r=>r.json());
+};
 let snapshot=await readState(),base=snapshot.headRev,seen=snapshot.version;
 const initial=snapshot.text;
 let baseText=initial;
+function connectDraft() {
+    if (tab || !local?.id) return;
+    tab = new TabDocument(api, local.id);
+    baseText = local.text;
+}
 let insertAt: number | null=null;
 let draft=initial,timer,view,items=[],active=0,dismiss='';
 const box=document.querySelector('#popup');
@@ -175,7 +187,8 @@ React.useEffect(() => {
     let alive = true;
     let polling = false;
     const timer = setInterval(async () => {
-        if (polling) return;
+        connectDraft();
+        if (polling || (local && !tab)) return;
         polling = true;
         try {
             const next = await read();
@@ -206,8 +219,13 @@ async function saveDraft() {
     setSaving(true);
     lock(true);
     try {
-        if (tab) await tab.save(base, submitted);
-        else await post('save', {baseRev: base, text: submitted});
+        if (local && !tab) {
+            await local.ensure();
+            if (!local.id) return false;
+            connectDraft();
+        }
+        if (!tab) await post('save', {baseRev: base, text: submitted});
+        else if (submitted !== baseText) await tab.save(base, submitted);
         const next = await read();
         snapshot = next;
         seen = next.version;
@@ -276,6 +294,7 @@ async function resolve(c,choice){
     }catch(e){setNotice(e.message)}
 }
 async function flushDraft(): Promise<boolean> {
+    connectDraft();
     let inFlight = saveRequest.current;
     if (pending && !inFlight) return false;
     while (inFlight || draft !== baseText) {
@@ -286,7 +305,7 @@ async function flushDraft(): Promise<boolean> {
     return true;
 }
 React.useEffect(() => {
-    if (tab) (window as TabEditorWindow).noteTab = {
+    if (tab || local) (window as TabEditorWindow).noteTab = {
         flush: flushDraft,
         context: () => window.getSelection()?.toString() || draft,
         dispose: () => {
@@ -371,7 +390,7 @@ React.useEffect(()=>{
         ? [markers(baseText,snapshot.text,draft,accept),tableReview.of(tableReviewMarkers({base:baseText,saved:snapshot.text,apply:accept}))] : [])});
 },[inline, seen, reviewTick, value, details, pending]);
 const unsaved=!autosave&&dirty;
-return <><header className={desktopPane?"pane":undefined}>{!desktopPane&&"Notes"}<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside>{!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}<button className="autosave-toggle" aria-pressed={autosave} onClick={()=>{setAutosave(!autosave);localStorage.setItem('notes.autosave',autosave?'0':'1');show(false)}}>Save automatically<span aria-hidden="true">{autosave?'On':'Off'}</span></button><button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button onClick={async()=>{setRows(tab ? await tab.history() : await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header><main>{(notice||unsaved)&&<section role="status">{notice}{unsaved&&notice!=='Unsaved changes'&&<> {notice&&' · '}Unsaved changes</>} {(snapshot.conflicts.length>0||snapshot.headRev!==base)&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor ref={editor} flavour={notesFlavor} value={initial} readOnly={(pending&&!saving)||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{if(s===draft)return;draft=s;const changed=draft!==baseText;setDirty(changed);scheduler.current!.changed(changed);if(!snapshot.conflicts.length&&snapshot.headRev===base)setNotice(changed?'Unsaved changes':'Saved')}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft,imageURL)}}/>}</main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
+return <><header className={desktopPane?"pane":undefined}>{!desktopPane&&"Notes"}<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside>{!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}<button className="autosave-toggle" aria-pressed={autosave} onClick={()=>{setAutosave(!autosave);localStorage.setItem('notes.autosave',autosave?'0':'1');show(false)}}>Save automatically<span aria-hidden="true">{autosave?'On':'Off'}</span></button><button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button onClick={async()=>{setRows(tab ? await tab.history() : local ? [] : await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header><main>{(notice||unsaved)&&<section role="status" className={notice==='Saved'&&!unsaved&&!snapshot.conflicts.length&&snapshot.headRev===base?'toast passing':'toast'}>{notice}{unsaved&&notice!=='Unsaved changes'&&<> {notice&&' · '}Unsaved changes</>} {(snapshot.conflicts.length>0||snapshot.headRev!==base)&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor ref={editor} flavour={notesFlavor} value={initial} readOnly={(pending&&!saving)||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{if(s===draft)return;draft=s;if(local&&!local.id)frame!.dispatchEvent(new CustomEvent('notes-edit',{detail:s}));const changed=draft!==baseText;setDirty(changed);scheduler.current!.changed(changed);if(!snapshot.conflicts.length&&snapshot.headRev===base)setNotice(changed?'Unsaved changes':'Saved')}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft,imageURL)}}/>}</main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
     const {before,after}=preview(baseText,group);
     const states=group.map(edit=>inspectDraft(baseText,draft,edit));
     const overlap=states.some(r=>r.state==="overlap");

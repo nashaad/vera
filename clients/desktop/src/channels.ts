@@ -99,6 +99,7 @@ export const CHANNELS = {
     fileEditSave: "vera:file-edit-save",
     filesEditorFocus: "vera:files-editor-focus",
     extensionFailures: "vera:extension-failures",
+    notesView: "vera:notes-view",
     storageMeasure: "vera:storage-measure",
     storageCleanupPreview: "vera:storage-cleanup-preview",
     storageCleanup: "vera:storage-cleanup",

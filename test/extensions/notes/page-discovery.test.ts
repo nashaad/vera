@@ -6,7 +6,7 @@ import { FakeDesktop } from "./page-desktop-fake.ts";
 interface FakeFolder { id: string; title: string; parent: string | null }
 interface FakeNote { id: string; title: string; folder: string | null }
 interface FakePin { id: string; title: string; kind: string; value: string; snippet: string }
-interface Call { readonly name: string; readonly body: Record<string, unknown> }
+interface Call { readonly name: string; readonly body: Record<string, unknown>; readonly keepalive?: boolean }
 
 let restore: () => void;
 let originalFetch: typeof fetch;
@@ -93,7 +93,7 @@ beforeEach(() => {
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const name = new URL(String(input)).pathname.slice(1);
         const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
-        calls.push({ name, body });
+        calls.push({ name, body, keepalive: init?.keepalive === true });
         if (name === "library") return library(body);
         if (name === "discover") return discover(body);
         if (name === "rename") {
@@ -109,6 +109,11 @@ beforeEach(() => {
         if (name === "editor-default") return json({ editor: null });
         if (name === "backlinks") return json({ backlinks: [], next_cursor: null });
         if (name === "head") return json({ rev: 1, title: notes.find(note => note.id === body.id)!.title });
+        if (name === "create") {
+            const note = { id: `n${notes.length + 1}`, title: body.title as string, folder: null };
+            notes.push(note);
+            return json({ id: note.id });
+        }
         throw new Error(`Unexpected route ${name}`);
     }) as typeof fetch;
     root = document.createElement("div");
@@ -164,7 +169,7 @@ test("R renames only from the open row menu", async () => {
     key(target, "r");
     expect(root.querySelector(".notes-rename")).toBeNull();
     const menu = openMenu(target);
-    expect(Array.from(menu.querySelectorAll("[role=menuitem]"), item => item.textContent)).toEqual(["Open in new tab", "PinP", "RenameR", "Move to…"]);
+    expect(Array.from(menu.querySelectorAll("[role=menuitem]"), item => item.textContent)).toEqual(["Open in new tab", "PinP", "RenameR", "Move to…", "Delete"]);
     key(menu, "r");
     const input = root.querySelector<HTMLInputElement>(".notes-rename")!;
     expect(input.value).toBe("Harbor log");
@@ -293,6 +298,56 @@ test("the folder tree expands a folder with the arrow keys", async () => {
     await waitFor(() => root.querySelector('.notes-tree-item[data-key="f2"]') === null);
 });
 
+test("a folder hidden before Tree with notes does not leave Discovery empty", async () => {
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="f1"]') !== null);
+    const discovery = root.querySelector<HTMLElement>(".notes-discovery")!;
+    const check = root.querySelector<HTMLInputElement>(".discovery-parts input[data-part=tree]")!;
+    check.checked = false;
+    check.dispatchEvent(new window.Event("change"));
+    expect(discovery.classList.contains("hide-tree")).toBe(true);
+    const select = root.querySelector<HTMLSelectElement>('.notes-settings select[aria-label="Notes view"]')!;
+    select.value = "tree";
+    select.dispatchEvent(new window.Event("change"));
+    expect(discovery.classList.contains("hide-tree")).toBe(false);
+});
+
+test("Notes view in View swaps the tree and list for one tree with notes, and back", async () => {
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="f1"]') !== null);
+    const discovery = root.querySelector<HTMLElement>(".notes-discovery")!;
+    const select = root.querySelector<HTMLSelectElement>('.notes-settings select[aria-label="Notes view"]')!;
+    expect(Array.from(select.options, option => option.textContent)).toEqual(["Tree and list", "Tree with notes"]);
+    select.value = "tree";
+    select.dispatchEvent(new window.Event("change"));
+    expect(discovery.classList.contains("tree-only")).toBe(true);
+    const panel = root.querySelector<HTMLElement>(".discovery-parts > div")!;
+    const shown = () => Array.from(panel.children).filter(item => !(item as HTMLElement).hidden).length;
+    expect(shown()).toBe(3);
+    expect(panel.querySelector<HTMLElement>("select[aria-label=Layout]")!.closest("label")!.hidden).toBe(false);
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="n1"]') !== null);
+    const projects = root.querySelector<HTMLElement>('.notes-tree-item[data-key="f1"]')!;
+    projects.click();
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="f2"]') !== null);
+    expect(root.querySelector('.notes-tree-item[data-key="n2"]')).not.toBeNull();
+    root.querySelector<HTMLElement>('.notes-tree-item[data-key="f2"]')!.click();
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="f2"]')?.getAttribute("aria-current") === "true");
+    await waitFor(() => root.querySelector(".discovery-heading h1")!.textContent !== "Projects");
+    expect(root.querySelector(".notes-folder-page")).toBeNull();
+    // Switching views away and back keeps the path to the current folder open.
+    for (const value of ["split", "tree"]) {
+        select.value = value;
+        select.dispatchEvent(new window.Event("change"));
+    }
+    await waitFor(() => root.querySelector('.notes-tree-item[data-key="f2"]') !== null);
+    const menu = openMenu(root.querySelector<HTMLElement>('.notes-tree-item[data-key="f1"]')!);
+    byText("Open folder page", menu)!.click();
+    await waitFor(() => root.querySelector(".notes-folder-page h2")?.textContent === "Projects");
+    expect(root.querySelector('.notes-tree-item[data-key="n2"]')).not.toBeNull();
+    select.value = "split";
+    select.dispatchEvent(new window.Event("change"));
+    expect(discovery.classList.contains("tree-only")).toBe(false);
+    expect(shown()).toBe(8);
+});
+
 function tabTitles(): string[] {
     return Array.from(root.querySelectorAll(".notes-tab"), tab => `${tab.getAttribute("aria-selected") === "true" ? "*" : ""}${tab.querySelector(".notes-tab-title")!.textContent}`);
 }
@@ -305,6 +360,18 @@ function openTitle(): string | undefined {
     if (!root.querySelector("iframe.notes-tab-editor")) return undefined;
     return root.querySelector('.notes-tab[aria-selected=true] .notes-tab-title')?.textContent ?? undefined;
 }
+
+test("the title above an open note renames it", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    row("Harbor log")!.click();
+    await waitFor(() => openTitle() === "Harbor log");
+    const title = root.querySelector<HTMLInputElement>(".notes-title")!;
+    expect(title.value).toBe("Harbor log");
+    title.value = "  Harbor diary  ";
+    title.dispatchEvent(new window.Event("change"));
+    await waitFor(() => openTitle() === "Harbor diary");
+    expect(calls.filter(call => call.name === "rename").map(call => call.body)).toEqual([{ id: "n1", title: "Harbor diary" }]);
+});
 
 test("@core reading tabs: a click replaces the tab, Cmd-click adds one, and an open note switches to its tab", async () => {
     await waitFor(() => row("Quay log") !== undefined);
@@ -438,6 +505,215 @@ test("@core the desktop opens a note by id in a new reading tab", async () => {
     stop?.();
     stop = undefined;
     expect(desktop.openHandler).toBeUndefined();
+});
+
+test("@core the desktop's New note query starts a note through the home action", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    expect(await desktop.openHandler!({ new: "1" }, { history: true })).toBe(false);
+    expect(await desktop.openHandler!({ new: "1" }, { history: false })).toBe(true);
+    await waitFor(() => openTitle() === "Untitled note");
+    expect(calls.some(call => call.name === "create")).toBe(false);
+    const input = root.querySelector<HTMLInputElement>(".notes-title")!;
+    input.value = "New map";
+    input.dispatchEvent(new window.Event("change"));
+    await waitFor(() => desktop.visits.at(-1)?.query.note === "n4");
+    expect(calls.filter(call => call.name === "create").map(call => call.body)).toEqual([{ title: "New map", text: "" }]);
+});
+
+for (const route of ["close", "home", "another", "page", "quit"]) {
+    test(`@core untouched new note leaves no stored note or Back visit on ${route}`, async () => {
+        await waitFor(() => row("Harbor log") !== undefined);
+        await desktop.openHandler!({ new: "1" }, { history: false });
+        expect(openTitle()).toBe("Untitled note");
+        if (route === "close") await desktop.closeTabHandler!();
+        if (route === "home") root.querySelector<HTMLButtonElement>(".notes-tree-home")!.click();
+        if (route === "another") row("Harbor log")!.click();
+        if (route === "page") { stop!(); stop = undefined; }
+        if (route === "quit") window.dispatchEvent(new window.Event("pagehide"));
+        if (route === "another") await waitFor(() => openTitle() === "Harbor log");
+        expect(notes).toHaveLength(3);
+        if (route === "home" || route === "close") await waitFor(() => root.querySelectorAll(".notes-home-row").length === 3);
+        expect(row("Untitled note")).toBeUndefined();
+        expect((await discover({ query: "Untitled" }).json()).notes).toEqual([]);
+        expect(desktop.visits.some(visit => visit.query.note === "n4")).toBe(false);
+        expect(calls.some(call => call.name === "create" || call.name === "delete")).toBe(false);
+    });
+}
+
+test("@core leaving an untouched draft removes its tab on another tab, +, and a new-tab open", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    row("Harbor log")!.click();
+    await waitFor(() => openTitle() === "Harbor log");
+    root.querySelector<HTMLButtonElement>(".notes-tab-add")!.click();
+    await waitFor(() => openTitle() === undefined);
+    await desktop.openHandler!({ new: "1" }, { history: false });
+    expect(tabTitles()).toEqual(["Harbor log", "*Untitled note"]);
+    tab("Harbor log").click();
+    await waitFor(() => openTitle() === "Harbor log");
+    expect(tabTitles()).toEqual(["*Harbor log"]);
+
+    root.querySelector<HTMLButtonElement>(".notes-tab-add")!.click();
+    await waitFor(() => openTitle() === undefined);
+    await desktop.openHandler!({ new: "1" }, { history: false });
+    expect(tabTitles()).toEqual(["Harbor log", "*Untitled note"]);
+    root.querySelector<HTMLButtonElement>(".notes-tab-add")!.click();
+    await waitFor(() => openTitle() === undefined);
+    expect(tabTitles()).toEqual(["Harbor log", "*New tab"]);
+
+    await desktop.openHandler!({ new: "1" }, { history: false });
+    expect(tabTitles()).toEqual(["Harbor log", "*Untitled note"]);
+    expect(await desktop.openHandler!({ note: "n3" }, { history: false })).toBe(true);
+    await waitFor(() => openTitle() === "Quay log");
+    expect(tabTitles()).toEqual(["Harbor log", "*Quay log"]);
+    expect(notes).toHaveLength(3);
+    expect(calls.some(call => call.name === "create" || call.name === "delete")).toBe(false);
+});
+
+test("@core a whitespace-only draft does not block navigation", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    let created = 4;
+    async function blankDraft() {
+        await desktop.openHandler!({ new: "1" }, { history: false });
+        const frame = root.querySelector("iframe")!;
+        frame.dispatchEvent(new window.CustomEvent("notes-edit", { detail: "\n" }));
+        const id = `n${created++}`;
+        await waitFor(() => desktop.visits.at(-1)?.query.note === id);
+        return id;
+    }
+    await blankDraft();
+    expect(await desktop.closeTabHandler!()).toBe(true);
+    await blankDraft();
+    root.querySelector<HTMLButtonElement>(".notes-tree-home")!.click();
+    await waitFor(() => root.querySelectorAll(".notes-home-row").length === 5);
+    await blankDraft();
+    row("Harbor log")!.click();
+    await waitFor(() => openTitle() === "Harbor log");
+    row("Harbor log")!.click();
+    await waitFor(() => openTitle() === "Harbor log");
+    root.querySelector<HTMLButtonElement>(".notes-tab-add")!.click();
+    await waitFor(() => openTitle() === undefined);
+    await blankDraft();
+    tab("Harbor log").click();
+    await waitFor(() => openTitle() === "Harbor log");
+    expect(tabTitles()).toEqual(["*Harbor log", "Untitled note"]);
+    expect(calls.filter(call => call.name === "create" && call.body.text === "\n")).toHaveLength(4);
+});
+
+test("@core opening a note already in another tab removes an untouched draft tab", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    row("Harbor log")!.click();
+    await waitFor(() => openTitle() === "Harbor log");
+    root.querySelector<HTMLButtonElement>(".notes-tab-add")!.click();
+    await waitFor(() => openTitle() === undefined);
+    await desktop.openHandler!({ new: "1" }, { history: false });
+    expect(tabTitles()).toEqual(["Harbor log", "*Untitled note"]);
+    row("Harbor log")!.click();
+    await waitFor(() => openTitle() === "Harbor log");
+    expect(tabTitles()).toEqual(["*Harbor log"]);
+    expect(notes).toHaveLength(3);
+    expect(calls.some(call => call.name === "create" || call.name === "delete")).toBe(false);
+});
+
+test("@core a title-first draft waits for the committed title", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    await desktop.openHandler!({ new: "1" }, { history: false });
+    const input = root.querySelector<HTMLInputElement>(".notes-title")!;
+    input.value = "H";
+    input.dispatchEvent(new window.Event("input"));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(calls.some(call => call.name === "create")).toBe(false);
+    input.value = "Hello";
+    input.dispatchEvent(new window.Event("input"));
+    input.dispatchEvent(new window.Event("change"));
+    await waitFor(() => desktop.visits.at(-1)?.query.note === "n4");
+    expect(calls.filter(call => call.name === "create").map(call => call.body)).toEqual([{ title: "Hello", text: "" }]);
+    expect(input.value).toBe("Hello");
+    expect(tabTitles()).toEqual(["*Hello"]);
+});
+
+test("@core a pending title-first create keeps newer title typing and renames", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    const baseFetch = globalThis.fetch;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const name = new URL(String(input)).pathname.slice(1);
+        const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+        if (name !== "create") return baseFetch(input, init);
+        calls.push({ name, body, keepalive: init?.keepalive === true });
+        await gate;
+        const note = { id: `n${notes.length + 1}`, title: body.title as string, folder: null };
+        notes.push(note);
+        return json({ id: note.id });
+    }) as typeof fetch;
+    await desktop.openHandler!({ new: "1" }, { history: false });
+    const input = root.querySelector<HTMLInputElement>(".notes-title")!;
+    input.value = "H";
+    input.dispatchEvent(new window.Event("change"));
+    await waitFor(() => calls.some(call => call.name === "create"));
+    input.value = "Hello";
+    input.dispatchEvent(new window.Event("input"));
+    release();
+    await waitFor(() => calls.some(call => call.name === "rename" && call.body.title === "Hello"));
+    expect(input.value).toBe("Hello");
+    expect(tabTitles()).toEqual(["*Hello"]);
+    expect(notes.find(note => note.id === "n4")?.title).toBe("Hello");
+});
+
+test("@core pagehide with a pending folder draft create starts saving and keeps the rename and move", async () => {
+    await waitFor(() => row("Projects") !== undefined);
+    row("Projects")!.click();
+    await waitFor(() => root.querySelector(".notes-folder-page h2")?.textContent === "Projects");
+    root.querySelector<HTMLButtonElement>(".notes-new-note")!.click();
+    byText("New note", root.querySelector(".notes-context-menu")!)!.click();
+    await waitFor(() => openTitle() === "Untitled note");
+    const frame = root.querySelector("iframe")!;
+    let flushed = false;
+    Object.defineProperty(frame, "contentWindow", {
+        value: { noteTab: { dispose() {}, flush() { flushed = true; return Promise.resolve(true); }, context() { return ""; } } },
+    });
+    const baseFetch = globalThis.fetch;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const name = new URL(String(input)).pathname.slice(1);
+        const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+        if (name !== "create") return baseFetch(input, init);
+        calls.push({ name, body, keepalive: init?.keepalive === true });
+        await gate;
+        const note = { id: `n${notes.length + 1}`, title: body.title as string, folder: null };
+        notes.push(note);
+        return json({ id: note.id });
+    }) as typeof fetch;
+    const input = root.querySelector<HTMLInputElement>(".notes-title")!;
+    input.value = "H";
+    input.dispatchEvent(new window.Event("change"));
+    await waitFor(() => calls.some(call => call.name === "create"));
+    input.value = "Hello";
+    input.dispatchEvent(new window.Event("input"));
+    window.dispatchEvent(new window.Event("pagehide"));
+    expect(flushed).toBe(true);
+    release();
+    await waitFor(() => calls.some(call => call.name === "rename" && call.body.title === "Hello"));
+    await waitFor(() => calls.some(call => call.name === "library" && call.body.action === "moveNote"));
+    expect(calls.find(call => call.name === "library" && call.body.action === "moveNote")).toMatchObject({
+        body: { action: "moveNote", id: "n4", folder: "f1" }, keepalive: true,
+    });
+    expect(calls.find(call => call.name === "rename" && call.body.title === "Hello")).toMatchObject({
+        body: { id: "n4", title: "Hello" }, keepalive: true,
+    });
+    expect(input.value).toBe("Hello");
+    expect(notes.find(note => note.id === "n4")?.folder).toBe("f1");
+});
+
+test("@core a body edit creates one note without replacing the editor", async () => {
+    await desktop.openHandler!({ new: "1" }, { history: false });
+    const frame = root.querySelector("iframe")!;
+    frame.dispatchEvent(new window.CustomEvent("notes-edit", { detail: "Body" }));
+    await waitFor(() => desktop.visits.at(-1)?.query.note === "n4");
+    expect(root.querySelector("iframe")).toBe(frame);
+    expect(calls.filter(call => call.name === "create").map(call => call.body)).toEqual([{ title: "Untitled note", text: "Body" }]);
+    expect(desktop.visits.at(-1)?.query).toEqual({ note: "n4" });
 });
 
 test("@core Close Tab from the desktop closes the active note tab and passes on a lone empty tab", async () => {

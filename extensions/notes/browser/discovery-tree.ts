@@ -21,16 +21,37 @@ export interface TreeHost {
     view(): TreeView;
     open(row: Row, newTab?: boolean): void;
     nav(folder: string): void;
+    select(folder: string): void;
     tag(tag: string): void;
     pin(pin: Pin): void;
     menu(row: Row, node: HTMLElement): readonly ContextMenuItem[];
     pinMenu(pin: Pin): readonly ContextMenuItem[];
+    // from is the parent an item was dragged out of, when it has a tree row.
+    drop(items: readonly Dropped[], folder: string): void;
+    remove(row: Row): void;
     home(): void;
     error(error: unknown): void;
 }
 
 const MAX_DEPTH = 2;
 const CLOCK = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.4"/></svg>';
+
+const FOLDER_DRAG = "application/x-vera-folder";
+
+export interface Dropped {
+    readonly kind: "note" | "folder";
+    readonly id: string;
+    readonly from: string | undefined;
+}
+
+function draggedNote(data: string | undefined): string | undefined {
+    try {
+        const item = JSON.parse(data ?? "") as { type?: unknown; id?: unknown };
+        return item.type === "notes.note" && typeof item.id === "string" ? item.id : undefined;
+    } catch {
+        return undefined;
+    }
+}
 
 export class Tree {
     readonly element = document.createElement("nav");
@@ -42,9 +63,14 @@ export class Tree {
     private readonly home = document.createElement("button");
     private readonly expanded = new Set<string>();
     private readonly collapsed = new Set<string>();
+    // Notes picked with Option or Shift, to be moved together.
+    private readonly marked = new Set<string>();
+    private anchor: string | undefined;
     private offset = 0;
     private ticket = 0;
     private stale = false;
+    private deep = false;
+    private readonly shown = new Map<string, number>();
 
     constructor(private readonly api: NotesApi, private readonly host: HTMLElement, private readonly owner: TreeHost, private readonly desktop: NoteDragDesktop) {
         this.element.className = "notes-tree";
@@ -56,6 +82,138 @@ export class Tree {
         this.home.append("Recent");
         this.home.addEventListener("click", () => this.owner.home());
         this.element.append(this.home, this.mode.element, this.items);
+        this.acceptDrops();
+    }
+
+    // Dropping on a folder, or on a note inside it, moves what is dragged there.
+    private acceptDrops(): void {
+        const folderAt = (target: EventTarget | null): HTMLElement | undefined => {
+            const line = (target as Element | null)?.closest?.(".notes-tree-entry")?.querySelector<HTMLElement>(".notes-tree-item");
+            if (!line) return undefined;
+            if (line.dataset.kind === "folder") return line;
+            return this.items.querySelector<HTMLElement>(`.notes-tree-item[data-key="${CSS.escape(line.dataset.parent ?? "")}"]`) ?? undefined;
+        };
+        let marked: Element | null | undefined;
+        const mark = (entry?: Element | null): void => {
+            marked?.removeAttribute("data-drop");
+            marked = entry;
+            marked?.setAttribute("data-drop", "true");
+        };
+        this.items.addEventListener("dragover", event => {
+            const types = event.dataTransfer?.types;
+            const folder = types?.includes("application/x-vera-item") || types?.includes(FOLDER_DRAG) ? folderAt(event.target) : undefined;
+            mark(folder?.parentElement);
+            if (folder) event.preventDefault();
+        });
+        this.items.addEventListener("dragleave", event => {
+            if (!this.items.contains(event.relatedTarget as Node | null)) mark();
+        });
+        this.items.addEventListener("dragend", () => mark());
+        this.items.addEventListener("drop", event => {
+            mark();
+            const folder = folderAt(event.target);
+            const note = draggedNote(event.dataTransfer?.getData("application/x-vera-item"));
+            const moved = event.dataTransfer?.getData(FOLDER_DRAG) || undefined;
+            if (!folder || (note === undefined && moved === undefined)) return;
+            event.preventDefault();
+            const to = folder.dataset.key!;
+            const lines = Array.from(this.items.querySelectorAll<HTMLElement>(".notes-tree-item"));
+            const held = moved ?? note!;
+            const rows = this.marked.has(held)
+                ? this.selection(held) ?? []
+                : [{ id: held, kind: moved !== undefined ? "folder" as const : "note" as const, parent: lines.find(line => line.dataset.key === held)?.dataset.parent }];
+            const dropped = rows
+                .map(row => ({ kind: row.kind, id: row.id, from: row.parent }))
+                .filter(item => item.from !== to && item.id !== to);
+            if (!dropped.length) return;
+            this.clearMarks();
+            this.expanded.add(to);
+            this.collapsed.delete(to);
+            this.owner.drop(dropped, to);
+        });
+        this.items.addEventListener("dragstart", event => {
+            const id = (event.target as HTMLElement).dataset.key;
+            // With Option still held, macOS offers only a copy, which a move-only drag refuses.
+            if (event.dataTransfer) event.dataTransfer.effectAllowed = "copyMove";
+            if (id === undefined || !this.marked.has(id)) return this.clearMarks();
+            if (this.marked.size < 2 || !event.dataTransfer?.setDragImage) return;
+            const badge = document.createElement("div");
+            badge.className = "notes-drag-count";
+            badge.textContent = `${this.marked.size} items`;
+            this.element.append(badge);
+            event.dataTransfer.setDragImage(badge, 0, 0);
+            setTimeout(() => badge.remove(), 0);
+        });
+        this.items.addEventListener("keydown", event => {
+            if (event.key === "Escape") this.clearMarks();
+        });
+    }
+
+    // Everything that can be selected: each line but the root.
+    private pickable(): HTMLElement[] {
+        return Array.from(this.items.querySelectorAll<HTMLElement>(".notes-tree-item")).filter(line => line.dataset.key);
+    }
+
+    // The selected rows when `id` is one of several. A row inside a selected folder goes with the folder.
+    selection(id: string): Row[] | undefined {
+        if (this.marked.size < 2 || !this.marked.has(id)) return undefined;
+        const lines = this.pickable();
+        const parents = new Map(lines.map(line => [line.dataset.key!, line.dataset.parent!]));
+        const covered = (key: string): boolean => {
+            for (let up = parents.get(key); up; up = parents.get(up)) if (this.marked.has(up)) return true;
+            return false;
+        };
+        return lines.filter(line => this.marked.has(line.dataset.key!) && !covered(line.dataset.key!)).map(line => ({
+            id: line.dataset.key!,
+            kind: line.dataset.kind as Row["kind"],
+            title: line.title,
+            parent: line.dataset.parent!,
+            hasChildren: false,
+        }));
+    }
+
+    private mark(id: string, range: boolean): void {
+        const ids = this.pickable().map(line => line.dataset.key!);
+        const from = ids.indexOf(this.anchor ?? "");
+        if (range) {
+            const to = ids.indexOf(id);
+            for (const each of ids.slice(Math.min(from < 0 ? to : from, to), Math.max(from, to) + 1)) this.marked.add(each);
+        } else {
+            // The note clicked before the first pick is part of the selection.
+            if (!this.marked.size && from >= 0) this.marked.add(this.anchor!);
+            if (!this.marked.delete(id)) this.marked.add(id);
+            this.anchor = id;
+        }
+        this.paintMarks();
+    }
+
+    private clearMarks(): void {
+        if (!this.marked.size) return;
+        this.marked.clear();
+        this.paintMarks();
+    }
+
+    private paintMarks(): void {
+        for (const line of this.pickable()) line.parentElement!.toggleAttribute("data-marked", this.marked.has(line.dataset.key!));
+    }
+
+    // Deep mode is one tree: folders open in place at any depth and notes are leaves.
+    setDeep(deep: boolean): void {
+        if (this.deep === deep) return;
+        this.deep = deep;
+        this.expanded.clear();
+        this.collapsed.clear();
+        this.shown.clear();
+        if (deep) this.reveal();
+        void this.render();
+    }
+
+    // Opens the path to the current folder, so what is in it shows.
+    reveal(): void {
+        for (const step of this.owner.view().chain) {
+            this.expanded.add(step.id);
+            this.collapsed.delete(step.id);
+        }
     }
 
     markHome(shown: boolean): void {
@@ -65,7 +223,10 @@ export class Tree {
 
     // Expansion belongs to one location, so leaving it drops what was opened there.
     reset(folder: string): void {
+        // A single tree has one location, so what is open there stays open.
+        if (this.deep) return;
         this.expanded.clear();
+        this.shown.clear();
         this.collapsed.delete(folder);
         if (this.mode.value === "folders") this.offset = 0;
     }
@@ -144,8 +305,8 @@ export class Tree {
 
     private async folders(fragment: DocumentFragment, version: number): Promise<void> {
         const view = this.owner.view();
-        const base = view.chain.at(-2) ?? view.chain[0]!;
-        const parent = view.chain.at(-2);
+        const base = this.deep ? view.chain[0]! : view.chain.at(-2) ?? view.chain[0]!;
+        const parent = this.deep ? undefined : view.chain.at(-2);
         if (parent !== undefined) {
             const up = button("↑", () => this.owner.nav(parent.id));
             up.setAttribute("aria-label", `Up to ${parent.title}`);
@@ -156,21 +317,21 @@ export class Tree {
             title: base.title,
             kind: "folder",
             parent: view.chain.at(-3)?.id ?? "",
-            hasChildren: base.id !== view.folder || (view.rows?.length ?? 1) > 0,
+            hasChildren: this.deep || base.id !== view.folder || (view.rows?.length ?? 1) > 0,
         };
         await this.branch(root, 0, fragment, view, version);
     }
 
     private async branch(row: Row, depth: number, target: DocumentFragment, view: TreeView, version: number): Promise<void> {
         if (version !== this.ticket) return;
-        const base = (view.chain.at(-2) ?? view.chain[0])!.id;
-        const opened = !this.collapsed.has(row.id) && (row.id === base || row.id === view.folder || this.expanded.has(row.id));
+        const base = (this.deep ? view.chain[0] : view.chain.at(-2) ?? view.chain[0])!.id;
+        const opened = !this.collapsed.has(row.id) && (row.id === base || (!this.deep && row.id === view.folder) || this.expanded.has(row.id));
         const wrap = document.createElement("div");
         wrap.className = "notes-tree-entry";
         wrap.style.marginInlineStart = `${depth * 18}px`;
         if (row.kind === "folder" && row.hasChildren) {
             const toggle = button(opened ? "▾" : "▸", () => {
-                if (depth === MAX_DEPTH) return this.owner.nav(row.id);
+                if (depth === MAX_DEPTH && !this.deep) return this.owner.nav(row.id);
                 this.flip(row.id, !opened);
             });
             toggle.title = `Toggle ${row.title}`;
@@ -178,8 +339,22 @@ export class Tree {
             toggle.setAttribute("aria-expanded", String(opened));
             wrap.append(toggle);
         } else wrap.append(document.createElement("span"));
-        const line = button(row.title, event => this.owner.open(row, event.metaKey || event.ctrlKey), "notes-tree-item");
+        const line = button(row.title, event => {
+            if (row.id) {
+                if (event.altKey || event.shiftKey) return this.mark(row.id, event.shiftKey);
+                this.anchor = row.id;
+            }
+            this.clearMarks();
+            if (this.deep && row.kind === "folder") {
+                this.owner.select(row.id);
+                this.flip(row.id, !opened);
+            } else this.owner.open(row, event.metaKey || event.ctrlKey);
+        }, "notes-tree-item");
         if (row.kind === "note") attachNoteDrag(line, row.id, this.desktop);
+        else if (depth > 0) {
+            line.draggable = true;
+            line.addEventListener("dragstart", event => event.dataTransfer?.setData(FOLDER_DRAG, row.id));
+        }
         line.dataset.kind = row.kind;
         line.dataset.key = row.id;
         line.dataset.parent = row.parent;
@@ -188,12 +363,33 @@ export class Tree {
         line.addEventListener("keydown", event => this.key(event, row, line));
         attachRowMenu({ row: line, title: row.title, container: this.host, items: () => this.owner.menu(row, line) });
         wrap.append(line);
+        if (this.marked.has(row.id)) wrap.setAttribute("data-marked", "");
         target.append(wrap);
-        if (row.kind !== "folder" || depth >= MAX_DEPTH || !opened) return;
-        const children: readonly Row[] = row.id === view.folder && view.rows !== undefined
+        if (row.kind !== "folder" || (depth >= MAX_DEPTH && !this.deep) || !opened) return;
+        const children: readonly Row[] = !this.deep && row.id === view.folder && view.rows !== undefined
             ? view.rows
-            : (await this.api.library<Entry[]>("entries", { folder: row.id })).map(entry => ({ ...entry, parent: row.id }));
-        for (const child of children.slice(0, PAGE_SIZE)) await this.branch(child, depth + 1, target, view, version);
+            : (await this.entries(row.id, this.shown.get(row.id) ?? PAGE_SIZE)).map(entry => ({ ...entry, parent: row.id }));
+        const limit = this.shown.get(row.id) ?? PAGE_SIZE;
+        for (const child of children.slice(0, limit)) await this.branch(child, depth + 1, target, view, version);
+        if (children.length > limit) {
+            const more = button(`Show more in ${row.title}`, () => {
+                this.shown.set(row.id, limit + PAGE_SIZE);
+                void this.render();
+            });
+            more.style.marginInlineStart = `${(depth + 1) * 18}px`;
+            target.append(more);
+        }
+    }
+
+    // One page past the limit is enough to know there is more.
+    private async entries(folder: string, limit: number): Promise<Entry[]> {
+        const all: Entry[] = [];
+        while (all.length <= limit) {
+            const page = await this.api.library<Entry[]>("entries", { folder, offset: all.length });
+            all.push(...page.slice(0, PAGE_SIZE));
+            if (page.length <= PAGE_SIZE) break;
+        }
+        return all;
     }
 
     private flip(id: string, open: boolean): void {
@@ -208,6 +404,10 @@ export class Tree {
     }
 
     private key(event: KeyboardEvent, row: Row, line: HTMLElement): void {
+        if ((event.key === "Delete" || event.key === "Backspace") && row.id) {
+            event.preventDefault();
+            return this.owner.remove(row);
+        }
         if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
         const visible = Array.from(this.items.querySelectorAll<HTMLElement>(".notes-tree-item"));
         const index = visible.indexOf(line);

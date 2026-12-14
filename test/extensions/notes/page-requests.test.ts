@@ -78,14 +78,14 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             }) },
         } as never);
         expect([...handlers.keys()].sort()).toEqual([
-            "list", "read", "head", "changes", "save", "create", "rename", "delete",
+            "list", "read", "head", "changes", "save", "create", "rename", "delete", "trash",
             "history", "revision", "restore", "conflicts", "resolve",
             "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
             "image-lookup", "export-meta", "export-chunk", "export-close",
-            "library", "discover", "endpoint",
+            "library", "discover", "endpoint", "view",
         ].sort());
         expect([...routes.keys()].sort()).toEqual([
-            "list", "read", "head", "changes", "save", "create", "rename", "delete",
+            "list", "read", "head", "changes", "save", "view-preference", "create", "rename", "delete", "trash",
             "history", "revision", "restore", "conflicts", "resolve", "bundle", "editors", "editor-default", "editor",
             "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
             "image",

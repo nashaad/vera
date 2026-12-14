@@ -7,6 +7,7 @@ export interface NotesHomeEvents {
     open(id: string): void;
     openPin(pin: Pin): void;
     unpin(pin: Pin): void;
+    create(): void;
     error(error: unknown): void;
 }
 
@@ -37,7 +38,12 @@ export class NotesHome {
             return;
         }
         if (version !== this.ticket || !this.element.isConnected) return;
-        const parts: HTMLElement[] = [];
+        const create = document.createElement("button");
+        create.type = "button";
+        create.className = "notes-home-new";
+        create.textContent = "New note";
+        create.addEventListener("click", () => this.events.create());
+        const parts: HTMLElement[] = [create];
         if (pins.length) parts.push(text("h2", "Pinned", "notes-home-label"), this.cards(pins));
         if (recent.length) {
             const list = document.createElement("div");
@@ -53,7 +59,7 @@ export class NotesHome {
             }
             parts.push(text("h2", "Recent", "notes-home-label"), list);
         }
-        if (!parts.length) parts.push(text("p", "Select a note or create one.", "notes-empty"));
+        if (parts.length === 1) parts.push(text("p", "Select a note or create one.", "notes-empty"));
         this.element.replaceChildren(...parts);
         this.restoreFocus();
     }

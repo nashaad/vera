@@ -10,6 +10,11 @@ export class DiscoveryParts {
     readonly toggle: HTMLButtonElement;
     private readonly panel = document.createElement("div");
     private readingOnly = false;
+    onShape: (treeOnly: boolean) => void = () => {};
+    onChoose: (view: "tree" | "split") => void = () => {};
+    private readonly shape = document.createElement("select");
+    private readonly settings = document.createElement("dialog");
+    private shaped: readonly HTMLElement[] = [];
     private readonly dismiss = (event: Event): void => {
         if (!this.menu.open) return;
         if (event.type === "pointerdown" && this.menu.contains(event.target as Node)) return;
@@ -21,7 +26,7 @@ export class DiscoveryParts {
         this.menu.querySelector("summary")!.focus();
     };
 
-    constructor(private readonly layout: HTMLElement, discovery: HTMLElement) {
+    constructor(private readonly layout: HTMLElement, private readonly discovery: HTMLElement) {
         this.menu.className = "discovery-parts";
         const summary = document.createElement("summary");
         summary.textContent = "⋯";
@@ -81,7 +86,49 @@ export class DiscoveryParts {
         const layout = document.createElement("label");
         layout.className = "discovery-parts-sort";
         layout.append("Layout", arrange);
-        this.panel.append(document.createElement("hr"), sorting, subfolders, document.createElement("hr"), layout);
+        const shape = this.shape;
+        shape.setAttribute("aria-label", "Notes view");
+        for (const [value, label] of [["split", "Tree and list"], ["tree", "Tree with notes"]]) shape.add(Object.assign(document.createElement("option"), { value, textContent: label }));
+        shape.addEventListener("change", () => {
+            const view = shape.value === "tree" ? "tree" : "split";
+            this.setView(view);
+            this.onChoose(view);
+        });
+        const shaping = document.createElement("label");
+        shaping.append("Notes view", shape);
+        const heading = document.createElement("h2");
+        heading.textContent = "Notes settings";
+        const footer = document.createElement("footer");
+        footer.append(button("Done", () => this.settings.close(), "notes-button"));
+        this.settings.className = "notes-name-dialog notes-settings";
+        this.settings.setAttribute("aria-label", "Notes settings");
+        this.settings.append(heading, shaping, footer);
+        this.layout.append(this.settings);
+        const open = button("Notes settings…", () => {
+            this.menu.open = false;
+            if (this.settings.showModal) this.settings.showModal();
+            else this.settings.setAttribute("open", "");
+        }, "discovery-parts-settings");
+        this.panel.prepend(open);
+        const rule = document.createElement("hr");
+        this.panel.append(document.createElement("hr"), sorting, subfolders, rule, layout);
+        // The part checkboxes, Sort and Include subfolders only shape the tree and list pair.
+        this.shaped = Array.from(this.panel.children).filter(item => item !== open && item !== layout && item !== rule) as HTMLElement[];
+    }
+
+    setView(view: "tree" | "split"): void {
+        const treeOnly = view === "tree";
+        this.shape.value = view;
+        this.discovery.classList.toggle("tree-only", treeOnly);
+        // A single tree ignores parts switched off earlier, which would leave nothing to show.
+        if (treeOnly) {
+            for (const check of this.panel.querySelectorAll<HTMLInputElement>("[data-part]")) {
+                check.checked = true;
+                this.discovery.classList.remove(`hide-${check.dataset.part}`);
+            }
+        }
+        for (const item of this.shaped) item.hidden = treeOnly;
+        this.onShape(treeOnly);
     }
 
     setReadingOnly(value: boolean): void {

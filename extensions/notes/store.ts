@@ -14,6 +14,7 @@ import { addMarker, blockAt, blocks, blockText, mapBlock, restoreText } from "./
 import { liftIds } from "./core/ids.ts";
 import { newBlockId } from "./store/block-id.ts";
 import { indexNotesBatch } from "./store/indexing.ts";
+import { trashItem, type TrashKind } from "./trash.ts";
 import { countTitles, indexSource, indexTitle, listBrokenLinks, pruneDeletedIds, refreshTitle, resolveTitle } from "./store/refs.ts";
 import { IMAGE_RETENTION_MS, noteBytes } from "./limits.ts";
 import { closeImageStatements, syncImageLinks } from "./image-links.ts";
@@ -424,6 +425,10 @@ export class NotesStore {
             return deleted;
         });
         return remove.immediate();
+    }
+
+    trash(kind: TrashKind, id: string, root: string): string[] {
+        return this.database.transaction(() => trashItem(this.database, root, kind, id, note => void this.delete(note))).immediate();
     }
 
     library(input: Record<string,unknown>) {

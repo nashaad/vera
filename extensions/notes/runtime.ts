@@ -105,6 +105,12 @@ export function openNotes(profile: string): NotesRuntime {
         saveAuthor(context);
         return { deleted: store.delete(stringField(record(payload), "id")) };
     });
+    register("trash", (payload, context) => {
+        saveAuthor(context);
+        const input = record(payload);
+        const kind = stringField(input, "kind") === "folder" ? "folder" : "note";
+        return { notes: store.trash(kind, stringField(input, "id"), join(profile, ".trash")) };
+    });
     register("resolve-link", (payload): JsonValue => {
         const target = stringField(record(payload), "target");
         if (target.length > MAX_NOTE_BYTES || Buffer.byteLength(target, "utf8") > MAX_NOTE_BYTES) {

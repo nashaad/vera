@@ -12,6 +12,7 @@ import { DevicesSection } from "../../clients/ui/src/pages/settings/DevicesSecti
 import { GitSection } from "../../clients/ui/src/pages/settings/GitSection.tsx";
 import { KeyboardSection } from "../../clients/ui/src/pages/settings/KeyboardSection.tsx";
 import { ModelsSection } from "../../clients/ui/src/pages/settings/ModelsSection.tsx";
+import { NotesSection } from "../../clients/ui/src/pages/settings/NotesSection.tsx";
 import { ProviderCards } from "../../clients/ui/src/pages/settings/ProviderCards.tsx";
 import { ProvidersSection } from "../../clients/ui/src/pages/settings/ProvidersSection.tsx";
 import { followStopped, nextRowHighlight, RowHighlightContext } from "../../clients/ui/src/pages/settings/RowHighlight.tsx";
@@ -182,6 +183,7 @@ describe("settings rows and their rendering", () => {
     const renderers: Readonly<Record<string, (rowId?: string) => string>> = {
         appearance: (rowId) => withHighlight(rowId, createElement(AppearanceSection)),
         browser: (rowId) => withHighlight(rowId, createElement(BrowserSection)),
+        notes: (rowId) => withHighlight(rowId, createElement(NotesSection)),
         agents: (rowId) => withEnvironment(highlight(rowId, createElement(AgentsSection))),
         approvals: (rowId) => withEnvironment(highlight(rowId, createElement(ApprovalsSection))),
         providers: (rowId) => withHighlight(rowId, createElement("div", null, createElement(ProvidersSection), providerCards())),
