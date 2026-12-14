@@ -103,16 +103,31 @@ test("loginServer records the server URL and revoke URL with the token", async (
     const fixture = await startOAuthFixture();
     cleanups.push(fixture.close);
     const store = new TokenStore(tempDir());
+    const revokeUrl = new URL("/revoke", fixture.url).href;
     await loginServer({
         serverName: "fx",
         serverUrl: fixture.url,
         store,
         openUrl: headlessBrowser,
         timeoutMs: 5_000,
-        revokeUrl: "https://example.test/revoke",
+        revokeUrl,
     });
     expect(store.read("fx")?.serverUrl).toBe(fixture.url);
-    expect(store.read("fx")?.revokeUrl).toBe("https://example.test/revoke");
+    expect(store.read("fx")?.revokeUrl).toBe(revokeUrl);
+});
+
+test("loginServer refuses a revoke URL on another origin", async () => {
+    const fixture = await startOAuthFixture();
+    cleanups.push(fixture.close);
+    const store = new TokenStore(tempDir());
+    await expect(loginServer({
+        serverName: "fx",
+        serverUrl: fixture.url,
+        store,
+        openUrl: headlessBrowser,
+        timeoutMs: 5_000,
+        revokeUrl: "https://example.test/revoke",
+    })).rejects.toThrow(/revokeUrl/);
 });
 
 test("renewAccessToken exchanges the refresh token even when the access token looks valid", async () => {
@@ -263,6 +278,8 @@ test("TokenStore writes privately in one step and keeps other servers", () => {
     expect(store.read("one")?.accessToken).toBe("access-1");
     expect(store.read("two")?.accessToken).toBe("access-2");
     expect(readdirSync(directory).filter((name) => name.endsWith(".tmp")))
+        .toEqual([]);
+    expect(readdirSync(directory).filter((name) => name.endsWith(".lock")))
         .toEqual([]);
     if (process.platform !== "win32") {
         expect(statSync(join(directory, "tokens.json")).mode & 0o777).toBe(0o600);

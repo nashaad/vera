@@ -104,6 +104,13 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
             `could not reach ${options.serverUrl}: ${describeFetchError(error)}`,
         );
     }
+    if (options.revokeUrl !== undefined) {
+        assertSameOrigin(options.revokeUrl, [
+            options.serverUrl,
+            endpoints.authorizationEndpoint,
+            endpoints.tokenEndpoint,
+        ]);
+    }
     const { servers, redirectUri, code } = await waitForCallback(
         options.timeoutMs ?? 300_000,
         options.redirectUri,
@@ -423,6 +430,33 @@ async function waitForCallback(
         throw new McpOAuthError(`could not listen on ${configured}`);
     }
     return { servers, redirectUri: configured, code };
+}
+
+// A revoke URL the server did not name could send the token somewhere else.
+// Slack's revoke endpoint lives on slack.com while its MCP server is on
+// mcp.slack.com, so the authorization server's origin counts too.
+function assertSameOrigin(
+    revokeUrl: string,
+    allowed: readonly string[],
+): void {
+    let revoke: URL;
+    try {
+        revoke = new URL(revokeUrl);
+    } catch {
+        throw new McpOAuthError(`revokeUrl is not a valid URL: ${revokeUrl}`);
+    }
+    const origins = allowed.flatMap((value) => {
+        try {
+            return [new URL(value).origin];
+        } catch {
+            return [];
+        }
+    });
+    if (!origins.includes(revoke.origin)) {
+        throw new McpOAuthError(
+            `revokeUrl ${revokeUrl} must share an origin with the server or its authorization server`,
+        );
+    }
 }
 
 // fetch reports only "fetch failed"; the cause names DNS, TLS or a refused
