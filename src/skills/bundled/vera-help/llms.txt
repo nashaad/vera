@@ -308,7 +308,7 @@ Typing what Vera should do instead (Tab in the terminal, or the card's field on 
 Review granted permissions in the command palette lists and removes them.
 An agent definition is reusable data. The included default, explorer, chat and help agents load before extension, plugin, home and repo definitions; later definitions with the same name take precedence. Workflows are ordinary application code that compose agent runs.
 A TypeScript program can bind an included or file-backed agent by name without a resident host (`docs/embedded-sdk-reviewer.md`).
-In the terminal, a newly opened approval or question briefly ignores answer keys; press the key again to answer. Manual: `docs/tui-dialogs.md`.
+In the terminal, a newly opened approval or question briefly ignores Enter and Escape; press the key again to answer or dismiss it. Digit keys answer immediately. Manual: `docs/tui-dialogs.md`.
 A TypeScript agent run's result lists the tools the agent ran and that run's own usage (`docs/embedded-sdk-reviewer.md`).
 A Python program can put its own functions in an agent's `tools`, and the model calls them without asking for approval (`docs/python-agents.md`).
 Ordinary subagents try the list you set under Defaults then Subagents in order, then the parent's model by default.

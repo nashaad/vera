@@ -106,5 +106,6 @@ typing, selection, cursor movement, and paste behavior.
 
 Global dialogs dim the screen, including the sidebar. A question or approval
 from the current conversation leaves the sidebar visible for context.
-A newly opened approval or question ignores Enter, digit keys and Escape for
-400 ms; press the key again after that to answer or dismiss it.
+A newly opened approval or question ignores Enter and Escape for 400 ms;
+press the key again after that to answer or dismiss it. Digit keys answer
+immediately.

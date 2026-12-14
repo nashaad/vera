@@ -488,7 +488,6 @@ export function createTuiApprovalView(
             if (!key.ctrl && !key.meta && !key.option && !key.shift && !key.super && !key.hyper
                 && now() - openedAt < 400 && (
                 key.name === "return" || key.name === "enter" || key.name === "escape"
-                || /^[0-9]$/.test(key.name) || /^[0-9]$/.test(key.sequence ?? "")
             )) return { handled: true };
             const binding = tuiBindingId("approval", key);
             if (binding === "expand_call") {

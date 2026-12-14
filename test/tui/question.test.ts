@@ -68,22 +68,28 @@ const request: UserQuestionUiRequestUpdate = {
     seq: 1,
 };
 
-test("@core question ignores answer keys until 400 ms after opening", async () => {
+test("@core question ignores enter and escape until 400 ms after opening", async () => {
     const setup = await createTestRenderer({ width: 80, height: 18 });
     let now = 0;
     const view = createTuiQuestionView(setup.renderer, () => now);
     try {
-        for (const name of ["return", "enter", "1", "escape"]) {
+        for (const name of ["return", "enter", "escape"]) {
             now += 1000;
             const update = { ...request, requestId: `${name}-${now}` };
             view.update(update);
             const opened = now;
             now = opened + 399;
             expect(view.handleKey(update, { name })).toEqual({ handled: true });
-            view.update(update);
             now = opened + 401;
             expect(view.handleKey(update, { name }).response).toBeDefined();
         }
+
+        now += 1000;
+        const digit = { ...request, requestId: `digit-${now}` };
+        view.update(digit);
+        now += 399;
+        expect(view.handleKey(digit, { name: "1", sequence: "1" }).response)
+            .toBeDefined();
     } finally {
         setup.renderer.destroy();
     }
