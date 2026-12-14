@@ -1,6 +1,7 @@
 import { expect, mock, test } from "bun:test";
 
 import type { ProjectPanelElectron } from "../../clients/desktop/src/project-panel/view.ts";
+import { ELECTRON_EXPORTS } from "../support/electron-exports.ts";
 
 interface FakeContents {
     readonly sent: { readonly channel: string; readonly value: unknown }[];
@@ -129,7 +130,7 @@ const electronRuntime = {
 } as unknown as ProjectPanelElectron;
 
 // The root install has no electron package.
-mock.module("electron", () => ({ ...electronRuntime }));
+mock.module("electron", () => ({ ...ELECTRON_EXPORTS, ...electronRuntime }));
 const { CHANNELS } = await import("../../clients/desktop/src/channels.ts");
 const { panelRequestAllowed } = await import("../../clients/desktop/src/project-panel/allow-list.ts");
 const { ProjectPanelView } = await import("../../clients/desktop/src/project-panel/view.ts");
@@ -393,7 +394,8 @@ test("@core panel view forwards a window shortcut pressed while the panel has fo
     panel.open(bounds);
     const contents = createdViews[0]!.webContents;
     const key = contents.handlers.get("before-input-event")![0]!;
-    const input = { type: "keyDown", code: "KeyK", alt: false, shift: false, control: false, meta: true, isAutoRepeat: false };
+    const mac = process.platform === "darwin";
+    const input = { type: "keyDown", code: "KeyK", alt: false, shift: false, control: !mac, meta: mac, isAutoRepeat: false };
     const event = { prevented: false, preventDefault() { this.prevented = true; } };
     key(event, input);
     expect(event.prevented).toBe(true);
