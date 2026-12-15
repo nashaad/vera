@@ -21,9 +21,9 @@ export function sessionSummary(entry: RegisteredAgentEntry): RegisteredAgentSumm
         ? "failed" as const
         : entry.agent.closed
             ? "closed" as const
-            : entry.completed && entry.agent.status === "idle"
+            : entry.completed && entry.agent.reportedStatus === "idle"
                 ? "completed" as const
-                : entry.agent.status;
+                : entry.agent.reportedStatus;
     const live = entryIsLive(entry);
     const inputs = [
         entry.store, entry.store.appendedLineCount(), entry.store.name(), entry.store.archived(),

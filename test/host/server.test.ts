@@ -1028,6 +1028,7 @@ socketTest(
                     entries: [],
                     seq: 0,
                     page: { pageVersion: 1, hasMore: false },
+                    status: "working",
                 });
                 expect(await reattached.receive()).toEqual({
                     type: "assistant_delta",

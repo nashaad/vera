@@ -1670,3 +1670,70 @@ test("held turns refuse a new prompt and leave the delivery wake for the next ho
         agent.close();
     }
 });
+
+test("@core an accepted prompt that has not started its turn reports working to readers and new attaches", async () => {
+    const seen: string[] = [];
+    const agent: ResidentAgent = new ResidentAgent("agent-1", "/work/one", {
+        onRunStateChanged: () => seen.push(agent.reportedStatus),
+    });
+    const events = new EngineEventBus();
+    events.subscribe(createProtocolEncoder(agent.engine));
+    const router = new InboundCommandRouter(agent.engine, events);
+    const sender = agent.attach();
+    try {
+        await sender.receive();
+        sender.send({ type: "prompt", content: "work", requestId: "first" });
+        let admission = await sender.receive();
+        while (admission.type !== "prompt_admission") admission = await sender.receive();
+        expect(admission).toMatchObject({ requestId: "first", status: "accepted" });
+        expect(agent.reportedStatus).toBe("working");
+        expect(seen).toEqual(["working"]);
+        // Host policy still reads the turn state, which has not started.
+        expect(agent.status).toBe("idle");
+        const late = agent.attach();
+        try {
+            expect(await late.receive()).toMatchObject({ type: "history", status: "working" });
+        } finally {
+            late.detach();
+        }
+
+        const turn = await router.startTurn();
+        expect(turn.prompt.content).toBe("work");
+        agent.engine.send({ type: "user_prompt", content: "work", seq: agent.sequence + 1 });
+        expect(agent.status).toBe("working");
+        expect(agent.reportedStatus).toBe("working");
+        agent.engine.send({ type: "turn_finished", seq: agent.sequence + 1 });
+        router.finishTurn();
+        await settle();
+        expect(agent.reportedStatus).toBe("idle");
+        expect(seen.at(-1)).toBe("idle");
+    } finally {
+        sender.detach();
+        agent.close();
+    }
+});
+
+test("@core a prompt held in the queue of an idle conversation leaves it idle", async () => {
+    const seen: string[] = [];
+    const agent: ResidentAgent = new ResidentAgent("agent-1", "/work/one", {
+        onRunStateChanged: () => seen.push(agent.reportedStatus),
+    });
+    const attachment = agent.attach();
+    try {
+        await attachment.receive();
+        attachment.send({ type: "prompt", content: "later" });
+        await agent.engine.receive();
+        agent.engine.send({
+            type: "prompt_queue",
+            queue: { prompts: [{ content: "later", state: "held" }], draining: false },
+            seq: 1,
+        });
+        await settle();
+        expect(agent.reportedStatus).toBe("idle");
+        expect(seen).not.toContain("working");
+        expect(agent.idleForReplacement()).toBeFalse();
+    } finally {
+        attachment.detach();
+        agent.close();
+    }
+});
