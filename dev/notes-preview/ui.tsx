@@ -1,5 +1,5 @@
 import {followDesktopTheme,inDesktopNotesPane} from "./desktop-theme";
-import {colEditor,emphasisKeys,formatSelection,hasFormattingText,headings,imagePreview,imageResolver,mouseSelection,navigation,notePreview,notesFlavor,renderNote,tableGrid,tableReview} from "@corvines/markdown-editor";
+import {colEditor,emphasisKeys,formatSelection,hasFormattingText,headings,ImageRefusal,imageResolver,mouseSelection,navigation,notePreview,notesFlavor,prepareImage,renderNote,tableGrid,tableReview,type DroppedFile} from "@corvines/markdown-editor";
 import {MarkdownEditor, type MarkdownEditorHandle} from "@corvines/markdown-editor/react";
 import {Compartment,Prec,Transaction} from '@codemirror/state';
 import {applyTheme} from "../../clients/ui/src/theme/apply";
@@ -135,7 +135,35 @@ function refresh(){
 document.addEventListener('keydown',e=>{if(!items.length)return;if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return;e.preventDefault();e.stopPropagation();if(e.key==='Enter')return choose(active);if(e.key==='Escape'){insertAt=null;const l=view.state.doc.lineAt(view.state.selection.main.head);dismiss=l.from+l.text}else active=(active+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;refresh()},true);
 const gridMode=new Compartment();
 const inlineMode=new Compartment();
-const extensions=[Prec.highest(emphasisKeys),navigation,Prec.highest(mouseSelection),addGutter,imageResolver.of(imageURL),inlineMode.of([]),gridMode.of([notePreview,tableGrid,colEditor,imagePreview({resolve:imageURL})]),EditorView.updateListener.of(u=>{view=u.view;if(u.docChanged){insertAt=null;dismiss='';active=0}requestAnimationFrame(refresh)})];
+let announce=(text:string)=>{};
+// Files dropped anywhere outside the editor are refused without navigating the window.
+document.addEventListener("dragover",event=>{
+    if(!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    if(!(event.target as Element).closest?.(".md-editor")) event.dataTransfer.dropEffect="none";
+});
+document.addEventListener("drop",event=>{
+    if(event.dataTransfer?.types.includes("Files")) event.preventDefault();
+});
+async function storeImage(file:DroppedFile):Promise<string|null>{
+    try{
+        // A refused image must not leave a blank note behind, so it is read before the draft is saved.
+        const image=await prepareImage(new Blob([file.bytes],{type:file.type}));
+        if(!tab&&local){
+            await local.ensure(true);
+            connectDraft();
+        }
+        if(!tab){announce('The image was not added because the note is not saved.');return null}
+        const {path}=await api.uploadImage(tab.id,image.blob);
+        return `![](${path})`;
+    }catch(error){
+        announce(error instanceof ImageRefusal||error instanceof Error?error.message:'The image could not be added.');
+        return null;
+    }
+}
+// The editor installs the image preview from this host, so the host carries the resolver too.
+const assets={store:storeImage,resolve:imageURL};
+const extensions=[Prec.highest(emphasisKeys),navigation,Prec.highest(mouseSelection),addGutter,imageResolver.of(imageURL),inlineMode.of([]),gridMode.of([notePreview,tableGrid,colEditor]),EditorView.updateListener.of(u=>{view=u.view;if(u.docChanged){insertAt=null;dismiss='';active=0}requestAnimationFrame(refresh)})];
 async function post(path,data){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error);return result}
 document.addEventListener("click",e=>{
  const link=(e.target as Element).closest("a[data-note-heading],article.reading a[href^='/follow?title=%23']");
@@ -155,7 +183,10 @@ const mq=matchMedia("(prefers-color-scheme: dark)");
 const sync=()=>applyTheme(theme==="system"?(mq.matches?"dark":"light"):theme);
 sync();localStorage.setItem("notes.theme",theme);if(theme==="system")mq.addEventListener("change",sync);
 return ()=>mq.removeEventListener("change",sync)},[theme]);
-const [reading,readMode]=useState(false);const [source,mode]=useState(false),[menu,show]=useState(false),[hist,list]=useState(false);const [notice,setNotice]=useState(snapshot.conflicts.length?'Review change':''),[details,inspect]=useState(false),[value,load]=useState(initial),[rows,setRows]=useState([]),[pending,lock]=useState(false);
+const [reading,readMode]=useState(false);const [source,mode]=useState(false),[menu,show]=useState(false),[hist,list]=useState(false);const [notice,setNotice]=useState(snapshot.conflicts.length?'Review change':''),[details,inspect]=useState(false),[value,load]=useState(initial),[rows,setRows]=useState([]),[pending,lock]=useState(false);announce=setNotice;
+const [fullWidth,setFullWidth]=useState(false);
+const chooseWidth=(next:boolean)=>{setFullWidth(next);fetch('note-width',{method:'POST',body:JSON.stringify({fullWidth:next})}).catch(()=>{});if(window.parent!==window)window.parent.postMessage({channel:'vera-notes-width-v1',fullWidth:next},location.origin)};
+React.useEffect(()=>{fetch('note-width').then(r=>r.ok?r.json():null).then(p=>{if(p&&typeof p.fullWidth==='boolean')setFullWidth(p.fullWidth)}).catch(()=>{})},[]);
 const [autosave,setAutosave]=useState(localStorage.getItem('notes.autosave')!=='0');
 const [dirty,setDirty]=useState(false),[saving,setSaving]=useState(false);
 const editor=React.useRef<MarkdownEditorHandle | null>(null);
@@ -181,7 +212,7 @@ if (!scheduler.current) scheduler.current=new AutosaveScheduler(()=>{
 });
 React.useEffect(()=>{scheduler.current!.update(autosave,pending||details||hist||!!snapshot.conflicts.length,draft!==baseText)});
 React.useEffect(()=>()=>scheduler.current?.dispose(),[]);
-React.useEffect(()=>{if(view)view.dispatch({effects:gridMode.reconfigure(source?[]:[notePreview,tableGrid,colEditor,imagePreview({resolve:imageURL})])})},[source]);
+React.useEffect(()=>{if(view)view.dispatch({effects:gridMode.reconfigure(source?[]:[notePreview,tableGrid,colEditor])})},[source]);
 const read = readState;
 React.useEffect(() => {
     let alive = true;
@@ -390,7 +421,7 @@ React.useEffect(()=>{
         ? [markers(baseText,snapshot.text,draft,accept),tableReview.of(tableReviewMarkers({base:baseText,saved:snapshot.text,apply:accept}))] : [])});
 },[inline, seen, reviewTick, value, details, pending]);
 const unsaved=!autosave&&dirty;
-return <><header className={desktopPane?"pane":undefined}>{!desktopPane&&"Notes"}<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside>{!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}<button className="autosave-toggle" aria-pressed={autosave} onClick={()=>{setAutosave(!autosave);localStorage.setItem('notes.autosave',autosave?'0':'1');show(false)}}>Save automatically<span aria-hidden="true">{autosave?'On':'Off'}</span></button><button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button onClick={async()=>{setRows(tab ? await tab.history() : local ? [] : await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header><main>{(notice||unsaved)&&<section role="status" className={notice==='Saved'&&!unsaved&&!snapshot.conflicts.length&&snapshot.headRev===base?'toast passing':'toast'}>{notice}{unsaved&&notice!=='Unsaved changes'&&<> {notice&&' · '}Unsaved changes</>} {(snapshot.conflicts.length>0||snapshot.headRev!==base)&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor ref={editor} flavour={notesFlavor} value={initial} readOnly={(pending&&!saving)||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{if(s===draft)return;draft=s;if(local&&!local.id)frame!.dispatchEvent(new CustomEvent('notes-edit',{detail:s}));const changed=draft!==baseText;setDirty(changed);scheduler.current!.changed(changed);if(!snapshot.conflicts.length&&snapshot.headRev===base)setNotice(changed?'Unsaved changes':'Saved')}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft,imageURL)}}/>}</main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
+return <><header className={desktopPane?"pane":undefined}>{!desktopPane&&"Notes"}<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside>{!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}<button className="autosave-toggle" aria-pressed={autosave} onClick={()=>{setAutosave(!autosave);localStorage.setItem('notes.autosave',autosave?'0':'1');show(false)}}>Save automatically<span aria-hidden="true">{autosave?'On':'Off'}</span></button><button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button aria-pressed={fullWidth} onClick={()=>{chooseWidth(!fullWidth);show(false)}}>Full width<span aria-hidden="true">{fullWidth?'On':'Off'}</span></button><button onClick={async()=>{setRows(tab ? await tab.history() : local ? [] : await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header><main className={fullWidth?'full-width':undefined}>{(notice||unsaved)&&<section role="status" className={notice==='Saved'&&!unsaved&&!snapshot.conflicts.length&&snapshot.headRev===base?'toast passing':'toast'}>{notice}{unsaved&&notice!=='Unsaved changes'&&<> {notice&&' · '}Unsaved changes</>} {(snapshot.conflicts.length>0||snapshot.headRev!==base)&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor ref={editor} flavour={notesFlavor} assets={assets} value={initial} readOnly={(pending&&!saving)||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{if(s===draft)return;draft=s;if(local&&!local.id)frame!.dispatchEvent(new CustomEvent('notes-edit',{detail:s}));const changed=draft!==baseText;setDirty(changed);scheduler.current!.changed(changed);if(!snapshot.conflicts.length&&snapshot.headRev===base)setNotice(changed?'Unsaved changes':'Saved')}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft,imageURL)}}/>}</main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
     const {before,after}=preview(baseText,group);
     const states=group.map(edit=>inspectDraft(baseText,draft,edit));
     const overlap=states.some(r=>r.state==="overlap");

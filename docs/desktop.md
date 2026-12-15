@@ -374,6 +374,8 @@ Use Next page or First page to browse the results; the paging buttons hide when 
 button loads a page, focus stays on an available paging button; if loading
 fails, it stays on the button you pressed.
 Choose New note to create a note. The New Chat screen's New note row opens Notes and runs the same action, both in a New Chat tab and in an empty center. Its name is the title above the text: a new note opens with the title selected, so type the name and press Enter to move into the note. Escape drops an unsaved change. Rename in the Discovery row menu does the same, and `F2` renames the focused row. A folder row's menu also has `New note` and `New folder`. Use `CmdOrCtrl+Shift+N` while Notes is showing to make a note in the current folder. The Home list refreshes after a rename or delete, and opening a note from search or switching to its tab reveals that note in the file tree.
+Drop an image on the editor, or paste one, to add it to the note. The desktop resizes it before upload: the longest side is at most 2000 px, the image is never enlarged, and WebP quality stays between 0.8 and 0.9, so small text in screenshots stays readable. The stored image is at most 1 MB. A GIF is kept unchanged when it is 500 KB or smaller. PNG, JPEG, GIF and WebP are accepted; SVG and sources over 20 MB are refused. The original file is not kept. The note gets a relative Markdown image link named `pasted-YYYYMMDD-HHMMSS`, with a `-2` or higher suffix when the name is taken. A drop outside the editor does nothing and does not open the file. Dropping or pasting into a new note saves the note first. A note holds up to 1,000 image links and 120 MB of images. Removing an image link from the text unlinks the image, and its file is removed when the 30-day retention ends. Moving a note between folders leaves its images unchanged. Deleting a note keeps its images until the deleted note is purged; the `.trash` Markdown copy does not include them.
+
 Click a note to open it in the current tab. Cmd-click opens another tab.
 Cmd+W closes the active note tab. Use Ctrl on Windows and Linux.
 Returning to Notes in the main area reopens its active note and its other note
@@ -387,8 +389,10 @@ starts empty.
 
 Each note opens in Live preview. From its ··· menu, choose Edit as Markdown
 to edit the same draft as source, or Live preview to switch back. Reading view
-renders the draft. Resume editing returns to the editor. The tab follows the
-desktop theme. In the right pane, Add to context offers the selected text or
+renders the draft. Resume editing returns to the editor. Full width in the same
+menu widens the note column to the pane, with 48 px side padding; the narrow
+column is the default. The choice applies to every note and survives a restart.
+The tab follows the desktop theme. In the right pane, Add to context offers the selected text or
 the whole draft. The host starts the local Notes process on first use and
 stops it on exit.
 

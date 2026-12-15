@@ -5,6 +5,7 @@ import type { JsonValue } from "../../src/sdk/hooks.ts";
 import { installImageRoutes } from "./page-images.ts";
 import { parseEditorPreference, readEditorPreference, writeEditorPreference } from "./editor-preferences.ts";
 import { parseNotesView, readNotesView, writeNotesView } from "./view-preference.ts";
+import { parseNoteWidthPreference, readNoteWidthPreference, writeNoteWidthPreference } from "./note-width-preference.ts";
 import { createPageBundle } from "./page-bundle.ts";
 import { decodePageRefusal } from "./page-refusal.ts";
 import { notesClient } from "./notes-client.ts";
@@ -75,6 +76,28 @@ export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
             return Response.json({ view });
         } catch {
             return new Response("could not save the Notes view", { status: 500 });
+        }
+    });
+    page.route("note-width", async (request) => {
+        if (request.method === "GET") {
+            try {
+                return Response.json(readNoteWidthPreference(page.storage.profile));
+            } catch {
+                return new Response("could not read note width preference", { status: 500 });
+            }
+        }
+        if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
+        let preference;
+        try {
+            preference = parseNoteWidthPreference(await jsonBody(request, MAX_PREFERENCE_BYTES));
+        } catch {
+            return new Response("invalid note width preference", { status: 400 });
+        }
+        try {
+            writeNoteWidthPreference(page.storage.profile, preference);
+            return Response.json(preference);
+        } catch {
+            return new Response("could not save note width preference", { status: 500 });
         }
     });
     page.route("editor-default", async (request) => {

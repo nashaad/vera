@@ -15,3 +15,10 @@ function encode(value: bigint, width: number): string {
     }
     return result;
 }
+
+export function newImageId(now: number): string {
+    const random = crypto.getRandomValues(new Uint8Array(10));
+    let randomValue = 0n;
+    for (const byte of random) randomValue = (randomValue << 8n) | BigInt(byte);
+    return `img_${encode(BigInt(now), 10)}${encode(randomValue, 16)}`;
+}

@@ -15,3 +15,4 @@ export { embeds, type EmbedOptions, type EmbedResolver, type ImageEmbed, type Im
 export { imageSize, type ImageLoad, type ImageSize } from "./image-size";
 export { wikiDisplays, calloutHeader, type WikiDisplay, type CalloutHeader } from "./inline-markup";
 export { escapeWikiTitle, parseWikiTarget, type WikiTarget } from "./wiki-target";
+export { prepareImage, ImageRefusal, type PreparedImage } from "./image-prepare";
