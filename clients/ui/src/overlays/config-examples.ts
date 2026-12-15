@@ -15,7 +15,7 @@ export const CONFIG_EXAMPLES: readonly ConfigExample[] = [
     {
         title: "Provider and model",
         description: "The provider and model new sessions use. The provider is one Vera ships, such as deepseek.",
-        snippet: "\"provider\": \"deepseek\",\n    \"model\": \"deepseek-v4-pro\"",
+        snippet: "\"provider\": \"deepseek\",\n\"model\": \"deepseek-v4-pro\"",
     },
     {
         title: "Reasoning effort",
