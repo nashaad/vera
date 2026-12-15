@@ -103,4 +103,5 @@ your first conversation.
 - [The installed command](installed-command.md)
 - [Development instances and process cleanup](runtime-and-worktrees.md)
 - [Use Vera from scripts](programmatic-use.md)
+- [Drive a session from the command line](session-commands.md)
 - [Build a reviewer with the embedded SDK](embedded-sdk-reviewer.md)
