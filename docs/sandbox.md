@@ -29,7 +29,10 @@ In the Home `config.json`:
 
 The three keys are `enabled`, `network` (`"open"` or `"allowlist"`), and
 `allowed_domains`. An unknown key, a wrong type, or `*` in `allowed_domains`
-is refused. A change applies to the next command; there is no restart.
+is refused. A change applies to the next command, with no restart of Vera. Switching
+`network` between `"open"` and `"allowlist"` applies once running sandboxed
+commands finish. A command waits up to 30 seconds for them, then is refused
+with a message to stop them or try again.
 
 `/permissions` shows the current state:
 
