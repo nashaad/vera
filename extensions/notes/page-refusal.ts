@@ -10,6 +10,6 @@ export function decodePageRefusal(value: unknown): NotesRefusal | undefined {
     const refusal = value.notes_refusal;
     if (refusal === null || typeof refusal !== "object" || !("status" in refusal) || !("message" in refusal)) return undefined;
     const { status, message } = refusal;
-    if ((status !== 400 && status !== 404 && status !== 409 && status !== 413) || typeof message !== "string") return undefined;
+    if ((status !== 400 && status !== 404 && status !== 409 && status !== 413 && status !== 415) || typeof message !== "string") return undefined;
     return new NotesRefusal(message, status);
 }

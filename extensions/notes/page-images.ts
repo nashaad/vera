@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import type { VeraAnnexPageApi } from "../../src/sdk/annex-pages.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
-import { MAX_IMAGE_BYTES, MAX_NOTE_BYTES } from "./limits.ts";
+import { LEGACY_IMAGE_BYTES, MAX_IMAGE_BYTES, MAX_NOTE_BYTES } from "./limits.ts";
 import { decodePageRefusal } from "./page-refusal.ts";
 import { notesClient } from "./notes-client.ts";
 import { NotesRefusal } from "./store/refusal.ts";
@@ -13,12 +13,17 @@ const JSON_LIMIT = MAX_NOTE_BYTES * 6 + 256 * 1024;
 const ITEM_ID = /^img_[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 class ValidationError extends Error {
-    constructor(message: string, readonly status?: 400 | 404 | 409 | 413) {
+    constructor(message: string, readonly status?: 400 | 404 | 409 | 413 | 415) {
         super(message);
     }
 }
 
 const HOST_VALIDATION_ERRORS: Readonly<Record<string, string>> = {
+    "image is empty": "That image is empty.",
+    "image exceeds the 1 MiB stored limit": "The image is still larger than 1 MB after resizing.",
+    "GIF images must be 500 KB or smaller": "GIF images must be 500 KB or smaller.",
+    "SVG images cannot be uploaded": "SVG images cannot be inserted. Use PNG, JPEG, GIF or WebP.",
+    "unsupported image type": "Use a PNG, JPEG, GIF or WebP image.",
     "invalid note text size": "The note exceeds 1 MiB.",
     "note exceeds the 1,000 image link limit": "The note exceeds the 1,000 image link limit.",
     "file path exceeds the 1,024 byte limit": "File path exceeds the 1,024 byte limit.",
@@ -45,6 +50,12 @@ interface TextChunk {
 }
 
 export function installImageRoutes(page: VeraAnnexPageApi): void {
+    page.route("image-upload", (request, url) => post(request, async () => {
+        const doc = requiredQuery(url, "doc");
+        if (request.body === null) throw new ValidationError("That image is empty.", 400);
+        const bytes = await readBody(request, MAX_IMAGE_BYTES);
+        return await host(page, "image-upload", { doc, data: bytes.toString("base64") }, request.signal);
+    }));
     page.route("read", (request) => post(request, async () => {
         const input = requestObject(await readJson(request));
         const doc = stringField(input, "id");
@@ -116,7 +127,7 @@ function imageRecord(value: unknown): ExportImage {
     const item = object(value);
     if (typeof item.id !== "string" || !ITEM_ID.test(item.id) || typeof item.path !== "string"
         || typeof item.mime !== "string" || !/^image\/(?:png|jpeg|gif|webp|svg\+xml)$/.test(item.mime)
-        || !Number.isSafeInteger(item.size) || (item.size as number) < 0 || (item.size as number) > MAX_IMAGE_BYTES) {
+        || !Number.isSafeInteger(item.size) || (item.size as number) < 0 || (item.size as number) > LEGACY_IMAGE_BYTES) {
         throw new ValidationError("Invalid image item.");
     }
     return item as unknown as ExportImage;

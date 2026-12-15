@@ -83,14 +83,14 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
             "list", "read", "read-page", "find", "patch", "head", "changes", "save", "create", "rename", "delete", "trash",
             "history", "revision", "restore", "conflicts", "resolve",
             "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
-            "image-lookup", "export-meta", "export-chunk", "export-close",
+            "image-lookup", "image-upload", "export-meta", "export-chunk", "export-close",
             "library", "discover", "endpoint", "view",
         ].sort());
         expect([...routes.keys()].sort()).toEqual([
             "list", "read", "head", "changes", "save", "view-preference", "create", "rename", "delete", "trash",
-            "history", "revision", "restore", "conflicts", "resolve", "bundle", "editors", "editor-default", "editor",
+            "history", "revision", "restore", "conflicts", "resolve", "bundle", "editors", "editor-default", "note-width", "editor",
             "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
-            "image",
+            "image", "image-upload",
             "library", "discover",
         ].sort());
         async function post(name: string, payload: JsonValue): Promise<any> {

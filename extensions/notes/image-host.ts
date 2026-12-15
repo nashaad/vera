@@ -1,8 +1,11 @@
 import { NotesRefusal } from "./store/refusal.ts";
-import { lstatSync, readdirSync, unlinkSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { imageFile } from "./image-files.ts";
-import { safeItemId } from "./image-validation.ts";
+import { looksLikeSvg, safeItemId, sniffImage } from "./image-validation.ts";
+import { newImageId } from "./ids.ts";
+import { MAX_GIF_BYTES, MAX_IMAGE_BYTES } from "./limits.ts";
 import { NotesStore } from "./store.ts";
 import { ExportSnapshots } from "./export-snapshots.ts";
 
@@ -25,6 +28,34 @@ export class ImageHost {
     constructor(private readonly store: NotesStore, private readonly profile: string) {}
 
     dispose(): void { this.exports.dispose(); }
+
+    upload(value: unknown): unknown {
+        const input = object(value);
+        const doc = string(input.doc);
+        const data = Buffer.from(string(input.data), "base64");
+        if (data.length === 0) throw new NotesRefusal("image is empty", 400);
+        if (data.length > MAX_IMAGE_BYTES) throw new NotesRefusal("image exceeds the 1 MiB stored limit", 413);
+        const sniffed = sniffImage(data);
+        if (sniffed === undefined) {
+            throw new NotesRefusal(looksLikeSvg(data) ? "SVG images cannot be uploaded" : "unsupported image type", 415);
+        }
+        if (sniffed.mime === "image/gif" && data.length > MAX_GIF_BYTES) throw new NotesRefusal("GIF images must be 500 KB or smaller", 413);
+        const hash = createHash("sha256").update(data).digest("hex");
+        const existing = this.store.imageItemForHash(doc, hash);
+        const item = existing ?? { id: newImageId(Date.now()), hash, mime: sniffed.mime, size: data.length };
+        const file = imageFile(this.profile, item.id);
+        if (existing === undefined) {
+            mkdirSync(join(this.profile, "images"), { recursive: true, mode: 0o700 });
+            writeFileSync(file, data, { flag: "wx", mode: 0o600 });
+        }
+        try {
+            const path = this.store.attachImage({ id: doc, item, reused: existing !== undefined, ext: sniffed.ext });
+            return { path, mime: item.mime, size: item.size };
+        } catch (error) {
+            if (existing === undefined) unlinkSync(file);
+            throw error;
+        }
+    }
 
     lookup(value: unknown): unknown {
         const input = object(value);

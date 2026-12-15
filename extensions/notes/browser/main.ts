@@ -2,7 +2,7 @@ import { button } from "./discovery-dom.ts";
 import { divider } from "./discovery-divider.ts";
 import type { VeraAnnexDesktopContext, VeraAnnexOpenQuery } from "../../../src/sdk/annex-page-context.ts";
 import { Discovery } from "./discovery.ts";
-import { NotesApi, NotesApiError } from "./api.ts";
+import { NOTE_WIDTH_CHANNEL, NotesApi, NotesApiError } from "./api.ts";
 import type { DraftFrame, TabEditorWindow } from "./tab-document.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { NotesHome } from "./notes-home.ts";
@@ -158,6 +158,14 @@ class NotesPage {
         event.preventDefault();
         this.discovery.createNoteHere();
     };
+    // The note editor frame reports its Full width choice; every open note follows it.
+    private readonly widthChanged = (event: MessageEvent) => {
+        if (event.data?.channel !== NOTE_WIDTH_CHANNEL || typeof event.data.fullWidth !== "boolean") return;
+        const frames = Array.from(this.root.querySelectorAll("iframe"));
+        if (!frames.some(frame => frame.contentWindow === event.source)) return;
+        this.root.classList.toggle("notes-full-width", event.data.fullWidth);
+    };
+
     private readonly placementChanged = (event: MessageEvent) => {
         if (event.source !== window.parent || event.data?.channel !== NOTES_PLACEMENT_CHANNEL
             || event.data.frame !== this.frameName || typeof event.data.center !== "boolean") return;
@@ -268,6 +276,8 @@ class NotesPage {
         window.addEventListener("message", this.placementChanged);
         window.addEventListener("message", this.storedSelection);
         window.addEventListener("message", this.storedSession);
+        window.addEventListener("message", this.widthChanged);
+        void this.api.noteWidthFull().then(full => this.root.classList.toggle("notes-full-width", full)).catch(() => undefined);
         window.addEventListener("keydown", this.shortcut);
         const storedSession = this.center || this.frame === undefined ? readStoredSession(this.frameName) : undefined;
         if (storedSession?.state) this.applySession(storedSession.state);
@@ -686,9 +696,9 @@ class NotesPage {
         if (!id) {
             let pending: Promise<void> | undefined;
             let body = "";
-            const persist = async () => {
+            const persist = async (keep: boolean) => {
                 const firstTitle = name.element.value.trim() || title;
-                if (firstTitle === title && body === "") return;
+                if (!keep && firstTitle === title && body === "") return;
                 const firstText = body;
                 const note = await this.api.create(firstTitle, firstText);
                 id = note.id;
@@ -705,7 +715,11 @@ class NotesPage {
                 this.discovery.markSelected(id);
                 this.discovery.refresh();
             };
-            const ensure = () => pending ?? (id ? Promise.resolve() : pending = persist().finally(() => { pending = undefined; }));
+            const ensure = async (keep = false) => {
+                // A write already in flight may have left a blank draft unsaved, so look again after it.
+                if (pending) await pending;
+                if (!id) await (pending ??= persist(keep).finally(() => { pending = undefined; }));
+            };
             frame.draftNote = { text: "", ensure };
             const edited = () => { if (!id) void ensure().catch(error => this.showError(error)); };
             frame.addEventListener("notes-edit", event => {

@@ -282,14 +282,15 @@
    picture, so justify-content is the whole story. */
 .md-editor .cm-md-image {
   display: flex;
+  flex-direction: column;
 }
 .md-editor .cm-md-image-frame {
   position: relative;
   max-width: 100%;
 }
-.md-editor .cm-md-align-center { justify-content: center; }
-.md-editor .cm-md-align-left { justify-content: flex-start; }
-.md-editor .cm-md-align-right { justify-content: flex-end; }
+.md-editor .cm-md-align-center { align-items: center; }
+.md-editor .cm-md-align-left { align-items: flex-start; }
+.md-editor .cm-md-align-right { align-items: flex-end; }
 .md-editor .cm-md-image-full .cm-md-image-frame,
 .md-editor .cm-md-image-wide .cm-md-image-frame { width: 100%; }
 
@@ -380,25 +381,25 @@
   position: relative;
 }
 
+/* The bar is a row of its own between the source line and the picture.
+   Its space is kept so the picture does not jump when the bar appears. */
 .md-editor .cm-md-image-bar {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 50%;
-  width: max-content;
-  display: none;
-  flex-wrap: nowrap;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  visibility: hidden;
   gap: 2px;
+  margin-bottom: 4px;
   padding: 3px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--color-base-100) 88%, transparent);
+  background: var(--color-base-100);
   border: 1px solid var(--color-base-300);
-  transform: translateX(-50%);
   white-space: nowrap;
-  z-index: 2;
 }
 
-.md-editor .cm-md-image:hover .cm-md-image-bar {
-  display: flex;
+.md-editor .cm-md-image:hover .cm-md-image-bar,
+.md-editor .cm-md-image-bar:focus-within {
+  visibility: visible;
 }
 
 .md-editor .cm-md-image-bar button {
