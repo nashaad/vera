@@ -1,0 +1,36 @@
+{
+    "name": "@corvines/code-editor",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "license": "MIT",
+    "exports": {
+        ".": "./src/index.ts",
+        "./react": "./src/react.ts",
+        "./styles.css": {
+            "types": "./src/theme.d.ts",
+            "default": "./src/theme.css"
+        }
+    },
+    "scripts": {
+        "test": "bun test"
+    },
+    "dependencies": {
+        "@codemirror/autocomplete": "^6.20.3",
+        "@codemirror/commands": "^6.11.2",
+        "@codemirror/language": "^6.13.1",
+        "@codemirror/language-data": "^6.5.2",
+        "@codemirror/search": "^6.7.1",
+        "@codemirror/state": "^6.7.6",
+        "@codemirror/view": "^6.43.15",
+        "@lezer/highlight": "^1.2.5"
+    },
+    "peerDependencies": {
+        "react": "^18.3.1 || ^19.0.0"
+    },
+    "peerDependenciesMeta": {
+        "react": {
+            "optional": true
+        }
+    }
+}

@@ -29,6 +29,7 @@ import type {
     PluginInstallPreviewResult,
     PluginInstallResult,
     FilePreview,
+    ConfigFileRead,
     FileEditRead,
     FileEditSave,
     FolderListing,
@@ -239,6 +240,9 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.fileEditRead, agentId, path)) as FileEditRead,
     saveFileEdit: async (agentId: string, path: string, revision: string, text: string) =>
         (await ipcRenderer.invoke(CHANNELS.fileEditSave, agentId, path, revision, text)) as FileEditSave,
+    readConfigFile: async () => (await ipcRenderer.invoke(CHANNELS.configFileRead)) as ConfigFileRead,
+    saveConfigFile: async (revision: string, text: string) =>
+        (await ipcRenderer.invoke(CHANNELS.configFileSave, revision, text)) as FileEditSave,
     reportFilesEditorFocus: (focused: boolean) => ipcRenderer.send(CHANNELS.filesEditorFocus, focused),
     openLocalPreview: async (root: string, path: string) => await ipcRenderer.invoke(CHANNELS.previewOpen, root, path),
     closeLocalPreview: (token: string) => ipcRenderer.send(CHANNELS.previewClose, token),

@@ -5,6 +5,8 @@ import { visibleBrowserTab } from "../browser/visibility.ts";
 import { CommandRegistry } from "../commands/registry.ts";
 import { registerReloadPage } from "../commands/reload-page.ts";
 import { registerOverlayCommands } from "../commands/overlay-commands.ts";
+import { registerConfigFileCommands } from "../commands/config-file-commands.ts";
+import { configFileOpen } from "../overlays/store.ts";
 import { registerSessionCommands } from "../commands/session-commands.ts";
 import { registerThemeCommands } from "../commands/theme-commands.ts";
 import { registerExtensionCommands } from "../extensions/commands.ts";
@@ -178,11 +180,13 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
     useEffect(() => registerReloadPage(commands), [commands]);
     useEffect(() => registerSessionCommands(commands), [commands]);
     useEffect(() => registerOverlayCommands(commands), [commands]);
+    useEffect(() => registerConfigFileCommands(commands, window.veraDesktop !== undefined), [commands]);
 
     // Native menu items and shortcuts arrive as command events. A hidden command has no menu item,
     // so one that arrives is a shortcut for a part that is off.
     useEffect(() => window.veraDesktop?.onEvent((event) => {
-        if (event.type !== "command") return;
+        // The config editor is modal: a command behind it could drop its unsaved text. It takes save and find itself.
+        if (event.type !== "command" || configFileOpen()) return;
         if (event.id === "page.reload.native") commands.execute("page.reload", "native");
         else if (event.id === "layout.previousTab.native" || event.id === "layout.nextTab.native" || event.id === "layout.reopenTab.native") {
             const id = event.id.slice(0, -".native".length);

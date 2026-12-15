@@ -38,6 +38,7 @@ import "./plugins.css";
 import "./settings-more.css";
 import "./storage.css";
 import "./dialogs.css";
+import "./config-file.css";
 import "./tour.css";
 import "./coverage.css";
 import "./feedback.css";

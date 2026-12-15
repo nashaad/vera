@@ -16,7 +16,8 @@ type TaskBody =
     | { readonly kind: "included-extensions" }
     | { readonly kind: "edit"; readonly change: AssignmentChange }
     | { readonly kind: "assign-all"; readonly provider: string; readonly model: string }
-    | { readonly kind: "extension-config"; readonly id: string };
+    | { readonly kind: "extension-config"; readonly id: string }
+    | { readonly kind: "check-config"; readonly text: string };
 
 // The home's model assignments. Reading and writing config.json is a task `run` sends to its own process.
 // This side keeps only the config the last task loaded, so a file that stops loading still shows the settings before it.
@@ -46,6 +47,13 @@ export class AssignmentService {
 
     readExtensionConfig(id: string): Promise<ExtensionConfigResult> {
         return this.request({ kind: "extension-config", id }, (reply) => (reply.kind === "extension-config" ? reply.result : undefined));
+    }
+
+    // Why this text may not be saved as config.json, or undefined when it may.
+    async checkConfig(text: string): Promise<string | undefined> {
+        const result = await this.request({ kind: "check-config", text }, (reply) =>
+            (reply.kind === "check-config" ? { problem: reply.problem } : undefined));
+        return "ok" in result ? result.reason : result.problem;
     }
 
     private async request<Result>(

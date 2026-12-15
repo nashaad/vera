@@ -1,0 +1,144 @@
+/* The config file editor fills most of the window; the editor takes the sheet's remaining height. */
+.overlay-sheet.config-file-sheet {
+    width: min(calc(var(--vera-space) * 240), 96%);
+    height: min(calc(100% - var(--vera-space) * 8), calc(var(--vera-space) * 150));
+    max-height: none;
+}
+
+.config-file-sheet .overlay-sheet-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.config-file-sheet .sheet-head {
+    display: flex;
+    flex-wrap: nowrap;
+}
+
+.config-file-sheet .sheet-x {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+}
+
+/* Right-to-left so a long path is cut at its start; the bdi keeps the path itself in order. */
+.config-file-sheet .config-file-path {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--vera-text-dim);
+    direction: rtl;
+    font-family: var(--vera-font-code);
+    font-size: var(--vera-font-size-label);
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The examples sit beside the editor; the editor keeps all the width the panel does not take. */
+.config-file-workspace {
+    container-type: inline-size;
+    display: flex;
+    flex: 1 1 auto;
+    gap: var(--vera-space);
+    min-height: 0;
+}
+
+.config-file-editor {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+}
+
+.config-examples {
+    display: flex;
+    flex: 0 0 calc(var(--vera-space) * 64);
+    flex-direction: column;
+    gap: var(--vera-space);
+    min-height: 0;
+    overflow-y: auto;
+    padding-inline-start: var(--vera-space);
+    border-inline-start: thin solid var(--vera-border);
+}
+
+.config-examples-heading {
+    margin: 0;
+    font-size: var(--vera-font-size-body);
+    font-weight: 600;
+}
+
+.config-example {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space) / 2);
+    align-items: flex-start;
+}
+
+.config-example-title {
+    margin: 0;
+    font-size: var(--vera-font-size-body);
+    font-weight: 600;
+}
+
+.config-example-description {
+    margin: 0;
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+}
+
+.config-example-code {
+    align-self: stretch;
+    margin: 0;
+    padding: var(--vera-space);
+    overflow-x: auto;
+    border-radius: var(--vera-radius);
+    background-color: var(--vera-surface-code);
+    color: var(--vera-text);
+    font-family: var(--vera-font-code);
+    font-size: var(--vera-font-size-code);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Narrow windows hide the examples so the editor keeps its width. */
+@container (max-width: 45lh) {
+    .config-examples {
+        display: none;
+    }
+}
+
+.config-file-editor .config-file-surface {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.config-file-editor .config-file-surface .cm-editor {
+    background-color: var(--vera-surface-code);
+}
+
+.config-file-foot {
+    display: flex;
+    gap: var(--vera-space);
+    align-items: center;
+    justify-content: flex-end;
+    width: 100%;
+}
+
+.config-file-foot .config-file-state {
+    flex: 1 1 auto;
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+}
+
+.config-file-sheet .session-sheet-title {
+    flex: 0 0 auto;
+}
+
+.config-file-sheet .cm-search label {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--vera-space) / 2);
+    margin-inline-end: var(--vera-space);
+}

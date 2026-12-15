@@ -97,6 +97,8 @@ export const CHANNELS = {
     fileOpen: "vera:file-open",
     fileEditRead: "vera:file-edit-read",
     fileEditSave: "vera:file-edit-save",
+    configFileRead: "vera:config-file-read",
+    configFileSave: "vera:config-file-save",
     filesEditorFocus: "vera:files-editor-focus",
     extensionFailures: "vera:extension-failures",
     notesView: "vera:notes-view",

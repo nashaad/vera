@@ -42,9 +42,10 @@
     "test:desktop": "bun run scripts/test-desktop.ts",
     "test:journeys": "bun run scripts/test-release-journeys.ts",
     "test:soak": "bun test ./dev/soak/memory-soak.test.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p clients/ui/tsconfig.json && tsc --noEmit -p test/desktop/tsconfig.json && tsc --noEmit -p packages/markdown-editor/tsconfig.json && tsc --noEmit -p test/extensions/notes/tsconfig.json"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p clients/ui/tsconfig.json && tsc --noEmit -p test/desktop/tsconfig.json && tsc --noEmit -p packages/markdown-editor/tsconfig.json && tsc --noEmit -p packages/code-editor/tsconfig.json && tsc --noEmit -p test/extensions/notes/tsconfig.json"
   },
   "devDependencies": {
+    "@corvines/code-editor": "workspace:*",
     "@types/bun": "latest",
     "@types/jsdom": "^21.1.7",
     "@types/react": "^19.1.12",

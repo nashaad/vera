@@ -1,5 +1,5 @@
 import { listProvidersThroughHost, loginProviderThroughHost, saveProviderThroughHost, selectProviderModelThroughHost } from "../../../src/host/provider-sign-in-client.ts";
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, webContents, type WebContents } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, webContents, type IpcMainInvokeEvent, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
@@ -22,6 +22,7 @@ import type {
     CloseSessionResult,
     CreateSessionResult,
     DesktopEvent,
+    ConfigFileRead,
     FileEditRead,
     FileEditSave,
     FilePreview,
@@ -81,6 +82,7 @@ import { ExtensionStore } from "./extensions/store.ts";
 import { existingFolders, folderListArgument } from "./folder-existence.ts";
 import { readFilePreview } from "./file-preview.ts";
 import { readEditableFile, saveEditableFile } from "./file-edit.ts";
+import { readConfigFile, saveConfigFile } from "./config-file-edit.ts";
 import { BrowserFind } from "./find/browser-find.ts";
 import { finishFocus, rememberFocus, type FocusFrame } from "./find/focus.ts";
 import { LOCAL_PREVIEW_SCHEME, LocalPreviewScopes } from "./local-preview.ts";
@@ -1044,6 +1046,24 @@ ipcMain.handle(CHANNELS.fileEditSave, async (event, agentId: unknown, file: unkn
     const workspace = sessionWorkspace(agentId);
     if (workspace === undefined) return { ok: false, kind: "error", reason: "Vera cannot confirm this session's workspace." };
     return saveEditableFile(workspace, path, revision, text);
+});
+
+// Only the main frame of the app window may read or save the Vera home config files.
+function configFileCaller(event: IpcMainInvokeEvent): boolean {
+    return fromWindow(event) && event.senderFrame === event.sender.mainFrame;
+}
+
+ipcMain.handle(CHANNELS.configFileRead, async (event): Promise<ConfigFileRead> => {
+    if (!configFileCaller(event)) return { ok: false, reason: "That config file cannot be read here." };
+    return readConfigFile(selectedVeraHome());
+});
+
+ipcMain.handle(CHANNELS.configFileSave, async (event, revision: unknown, text: unknown): Promise<FileEditSave> => {
+    if (!configFileCaller(event) || typeof revision !== "string" || typeof text !== "string"
+        || text.length > MAX_FILE_EDIT_BYTES) {
+        return { ok: false, kind: "error", reason: "That config file cannot be saved here." };
+    }
+    return saveConfigFile(selectedVeraHome(), revision, text, (next) => assignments.checkConfig(next));
 });
 
 ipcMain.on(CHANNELS.filesEditorFocus, (event, focused: unknown) => {

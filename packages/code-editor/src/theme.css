@@ -1,0 +1,139 @@
+/* Editor chrome. Colours come from the desktop theme variables (--vera-*),
+   with light-dark() fallbacks so the editor also works in a bare page. */
+
+.code-editor {
+  --cm-gutter-text: var(--vera-text-muted, light-dark(#6b7280, #9a9aa6));
+  --cm-guide-color: var(--vera-border, light-dark(#d4d4d8, #3a3945));
+  --cm-active-line: var(--vera-surface-hover, light-dark(#f4f4f5, #26252d));
+  --cm-selection: var(--vera-selection, light-dark(#cfe3ff, #3d4a5f));
+  --cm-panel: var(--vera-surface-panel, light-dark(#f6f6f7, #232229));
+  --cm-input: var(--vera-surface-input, light-dark(#ffffff, #1a191f));
+  --cm-border: var(--vera-border-input, var(--vera-border, light-dark(#d4d4d8, #3a3945)));
+  --cm-accent: var(--vera-accent, light-dark(#0f766e, #7fd1b9));
+  --cm-text: var(--vera-text, light-dark(#1f2328, #e6e3dd));
+  --cm-surface: var(--vera-surface, light-dark(#ffffff, #1e1e24));
+}
+
+.code-editor .cm-editor {
+  height: 100%;
+  font-family: var(--vera-font-code, ui-monospace, Menlo, monospace);
+  font-size: var(--vera-font-size-code, 0.875rem);
+  line-height: 1.5;
+}
+
+.code-editor .cm-content {
+  caret-color: var(--cm-text);
+  padding: 0.5rem 0;
+}
+
+.code-editor .cm-cursor,
+.code-editor .cm-dropCursor {
+  border-left-color: var(--cm-text);
+}
+
+.code-editor .cm-selectionBackground,
+.code-editor.cm-focused .cm-selectionBackground,
+.code-editor .cm-content ::selection {
+  background: var(--cm-selection) !important;
+}
+
+.code-editor .cm-activeLine {
+  background-color: var(--cm-active-line);
+}
+
+.code-editor .cm-gutters {
+  background: var(--cm-surface);
+  color: var(--cm-gutter-text);
+  border-right: 1px solid var(--cm-border);
+}
+
+.code-editor .cm-activeLineGutter {
+  background: var(--cm-active-line);
+  color: var(--cm-text);
+}
+
+.code-editor .cm-foldGutter .cm-gutterElement {
+  cursor: pointer;
+}
+
+.code-editor .cm-foldPlaceholder {
+  background: var(--cm-panel);
+  border: 1px solid var(--cm-border);
+  color: var(--cm-gutter-text);
+  padding: 0 0.25rem;
+  border-radius: 3px;
+}
+
+/* The guide sits in the leading whitespace only. Its origin is the content
+   box so it lines up with the text rather than the line padding. */
+.code-editor .cm-line.cm-indent-guide {
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--cm-guide-color) 0 1px,
+    transparent 1px var(--cm-guide-step)
+  );
+  background-size: var(--cm-guide-width) 100%;
+  background-repeat: no-repeat;
+  background-origin: content-box;
+}
+
+.code-editor .cm-matchingBracket,
+.code-editor .cm-nonmatchingBracket {
+  background: color-mix(in srgb, var(--cm-accent) 22%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--cm-accent) 45%, transparent);
+}
+
+.code-editor .cm-nonmatchingBracket {
+  background: color-mix(in srgb, var(--vera-danger, #e08b72) 25%, transparent);
+}
+
+.code-editor .cm-panels {
+  background: var(--cm-panel);
+  color: var(--cm-text);
+  border-color: var(--cm-border);
+}
+
+.code-editor .cm-panels-top {
+  border-bottom: 1px solid var(--cm-border);
+}
+
+.code-editor .cm-search {
+  padding: 0.375rem 0.5rem;
+  font-family: inherit;
+  font-size: 0.8125rem;
+}
+
+.code-editor .cm-search input,
+.code-editor .cm-search button,
+.code-editor .cm-search label {
+  font: inherit;
+}
+
+.code-editor .cm-search input.cm-textfield {
+  background: var(--cm-input);
+  color: var(--cm-text);
+  border: 1px solid var(--cm-border);
+  border-radius: 4px;
+  padding: 0.125rem 0.375rem;
+}
+
+.code-editor .cm-search button.cm-button {
+  background: var(--cm-input);
+  color: var(--cm-text);
+  border: 1px solid var(--cm-border);
+  border-radius: 4px;
+  padding: 0.125rem 0.5rem;
+}
+
+.code-editor .cm-search button[name="close"] {
+  color: var(--cm-gutter-text);
+}
+
+.code-editor .cm-searchMatch {
+  background: color-mix(in srgb, var(--cm-accent) 25%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--cm-accent) 50%, transparent);
+}
+
+.code-editor .cm-searchMatch.cm-searchMatch-selected {
+  background: color-mix(in srgb, var(--cm-accent) 45%, transparent);
+}
