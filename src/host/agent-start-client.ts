@@ -69,6 +69,7 @@ export interface AgentStartOptions extends AgentStartRoots {
     readonly effort?: string | undefined;
     readonly unattended?: CreateAgentUnattended | undefined;
     readonly limits?: CreateAgentLimits | undefined;
+    readonly signal?: AbortSignal | undefined;
 }
 
 export function createAgentThroughHost(
@@ -80,8 +81,8 @@ export function createAgentThroughHost(
     notesOffer?: boolean,
     options: AgentStartOptions = {},
 ): Promise<ReadyAgent> {
-    const { writeRoots, readRoots, agent, model, effort, unattended, limits } = options;
-    return requestAgentStart(socketPath, {
+    const { writeRoots, readRoots, agent, model, effort, unattended, limits, signal } = options;
+    return requestAgentStart(socketPath, signal, {
         type: "create_agent",
         ...(workspace === undefined ? {} : { workspace }),
         ...(approvalMode === undefined
@@ -110,7 +111,7 @@ export function resumeAgentThroughHost(
     socketPath: string,
     sessionPath: string,
 ): Promise<ReadyAgent> {
-    return requestAgentStart(socketPath, {
+    return requestAgentStart(socketPath, undefined, {
         type: "resume_agent",
         session_path: sessionPath,
     });
@@ -291,10 +292,14 @@ type StartAgentMessage = CreateAgentMessage | ResumeAgentMessage;
 
 async function requestAgentStart(
     socketPath: string,
+    signal: AbortSignal | undefined,
     request: StartAgentMessage,
 ): Promise<ReadyAgent> {
-    const connection = await connectHost({ socketPath });
+    const connection = await connectHost({ socketPath, ...(signal === undefined ? {} : { signal }) });
+    const abort = (): void => connection.close();
+    signal?.addEventListener("abort", abort, { once: true });
     try {
+        signal?.throwIfAborted();
         await connection.send(request);
         const response = asRecord(await connection.receive());
         if (
@@ -351,6 +356,7 @@ async function requestAgentStart(
             } } : {}),
         };
     } finally {
+        signal?.removeEventListener("abort", abort);
         connection.close();
     }
 }

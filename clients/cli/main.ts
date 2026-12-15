@@ -151,6 +151,7 @@ import { renderCliHelp, renderCliUsage, renderCommandHelp, renderHelpRedirect } 
 import { runRulesCli } from "./rules.ts";
 import { runScheduleCli } from "./schedule.ts";
 import { runArcCli } from "./arc.ts";
+import { runSessionCommand, sessionCommandDependencies, type SessionCommandDependencies, type SessionHostSockets } from "./session-command.ts";
 import type { ArcHostClient } from "../../src/host/arc-client.ts";
 import type { ScheduleOperation } from "../../src/scheduler/types.ts";
 import { runScheduleOperationThroughHost } from "../../src/host/schedule-client.ts";
@@ -305,6 +306,7 @@ export interface CliDependencies {
     readonly sessionBlock?: Partial<SessionBlockCommandDependencies>;
     readonly cutShort?: (json: boolean) => Promise<string>;
     readonly closeAgent?: (agentId: string) => Promise<CloseAgentResult>;
+    readonly sessionCommand?: Partial<SessionCommandDependencies>;
     readonly listAgents?: () => Promise<readonly RegisteredAgentSummary[]>;
     readonly listAgentPage?: () => Promise<ListedAgentsPage>;
     readonly arcClient?: (onStoreRecreated?: () => void) => Promise<ArcHostClient>;
@@ -854,6 +856,15 @@ export async function runCli(
         return args[0] === "block"
             ? runBlockCommand(args, deps)
             : runUnblockCommand(args, deps);
+    }
+
+    if (args[0] === "session") {
+        return runSessionCommand(
+            args.slice(1),
+            sessionCommandDependencies(sessionHostSockets(hostLaunch), dependencies.sessionCommand),
+            output,
+            errorOutput,
+        );
     }
 
     if (
@@ -2022,6 +2033,21 @@ async function closeLiveAgent(agentId: string): Promise<CloseAgentResult> {
         throw new Error("No live Vera host");
     }
     return closeAgentThroughHost(host.socket_path, agentId);
+}
+
+function sessionHostSockets(launch: CliHostLaunch): SessionHostSockets {
+    return {
+        live: async () => {
+            const host = await readPairedLiveHost();
+            if (host === undefined) throw new Error("No live Vera host");
+            return host.socket_path;
+        },
+        start: async () => {
+            const { findOrStartResidentHost } = await import("../host/launch.ts");
+            const host = await findOrStartResidentHost({ ...launch, requester: cliHostRequester("session start") });
+            return host.socket_path;
+        },
+    };
 }
 
 async function readPairedLiveHost(): Promise<HostLockRecord | undefined> {
