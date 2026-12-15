@@ -27,6 +27,8 @@ export interface AgentDefinition {
         readonly effort?: string;
     };
     readonly nudges?: readonly AgentNudge[];
+    /** Set by an extension for an agent only that extension starts. Never read from an agent file. */
+    readonly hidden?: boolean;
     readonly instructions: string;
 }
 
@@ -73,6 +75,7 @@ const DEFINITION_KEYS = new Set([
     "defaultPair",
     "subagentAssignment",
     "nudges",
+    "hidden",
     "instructions",
 ]);
 
@@ -99,6 +102,7 @@ export function defineAgent(definition: AgentDefinition): AgentDefinition {
         defaultPair: value.defaultPair,
         subagentAssignment: value.subagentAssignment,
         nudges: value.nudges,
+        hidden: value.hidden,
         instructions: value.instructions,
     }, {}, true);
 }
@@ -204,6 +208,7 @@ interface AgentDefinitionFields {
     readonly defaultPair: unknown;
     readonly subagentAssignment: unknown;
     readonly nudges: unknown;
+    readonly hidden?: unknown;
     readonly instructions: unknown;
 }
 
@@ -263,6 +268,10 @@ function validateAgentDefinition(
             && LEGACY_TIER_IDS.includes(declaredAssignment)
         ? undefined
         : declaredAssignment;
+    if (fields.hidden !== undefined && typeof fields.hidden !== "boolean") {
+        throw new Error(`Agent ${name}: hidden must be true or false`);
+    }
+    const hidden = fields.hidden === true ? true : undefined;
     const nudges = parseNudges(name, fields.nudges);
     if (nudges !== undefined && options.interactive === false) {
         throw new Error(
@@ -281,6 +290,7 @@ function validateAgentDefinition(
         ...(defaultPair === undefined ? {} : { defaultPair }),
         ...(subagentAssignment === undefined ? {} : { subagentAssignment }),
         ...(nudges === undefined ? {} : { nudges }),
+        ...(hidden === undefined ? {} : { hidden }),
         instructions,
     };
 }

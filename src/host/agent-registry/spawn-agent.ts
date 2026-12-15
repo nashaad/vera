@@ -24,7 +24,7 @@ export async function resolveBackgroundSpawnAgent(
     context: ToolEffectContext,
 ): Promise<BackgroundSpawnAgent> {
     const definition = findCatalogAgent(await loadAgentCatalogFor(reg, cwd), name)?.definition;
-    if (definition === undefined) {
+    if (definition === undefined || definition.hidden === true) {
         return { ok: false, error: `No agent named ${name}` };
     }
     if (definition.nudges !== undefined) {

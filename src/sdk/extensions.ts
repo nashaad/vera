@@ -274,6 +274,8 @@ export interface VeraExtensionAgentSpec {
         readonly on: string;
         readonly text: string;
     }[];
+    /** True when only this extension starts the agent. The host leaves it out of every agent list and refuses it by name from a user or a model. */
+    readonly hidden?: boolean;
 }
 
 export interface VeraExtensionHooks {

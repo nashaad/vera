@@ -114,9 +114,9 @@ export interface NewSessionAgents {
     readonly notices: readonly string[];
 }
 
-// The wire shape of a catalog; both the per-session list and the new-session list use it.
+// The wire shape of a catalog, minus hidden agents; the per-session and new-session lists both use it.
 export function listedAgents(catalog: AgentCatalog): readonly ListedAgent[] {
-    return catalog.agents.map((agent) => ({
+    return catalog.agents.filter((agent) => agent.definition.hidden !== true).map((agent) => ({
         name: agent.definition.name,
         ...(agent.definition.description === undefined
             ? {}
@@ -243,7 +243,7 @@ export async function selectAgentFor(reg: AgentRegistry, id: string, name: strin
         }
     }
 
-export async function applySelectedAgent(reg: AgentRegistry, id: string, name: string): Promise<{
+export async function applySelectedAgent(reg: AgentRegistry, id: string, name: string, options: { readonly allowHidden?: boolean } = {}): Promise<{
         readonly name: string;
         readonly tools?: readonly string[];
         readonly skills?: readonly string[];
@@ -259,6 +259,12 @@ export async function applySelectedAgent(reg: AgentRegistry, id: string, name: s
         const catalog = await reg.agentCatalogFor(entry);
         const found = findCatalogAgent(catalog, name);
         if (found === undefined) return undefined;
+        // A hidden agent answers like an unknown name, except the one named for the session's own project role.
+        if (
+            found.definition.hidden === true
+            && options.allowHidden !== true
+            && entry.projectRole !== found.definition.name
+        ) return undefined;
         const snapshot = resolveAgentSnapshot(found.definition);
         const mode = accessModeUnderAgent(snapshot, entry.approvalMode, [
             ...BUILT_IN_PERMISSION_MODE_NAMES,

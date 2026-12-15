@@ -228,7 +228,7 @@ export class AgentRegistry {
         const agent = await registryLifecycle.create(this, { ...options, id });
         try {
             if (options.agentName !== undefined) {
-                const selected = await this.applySelectedAgent(agent.id, options.agentName);
+                const selected = await this.applySelectedAgent(agent.id, options.agentName, { allowHidden: true });
                 if (selected === undefined) {
                     throw new UserFacingError(`Agent "${options.agentName}" was not found.`);
                 }
@@ -681,7 +681,7 @@ export class AgentRegistry {
         return registrySelect.selectAgentFor(this, id, name);
     }
 
-    async applySelectedAgent(id: string, name: string): Promise<{
+    async applySelectedAgent(id: string, name: string, options: { readonly allowHidden?: boolean } = {}): Promise<{
         readonly name: string;
         readonly tools?: readonly string[];
         readonly skills?: readonly string[];
@@ -690,7 +690,7 @@ export class AgentRegistry {
         readonly notice?: string;
         readonly permissionChanged?: boolean;
     } | undefined> {
-        return registrySelect.applySelectedAgent(this, id, name);
+        return registrySelect.applySelectedAgent(this, id, name, options);
     }
 
     async adoptAgentDefaultPair(
@@ -1284,7 +1284,7 @@ export class AgentRegistry {
                 registered: this.options.registeredAgents,
             });
             return catalog.agents.map((item) => item.definition)
-                .filter((definition) => definition.nudges === undefined);
+                .filter((definition) => definition.nudges === undefined && definition.hidden !== true);
         };
         agent.setContextInventorySource(async () => {
             const selected = entry.selectedAgent;

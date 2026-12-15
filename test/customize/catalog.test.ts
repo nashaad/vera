@@ -86,6 +86,22 @@ test("@core plugin skills and agents keep their plugin name in the catalog", asy
     }));
 });
 
+test("@core a hidden agent has no source in the catalog", async () => {
+    const root = await mkdtemp(join(tmpdir(), "customize-hidden-")); roots.push(root);
+    process.env.VERA_HOME = join(root, "home");
+    const workspace = join(root, "project");
+    await mkdir(workspace, { recursive: true });
+    const agents = await loadAgentCatalog({ repoRoot: workspace, permissionModes: BUILT_IN_PERMISSION_MODE_NAMES, interactive: true });
+    const first = agents.agents[0]!;
+    const withHidden = {
+        ...agents,
+        agents: [...agents.agents, { ...first, path: undefined, definition: { ...first.definition, name: "backstage", hidden: true } }],
+    };
+    const catalog = await loadCustomizationCatalog({ workspace, agents: withHidden });
+    expect(catalog.sources.some((source) => source.id === `agents:${first.definition.name}`)).toBe(true);
+    expect(catalog.sources.some((source) => source.id === "agents:backstage")).toBe(false);
+});
+
 test("catalog uses winning definitions, keeps source bodies, and reports invalid files", async () => {
     const root = await mkdtemp(join(tmpdir(), "customize-")); roots.push(root);
     const home = join(root, "home"); const workspace = join(root, "project");

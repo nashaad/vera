@@ -207,6 +207,13 @@ test("@core async_subagent refuses an unknown agent and starts no child", async 
     });
 }, 20_000);
 
+test("@core async_subagent refuses a hidden agent by name and starts no child", async () => {
+    const hidden: AgentDefinition = { name: "backstage", instructions: "Extension only.", hidden: true };
+    await withShip({ registeredAgents: [CAPTAIN, SCOUT, hidden] }, async (ship) => {
+        expect(await refusal(ship, { description: "Look", agent: "backstage" })).toContain("No agent named backstage");
+    });
+}, 20_000);
+
 test("async_subagent refuses an agent with no permission mode it can run in", async () => {
     const forbidden: AgentDefinition = {
         name: "marooned",

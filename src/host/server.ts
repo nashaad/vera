@@ -2547,40 +2547,49 @@ function receiveConnection(
         if (request?.type === "create_agent") {
             clearDeadline();
             finished = true;
-            startAgent("create", () => createAgent({
-                ...(request.workspace === undefined
-                    ? {}
-                    : { workspace: request.workspace }),
-                ...(request.approval_mode === undefined
-                    ? {}
-                    : { approvalMode: request.approval_mode }),
-                ...(request.lifetime === "ephemeral"
-                    ? { ephemeral: true }
-                    : {}),
-                ...(request.startup_profile === undefined
-                    ? {}
-                    : { startupProfile: request.startup_profile }),
-                ...(request.notes_offer === true ? { notesOffer: true } : {}),
-                ...(request.write_roots === undefined
-                    ? {}
-                    : { writeRoots: request.write_roots }),
-                ...(request.read_roots === undefined
-                    ? {}
-                    : { readRoots: request.read_roots }),
-                ...(request.agent === undefined
-                    ? {}
-                    : { agentName: request.agent }),
-                ...(request.model === undefined
-                    ? {}
-                    : { model: request.model }),
-                ...(request.effort === undefined
-                    ? {}
-                    : { effort: request.effort }),
-                ...(request.unattended === undefined
-                    ? {}
-                    : { unattended: unattendedFromWire(request.unattended) }),
-                ...(request.limits === undefined ? {} : { limits: limitsFromWire(request.limits) }),
-            }));
+            startAgent("create", async () => {
+                // registry.create allows hidden agents for extensions, so a client is held to the listed ones here.
+                if (request.agent !== undefined && readNewSessionAgents !== undefined) {
+                    const listing = await readNewSessionAgents(request.workspace);
+                    if (!listing.agents.some((agent) => agent.name === request.agent)) {
+                        throw new UserFacingError(`Agent "${request.agent}" was not found.`);
+                    }
+                }
+                return await createAgent({
+                    ...(request.workspace === undefined
+                        ? {}
+                        : { workspace: request.workspace }),
+                    ...(request.approval_mode === undefined
+                        ? {}
+                        : { approvalMode: request.approval_mode }),
+                    ...(request.lifetime === "ephemeral"
+                        ? { ephemeral: true }
+                        : {}),
+                    ...(request.startup_profile === undefined
+                        ? {}
+                        : { startupProfile: request.startup_profile }),
+                    ...(request.notes_offer === true ? { notesOffer: true } : {}),
+                    ...(request.write_roots === undefined
+                        ? {}
+                        : { writeRoots: request.write_roots }),
+                    ...(request.read_roots === undefined
+                        ? {}
+                        : { readRoots: request.read_roots }),
+                    ...(request.agent === undefined
+                        ? {}
+                        : { agentName: request.agent }),
+                    ...(request.model === undefined
+                        ? {}
+                        : { model: request.model }),
+                    ...(request.effort === undefined
+                        ? {}
+                        : { effort: request.effort }),
+                    ...(request.unattended === undefined
+                        ? {}
+                        : { unattended: unattendedFromWire(request.unattended) }),
+                    ...(request.limits === undefined ? {} : { limits: limitsFromWire(request.limits) }),
+                });
+            });
             return;
         }
         if (request?.type === "resume_agent") {

@@ -316,7 +316,7 @@ An approval card may show a short warning for deletes and for writes outside the
 A web fetch or download grant names the host, so another host still asks; a saved rule naming only the operation matches every host.
 Typing what Vera should do instead (Tab in the terminal, or the card's field on the desktop) refuses the call and passes the text to Vera.
 Review granted permissions in the command palette lists and removes them.
-An agent definition is reusable data. The included default, explorer, chat and help agents load before extension, plugin, home and repo definitions; later definitions with the same name take precedence. Workflows are ordinary application code that compose agent runs.
+An agent definition is reusable data. The included default, explorer, chat and help agents load before extension, plugin, home and repo definitions; later definitions with the same name take precedence. Workflows are ordinary application code that compose agent runs. An extension can register an agent with `hidden: true` when only it starts that agent; the host leaves it out of agent lists and refuses it by name from `/agent` and from the subagent tools. A Markdown agent file cannot set `hidden`. Manual: `docs/agents.md`.
 A TypeScript program can bind an included or file-backed agent by name without a resident host (`docs/embedded-sdk-reviewer.md`).
 In the terminal, a newly opened approval or question briefly ignores answer keys; press the key again to answer. Manual: `docs/tui-dialogs.md`.
 A TypeScript agent run's result lists the tools the agent ran and that run's own usage (`docs/embedded-sdk-reviewer.md`).
