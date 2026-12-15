@@ -37,7 +37,8 @@ export type AssignmentTask =
     | (TaskBase & { readonly kind: "included-extensions" })
     | (TaskBase & { readonly kind: "edit"; readonly change: AssignmentChange })
     | (TaskBase & { readonly kind: "assign-all"; readonly provider: string; readonly model: string })
-    | (TaskBase & { readonly kind: "extension-config"; readonly id: string });
+    | (TaskBase & { readonly kind: "extension-config"; readonly id: string })
+    | (TaskBase & { readonly kind: "check-config"; readonly text: string });
 
 // The config a config.json `extensions` entry gives one extension, as the host would pass it in `vera.config`.
 export type ExtensionConfigResult =
@@ -53,7 +54,8 @@ export type AssignmentTaskReply =
     | (ReplyBase & { readonly kind: "included-extensions"; readonly result: IncludedExtensionsResult })
     | (ReplyBase & { readonly kind: "edit"; readonly result: AssignmentWriteResult })
     | (ReplyBase & { readonly kind: "assign-all"; readonly result: AssignAllResult })
-    | (ReplyBase & { readonly kind: "extension-config"; readonly result: ExtensionConfigResult });
+    | (ReplyBase & { readonly kind: "extension-config"; readonly result: ExtensionConfigResult })
+    | (ReplyBase & { readonly kind: "check-config"; readonly problem?: string });
 
 type Fields = Record<string, unknown>;
 
@@ -115,6 +117,9 @@ export function parseAssignmentTask(value: unknown): AssignmentTask | undefined 
         if (typeof id !== "string" || id.length > MAX_INCLUDED_ID_CHARS || !isExtensionId(id)) return undefined;
         return { ...base, kind: "extension-config", id };
     }
+    if (value.kind === "check-config") {
+        return typeof value.text === "string" ? { ...base, kind: "check-config", text: value.text } : undefined;
+    }
     return undefined;
 }
 
@@ -142,6 +147,10 @@ export function parseAssignmentTaskReply(value: unknown): AssignmentTaskReply | 
     if (value.kind === "extension-config") {
         const result = extensionConfigOf(value.result);
         return result === undefined ? undefined : { ...base, kind: "extension-config", result };
+    }
+    if (value.kind === "check-config") {
+        if (value.problem === undefined) return { ...base, kind: "check-config" };
+        return typeof value.problem === "string" ? { ...base, kind: "check-config", problem: value.problem } : undefined;
     }
     return undefined;
 }

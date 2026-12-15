@@ -18,6 +18,8 @@ let open: Overlay | undefined;
 let picker: PickerRequest | undefined;
 // The update sheet is not an `Overlay`: it has no command of its own and opens from the sidebar's chip.
 let updateSheet = false;
+// The config file editor is not an `Overlay`: it opens from the palette.
+let configFile = false;
 let screenshot: string | undefined;
 let generation = 0;
 
@@ -34,6 +36,7 @@ function set(next: Overlay | undefined): void {
     if (next !== undefined) {
         picker = undefined;
         updateSheet = false;
+        configFile = false;
     }
     emit();
 }
@@ -84,10 +87,31 @@ export function closeUpdateSheet(): void {
     emit();
 }
 
+export function openConfigFile(): void {
+    if (promptShown()) return;
+    generation++;
+    open = undefined;
+    picker = undefined;
+    updateSheet = false;
+    configFile = true;
+    emit();
+}
+
+export function closeConfigFile(): void {
+    if (!configFile) return;
+    configFile = false;
+    emit();
+}
+
+export function configFileOpen(): boolean {
+    return configFile;
+}
+
 export function closeOverlay(): void {
     generation++;
     closePicker();
     closeUpdateSheet();
+    closeConfigFile();
     set(undefined);
 }
 
@@ -114,4 +138,8 @@ export function useUpdateSheet(): boolean {
 
 export function usePicker(): PickerRequest | undefined {
     return useSyncExternalStore(subscribe, () => picker);
+}
+
+export function useConfigFile(): boolean {
+    return useSyncExternalStore(subscribe, () => configFile);
 }

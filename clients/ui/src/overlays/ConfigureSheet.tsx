@@ -52,7 +52,7 @@ export function ConfigureSheet({ onClose }: ConfigureSheetProps) {
     return (
         <OverlaySheet title="Configuration Files" Icon={FileIcon} onClose={onClose} name="configure">
             <p className="dialog-text">
-                This window does not edit configuration. Use <code>/configure</code> in a terminal to open a file in your editor.
+                Press Cmd+K and choose Edit config.json to edit it here. For other files, use <code>/configure</code> in a terminal.
             </p>
             <ul className="dialog-rows">
                 {CONFIG_FILES.map((file) => (

@@ -1,3 +1,6 @@
+import { join } from "node:path";
+
+import { checkVeraConfigValue, migrateShippedProviderDeclarations } from "../../../../src/config.ts";
 import { AssignmentStore } from "./assignment-store.ts";
 import { editOf, type AssignmentTask, type AssignmentTaskReply } from "./task-protocol.ts";
 
@@ -19,5 +22,17 @@ function answer(store: AssignmentStore, task: AssignmentTask): AssignmentTaskRep
             return { kind: "assign-all", result: store.assignAll(task.provider, task.model) };
         case "extension-config":
             return { kind: "extension-config", result: store.readExtensionConfig(task.id) };
+        case "check-config":
+            return checkConfig(join(task.home, "config.json"), task.text);
     }
+}
+
+// The loader's own check, so a wrong value is refused before it can stop a start.
+function checkConfig(path: string, text: string): AssignmentTaskReply {
+    try {
+        checkVeraConfigValue(path, migrateShippedProviderDeclarations(path, JSON.parse(text), { persist: false }));
+    } catch (error) {
+        return { kind: "check-config", problem: error instanceof Error ? error.message : String(error) };
+    }
+    return { kind: "check-config" };
 }

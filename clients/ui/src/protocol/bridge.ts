@@ -174,6 +174,10 @@ export type FileEditSave =
     | { readonly ok: false; readonly kind: "conflict"; readonly reason: string; readonly disk?: FileEditDisk }
     | { readonly ok: false; readonly kind: "error"; readonly reason: string };
 
+export type ConfigFileRead =
+    | { readonly ok: true; readonly name: string; readonly path: string; readonly text: string; readonly revision: string }
+    | { readonly ok: false; readonly reason: string };
+
 export interface CreatedSession {
     readonly ok: true;
     readonly agentId: string;
@@ -581,6 +585,10 @@ export interface DesktopBridge {
     readFileForEdit(agentId: string, path: string): Promise<FileEditRead>;
     // Saves a draft when the disk revision still matches; never overwrites a changed file.
     saveFileEdit(agentId: string, path: string, revision: string, text: string): Promise<FileEditSave>;
+    // Reads config.json from the selected Vera home for the config editor.
+    readConfigFile(): Promise<ConfigFileRead>;
+    // Saves one of those files; main refuses text that is not a JSON object.
+    saveConfigFile(revision: string, text: string): Promise<FileEditSave>;
     // Lets the window route Cmd+F to the editor only while its surface holds focus.
     reportFilesEditorFocus(focused: boolean): void;
     openLocalPreview(root: string, path: string): Promise<LocalPreviewResult>;

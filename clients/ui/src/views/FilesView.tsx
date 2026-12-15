@@ -32,6 +32,7 @@ import { CompareWithDiskSheet, CloseDirtyFilesSheet } from "./FileDraftSheets.ts
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { runTreeAction, treeActionEntries } from "../session/tree-actions.ts";
 import { FilesMenu } from "./FilesMenu.tsx";
+import { configFileOpen } from "../overlays/store.ts";
 import { clampFilesTree, filesSplitBounds } from "./files-split.ts";
 import {
     DEFAULT_FILE_MENU_SETTINGS,
@@ -160,7 +161,7 @@ function FolderFiles({ source, draftKey, visible, roots }: FolderFilesProps) {
         return subscribeFileOpen(session.agentId, (path, line) => openFile(path, true, line));
     }, [session?.agentId, openFile]);
     useEffect(() => window.veraDesktop?.onEvent((event) => {
-        if (event.type !== "command") return;
+        if (event.type !== "command" || configFileOpen()) return;
         if (event.id === FILES_FIND_COMMAND) setFindRequest((value) => value + 1);
         if (event.id === FILES_SAVE_COMMAND) saveActive.current();
     }), []);

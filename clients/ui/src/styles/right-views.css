@@ -738,12 +738,19 @@
 }
 
 .files-edit {
-    --diffs-bg-caret: var(--vera-text);
-    --diffs-bg-caret-override: var(--vera-text);
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
     min-height: 0;
+}
+
+.files-edit .files-edit-surface {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.files-edit .files-edit-surface .cm-editor {
+    background-color: var(--vera-surface-code);
 }
 
 .file-draft-list {

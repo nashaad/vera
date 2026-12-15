@@ -9,6 +9,7 @@ import { Markdown } from "../session/Markdown.tsx";
 import { isMarkdownFile, type FileTabMode } from "./file-tabs.ts";
 import { markdownDraftPreview } from "./markdown-draft-preview.ts";
 import { byteSize, pathUnder } from "./files.ts";
+import { FileBreadcrumbs } from "./FileBreadcrumbs.tsx";
 import { FilesCode } from "./FilesCode.tsx";
 import { useTurnsEnded } from "./useTurnsEnded.ts";
 
@@ -153,6 +154,7 @@ export function FilePreview({ bridge, folder, path, sessionId, visible, running,
             {editBar}
             {budgetBar}
             {noticeBar}
+            <FileBreadcrumbs folder={folder} path={path} />
             <Suspense fallback={<p className="file-preview-note">Opening editor…</p>}>
                 <FilesEdit
                     bridge={bridge}

@@ -26,6 +26,22 @@ already exist; choosing configuration does not create them.
 | TUI preferences | Theme, layout, animation, live reasoning rows, and the `keybindings` block in `tui.json`. |
 | Repo config | Configuration in the attached workspace's `.vera/config.json`. |
 
+## Edit in the desktop app
+
+The desktop app's command palette (Cmd+K) has Edit config.json,
+which opens the file from the selected Vera home in a sheet over the window. Cmd+S
+saves and Cmd+F finds inside the file. Escape closes the sheet; with unsaved changes
+it asks first. An Examples panel beside the editor has a Copy button for each example, which copies its snippet to the clipboard and never inserts it into the file.
+
+A save of config.json is refused when the text is not a JSON object, or when the same
+check the config loader runs refuses it (for example an unknown `approval_mode`). The
+sheet shows the reason. A refused
+save leaves the file on disk as it was. When the file changed on disk after the
+sheet opened, the save is refused and the sheet offers Reload from disk, which
+discards the unsaved text. A missing file cannot be created this way; create it with
+`/configure` in a terminal.
+Restart the host or the app for a saved change to take effect.
+
 `/settings` remains a separate menu of settings controls. For a map of other
 saved data, see [Vera's files and settings](config-reference.md).
 

@@ -1,0 +1,39 @@
+/* The row runs right to left so that overflow is clipped on the left; the list inside keeps its own direction. */
+.file-breadcrumbs {
+    flex: 0 0 auto;
+    min-width: 0;
+    overflow: hidden;
+    direction: rtl;
+    padding: calc(var(--vera-space) * 1) calc(var(--vera-space) * 3);
+    border-bottom: thin solid var(--vera-border);
+    color: var(--vera-text-muted);
+    font-family: var(--vera-font-ui);
+    font-size: var(--vera-font-size-label);
+    white-space: nowrap;
+}
+
+.file-breadcrumbs ol {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 1);
+    margin: 0;
+    padding: 0;
+    direction: ltr;
+    list-style: none;
+}
+
+.file-breadcrumbs li {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 1);
+    min-width: 0;
+}
+
+.file-breadcrumbs li:last-child {
+    color: var(--vera-text);
+}
+
+.file-breadcrumbs-chevron {
+    display: inline-flex;
+    flex: 0 0 auto;
+}

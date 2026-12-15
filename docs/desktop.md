@@ -460,7 +460,7 @@ search and highlights and returns focus to where it was.
 
 ## Command palette and sheets
 
-Cmd+K or Cmd+Shift+P opens the command palette. It lists commands that
+Cmd+K or Cmd+Shift+P opens the command palette. Typing json, config or settings lists Edit config.json, which opens that file in an editor sheet over the window. The sheet's Examples panel copies a config.json snippet to the clipboard, and never inserts it. It lists commands that
 need no argument and whose part of the window is shown, grouped as Go, Pages,
 Window, Session, Theme and Help, with each command's shortcut. Individual theme
 commands appear when you search for their names; Choose Theme and the import commands
@@ -2040,10 +2040,16 @@ A text file in the session's folder offers Edit. Editing is available for
 regular UTF-8 files up to 2 MiB and 6,000 lines; folders, non-text files,
 symlinks, hard-linked files and larger files stay read-only and say why. Save
 writes the file and keeps a byte order mark, the file's line endings and whether
-it ends with a newline. The editor renders the whole document, while the
-read-only Source view stays virtualized. A tab keeps its draft when you switch
-tabs, views or sessions; a clean editor reads the file again when a turn ends,
-and a dirty draft is never replaced by that read. Closing a dirty tab or the
+it ends with a newline. The editor is a CodeMirror editor. It shows line numbers,
+folds blocks, highlights matching brackets, auto-closes brackets, indents the
+selection with Tab, and wraps lines when Word wrap is on. It holds the whole
+document, while the read-only Source view stays virtualized. Above the editor, a
+path row shows the file relative to the session's folder, with a chevron between
+segments. A path outside that folder is shown whole. The row is cut off at the
+left when the path is long, and its segments are not links.
+A tab keeps its draft when you switch tabs, views or sessions; a clean editor
+reads the file again when a turn ends, and a dirty draft is never replaced by
+that read. Closing a dirty tab or the
 window offers Save, Discard and Cancel. If the file changed on disk, Save
 reports the conflict and keeps the draft, and Compare with Disk shows the
 difference or says it is too large. A write from another program can still land
