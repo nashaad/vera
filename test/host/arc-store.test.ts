@@ -12,6 +12,24 @@ function temporaryDirectory(): string {
     return mkdtempSync(join(tmpdir(), "arc-host-store-"));
 }
 
+test("@core the identity probe reads a WAL store whose -wal file is gone", () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "arc.db");
+    try {
+        const store = openArcStore({ path, account: "crow", place: "mbp" });
+        store.close();
+        // A clean close checkpoints the WAL, but the header still says WAL.
+        // This is the state where immutable=1 is refused.
+        for (const suffix of ["-wal", "-shm"]) {
+            const file = `${path}${suffix}`;
+            if (existsSync(file)) unlinkSync(file);
+        }
+        expect(readArcStoreIdentity(path)).toEqual({ account: "crow", place: "mbp" });
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
 test("@core the host owner opens and closes a real store after startup", async () => {
     const directory = temporaryDirectory();
     const path = join(directory, "runtime", "arc.db");
