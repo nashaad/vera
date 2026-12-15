@@ -2,14 +2,22 @@ import { expect, test } from "bun:test";
 
 import { ProviderFailureError } from "../../src/model/provider-failure.ts";
 import { emptyUsage, type ModelAdapter, type ModelRequest } from "../../src/model/types.ts";
-import { createCerebrasAdapter } from "../../src/providers/cerebras-openai.ts";
+import { createConfiguredModelAdapter } from "../../src/providers/configured.ts";
 import { createCustomAnthropicAdapter } from "../../src/providers/custom-anthropic.ts";
 import { createCustomOpenAIAdapter } from "../../src/providers/custom-openai.ts";
-import { createDeepSeekAdapter } from "../../src/providers/deepseek-openai.ts";
 import { createOllamaAdapter } from "../../src/providers/ollama-openai.ts";
 import { createOpenAICodexAdapter, OpenAICodexAdapter } from "../../src/providers/openai-codex.ts";
 import { createOpenRouterAdapter } from "../../src/providers/openrouter.ts";
 import { buildModelRequest } from "../../src/model/request-build.ts";
+
+function shippedConfig(provider: "cerebras" | "deepseek") {
+    return {
+        schema_version: 1,
+        provider,
+        model: provider === "cerebras" ? "gpt-oss-120b" : "deepseek-v4-pro",
+        approval_mode: "ask",
+    } as const;
+}
 
 function duplicateRequest(): ModelRequest {
     const toolCall = {
@@ -54,8 +62,8 @@ test("duplicate provider tool ids fail locally for every adapter without changin
     const adapters: ModelAdapter[] = [
         createCustomOpenAIAdapter({ provider: "stub", baseUrl: "http://stub.invalid/v1", fetch: fetchStub }),
         createCustomAnthropicAdapter({ provider: "stub", baseUrl: "http://stub.invalid/v1", fetch: fetchStub }),
-        createCerebrasAdapter({ apiKey: "stub", fetch: fetchStub }),
-        createDeepSeekAdapter({ apiKey: "stub", fetch: fetchStub }),
+        createConfiguredModelAdapter(shippedConfig("cerebras"), { env: { CEREBRAS_API_KEY: "stub" }, fetch: fetchStub }),
+        createConfiguredModelAdapter(shippedConfig("deepseek"), { env: { DEEPSEEK_API_KEY: "stub" }, fetch: fetchStub }),
         createOllamaAdapter({ host: "http://stub.invalid", fetch: fetchStub }),
         createOpenRouterAdapter({ apiKey: "stub", fetch: fetchStub }),
         new OpenAICodexAdapter(async () => {
@@ -87,8 +95,8 @@ test("provider-specific body serialization failures are classified before chat d
     const adapters: ModelAdapter[] = [
         createCustomOpenAIAdapter({ provider: "stub", baseUrl: "http://stub.invalid/v1", fetch: fetchStub }),
         createCustomAnthropicAdapter({ provider: "stub", baseUrl: "http://stub.invalid/v1", fetch: fetchStub }),
-        createCerebrasAdapter({ apiKey: "stub", fetch: fetchStub }),
-        createDeepSeekAdapter({ apiKey: "stub", fetch: fetchStub }),
+        createConfiguredModelAdapter(shippedConfig("cerebras"), { env: { CEREBRAS_API_KEY: "stub" }, fetch: fetchStub }),
+        createConfiguredModelAdapter(shippedConfig("deepseek"), { env: { DEEPSEEK_API_KEY: "stub" }, fetch: fetchStub }),
         createOllamaAdapter({ host: "http://stub.invalid", fetch: fetchStub }),
     ];
     const schema: Record<string, unknown> = { type: "object", properties: {} };

@@ -82,6 +82,11 @@ A custom provider declaration in `config.json` names a `protocol`:
 [Models and favorites](models.md#prompt-caching) for the cache block each
 protocol allows.
 
+A declaration may also set `label`, a display name of up to 80 characters
+that is shown in place of the provider id, and `model_source`, a provider id
+from the models.dev list. The desktop's Connect a provider dialog writes both
+when it saves a provider picked from that list.
+
 An older declaration for a provider Vera now ships, `digitalocean` or
 `openai`, is migrated when the config loads: an equivalent declaration is
 removed, and a changed `base_url` becomes `provider_endpoints.<id>`. A

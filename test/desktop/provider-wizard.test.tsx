@@ -8,10 +8,11 @@ import { StarterStep } from "../../clients/ui/src/pages/settings/provider-wizard
 import { DiscoverStep } from "../../clients/ui/src/pages/settings/provider-wizard/DiscoverStep.tsx";
 import { ProviderStep } from "../../clients/ui/src/pages/settings/provider-wizard/ProviderStep.tsx";
 import { ProviderWizardFooter } from "../../clients/ui/src/pages/settings/provider-wizard/ProviderWizardFooter.tsx";
+import { directoryCountLine, directoryProvider } from "../../clients/ui/src/pages/settings/provider-wizard/directory.ts";
 import { KeySaveConfirmation, keySaveConfirmation, ProviderWizard, showsDiscoverStep } from "../../clients/ui/src/pages/settings/ProviderWizard.tsx";
 import type { ModelEntry } from "../../clients/ui/src/models/settings.ts";
 import { preferredStarter, starterSelection } from "../../clients/ui/src/models/recommendations.ts";
-import type { ProviderStatus } from "../../clients/ui/src/protocol/bridge.ts";
+import type { DirectoryMatch, ProviderStatus } from "../../clients/ui/src/protocol/bridge.ts";
 
 const providers: readonly ProviderStatus[] = [
     { id: "deepseek", name: "DeepSeek", methods: ["key"], connected: false, catalog_connected: false, enabled: true, custom: false },
@@ -205,6 +206,11 @@ describe("provider wizard components", () => {
         const environment = renderToStaticMarkup(createElement(KeyStep, { ...common, provider: { ...providers[0]!, connected: true, connected_by: "environment" } }));
         expect(environment).toContain("Provided by the environment");
         expect(environment).not.toContain("Stored in Vera");
+        expect(environment).toContain(">Replace</button>");
+        expect(environment).not.toContain('aria-label="DeepSeek API key"');
+        const replacing = renderToStaticMarkup(createElement(KeyStep, { ...common, replacing: true, provider: { ...providers[0]!, connected: true, connected_by: "environment" } }));
+        expect(replacing).not.toContain("Provided by the environment");
+        expect(replacing).toContain('aria-label="DeepSeek API key"');
     });
 
     test("key echo never repeats a short key and only previews a long-key prefix", () => {
@@ -227,7 +233,9 @@ describe("provider wizard components", () => {
         expect(stored).toContain(">Continue</button>");
         const modelAction = renderToStaticMarkup(createElement(ProviderWizardFooter, { ...common, step: "model", model: "deepseek-v4-pro" }));
         expect(modelAction).toContain('type="submit"');
-        expect(modelAction).toContain(">Check and use</button>");
+        expect(modelAction).toContain(">Use this model</button>");
+        const setupAction = renderToStaticMarkup(createElement(ProviderWizardFooter, { ...common, step: "model", model: "deepseek-v4-pro", firstRun: true }));
+        expect(setupAction).toContain(">Check and use</button>");
     });
 
     test("model search and rows show available model metadata", () => {
@@ -248,5 +256,34 @@ describe("provider wizard components", () => {
         expect(models.map((entry) => entry.levels.map((level) => level.id))).toEqual([["max", "high", "off"], ["max", "high", "off"]]);
         expect(models.map((entry) => entry.defaultLevel)).toEqual(["high", "high"]);
         expect(models.find((entry) => entry.recommended)?.model).toBe("deepseek-v4-pro");
+    });
+});
+
+describe("provider wizard directory", () => {
+    const moonshot: DirectoryMatch = { id: "moonshotai", name: "Moonshot AI", host: "api.moonshot.ai", api: "https://api.moonshot.ai/v1", protocol: "openai-chat", env: "MOONSHOT_API_KEY" };
+
+    test("an empty search shows the muted count line and no directory rows", () => {
+        const html = renderToStaticMarkup(createElement(ProviderStep, { providers, query: "", directory: [], directoryTotal: 296, onChoose: () => undefined, onChooseDirectory: () => undefined, onCustom: () => undefined }));
+        expect(html).toContain(directoryCountLine(296));
+        expect(html).toContain("Type to search 296 more providers");
+        expect(html).not.toContain("provider-wizard-directory-row");
+    });
+
+    test("a search lists directory matches with their name and host and drops the count line", () => {
+        const html = renderToStaticMarkup(createElement(ProviderStep, { providers, query: "moon", directory: [moonshot], directoryTotal: 1, onChoose: () => undefined, onChooseDirectory: () => undefined, onCustom: () => undefined }));
+        expect(html).toContain("provider-wizard-directory-row");
+        expect(html).toContain("Moonshot AI");
+        expect(html).toContain("api.moonshot.ai");
+        expect(html).not.toContain("more providers");
+    });
+
+    test("a directory choice opens the key step with its address and environment variable", () => {
+        const provider = directoryProvider(moonshot);
+        expect(provider).toMatchObject({ id: "moonshotai", name: "Moonshot AI", methods: ["key"], custom: false, endpoint: "https://api.moonshot.ai/v1", protocol: "openai-chat" });
+        const html = renderToStaticMarkup(createElement(KeyStep, { provider, custom: false, id: "moonshotai", endpoint: "https://api.moonshot.ai/v1", apiKey: "", envName: moonshot.env, replacing: false, busy: false, onIdChange: () => undefined, onEndpointChange: () => undefined, onKeyChange: () => undefined, onReplace: () => undefined }));
+        expect(html).toContain("Enter your Moonshot AI API key.");
+        expect(html).toContain("Or set MOONSHOT_API_KEY in the environment.");
+        expect(html).toContain('value="https://api.moonshot.ai/v1"');
+        expect(html).not.toContain("Provider name");
     });
 });

@@ -380,7 +380,19 @@ export interface ProviderSave {
     readonly protocol: ProviderDeclarationProtocol;
     readonly custom: boolean;
     readonly editing?: string;
+    readonly label?: string;
+    readonly model_source?: string;
+    readonly api_key_env?: string;
 }
+export interface DirectoryMatch {
+    readonly id: string;
+    readonly name: string;
+    readonly host: string;
+    readonly api: string;
+    readonly protocol: ProviderDeclarationProtocol;
+    readonly env?: string;
+}
+export type ProviderDirectoryResult = { readonly ok: true; readonly matches: readonly DirectoryMatch[]; readonly total: number } | HostRequestFailure;
 export type ProviderListResult = { readonly ok: true; readonly providers: readonly ProviderStatus[]; readonly needsSetup: boolean } | HostRequestFailure;
 export type ProviderResult = { readonly ok: true; readonly provider: ProviderStatus } | HostRequestFailure;
 
@@ -467,6 +479,7 @@ export interface DesktopBridge {
     // A session whose role is coordinator reports its own context ceiling.
     readModelSettings(workspace?: string, sessionId?: string): Promise<HostModelsResult>;
     listProviders(): Promise<ProviderListResult>;
+    searchProviderDirectory(query: string): Promise<ProviderDirectoryResult>;
     saveProvider(input: ProviderSave): Promise<ProviderResult>;
     signInProvider(provider: string): Promise<ProviderResult>;
     selectProviderModel(provider: string, model: string): Promise<{ readonly ok: true } | HostRequestFailure>;

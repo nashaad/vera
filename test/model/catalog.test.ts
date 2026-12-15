@@ -14,8 +14,6 @@ import {
     effectiveCatalog,
     loadDiscoveryCatalog,
 } from "../../src/model/catalog.ts";
-import { curatedSeed } from "../../src/model/curated-models.ts";
-import { refreshDeepSeekCatalog } from "../../src/model/deepseek-catalog.ts";
 
 function withDiscovery(
     discovery: unknown,
@@ -147,7 +145,7 @@ test("recommended models follow the curated picks without moving other rows", ()
     );
 });
 
-test("the earliest curated pick wins when several picks map to one model", () => {
+test("a row answers the pick its id names over an earlier pick its name names", () => {
     withDiscovery(
         snapshot([
             { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro" },
@@ -162,7 +160,7 @@ test("the earliest curated pick wins when several picks map to one model", () =>
                     { make: "DeepSeek", model: "deepseek-flash" },
                 ],
             }).models;
-            expect(models.map((model) => model.id)).toEqual(["deepseek-flash", "deepseek-v4-pro"]);
+            expect(models.map((model) => model.id)).toEqual(["deepseek-v4-pro", "deepseek-flash"]);
             expect(models.every((model) => model.recommended)).toBe(true);
         },
     );
@@ -190,15 +188,6 @@ test("catalog order takes precedence over the curated order", () => {
                 .toEqual(["deepseek-v4-pro", "deepseek-flash"]);
         },
     );
-});
-
-test("the bundled DeepSeek catalog starts with the bundled curated Flash pick", () => {
-    withDiscovery(undefined, (cacheDir) => {
-        refreshDeepSeekCatalog({ cacheDir });
-        const models = effectiveCatalog("deepseek", { cacheDir, curated: curatedSeed() }).models;
-        expect(models.filter((model) => model.recommended).map((model) => model.id))
-            .toEqual(["deepseek-flash", "deepseek-v4-pro"]);
-    });
 });
 
 test("drops model entries without a usable id", () => {

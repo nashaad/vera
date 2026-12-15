@@ -43,16 +43,31 @@ on Home.
    found. When a key is checked through the provider's models endpoint, Vera
    says the key works.
 
-DeepSeek checks the key against its models endpoint and lists the models bundled
-with Vera rather than the endpoint's list. The desktop shows the confirmation on
-its model step; the terminal shows it in the wizard or key prompt. With Vera's
-shipped recommendations and no existing selection, the model step offers the
-curated picks available from DeepSeek. You can also search its catalog.
+A key saved in Vera takes precedence over the provider's environment variable.
+In the window, a provider whose key comes from the environment shows Provided
+by the environment with a Replace button, which asks for a key to save in Vera.
+
+In the window, the Connect a provider dialog also searches the providers listed
+by models.dev that Vera does not ship and you have not configured. It shows how
+many it can search. Typing a name or id lists up to 20 matches, each with its
+host. Choosing one opens the key step with its endpoint filled in and its
+environment variable named as a hint. Saving writes a custom provider with that
+provider's name to `config.json`.
+
+DeepSeek checks the key against its models endpoint and lists the models the
+endpoint returns. The display name, effort levels and context window come from
+that listing or the stored model details Vera refreshes, so a changed model
+behind an id reaches the picker on the next refresh. The desktop shows the
+confirmation on its model step; the terminal shows it in the wizard or key
+prompt. With Vera's shipped recommendations and no existing selection, the
+model step offers the curated picks available from DeepSeek. You can also
+search its catalog.
 
 OpenAI connects with an API key from platform.openai.com. Vera reads its models
-endpoint and keeps the chat models, so speech, transcription, image, video,
-embedding, moderation, realtime, legacy completion, and search models do not
-appear. Requests use the Responses API, which carries
+endpoint and keeps the models that models.dev describes as chat models, so
+speech, transcription, image, embedding and similar models do not appear. A
+model models.dev does not list yet appears after it is listed there and the
+catalog is refreshed. Requests use the Responses API, which carries
 tools and reasoning together.
 
 Endpoints can use HTTP or HTTPS. Connecting a provider makes its catalog

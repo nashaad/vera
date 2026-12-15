@@ -25,6 +25,15 @@
     color: var(--vera-text-dim);
 }
 
+/* The connection gives way before the model's name does. */
+.model-pill .model-connection {
+    flex: 0 100 auto;
+}
+
+.composer-bar[data-fit="tight"] .model-connection {
+    display: none;
+}
+
 /* The tightest bar drops the effort pill so the model name keeps its room. */
 .composer-bar[data-fit="tight"] .effort-picker {
     display: none;

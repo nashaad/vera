@@ -4,9 +4,7 @@ import { OpenAICodexStreamDecoder } from "./openai-codex-stream.ts";
 import {
     effortSubstitutionNotice,
     resolveReasoningSelection,
-    type ResolveReasoningOptions,
 } from "../model/reasoning-effort.ts";
-import { effectiveCatalog } from "../model/catalog.ts";
 import {
     encodeOpenAICodexInput,
     encodeOpenAICodexTools,
@@ -96,7 +94,7 @@ export class OpenAICodexAdapter implements ModelAdapter {
                     "openai-codex",
                     request.model,
                     request.reasoningEffort,
-                    codexReasoningLevels(request.model, this.catalogCacheDir),
+                    { cacheDir: this.catalogCacheDir },
                 );
             const substituted = reasoning === undefined
                 ? undefined
@@ -406,25 +404,5 @@ function httpFailure(error: OpenAICodexHttpError): ProviderFailure {
         resolution: "user_action",
         message: error.message,
         statusCode,
-    };
-}
-
-function codexReasoningLevels(
-    model: string,
-    cacheDir: string | undefined,
-): ResolveReasoningOptions {
-    const catalog = effectiveCatalog(
-        "openai-codex",
-        cacheDir === undefined ? {} : { cacheDir },
-    );
-    const catalogModel = catalog.models.find((candidate) => candidate.id === model);
-    if (catalogModel === undefined || catalogModel.levels.length === 0) {
-        return {};
-    }
-    return {
-        supportedEfforts: catalogModel.levels.map((level) => level.id),
-        ...(catalogModel.default_level === undefined
-            ? {}
-            : { defaultLevel: catalogModel.default_level }),
     };
 }

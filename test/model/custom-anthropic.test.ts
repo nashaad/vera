@@ -147,8 +147,8 @@ test("a named Anthropic endpoint streams signed thinking and tool use", async ()
         reasoningEffort: "endpoint-specific",
     }).result();
     const unknownRequest = await requests[3]?.json() as Record<string, unknown>;
-    expect(unknownRequest.thinking).toBeUndefined();
-    expect(unknownRequest.output_config).toBeUndefined();
+    expect(unknownRequest.thinking).toEqual({ type: "adaptive" });
+    expect(unknownRequest.output_config).toEqual({ effort: "endpoint-specific" });
 });
 
 test("Anthropic thinking stays off unless the endpoint opts into adaptive mode", async () => {

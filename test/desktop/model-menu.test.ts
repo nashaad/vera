@@ -11,6 +11,7 @@ import {
     pickOrder,
     providerLabel,
     rowTitle,
+    sharedNameProvider,
     sliderLevels,
 } from "../../clients/ui/src/models/menuRows.ts";
 
@@ -185,4 +186,17 @@ describe("providerLabel", () => {
         expect(providerLabel(named, "my-endpoint")).toBe("my-endpoint");
         expect(providerLabel(settings([], []), "openrouter")).toBe("OpenRouter");
     });
+});
+
+test("the pill names the provider only when another offers the same model name", () => {
+    const key = entry("terra", { provider: "key", label: "Terra" });
+    const subscription = entry("terra", { provider: "plan", label: "Terra" });
+    const routed = entry("maker/terra", { provider: "router", label: "Maker: Terra", shortLabel: "Terra" });
+    const both = { ...settings([], [key, subscription]), provider: "plan", providers: [{ id: "plan", label: "Plan" }] };
+    expect(sharedNameProvider(both, { provider: "plan", model: "terra" })).toBe("Plan");
+    expect(sharedNameProvider(both, { model: "terra" })).toBe("Plan");
+    expect(sharedNameProvider(settings([], [key, routed]), { provider: "key", model: "terra" })).toBe("key");
+    expect(sharedNameProvider(settings([], [key, alpha]), { provider: "key", model: "terra" })).toBeUndefined();
+    const gone = { ...subscription, available: false };
+    expect(sharedNameProvider(settings([], [key, gone]), { provider: "key", model: "terra" })).toBeUndefined();
 });

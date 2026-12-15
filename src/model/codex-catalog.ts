@@ -14,6 +14,7 @@ import {
     type OpenAICodexAuthorizationOptions,
 } from "../providers/openai-codex-oauth.ts";
 import { createAuthStorage } from "../providers/auth-storage.ts";
+import { LEVEL_LABELS, titleCase } from "./catalog-details.ts";
 
 const PROVIDER = "openai-codex";
 const DEFAULT_BASE_URL = "https://chatgpt.com/backend-api/codex";
@@ -212,14 +213,7 @@ function normalizeLevels(value: unknown): ReasoningLevel[] {
 }
 
 function reasoningLevelLabel(id: string): string {
-    if (id === "xhigh") {
-        return "Extra High";
-    }
-    return id
-        .split(/[-_]/)
-        .filter((part) => part.length > 0)
-        .map((part) => part[0]!.toUpperCase() + part.slice(1))
-        .join(" ");
+    return LEVEL_LABELS[id] ?? titleCase(id);
 }
 
 function emptyCatalog(): ProviderCatalog {

@@ -34,8 +34,8 @@ classifier keeps its own effort, if any; the conversation's effort is unchanged.
 For a delegated run, Vera uses the levels known for the child's model from the
 pool, subagent policy, or parent conversation's model settings. If none of
 those supplies levels for the child, Vera leaves the classifier effort unset.
-SDK runs use Vera's verified model levels and leave the effort unset when none
-are known.
+SDK runs use the model details shipped with Vera and leave the effort unset when
+those list no levels for the model.
 
 > [!NOTE]
 > A managed service is on the roadmap. It will be opt-in and will run Vera

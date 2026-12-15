@@ -20,6 +20,11 @@ import type { CacheRetention } from "../model/prompt-cache.ts";
 import { ProviderFailureError } from "../model/provider-failure.ts";
 import type { JsonValue } from "../sdk/hooks.ts";
 import { normalizeGoogleToolSchema } from "./google-tool-schema.ts";
+import {
+    providerDefinition,
+    type ProviderCompatibilityLayers,
+    type ToolSchemaDialect,
+} from "./definitions.ts";
 
 export interface OpenRouterChatRequest {
     readonly model: string;
@@ -113,13 +118,37 @@ export function encodeOpenRouterMessages(
     return encoded;
 }
 
+const TOOL_SCHEMA_NORMALIZERS: Readonly<
+    Record<ToolSchemaDialect, (schema: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>>
+> = {
+    "google-tool-schema": normalizeGoogleToolSchema,
+};
+
+/** The lower-cased namespace of a model id, without a leading "~". */
+export function modelNamespace(model: string): string | undefined {
+    const id = model.toLowerCase().replace(/^~/, "");
+    const slash = id.indexOf("/");
+    return slash <= 0 ? undefined : id.slice(0, slash);
+}
+
+export function openRouterCompatibility(): ProviderCompatibilityLayers {
+    const definition = providerDefinition("openrouter");
+    if (definition === undefined) throw new Error("OpenRouter provider definition is missing");
+    return definition.compatibility;
+}
+
 export function encodeOpenRouterTools(
     tools: readonly ModelTool[],
     model?: string,
 ): ChatFunctionTool[] {
-    const normalize = model?.toLowerCase().startsWith("google/gemini-") === true
-        ? normalizeGoogleToolSchema
-        : (schema: Readonly<Record<string, unknown>>) => schema;
+    const namespace = model === undefined ? undefined : modelNamespace(model);
+    const dialects = openRouterCompatibility().tool_schema ?? {};
+    const dialect = namespace !== undefined && Object.hasOwn(dialects, namespace)
+        ? dialects[namespace]
+        : undefined;
+    const normalize = dialect === undefined
+        ? (schema: Readonly<Record<string, unknown>>) => schema
+        : TOOL_SCHEMA_NORMALIZERS[dialect];
     return tools.map((tool) => ({
         type: "function",
         function: {

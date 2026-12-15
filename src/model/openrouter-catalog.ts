@@ -4,6 +4,7 @@ import {
     writeProviderCatalogSnapshot,
 } from "./catalog-cache.ts";
 import { mergeCatalogReleaseDates } from "./catalog-release-dates.ts";
+import { LEVEL_LABELS, titleCase } from "./catalog-details.ts";
 import { modelNameFromId } from "./model-names.ts";
 import { EFFORT_LADDER } from "./effort-ladder.ts";
 import { endpointRequest, responseContainsUrlSecrets } from "../providers/endpoint-url.ts";
@@ -186,6 +187,9 @@ function normalizeModel(value: unknown): CatalogModel | undefined {
         ...(reasoning.defaultLevel === undefined
             ? {}
             : { default_level: reasoning.defaultLevel }),
+        ...(reasoning.levelsKnown === undefined
+            ? {}
+            : { levels_known: reasoning.levelsKnown }),
         levels: reasoning.levels,
     };
 }
@@ -221,12 +225,16 @@ function perMillion(value: unknown): number | undefined {
         : undefined;
 }
 
-function readReasoning(
-    value: unknown,
-    acceptsEffort: boolean,
-): { readonly levels: readonly ReasoningLevel[]; readonly defaultLevel?: string } {
+interface ReasoningReading {
+    readonly levels: readonly ReasoningLevel[];
+    /** Present when the listing is the answer: an empty list means no effort, not an unknown one. */
+    readonly levelsKnown?: true;
+    readonly defaultLevel?: string;
+}
+
+function readReasoning(value: unknown, acceptsEffort: boolean): ReasoningReading {
     if (!acceptsEffort) {
-        return { levels: [] };
+        return { levels: [], levelsKnown: true };
     }
     const announced = isRecord(value) && Array.isArray(value.supported_efforts)
         ? value.supported_efforts.filter((entry): entry is string =>
@@ -234,11 +242,14 @@ function readReasoning(
         )
         : undefined;
     if (announced === undefined || announced.length === 0) {
-        return { levels: DOCUMENTED_LEVELS };
+        // Accepts an effort but names none, so the levels stay unknown for
+        // stored details to fill in rather than a table to guess from.
+        return { levels: [] };
     }
     const efforts = announced.filter((entry) => entry !== "none");
     if (efforts.length === 0) {
-        return { levels: [] };
+        // It stated its vocabulary and Vera offers none of it. That is an answer.
+        return { levels: [], levelsKnown: true };
     }
     const levels = strongestFirst(dedupe(efforts)).map((id) => ({
         id,
@@ -269,30 +280,6 @@ function strongestFirst(ids: readonly string[]): readonly string[] {
     const unknown = ids.filter((id) => !ladder.includes(id));
     return [...known, ...unknown];
 }
-
-function titleCase(id: string): string {
-    return id
-        .split(/[_-]+/)
-        .filter((word) => word.length > 0)
-        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-        .join(" ");
-}
-
-const LEVEL_LABELS: Readonly<Record<string, string>> = {
-    max: "Max",
-    xhigh: "Extra High",
-    high: "High",
-    medium: "Medium",
-    low: "Low",
-    minimal: "Minimal",
-    off: "Off",
-};
-
-const DOCUMENTED_LEVELS: readonly ReasoningLevel[] = [
-    { id: "high", label: "High" },
-    { id: "medium", label: "Medium" },
-    { id: "low", label: "Low" },
-];
 
 function readImageSupport(architecture: unknown): boolean | undefined {
     if (!isRecord(architecture)) {

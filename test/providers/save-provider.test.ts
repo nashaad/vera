@@ -83,3 +83,43 @@ test("@core a setup draft lists the curated starter models before Check and use"
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+test("a directory provider saves its label, models.dev source and environment variable", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-save-provider-"));
+    const previousHome = process.env.VERA_HOME;
+    process.env.VERA_HOME = root;
+    const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch(request) {
+            if (request.headers.get("authorization") !== "Bearer fake-key") return new Response(null, { status: 401 });
+            return Response.json({ data: [{ id: "moon-model" }] });
+        },
+    });
+    try {
+        const baseUrl = `http://127.0.0.1:${server.port}/v1`;
+        const result = await saveProvider({
+            id: "moonshotai",
+            declaration: {
+                protocol: "openai-chat",
+                credential: "api_key",
+                base_url: baseUrl,
+                label: "Moonshot AI",
+                model_source: "moonshotai",
+                api_key_env: "MOONSHOT_API_KEY",
+            },
+            apiKey: "fake-key",
+        }, createAuthStorage());
+        expect(result).toEqual({ label: "Moonshot AI", modelCount: 1 });
+        expect(loadVeraConfig().providers?.moonshotai).toMatchObject({
+            label: "Moonshot AI",
+            model_source: "moonshotai",
+            api_key_env: "MOONSHOT_API_KEY",
+            base_url: baseUrl,
+        });
+    } finally {
+        server.stop(true);
+        if (previousHome === undefined) delete process.env.VERA_HOME; else process.env.VERA_HOME = previousHome;
+        rmSync(root, { recursive: true, force: true });
+    }
+});

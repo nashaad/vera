@@ -23,7 +23,6 @@ import {
     type CompletionModel,
 } from "./completion-service.ts";
 import {
-    availableModels,
     contextWindowForModel,
     type ModelWindowEntry,
 } from "./model-settings.ts";
@@ -66,7 +65,7 @@ export function bindCompaction(
     strategies: readonly CompactionStrategyDefinition[],
     slotModels?: readonly VeraCatalogModel[],
     overrides?: CompactionOverrides,
-    windows: readonly ModelWindowEntry[] = availableModels(),
+    windows: readonly ModelWindowEntry[] = [],
 ): SessionCompactionOptions | undefined {
     const assignment = slotModels !== undefined && slotModels.length > 0
         ? slotModels

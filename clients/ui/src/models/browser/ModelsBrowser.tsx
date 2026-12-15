@@ -300,6 +300,7 @@ export function ModelsBrowser({ controls, initialTab = "All models", initialProv
                                     entry={selected}
                                     open={detailsOpen}
                                     onClose={() => setDetailsOpen(false)}
+                                    escapeCloses={!connecting}
                                     pinned={selected !== undefined && pinned.has(entryKey(selected))}
                                     enabled={enabled}
                                     providerName={providerName}

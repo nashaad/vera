@@ -31,7 +31,7 @@ describe("model names from ids", () => {
         expect(brandName("mimo")).toBe("MiMo");
         expect(brandName("minimax")).toBe("MiniMax");
         expect(brandName("MoonshotAI")).toBe("Moonshot AI");
-        expect(brandName("z.ai")).toBe("Z.ai");
+        expect(brandName("z.ai")).toBe("Z.AI");
         expect(brandName("deepseek")).toBe("DeepSeek");
         expect(brandName("openrouter")).toBe("OpenRouter");
         expect(brandName("qwen")).toBe("Qwen");

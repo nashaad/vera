@@ -2,6 +2,7 @@
     "schema_version": 1,
     "order": 1,
     "id": "cerebras",
+    "model_source": "cerebras",
     "label": "Cerebras",
     "short_label": "cerebras",
     "code": "crbrs",
@@ -19,7 +20,7 @@
         "endpoint_override_path": "/models"
     },
     "compatibility": {
-        "request": ["completion-token-field", "cerebras-effort"],
+        "request": ["completion-token-field"],
         "response": ["openai-sse"],
         "error": ["http-status"],
         "catalog": ["cerebras-models"]

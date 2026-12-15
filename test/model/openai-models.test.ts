@@ -1,39 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-    isOpenAIChatModelId,
-    openAIReasoningLevels,
-} from "../../src/model/openai-models.ts";
-
-function levelIds(id: string): readonly string[] {
-    return openAIReasoningLevels(id).map((level) => level.id);
-}
+import { isOpenAIChatModelId } from "../../src/model/openai-models.ts";
+import { readModelDetails } from "../../src/model/price-list.ts";
 
 describe("OpenAI chat model filter", () => {
-    const markerCases: readonly (readonly [string, string, string])[] = [
-        ["tts", "tts-1", "gpt-4o"],
-        ["whisper", "whisper-1", "gpt-4o"],
-        ["embedding", "text-embedding-3-small", "gpt-4o"],
-        ["moderation", "omni-moderation-latest", "gpt-4o"],
-        ["image", "gpt-image-2", "gpt-4o"],
-        ["realtime", "gpt-realtime", "gpt-4o"],
-        ["audio", "gpt-audio", "gpt-4o"],
-        ["live", "gpt-live-1", "gpt-4o"],
-        ["transcribe", "gpt-4o-transcribe", "gpt-4o-mini"],
-        ["dall-e", "dall-e-3", "gpt-4o"],
-        ["sora", "sora-2", "gpt-4o"],
-        ["babbage", "babbage-002", "gpt-4o"],
-        ["davinci", "davinci-002", "gpt-4o"],
-        ["instruct", "gpt-3.5-turbo-instruct", "gpt-3.5-turbo"],
-        ["search-api", "gpt-5-search-api", "gpt-5"],
-        ["search-preview", "gpt-4o-search-preview", "gpt-4o"],
-    ];
-
-    test.each(markerCases)("the %s marker drops its family and keeps chat ids", (marker, drop, keep) => {
-        expect(isOpenAIChatModelId(drop)).toBe(false);
-        expect(isOpenAIChatModelId(keep)).toBe(true);
-        expect(drop.includes(marker)).toBe(true);
-    });
+    test.each(["tts-1", "whisper-1", "dall-e-3", "babbage-002", "gpt-9-unlisted"])(
+        "%s, which models.dev does not describe, is dropped",
+        (id) => {
+            expect(isOpenAIChatModelId(id)).toBe(false);
+        },
+    );
 
     const liveIds = [
         "chat-latest",
@@ -138,99 +114,40 @@ describe("OpenAI chat model filter", () => {
         "whisper-1",
     ] as const;
 
-    test("the live listing keeps exactly 53 chat models", () => {
-        const kept = liveIds.filter(isOpenAIChatModelId);
+    test("the live listing keeps the 42 chat models the shipped models.dev copy describes", () => {
+        const kept = liveIds.filter((id) => isOpenAIChatModelId(id, readModelDetails("openai", id, null)));
 
         expect(liveIds).toHaveLength(100);
-        expect(kept).toHaveLength(53);
-        expect(kept.slice(0, 10)).toEqual([
-            "chat-latest",
-            "gpt-4.1",
-            "gpt-4.1-2025-04-14",
-            "gpt-4.1-mini",
-            "gpt-4.1-mini-2025-04-14",
-            "gpt-4o",
-            "gpt-4o-2024-08-06",
-            "gpt-4o-2024-11-20",
-            "gpt-4o-mini",
-            "gpt-4o-mini-2024-07-18",
-        ]);
-        expect(kept.slice(-2)).toEqual(["o3", "o3-2025-04-16"]);
+        expect(kept).toHaveLength(42);
+        expect(kept.slice(0, 3)).toEqual(["gpt-4.1", "gpt-4.1-2025-04-14", "gpt-4.1-mini"]);
         expect(kept).toContain("gpt-6.2-sol-healthcare");
-        expect(kept).not.toContain("gpt-5-search-api");
+        expect(kept).toContain("gpt-5.4-nano-2026-03-17");
+        expect(kept).not.toContain("text-embedding-3-small");
         expect(kept).not.toContain("gpt-image-2");
+        expect(kept).not.toContain("tts-1");
     });
 });
 
-describe("OpenAI reasoning levels", () => {
-    test("the gpt-5 base generation starts at minimal", () => {
-        expect(levelIds("gpt-5")).toEqual(["minimal", "low", "medium", "high"]);
-        expect(levelIds("gpt-5-mini")).toEqual(["minimal", "low", "medium", "high"]);
-        expect(levelIds("gpt-5-nano")).toEqual(["minimal", "low", "medium", "high"]);
+
+describe("OpenAI chat model filter with models.dev details", () => {
+    test("a known embedding model is dropped by its recorded tool support", () => {
+        expect(isOpenAIChatModelId("text-embedding-3-small", { tool_call: false, output_modalities: ["text"] })).toBe(false);
     });
 
-    test("gpt-5.1 offers none through high", () => {
-        expect(levelIds("gpt-5.1")).toEqual(["off", "low", "medium", "high"]);
+    test("a known chat model whose id contains a marker word is kept", () => {
+        expect(isOpenAIChatModelId("gpt-image-chat", { tool_call: true, output_modalities: ["text"] })).toBe(true);
     });
 
-    test("gpt-5.2 offers none through extra high", () => {
-        expect(levelIds("gpt-5.2")).toEqual(["off", "low", "medium", "high", "xhigh"]);
+    test("a known model whose output is not text is dropped", () => {
+        expect(isOpenAIChatModelId("gpt-6.2-picture", { tool_call: true, output_modalities: ["image"] })).toBe(false);
     });
 
-    test("gpt-5.4 offers none through extra high", () => {
-        expect(levelIds("gpt-5.4-nano")).toEqual(["off", "low", "medium", "high", "xhigh"]);
-        expect(levelIds("gpt-5.4-mini")).toEqual(["off", "low", "medium", "high", "xhigh"]);
+    test("a known model with unrecorded modalities is kept when it can call tools", () => {
+        expect(isOpenAIChatModelId("gpt-6.2-plain", { tool_call: true })).toBe(true);
     });
 
-    test("gpt-5.5 offers none through extra high", () => {
-        expect(levelIds("gpt-5.5")).toEqual(["off", "low", "medium", "high", "xhigh"]);
-    });
-
-    test("gpt-5.6 offers none through extra high", () => {
-        expect(levelIds("gpt-5.6-luna")).toEqual(["off", "low", "medium", "high", "xhigh"]);
-    });
-
-    test("the gpt-6 generation offers none through extra high", () => {
-        expect(levelIds("gpt-6-luna")).toEqual(["off", "low", "medium", "high", "xhigh"]);
-    });
-
-    test("o3 offers low through high", () => {
-        expect(levelIds("o3")).toEqual(["low", "medium", "high"]);
-    });
-
-    test("pro and codex variants offer no levels", () => {
-        expect(levelIds("gpt-5-pro")).toEqual([]);
-        expect(levelIds("gpt-5.2-pro")).toEqual([]);
-        expect(levelIds("gpt-5.4-pro")).toEqual([]);
-        expect(levelIds("gpt-5.5-pro")).toEqual([]);
-        expect(levelIds("gpt-5.3-codex")).toEqual([]);
-    });
-
-    test("dated ids use the levels of their base id", () => {
-        expect(levelIds("gpt-5-nano-2025-08-07"))
-            .toEqual(levelIds("gpt-5-nano"));
-        expect(levelIds("gpt-5.1-2025-11-13"))
-            .toEqual(levelIds("gpt-5.1"));
-        expect(levelIds("gpt-5.4-2026-03-05"))
-            .toEqual(levelIds("gpt-5.4"));
-        expect(levelIds("gpt-5.2-pro-2025-12-11")).toEqual([]);
-    });
-
-    test("generations without a probe get no levels", () => {
-        expect(levelIds("gpt-4.1")).toEqual([]);
-        expect(levelIds("gpt-4o")).toEqual([]);
-        expect(levelIds("chat-latest")).toEqual([]);
-        expect(levelIds("gpt-5.3")).toEqual([]);
-        expect(levelIds("gpt-6.1-sol")).toEqual([]);
-        expect(levelIds("gpt-6.2-astra")).toEqual([]);
-    });
-
-    test("off is sent as none and minimal is sent as itself", () => {
-        const off = openAIReasoningLevels("gpt-5.4-nano")
-            .find((level) => level.id === "off");
-        expect(off?.wire).toBe("none");
-        const minimal = openAIReasoningLevels("gpt-5-nano")
-            .find((level) => level.id === "minimal");
-        expect(minimal?.wire).toBeUndefined();
+    test("an unknown id is dropped whatever its name", () => {
+        expect(isOpenAIChatModelId("gpt-6.2-live-preview")).toBe(false);
+        expect(isOpenAIChatModelId("gpt-6.2-terra")).toBe(false);
     });
 });

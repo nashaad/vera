@@ -2,6 +2,7 @@
     "schema_version": 1,
     "order": 10,
     "id": "digitalocean",
+    "model_source": "digitalocean",
     "label": "DigitalOcean",
     "short_label": "digitalocean",
     "code": "dgtlcn",

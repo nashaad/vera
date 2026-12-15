@@ -203,15 +203,9 @@ what they cost: `off` is fastest and cheapest, `xhigh` is slower and costs more,
 and `max` is slowest and costs the most. When a provider publishes its own
 wording for a level, Vera shows that instead. `/effort <level>` sets one
 directly. Levels differ by model, and not every model has an off setting.
-DeepSeek's bundled `deepseek-v4-pro` and `deepseek-flash` both offer `max`,
-`high`, and `off`, with `high` as the default. Vera sends the selected effort
-to DeepSeek.
-
-Direct OpenAI models show the levels recorded for their generation. The
-original GPT-5 models offer Minimal through High, GPT-5.1 offers Off through
-High, GPT-5.2 and later offer Off through Extra high, and o3 offers Low through
-High. A model with no recorded levels shows no effort choice, and the API
-default applies. A `-pro` or `-codex` variant shows no levels either.
+A model's levels come from its provider's own listing, or else from the stored
+model details Vera refreshes from models.dev. A model with neither shows no
+effort choice, and the provider's default applies.
 
 The `▌` bar marks the level Enter will select. Use Up/Down to move it.
 Switching to a model with effort levels always asks which level to run, with
@@ -262,6 +256,13 @@ manual refresh holds the next background scan off for an hour. Miss history is
 in `runtime/model-availability.json`; deleting that file only loses the history.
 A provider you turned off is skipped by manual refresh, the daily scan, and
 the start fetch; turn it on again to read its catalog.
+
+The same daily scan refreshes the stored model details that supply a model's
+display name, effort levels and context window when its provider listing does
+not, and a manual provider refresh or `Refresh all` refreshes them too. When a
+refresh changes a name or levels behind an id, connected clients see the new
+values through the existing `model_settings` event without a restart. A model
+with no effort levels shows no effort choice and sends no effort field.
 
 Vera retries rate-limit, server, and dropped-connection failures up to six
 times, waiting about 1, 2, 4, 8, 15, and 30 seconds. Other transient request

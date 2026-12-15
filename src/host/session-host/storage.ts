@@ -1,7 +1,7 @@
 import { readdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
-import { availableModels, contextWindowForModel, type ModelWindowEntry } from "../../engine/model-settings.ts";
+import { contextWindowForModel, type ModelWindowEntry } from "../../engine/model-settings.ts";
 import { readModelFailures } from "../../store/model-failures.ts";
 import {
     latestFailureBySession,
@@ -273,7 +273,7 @@ export async function enrichSessionsWithFacts(
         const facts = await readSessionFacts(session.session_path, {
             include,
             capacity: (provider, model) =>
-                contextWindowForModel(provider, model, windows, availableModels()),
+                contextWindowForModel(provider, model, windows),
         });
         const failure = failures?.get(session.id);
         const merged: SessionFacts = {

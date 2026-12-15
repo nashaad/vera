@@ -215,6 +215,7 @@ export function verifyPackedRelease(
         for (const entry of [
             "clients/cli/main.js", "clients/host/main.js", "clients/host/session-worker.js",
             "src/annex/main.js", "src/host/session-import-child.js",
+            "src/model/model-details-worker.js",
             "src/host/worker/adapter.js", "src/host/worker/entry.js", "src/host/worker-supervisor.js",
             "tree-sitter.wasm",
         ]) {

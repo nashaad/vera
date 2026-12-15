@@ -12,21 +12,22 @@ import { runHeadlessLoop } from "../../../src/engine/run-turn.ts";
 import type { ClientCommand } from "../../../src/engine/protocol.ts";
 import { availableModelsWithLevels } from "../../../src/model/catalog-view.ts";
 import { curatedSeed } from "../../../src/model/curated-models.ts";
-import { deepSeekCatalogModels, refreshDeepSeekCatalog } from "../../../src/model/deepseek-catalog.ts";
+import { normalizeOpenAIModels } from "../../../src/model/openai-discovery.ts";
+import { writeProviderCatalogSnapshot } from "../../../src/model/catalog-cache.ts";
 import { FauxAdapter } from "../../support/faux-adapter.ts";
 import { emptyUsage, type AssistantMessage } from "../../../src/model/types.ts";
 
-test("@core Settings key save shows DeepSeek confirmation and bundled models", async () => {
+test("@core Settings key save shows DeepSeek confirmation and catalog models", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-deepseek-save-"));
     const authStorage = createAuthStorage({ path: join(home, "machine", "auth.json") });
     const cacheDir = join(home, "cache");
-    refreshDeepSeekCatalog({ cacheDir });
-    const deepSeekModels = availableModelsWithLevels(deepSeekCatalogModels().map((model) => ({
-        provider: "deepseek",
-        model: model.id,
-        label: model.label,
-        description: model.description ?? "",
-    })), { cacheDir, curated: curatedSeed(), userPath: join(home, "pool.json"), repoPath: join(home, "repo-pool.json") });
+    writeProviderCatalogSnapshot(normalizeOpenAIModels("deepseek", {
+        data: [{ id: "deepseek-v4-pro" }, { id: "deepseek-flash" }],
+    }), { cacheDir });
+    const deepSeekModels = availableModelsWithLevels([
+        { provider: "deepseek", model: "deepseek-v4-pro", label: "DeepSeek V4 Pro", description: "" },
+        { provider: "deepseek", model: "deepseek-flash", label: "DeepSeek V4.1 Flash 1214", description: "" },
+    ], { cacheDir, curated: curatedSeed(), userPath: join(home, "pool.json"), repoPath: join(home, "repo-pool.json") });
     const commands: ClientCommand[] = [];
     let availableModels: typeof deepSeekModels = [];
     const starter = startingVeraConfig();
@@ -139,11 +140,11 @@ test("@core Settings key save shows DeepSeek confirmation and bundled models", a
         const confirmation = await session.waitForVisiblePane("DeepSeek key works");
         expect(confirmation).toContain("DeepSeek key works");
         await session.waitForVisiblePane("DeepSeek V4 Pro");
-        await session.waitForVisiblePane("DeepSeek V4.1 Flash 1017");
+        await session.waitForVisiblePane("DeepSeek V4.1 Flash 1214");
         const afterSave = session.captureVisiblePane();
         expect(afterSave).not.toContain("Asking DeepSeek");
         expect(afterSave).not.toContain("DeepSeek listed no models");
-        expect(commands.some((command) => command.type === "catalog_refresh")).toBe(false);
+        expect(commands.some((command) => command.type === "catalog_refresh")).toBe(true);
 
         session.sendKey("Enter");
         await session.waitForVisiblePane("Connected.");
@@ -154,11 +155,12 @@ test("@core Settings key save shows DeepSeek confirmation and bundled models", a
         const change = commands.find((command) => command.type === "update_model_settings");
         expect(change).toMatchObject({
             type: "update_model_settings",
-            patch: { provider: "deepseek", model: "deepseek-flash", reasoningEffort: "high" },
+            patch: { provider: "deepseek", model: "deepseek-flash" },
         });
+        expect((change?.patch as { reasoningEffort?: string } | undefined)?.reasoningEffort).toBeUndefined();
         session.sendKey("Enter");
-        await session.waitForVisiblePane("high");
-        expect(commands.some((command) => command.type === "catalog_refresh")).toBe(false);
+        await session.waitForVisiblePane("deepseek-flash");
+        expect(commands.some((command) => command.type === "catalog_refresh")).toBe(true);
     } finally {
         releaseFreshSettings();
         await session.close();

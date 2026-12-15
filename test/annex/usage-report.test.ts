@@ -111,6 +111,21 @@ function catalogDir(): string {
     return cacheDir;
 }
 
+/** Made-up listed prices in a stored models.dev cache newer than the shipped listing. */
+function modelPricesPath(): string {
+    const path = join(tempDir("vera-usage-prices-"), "model-prices.json");
+    writeFileSync(path, JSON.stringify({
+        schema_version: 2,
+        fetched_at: "2030-01-01T00:00:00.000Z",
+        details_version: 1,
+        providers: {
+            deepseek: { "deepseek-flash": { input: 2, output: 4, cache_read: 0.5 } },
+            anthropic: { "claude-haiku-5-5": { input: 1, output: 5, cache_read: 0.1 } },
+        },
+    }));
+    return path;
+}
+
 test("estimateUsd prices uncached, cached, and output separately", () => {
     expect(estimateUsd(
         usage({
@@ -163,7 +178,7 @@ test("a reported cost is not repriced from today's catalog", async () => {
     expect(report.totals.spend.estimated).toBe(0);
     expect(report.totals.spend.combined).toBeCloseTo(0.41, 8);
     expect(report.models[0]?.kind).toBe("reported");
-    expect(report.estimatedFromOpenRouter).toBe(false);
+    expect(report.hasEstimatedCalls).toBe(false);
 });
 
 test("OpenRouter tokens without cost become estimates at current rates", async () => {
@@ -193,7 +208,7 @@ test("OpenRouter tokens without cost become estimates at current rates", async (
     expect(report.totals.spend.estimated).toBeCloseTo(9.96, 8);
     expect(report.totals.spend.unpricedCalls).toBe(0);
     expect(report.models[0]?.kind).toBe("estimated");
-    expect(report.estimatedFromOpenRouter).toBe(true);
+    expect(report.hasEstimatedCalls).toBe(true);
 });
 
 test("direct DeepSeek calls estimate missing costs without replacing reported costs", async () => {
@@ -233,23 +248,24 @@ test("direct DeepSeek calls estimate missing costs without replacing reported co
         window: "all" as const,
         now: at,
         catalogCacheDir: catalogDir(),
+        modelPricesPath: modelPricesPath(),
     };
     const report = await foldUsageReport(options);
     expect(report.totals.spend.reported).toBe(5);
-    expect(report.totals.spend.estimated).toBeCloseTo(0.8412, 10);
+    expect(report.totals.spend.estimated).toBeCloseTo(3.7, 10);
     expect(report.totals.spend.unpricedCalls).toBe(2);
-    expect(report.estimatedFromOpenRouter).toBe(false);
+    expect(report.hasEstimatedCalls).toBe(true);
     expect(hasEstimatedSpend(report)).toBe(true);
     const estimated = report.models.find((row) => row.model === "deepseek-flash");
     expect(estimated?.kind).toBe("estimated");
     expect(estimated === undefined ? undefined : spendShare([estimated]))
-        .toEqual({ label: "14%", percentage: 14 });
+        .toEqual({ label: "43%", percentage: 43 });
     expect(report.models.find((row) => row.model === "unknown-model")?.kind).toBe("unpriced");
     expect(report.models.find((row) => row.provider === "other-provider")?.kind).toBe("unpriced");
     expect(report.models.find((row) => row.model === "deepseek-v4-pro")?.kind).toBe("reported");
     const detail = await foldUsageSessionDetail({ ...options, sessionId: "estimated-deepseek" });
     expect(detail?.calls[0]?.costKind).toBe("estimated");
-    expect(detail?.calls[0]?.cost).toBeCloseTo(0.8412, 10);
+    expect(detail?.calls[0]?.cost).toBeCloseTo(3.7, 10);
 });
 
 test("other provider calls without cost stay unpriced", async () => {
@@ -801,9 +817,10 @@ test("direct DeepSeek workflow calls use the same estimate", async () => {
         window: "all",
         now: at,
         catalogCacheDir: catalogDir(),
+        modelPricesPath: modelPricesPath(),
     });
-    expect(report.totals.spend.estimated).toBeCloseTo(0.8412, 10);
-    expect(report.estimatedFromOpenRouter).toBe(false);
+    expect(report.totals.spend.estimated).toBeCloseTo(3.7, 10);
+    expect(report.hasEstimatedCalls).toBe(true);
     expect(report.models[0]?.kind).toBe("estimated");
 });
 
@@ -1139,7 +1156,7 @@ test("lifetime totals do not cache unpriced calls for later pricing", async () =
     });
     expect(report.totals.calls).toBe(1);
     expect(report.totals.spend.estimated).toBeCloseTo(9.96, 8);
-    expect(report.estimatedFromOpenRouter).toBe(true);
+    expect(report.hasEstimatedCalls).toBe(true);
 });
 
 test("lifetime recounts a child appended after the cached index", async () => {
@@ -1367,4 +1384,77 @@ test("lifetime is undefined for a missing session and zero for an empty one", as
         sessionId: "empty",
         includeSubagents: false,
     })).toEqual({ inputTokens: 0, outputTokens: 0, calls: 0, compactions: 0 });
+});
+
+test("direct OpenAI and Anthropic calls are estimated from their listed prices", async () => {
+    const sessionDirectory = tempDir("vera-usage-direct-");
+    const at = new Date("2026-11-16T02:00:00Z");
+    await writeSession({
+        directory: sessionDirectory,
+        id: "direct-anthropic",
+        at,
+        messages: [assistant("anthropic", "claude-haiku-5-5", usage({
+            inputTokens: 1_000_000,
+            cachedInputTokens: 200_000,
+            outputTokens: 500_000,
+            totalTokens: 1_500_000,
+        }))],
+    });
+    const report = await foldUsageReport({
+        sessionDirectory,
+        window: "all",
+        now: at,
+        catalogCacheDir: catalogDir(),
+        modelPricesPath: modelPricesPath(),
+    });
+    // 800k uncached at 1, 200k cached at 0.1, 500k output at 5.
+    expect(report.totals.spend.estimated).toBeCloseTo(0.8 + 0.02 + 2.5, 10);
+    expect(report.totals.spend.unpricedCalls).toBe(0);
+});
+
+test("subscription routes without a model source stay unpriced", async () => {
+    const sessionDirectory = tempDir("vera-usage-subscription-");
+    const at = new Date("2026-11-16T02:00:00Z");
+    await writeSession({
+        directory: sessionDirectory,
+        id: "codex-call",
+        at,
+        messages: [assistant("openai-codex", "gpt-6.1-sol", usage())],
+    });
+    const report = await foldUsageReport({
+        sessionDirectory,
+        window: "all",
+        now: at,
+        catalogCacheDir: catalogDir(),
+        modelPricesPath: modelPricesPath(),
+    });
+    expect(report.totals.spend.estimated).toBe(0);
+    expect(report.totals.spend.unpricedCalls).toBe(1);
+});
+
+test("a later price file reprices sessions already read", async () => {
+    const sessionDirectory = tempDir("vera-usage-reprice-");
+    const at = new Date("2026-11-16T02:00:00Z");
+    await writeSession({
+        directory: sessionDirectory,
+        id: "repriced",
+        at,
+        messages: [assistant("anthropic", "claude-haiku-5-5", usage({ inputTokens: 1_000_000, outputTokens: 0 }))],
+    });
+    const priced = (path: string) => foldUsageReport({
+        sessionDirectory,
+        window: "all",
+        now: at,
+        catalogCacheDir: catalogDir(),
+        modelPricesPath: path,
+    });
+    expect((await priced(modelPricesPath())).totals.spend.estimated).toBeCloseTo(1, 10);
+    const newer = join(tempDir("vera-usage-reprice-home-"), "model-prices.json");
+    writeFileSync(newer, JSON.stringify({
+        schema_version: 2,
+        fetched_at: "2030-01-01T00:00:00.000Z",
+        details_version: 1,
+        providers: { anthropic: { "claude-haiku-5-5": { input: 4, output: 5 } } },
+    }));
+    expect((await priced(newer)).totals.spend.estimated).toBeCloseTo(4, 10);
 });

@@ -1,4 +1,5 @@
 import { listProvidersThroughHost, loginProviderThroughHost, saveProviderThroughHost, selectProviderModelThroughHost } from "../../../src/host/provider-sign-in-client.ts";
+import { searchProviderDirectoryThroughHost } from "../../../src/host/provider-directory-client.ts";
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, webContents, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -1065,6 +1066,11 @@ ipcMain.handle(CHANNELS.providerList, async (event) => {
     try { return { ok: true, ...await listProvidersThroughHost(hostSocketPath) }; }
     catch { return { ok: false, reason: "The host did not list providers." }; }
 });
+ipcMain.handle(CHANNELS.providerDirectory, async (event, query: unknown) => {
+    if (!fromWindow(event) || hostSocketPath === undefined || typeof query !== "string" || query.length > 200) return { ok: false, reason: "The host did not search providers." };
+    try { return { ok: true, ...await searchProviderDirectoryThroughHost(hostSocketPath, query) }; }
+    catch { return { ok: false, reason: "The host did not search providers." }; }
+});
 ipcMain.handle(CHANNELS.providerSave, async (event, value: unknown) => {
     if (!fromWindow(event) || hostSocketPath === undefined || typeof value !== "object" || value === null) return { ok: false, reason: "Could not save provider." };
     const input = value as Record<string, unknown>;
@@ -1072,8 +1078,13 @@ ipcMain.handle(CHANNELS.providerSave, async (event, value: unknown) => {
     if (provider === undefined || typeof input.key !== "string" || typeof input.endpoint !== "string"
         || (input.protocol !== "openai-chat" && input.protocol !== "openai-responses" && input.protocol !== "anthropic-messages") || typeof input.custom !== "boolean") return { ok: false, reason: "Could not save provider." };
     try {
+        const label = typeof input.label === "string" && input.label.trim().length > 0 && input.label.length <= 80 ? input.label.trim() : undefined;
+        const modelSource = typeof input.model_source === "string" && /^[a-z0-9][a-z0-9._-]*$/.test(input.model_source) ? input.model_source : undefined;
+        const apiKeyEnv = typeof input.api_key_env === "string" && /^[A-Z_][A-Z0-9_]*$/.test(input.api_key_env) ? input.api_key_env : undefined;
         const result = await saveProviderThroughHost(hostSocketPath, { id: provider, apiKey: input.key, custom: input.custom,
-            declaration: { protocol: input.protocol, credential: "api_key", base_url: input.endpoint },
+            declaration: { protocol: input.protocol, credential: "api_key", base_url: input.endpoint,
+                ...(label === undefined ? {} : { label }), ...(modelSource === undefined ? {} : { model_source: modelSource }),
+                ...(apiKeyEnv === undefined ? {} : { api_key_env: apiKeyEnv }) },
             ...(typeof input.editing === "string" && providerArgument(input.editing) === input.editing ? { editing: input.editing } : {}) });
         return { ok: true, provider: result };
     } catch (error) {

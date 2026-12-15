@@ -35,6 +35,7 @@ import type {
     HostModelsResult,
     ModelOperationKind,
     ModelOperationResult,
+    ProviderDirectoryResult,
     ProviderListResult,
     ProviderResult,
     ProviderSave,
@@ -245,6 +246,7 @@ const bridge: DesktopBridge = {
     readModelSettings: async (workspace?: string, sessionId?: string) =>
         (await ipcRenderer.invoke(CHANNELS.modelsRead, workspace, sessionId)) as HostModelsResult,
     listProviders: async () => (await ipcRenderer.invoke(CHANNELS.providerList)) as ProviderListResult,
+    searchProviderDirectory: async (query: string) => (await ipcRenderer.invoke(CHANNELS.providerDirectory, query)) as ProviderDirectoryResult,
     saveProvider: async (input: ProviderSave) => (await ipcRenderer.invoke(CHANNELS.providerSave, input)) as ProviderResult,
     selectProviderModel: async (provider: string, model: string) =>
         (await ipcRenderer.invoke(CHANNELS.providerSelectModel, provider, model)) as { readonly ok: true } | { readonly ok: false; readonly reason: string },

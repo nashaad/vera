@@ -69,6 +69,7 @@ function fixture(prefix: string, extra: Record<string, unknown> = {}): Fixture {
         provider: "test-gateway",
         model: "alpha",
         approval_mode: "ask",
+        model_prices_url: "",
         curated_models_url: "",
         providers: {
             "test-gateway": {

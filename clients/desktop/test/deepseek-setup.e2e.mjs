@@ -17,7 +17,7 @@ const server = createServer((request, response) => {
             modelRequests.push(authorized);
             response.writeHead(authorized ? 200 : 401, { "content-type": "application/json" });
             response.end(JSON.stringify(authorized
-                ? { object: "list", data: [{ id: "deepseek-chat", object: "model" }, { id: "deepseek-reasoner", object: "model" }] }
+                ? { object: "list", data: [{ id: "deepseek-v4-pro", object: "model" }, { id: "deepseek-flash", object: "model" }] }
                 : { error: { message: "Authentication Fails, Your api key is invalid" } }));
             return;
         }
@@ -103,7 +103,7 @@ try {
     const radios = wizard.getByRole("radio");
     assert.equal(await radios.count(), 2);
     const pro = wizard.getByRole("radio", { name: /DeepSeek V4 Pro/ });
-    const flash = wizard.getByRole("radio", { name: /DeepSeek V4\.1 Flash 1017/ });
+    const flash = wizard.getByRole("radio", { name: /DeepSeek V4\.1 Flash 1214/ });
     assert.equal(await pro.count(), 1);
     assert.equal(await flash.count(), 1);
     assert.equal(await pro.isChecked(), false);
@@ -111,16 +111,22 @@ try {
     assert.equal(await error.count(), 0);
     assert.deepEqual(modelRequests, [false, true]);
 
-    await wizard.getByRole("button", { name: "Check and use", exact: true }).click();
+    await wizard.getByRole("button", { name: /^(Check and use|Use this model)$/ }).click();
     await wizard.waitFor({ state: "detached", timeout: 45_000 });
     assert.ok(chats.some((body) => JSON.stringify(body.messages ?? []).includes("vera-admission-ok")));
     assert.ok(chats.some((body) => body.reasoning_effort === "max" && JSON.stringify(body.messages ?? []).includes("vera-admission-ok")));
     assert.ok(chats.some((body) => (body.tools ?? []).some((tool) => tool.function?.name === "admission_probe")));
     const model = page.locator(".model-pill .pill-label");
     const pill = page.locator(".effort-pill");
-    await until("DeepSeek V4.1 Flash 1017 and High on New Chat", async () =>
-        await model.count() === 1 && (await model.innerText()).trim() === "DeepSeek V4.1 Flash 1017"
-        && await pill.count() === 1 && (await pill.innerText()).trim() === "High");
+    await until("DeepSeek V4.1 Flash 1214 on New Chat", async () =>
+        await model.count() === 1 && (await model.innerText()).trim() === "DeepSeek V4.1 Flash 1214"
+        && await pill.count() === 1 && (await pill.innerText()).trim() === "Default");
+    await pill.click();
+    const slider = page.locator('.effort-pop input[type="range"]');
+    await slider.waitFor();
+    assert.equal((await slider.getAttribute("aria-valuetext"))?.toLowerCase(), "low");
+    await page.keyboard.press("Escape");
+    await until("the effort pill to return", async () => (await pill.innerText()).trim() === "Default");
     assert.deepEqual(modelRequests, [false, true]);
 
     const composer = page.locator(".composer-input");
@@ -133,13 +139,12 @@ try {
         assert.equal(request.model, "deepseek-flash");
         return request;
     }
-    const high = await send("Ahoy from the crow at high");
-    assert.deepEqual(high.thinking, { type: "enabled" });
-    assert.equal(high.reasoning_effort, "high");
+    const initial = await send("Ahoy from the crow with the model default");
+    assert.equal(initial.model, "deepseek-flash");
+    assert.equal(initial.reasoning_effort, undefined);
 
     async function chooseEffort(keyName, expected) {
         await pill.click();
-        const slider = page.locator('.effort-pop input[type="range"]');
         await slider.waitFor();
         await slider.press(keyName);
         await until(`effort ${expected}`, async () => (await slider.getAttribute("aria-valuetext"))?.toLowerCase() === expected.toLowerCase());

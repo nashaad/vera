@@ -1,6 +1,7 @@
 import { createReadCache } from "../store/read-cache.ts";
 
 import { effectiveCatalog, type EffectiveCatalogOptions } from "./catalog.ts";
+import { mergeModelDetails, storedReasoningLevels } from "./catalog-details.ts";
 import type {
     CatalogModel,
     ModelPricing,
@@ -22,9 +23,10 @@ import {
 } from "./pool-file.ts";
 import { resolveImageSupportFromSources } from "./image-support.ts";
 import { modelNameFromId } from "./model-names.ts";
+import { readModelDetails } from "./price-list.ts";
 import { poolNameOf } from "./pool-names.ts";
 import { isSelectable, supportedEfforts } from "./pool-policy.ts";
-import { verifiedReasoningEfforts, type SuggestedModel } from "./supported-models.ts";
+import type { SuggestedModel } from "./suggested-model.ts";
 import type { ReductionReason } from "./catalog-reduction.ts";
 
 export interface AvailableModel {
@@ -88,7 +90,8 @@ const pooledCache = createReadCache<readonly PooledModel[]>();
 
 function viewKey(options: CatalogViewOptions): string {
     return JSON.stringify([options.userPath, options.repoPath, options.repoRoot,
-        options.cacheDir, options.includeUncurated]);
+        options.cacheDir, options.includeUncurated,
+        options.modelPricesPath, options.shippedModelDetailsPath]);
 }
 
 function viewInputs(models: readonly SuggestedModel[], options: CatalogViewOptions): readonly unknown[] {
@@ -115,18 +118,32 @@ function buildAvailableModelsWithLevels(
     const available: AvailableModel[] = models.map((model) => {
         const catalogModel = lookup(model.provider, model.model);
         const entry = file.models[`${model.provider}/${model.model}`];
-        const levels = admittedLevels(catalogModel?.levels ?? [], entry);
+        const stored = catalogModel === undefined
+            ? readModelDetails(model.provider, model.model, options.modelPricesPath, options.shippedModelDetailsPath)
+            : undefined;
+        const storedLevels = stored === undefined
+            ? []
+            : storedReasoningLevels(model.provider, stored.reasoning_options);
+        const levels = admittedLevels(catalogModel?.levels ?? storedLevels, entry);
+        const contextWindow = model.contextWindow
+            ?? catalogModel?.context_window
+            ?? stored?.limits?.context;
+        const label = entry?.displayName ?? (
+            model.label === modelNameFromId(model.model) || model.label === model.model
+                ? catalogModel?.label ?? stored?.name ?? model.label
+                : model.label
+        );
         return {
             provider: model.provider,
             model: model.model,
             identity: curatedKey(model.model),
-            label: entry?.displayName ?? model.label,
+            label,
             ...(entry?.learned?.probe === undefined ? {} : { verified: isVerifiedPoolEntry(entry) }),
             ...(entry?.learned?.probe?.error === undefined ? {} : { verificationError: entry.learned.probe.error }),
             description: (model.description ?? "") === "" ? catalogModel?.description ?? "" : model.description ?? "",
-            ...(model.contextWindow === undefined
+            ...(contextWindow === undefined
                 ? {}
-                : { contextWindow: model.contextWindow }),
+                : { contextWindow }),
             ...(catalogModel?.pricing === undefined
                 ? {}
                 : { pricing: catalogModel.pricing }),
@@ -194,7 +211,11 @@ function buildPooledModels(
         knownModels.set(
             `${model.provider}/${model.model}`,
             lookup(model.provider, model.model)
-                ?? suggestedAsCatalogModel(model),
+                ?? mergeModelDetails(
+                    model.provider,
+                    suggestedAsCatalogModel(model),
+                    readModelDetails(model.provider, model.model, options.modelPricesPath, options.shippedModelDetailsPath),
+                ),
         );
     }
 
@@ -217,10 +238,13 @@ function buildPooledModels(
         if (model === undefined) {
             // The name a catalog gave it outlives the catalog: the saved list still knows the label.
             const known = lookup(provider, name);
+            const storedKnown = known === undefined
+                ? readModelDetails(provider, name, options.modelPricesPath, options.shippedModelDetailsPath)
+                : undefined;
             return [{
                 provider,
                 model: name,
-                label: entry.displayName ?? known?.label ?? modelNameFromId(name),
+                label: entry.displayName ?? known?.label ?? storedKnown?.name ?? modelNameFromId(name),
                 ...named,
                 available: false,
                 verified,
@@ -320,8 +344,11 @@ export function knownReasoningEfforts(
     if (poolEntry !== undefined) return poolEntry.levels.map((level) => level.id);
     const catalogModel = effectiveCatalog(provider, options).models
         .find((entry) => entry.id === model);
+    const stored = catalogModel === undefined
+        ? readModelDetails(provider, model, options.modelPricesPath, options.shippedModelDetailsPath)
+        : undefined;
     const levels = catalogModel?.levels.map((level) => level.id)
-        ?? verifiedReasoningEfforts(provider, model);
+        ?? storedReasoningLevels(provider, stored?.reasoning_options).map((level) => level.id);
     return admittedEffortIds(provider, model, levels, options);
 }
 

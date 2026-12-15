@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { expect, test } from "bun:test";
+import ts from "typescript";
 
 const ROOT = join(import.meta.dir, "../..");
 const PROVIDER_IDS = [
@@ -21,12 +22,10 @@ const PROVIDER_IDS = [
  * listed separately because their existence is not itself a branch.
  */
 const PROVIDER_NAME_BRANCH_FILES = new Set([
-    "src/annex/usage-report.ts",
-    "src/engine/model-settings.ts",
     "src/host/runtime.ts",
-    "src/model/reasoning-effort.ts",
     "src/model/settings-overlay.ts",
     "src/providers/openrouter.ts",
+    "src/providers/provider-sign-in.ts",
 ]);
 
 const PROVIDER_NAME_BRANCH = new RegExp(
@@ -53,6 +52,57 @@ test("provider-name branches are confined to the current migration inventory", (
         .sort();
 
     expect(matches).toEqual([...PROVIDER_NAME_BRANCH_FILES].sort());
+});
+
+const MODEL_FAMILY_LITERAL = /(?<![a-z0-9])(?:gpt-|claude-|gemini-|deepseek-v|deepseek-flash|glm-|kimi-|grok-|mimo-|qwen[-\d]|minimax-|muse-|llama-|mistral-)/i;
+const MAKER_NAMESPACE_LITERAL = /(?<![a-z0-9])(?:anthropic|google|openai|deepseek|z-ai|moonshotai|x-ai|xiaomi|qwen|minimax|meta-llama|mistralai)\//i;
+/** Rewrites model ids saved by older versions, so it has to name them. */
+const MODEL_LITERAL_ALLOWED_FILES = new Set(["src/model/pool-migration.ts"]);
+/** Names a reasoning block format on the wire, not a model. */
+const WIRE_FORMAT_LITERALS = new Set(["anthropic-claude-v1"]);
+
+function literalText(node: ts.Node): string | undefined {
+    if (
+        ts.isStringLiteral(node)
+        || ts.isNoSubstitutionTemplateLiteral(node)
+        || ts.isRegularExpressionLiteral(node)
+        || ts.isTemplateHead(node)
+        || ts.isTemplateMiddle(node)
+        || ts.isTemplateTail(node)
+    ) {
+        return node.text;
+    }
+    return undefined;
+}
+
+function modelLiteralHits(path: string): string[] {
+    const source = ts.createSourceFile(
+        path,
+        readFileSync(join(ROOT, path), "utf8"),
+        ts.ScriptTarget.Latest,
+        true,
+    );
+    const hits: string[] = [];
+    const visit = (node: ts.Node): void => {
+        const text = literalText(node);
+        if (text !== undefined && !WIRE_FORMAT_LITERALS.has(text) && (MODEL_FAMILY_LITERAL.test(text) || MAKER_NAMESPACE_LITERAL.test(text))) {
+            const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+            hits.push(`${path}:${line}: ${text}`);
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(source);
+    return hits;
+}
+
+test("model ids and maker namespaces stay out of provider and model literals", () => {
+    const hits = ["src/providers", "src/model"]
+        .flatMap((directory) => sourceFiles(join(ROOT, directory)))
+        .map((path) => relative(ROOT, path))
+        .filter((path) => !MODEL_LITERAL_ALLOWED_FILES.has(path))
+        .flatMap(modelLiteralHits);
+
+    expect(hits).toEqual([]);
 });
 
 test("the migration inventory names every provider-specific source table", () => {

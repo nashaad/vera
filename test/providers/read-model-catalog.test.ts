@@ -44,7 +44,7 @@ test("Anthropic effort support becomes the model's levels in ladder order", asyn
     expect(catalog.models).toEqual([
         { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", levels_known: true, levels: [
             { id: "low", label: "Low" }, { id: "medium", label: "Medium" }, { id: "high", label: "High" },
-            { id: "xhigh", label: "Extra high" }, { id: "max", label: "Max" },
+            { id: "xhigh", label: "Extra High" }, { id: "max", label: "Max" },
         ] },
         { id: "claude-haiku-4-5", label: "Claude Haiku 4.5", levels_known: true, levels: [] },
         { id: "no-caps", label: "No caps", levels: [] },

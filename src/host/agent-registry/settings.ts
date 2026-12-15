@@ -8,12 +8,13 @@ import { isSessionOnlyEffort } from "../../model/effort-ladder.ts";
 import type { ProviderCatalogState } from "../../providers/catalog-state.ts";
 import type { SubagentPoolPolicy } from "../../engine/subagent.ts";
 import { inferReasoningSelection } from "../../model/reasoning-effort.ts";
-import type { SuggestedModel } from "../../model/supported-models.ts";
+import type { SuggestedModel } from "../../model/suggested-model.ts";
+import { catalogRefreshRefusal, isCatalogRefreshRefusal, type CatalogRefreshRefusal } from "../catalog-refresh-refusal.ts";
 import type { ModelReasoningEffort } from "../../model/types.ts";
 import { readSessionHeader, type SessionSettingOrigin, type SessionStore } from "../../store/session-store.ts";
 import { readSessionProjectRole, type SessionProjectRole } from "../../store/session-metadata.ts";
 import type { ToolOutput } from "../../tools/types.ts";
-import { delegationAllows, reviewerDefaultOf, settingsForClient, subagentDefaultOf, supportedModelSettings } from "./helpers.ts";
+import { delegationAllows, reviewerDefaultOf, effortLevelsUnknown, settingsForClient, subagentDefaultOf, supportedModelSettings } from "./helpers.ts";
 import { samePair, type AgentRegistryOptions, type RegisteredAgentEntry } from "./support.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
 import { OVERRIDE_KEYS, type ConfiguredOverrides, type OverrideKey } from "../../engine/override-rows.ts";
@@ -481,6 +482,12 @@ export function resolveModelPatch(reg: AgentRegistry, entry: RegisteredAgentEntr
         if (
             reasoningEffort !== undefined
             && !published.efforts.includes(reasoningEffort)
+            && !effortLevelsUnknown(
+                provider,
+                model,
+                reg.options.readPool?.(entry.store.header.cwd) ?? [],
+                reg.catalog,
+            )
         ) {
             if (
                 published.efforts.length === 0
@@ -724,27 +731,25 @@ export async function applyPoolAddEffect(reg: AgentRegistry, effect: { readonly 
 export async function refreshHostCatalog(
     reg: AgentRegistry,
     provider: string,
-): Promise<readonly SuggestedModel[] | undefined> {
+): Promise<readonly SuggestedModel[] | CatalogRefreshRefusal | undefined> {
         if (reg.options.refreshCatalog === undefined) {
             return undefined;
         }
         return await reg.options.refreshCatalog(provider);
     }
 
-export async function refreshCatalog(reg: AgentRegistry, id: string, provider: string): Promise<ModelTurnSettings | undefined> {
+export async function refreshCatalog(reg: AgentRegistry, id: string, provider: string): Promise<ModelTurnSettings | CatalogRefreshRefusal | undefined> {
         const agentEntry = reg.agents.get(id);
-        if (
-            agentEntry === undefined
-            || agentEntry.agent.closed
-            || agentEntry.agent.failed
-            || reg.options.refreshCatalog === undefined
-        ) {
-            return undefined;
+        if (agentEntry === undefined) return catalogRefreshRefusal("No agent has that id.");
+        if (agentEntry.agent.closed || agentEntry.agent.failed) {
+            return catalogRefreshRefusal("That agent is no longer running.");
+        }
+        if (reg.options.refreshCatalog === undefined) {
+            return catalogRefreshRefusal("This host cannot refresh its models.");
         }
         const refreshed = await refreshHostCatalog(reg, provider);
-        if (refreshed === undefined) {
-            return undefined;
-        }
+        if (refreshed === undefined) return catalogRefreshRefusal("This host cannot refresh its models.");
+        if (isCatalogRefreshRefusal(refreshed)) return refreshed;
         return sessionClientSettings(reg, agentEntry, reg.availableModels);
     }
 

@@ -132,17 +132,14 @@ Use **Usage** to go back to the overview, or the back link to return one level.
 | Label | Meaning |
 | --- | --- |
 | Reported | Cost billed by the provider for that call. It does not change with list prices. |
-| Estimated | Tokens multiplied by available route rates. OpenRouter uses current list rates; supported direct DeepSeek models use current published rates with a time-of-day discount. |
-| Unpriced | No billed cost and no usable rate. Vera leaves the dollar amount blank. |
+| Estimated | Tokens multiplied by the model's listed rate. Vera uses the rate in the provider's own model list when it has one, else the one models.dev lists. With a models.dev rate, a prompt over a long-context size uses that size's rate. |
+| Unpriced | No billed cost and no listed rate for the model. Vera leaves the dollar amount blank. |
 | Mixed | A row combines pricing states. The dollar figure contains the amounts Vera can calculate. |
 
-Direct DeepSeek Flash and Pro estimates use the
-[published DeepSeek rates](https://api-docs.deepseek.com/quick_start/pricing),
-with half-price off-peak rates based on the call time in UTC. Chinese public
-holidays are not tracked, so estimates can be high on those days. Current rates
-also apply to older calls, so estimates are not historical invoices and can
-change when rates change. Local models, unsupported DeepSeek models, and
-subscription routes may be unpriced. The footer separates reported cost,
+Current rates also apply to older calls, so estimates are not historical
+invoices and can change when rates change. A refreshed price list reprices
+calls already read. Local models, providers without a listing, and subscription
+routes such as ChatGPT sign-in are unpriced. The footer separates reported cost,
 estimates, and unpriced calls. The Blended card says `reported / estimated`
 when the window includes any estimate.
 

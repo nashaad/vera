@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadOptionalVeraConfig, VERA_CONFIG_SCHEMA_VERSION } from "../../src/config.ts";
 import { readUserPoolFile } from "../../src/model/pool-file-store.ts";
-import { selectOnboardingModel } from "../../src/providers/select-onboarding-model.ts";
+import { listedSelection, selectOnboardingModel } from "../../src/providers/select-onboarding-model.ts";
 
 test("a verified model becomes the kept default in real stores", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-model-default-"));
@@ -127,4 +127,10 @@ test("a refused model leaves the default and membership alone", async () => {
         expect(loadOptionalVeraConfig({ path: configPath })).toBeUndefined();
         expect(readUserPoolFile({ path: poolPath }).models).toEqual({});
     } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("outside setup a listed model is accepted without a request and an unlisted one is refused", () => {
+    const discovered = [{ provider: "openrouter", model: "crow-0" }];
+    expect(listedSelection(discovered, "openrouter", "crow-0")).toEqual({ provider: "openrouter", model: "crow-0", status: "passed" });
+    expect(listedSelection(discovered, "openrouter", "crow-1").status).toBe("failed");
 });

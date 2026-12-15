@@ -3,16 +3,9 @@ import { EFFORT_LADDER } from "../model/effort-ladder.ts";
 import { endpointRequest, providerEndpointUrl, responseContainsUrlSecrets } from "./endpoint-url.ts";
 import { providerHttpReason } from "./http-error.ts";
 import { modelNameFromId } from "../model/model-names.ts";
+import { LEVEL_LABELS } from "../model/catalog-details.ts";
 
 type CatalogModel = ProviderCatalog["models"][number];
-
-const EFFORT_LABELS: Readonly<Record<string, string>> = {
-    low: "Low",
-    medium: "Medium",
-    high: "High",
-    xhigh: "Extra high",
-    max: "Max",
-};
 
 function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null;
@@ -32,7 +25,7 @@ function listedModel(row: { id: string; display_name?: unknown; name?: unknown; 
         id: row.id,
         label,
         levels_known: true,
-        levels: supported.map((level) => ({ id: level, label: EFFORT_LABELS[level] ?? level })),
+        levels: supported.map((level) => ({ id: level, label: LEVEL_LABELS[level] ?? level })),
     };
 }
 
