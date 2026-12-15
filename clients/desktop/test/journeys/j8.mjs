@@ -46,7 +46,7 @@ export default async function journey(ctx) {
             await key.fill(goodKey);
             await key.press("Enter");
             await wizard.getByRole("radio").first().waitFor({ timeout: 60_000 });
-            await wizard.getByRole("button", { name: "Check and use" }).click();
+            await wizard.getByRole("button", { name: /^(Check and use|Use this model)$/ }).click();
             await wizard.waitFor({ state: "detached", timeout: 60_000 });
             await ctx.page.locator(`.session-row[data-session="${session}"]`).click();
             await ctx.page.locator(`[data-session="${session}"][data-phase="attached"]`).first().waitFor({ timeout: 60_000 });

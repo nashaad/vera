@@ -3,12 +3,10 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
     discoverOllamaModelCatalog,
-    discoveredCerebrasModels,
     discoveredOpenRouterModelsResult,
     refreshProviderCatalogListings,
 } from "../../src/host/runtime.ts";
 import { refreshOpenRouterCatalogResult } from "../../src/model/openrouter-catalog.ts";
-import { writeProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
 import { createAuthStorage } from "../../src/providers/auth-storage.ts";
 import { configuredProviders } from "../../src/providers/registry.ts";
 import type { VeraConfig } from "../../src/config.ts";
@@ -110,84 +108,6 @@ test("missing provider discovery references report the variable and setting", as
             expect(JSON.stringify(logs.at(-1))).toContain(name);
             expect(JSON.stringify(logs.at(-1))).toContain("provider_endpoints.ollama");
         }
-    } finally {
-        if (previous === undefined) delete process.env[name];
-        else process.env[name] = previous;
-        rmSync(directory, { recursive: true, force: true });
-    }
-});
-
-test("cerebras discovery uses a reference and keeps its value out of cache", async () => {
-    const directory = mkdtempSync(join(process.env.TMPDIR!, "discovery-secret-"));
-    const name = "VERA_TEST_CEREBRAS_DISCOVERY_URL";
-    const previous = process.env[name];
-    const secret = "https://example.test/distinctive-crow-secret";
-    const logs: Record<string, unknown>[] = [];
-    process.env[name] = secret;
-    try {
-        const config: VeraConfig = {
-            schema_version: 1, provider: "cerebras", model: "crow", approval_mode: "ask",
-            provider_endpoints: { cerebras: `{env:${name}}` },
-        };
-        let requests = 0;
-        const fetch = async (input: string | URL | Request) => {
-            requests += 1;
-            expect(String(input)).toContain(secret);
-            return Response.json({ data: [{ id: "crow" }] });
-        };
-        const options = { cacheDir: directory, fetch, log: (entry: Record<string, unknown>) => { logs.push(entry); } };
-        const first = await discoveredCerebrasModels(config, options);
-        expect(first.map((model) => model.model)).toEqual(["crow"]);
-        const cache = readFileSync(join(directory, "cerebras.json"), "utf8");
-        expect(cache).not.toContain(secret);
-        expect(cache).toContain(`{env:${name}}`);
-        delete process.env[name];
-        const fallback = await discoveredCerebrasModels(config, options);
-        expect(fallback.map((model) => model.model)).toEqual(["crow"]);
-        expect(requests).toBe(1);
-        expect(JSON.stringify(logs)).toContain("provider_endpoints.cerebras");
-        expect(JSON.stringify(logs)).toContain(name);
-        expect(JSON.stringify(logs)).not.toContain(secret);
-        writeProviderCatalogSnapshot({
-            schema_version: 2, provider: "cerebras", models: [{ id: "old-crow", label: "old-crow", levels: [] }],
-        }, { cacheDir: directory });
-        expect(await discoveredCerebrasModels(config, options)).toEqual([]);
-    } finally {
-        if (previous === undefined) delete process.env[name];
-        else process.env[name] = previous;
-        rmSync(directory, { recursive: true, force: true });
-    }
-});
-
-test("cerebras discovery does not reuse a fresh cache for a changed env URL", async () => {
-    const directory = mkdtempSync(join(process.env.TMPDIR!, "discovery-secret-"));
-    const name = "VERA_TEST_CEREBRAS_CHANGED_ENDPOINT";
-    const previous = process.env[name];
-    let requests = 0;
-    let fail = false;
-    const fetch = async () => {
-        requests += 1;
-        return fail ? new Response("offline", { status: 503 })
-            : Response.json({ data: [{ id: requests === 1 ? "old-crow" : "new-crow" }] });
-    };
-    const config: VeraConfig = {
-        schema_version: 1, provider: "cerebras", model: "crow", approval_mode: "ask",
-        provider_endpoints: { cerebras: `{env:${name}}` },
-    };
-    const options = { cacheDir: directory, fetch, maxAgeMs: 60_000 };
-    try {
-        process.env[name] = "https://reef.example/v1?token=old-treasure";
-        expect((await discoveredCerebrasModels(config, options)).map((model) => model.model)).toEqual(["old-crow"]);
-        process.env[name] = "https://reef.example/v1?token=new-treasure";
-        fail = true;
-        expect(await discoveredCerebrasModels(config, options)).toEqual([]);
-        fail = false;
-        expect((await discoveredCerebrasModels(config, options)).map((model) => model.model)).toEqual(["new-crow"]);
-        expect((await discoveredCerebrasModels(config, options)).map((model) => model.model)).toEqual(["new-crow"]);
-        expect(requests).toBe(3);
-        const cache = readFileSync(join(directory, "cerebras.json"), "utf8");
-        expect(cache).toContain(`{env:${name}}`);
-        expect(cache).not.toContain("treasure");
     } finally {
         if (previous === undefined) delete process.env[name];
         else process.env[name] = previous;

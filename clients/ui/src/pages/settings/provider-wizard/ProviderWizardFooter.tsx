@@ -10,9 +10,11 @@ interface ProviderWizardFooterProps {
     readonly apiKey: string;
     readonly model: string;
     readonly note?: string;
+    /** Only first-run setup sends the chosen model a test request before using it. */
+    readonly firstRun?: boolean;
 }
 
-export function ProviderWizardFooter({ step, provider, replacing, busy, id, apiKey, model, note }: ProviderWizardFooterProps) {
+export function ProviderWizardFooter({ step, provider, replacing, busy, id, apiKey, model, note, firstRun = false }: ProviderWizardFooterProps) {
     const browser = provider?.methods.includes("browser") === true;
     const local = provider !== undefined && provider.methods.length === 0;
     const continueExisting = !browser && (provider?.connected === true || local) && !replacing;
@@ -27,7 +29,7 @@ export function ProviderWizardFooter({ step, provider, replacing, busy, id, apiK
         <footer className="provider-wizard-foot">
             {note === undefined ? null : <p className="provider-wizard-foot-note">{note}</p>}
             {showKeyAction ? <button type="submit" autoFocus={continueExisting || browser} className="button button-primary" disabled={keyActionDisabled}>{keyActionLabel}</button> : null}
-            {step === "model" ? <button type="submit" className="button button-primary" disabled={busy || model === ""}>{busy ? "Checking…" : "Check and use"}</button> : null}
+            {step === "model" ? <button type="submit" className="button button-primary" disabled={busy || model === ""}>{firstRun ? busy ? "Checking…" : "Check and use" : busy ? "Saving…" : "Use this model"}</button> : null}
             {step === "extras" ? <button type="submit" className="button button-primary">Start chatting</button> : null}
         </footer>
     );

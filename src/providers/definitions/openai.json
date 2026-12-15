@@ -2,6 +2,7 @@
     "schema_version": 1,
     "order": 4,
     "id": "openai",
+    "model_source": "openai",
     "label": "OpenAI",
     "short_label": "openai",
     "code": "opn",

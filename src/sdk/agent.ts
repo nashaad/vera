@@ -59,8 +59,7 @@ import {
     cachedContextWindow,
     readCachedWindowIndex,
 } from "../model/cached-windows.ts";
-import { bundledStartingReasoningEffort, contextWindowForModel } from "../engine/model-settings.ts";
-import { verifiedReasoningEfforts } from "../model/supported-models.ts";
+import { availableReasoningEfforts, bundledStartingReasoningEffort, contextWindowForModel } from "../engine/model-settings.ts";
 import { loadPoolFile } from "../model/pool-file-loader.ts";
 import { splitModelId } from "../model/pool-file.ts";
 import { resolvePoolRef } from "../model/pool-names.ts";
@@ -564,8 +563,8 @@ async function runResolvedTurn<Output>(
             resolved.config.provider,
             resolved.model,
         );
-        const reviewerEfforts = verifiedReasoningEfforts(
-            resolved.config.provider, resolved.model,
+        const reviewerEfforts = availableReasoningEfforts(
+            resolved.config.provider, resolved.model, { bundledOnly: true },
         );
         const selected = withFunctionNames(
             resolveAgentSnapshot(resolved.definition),
@@ -741,7 +740,7 @@ function sdkContextWindow(
     provider: string | undefined,
     model: string,
 ): number | undefined {
-    return contextWindowForModel(provider, model)
+    return contextWindowForModel(provider, model, undefined, { bundledOnly: true })
         ?? cachedContextWindow(provider, model, readCachedWindowIndex());
 }
 

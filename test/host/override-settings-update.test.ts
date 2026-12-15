@@ -8,6 +8,7 @@ import { DEFAULT_COORDINATOR_CONTEXT_LIMIT } from "../../src/config.ts";
 import { startResidentHost } from "../../src/host/runtime.ts";
 import { sessionContextArgs } from "../../src/host/agent-registry/settings.ts";
 import { readModelSettingsThroughHost, updateOverridesThroughHost } from "../../src/host/model-settings-client.ts";
+import { writeProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
 import { socketTest } from "../support/socket-probe.ts";
 
@@ -83,6 +84,27 @@ socketTest(
         await writeFile(join(home, "config.json"), JSON.stringify(config));
         const previousHome = process.env.VERA_HOME;
         process.env.VERA_HOME = home;
+        writeProviderCatalogSnapshot({
+            schema_version: 2,
+            provider: "openrouter",
+            fetched_at: new Date().toISOString(),
+            models: [
+                {
+                    id: "vera-test/plain-levels",
+                    label: "Plain levels",
+                    levels: [{ id: "low", label: "Low" }, { id: "high", label: "High" }],
+                },
+                {
+                    id: "vera-test/coordinator-levels",
+                    label: "Coordinator levels",
+                    levels: [
+                        { id: "low", label: "Low" },
+                        { id: "high", label: "High" },
+                        { id: "max", label: "Max" },
+                    ],
+                },
+            ],
+        });
         const socketPath = join(root, "host.sock");
         const host = await startResidentHost({
             home,
@@ -113,22 +135,22 @@ socketTest(
 
             const plainSettings = await host.registry.applySessionModelSettings(plain.id, {
                 provider: "openrouter",
-                model: "moonshotai/kimi-k3",
+                model: "vera-test/plain-levels",
                 reasoningEffort: "high",
             });
             expect(plainSettings?.settings).toMatchObject({
                 provider: "openrouter",
-                model: "moonshotai/kimi-k3",
+                model: "vera-test/plain-levels",
                 reasoningEffort: "high",
             });
             expect(await host.registry.applySessionPermissionMode(plain.id, "ask")).toBe("ask");
             const coordinatorSettings = await host.registry.applySessionModelSettings(coordinator.id, {
                 provider: "openrouter",
-                model: "z-ai/glm-5.2",
+                model: "vera-test/coordinator-levels",
                 reasoningEffort: "max",
             });
             expect(coordinatorSettings?.settings).toMatchObject({
-                model: "z-ai/glm-5.2",
+                model: "vera-test/coordinator-levels",
                 reasoningEffort: "max",
             });
 
@@ -147,14 +169,14 @@ socketTest(
             const coordinatorState = coordinatorPushes[0]!;
             expect(plainState.modelSettings).toMatchObject({
                 provider: "openrouter",
-                model: "moonshotai/kimi-k3",
+                model: "vera-test/plain-levels",
                 reasoningEffort: "high",
                 contextLimit: 90_000,
             });
             expect(plainState.subagentWindowSettings).toBeUndefined();
             expect(plainState.approvalMode).toBe("ask");
             expect(coordinatorState.modelSettings).toMatchObject({
-                model: "z-ai/glm-5.2",
+                model: "vera-test/coordinator-levels",
                 reasoningEffort: "max",
                 contextLimit: 150_000,
             });
@@ -164,12 +186,12 @@ socketTest(
             const plainEntry = host.registry.agents.get(plain.id)!;
             const coordinatorEntry = host.registry.agents.get(coordinator.id)!;
             expect(plainEntry.modelSettings).toMatchObject({
-                model: "moonshotai/kimi-k3",
+                model: "vera-test/plain-levels",
                 reasoningEffort: "high",
             });
             expect(plainEntry.approvalMode).toBe("ask");
             expect(coordinatorEntry.modelSettings).toMatchObject({
-                model: "z-ai/glm-5.2",
+                model: "vera-test/coordinator-levels",
                 reasoningEffort: "max",
             });
             expect(sessionContextArgs(host.registry, plainEntry).contextLimit).toBe(90_000);

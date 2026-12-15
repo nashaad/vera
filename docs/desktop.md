@@ -1512,7 +1512,9 @@ The model pill at the right of the composer's bar shows the model the session
 runs; on New Chat, the model the new session will start with. The pill, its
 menu, the effort popover and the Models browser drop the vendor prefix a
 provider puts on a model's name, so OpenRouter's "OpenAI: GPT-5.6 Luna" reads
-"GPT-5.6 Luna"; a name you gave the model shows as you wrote it. The tooltip
+"GPT-5.6 Luna"; a name you gave the model shows as you wrote it. When another
+connected provider offers a model with the same name, the pill adds the
+provider's name in muted text after the model's. The tooltip
 has the full name and the provider. It opens a menu:
 
 - `Recent` comes first, holding up to four models: those used in recent
@@ -1688,7 +1690,7 @@ Settings > Show controls its sidebar entry.
 
 Settings > Providers lists connected providers under `Connected` and the rest
 under `Add a provider`, with `Show all →` on each section. A row has the
-provider's logo in a 36-pixel tile, its name and a muted line with its kind, model count, whether
+provider's logo in a 36-pixel tile (its first letter when Vera has no logo for it), its name and a muted line with its kind, model count, whether
 this chat uses it, and `Off` when it is switched off. A switch on the right
 turns the provider off or on; turning it off keeps its setup but stops new use,
 and a session already running on its models finishes. The `⋯` menu offers
@@ -1701,8 +1703,10 @@ style. `A refresh is already running.` clears from the row when that refresh
 ends. The add list uses full-width rows with `+ Connect`, then `and N more` when some
 are hidden.
 Select an available provider or `Custom provider` to connect with a key or
-browser sign-in. Choose a model and select `Check and use` to check it and make
-it the default. Escape and the back arrow return to the previous setup screen,
+browser sign-in. On first run, choose a model and select `Check and use` to
+send it one test request and make it the default. Opened later, the key step
+has already checked the key, so `Use this model` makes the chosen model the
+default without a test request. Escape and the back arrow return to the previous setup screen,
 or close setup from the provider list. The same window opens on first run when
 no provider is connected, or when only shipped local providers are connected and
 none is the home's default or has a kept model. It also opens from the Models

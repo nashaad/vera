@@ -36,12 +36,19 @@ export function declarationProtocolFor(
 export type ProviderDiscoveryMode = "models" | "cache" | "none";
 export type DiscoveryCredential = "required" | "optional" | "none";
 
+/** Wire dialects a model's tool schema can be rewritten into before it is sent. */
+export type ToolSchemaDialect = "google-tool-schema";
+
 export interface ProviderCompatibilityLayers {
     readonly request?: readonly string[];
     readonly response?: readonly string[];
     readonly error?: readonly string[];
     readonly effort?: readonly string[];
     readonly catalog?: readonly string[];
+    /** Model namespace (the part of the id before the slash) to the tool-schema dialect its models take. */
+    readonly tool_schema?: Readonly<Record<string, ToolSchemaDialect>>;
+    /** Model namespaces whose requests carry Anthropic cache markers. */
+    readonly cache_markers?: readonly string[];
 }
 
 export interface ProviderDiscoveryDefinition {
@@ -107,6 +114,8 @@ export interface ProviderDefinition {
     readonly schema_version: typeof PROVIDER_DEFINITION_SCHEMA_VERSION;
     readonly order?: number;
     readonly id: string;
+    /** The provider namespace in the shared models.dev data, when it has one. */
+    readonly model_source?: string;
     readonly label: string;
     readonly short_label: string;
     /** A short name used where the full provider name would crowd a row; the id supplies one when a definition names none. */
@@ -143,6 +152,8 @@ export interface ProviderDeclaration {
     readonly thinking?: "adaptive";
     /** Absent takes the protocol's default. */
     readonly cache?: ProviderCacheDefinition;
+    readonly label?: string;
+    readonly model_source?: string;
 }
 
 // An extension that says nothing about caching gets none.
@@ -171,11 +182,9 @@ const ALLOWED_LAYERS = new Set([
     "openai-sse",
     "http-status",
     "completion-token-field",
-    "cerebras-effort",
     "thinking-object",
     "enable-thinking-kwargs",
     "openai-reasoning-effort",
-    "deepseek-effort",
     "reasoning-content",
     "cerebras-models",
     "openai-models",
@@ -204,6 +213,14 @@ export function shippedProviderDefinitions(): readonly ProviderDefinition[] {
 
 export function shippedProviderIds(): readonly string[] {
     return shippedIds ??= shippedProviderDefinitions().map((definition) => definition.id);
+}
+
+export function shippedModelSources(): readonly string[] {
+    const sources = new Set<string>();
+    for (const definition of shippedProviderDefinitions()) {
+        if (definition.model_source !== undefined) sources.add(definition.model_source);
+    }
+    return [...sources].sort();
 }
 
 export function resolveProviders(
@@ -291,8 +308,9 @@ function declarationToDefinition(
     return parseProviderDefinition({
         schema_version: 1,
         id,
-        label: id,
-        short_label: id,
+        ...(declaration.model_source === undefined ? {} : { model_source: declaration.model_source }),
+        label: declaration.label ?? id,
+        short_label: declaration.label ?? id,
         access: declaration.credential === "none" ? "local" : "api_key",
         credential: declaration.credential,
         hint: declaration.credential === "none"
@@ -360,6 +378,7 @@ export function parseProviderDefinition(
     if (value.protocol !== "contributed" && value.behavior_id !== undefined) {
         throw new Error(`${context}: standard protocol cannot set behavior_id`);
     }
+    const modelSource = parseModelSource(value.model_source, context);
     const discovery = parseDiscovery(value.discovery, context);
     const compatibility = parseLayers(value.compatibility, context);
     const code = parseProviderCode(value.code, value.id as string, context);
@@ -381,6 +400,7 @@ export function parseProviderDefinition(
         schema_version: 1,
         ...(typeof value.order === "number" ? { order: value.order } : {}),
         id: value.id as string,
+        ...(modelSource === undefined ? {} : { model_source: modelSource }),
         label: value.label as string,
         short_label: value.short_label as string,
         code,
@@ -430,6 +450,14 @@ export function providerCodeFor(id: string): string {
     const code = first + rest.filter((letter) => !"aeiou".includes(letter)).join("");
     const short = code.length >= 2 ? code : letters.slice(0, 2);
     return short.slice(0, PROVIDER_CODE_LIMIT);
+}
+
+function parseModelSource(value: unknown, context: string): string | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== "string" || !isSafeProviderId(value)) {
+        throw new Error(`${context}: model_source must be a provider namespace`);
+    }
+    return value;
 }
 
 function parseLines(
@@ -572,9 +600,12 @@ function parseDiscovery(value: unknown, context: string): ProviderDiscoveryDefin
     };
 }
 
+const TOOL_SCHEMA_DIALECTS: ReadonlySet<string> = new Set<ToolSchemaDialect>(["google-tool-schema"]);
+const MODEL_NAMESPACE = /^[a-z0-9][a-z0-9._-]*$/;
+
 function parseLayers(value: unknown, context: string): ProviderCompatibilityLayers {
     if (!isRecord(value)) throw new Error(`${context}: compatibility must be an object`);
-    const result: Record<string, readonly string[]> = {};
+    const result: Record<string, unknown> = {};
     for (const key of ["request", "response", "error", "effort", "catalog"]) {
         const layers = value[key];
         if (layers === undefined) continue;
@@ -583,7 +614,38 @@ function parseLayers(value: unknown, context: string): ProviderCompatibilityLaye
         }
         result[key] = layers;
     }
+    if (value.tool_schema !== undefined) {
+        result.tool_schema = parseToolSchemas(value.tool_schema, context);
+    }
+    if (value.cache_markers !== undefined) {
+        if (!Array.isArray(value.cache_markers)) {
+            throw new Error(`${context}: cache_markers must be a list of model namespaces`);
+        }
+        result.cache_markers = value.cache_markers.map((namespace) => parseNamespace(namespace, context));
+    }
     return result as ProviderCompatibilityLayers;
+}
+
+function parseToolSchemas(
+    value: unknown,
+    context: string,
+): Readonly<Record<string, ToolSchemaDialect>> {
+    if (!isRecord(value)) throw new Error(`${context}: tool_schema must map namespaces to a dialect`);
+    const result: Record<string, ToolSchemaDialect> = {};
+    for (const [namespace, dialect] of Object.entries(value)) {
+        if (typeof dialect !== "string" || !TOOL_SCHEMA_DIALECTS.has(dialect)) {
+            throw new Error(`${context}: unknown tool_schema dialect for ${namespace}`);
+        }
+        result[parseNamespace(namespace, context)] = dialect as ToolSchemaDialect;
+    }
+    return result;
+}
+
+function parseNamespace(value: unknown, context: string): string {
+    if (typeof value !== "string" || !MODEL_NAMESPACE.test(value)) {
+        throw new Error(`${context}: model namespace must be a lowercase name without a slash`);
+    }
+    return value;
 }
 
 const CACHE_MODES_BY_PROTOCOL: Readonly<Record<ProviderProtocol, readonly ProviderCacheMode[]>> = {

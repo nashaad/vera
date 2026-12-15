@@ -1,5 +1,5 @@
 import { brandName } from "../../../../src/model/model-names.ts";
-import { allModels, matchesQuery, NUMBERED_ROWS, sameModel, type ModelRef } from "./catalog.ts";
+import { allModels, matchesQuery, NUMBERED_ROWS, sameModel, shortModelName, type ModelRef } from "./catalog.ts";
 import { recommendedModels } from "./recommendations.ts";
 import type { EffortLevel, ModelChoice, ModelEntry, ModelSettings } from "./settings.ts";
 
@@ -129,6 +129,18 @@ export function providerLabel(settings: ModelSettings, provider: string): string
     // A custom endpoint's label is its id, so the brand map still decides its casing.
     if (declared !== undefined && declared !== provider) return declared;
     return brandName(provider) ?? declared ?? provider;
+}
+
+// The provider's name when another provider offers a model shown under the same name.
+export function sharedNameProvider(settings: ModelSettings, ref: ModelRef): string | undefined {
+    const provider = ref.provider ?? settings.provider;
+    if (provider === undefined) return undefined;
+    const name = shortModelName(settings, ref).toLowerCase();
+    const shared = allModels(settings).some((entry) =>
+        entry.provider !== provider
+        && entry.available
+        && (entry.shortLabel ?? entry.label).toLowerCase() === name);
+    return shared ? providerLabel(settings, provider) : undefined;
 }
 
 export function rowTitle(settings: ModelSettings, entry: ModelEntry): string {

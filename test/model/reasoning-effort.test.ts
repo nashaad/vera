@@ -128,55 +128,36 @@ test("off is not special-cased: it falls back like any other unmatched word", as
     });
 });
 
-test("OpenRouter reasoning reads model capability metadata", async () => {
-    const fetchRequest = async () => new Response(
-        JSON.stringify({
-            data: [{
-                id: "provider/model",
-                reasoning: { supported_efforts: ["magna", "regular", "small"] },
-            }],
-        }),
-        { status: 200 },
-    );
-
-    expect(await resolveReasoningSelection(
-        "openrouter",
-        "provider/model",
-        "max",
-        { fetch: fetchRequest },
-    )).toEqual({
-        requested: "max",
-        providerEffort: "regular",
-        inferred: true,
-    });
-});
-
 test("a model announcing no efforts runs with no level, not an error", async () => {
-    const fetchRequest = async () => new Response(
-        JSON.stringify({ data: [{ id: "provider/model" }] }),
-        { status: 200 },
-    );
-
-    // Most of OpenRouter's list is chat-only. Having no reasoning control is a
+    // Most of a provider's list is chat-only. Having no reasoning control is a
     // fact about the model, not a failure to look one up, so the turn runs with
     // no level specified rather than failing.
     expect(await resolveReasoningSelection(
         "openrouter",
         "provider/model",
         "high",
-        { fetch: fetchRequest },
+        { supportedEfforts: [], cacheDir: "/nonexistent" },
     )).toEqual({ requested: "high", inferred: true });
 });
 
 test("an unmapped model runs with no level specified instead of throwing", async () => {
-    expect(await resolveReasoningSelection(
-        "openai-codex",
-        "unmapped-model",
-        "medium",
-    )).toEqual({
-        requested: "medium",
-        inferred: false,
-    });
+    const original = globalThis.fetch;
+    globalThis.fetch = (() => {
+        throw new Error("resolving an effort must not fetch a listing");
+    }) as unknown as typeof globalThis.fetch;
+    try {
+        expect(await resolveReasoningSelection(
+            "openai-codex",
+            "unmapped-model",
+            "medium",
+            { cacheDir: "/nonexistent" },
+        )).toEqual({
+            requested: "medium",
+            inferred: false,
+        });
+    } finally {
+        globalThis.fetch = original;
+    }
 });
 
 test("a placed level that differs from the request owes a notice", () => {
@@ -235,16 +216,11 @@ test("a resolved effort map coarsens one step instead of settling on a moderate 
 });
 
 test("a resolved effort map keeps the request off the network", async () => {
-    const fetchRequest = async (): Promise<Response> => {
-        throw new Error("no lookup should happen");
-    };
-
     expect(await resolveReasoningSelection(
         "openrouter",
         "anthropic/claude-haiku-4.5",
         "medium",
         {
-            fetch: fetchRequest,
             supportedEfforts: ["high", "medium", "low"],
             providerEfforts: { high: "high", medium: "medium", low: "low" },
         },
@@ -275,31 +251,5 @@ test("a level whose wire string differs is named by its level in the notice", as
     expect(effortSubstitutionNotice(selection)).toMatchObject({
         requested: "max",
         using: "high",
-    });
-});
-
-test("a model naming the effort parameter but no vocabulary still gets levels", async () => {
-    // The same signal the catalog fetcher reads, so the two never disagree
-    // about which models take an effort.
-    const fetchRequest = async () => new Response(
-        JSON.stringify({
-            data: [{
-                id: "anthropic/claude-haiku-4.5",
-                reasoning: { mandatory: false },
-                supported_parameters: ["tools", "reasoning"],
-            }],
-        }),
-        { status: 200 },
-    );
-
-    expect(await resolveReasoningSelection(
-        "openrouter",
-        "anthropic/claude-haiku-4.5",
-        "medium",
-        { fetch: fetchRequest },
-    )).toEqual({
-        requested: "medium",
-        providerEffort: "medium",
-        inferred: true,
     });
 });

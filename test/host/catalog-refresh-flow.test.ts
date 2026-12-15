@@ -10,7 +10,11 @@ import {
     updateVeraConfigDefaults,
 } from "../../src/config.ts";
 import { startResidentHost } from "../../src/host/runtime.ts";
+import { isCatalogRefreshRefusal, type CatalogRefreshRefusal } from "../../src/host/catalog-refresh-refusal.ts";
+import type { ModelTurnSettings } from "../../src/engine/model-settings.ts";
 import { refreshCatalogThroughHost } from "../../src/host/model-settings-client.ts";
+import { connectHost } from "../../src/host/connection.ts";
+import { selectProviderModelThroughHost } from "../../src/host/provider-sign-in-client.ts";
 import { readProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
 import { ModelEventStream } from "../../src/model/stream.ts";
 import { emptyUsage, type ModelAdapter } from "../../src/model/types.ts";
@@ -38,6 +42,13 @@ const adapter: ModelAdapter = {
         return stream;
     },
 };
+
+function settingsOf(result: ModelTurnSettings | CatalogRefreshRefusal | undefined): ModelTurnSettings {
+    if (result === undefined || isCatalogRefreshRefusal(result)) {
+        throw new Error(`refresh refused: ${result?.reason ?? "no result"}`);
+    }
+    return result;
+}
 
 socketAndLoopbackTest(
     "a declared credentialless provider refreshes without spending a stale key",
@@ -75,6 +86,7 @@ socketAndLoopbackTest(
             provider: "openai-codex",
             model: "gpt-5.6-sol",
             approval_mode: "ask",
+            model_prices_url: "",
             providers: {
                 "local-gateway": {
                     protocol: "openai-chat",
@@ -101,10 +113,10 @@ socketAndLoopbackTest(
             });
 
             listed = "second-model";
-            const refreshed = await host.registry.refreshCatalog(
+            const refreshed = settingsOf(await host.registry.refreshCatalog(
                 agent.id,
                 "local-gateway",
-            );
+            ));
             expect(refreshed?.availableModels).toContainEqual(expect.objectContaining({
                 provider: "local-gateway",
                 model: "second-model",
@@ -113,10 +125,10 @@ socketAndLoopbackTest(
             expect(refreshed?.refreshableProviders).toContain("local-gateway");
 
             listed = undefined;
-            const emptied = await host.registry.refreshCatalog(
+            const emptied = settingsOf(await host.registry.refreshCatalog(
                 agent.id,
                 "local-gateway",
-            );
+            ));
             expect(emptied?.availableModels?.some(
                 (model) => model.provider === "local-gateway",
             )).toBe(false);
@@ -173,6 +185,7 @@ socketAndLoopbackTest(
             provider: "openrouter",
             model: "first/model",
             approval_mode: "ask",
+            model_prices_url: "",
             provider_endpoints: {
                 openrouter: `http://localhost:${server.port}/api/v1`,
             },
@@ -195,10 +208,10 @@ socketAndLoopbackTest(
             const beforeRefresh = requests;
 
             listed = "second/model";
-            const settings = await host.registry.refreshCatalog(
+            const settings = settingsOf(await host.registry.refreshCatalog(
                 agent.id,
                 "openrouter",
-            );
+            ));
             expect(requests).toBe(beforeRefresh + 1);
             const fetched = settings?.availableModels?.find(
                 (model) => model.model === "second/model",
@@ -214,7 +227,7 @@ socketAndLoopbackTest(
 
             // A provider whose list is not fetched costs no request.
             expect(await host.registry.refreshCatalog(agent.id, "openai-codex"))
-                .toBeUndefined();
+                .toEqual({ reason: "The provider is not signed in." });
             expect(requests).toBe(beforeRefresh + 1);
 
             // A provider that cannot answer is a refusal, not a refresh.
@@ -223,16 +236,16 @@ socketAndLoopbackTest(
             // nothing was fetched.
             failing = true;
             expect(await host.registry.refreshCatalog(agent.id, "openrouter"))
-                .toBeUndefined();
+                .toEqual({ reason: "Catalog request returned HTTP 500: nope." });
             expect(requests).toBe(beforeRefresh + 2);
 
             // And the remembered list is still there afterwards.
             failing = false;
             listed = "third/model";
-            const after = await host.registry.refreshCatalog(
+            const after = settingsOf(await host.registry.refreshCatalog(
                 agent.id,
                 "openrouter",
-            );
+            ));
             expect(after?.availableModels?.map((model) => model.model))
                 .toContain("third/model");
         } finally {
@@ -286,6 +299,7 @@ socketAndLoopbackTest(
             provider: "omlx",
             model: "configured-model",
             approval_mode: "ask",
+            model_prices_url: "",
             provider_endpoints: {
                 omlx: `http://127.0.0.1:${address.port}/v1`,
             },
@@ -306,7 +320,7 @@ socketAndLoopbackTest(
             });
             expect(requests).toBe(1);
             listed = false;
-            const refreshed = await host.registry.refreshCatalog(agent.id, "omlx");
+            const refreshed = settingsOf(await host.registry.refreshCatalog(agent.id, "omlx"));
             expect(requests).toBe(2);
             expect(refreshed?.availableModels?.map((model) => model.model)).not.toContain(
                 "deleted-model",
@@ -362,6 +376,7 @@ socketAndLoopbackTest(
             provider: "openai-codex",
             model: "gpt-5.6-sol",
             approval_mode: "ask",
+            model_prices_url: "",
             providers: {
                 "test-gateway": {
                     protocol: "openai-chat",
@@ -385,7 +400,7 @@ socketAndLoopbackTest(
                 workspace: root,
                 sessionPath: join(root, "sessions", "agent.jsonl"),
             });
-            const first = await host.registry.refreshCatalog(agent.id, "test-gateway");
+            const first = settingsOf(await host.registry.refreshCatalog(agent.id, "test-gateway"));
             expect(first?.availableModels).toContainEqual(expect.objectContaining({
                 provider: "test-gateway",
                 model: "qwen3-1.7b",
@@ -407,7 +422,7 @@ socketAndLoopbackTest(
                 },
             }, { path: configPath });
 
-            const moved = await host.registry.refreshCatalog(agent.id, "test-gateway");
+            const moved = settingsOf(await host.registry.refreshCatalog(agent.id, "test-gateway"));
             expect(moved?.availableModels).toContainEqual(expect.objectContaining({
                 provider: "test-gateway",
                 model: "qwen35-9b-provisional",
@@ -469,6 +484,7 @@ socketAndLoopbackTest(
             provider: "openai-codex",
             model: "gpt-5.6-sol",
             approval_mode: "ask",
+            model_prices_url: "",
             providers: {
                 "test-gateway": {
                     protocol: "openai-chat",
@@ -544,7 +560,7 @@ socketAndLoopbackTest(
         const configPath = join(root, "config.json");
         const sessionPath = join(root, "sessions", "agent.jsonl");
         const socketPath = join(root, "host.sock");
-        await writeFile(configPath, JSON.stringify({ schema_version: 1, provider: "test-gateway", model: "alpha", approval_mode: "ask",
+        await writeFile(configPath, JSON.stringify({ schema_version: 1, provider: "test-gateway", model: "alpha", approval_mode: "ask", model_prices_url: "",
             providers: { "test-gateway": { protocol: "openai-chat", base_url: `http://127.0.0.1:${server.port}/v1`, credential: "api_key" } },
             model_assignments: { eco: { models: [{ provider: "test-gateway", model: "alpha" }] } },
         }));
@@ -639,6 +655,7 @@ socketTest(
             provider: "openrouter",
             model: "one/model",
             approval_mode: "ask",
+            model_prices_url: "",
         }));
 
         const host = await startResidentHost({
@@ -669,10 +686,10 @@ socketTest(
                 refresh_token: "refresh-1",
                 expires_at: Date.now() + 3_600_000,
             });
-            const refreshed = await host.registry.refreshCatalog(
+            const refreshed = settingsOf(await host.registry.refreshCatalog(
                 agent.id,
                 "openai-codex",
-            );
+            ));
             expect(asked.some((url) => url.includes("/backend-api/codex/models?client_version="))).toBe(true);
             expect(refreshed?.availableModels).toContainEqual(
                 expect.objectContaining({
@@ -684,6 +701,182 @@ socketTest(
             expect(after?.refreshableProviders).toContain("openai-codex");
         } finally {
             await host.close();
+            if (previousHome === undefined) process.env.VERA_HOME = process.env.VERA_TEST_HOME!;
+            else process.env.VERA_HOME = previousHome;
+            await rm(root, { recursive: true, force: true });
+        }
+    },
+    15_000,
+);
+
+socketAndLoopbackTest(
+    "a refused catalog refresh replies with its reason and never the key",
+    async () => {
+        const root = await realpath(
+            await mkdtemp(join(tmpdir(), "vera-refresh-reason-")),
+        );
+        const previousHome = process.env.VERA_HOME;
+        process.env.VERA_HOME = root;
+
+        const secret = "sk-ant-test-secret-9f3c";
+        const server = Bun.serve({
+            port: 0,
+            fetch() {
+                return Response.json({
+                    type: "error",
+                    error: {
+                        type: "authentication_error",
+                        message: "invalid x-api-key",
+                    },
+                }, { status: 401 });
+            },
+        });
+        const authStorage = {
+            getCredential: (provider: string) => provider === "test-anthropic"
+                ? { type: "api_key" as const, key: secret }
+                : undefined,
+            setCredential: () => {},
+            deleteCredential: () => {},
+        } satisfies AuthStorage;
+        const configPath = join(root, "config.json");
+        await writeFile(configPath, JSON.stringify({
+            schema_version: 1,
+            provider: "openai-codex",
+            model: "gpt-5.6-sol",
+            approval_mode: "ask",
+            model_prices_url: "",
+            providers: {
+                "test-anthropic": {
+                    protocol: "anthropic-messages",
+                    base_url: `http://localhost:${server.port}/v1`,
+                    credential: "api_key",
+                },
+            },
+        }));
+        const socketPath = join(root, "host.sock");
+        const host = await startResidentHost({
+            config: loadVeraConfig({ path: configPath }),
+            createAdapter: () => adapter,
+            authStorage,
+            socketPath,
+            lockPath: join(root, "host.json"),
+            sessionDirectory: join(root, "sessions"),
+            eventLogDirectory: join(root, "logs"),
+        });
+
+        try {
+            const connection = await connectHost({ socketPath });
+            try {
+                await connection.send({ type: "catalog_refresh", provider: "test-anthropic" });
+                const reply = await connection.receiveWithin(10_000, "no reply");
+                expect(reply).toEqual({
+                    type: "catalog_refresh_failed",
+                    provider: "test-anthropic",
+                    reason: "Catalog request returned HTTP 401: invalid x-api-key.",
+                });
+                expect(JSON.stringify(reply)).not.toContain(secret);
+            } finally {
+                connection.close();
+            }
+        } finally {
+            await host.close();
+            server.stop(true);
+            if (previousHome === undefined) process.env.VERA_HOME = process.env.VERA_TEST_HOME!;
+            else process.env.VERA_HOME = previousHome;
+            await rm(root, { recursive: true, force: true });
+        }
+    },
+    15_000,
+);
+
+socketAndLoopbackTest(
+    "a custom openai-chat provider that now answers 401 refuses with a reason that omits the key",
+    async () => {
+        const root = await realpath(await mkdtemp(join(tmpdir(), "vera-401-flow-")));
+        const previousHome = process.env.VERA_HOME;
+        process.env.VERA_HOME = root;
+        const key = "sk-uat-SECRET-123456";
+        let listing = true;
+        const server = Bun.serve({
+            port: 0,
+            fetch: () => listing
+                ? Response.json({ data: [{ id: "alpha" }, { id: "beta" }] })
+                : new Response(`bad key ${key}`, { status: 401 }),
+        });
+        const authStorage: AuthStorage = {
+            getCredential: (id) => id === "uat-flip" ? { type: "api_key", key } : undefined,
+            setCredential() {}, deleteCredential() {},
+        };
+        const configPath = join(root, "config.json");
+        const socketPath = join(root, "host.sock");
+        await writeFile(configPath, JSON.stringify({
+            schema_version: 1, provider: "openai-codex", model: "gpt-5.6-sol", approval_mode: "ask", model_prices_url: "",
+            providers: { "uat-flip": { protocol: "openai-chat", base_url: `http://127.0.0.1:${server.port}/v1`, credential: "api_key" } },
+        }));
+        const host = await startResidentHost({
+            config: loadVeraConfig({ path: configPath }), createAdapter: () => adapter, authStorage, socketPath,
+            lockPath: join(root, "host.json"), sessionDirectory: join(root, "sessions"), eventLogDirectory: join(root, "logs"),
+        });
+        try {
+            const first = await refreshCatalogThroughHost(socketPath, "uat-flip", root);
+            expect(first?.availableModels?.filter((m) => m.provider === "uat-flip")).toHaveLength(2);
+            listing = false;
+            const connection = await connectHost({ socketPath });
+            await connection.send({ type: "catalog_refresh", provider: "uat-flip", workspace: root });
+            const reply = await connection.receiveWithin(10_000, "no reply") as { type: string; reason?: string };
+            expect(reply.type).toBe("catalog_refresh_failed");
+            expect(reply.reason).toBe("The provider rejected the credentials.");
+            expect(JSON.stringify(reply)).not.toContain(key);
+        } finally {
+            await host.close(); server.stop(true);
+            if (previousHome === undefined) process.env.VERA_HOME = process.env.VERA_TEST_HOME!;
+            else process.env.VERA_HOME = previousHome;
+            await rm(root, { recursive: true, force: true });
+        }
+    },
+    15_000,
+);
+
+socketAndLoopbackTest(
+    "choosing a listed model outside setup makes it the default without a model request",
+    async () => {
+        const root = await realpath(await mkdtemp(join(tmpdir(), "vera-select-flow-")));
+        const previousHome = process.env.VERA_HOME;
+        process.env.VERA_HOME = root;
+        let chatRequests = 0;
+        const server = Bun.serve({
+            port: 0,
+            fetch: (request) => {
+                if (new URL(request.url).pathname.endsWith("/models")) return Response.json({ data: [{ id: "alpha" }, { id: "beta" }] });
+                chatRequests += 1;
+                return new Response("unexpected", { status: 500 });
+            },
+        });
+        let adapters = 0;
+        const authStorage: AuthStorage = {
+            getCredential: (id) => id === "uat-pick" ? { type: "api_key", key: "sk-uat-pick-123456" } : undefined,
+            setCredential() {}, deleteCredential() {},
+        };
+        const configPath = join(root, "config.json");
+        const socketPath = join(root, "host.sock");
+        await writeFile(configPath, JSON.stringify({
+            schema_version: 1, provider: "openai-codex", model: "gpt-5.6-sol", approval_mode: "ask", model_prices_url: "",
+            providers: { "uat-pick": { protocol: "openai-chat", base_url: `http://127.0.0.1:${server.port}/v1`, credential: "api_key" } },
+        }));
+        const host = await startResidentHost({
+            config: loadVeraConfig({ path: configPath }), createAdapter: () => { adapters += 1; return adapter; }, authStorage, socketPath,
+            lockPath: join(root, "host.json"), sessionDirectory: join(root, "sessions"), eventLogDirectory: join(root, "logs"),
+        });
+        try {
+            await refreshCatalogThroughHost(socketPath, "uat-pick", root);
+            await expect(selectProviderModelThroughHost(socketPath, "uat-pick", "gamma")).rejects.toThrow("Model not discovered");
+            await selectProviderModelThroughHost(socketPath, "uat-pick", "alpha");
+            const saved = JSON.parse(await readFile(configPath, "utf8")) as { provider: string; model: string };
+            expect([saved.provider, saved.model]).toEqual(["uat-pick", "alpha"]);
+            expect(chatRequests).toBe(0);
+            expect(adapters).toBe(0);
+        } finally {
+            await host.close(); server.stop(true);
             if (previousHome === undefined) process.env.VERA_HOME = process.env.VERA_TEST_HOME!;
             else process.env.VERA_HOME = previousHome;
             await rm(root, { recursive: true, force: true });

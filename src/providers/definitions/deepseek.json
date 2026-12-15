@@ -2,6 +2,7 @@
     "schema_version": 1,
     "order": 2,
     "id": "deepseek",
+    "model_source": "deepseek",
     "label": "DeepSeek",
     "short_label": "deepseek",
     "code": "dpsk",
@@ -11,10 +12,9 @@
     "env_var": "DEEPSEEK_API_KEY",
     "protocol": "openai-chat",
     "default_base_url": "https://api.deepseek.com",
-    "discovery": { "mode": "none", "path": "/models", "credential": "required" },
+    "discovery": { "mode": "models", "path": "/models", "credential": "required" },
     "compatibility": {
         "request": ["thinking-object", "reasoning-content"],
-        "effort": ["deepseek-effort"],
         "response": ["openai-sse"],
         "error": ["http-status"]
     },

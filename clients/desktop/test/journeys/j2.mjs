@@ -28,7 +28,7 @@ export default async function journey(ctx) {
             await wizard.getByLabel("API key").fill("crow-key");
             await wizard.getByLabel("API key").press("Enter");
             await wizard.getByRole("radio").first().waitFor({ timeout: 60000 });
-            await wizard.getByRole("button", { name: "Check and use" }).click();
+            await wizard.getByRole("button", { name: /^(Check and use|Use this model)$/ }).click();
             await wizard.waitFor({ state: "detached", timeout: 60000 });
             provider.enqueue({ userText: "Where is the crow's treasure?", text: "The crow found the treasure." });
             const input = page.locator(".composer-input");

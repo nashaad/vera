@@ -5,7 +5,6 @@ import { fileReadStamp } from "../store/read-cache.ts";
 import type { ModelOperationResult } from "../model/model-operations.ts";
 import { keepVerifiedModel, setPoolMembership } from "../model/pool-file-store.ts";
 import type { LearnedFacts } from "../model/pool-file.ts";
-import { deepSeekCatalogModels } from "../model/deepseek-catalog.ts";
 
 export interface SelectOnboardingModelOptions {
     readonly provider: string;
@@ -19,6 +18,17 @@ export interface SelectOnboardingModelOptions {
     readonly isCurrent?: () => boolean;
     readonly commitSetupConfig?: (replace: () => void) => void;
     readonly onSetupSaved?: () => void;
+}
+
+/** Outside setup the key has already been checked, so choosing a listed model sends no request. */
+export function listedSelection(
+    discovered: readonly { readonly provider: string; readonly model: string }[],
+    provider: string,
+    model: string,
+): ModelOperationResult {
+    return discovered.some((row) => row.provider === provider && row.model === model)
+        ? { provider, model, status: "passed" }
+        : { provider, model, status: "failed", reason: "Model not discovered. Refresh the provider catalog." };
 }
 
 export async function selectOnboardingModel(options: SelectOnboardingModelOptions): Promise<void> {
@@ -35,14 +45,10 @@ export async function selectOnboardingModel(options: SelectOnboardingModelOption
     if (setupRequired && fileReadStamp(options.configPath) !== stamp) {
         throw new Error("The home config changed during setup. Review it and try again.");
     }
-    const defaultEffort = options.provider === "deepseek"
-        ? deepSeekCatalogModels().find((model) => model.id === options.model)?.default_level
-        : undefined;
     if (setupRequired) {
         replaceInvalidConfigForSetup(options.configPath, stamp!, {
             provider: options.provider,
             model: options.model,
-            ...(defaultEffort === undefined ? {} : { reasoningEffort: defaultEffort }),
             ...(options.declaration === undefined ? {} : { declaration: options.declaration }),
             ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
         }, options.commitSetupConfig);
@@ -51,6 +57,6 @@ export async function selectOnboardingModel(options: SelectOnboardingModelOption
     } else {
         setPoolMembership([`${options.provider}/${options.model}`], true, { path: options.poolPath });
         updateVeraConfigDefaults({ provider: options.provider, model: options.model,
-            reasoning_effort: defaultEffort ?? null }, { path: options.configPath });
+            reasoning_effort: null }, { path: options.configPath });
     }
 }

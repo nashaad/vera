@@ -65,6 +65,27 @@ test("a standard provider resolves from data without a provider-name branch", ()
     });
 });
 
+test("compatibility names tool-schema dialects and cache-marker namespaces strictly", () => {
+    expect(shippedProviderDefinitions().find((definition) => definition.id === "openrouter")?.compatibility)
+        .toMatchObject({ tool_schema: { google: "google-tool-schema" }, cache_markers: ["anthropic"] });
+    expect(() => parseProviderDefinition({
+        ...standard,
+        compatibility: { tool_schema: { google: "unknown-dialect" } },
+    }, "fixture")).toThrow(/unknown tool_schema dialect for google/);
+    expect(() => parseProviderDefinition({
+        ...standard,
+        compatibility: { tool_schema: { "Google/Gemini": "google-tool-schema" } },
+    }, "fixture")).toThrow(/model namespace must be a lowercase name/);
+    expect(() => parseProviderDefinition({
+        ...standard,
+        compatibility: { cache_markers: "anthropic" },
+    }, "fixture")).toThrow(/cache_markers must be a list/);
+    expect(() => parseProviderDefinition({
+        ...standard,
+        compatibility: { cache_markers: ["anthropic/claude"] },
+    }, "fixture")).toThrow(/model namespace must be a lowercase name/);
+});
+
 test("provider definitions reject unsafe, unknown, and incompatible facts", () => {
     expect(() => parseProviderDefinition({ ...standard, schema_version: 2 }, "fixture"))
         .toThrow(/unsupported schema_version/);

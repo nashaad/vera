@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { diagnoseProviders } from "../../clients/provider-doctor.ts";
 import {
-    discoveredCerebrasModels,
     discoveredOllamaModels,
     discoveredOpenRouterModels,
+    refreshProviderCatalogListings,
     standardProviderDiscoveryEndpoint,
 } from "../../src/host/runtime.ts";
 import type { VeraConfig } from "../../src/config.ts";
@@ -90,17 +93,29 @@ test("Ollama discovery asks the moved daemon", async () => {
     expect(seen[0]).toBe("http://127.0.0.1:11435/v1/models");
 });
 
-test("Cerebras discovery asks the moved host", async () => {
+test("Cerebras refresh asks the moved host", async () => {
     const seen: string[] = [];
-    await discoveredCerebrasModels(
-        {
+    const cacheDir = mkdtempSync(join(tmpdir(), "vera-moved-cerebras-"));
+    try {
+        await refreshProviderCatalogListings({
+            schema_version: 1,
             provider: "cerebras",
+            model: "gpt-oss-120b",
+            approval_mode: "ask",
+            disabled_providers: configuredProviders(undefined)
+                .filter((provider) => provider.id !== "cerebras")
+                .map((provider) => provider.id),
             provider_endpoints: { cerebras: "https://eu.cerebras.example/v1" },
-        } as unknown as VeraConfig,
-        { authStorage: AUTH, fetch: recordingFetch(seen) },
-    );
+        }, {
+            cacheDir,
+            authStorage: { ...AUTH, setCredential: () => {}, deleteCredential: () => {} },
+            fetch: recordingFetch(seen),
+        });
 
-    expect(seen).toEqual(["https://eu.cerebras.example/v1/models"]);
+        expect(seen).toEqual(["https://eu.cerebras.example/v1/models"]);
+    } finally {
+        rmSync(cacheDir, { recursive: true, force: true });
+    }
 });
 
 test("declarative Cerebras discovery keeps shipped and moved listing paths", () => {

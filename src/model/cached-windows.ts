@@ -4,7 +4,7 @@ import {
     readProviderCatalogSnapshot,
 } from "./catalog-cache.ts";
 import type { ProviderCatalog } from "./catalog-shape.ts";
-import type { SuggestedModel } from "./supported-models.ts";
+import type { SuggestedModel } from "./suggested-model.ts";
 
 /**
  * A model name reduced to its sorted parts, so `claude-4.5-sonnet` and

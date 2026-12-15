@@ -1,4 +1,4 @@
-import { selectOnboardingModel } from "../providers/select-onboarding-model.ts";
+import { listedSelection, selectOnboardingModel } from "../providers/select-onboarding-model.ts";
 import { createProviderSignInService } from "../providers/provider-sign-in.ts";
 import { createConfiguredModelAdapter } from "../providers/configured.ts";
 import { accessSync, constants, statSync } from "node:fs";
@@ -15,6 +15,7 @@ import { forgetProviderConnection } from "../providers/forget-provider.ts";
 import { providerDisableRefusal } from "../providers/provider-disable-refusal.ts";
 import { providerEnabled } from "../providers/provider-enabled.ts";
 import { readModelCatalog } from "../providers/read-model-catalog.ts";
+import { boundedRefusalReason, catalogRefreshRefusal, isCatalogRefreshRefusal, type CatalogRefreshRefusal } from "./catalog-refresh-refusal.ts";
 import { resolveFeedUrl } from "./config-feed-url.ts";
 import { ConfigEnvReferenceError, envReferenceName } from "../config/env-reference.ts";
 import { ConfigEnvEndpointError, providerEndpointIdentity, resolveProviderEndpoint } from "../providers/config-env-endpoint.ts";
@@ -30,7 +31,7 @@ import { loadEffectiveVeraConfig } from "../config/effective.ts";
 import { createLiveEffectiveVeraConfigReader } from "../config/live-effective.ts";
 import { eventLogRoot } from "../engine/events.ts";
 import { canonicalPermissionPath } from "../engine/workspace-scope.ts";
-import { availableModels, type ModelTurnSettings, type OverrideSettingsPatch } from "../engine/model-settings.ts";
+import type { ModelTurnSettings, OverrideSettingsPatch } from "../engine/model-settings.ts";
 import type { ToolReviewerSettings } from "../engine/reviewer.ts";
 import type { ApprovalMode } from "../sdk/permissions.ts";
 import type { ManagedProcessObservationHandlers } from "../tools/process-runtime.ts";
@@ -43,7 +44,6 @@ import {
     DEFAULT_CATALOG_MAX_AGE_MS,
     providerCatalogCacheDir,
     readFreshProviderCatalogSnapshot,
-    readProviderCatalogSnapshot,
     readSavedProviderCatalogSnapshot,
     removeStaleArenaSnapshot,
     writeProviderCatalogSnapshot,
@@ -61,7 +61,7 @@ import type {
 } from "../model/catalog-shape.ts";
 import { pooledModels } from "../model/catalog-view.ts";
 import { isRefreshableProvider } from "../model/refreshable-providers.ts";
-import type { SuggestedModel } from "../model/supported-models.ts";
+import type { SuggestedModel } from "../model/suggested-model.ts";
 import type { ModelAdapter } from "../model/types.ts";
 import {
     modelAvailabilityRecordPath,
@@ -139,9 +139,6 @@ import {
     type CodexCatalogAuthorization,
 } from "../model/codex-catalog.ts";
 import { curatedCachePath, startCuratedRefresh } from "../model/curated-models.ts";
-import {
-    refreshDeepSeekCatalog,
-} from "../model/deepseek-catalog.ts";
 import { createPoolEffortPool } from "../model/effort-pool.ts";
 import { createFeedRowReader } from "../model/feed-cache.ts";
 import { feedResponseContainsUrlSecrets } from "../model/feed-http.ts";
@@ -157,6 +154,7 @@ import {
     type OpenRouterCatalogRefreshOptions,
 } from "../model/openrouter-catalog.ts";
 import { admitToPool } from "../model/pool-admission.ts";
+import { modelPricesCachePath, refreshModelPrices, type ModelPriceResult } from "../model/price-list.ts";
 import {
     ModelAvailabilityStore,
     applyCatalogScan,
@@ -314,6 +312,8 @@ export interface StartResidentHostOptions {
         readonly intervalMs?: number;
     };
     readonly credentialFetch?: typeof globalThis.fetch;
+    // Tests point models.dev refreshes at a fake endpoint.
+    readonly modelPricesFetch?: typeof globalThis.fetch;
 }
 
 export interface HostHealth {
@@ -666,6 +666,21 @@ async function startHostRuntime(
     let lastManualFullRefreshAt: number | undefined;
     const trackedPoolPath = poolPath ?? join(home, "pool.json");
 
+    const refreshModelDetails = (force: boolean): Promise<ModelPriceResult> => {
+        const url = currentConfig().model_prices_url;
+        if (url === "") return Promise.resolve({ source: "none" });
+        return refreshModelPrices({
+            path: modelPricesCachePath(home),
+            force,
+            ...(url === undefined ? {} : { url }),
+            ...(options.modelPricesFetch === undefined ? {} : { fetch: options.modelPricesFetch }),
+        }).catch((error: unknown) => {
+            const refusal = error instanceof Error ? error.message : String(error);
+            hostLog({ type: "model_details_refresh_failed", message: refusal });
+            return { source: "none", refusal };
+        });
+    };
+
     const readTrackedPool = (): PoolFile | undefined => {
         try {
             accessSync(trackedPoolPath, constants.R_OK);
@@ -700,13 +715,19 @@ async function startHostRuntime(
         }
         const config = currentConfig();
         if (config.model === "") return;
-        const listings = await refreshProviderCatalogListings(config, {
-            authStorage,
-            cacheDir: cacheDirectory,
-            log: hostLog,
-            ...(codexAuthorization === undefined ? {} : { authorization: codexAuthorization }),
-            ...(options.catalogFetch === undefined ? {} : { fetch: options.catalogFetch }),
-        });
+        const [listings, details] = await Promise.all([
+            refreshProviderCatalogListings(config, {
+                authStorage,
+                cacheDir: cacheDirectory,
+                log: hostLog,
+                ...(codexAuthorization === undefined ? {} : { authorization: codexAuthorization }),
+                ...(options.catalogFetch === undefined ? {} : { fetch: options.catalogFetch }),
+            }),
+            refreshModelDetails(false),
+        ]);
+        if (details.refusal !== undefined) {
+            hostLog({ type: "model_details_refresh_failed", message: details.refusal });
+        }
         applyCatalogListings(config, listings);
         if (!catalogScanStopped) announceGlobalChange("catalog");
 
@@ -857,7 +878,9 @@ async function startHostRuntime(
         }
     };
     let setupCatalogConfig = (): VeraConfig => currentConfig();
-    const idleCatalogOptions: ProviderCatalogStateOptions = { authStorage, cacheDir: cacheDirectory };
+    const idleCatalogOptions: ProviderCatalogStateOptions = {
+        authStorage, cacheDir: cacheDirectory, modelPricesPath: modelPricesCachePath(home),
+    };
     let setupCatalogOptions = (): ProviderCatalogStateOptions => idleCatalogOptions;
     let sharedServices: SessionHostServices | undefined;
     const restoringSessions: RestoringSessions = workerReservations ?? new Map();
@@ -968,14 +991,16 @@ async function startHostRuntime(
             });
             const refreshProviderCatalogNow = async (
                 provider: string,
-            ): Promise<readonly SuggestedModel[] | undefined> => {
+                detailsRefresh: Promise<unknown>,
+            ): Promise<readonly SuggestedModel[] | CatalogRefreshRefusal> => {
                 const config = setupCatalogConfig();
-                if (currentConfig().model === "") return undefined;
+                if (currentConfig().model === "") return catalogRefreshRefusal("No model is selected.");
                 const previousModels = models;
                 let attempted = false;
                 let succeeded = false;
                 try {
-                    if (!providerEnabled(config, provider)) return undefined;
+                    if (findConfiguredProvider(provider, config) === undefined) return catalogRefreshRefusal("This provider is not configured.");
+                    if (!providerEnabled(config, provider)) return catalogRefreshRefusal("This provider is turned off.");
                     const descriptor = configuredProviders(config)
                         .find((entry) => entry.id === provider);
                     if (descriptor !== undefined && descriptor.baseUrl !== undefined && descriptor.protocol !== undefined
@@ -984,32 +1009,36 @@ async function startHostRuntime(
                         const key = stored?.type === "api_key" ? stored.key : descriptor.envVar === undefined ? undefined : process.env[descriptor.envVar];
                         attempted = true;
                         const resolved = resolveProviderEndpoint(descriptor, config);
-                        const catalog = await readModelCatalog({
-                            provider, baseUrl: resolved.baseUrl!, protocol: descriptor.protocol, apiKey: key,
-                            ...(envReferenceName(descriptor.baseUrl) === undefined ? {} : {
-                                endpointIdentity: providerEndpointIdentity(
-                                    providerEndpointUrl(descriptor.baseUrl, "/models"),
-                                    providerEndpointUrl(resolved.baseUrl!, "/models"),
-                                    cacheDirectory,
-                                ),
-                            }),
-                            ...(options.catalogFetch === undefined ? {} : { fetch: options.catalogFetch }),
-                            ...(descriptor.behaviorId === "openrouter" ? { normalize: normalizeOpenRouterModels } : {})
-                        })
-                            .catch(() => undefined);
-                        if (catalog === undefined) return undefined;
+                        let catalog: ProviderCatalog;
+                        try {
+                            catalog = await readModelCatalog({
+                                provider, baseUrl: resolved.baseUrl!, protocol: descriptor.protocol, apiKey: key,
+                                ...(envReferenceName(descriptor.baseUrl) === undefined ? {} : {
+                                    endpointIdentity: providerEndpointIdentity(
+                                        providerEndpointUrl(descriptor.baseUrl, "/models"),
+                                        providerEndpointUrl(resolved.baseUrl!, "/models"),
+                                        cacheDirectory,
+                                    ),
+                                }),
+                                ...(options.catalogFetch === undefined ? {} : { fetch: options.catalogFetch }),
+                                ...(descriptor.behaviorId === "openrouter" ? { normalize: normalizeOpenRouterModels } : {})
+                            });
+                        } catch (error) {
+                            return catalogRefreshRefusal(catalogErrorReason(error, descriptor.baseUrl, key));
+                        }
                         writeProviderCatalogSnapshot(catalog, {
                             cacheDir: cacheDirectory,
                         });
                         models = modelsFromConnectedCatalogs(config, models, {
                             authStorage,
                             cacheDir: cacheDirectory,
+                            modelPricesPath: modelPricesCachePath(home),
                         });
                         succeeded = true;
                         return models;
                     }
                     if (provider === OPENAI_CODEX_PROVIDER_ID) {
-                        if (!hasCodexCredential(authStorage)) return undefined;
+                        if (!hasCodexCredential(authStorage)) return catalogRefreshRefusal("The provider is not signed in.");
                         attempted = true;
                         const outcome = await refreshCodexCatalog(authStorage, {
                             log: hostLog,
@@ -1017,7 +1046,8 @@ async function startHostRuntime(
                             ...(codexAuthorization === undefined ? {} : { authorization: codexAuthorization }),
                             ...(options.catalogFetch === undefined ? {} : { fetch: options.catalogFetch }),
                         });
-                        if (outcome === undefined || outcome.failure !== undefined) return undefined;
+                        if (outcome === undefined) return catalogRefreshRefusal(REFRESH_FAILURE_REASON.unavailable);
+                        if (outcome.failure !== undefined) return catalogRefreshRefusal(REFRESH_FAILURE_REASON[outcome.failure]);
                         const rows = discoveredCodexModels(config, {
                             authStorage,
                             cacheDir: cacheDirectory,
@@ -1029,7 +1059,7 @@ async function startHostRuntime(
                         succeeded = true;
                         return models;
                     }
-                    if (!isRefreshableProvider(provider, config)) return undefined;
+                    if (!isRefreshableProvider(provider, config)) return catalogRefreshRefusal("This provider has no model list to refresh.");
                     if (descriptor?.behaviorId === "ollama") {
                         attempted = true;
                         const discovered = await discoverConfiguredOllama(config, {
@@ -1038,7 +1068,7 @@ async function startHostRuntime(
                             ...(options.catalogFetch === undefined ? {} : { fetch: options.catalogFetch }),
                         }, true);
                         if (!discovered.available) {
-                            return undefined;
+                            return catalogRefreshRefusal(REFRESH_FAILURE_REASON[discovered.persistenceFailed ? "persistence_failed" : "unavailable"]);
                         }
                         models = replaceProviderRows(
                             models,
@@ -1068,7 +1098,8 @@ async function startHostRuntime(
                         },
                     );
                     attempted = standard.attempted;
-                    if (standard.failure !== undefined || !standard.attempted) return undefined;
+                    if (standard.failure !== undefined) return catalogRefreshRefusal(REFRESH_FAILURE_REASON[standard.failure]);
+                    if (!standard.attempted) return catalogRefreshRefusal(REFRESH_FAILURE_REASON.unavailable);
                     models = withProviderRefreshability(
                         replaceProviderRows(
                             models,
@@ -1092,7 +1123,7 @@ async function startHostRuntime(
                     if (error instanceof ConfigEnvReferenceError || error instanceof ConfigEnvEndpointError
                         || (rawEndpoint !== undefined && envReferenceName(rawEndpoint) !== undefined)) {
                         hostLog({ type: "provider_discovery_failed", provider, message: safeDiscoveryError(error, rawEndpoint) });
-                        return undefined;
+                        return catalogRefreshRefusal(catalogErrorReason(error, rawEndpoint, undefined));
                     }
                     throw error;
                 } finally {
@@ -1100,6 +1131,7 @@ async function startHostRuntime(
                         models = withoutMismatchedReferenceRows(models, config, provider, cacheDirectory);
                     }
                     if (attempted) recordCatalogAttempt(provider, config, succeeded ? "success" : "failure", succeeded ? undefined : previousModels);
+                    await detailsRefresh;
                     announceGlobalChange("catalog");
                 }
             };
@@ -1127,7 +1159,8 @@ async function startHostRuntime(
                             .map((provider) => provider.id);
                     },
                     refreshCatalog: (provider) => {
-                        const refreshed = catalogRefreshes.then(() => refreshProviderCatalogNow(provider));
+                        const details = refreshModelDetails(true);
+                        const refreshed = catalogRefreshes.then(() => refreshProviderCatalogNow(provider, details));
                         // The queue carries the turn, not its failure: one refresh that throws must not leave every later one rejected.
                         catalogRefreshes = refreshed.then(() => undefined, () => undefined);
                         return refreshed;
@@ -1336,6 +1369,10 @@ async function startHostRuntime(
     let applyingConfigChange = false;
     if (options.processWorker !== true) {
         announceGlobalChange = (kind) => {
+            if (kind === "catalog") {
+                registry.notifyModelCatalogChanged();
+                return;
+            }
             if (kind !== "config" || applyingConfigChange) return;
             applyingConfigChange = true;
             try {
@@ -1558,9 +1595,14 @@ async function startHostRuntime(
         };
         setupCatalogOptions = () => {
             const draft = providerSignIn.setupDraft();
-            return draft === undefined ? { authStorage, cacheDir: cacheDirectory } : {
-                authStorage: providerSignIn.setupAuthStorage(), cacheDir: cacheDirectory, snapshot: draft.catalog,
-            };
+            return draft === undefined
+                ? { authStorage, cacheDir: cacheDirectory, modelPricesPath: modelPricesCachePath(home) }
+                : {
+                    authStorage: providerSignIn.setupAuthStorage(),
+                    cacheDir: cacheDirectory,
+                    modelPricesPath: modelPricesCachePath(home),
+                    snapshot: draft.catalog,
+                };
         };
         const storageMeasurer = createStorageMeasurer({
             home,
@@ -1972,6 +2014,7 @@ async function startHostRuntime(
                     save: async (input) => {
                         const saved = catalogRefreshes.then(async () => {
                             const result = await providerSignIn.save(input);
+                            if (input.declaration.model_source !== undefined) void refreshModelDetails(true);
                             const config = setupCatalogConfig();
                             if (currentConfig().model !== "" && (isRefreshableProvider(input.id, config) || input.declaration.protocol === "anthropic-messages")) {
                                 recordCatalogAttempt(input.id, config, "success");
@@ -2008,12 +2051,11 @@ async function startHostRuntime(
                         }),
                         verify: async () => {
                             const discovered = modelsFromConnectedCatalogs(config, registry.modelsForClient(), catalogOptions);
+                            const listed = listedSelection(discovered, provider, model);
                             if (setupRequired) {
-                                if (!discovered.some((row) => row.provider === provider && row.model === model)) {
-                                    return { provider, model, status: "failed" as const, reason: "Model not discovered. Refresh the provider catalog." };
-                                }
+                                if (listed.status === "failed") return listed;
                                 const catalog = draft?.input.id === provider ? draft.catalog
-                                    : effectiveCatalog(provider, { cacheDir: cacheDirectory });
+                                    : effectiveCatalog(provider, { cacheDir: cacheDirectory, modelPricesPath: modelPricesCachePath(home) });
                                 const verdict = await admitModel({ provider, model, signal,
                                     adapter: options.createAdapter === undefined
                                         ? createConfiguredModelAdapter({ ...config, provider }, { authStorage: draft === undefined ? authStorage : providerSignIn.setupAuthStorage(), log: hostLog })
@@ -2024,13 +2066,7 @@ async function startHostRuntime(
                                     ? { provider, model, status: "passed" as const, learned: verdict.learned }
                                     : { provider, model, status: "failed" as const, reason: verdict.reason };
                             }
-                            const results = await applyModelOperation({ operation: "verify", models: [{ provider, model }] }, {
-                                isCurrent, discovered,
-                                assignments: modelOperationAssignments(config).map((slot) => ({ label: slot.label, models: slot.declared })),
-                                createAdapter, catalog: (id, name) => effectiveCatalog(id, { cacheDir: cacheDirectory }).models.find((row) => row.id === name),
-                                path: join(home, "pool.json"),
-                            });
-                            return results[0];
+                            return listed;
                         },
                     });
                     registry.defaultProvider = provider;
@@ -2090,7 +2126,7 @@ async function startHostRuntime(
                                 }
                             }
                             const refreshed = await refresh(provider).catch(() => undefined);
-                            if (refreshable && refreshed === undefined) {
+                            if (refreshable && (refreshed === undefined || isCatalogRefreshRefusal(refreshed))) {
                                 const label = findConfiguredProvider(provider, currentConfig())?.label ?? provider;
                                 warning = `${label} is on, but its model list could not be refreshed. The saved list stands.`;
                             }
@@ -2130,7 +2166,7 @@ async function startHostRuntime(
                         assignments: modelOperationAssignments(currentConfig()).map((slot) => ({ label: slot.label, models: slot.declared })),
                         createAdapter: (provider) => createAdapter(provider),
                         catalog: (provider, model) =>
-                            effectiveCatalog(provider, { cacheDir: cacheDirectory })
+                            effectiveCatalog(provider, { cacheDir: cacheDirectory, modelPricesPath: modelPricesCachePath(home) })
                                 .models.find((row) => row.id === model),
                         onResult,
                         onStep,
@@ -2142,13 +2178,19 @@ async function startHostRuntime(
                     const refreshed = catalogRefreshes.then(async () => {
                         const config = currentConfig();
                         if (config.model === "") throw new Error("Repair the home config or complete provider setup first.");
-                        const listings = await refreshProviderCatalogListings(config, {
-                            authStorage,
-                            cacheDir: cacheDirectory,
-                            log: hostLog,
-                            ...(codexAuthorization === undefined ? {} : { authorization: codexAuthorization }),
-                            ...(options.catalogFetch === undefined ? {} : { fetch: options.catalogFetch }),
-                        });
+                        const [listings, details] = await Promise.all([
+                            refreshProviderCatalogListings(config, {
+                                authStorage,
+                                cacheDir: cacheDirectory,
+                                log: hostLog,
+                                ...(codexAuthorization === undefined ? {} : { authorization: codexAuthorization }),
+                                ...(options.catalogFetch === undefined ? {} : { fetch: options.catalogFetch }),
+                            }),
+                            refreshModelDetails(true),
+                        ]);
+                        if (details.refusal !== undefined) {
+                            hostLog({ type: "model_details_refresh_failed", message: details.refusal });
+                        }
                         applyCatalogListings(config, listings);
                         announceGlobalChange("catalog");
                         lastManualFullRefreshAt = Date.now();
@@ -2912,10 +2954,6 @@ async function discoverAvailableModels(
         }
         catalog.push(...openrouter!.models);
     }
-    catalog.push(...discoveredDeepSeekModels(config, {
-        authStorage,
-        ...cacheOptions,
-    }));
     catalog.push(...discoveredCodexModels(config, cacheOptions));
     catalog.push(...cachedProviderModels(
         configuredProviders(config)
@@ -2971,156 +3009,6 @@ function withProviderRefreshability(
     );
 }
 
-export interface CerebrasDiscoveryOptions {
-    readonly authStorage?: Pick<AuthStorage, "getCredential">;
-    readonly log?: HostLog;
-    readonly fetch?: (
-        input: string | URL | Request,
-        init?: RequestInit,
-    ) => Promise<Response>;
-    readonly cacheDir?: string;
-    readonly maxAgeMs?: number;
-}
-
-function hasCerebrasCredential(
-    config: VeraConfig,
-    authStorage?: Pick<AuthStorage, "getCredential">,
-): boolean {
-    return config.provider === "cerebras"
-        || hasProviderCredential("cerebras", authStorage)
-        || Boolean(process.env.CEREBRAS_API_KEY);
-}
-
-export async function discoveredCerebrasModels(
-    config: VeraConfig,
-    options: CerebrasDiscoveryOptions = {},
-): Promise<readonly SuggestedModel[]> {
-    if (!providerEnabled(config, "cerebras")) return [];
-    if (!hasCerebrasCredential(config, options.authStorage)) {
-        return [];
-    }
-    const cacheOptions = options.cacheDir === undefined
-        ? {}
-        : { cacheDir: options.cacheDir };
-    const moved = config.provider_endpoints?.cerebras;
-    const referenced = moved !== undefined && envReferenceName(moved) !== undefined;
-    let resolved = moved;
-    const descriptor = findConfiguredProvider("cerebras", config);
-    try {
-        if (moved !== undefined && descriptor !== undefined) resolved = resolveProviderEndpoint(descriptor, config).baseUrl;
-    } catch (error) {
-        options.log?.({ type: "provider_discovery_failed", message: safeDiscoveryError(error, moved) });
-        const saved = readSavedProviderCatalogSnapshot("cerebras", cacheOptions);
-        return descriptor !== undefined && saved !== undefined && catalogMatchesEndpoint(descriptor, saved, cacheOptions)
-            ? saved.models.map(cerebrasSuggestion) : [];
-    }
-    const identity = referenced && resolved !== undefined
-        ? providerEndpointIdentity(providerEndpointUrl(moved, "/models"), providerEndpointUrl(resolved, "/models"), options.cacheDir)
-        : undefined;
-    const remembered = readFreshProviderCatalogSnapshot(
-        "cerebras", options.maxAgeMs ?? 0, cacheOptions, identity,
-    );
-    if (remembered !== undefined) return remembered.models.map(cerebrasSuggestion);
-    try {
-        const fetchImplementation = options.fetch ?? globalThis.fetch;
-        const url = resolved === undefined
-            ? "https://api.cerebras.ai/public/v1/models"
-            : providerEndpointUrl(resolved, "/models");
-        const init: RequestInit = { signal: AbortSignal.timeout(2_000) };
-        const request = identity === undefined ? { url, init } : endpointRequest(url, init);
-        const response = await fetchImplementation(request.url, request.init);
-        if (!response.ok) return staleCerebrasModels(cacheOptions, identity);
-        const models = cerebrasModels(await response.json());
-        if (identity !== undefined && resolved !== undefined && feedResponseContainsUrlSecrets(models, resolved)) {
-            return staleCerebrasModels(cacheOptions, identity);
-        }
-        if (models.length === 0) return staleCerebrasModels(cacheOptions, identity);
-        rememberCerebrasModels(models, cacheOptions, identity);
-        return models;
-    } catch {
-        return staleCerebrasModels(cacheOptions, identity);
-    }
-}
-
-function staleCerebrasModels(
-    cacheOptions: { readonly cacheDir?: string },
-    endpointIdentity?: string,
-): readonly SuggestedModel[] {
-    const cached = readProviderCatalogSnapshot("cerebras", cacheOptions);
-    return endpointIdentity !== undefined && cached.endpoint !== endpointIdentity
-        ? [] : cached.models.map(cerebrasSuggestion);
-}
-
-function rememberCerebrasModels(
-    models: readonly SuggestedModel[],
-    cacheOptions: { readonly cacheDir?: string },
-    endpoint?: string,
-): void {
-    try {
-        writeProviderCatalogSnapshot({
-            schema_version: 2,
-            provider: "cerebras",
-            ...(endpoint === undefined ? {} : { endpoint }),
-            fetched_at: new Date().toISOString(),
-            models: models.map((model) => ({
-                id: model.model,
-                label: model.label,
-                ...(model.description === ""
-                    ? {}
-                    : { description: model.description }),
-                ...(model.contextWindow === undefined
-                    ? {}
-                    : { context_window: model.contextWindow }),
-                levels: [],
-            })),
-        }, cacheOptions);
-    } catch {
-    }
-}
-
-function cerebrasSuggestion(model: CatalogModel): SuggestedModel {
-    return {
-        provider: "cerebras",
-        model: model.id,
-        label: model.label,
-        description: model.description ?? "",
-        ...(model.context_window === undefined
-            ? {}
-            : { contextWindow: model.context_window }),
-    };
-}
-
-export function cerebrasModels(value: unknown): readonly SuggestedModel[] {
-    const body = typeof value === "object" && value !== null
-        ? value as { data?: unknown }
-        : undefined;
-    if (!Array.isArray(body?.data)) return [];
-    return body.data.flatMap((entry) => {
-        if (typeof entry !== "object" || entry === null) return [];
-        const model = entry as {
-            id?: unknown;
-            name?: unknown;
-            description?: unknown;
-            limits?: { max_context_length?: unknown };
-        };
-        if (typeof model.id !== "string" || model.id.length === 0) return [];
-        const contextWindow = model.limits?.max_context_length;
-        return [{
-            provider: "cerebras",
-            model: model.id,
-            label: typeof model.name === "string" ? model.name : model.id,
-            description: typeof model.description === "string"
-                ? model.description
-                : "",
-            ...(typeof contextWindow === "number"
-                    && Number.isSafeInteger(contextWindow)
-                    && contextWindow > 0
-                ? { contextWindow }
-                : {}),
-        }];
-    });
-}
-
 function hasProviderCredential(
     provider: string,
     authStorage?: Pick<AuthStorage, "getCredential">,
@@ -3167,6 +3055,52 @@ function hasCodexCredential(authStorage?: AuthStorage): boolean {
     } catch {
         return false;
     }
+}
+
+const REFRESH_FAILURE_REASON: Record<CatalogRefreshFailure, string> = {
+    authentication: "The provider rejected the credentials.",
+    unavailable: "No response from the provider.",
+    malformed_response: "The provider's model list could not be read.",
+    empty_response: "The provider listed no models.",
+    missing_credential: "No API key is set.",
+    persistence_failed: "The saved list could not be written.",
+    invalid: "The provider's settings are not valid.",
+};
+
+/** The error text is safe only when it does not echo the key. */
+function catalogErrorReason(error: unknown, rawEndpoint: string | undefined, apiKey: string | undefined): string {
+    const secrets = endpointSecrets(rawEndpoint);
+    if (apiKey !== undefined && apiKey.length >= 8) secrets.push(apiKey);
+    const message = boundedRefusalReason(safeDiscoveryError(error, rawEndpoint), secrets);
+    if (message === "" || (apiKey !== undefined && apiKey !== "" && message.includes(apiKey))) {
+        return "The provider could not be asked for its models.";
+    }
+    return /[.!?…]$/.test(message) ? message : `${message}.`;
+}
+
+function safeDecode(value: string): string {
+    try {
+        return decodeURIComponent(value);
+    } catch {
+        return value;
+    }
+}
+
+function endpointSecrets(rawEndpoint: string | undefined): string[] {
+    if (rawEndpoint === undefined) return [];
+    let url: URL;
+    try {
+        url = new URL(rawEndpoint);
+    } catch {
+        return [];
+    }
+    const secrets: string[] = [];
+    if (url.search.length > 1) secrets.push(url.search.slice(1));
+    if (url.password !== "") {
+        secrets.push(`${url.username}:${url.password}`);
+        secrets.push(`${safeDecode(url.username)}:${safeDecode(url.password)}`);
+    }
+    return secrets;
 }
 
 function safeDiscoveryError(error: unknown, rawEndpoint?: string): string {
@@ -3567,10 +3501,7 @@ export function configuredCatalog(
 }
 
 function catalogModels(config: VeraConfig): SuggestedModel[] {
-    const models = [...availableModels()].filter((model) =>
-        model.provider !== "openrouter"
-        || hasOpenRouterCredential(config)
-    );
+    const models: SuggestedModel[] = [];
     const seen = new Set(models.map((model) => `${model.provider}/${model.model}`));
     for (const configured of config.models ?? []) {
         const id = `${configured.provider}/${configured.model}`;
@@ -3584,63 +3515,6 @@ function catalogModels(config: VeraConfig): SuggestedModel[] {
         });
     }
     return models;
-}
-
-export interface DeepSeekDiscoveryOptions {
-    readonly authStorage?: Pick<AuthStorage, "getCredential">;
-    readonly cacheDir?: string;
-}
-
-export function discoveredDeepSeekModels(
-    config: VeraConfig,
-    options: DeepSeekDiscoveryOptions = {},
-): readonly SuggestedModel[] {
-    if (!providerEnabled(config, "deepseek")) return [];
-    if (!hasDeepSeekCredential(config, options.authStorage)) {
-        return [];
-    }
-    const catalog = refreshDeepSeekCatalog(options);
-    return catalog.models.map((model) => ({
-        provider: "deepseek",
-        model: model.id,
-        label: model.label,
-        description: model.description ?? "",
-        ...(model.context_window === undefined
-            ? {}
-            : { contextWindow: model.context_window }),
-    }));
-}
-
-function hasDeepSeekCredential(
-    config: VeraConfig,
-    authStorage?: Pick<AuthStorage, "getCredential">,
-): boolean {
-    return config.provider === "deepseek"
-        || hasProviderCredential("deepseek", authStorage)
-        || Boolean(process.env.DEEPSEEK_API_KEY);
-}
-
-function refreshDynamicAvailableModels(
-    models: readonly SuggestedModel[],
-    config: VeraConfig,
-    authStorage: AuthStorage,
-): readonly SuggestedModel[] {
-    const withoutDeepSeek = models.filter((model) => model.provider !== "deepseek");
-    const deepSeek = discoveredDeepSeekModels(config, { authStorage });
-    const refreshed = config.provider !== "deepseek"
-            || deepSeek.some((model) => model.model === config.model)
-        ? [...withoutDeepSeek, ...deepSeek]
-        : [
-            ...withoutDeepSeek,
-            ...deepSeek,
-            {
-                provider: config.provider,
-                model: config.model,
-                label: config.model,
-                description: "configured model",
-            },
-        ];
-    return withProviderRefreshability(refreshed, config);
 }
 
 function hasOpenRouterCredential(config: VeraConfig): boolean {

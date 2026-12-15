@@ -349,18 +349,23 @@ socketAndLoopbackTest(
     async () => {
         let credential: string | undefined = "fixture-key";
         const authStorage: AuthStorage = {
-            getCredential: (id) => id === "deepseek" && credential !== undefined
-                ? { type: "api_key", key: credential }
+            getCredential: (id) => id === "openai-codex" && credential !== undefined
+                ? { type: "oauth", token: credential }
                 : undefined,
             setCredential: () => { credential = "fixture-key"; },
             deleteCredential: () => { credential = undefined; },
         };
-        const test = await scratch("vera-provider-on-no-catalog-", {});
+        const test = await scratch("vera-provider-on-no-catalog-", {
+            provider: "openrouter",
+            model: "faux/test",
+        });
         try {
-            await start(test, authStorage);
-            const off = await setProviderEnabledThroughHost(test.socketPath, "deepseek", false, test.root);
+            await start(test, authStorage, { skipStartupDiscovery: true });
+            const off = await setProviderEnabledThroughHost(test.socketPath, "openai-codex", false, test.root);
             expect(off.warning).toBeUndefined();
-            const on = await setProviderEnabledThroughHost(test.socketPath, "deepseek", true, test.root);
+            // With no sign-in, Codex has no listing to read on turn-on.
+            credential = undefined;
+            const on = await setProviderEnabledThroughHost(test.socketPath, "openai-codex", true, test.root);
             expect(on.warning).toBeUndefined();
             expect(loadVeraConfig({ path: test.configPath }).disabled_providers).toEqual([]);
         } finally {

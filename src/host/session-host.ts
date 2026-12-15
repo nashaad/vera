@@ -305,7 +305,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         modelMiddleware: extensions.modelMiddleware(),
         modelPrices: createModelPriceSource({
             home,
-            ...(options.config.model_prices_url === undefined ? {} : { url: options.config.model_prices_url }),
+            url: () => currentConfig().model_prices_url,
         }),
         ...(options.sessionWorker === true || options.disableTurnWorker === true || options.createAdapter !== undefined || hasModelRequestHooks
             || (!workerExtensionsEnabled()

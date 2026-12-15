@@ -1,43 +1,6 @@
 // Names a model or provider from its identifier. Catalog labels always win; this only fills a gap.
 
-const BRANDS: Readonly<Record<string, string>> = {
-    xiaomi: "Xiaomi",
-    mimo: "MiMo",
-    deepseek: "DeepSeek",
-    minimax: "MiniMax",
-    openrouter: "OpenRouter",
-    "z.ai": "Z.ai",
-    zai: "Z.ai",
-    moonshot: "Moonshot AI",
-    moonshotai: "Moonshot AI",
-    qwen: "Qwen",
-    glm: "GLM",
-    kimi: "Kimi",
-    openai: "OpenAI",
-    oai: "OpenAI",
-    gpt: "GPT",
-    anthropic: "Anthropic",
-    claude: "Claude",
-    google: "Google",
-    gemini: "Gemini",
-    gemma: "Gemma",
-    meta: "Meta",
-    llama: "Llama",
-    mistral: "Mistral",
-    mixtral: "Mixtral",
-    xai: "xAI",
-    grok: "Grok",
-    microsoft: "Microsoft",
-    phi: "Phi",
-    amazon: "Amazon",
-    nova: "Nova",
-    cohere: "Cohere",
-    command: "Command",
-    nvidia: "Nvidia",
-    groq: "Groq",
-    cerebras: "Cerebras",
-    perplexity: "Perplexity",
-};
+import { MODEL_SPELLINGS } from "./model-spellings.ts";
 
 function upperWords(token: string): string {
     return token.replace(/[a-z]+/g, (word) => word.charAt(0).toUpperCase() + word.slice(1));
@@ -45,17 +8,17 @@ function upperWords(token: string): string {
 
 function tokenName(token: string): string {
     const lower = token.toLowerCase();
-    const brand = BRANDS[lower];
+    const brand = MODEL_SPELLINGS.get(lower);
     if (brand !== undefined) return brand;
     const prefixed = /^([a-z]+)(\d.*)$/.exec(lower);
-    const prefixBrand = prefixed === null ? undefined : BRANDS[prefixed[1]!];
+    const prefixBrand = prefixed === null ? undefined : MODEL_SPELLINGS.get(prefixed[1]!);
     if (prefixBrand !== undefined) return `${prefixBrand}${upperWords(prefixed![2]!)}`;
     return upperWords(token);
 }
 
-/** The brand casing for a provider or maker identifier, when the identifier is one Vera knows. */
+/** The brand casing for a provider or maker identifier, when models.dev spells it. */
 export function brandName(value: string): string | undefined {
-    return BRANDS[value.trim().toLowerCase()];
+    return MODEL_SPELLINGS.get(value.toLowerCase().replace(/[^a-z0-9]/g, ""));
 }
 
 // "minimax/minimax-m4" names the maker twice; the later mention carries the model.

@@ -2,6 +2,7 @@
     "schema_version": 1,
     "order": 3,
     "id": "anthropic",
+    "model_source": "anthropic",
     "label": "Anthropic",
     "short_label": "anthropic",
     "code": "anthrpc",

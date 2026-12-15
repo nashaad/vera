@@ -1,11 +1,11 @@
+import type { EffectiveCatalogOptions } from "./catalog.ts";
 import { coarsenOneStep } from "./effort-ladder.ts";
+import { mergedEffortLevels } from "./effort-levels.ts";
 import type {
     EffortSubstitutedEvent,
     ModelReasoningEffort,
 } from "./types.ts";
-import { verifiedModel } from "./supported-models.ts";
 
-export type ReasoningProvider = "openrouter" | "openai-codex" | "openai";
 export type ProviderReasoningEffort = string;
 
 export interface ReasoningSelection {
@@ -15,48 +15,41 @@ export interface ReasoningSelection {
     readonly inferred: boolean;
 }
 
-export interface ResolveReasoningOptions {
-    readonly fetch?: FetchRequest;
+export interface ResolveReasoningOptions extends EffectiveCatalogOptions {
     readonly supportedEfforts?: readonly string[];
     readonly defaultLevel?: string;
     readonly providerEfforts?: Readonly<Record<string, string>>;
 }
 
-export interface FetchRequest {
-    (input: string | URL | Request, init?: RequestInit): Promise<Response>;
-}
-
-const openRouterEffortRequests = new Map<string, Promise<readonly string[]>>();
-
+/**
+ * A prompt carries an effort only when a level list stands behind it. The list
+ * is the caller's when it has one, otherwise it comes from the shared read the
+ * picker makes: the provider listing, then stored models.dev details, then
+ * nothing. Resolving a level never reaches the network.
+ */
 export async function resolveReasoningSelection(
-    provider: ReasoningProvider,
+    provider: string,
     model: string,
     requested: ModelReasoningEffort,
     options: ResolveReasoningOptions = {},
 ): Promise<ReasoningSelection> {
-    if (provider === "openrouter") {
-        const verified = verifiedModel(provider, model)?.reasoning.find(
-            (combination) => combination.vera_effort === requested,
-        );
-        if (verified !== undefined) {
-            return {
-                requested,
-                providerEffort: verified.provider_effort,
-                inferred: false,
-            };
-        }
-    }
-
-    const supportedEfforts = options.supportedEfforts
-        ?? (provider === "openrouter"
-            ? await loadOpenRouterEfforts(model, options.fetch ?? globalThis.fetch)
-            : undefined);
-
-    if (supportedEfforts === undefined) {
+    const levels = options.supportedEfforts === undefined
+        ? mergedEffortLevels(provider, model, options)
+        : {
+            supportedEfforts: options.supportedEfforts,
+            ...(options.defaultLevel === undefined
+                ? {}
+                : { defaultLevel: options.defaultLevel }),
+            ...(options.providerEfforts === undefined
+                ? {}
+                : { providerEfforts: options.providerEfforts }),
+        };
+    if (levels === undefined) {
         return { requested, inferred: false };
     }
 
-    const efforts = options.providerEfforts;
+    const supportedEfforts = levels.supportedEfforts;
+    const efforts = levels.providerEfforts;
     if (efforts !== undefined && !supportedEfforts.includes(requested)) {
         const next = coarsenOneStep(requested, efforts);
         if (next !== undefined) {
@@ -74,9 +67,9 @@ export async function resolveReasoningSelection(
     const selection = inferReasoningSelection(
         requested,
         supportedEfforts,
-        options.defaultLevel,
+        levels.defaultLevel,
     );
-    return onWire(selection, options.providerEfforts);
+    return onWire(selection, levels.providerEfforts);
 }
 
 function onWire(
@@ -134,74 +127,6 @@ export function effortSubstitutionNotice(
         ...(using === undefined ? {} : { using }),
         reason: `the model does not offer effort "${selection.requested}"`,
     };
-}
-
-async function loadOpenRouterEfforts(
-    model: string,
-    fetchRequest: FetchRequest,
-): Promise<readonly string[]> {
-    if (fetchRequest !== globalThis.fetch) {
-        return fetchOpenRouterEfforts(model, fetchRequest);
-    }
-
-    let request = openRouterEffortRequests.get(model);
-    if (request === undefined) {
-        request = fetchOpenRouterEfforts(model, fetchRequest);
-        openRouterEffortRequests.set(model, request);
-    }
-    try {
-        return await request;
-    } catch (error) {
-        openRouterEffortRequests.delete(model);
-        throw error;
-    }
-}
-
-async function fetchOpenRouterEfforts(
-    model: string,
-    fetchRequest: FetchRequest,
-): Promise<readonly string[]> {
-    const response = await fetchRequest("https://openrouter.ai/api/v1/models");
-    if (!response.ok) {
-        throw new Error(
-            `OpenRouter model metadata request failed (${response.status})`,
-        );
-    }
-
-    const value: unknown = await response.json();
-    if (typeof value !== "object" || value === null) {
-        throw new Error("OpenRouter model metadata returned an invalid response");
-    }
-    const data = (value as Record<string, unknown>).data;
-    if (!Array.isArray(data)) {
-        throw new Error("OpenRouter model metadata omitted its model list");
-    }
-
-    const entry = data.find((candidate) => (
-        typeof candidate === "object"
-        && candidate !== null
-        && (candidate as Record<string, unknown>).id === model
-    ));
-    const record = entry === undefined
-        ? undefined
-        : entry as Record<string, unknown>;
-    const reasoning = record?.reasoning;
-    const supportedEfforts = typeof reasoning === "object" && reasoning !== null
-        ? (reasoning as Record<string, unknown>).supported_efforts
-        : undefined;
-    if (Array.isArray(supportedEfforts)) {
-        return uniqueNonEmptyStrings(supportedEfforts);
-    }
-    const parameters = Array.isArray(record?.supported_parameters)
-        ? uniqueNonEmptyStrings(record.supported_parameters)
-        : [];
-    if (
-        parameters.includes("reasoning")
-        || parameters.includes("reasoning_effort")
-    ) {
-        return ["high", "medium", "low"];
-    }
-    return [];
 }
 
 function uniqueNonEmptyStrings(values: readonly unknown[]): string[] {

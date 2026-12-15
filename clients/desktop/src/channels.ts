@@ -66,6 +66,7 @@ export const CHANNELS = {
     modelsRead: "vera:models-read",
     catalogRefresh: "vera:catalog-refresh",
     providerList: "vera:provider-list",
+    providerDirectory: "vera:provider-directory",
     providerSave: "vera:provider-save",
     providerSelectModel: "vera:provider-select-model",
     providerSignIn: "vera:provider-sign-in",

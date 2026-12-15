@@ -32,7 +32,6 @@ import type { HistoryLineage } from "./prompt-history-drift.ts";
 import type { LoopCompactionState } from "./host-protocol.ts";
 import type { InboundCommandRouter } from "./inbound-command-router.ts";
 import {
-    availableModels,
     budgetContextWindow,
     contextWindowForModel,
     type ModelTurnSettings,
@@ -167,7 +166,6 @@ export function createCompactionController(
                 settings?.provider,
                 settings?.model ?? model,
                 settings?.availableModels,
-                availableModels(),
             );
         return budgetContextWindow(declared, settings?.contextLimit);
     };

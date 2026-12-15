@@ -108,6 +108,7 @@ export async function runAnnexEntrypoint(): Promise<void> {
         const server = await startAnnexServer({
             sessionDirectory: paths.sessionDirectory,
             catalogCacheDir: paths.catalogCacheDir,
+            modelPricesPath: paths.modelPricesPath,
             reviewLogPath: paths.reviewLogPath,
             workflowDirectory: paths.workflowDirectory,
             authStoragePath: paths.authStoragePath,

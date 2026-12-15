@@ -148,39 +148,50 @@ export function writeCuratedCache(
  */
 export function curatedKey(id: string): string {
     const tail = id.replace(/^~/, "").split("/").at(-1) ?? id;
-    const key = tail
+    return tail
         .toLowerCase()
         .replace(/:.*$/, "")
         .replace(/-\d{4,}$/, "");
-    return /^deepseek-v4(?:\.1)?-flash$/.test(key)
-        ? "deepseek-flash"
-        : key;
+}
+
+/** The key a listing's display name answers to: spaces become dashes, then the id rules apply. */
+export function curatedNameKey(label: string): string {
+    return curatedKey(label.trim().toLowerCase().replace(/ +/g, "-"));
 }
 
 export function curatedKeys(models: readonly CuratedModel[]): ReadonlySet<string> {
     return new Set(models.map((entry) => curatedKey(entry.model)));
 }
 
+export interface CuratedListing {
+    readonly id: string;
+    readonly label: string;
+}
+
 /**
- * The ids a provider listing answers the curated picks with: one per pick,
- * preferring the plain id over a dated release of the same model. Batch and
- * other suffixed variants are not picks, whatever they are variants of.
+ * The listed rows that answer each curated pick, keyed by row id, with the pick
+ * key each one answers. A row answers by its id key, else by its name key; an
+ * id answer beats a name answer, and one pick takes one row. Batch and other
+ * suffixed variants are never picks.
  */
 export function curatedSelection(
-    ids: readonly string[],
+    listed: readonly CuratedListing[],
     keys: ReadonlySet<string>,
-): ReadonlySet<string> {
-    const best = new Map<string, string>();
-    for (const id of ids) {
+): ReadonlyMap<string, string> {
+    const best = new Map<string, { readonly id: string; readonly byId: boolean }>();
+    for (const { id, label } of listed) {
         if (id.includes(":")) continue;
-        const key = curatedKey(id);
-        if (!keys.has(key)) continue;
-        const rival = best.get(key);
-        if (rival === undefined || preferred(id, rival) === id) {
-            best.set(key, id);
+        const byId = keys.has(curatedKey(id));
+        const pick = byId ? curatedKey(id) : curatedNameKey(label);
+        if (!keys.has(pick)) continue;
+        const rival = best.get(pick);
+        if (rival === undefined
+            || (byId && !rival.byId)
+            || (byId === rival.byId && preferred(id, rival.id) === id)) {
+            best.set(pick, { id, byId });
         }
     }
-    return new Set(best.values());
+    return new Map([...best].map(([pick, row]) => [row.id, pick]));
 }
 
 function preferred(left: string, right: string): string {

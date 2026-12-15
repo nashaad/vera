@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 import { cacheBuildId } from "../../src/release/cache-build-id.ts";
 import { curatedSeed } from "../../src/model/curated-models.ts";
-import { refreshDeepSeekCatalog } from "../../src/model/deepseek-catalog.ts";
 
 import {
     availableModelsWithLevels,
@@ -17,7 +16,7 @@ import {
     addPoolModel,
     recordLearned,
 } from "../../src/model/pool-file-store.ts";
-import type { SuggestedModel } from "../../src/model/supported-models.ts";
+import type { SuggestedModel } from "../../src/model/suggested-model.ts";
 
 const directories: string[] = [];
 
@@ -47,6 +46,7 @@ test("available models carry the catalog levels and default level", () => {
             label: "With levels",
             description: "a model",
             imageSupport: true,
+            contextWindow: 200_000,
             levels: [
                 { id: "low", label: "Low" },
                 { id: "high", label: "High", description: "slow" },
@@ -72,9 +72,23 @@ test("available models carry the catalog levels and default level", () => {
     ]);
 });
 
-test("available models carry bundled DeepSeek recommendation order to clients", () => {
+test("available models carry DeepSeek recommendation order to clients", () => {
     const options = fixture();
-    refreshDeepSeekCatalog({ cacheDir: options.cacheDir });
+    writeFileSync(join(options.cacheDir, "deepseek.json"), JSON.stringify({
+        schema_version: 2,
+        build_id: cacheBuildId(),
+        provider: "deepseek",
+        models: [
+            {
+                id: "deepseek-v4-pro", label: "DeepSeek V4 Pro", default_level: "high",
+                levels: [{ id: "low", label: "Low" }, { id: "high", label: "High" }],
+            },
+            {
+                id: "deepseek-flash", label: "DeepSeek V4.1 Flash 1214", default_level: "high",
+                levels: [{ id: "low", label: "Low" }, { id: "high", label: "High" }],
+            },
+        ],
+    }));
     const models = availableModelsWithLevels([
         suggested("deepseek", "deepseek-v4-pro"),
         suggested("test", "no-levels"),
@@ -135,12 +149,12 @@ test("the identity reconciles the spellings two routes use for one model", () =>
     const options = fixture();
 
     expect(availableModelsWithLevels([
-        suggested("deepseek", "deepseek-flash"),
-        suggested("openrouter", "deepseek/deepseek-v4.1-flash-1017"),
+        suggested("maker", "some-model"),
+        suggested("openrouter", "maker/some-model-1017"),
         suggested("test", "no-levels"),
     ], options).map((row) => row.identity)).toEqual([
-        "deepseek-flash",
-        "deepseek-flash",
+        "some-model",
+        "some-model",
         "no-levels",
     ]);
 });

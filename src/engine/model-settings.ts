@@ -3,13 +3,10 @@ import {
     effectiveCatalog,
     type EffectiveCatalogOptions,
 } from "../model/catalog.ts";
-import { deepSeekCatalogModels } from "../model/deepseek-catalog.ts";
 import { startingEffort } from "../model/effort-ladder.ts";
-import {
-    loadSupportedModelsCatalog,
-    verifiedReasoningEfforts,
-    type SuggestedModel,
-} from "../model/supported-models.ts";
+import { discoveredEffortIds } from "../model/effort-levels.ts";
+import { readModelDetails } from "../model/price-list.ts";
+import type { SuggestedModel } from "../model/suggested-model.ts";
 import type {
     AvailableModel,
     PooledModel,
@@ -208,37 +205,12 @@ function isSubagentModelDefault(value: unknown): value is SubagentModelDefault {
         && (settings.mode !== "fixed" || typeof settings.model === "string");
 }
 
-const EVERY_REASONING_EFFORT: readonly ModelReasoningEffort[] = [
-    "low",
-    "medium",
-    "high",
-    "max",
-];
-
 export function availableReasoningEfforts(
     provider: string,
     model: string,
     options: EffectiveCatalogOptions = {},
 ): readonly ModelReasoningEffort[] {
-    const discovered = discoveredReasoningEfforts(provider, model, options);
-    if (discovered !== undefined && discovered.length > 0) {
-        return discovered;
-    }
-    const verified = verifiedReasoningEfforts(provider, model);
-    if (verified.length > 0) {
-        return verified;
-    }
-    if (discovered !== undefined) {
-        return discovered;
-    }
-    if (!providerInfersReasoningEffort(provider)) {
-        return [];
-    }
-    return EVERY_REASONING_EFFORT;
-}
-
-function providerInfersReasoningEffort(provider: string): boolean {
-    return provider === "openrouter" || provider === "ollama";
+    return discoveredEffortIds(provider, model, options) ?? [];
 }
 
 export function publishedReasoningLevels(
@@ -285,36 +257,14 @@ export function startingReasoningEffort(
     return startingEffort(saved, published.efforts, published.defaultLevel);
 }
 
-// The SDK classifier test pins bundled levels, so this must not read a discovery cache.
 export function bundledStartingReasoningEffort(
     provider: string | undefined,
     model: string,
     saved: ModelReasoningEffort | undefined,
 ): ModelReasoningEffort | undefined {
     if (provider === undefined || saved === undefined) return saved;
-    const bundled = provider === "deepseek"
-        ? deepSeekCatalogModels().find((candidate) => candidate.id === model)
-        : undefined;
-    const efforts = bundled?.levels?.map((level) => level.id)
-        ?? verifiedReasoningEfforts(provider, model);
-    return startingEffort(
-        saved,
-        efforts,
-        bundled?.default_level,
-    );
-}
-
-function discoveredReasoningEfforts(
-    provider: string,
-    model: string,
-    options: EffectiveCatalogOptions,
-): readonly ModelReasoningEffort[] | undefined {
-    const entry = effectiveCatalog(provider, options).models
-        .find((candidate) => candidate.id === model);
-    if (entry?.levels_known === false && entry.levels.length === 0) {
-        return undefined;
-    }
-    return entry?.levels.map((level) => level.id);
+    const published = publishedReasoningLevels(provider, model, [], { bundledOnly: true });
+    return startingEffort(saved, published.efforts, published.defaultLevel);
 }
 
 export function reasoningEffortForModel(
@@ -331,35 +281,29 @@ export function reasoningEffortForModel(
         : undefined;
 }
 
-export function availableModels(): readonly SuggestedModel[] {
-    return loadSupportedModelsCatalog().verified_models
-        .map((model) => ({
-            provider: model.provider,
-            model: model.model,
-            label: model.label,
-            description: model.description,
-            contextWindow: model.context_window,
-        }));
-}
-
 export function contextWindowForModel(
     provider: string | undefined,
     model: string,
-    ...catalogs: readonly (readonly ModelWindowEntry[] | undefined)[]
+    models?: readonly ModelWindowEntry[],
+    options: EffectiveCatalogOptions = {},
 ): number | undefined {
     if (provider === undefined) {
         return undefined;
     }
-    const searched = catalogs.length === 0 ? [availableModels()] : catalogs;
-    for (const models of searched) {
-        const window = models?.find((candidate) =>
-            candidate.provider === provider && candidate.model === model
-        )?.contextWindow;
-        if (window !== undefined) {
-            return window;
-        }
+    const window = models?.find((candidate) =>
+        candidate.provider === provider && candidate.model === model
+    )?.contextWindow;
+    if (window !== undefined) {
+        return window;
     }
-    return undefined;
+    const listed = effectiveCatalog(provider, options).models
+        .find((candidate) => candidate.id === model)?.context_window;
+    return listed ?? readModelDetails(
+        provider,
+        model,
+        options.bundledOnly === true ? null : options.modelPricesPath,
+        options.shippedModelDetailsPath,
+    )?.limits?.context;
 }
 
 export function effectiveContextWindow(

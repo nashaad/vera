@@ -180,12 +180,13 @@ Assistant message dots can be changed or hidden through `assistant_marker` in th
 Manual: `docs/commands.md`, `docs/themes.md`, `docs/programmatic-use.md`.
 
 ## First-run setup
-In the window, choose a provider on first run, enter a key or sign in in the browser, then choose a recommended model or search for another to check and use. The Everyday recommendation is preselected when the set has one. Settings > Providers, the Models browser and provider setup requests open the same screen. When the picks carry the needed roles, a successful check also sets background models for titles, subagents and summaries, leaving existing choices alone.
+In the window, choose a provider on first run, enter a key or sign in in the browser, then choose a recommended model or search for another to check and use. The Everyday recommendation is preselected when the set has one. Settings > Providers, the Models browser and provider setup requests open the same screen. Opened there, Use this model makes the chosen model the default without a test request, since the key step already checked the key. When the picks carry the needed roles, a successful check also sets background models for titles, subagents and summaries, leaving existing choices alone.
 When Discover is on in Settings > Show, first run also offers a step that chooses whether to show it before starting a chat. Manual: `docs/first-run-setup.md`.
 Choose Connect a provider on Home, or Configure providers from Ctrl+P, then Add provider.
-Enter the provider name, endpoint, and API key. Known API providers prefill the endpoint; custom endpoints also expose protocol and credential choices.
+Enter the provider name, endpoint, and API key. Known API providers prefill the endpoint; custom endpoints also expose protocol and credential choices. Typing in the provider step also searches the models.dev provider list, up to 20 matches with their hosts; choosing one opens the key step with its endpoint filled in and saves it as a custom provider.
+A key saved in Vera takes precedence over the provider's environment variable; in the window, Replace on Provided by the environment asks for one.
 OpenAI connects with an API key from platform.openai.com; Vera keeps its chat models and sends requests through the Responses API.
-Save reads the provider's catalog or shows its bundled models, and says when a key checked against the models endpoint works; it does not verify, assign, or select a model.
+Save reads the provider's catalog and keeps the model ids it returns; display names, effort levels and context come from that listing or the stored model details Vera refreshes, and it says when a key checked against the models endpoint works; it does not verify, assign, or select a model.
 A failed save names the cause and preserves the input. Endpoints must use HTTP or HTTPS.
 Open Switch model, type to search the connected models, then press Enter on one to open a conversation.
 Outrider guided setup is hidden by default; enable `experimental.outrider_onboarding` in Home config through `/configure` to offer it.
@@ -227,12 +228,12 @@ Assign model defaults offers any connected model. New assignments must be permit
 Assign one model to all, at the bottom of Assign model defaults and of the desktop's Defaults tab, gives every default the same model in one step.
 Removing a favorite preserves verification evidence and all default assignments. An empty Favorites list does not invalidate explicit subagent defaults. Subagents still use only their assigned list and the separately enabled spawning-session fallback.
 Provider catalogs distinguish never-refreshed, empty, failed, and unavailable entries. Discovery does not select, favorite, verify, or assign a model.
-Connected catalogs also refresh in the background once a day, and a default or assigned model that its provider drops is written to the host log.
+Connected catalogs also refresh in the background once a day, the same scan refreshes the stored model details that supply names, effort levels and context, and a default or assigned model that its provider drops is written to the host log.
 When the saved OpenAI Codex model list is missing or from an earlier build, Vera fetches it once as the host starts, so restarting restores the Codex rows without waiting for the daily refresh.
 Prompt caching needs no setup: Vera keeps each conversation's request start stable and sends each provider the cache key or markers it needs; `config.json` can change how long caches are kept or give a declared provider its own cache settings. Direct OpenAI connections send the conversation's id as a cache key. Manual: `docs/models.md`.
 The included `vera.cache` extension shows one notice in a conversation when the provider keeps re-reading input it had already cached; its config can change when it warns or turn it off. Manual: `docs/models.md`.
 `/effort` opens the levels the running model has, each with a short line on how much it reasons and, for some, what that costs. A level you choose becomes the default for new conversations, except `max`, which applies to the current conversation only. A model that does not offer the saved level starts new conversations on a level it does offer.
-Direct OpenAI models offer the effort levels recorded for their model generation.
+A model's effort levels come from its provider's listing or the stored models.dev details Vera refreshes; a model with neither shows no effort choice and the provider's default applies.
 Shift+Tab opens the HUD, which holds Agent and Access. Tab or Up/Down move between the two; Left/Right change values. Enter applies; Escape cancels. Model and effort are not in the HUD.
 The composer footer always carries all four: agent and access on the left, model and effort on the right.
 When a Codex model is selected, the terminal shows the account's subscription percentages left below the composer; `/usage` shows their reset times. Manual: `docs/usage.md`.

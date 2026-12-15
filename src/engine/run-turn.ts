@@ -150,7 +150,6 @@ import {
 import type { CompleteText } from "./completion-service.ts";
 import type { CompactionTrigger } from "./compaction-scheduler.ts";
 import {
-    availableModels,
     contextWindowForModel,
     budgetContextWindow,
 } from "./model-settings.ts";
@@ -419,7 +418,6 @@ function compactionContextForSettings(
             settings.provider,
             model,
             settings.availableModels,
-            availableModels(),
         );
     const capacity = budgetContextWindow(declared, settings.contextLimit);
     return {
@@ -610,7 +608,6 @@ export async function runHeadlessLoop(
                     provider,
                     replayModel,
                     settings?.availableModels,
-                    availableModels(),
                 );
             return budgetContextWindow(declared, settings?.contextLimit);
         },
@@ -1396,7 +1393,6 @@ export async function runTurn(
             }
         }
 
-        const catalogModels = availableModels();
         const capacityForModel = (model: string): number | undefined => {
             const declared = (model === turnSettings.model
                 ? turnSettings.contextWindow
@@ -1405,7 +1401,6 @@ export async function runTurn(
                 turnSettings.provider,
                 model,
                 turnSettings.availableModels,
-                catalogModels,
             );
             return budgetContextWindow(declared, turnSettings.contextLimit);
         };

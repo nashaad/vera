@@ -218,7 +218,7 @@ test("a successful response reports when its snapshot cannot be saved", async ()
     }
 });
 
-test("the OpenAI catalog layer keeps chat ids and sets their effort levels", () => {
+test("the OpenAI catalog layer keeps chat ids and leaves effort levels to stored data", () => {
     const catalog = normalizeOpenAIModels("openai", {
         data: [
             { id: "gpt-5-nano" },
@@ -234,11 +234,7 @@ test("the OpenAI catalog layer keeps chat ids and sets their effort levels", () 
         "gpt-5.4-mini",
         "gpt-5.3-codex",
     ]);
-    expect(catalog.models[0]?.levels.map((level) => level.id))
-        .toEqual(["minimal", "low", "medium", "high"]);
-    expect(catalog.models[1]?.levels.map((level) => level.id))
-        .toEqual(["off", "low", "medium", "high", "xhigh"]);
-    expect(catalog.models[2]?.levels).toEqual([]);
+    expect(catalog.models.map((model) => model.levels)).toEqual([[], [], []]);
 });
 
 test("other OpenAI-compatible providers keep their ids and get no levels", () => {

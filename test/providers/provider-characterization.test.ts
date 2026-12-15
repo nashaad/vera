@@ -228,7 +228,7 @@ test("refresh eligibility remains an explicit provider fact", () => {
         true,
         true,
         true,
-        false,
+        true,
         true,
         true,
         false,

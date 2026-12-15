@@ -5,7 +5,6 @@ import {
     type AdmissionStep,
 } from "../../src/model/admission.ts";
 import type { CatalogModel } from "../../src/model/catalog-shape.ts";
-import { deepSeekCatalogModels } from "../../src/model/deepseek-catalog.ts";
 import { createConfiguredModelAdapter } from "../../src/providers/configured.ts";
 import {
     ProviderFailureError,
@@ -259,10 +258,18 @@ test("DeepSeek reasoning-only length output is accepted through the real adapter
             );
         },
     });
-    const catalogModel = deepSeekCatalogModels().find((row) => row.id === "deepseek-flash");
-    if (catalogModel === undefined) throw new Error("missing DeepSeek Flash catalog model");
+    const deepSeekFlash: CatalogModel = {
+        id: "deepseek-flash",
+        label: "DeepSeek V4.1 Flash 1214",
+        levels: [
+            { id: "max", label: "Max" },
+            { id: "high", label: "High" },
+            { id: "off", label: "Off", wire: "none" },
+        ],
+        default_level: "high",
+    };
     const verdict = await admitModel({
-        adapter, provider: "deepseek", model: "deepseek-flash", catalogModel,
+        adapter, provider: "deepseek", model: "deepseek-flash", catalogModel: deepSeekFlash,
     });
 
     expect(verdict.status).toBe("added");

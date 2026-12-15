@@ -11,20 +11,15 @@ const usage: ModelUsage = {
     totalTokens: 1_500_000,
 };
 
-const PEAK = "2026-11-16T02:00:00Z";
-
 test("a finite reported cost is kept as reported", () => {
-    const priced = priceModelCall(
-        { provider: "openrouter", model: "anthropic/claude-haiku-5-5", timestamp: PEAK, usage: { ...usage, cost: 0.42 } },
-        { input: 3, output: 15 },
-    );
+    const priced = priceModelCall({ ...usage, cost: 0.42 }, { input: 3, output: 15 });
 
     expect(priced).toEqual({ kind: "reported", usd: 0.42 });
 });
 
 test("a NaN reported cost is ignored in favour of the listed rate", () => {
     const priced = priceModelCall(
-        { provider: "openrouter", model: "m", timestamp: PEAK, usage: { ...usage, cost: Number.NaN } },
+        { ...usage, cost: Number.NaN },
         { input: 3, output: 15, cache: 0.3 },
     );
 
@@ -32,34 +27,22 @@ test("a NaN reported cost is ignored in favour of the listed rate", () => {
     expect(priced.usd).toBeCloseTo(9.96, 8);
 });
 
-test("DeepSeek is priced by its own rates before any listed rate", () => {
-    const priced = priceModelCall(
-        { provider: "deepseek", model: "deepseek-flash", timestamp: PEAK, usage },
-        { input: 99, output: 99 },
-    );
+test("a DeepSeek call with a listed price is estimated from the list", () => {
+    const priced = priceModelCall(usage, { input: 2, output: 4 });
 
     expect(priced.kind).toBe("estimated");
-    expect(priced.usd).toBeCloseTo(0.8412, 10);
+    expect(priced.usd).toBeCloseTo(4.0, 10);
 });
 
-test("a listed rate prices a call from another provider", () => {
+test("cached input is priced at the listed cache rate", () => {
     const priced = priceModelCall(
-        { provider: "openrouter", model: "anthropic/claude-haiku-5-5", timestamp: PEAK, usage },
-        { input: 3, output: 15, cache: 0.3 },
+        { ...usage, outputTokens: 0 },
+        { input: 2, output: 4, cache: 0.5 },
     );
 
-    expect(priced).toEqual({ kind: "estimated", usd: expect.any(Number) });
-    expect(priced.usd).toBeCloseTo(9.96, 8);
+    expect(priced.usd).toBeCloseTo(1.6 + 0.1, 10);
 });
 
-test("a call with no reported cost and no rate is unpriced", () => {
-    expect(priceModelCall(
-        { provider: "stub", model: "stub-model", timestamp: PEAK, usage },
-        undefined,
-    )).toEqual({ kind: "unpriced", usd: 0 });
-
-    expect(priceModelCall(
-        { provider: "deepseek", model: "deepseek-chat", timestamp: PEAK, usage },
-        undefined,
-    )).toEqual({ kind: "unpriced", usd: 0 });
+test("a call with no reported cost and no listed rate is unpriced", () => {
+    expect(priceModelCall(usage, undefined)).toEqual({ kind: "unpriced", usd: 0 });
 });

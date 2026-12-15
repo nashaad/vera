@@ -26,7 +26,9 @@ import { buildModelRequest, requestBuildFailure } from "../model/request-build.t
 import {
     encodeOpenRouterMessages,
     encodeOpenRouterTools,
+    modelNamespace,
     normalizeOpenRouterToolCallId,
+    openRouterCompatibility,
     type OpenRouterChatRequest,
     type SendOpenRouterChat,
 } from "./openrouter-wire.ts";
@@ -435,7 +437,13 @@ const MAX_CAPTURED_CHUNKS = 200;
 function anthropicCacheControl(
     request: OpenRouterChatRequest,
 ): { type: "ephemeral"; ttl?: "1h" } | undefined {
-    if (!request.model.startsWith("anthropic/") || request.cacheRetention === "none") {
+    const namespace = modelNamespace(request.model);
+    const markers = openRouterCompatibility().cache_markers ?? [];
+    if (
+        namespace === undefined
+        || !markers.includes(namespace)
+        || request.cacheRetention === "none"
+    ) {
         return undefined;
     }
     return request.cacheRetention === "long"

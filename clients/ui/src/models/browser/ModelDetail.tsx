@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 import { XIcon } from "../../components/Icons.tsx";
 import { useDiscover } from "../../pagepane/useDiscover.ts";
 import { useDesktopFlags } from "../../state/useDesktopFlags.ts";
@@ -11,6 +13,8 @@ export interface ModelDetailProps {
     /** True while the details are open as a popover in a narrow section. */
     readonly open?: boolean;
     readonly onClose?: () => void;
+    /** False while a layer above the panel owns Escape. */
+    readonly escapeCloses?: boolean;
     readonly pinned: boolean;
     readonly enabled: boolean;
     readonly providerName: (provider: string) => string;
@@ -29,11 +33,27 @@ export interface ModelDetailProps {
 export function ModelDetail(props: ModelDetailProps) {
     const discover = useDiscover();
     const flags = useDesktopFlags();
-    const { entry } = props;
-    if (entry === undefined) return <aside className="models-detail" data-open={props.open ? "true" : undefined}><div className="models-empty">Select a model</div></aside>;
+    const { entry, open, onClose } = props;
+    // Captured on the window so no other Escape handler also acts on this press.
+    const panel = useRef<HTMLElement>(null);
+    useEffect(() => {
+        if (open !== true || onClose === undefined || props.escapeCloses === false) return undefined;
+        const onKey = (event: KeyboardEvent): void => {
+            if (event.key !== "Escape") return;
+            // Only the narrow layout floats the panel; inline, Escape belongs to the sheet.
+            const node = panel.current;
+            if (node === null || node.ownerDocument.defaultView?.getComputedStyle(node).position !== "absolute") return;
+            event.stopPropagation();
+            event.preventDefault();
+            onClose();
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [open, onClose, props.escapeCloses]);
+    if (entry === undefined) return <aside ref={panel} className="models-detail" data-open={props.open ? "true" : undefined}><div className="models-empty">Select a model</div></aside>;
     const pinLabel = props.pinned ? "Remove from favorites" : "Add to favorites";
     return (
-        <aside className="models-detail" data-open={props.open ? "true" : undefined}>
+        <aside ref={panel} className="models-detail" data-open={props.open ? "true" : undefined}>
             <div className="models-detail-head">
                 <div className="models-detail-heading">
                     <div className="models-detail-name">{entry.shortLabel ?? entry.label}</div>

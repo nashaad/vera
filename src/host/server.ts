@@ -9,6 +9,7 @@ import type { JsonValue, SessionEndReason } from "../sdk/hooks.ts";
 import { OVERVIEW_RESPONSE_MAX_BYTES, type ExtensionLoadFailure, type ModelOperationRequest } from "./protocol.ts";
 import type { ModelOperationResult, ModelOperationStep } from "../model/model-operations.ts";
 import type { ModelTurnSettings, OverrideSettingsPatch } from "../engine/model-settings.ts";
+import { isCatalogRefreshRefusal, type CatalogRefreshRefusal } from "./catalog-refresh-refusal.ts";
 import { sessionScratchDir } from "../session-scratch.ts";
 import { createServer, type Server, type Socket } from "node:net";
 import { timingSafeEqual } from "node:crypto";
@@ -239,6 +240,7 @@ function isHostOnlyRequest(request: HostRequest): boolean {
         case "restart_records":
         case "restart_record_dismiss":
         case "provider_list":
+        case "provider_directory":
         case "provider_save":
         case "provider_select_model":
         case "provider_sign_in":
@@ -344,7 +346,7 @@ export interface StartHostServerOptions {
     readonly refreshCatalog?: (
         provider: string,
         workspace?: string,
-    ) => Promise<ModelTurnSettings | undefined>;
+    ) => Promise<ModelTurnSettings | CatalogRefreshRefusal | undefined>;
     readonly refreshCatalogs?: () => Promise<readonly CatalogRefreshOutcome[]>;
     /** Writes the override patch (null clears every lever) and answers with the settings after it; rejects when the write is refused. A sessionId routes a coordinator's contextLimit patch to its project key. */
     readonly updateOverrides?: (
@@ -1104,7 +1106,7 @@ function receiveConnection(
     refreshCatalog: ((
         provider: string,
         workspace?: string,
-    ) => Promise<ModelTurnSettings | undefined>) | undefined,
+    ) => Promise<ModelTurnSettings | CatalogRefreshRefusal | undefined>) | undefined,
     refreshCatalogs: (() => Promise<readonly CatalogRefreshOutcome[]>) | undefined,
     updateOverrides: StartHostServerOptions["updateOverrides"],
     operateModels: StartHostServerOptions["operateModels"],
@@ -2026,7 +2028,7 @@ function receiveConnection(
             } finally { socket.off("close", cancel); operationClosed(); socket.end(); }
             return;
         }
-        if (request?.type === "provider_list" || request?.type === "provider_save"
+        if (request?.type === "provider_list" || request?.type === "provider_directory" || request?.type === "provider_save"
             || request?.type === "provider_sign_in" || request?.type === "provider_sign_in_cancel") {
             clearDeadline();
             finished = true;
@@ -2203,10 +2205,11 @@ function receiveConnection(
                 refreshRequest.workspace,
             ).then(
                 (settings) => send(
-                    settings === undefined
+                    settings === undefined || isCatalogRefreshRefusal(settings)
                         ? {
                             type: "catalog_refresh_failed",
                             provider: refreshRequest.provider,
+                            ...(settings === undefined ? {} : { reason: settings.reason }),
                         }
                         : { type: "catalog_refresh", settings },
                 ),

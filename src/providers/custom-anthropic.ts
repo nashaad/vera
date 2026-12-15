@@ -14,6 +14,9 @@ import {
 import type { OpenRouterChatRequest } from "./openrouter-wire.ts";
 import type { FailedRequestCapture } from "./failed-request-capture.ts";
 import { providerEndpointUrl } from "./endpoint-url.ts";
+import type { EffectiveCatalogOptions } from "../model/catalog.ts";
+import { listedEffort, mergedEffortLevels } from "../model/effort-levels.ts";
+import type { SettingsOverlay } from "../model/settings-overlay.ts";
 import type { ProviderCacheDefinition } from "./definitions.ts";
 import { providerHttpDiagnostics, providerHttpError } from "./http-error.ts";
 import { withoutTopLevelCombinators } from "./anthropic-tool-schema.ts";
@@ -26,6 +29,12 @@ export interface CustomAnthropicAdapterOptions {
     readonly imageSupport?: ImageSupportLookup;
     readonly defaultMaxTokens?: number;
     readonly adaptiveThinking?: boolean;
+    /** Test seam. Absent reads the shipped overlay. */
+    readonly overlay?: SettingsOverlay;
+    /** Test seam. Absent reads the default provider catalog cache. */
+    readonly cacheDir?: string;
+    /** Test seam. Absent reads the default stored models.dev file. */
+    readonly modelPricesPath?: string;
     /** Absent marks cache breakpoints, as the Messages API needs them for any reuse. */
     readonly cache?: ProviderCacheDefinition;
     readonly fetch?: (
@@ -40,6 +49,11 @@ export function createCustomAnthropicAdapter(
 ): ModelAdapter {
     const fetchImplementation = options.fetch ?? globalThis.fetch;
     const endpoint = providerEndpointUrl(options.baseUrl, "/messages");
+    const lookup: EffectiveCatalogOptions = {
+        ...(options.overlay === undefined ? {} : { overlay: options.overlay }),
+        ...(options.cacheDir === undefined ? {} : { cacheDir: options.cacheDir }),
+        ...(options.modelPricesPath === undefined ? {} : { modelPricesPath: options.modelPricesPath }),
+    };
     const profile: ChatProviderProfile = {
         provider: options.provider,
         api: "anthropic-messages",
@@ -48,7 +62,7 @@ export function createCustomAnthropicAdapter(
             : { supportsImageInput: options.supportsImageInput }),
         supportsBodyExtensions: true,
         reasoningEffort: options.adaptiveThinking === true
-            ? anthropicAdaptiveEffort
+            ? (effort, model) => adaptiveEffort(options.provider, effort, model, lookup)
             : undefined,
         classifyError: classifyCustomProviderError,
     };
@@ -90,10 +104,20 @@ export function createCustomAnthropicAdapter(
     );
 }
 
-function anthropicAdaptiveEffort(effort: string): string | undefined {
-    return ["low", "medium", "high", "xhigh", "max"].includes(effort)
-        ? effort
-        : undefined;
+/**
+ * Adaptive thinking is declared by the user, so a level the catalog does not
+ * know is sent as given. Off is the one exception: it has no adaptive form.
+ */
+function adaptiveEffort(
+    provider: string,
+    effort: string,
+    model: string,
+    lookup: EffectiveCatalogOptions,
+): string | undefined {
+    if (mergedEffortLevels(provider, model, lookup) === undefined) {
+        return effort === "off" || effort === "none" ? undefined : effort;
+    }
+    return listedEffort(provider, model, effort, lookup)?.wire;
 }
 
 interface CacheControl {

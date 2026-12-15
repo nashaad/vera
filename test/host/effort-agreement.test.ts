@@ -8,7 +8,7 @@ import { AgentRegistry } from "../../src/host/agent-registry.ts";
 import type { AgentAttachment } from "../../src/host/resident-agent.ts";
 import type { PooledModel } from "../../src/model/catalog-view.ts";
 import { availableReasoningEfforts } from "../../src/engine/model-settings.ts";
-import { refreshDeepSeekCatalog } from "../../src/model/deepseek-catalog.ts";
+import { writeProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
 import { inferReasoningSelection } from "../../src/model/reasoning-effort.ts";
 import {
     emptyUsage,
@@ -274,7 +274,21 @@ test("a published level publishes no requested level", async () => {
 test("@core a new session on a Flash-shaped model starts on the model's default level", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-effort-flash-"));
     const cacheDir = await mkdtemp(join(tmpdir(), "vera-effort-flash-cache-"));
-    refreshDeepSeekCatalog({ cacheDir });
+    writeProviderCatalogSnapshot({
+        schema_version: 2,
+        provider: "deepseek",
+        fetched_at: new Date().toISOString(),
+        models: [{
+            id: FLASH,
+            label: "DeepSeek V4.1 Flash 1214",
+            default_level: "high",
+            levels: [
+                { id: "max", label: "Max" },
+                { id: "high", label: "High" },
+                { id: "off", label: "Off", wire: "none" },
+            ],
+        }],
+    }, { cacheDir });
     const requests: ModelRequest[] = [];
     const registry = new AgentRegistry({
         createAdapter: () => recordingAdapter([answer("done")], requests),

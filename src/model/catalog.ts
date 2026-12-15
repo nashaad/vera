@@ -1,4 +1,8 @@
-import { createFileReadCache, createReadCache } from "../store/read-cache.ts";
+import {
+    createFileReadCache,
+    createReadCache,
+    fileReadStamp,
+} from "../store/read-cache.ts";
 import {
     isFromAnotherBuild,
     providerCatalogCacheDir,
@@ -22,6 +26,8 @@ import {
     overlayCatalogLevels,
     type SettingsOverlay,
 } from "./settings-overlay.ts";
+import { mergeModelDetails } from "./catalog-details.ts";
+import { readModelDetails, SHIPPED_MODEL_DETAILS_PATH, modelPricesCachePath } from "./price-list.ts";
 import { readRegularFileTextSync } from "../store/regular-file.ts";
 
 interface SourceModel {
@@ -55,6 +61,12 @@ export interface EffectiveCatalogOptions {
     readonly overlay?: SettingsOverlay;
     /** A listing held in memory instead of on disk, such as a setup draft before it is saved. */
     readonly snapshot?: ProviderCatalog;
+    /** Test seam for the stored models.dev cache. */
+    readonly modelPricesPath?: string;
+    /** Test seam for the shipped models.dev details. */
+    readonly shippedModelDetailsPath?: string;
+    /** Read only shipped details, never a profile listing or fetched cache. */
+    readonly bundledOnly?: boolean;
 }
 
 export function loadDiscoveryCatalog(
@@ -74,13 +86,30 @@ export function effectiveCatalog(
     const inMemory = options.snapshot?.provider === provider;
     const discovery: SourceCatalog | undefined = inMemory
         ? options.snapshot
-        : loadDiscoverySource(provider, options.cacheDir);
+        : options.bundledOnly === true
+            ? undefined
+            : loadDiscoverySource(provider, options.cacheDir);
     const picks = options.curated ?? curatedModels();
+    const modelPricesPath = options.bundledOnly === true
+        ? null
+        : options.modelPricesPath ?? modelPricesCachePath();
+    const shippedModelDetailsPath = options.shippedModelDetailsPath ?? SHIPPED_MODEL_DETAILS_PATH;
     const key = JSON.stringify([provider, options.cacheDir ?? providerCatalogCacheDir(), inMemory ? "draft" : "disk"]);
-    return catalogCache(key, [discovery, picks, options.overlay], () => {
+    return catalogCache(key, [
+        discovery,
+        picks,
+        options.overlay,
+        modelPricesPath === null ? undefined : fileReadStamp(modelPricesPath),
+        fileReadStamp(shippedModelDetailsPath),
+    ], () => {
         const listed = (discovery?.models ?? [])
             .map(toCatalogModel)
             .filter((model): model is CatalogModel => model !== undefined)
+            .map((model) => mergeModelDetails(
+                provider,
+                model,
+                readModelDetails(provider, model.id, modelPricesPath, shippedModelDetailsPath),
+            ))
             .map((model) => withSettingsOverlay(provider, model, options.overlay));
         return {
             schema_version: 2,
@@ -107,7 +136,7 @@ function curateModels(
     listed: readonly CatalogModel[],
     picks: readonly CuratedModel[],
 ): readonly CatalogModel[] {
-    return orderCuratedModels([...markedCurated(listed, picks)].sort(compareModels), picks);
+    return orderCuratedModels([...markedCurated(listed, picks)].sort(compareModels));
 }
 
 // The pick flags a listing carries: recommended, its rank in the picks, role and note.
@@ -116,7 +145,7 @@ function markedCurated(
     picks: readonly CuratedModel[],
 ): readonly CatalogModel[] {
     const curated = curatedSelection(
-        listed.map((model) => model.id),
+        listed.map((model) => ({ id: model.id, label: model.label })),
         curatedKeys(picks),
     );
     const details = new Map<string, { readonly order: number; readonly role?: string; readonly note?: string }>();
@@ -152,11 +181,12 @@ function withSettingsOverlay(
 
 function withCuration(
     model: CatalogModel,
-    curated: ReadonlySet<string>,
+    curated: ReadonlyMap<string, string>,
     details: ReadonlyMap<string, { readonly order: number; readonly role?: string; readonly note?: string }>,
 ): CatalogModel {
-    if (!curated.has(model.id)) return model;
-    const pick = details.get(curatedKey(model.id));
+    const pickKey = curated.get(model.id);
+    if (pickKey === undefined) return model;
+    const pick = details.get(pickKey);
     return {
         ...model,
         recommended: true,
@@ -166,16 +196,7 @@ function withCuration(
     };
 }
 
-function orderCuratedModels(
-    models: CatalogModel[],
-    picks: readonly CuratedModel[],
-): CatalogModel[] {
-    const ranks = new Map<string, number>();
-    picks.forEach((pick, index) => {
-        const key = curatedKey(pick.model);
-        if (!ranks.has(key)) ranks.set(key, index);
-    });
-
+function orderCuratedModels(models: CatalogModel[]): CatalogModel[] {
     let start = 0;
     while (start < models.length) {
         let end = start + 1;
@@ -186,7 +207,7 @@ function orderCuratedModels(
             if (model.recommended === true) recommended.push(model);
         }
         recommended.sort((left, right) =>
-            ranks.get(curatedKey(left.id))! - ranks.get(curatedKey(right.id))!
+            (left.recommendedOrder ?? 0) - (right.recommendedOrder ?? 0)
         );
         // Only the recommended slots move; other rows keep their positions.
         let next = 0;

@@ -39,6 +39,9 @@ switch (role) {
     case "import":
         await import("../src/host/session-import-child.ts");
         break;
+    case "model-details":
+        await (await import("../src/model/model-details-worker.ts")).runModelDetailsWorker();
+        break;
     case "notes":
         await (await import("../extensions/notes/process-server.ts")).runNotesServer();
         break;

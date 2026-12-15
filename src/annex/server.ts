@@ -33,6 +33,7 @@ export interface AnnexServer {
 export interface StartAnnexServerOptions {
     readonly sessionDirectory: string;
     readonly catalogCacheDir?: string;
+    readonly modelPricesPath?: string;
     readonly reviewLogPath?: string;
     readonly authStoragePath?: string;
     readonly readSubscriptionLimits?: () => Promise<readonly SubscriptionLimits[]>;
@@ -70,6 +71,9 @@ export async function startAnnexServer(
         ...(options.catalogCacheDir === undefined
             ? {}
             : { catalogCacheDir: options.catalogCacheDir }),
+        ...(options.modelPricesPath === undefined
+            ? {}
+            : { modelPricesPath: options.modelPricesPath }),
         ...(options.reviewLogPath === undefined
             ? {}
             : { reviewLogPath: options.reviewLogPath }),
@@ -212,6 +216,9 @@ function usageRoutes(
                 ...(options.catalogCacheDir === undefined
                     ? {}
                     : { catalogCacheDir: options.catalogCacheDir }),
+                ...(options.modelPricesPath === undefined
+                    ? {}
+                    : { modelPricesPath: options.modelPricesPath }),
                 ...(options.reviewLogPath === undefined
                     ? {}
                     : { reviewLogPath: options.reviewLogPath }),

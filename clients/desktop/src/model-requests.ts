@@ -58,9 +58,12 @@ export async function refreshProvider(
     return withHost(socketPath, "The provider did not answer in time.", async (connection): Promise<HostModelsResult> => {
         await connection.send({ type: "catalog_refresh", provider, ...workspaceField(workspace) });
         const reply = record(await connection.receiveWithin(REFRESH_TIMEOUT_MS, "The provider did not answer in time."));
-        return reply?.type === "catalog_refresh" && isFields(reply.settings)
-            ? { ok: true, settings: reply.settings }
-            : { ok: false, reason: "The provider could not be asked for its models." };
+        if (reply?.type === "catalog_refresh" && isFields(reply.settings)) return { ok: true, settings: reply.settings };
+        // Hosts that predate the reason field send the failure without one.
+        const reason = reply?.type === "catalog_refresh_failed" && typeof reply.reason === "string" && reply.reason !== ""
+            ? reply.reason
+            : "The provider could not be asked for its models.";
+        return { ok: false, reason };
     });
 }
 

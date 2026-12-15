@@ -85,7 +85,7 @@ function chargeFor(message: AssistantMessage, request: ModelRequest, options: Me
         ? message.content.filter((part) => part.type === "tool_call").length
         : 0;
     const price = priceModelCall(
-        { provider: options.provider, model: request.model, timestamp: new Date().toISOString(), usage },
+        usage,
         options.prices?.listed(options.provider, request.model, usage.inputTokens),
     );
     const measured = usage.inputTokens > 0 || usage.outputTokens > 0;

@@ -4,7 +4,7 @@ import {
     type ReachabilityCheck,
 } from "../config/model-assignments.ts";
 import { createRoutedCompletionService } from "../engine/completion-service.ts";
-import { availableModels, contextWindowForModel, type ModelWindowEntry } from "../engine/model-settings.ts";
+import { contextWindowForModel, type ModelWindowEntry } from "../engine/model-settings.ts";
 import {
     ModelAssignmentUnavailableError,
     type ExtensionHostServices,
@@ -57,7 +57,6 @@ export function createExtensionHostServices(
                             model.provider,
                             model.model,
                             windows,
-                            availableModels(),
                         );
                         return {
                             provider: model.provider,

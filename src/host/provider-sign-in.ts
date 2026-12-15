@@ -1,7 +1,9 @@
-import type { ProviderListRequest, ProviderSaveRequest, ProviderSignInCancelRequest, ProviderSignInRequest } from "./protocol.ts";
+import type { ProviderDirectoryRequest, ProviderListRequest, ProviderSaveRequest, ProviderSignInCancelRequest, ProviderSignInRequest } from "./protocol.ts";
 import type { ProviderSignInService } from "../providers/provider-sign-in.ts";
+import { shippedProviderDefinitions } from "../providers/definitions.ts";
+import { searchProviderDirectory, shippedProviderDirectory } from "../providers/model-directory.ts";
 
-type Request = ProviderListRequest | ProviderSaveRequest | ProviderSignInRequest | ProviderSignInCancelRequest;
+type Request = ProviderListRequest | ProviderDirectoryRequest | ProviderSaveRequest | ProviderSignInRequest | ProviderSignInCancelRequest;
 interface Attempt { readonly requestId: string; readonly controller: AbortController; readonly done: Promise<void>; }
 
 export class ProviderSignInCoordinator {
@@ -14,10 +16,22 @@ export class ProviderSignInCoordinator {
                 await send({ type: "provider_list_result", request_id: request.request_id, providers: this.service.list(), needs_setup: this.service.needsSetup() });
                 return;
             }
+            if (request.type === "provider_directory") {
+                const excluded = new Set([
+                    ...this.service.list().map((provider) => provider.id),
+                    ...shippedProviderDefinitions().map((definition) => definition.id),
+                ]);
+                const found = searchProviderDirectory(shippedProviderDirectory(), request.query, excluded);
+                await send({ type: "provider_directory_result", request_id: request.request_id, matches: found.matches, total: found.total });
+                return;
+            }
             if (request.type === "provider_save") {
                 const provider = await this.service.save({ id: request.provider, ...(request.credential === "api_key" && !request.reuse_existing ? { apiKey: request.key } : {}), custom: request.custom,
                     ...(request.reuse_existing ? { reuseExisting: true } : {}),
-                    declaration: { protocol: request.protocol, base_url: request.endpoint, credential: request.credential },
+                    declaration: { protocol: request.protocol, base_url: request.endpoint, credential: request.credential,
+                        ...(request.label === undefined ? {} : { label: request.label }),
+                        ...(request.model_source === undefined ? {} : { model_source: request.model_source }),
+                        ...(request.api_key_env === undefined ? {} : { api_key_env: request.api_key_env }) },
                     ...(request.editing === undefined ? {} : { editing: request.editing }),
                     ...(request.replaces === undefined ? {} : { replaces: request.replaces }),
                     ...(request.shipped === undefined ? {} : { shipped: request.shipped }),

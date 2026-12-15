@@ -7,7 +7,8 @@ import {
 import type { CatalogModel, ProviderCatalog } from "./catalog-shape.ts";
 import { endpointRequest, providerEndpointUrl, responseContainsUrlSecrets } from "../providers/endpoint-url.ts";
 import { modelNameFromId } from "./model-names.ts";
-import { isOpenAIChatModelId, openAIReasoningLevels } from "./openai-models.ts";
+import { isOpenAIChatModelId } from "./openai-models.ts";
+import { readModelDetails } from "./price-list.ts";
 
 export interface OpenAIProviderDiscoveryOptions {
     readonly provider: string;
@@ -170,7 +171,7 @@ export function normalizeOpenAIModels(
             return [];
         }
         const filtered = layers.includes("openai-models");
-        if (filtered && !isOpenAIChatModelId(entry.id)) {
+        if (filtered && !isOpenAIChatModelId(entry.id, readModelDetails(provider, entry.id))) {
             return [];
         }
         const contextWindow = positiveNumber(
@@ -186,7 +187,7 @@ export function normalizeOpenAIModels(
             label: typeof entry.name === "string" ? entry.name : modelNameFromId(entry.id),
             ...(typeof entry.description === "string" ? { description: entry.description } : {}),
             ...(contextWindow === undefined ? {} : { context_window: contextWindow }),
-            levels: filtered ? openAIReasoningLevels(entry.id) : [],
+            levels: [],
         }];
     });
     return {

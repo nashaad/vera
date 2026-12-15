@@ -157,7 +157,7 @@ test("A4 defaultPair selects the model and effort", async () => {
     }
 });
 
-test("A5 a new run on a Flash-shaped model starts on the model's default level", async () => {
+test("A5 a new run on a Flash-shaped model maps an unoffered saved level", async () => {
     const requests: ModelRequest[] = [];
     const vera = await scriptedVera(
         [answer("done", "deepseek", "deepseek-flash")],
@@ -168,13 +168,13 @@ test("A5 a new run on a Flash-shaped model starts on the model's default level",
                 provider: "deepseek",
                 model: "deepseek-flash",
                 // The saved default names a level this model does not offer.
-                reasoning_effort: "low",
+                reasoning_effort: "xhigh",
             },
         },
     );
     try {
         await vera.agent(basicDefinition()).run("review");
-        expect(requests[0]?.reasoningEffort).toBe("high");
+        expect(requests[0]?.reasoningEffort).toBe("max");
     } finally {
         await vera.close();
     }

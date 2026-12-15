@@ -158,14 +158,16 @@ describe("normalizeOpenRouterModels", () => {
         });
         const plain = normalizeOpenRouterModels({ data: [model()] });
 
-        // The order is the only thing that says which way is up, since level
-        // ids are provider words rather than a scale.
-        expect(reasoning.models[0]?.levels.map((level) => level.id))
-            .toEqual(["high", "medium", "low"]);
-        expect(reasoningObject.models[0]?.levels.map((level) => level.id))
-            .toEqual(["high", "medium", "low"]);
-        // Empty means no reasoning control at all, which is the truth here.
+        // Taking an effort without naming one is not an answer, so the levels
+        // stay unknown for stored details to fill in rather than a table to
+        // stand in for them.
+        expect(reasoning.models[0]?.levels).toEqual([]);
+        expect(reasoning.models[0]?.levels_known).toBeUndefined();
+        expect(reasoningObject.models[0]?.levels).toEqual([]);
+        expect(reasoningObject.models[0]?.levels_known).toBeUndefined();
+        // A row that takes no effort says so, which stored data may not override.
         expect(plain.models[0]?.levels).toEqual([]);
+        expect(plain.models[0]?.levels_known).toBe(true);
     });
 
     test("publishes the levels a model announces, ladder order", () => {
@@ -224,7 +226,7 @@ describe("normalizeOpenRouterModels", () => {
         expect(catalog.models[0]?.default_level).toBeUndefined();
     });
 
-    test("an effort-taking model that lists no efforts keeps the three", () => {
+    test("an effort-taking model that lists no efforts leaves them unstated", () => {
         const catalog = normalizeOpenRouterModels({
             data: [model({
                 supported_parameters: ["tools", "reasoning_effort"],
@@ -232,8 +234,10 @@ describe("normalizeOpenRouterModels", () => {
             })],
         });
 
-        expect(catalog.models[0]?.levels.map((level) => level.id))
-            .toEqual(["high", "medium", "low"]);
+        // It takes an effort and names none. That is an unknown, not a licence
+        // to hand it a documented ladder of its own.
+        expect(catalog.models[0]?.levels).toEqual([]);
+        expect(catalog.models[0]?.levels_known).toBeUndefined();
     });
 
     test("a model whose only effort is none gets no levels", () => {

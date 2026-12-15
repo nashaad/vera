@@ -5,7 +5,7 @@ import { providerCatalogsOf, type HostModelCatalogSettings } from "../../src/hos
 import { bg, BoxRenderable, fg, StyledText, TextRenderable, type MouseEvent, type RenderContext, type TextChunk } from "@opentui/core";
 
 import type { ModelReasoningEffort } from "../../src/model/types.ts";
-import type { SuggestedModel } from "../../src/model/supported-models.ts";
+import type { SuggestedModel } from "../../src/model/suggested-model.ts";
 import type { PooledModel } from "../../src/model/catalog-view.ts";
 import {
     isJobAssignmentId,

@@ -10,7 +10,6 @@ import type { AuthStorage } from "../../src/providers/auth-storage.ts";
 import { configuredProviders } from "../../src/providers/registry.ts";
 import {
     discoveredCodexModels,
-    discoveredDeepSeekModels,
     discoverOllamaModelCatalog,
     discoveredOllamaModels,
     discoverOmlxModelCatalog,
@@ -217,44 +216,6 @@ test("no stored Codex credential means no Codex models offered", () => {
     }
 });
 
-test("DeepSeek discovery publishes native models and levels after connection", () => {
-    const directory = mkdtempSync(join(tmpdir(), "vera-runtime-deepseek-"));
-    try {
-        const config = {
-            ...codexConfig,
-            provider: "openrouter",
-        } as VeraConfig;
-        const models = discoveredDeepSeekModels(config, {
-            cacheDir: directory,
-            authStorage: stubAuth("stored-deepseek-key"),
-        });
-
-        expect(models.map((model) => [model.model, model.label])).toEqual([
-            ["deepseek-v4-pro", "DeepSeek V4 Pro"],
-            ["deepseek-flash", "DeepSeek V4.1 Flash 1017"],
-        ]);
-        expect(availableModelsWithLevels(models, {
-            cacheDir: directory,
-        })).toEqual(expect.arrayContaining([
-            expect.objectContaining({
-                provider: "deepseek",
-                model: "deepseek-v4-pro",
-                levels: [
-                    { id: "max", label: "Max" },
-                    { id: "high", label: "High" },
-                    { id: "off", label: "Off" },
-                ],
-            }),
-        ]));
-        expect(discoveredDeepSeekModels(config, {
-            cacheDir: directory,
-            authStorage: stubAuth(undefined),
-        })).toEqual([]);
-    } finally {
-        rmSync(directory, { recursive: true, force: true });
-    }
-});
-
 const OLLAMA_SHOW: Record<string, Record<string, unknown>> = {
     "granite4.1:8b": {
         capabilities: ["completion", "tools"],
@@ -318,9 +279,9 @@ test("Ollama discovery records declared capabilities as catalog levels", async (
         expect([...availableReasoningEfforts("ollama", "qwen4:8b", {
             cacheDir: directory,
         })].sort()).toEqual(["high", "low", "max", "medium", "off"]);
-        expect([...availableReasoningEfforts("ollama", "ancient:7b", {
+        expect(availableReasoningEfforts("ollama", "ancient:7b", {
             cacheDir: directory,
-        })].sort()).toEqual(["high", "low", "max", "medium"]);
+        })).toEqual([]);
 
         const snapshot = readProviderCatalogSnapshot("ollama", {
             cacheDir: directory,
@@ -429,5 +390,202 @@ test("an offline Ollama daemon yields no models", async () => {
         })).toEqual([]);
     } finally {
         rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+const CEREBRAS_ONLY_CONFIG: VeraConfig = {
+    schema_version: 1,
+    provider: "cerebras",
+    model: "gpt-oss-120b",
+    approval_mode: "ask",
+    disabled_providers: configuredProviders(undefined)
+        .filter((provider) => provider.id !== "cerebras")
+        .map((provider) => provider.id),
+};
+
+const CEREBRAS_KEYED_AUTH = {
+    getCredential: (provider: string) => provider === "cerebras"
+        ? { type: "api_key" as const, key: "csk-test" }
+        : undefined,
+    setCredential: () => {},
+    deleteCredential: () => {},
+};
+
+const CEREBRAS_NO_AUTH = {
+    getCredential: () => undefined,
+    setCredential: () => {},
+    deleteCredential: () => {},
+};
+
+function fakeFetch(
+    handler: (input: string | URL | Request) => Promise<Response>,
+): typeof fetch {
+    return Object.assign(handler, { preconnect: () => {} });
+}
+
+function cerebrasListing(): Response {
+    return Response.json({
+        data: [{
+            id: "gpt-oss-120b",
+            name: "OpenAI GPT OSS",
+            limits: { max_context_length: 131_072 },
+        }],
+    });
+}
+
+function temporaryCacheDir(): string {
+    return mkdtempSync(join(tmpdir(), "vera-cerebras-refresh-"));
+}
+
+test("Cerebras refresh reads the listing name and context window", async () => {
+    const cacheDir = temporaryCacheDir();
+    try {
+        const listings = await refreshProviderCatalogListings(CEREBRAS_ONLY_CONFIG, {
+            cacheDir,
+            authStorage: CEREBRAS_KEYED_AUTH,
+            fetch: fakeFetch(async () => cerebrasListing()),
+        });
+        const cerebras = listings.find((entry) => entry.provider === "cerebras");
+
+        expect(cerebras?.rows).toEqual([{
+            provider: "cerebras",
+            model: "gpt-oss-120b",
+            label: "OpenAI GPT OSS",
+            description: "",
+            contextWindow: 131_072,
+        }]);
+    } finally {
+        rmSync(cacheDir, { recursive: true, force: true });
+    }
+});
+
+test("Cerebras refresh without a credential sends no request", async () => {
+    const cacheDir = temporaryCacheDir();
+    const previous = process.env.CEREBRAS_API_KEY;
+    delete process.env.CEREBRAS_API_KEY;
+    let requests = 0;
+    try {
+        const listings = await refreshProviderCatalogListings(CEREBRAS_ONLY_CONFIG, {
+            cacheDir,
+            authStorage: CEREBRAS_NO_AUTH,
+            fetch: fakeFetch(async () => {
+                requests += 1;
+                return cerebrasListing();
+            }),
+        });
+
+        expect(listings.find((entry) => entry.provider === "cerebras")?.outcome)
+            .toMatchObject({ provider: "cerebras", failure: "missing_credential" });
+        expect(requests).toBe(0);
+    } finally {
+        if (previous !== undefined) process.env.CEREBRAS_API_KEY = previous;
+        rmSync(cacheDir, { recursive: true, force: true });
+    }
+});
+
+test("a manual Cerebras refresh asks even with a listing saved", async () => {
+    const cacheDir = temporaryCacheDir();
+    let requests = 0;
+    const fetch = fakeFetch(async () => {
+        requests += 1;
+        return cerebrasListing();
+    });
+    try {
+        await refreshProviderCatalogListings(CEREBRAS_ONLY_CONFIG, {
+            cacheDir,
+            authStorage: CEREBRAS_KEYED_AUTH,
+            fetch,
+        });
+        await refreshProviderCatalogListings(CEREBRAS_ONLY_CONFIG, {
+            cacheDir,
+            authStorage: CEREBRAS_KEYED_AUTH,
+            fetch,
+        });
+
+        expect(requests).toBe(2);
+    } finally {
+        rmSync(cacheDir, { recursive: true, force: true });
+    }
+});
+
+test("a Cerebras env-referenced address stays out of logs and cache", async () => {
+    const cacheDir = temporaryCacheDir();
+    const name = "VERA_TEST_CEREBRAS_GENERAL_URL";
+    const previous = process.env[name];
+    const secret = "https://example.test/distinctive-crow-secret";
+    const logs: Record<string, unknown>[] = [];
+    let requests = 0;
+    process.env[name] = secret;
+    try {
+        const config: VeraConfig = {
+            ...CEREBRAS_ONLY_CONFIG,
+            provider_endpoints: { cerebras: `{env:${name}}` },
+        };
+        const fetch = fakeFetch(async (input) => {
+            requests += 1;
+            expect(String(input)).toContain(secret);
+            return Response.json({ data: [{ id: "crow" }] });
+        });
+        const refresh = () => refreshProviderCatalogListings(config, {
+            cacheDir,
+            authStorage: CEREBRAS_KEYED_AUTH,
+            log: (entry) => { logs.push(entry); },
+            fetch,
+        });
+        const listings = await refresh();
+        expect(listings.find((entry) => entry.provider === "cerebras")?.rows?.map((model) => model.model))
+            .toEqual(["crow"]);
+        const cache = readFileSync(join(cacheDir, "cerebras.json"), "utf8");
+        expect(cache).not.toContain(secret);
+        expect(cache).toContain(`{env:${name}}`);
+        delete process.env[name];
+        const unset = await refresh();
+        expect(unset.find((entry) => entry.provider === "cerebras")?.outcome.failure).toBeDefined();
+        expect(JSON.stringify(logs)).toContain("provider_endpoints.cerebras");
+        expect(JSON.stringify(logs)).toContain(name);
+        expect(JSON.stringify(logs)).not.toContain(secret);
+        expect(requests).toBe(1);
+    } finally {
+        if (previous === undefined) delete process.env[name];
+        else process.env[name] = previous;
+        rmSync(cacheDir, { recursive: true, force: true });
+    }
+});
+
+test("a Cerebras refresh from a changed env address keeps no old listing", async () => {
+    const cacheDir = temporaryCacheDir();
+    const name = "VERA_TEST_CEREBRAS_CHANGED_GENERAL_URL";
+    const previous = process.env[name];
+    let requests = 0;
+    let fail = false;
+    const fetch = fakeFetch(async () => {
+        requests += 1;
+        if (fail) return new Response("offline", { status: 503 });
+        return Response.json({ data: [{ id: requests === 1 ? "old-crow" : "new-crow" }] });
+    });
+    const config: VeraConfig = {
+        ...CEREBRAS_ONLY_CONFIG,
+        provider_endpoints: { cerebras: `{env:${name}}` },
+    };
+    const rows = async () => (await refreshProviderCatalogListings(config, {
+        cacheDir,
+        authStorage: CEREBRAS_KEYED_AUTH,
+        fetch,
+    })).find((entry) => entry.provider === "cerebras")?.rows?.map((model) => model.model) ?? [];
+    try {
+        process.env[name] = "https://reef.example/v1?token=old-treasure";
+        expect(await rows()).toEqual(["old-crow"]);
+        process.env[name] = "https://reef.example/v1?token=new-treasure";
+        fail = true;
+        expect(await rows()).toEqual([]);
+        fail = false;
+        expect(await rows()).toEqual(["new-crow"]);
+        const cache = readFileSync(join(cacheDir, "cerebras.json"), "utf8");
+        expect(cache).toContain(`{env:${name}}`);
+        expect(cache).not.toContain("treasure");
+    } finally {
+        if (previous === undefined) delete process.env[name];
+        else process.env[name] = previous;
+        rmSync(cacheDir, { recursive: true, force: true });
     }
 });

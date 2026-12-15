@@ -42,15 +42,14 @@ import {
 } from "../../user-facing-error.ts";
 import type { PermissionPreferenceStore } from "../../engine/permission-preferences.ts";
 import type { ModelFallbackPolicy } from "../../engine/recovery.ts";
+import { discoveredEffortIds } from "../../model/effort-levels.ts";
 import type { EffortPool } from "../../model/effort-pool.ts";
 import {
-    availableModels,
     budgetContextWindow,
     contextWindowForModel,
     effectiveContextWindow,
     isModelReasoningEffort,
     publishedReasoningLevels,
-    reasoningEffortForModel,
     type ModelSettingsPatch,
     type ModelTurnSettings,
 } from "../../engine/model-settings.ts";
@@ -109,7 +108,7 @@ import type {
     ModelReasoningEffort,
 } from "../../model/types.ts";
 import { emptyUsage } from "../../model/types.ts";
-import type { SuggestedModel } from "../../model/supported-models.ts";
+import type { SuggestedModel } from "../../model/suggested-model.ts";
 import {
     admittedEffortIds,
     availableModelsWithLevels,
@@ -282,17 +281,28 @@ export async function removePublishedBranchAttachments(
     await rmdir(publication.path).catch(() => {});
 }
 
+/** True when neither the pool nor the catalog sources say what levels the model offers. */
+export function effortLevelsUnknown(
+    provider: string,
+    model: string,
+    pooled: readonly PooledModel[],
+    catalog: EffectiveCatalogOptions,
+): boolean {
+    return !pooled.some((entry) =>
+        entry.provider === provider && entry.model === model && entry.available)
+        && discoveredEffortIds(provider, model, catalog) === undefined;
+}
+
+/** Drops the effort only when the model's levels are known to be none; unknown levels keep it. */
 export function supportedModelSettings(
     settings: ModelTurnSettings,
     catalog: EffectiveCatalogOptions = {},
 ): ModelTurnSettings {
-    const effort = reasoningEffortForModel(
-        settings.provider,
-        settings.model,
-        settings.reasoningEffort,
-        catalog,
-    );
-    if (effort === settings.reasoningEffort) {
+    if (settings.reasoningEffort === undefined || settings.provider === undefined) {
+        return settings;
+    }
+    const levels = discoveredEffortIds(settings.provider, settings.model, catalog);
+    if (levels === undefined || levels.length > 0) {
         return settings;
     }
     const { reasoningEffort: _dropped, ...supported } = settings;
@@ -303,7 +313,7 @@ export function settingsForClient(
     settings: ModelTurnSettings,
     provider: string,
     catalog: EffectiveCatalogOptions = {},
-    models: readonly SuggestedModel[] = availableModels(),
+    models: readonly SuggestedModel[] = [],
     pooled: readonly PooledModel[] = [],
     subagentDefault?: SubagentModelDefault,
     requestedReasoningEffort?: ModelReasoningEffort,
@@ -340,8 +350,10 @@ export function settingsForClient(
         ...(repoRoot === undefined ? {} : { repoRoot }),
     });
     const admitted = admittedAsked.filter((level) => efforts.includes(level));
-    const served = admitted.length > 0 && reasoningEffort !== undefined
-        && admittedAsked.includes(reasoningEffort);
+    const levelsUnknown = effortLevelsUnknown(provider, settings.model, pooled, catalog);
+    const served = reasoningEffort !== undefined
+        && (levelsUnknown
+            || (admitted.length > 0 && admittedAsked.includes(reasoningEffort)));
     const available = availableModelsWithLevels(models, {
         ...catalog,
         ...(repoRoot === undefined ? {} : { repoRoot }),

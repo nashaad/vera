@@ -1,5 +1,4 @@
 import type { ModelPricing } from "./catalog-shape.ts";
-import { estimateDeepSeekUsd } from "./deepseek-pricing.ts";
 import type { ModelUsage } from "./types.ts";
 
 export interface CallPrice {
@@ -7,32 +6,13 @@ export interface CallPrice {
     readonly usd: number;
 }
 
-export interface PriceableCall {
-    readonly provider: string;
-    readonly model: string;
-    readonly timestamp: string;
-    readonly usage: ModelUsage;
-}
-
-type RateEstimator = (model: string, timestamp: string, usage: ModelUsage) => number | undefined;
-
-/** Providers whose rates depend on the time of the call, which a price list cannot express. */
-const OWN_RATES: ReadonlyMap<string, RateEstimator> = new Map([
-    ["deepseek", estimateDeepSeekUsd],
-]);
-
-/** The price of one model call: its reported cost, else an estimate from known rates. */
+/** The price of one model call: its reported cost, else an estimate from the listed rate. */
 export function priceModelCall(
-    call: PriceableCall,
+    usage: ModelUsage,
     listed: ModelPricing | undefined,
 ): CallPrice {
-    const { usage } = call;
     if (typeof usage.cost === "number" && Number.isFinite(usage.cost)) {
         return { kind: "reported", usd: usage.cost };
-    }
-    const ownRate = OWN_RATES.get(call.provider)?.(call.model, call.timestamp, usage);
-    if (ownRate !== undefined) {
-        return { kind: "estimated", usd: ownRate };
     }
     if (listed !== undefined) {
         return { kind: "estimated", usd: estimateUsd(usage, listed) };

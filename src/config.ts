@@ -162,6 +162,10 @@ export interface VeraCustomProviderConfig {
     readonly thinking?: VeraAnthropicThinkingMode;
     /** Replaces the cache behavior the protocol implies. */
     readonly cache?: ProviderCacheDefinition;
+    /** The name shown for the provider. Absent shows its id. */
+    readonly label?: string;
+    /** The models.dev provider whose model details and prices apply. */
+    readonly model_source?: string;
 }
 
 export interface VeraModelFallbackConfig {
@@ -1930,6 +1934,18 @@ function parseCustomProviders(
                 expectedValue("an environment variable name", raw.api_key_env),
             );
         }
+        if (raw.label !== undefined && (typeof raw.label !== "string" || raw.label.trim().length === 0 || raw.label.length > 80)) {
+            return configProblem(
+                `providers.${id}.label`,
+                expectedValue("a name of 1 to 80 characters", raw.label),
+            );
+        }
+        if (raw.model_source !== undefined && (typeof raw.model_source !== "string" || !isSafeProviderId(raw.model_source))) {
+            return configProblem(
+                `providers.${id}.model_source`,
+                expectedValue("a models.dev provider id", raw.model_source),
+            );
+        }
         if (raw.images !== undefined && typeof raw.images !== "boolean") {
             return configProblem(
                 `providers.${id}.images`,
@@ -1985,6 +2001,8 @@ function parseCustomProviders(
                 ? {}
                 : { thinking: raw.thinking as VeraAnthropicThinkingMode }),
             ...(cache === undefined ? {} : { cache }),
+            ...(typeof raw.label === "string" ? { label: raw.label.trim() } : {}),
+            ...(typeof raw.model_source === "string" ? { model_source: raw.model_source } : {}),
         };
     }
     return parsed;
