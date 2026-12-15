@@ -187,3 +187,20 @@ test("scrollToLine clamps to the document and openFind shows the search panel", 
 
     editor.destroy();
 });
+
+test("mounting again adds no style rules to the document", async () => {
+    const { mountCodeEditor } = await import("./mount");
+    const cssLength = () => Array.from(window.document.querySelectorAll("style"), (style) => style.textContent ?? "").join("").length
+        + (window.document.adoptedStyleSheets ?? []).reduce((total, sheet) => total + sheet.cssRules.length, 0);
+    const mountOnce = () => {
+        const parent = host();
+        mountCodeEditor(parent, { path: "a.txt", text: "a", wordWrap: false, tabSize: 2 }).destroy();
+        parent.remove();
+    };
+
+    mountOnce();
+    const after = cssLength();
+    mountOnce();
+    expect(after).toBeGreaterThan(0);
+    expect(cssLength()).toBe(after);
+});

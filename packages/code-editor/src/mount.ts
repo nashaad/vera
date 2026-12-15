@@ -1,4 +1,4 @@
-import { Compartment, EditorSelection, EditorState, Transaction, type Extension, type Range } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, Transaction, type Range } from "@codemirror/state";
 import {
     Decoration,
     EditorView,
@@ -132,17 +132,16 @@ function fileName(path: string): string {
     return path.split(/[\\/]/).pop() ?? path;
 }
 
-function editorTheme(): Extension {
-    return EditorView.theme({
-        "&": {
-            height: "100%",
-            backgroundColor: "var(--vera-surface, light-dark(#ffffff, #1e1e24))",
-            color: "var(--vera-text, light-dark(#1f2328, #e6e3dd))",
-        },
-        "&.cm-focused": { outline: "none" },
-        ".cm-scroller": { overflow: "auto", fontFamily: "var(--vera-font-code, ui-monospace, Menlo, monospace)" },
-    });
-}
+// Built once: each EditorView.theme() call adds CSS rules to the document that are never removed.
+const editorTheme = EditorView.theme({
+    "&": {
+        height: "100%",
+        backgroundColor: "var(--vera-surface, light-dark(#ffffff, #1e1e24))",
+        color: "var(--vera-text, light-dark(#1f2328, #e6e3dd))",
+    },
+    "&.cm-focused": { outline: "none" },
+    ".cm-scroller": { overflow: "auto", fontFamily: "var(--vera-font-code, ui-monospace, Menlo, monospace)" },
+});
 
 export function mountCodeEditor(parent: HTMLElement, options: CodeEditorMountOptions): CodeEditorHandle {
     const languageCompartment = new Compartment();
@@ -200,7 +199,7 @@ export function mountCodeEditor(parent: HTMLElement, options: CodeEditorMountOpt
                     autocorrect: "off",
                     autocapitalize: "off",
                 }),
-                editorTheme(),
+                editorTheme,
                 updateListener,
             ],
         }),
