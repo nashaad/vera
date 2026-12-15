@@ -55,6 +55,7 @@ test("a simple command parses into literal words", () => {
     expect(script.commands).toEqual([{
         kind: "command",
         words: ["git", "commit", "-m", "test"],
+        written: ["git", "commit", "-m", "test"].map((word) => ({ source: word, value: word })),
         redirects: [],
         hasNonLiteralWords: false,
     }]);

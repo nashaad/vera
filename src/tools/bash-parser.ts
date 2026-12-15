@@ -6,6 +6,7 @@ import { isCompiledRelease } from "../release/runtime-path.ts";
 export type BashRedirectOperator =
     | ">"
     | ">>"
+    | ">|"
     | "<"
     | "<<"
     | "<<<"
@@ -21,9 +22,17 @@ export interface BashRedirect {
     readonly target?: string;
 }
 
+export interface BashWord {
+    readonly source: string;
+    // Absent when the shell decides the value.
+    readonly value?: string;
+}
+
 export interface BashCommand {
     readonly kind: "command";
     readonly words: readonly string[];
+    // The name and every argument as written, including those `words` drops.
+    readonly written: readonly BashWord[];
     readonly redirects: readonly BashRedirect[];
     readonly hasNonLiteralWords: boolean;
     // Index in `words` where the first non-literal word sat. `words` drops
@@ -67,7 +76,19 @@ export type BashStatement =
     | BashLoop
     | BashUnknown;
 
+export interface BashAssignment {
+    readonly name: string;
+    // True when it sits before a command and so lasts only for that command.
+    readonly prefix: boolean;
+    readonly literal: boolean;
+    // A `for` loop variable; it is set to each word in turn.
+    readonly loop?: true;
+}
+
 export interface ParsedBashScript {
+    readonly assignments: readonly BashAssignment[];
+    // A declaration, unset or function definition appears somewhere.
+    readonly declares: boolean;
     readonly statements: readonly BashStatement[];
     readonly commands: readonly BashCommand[];
     readonly substitutions: readonly string[];
@@ -76,6 +97,7 @@ export interface ParsedBashScript {
 const REDIRECT_OPERATORS = new Set<string>([
     ">",
     ">>",
+    ">|",
     "<",
     "<<",
     "<<<",
@@ -125,7 +147,7 @@ export function parseBashScript(source: string): ParsedBashScript {
     const tree = resolvedParser.parse(source);
     const root = tree?.rootNode;
     if (root === undefined || root === null) {
-        return { statements: [], commands: [], substitutions: [] };
+        return { statements: [], commands: [], substitutions: [], assignments: [], declares: false };
     }
 
     const statements = convertSequence(root);
@@ -135,7 +157,7 @@ export function parseBashScript(source: string): ParsedBashScript {
     }
     const substitutions = collectSubstitutions(root);
 
-    return { statements, commands, substitutions };
+    return { statements, commands, substitutions, ...collectShellState(root) };
 }
 
 function namedChildrenOf(node: SyntaxNode): SyntaxNode[] {
@@ -173,36 +195,64 @@ function convertStatement(node: SyntaxNode): BashStatement {
 }
 
 function convertCommand(node: SyntaxNode): BashCommand {
-    const words: string[] = [];
-    let firstNonLiteralIndex: number | undefined;
+    const redirects: BashRedirect[] = [];
+    const words: SyntaxNode[] = [];
+    let herestring = false;
     for (const child of namedChildrenOf(node)) {
-        if (child.type === "command_name") {
-            const nameWord = child.namedChild(0);
-            const name = nameWord === null ? undefined : literalWord(nameWord);
-            if (name === undefined) {
-                firstNonLiteralIndex ??= words.length;
-            } else {
-                words.push(name);
-            }
-            continue;
-        }
         if (child.type === "variable_assignment") {
             continue;
         }
-        const word = literalWord(child);
-        if (word === undefined) {
-            firstNonLiteralIndex ??= words.length;
-            continue;
+        if (child.type === "file_redirect") {
+            redirects.push(convertRedirect(child));
+            words.push(...fieldChildrenOf(child, "destination").slice(1));
+        } else if (child.type === "herestring_redirect") {
+            herestring = true;
+        } else {
+            const name = child.type === "command_name" ? child.namedChild(0) : null;
+            words.push(name ?? child);
         }
-        if (word.length > 0) {
-            words.push(word);
+    }
+    const command = withWords({
+        kind: "command",
+        words: [],
+        written: [],
+        redirects,
+        hasNonLiteralWords: false,
+    }, words);
+    return herestring
+        ? {
+            ...command,
+            hasNonLiteralWords: true,
+            firstNonLiteralIndex: command.firstNonLiteralIndex ?? command.words.length,
+        }
+        : command;
+}
+
+function withWords(
+    command: BashCommand,
+    nodes: readonly SyntaxNode[],
+): BashCommand {
+    if (nodes.length === 0) {
+        return command;
+    }
+    const words = [...command.words];
+    const written = [...command.written];
+    let { hasNonLiteralWords, firstNonLiteralIndex } = command;
+    for (const node of nodes) {
+        const value = literalWord(node);
+        written.push({ source: node.text, ...(value === undefined ? {} : { value }) });
+        if (value === undefined) {
+            hasNonLiteralWords = true;
+            firstNonLiteralIndex ??= words.length;
+        } else if (value.length > 0) {
+            words.push(value);
         }
     }
     return {
-        kind: "command",
+        ...command,
         words,
-        redirects: [],
-        hasNonLiteralWords: firstNonLiteralIndex !== undefined,
+        written,
+        hasNonLiteralWords,
         ...(firstNonLiteralIndex === undefined ? {} : { firstNonLiteralIndex }),
     };
 }
@@ -259,7 +309,7 @@ function inBackground(statement: BashStatement): BashStatement {
 
 function literalWord(node: SyntaxNode): string | undefined {
     if (node.type === "word" || node.type === "number") {
-        return node.text;
+        return node.text.replace(/\\([\s\S])/g, (_, next: string) => next === "\n" ? "" : next);
     }
     if (node.type === "raw_string") {
         return node.text.slice(1, -1);
@@ -274,61 +324,119 @@ function literalWord(node: SyntaxNode): string | undefined {
         }
         text += child.text;
     }
-    return text;
+    // Inside double quotes a backslash escapes only these.
+    return text.replace(/\\([$`"\\\n])/g, (_, next: string) => next === "\n" ? "" : next);
 }
 
 function convertRedirectedStatement(node: SyntaxNode): BashStatement {
+    const unknown: BashUnknown = { kind: "unknown", text: node.text };
     const body = node.childForFieldName("body");
-    const base = body === null
-        ? { kind: "unknown" as const, text: node.text }
-        : convertStatement(body);
-    const redirects = fieldChildrenOf(node, "redirect").map(convertRedirect);
-    return attachRedirects(base, redirects)
-        ?? { kind: "unknown", text: node.text };
+    let statement: BashStatement = body === null ? unknown : convertStatement(body);
+    for (const redirect of fieldChildrenOf(node, "redirect")) {
+        const attached = redirect.type === "heredoc_redirect"
+            ? attachHeredoc(statement, redirect)
+            : attachRedirects(
+                statement,
+                [convertRedirect(redirect)],
+                fieldChildrenOf(redirect, "destination").slice(1),
+            );
+        if (attached === undefined) {
+            return unknown;
+        }
+        statement = attached;
+    }
+    return statement;
 }
 
+// The grammar puts the rest of the opening line under the here-document:
+// further redirects, arguments, and any pipeline or chain.
+function attachHeredoc(
+    statement: BashStatement,
+    node: SyntaxNode,
+): BashStatement | undefined {
+    const parts = namedChildrenOf(node).filter((child) =>
+        !child.type.startsWith("heredoc_")
+    );
+    if (parts.some((child) => child.type === "ERROR" || child.hasError)) {
+        return undefined;
+    }
+    const files = parts.filter((child) => child.type === "file_redirect");
+    let result = attachRedirects(
+        statement,
+        [{ operator: "<<" }, ...files.map(convertRedirect)],
+        [
+            ...fieldChildrenOf(node, "argument"),
+            ...files.flatMap((file) => fieldChildrenOf(file, "destination").slice(1)),
+        ],
+    );
+    const pipeline = parts.find((child) => child.type === "pipeline");
+    if (result !== undefined && pipeline !== undefined) {
+        result = {
+            kind: "pipeline",
+            stages: [result, ...namedChildrenOf(pipeline).map(convertStatement)],
+        };
+    }
+    const right = node.childForFieldName("right");
+    const operator = childrenOf(node).find((child) =>
+        !child.isNamed && CHAIN_OPERATORS.has(child.type)
+    );
+    if (result !== undefined && right !== null) {
+        if (operator === undefined) {
+            return undefined;
+        }
+        result = {
+            kind: "chain",
+            operator: operator.type as BashChainOperator,
+            left: result,
+            right: convertStatement(right),
+        };
+    }
+    return result;
+}
+
+// `args` are words the grammar read as part of a redirect.
 function attachRedirects(
     statement: BashStatement,
     redirects: readonly BashRedirect[],
+    args: readonly SyntaxNode[],
 ): BashStatement | undefined {
     if (statement.kind === "command") {
-        return { ...statement, redirects: [...statement.redirects, ...redirects] };
+        return withWords(
+            { ...statement, redirects: [...statement.redirects, ...redirects] },
+            args,
+        );
     }
     if (statement.kind === "pipeline") {
-        const stages = replaceLast(statement.stages, redirects);
-        return stages === undefined ? undefined : { ...statement, stages };
+        const last = statement.stages.at(-1);
+        const replacement = last === undefined
+            ? undefined
+            : attachRedirects(last, redirects, args);
+        return replacement === undefined
+            ? undefined
+            : { ...statement, stages: [...statement.stages.slice(0, -1), replacement] };
     }
     if (statement.kind === "chain") {
-        const right = attachRedirects(statement.right, redirects);
+        const right = attachRedirects(statement.right, redirects, args);
         return right === undefined ? undefined : { ...statement, right };
     }
     return undefined;
 }
 
-function replaceLast(
-    stages: readonly BashStatement[],
-    redirects: readonly BashRedirect[],
-): BashStatement[] | undefined {
-    const last = stages.at(-1);
-    if (last === undefined) {
-        return undefined;
-    }
-    const replacement = attachRedirects(last, redirects);
-    return replacement === undefined
-        ? undefined
-        : [...stages.slice(0, -1), replacement];
-}
-
 function convertRedirect(node: SyntaxNode): BashRedirect {
     const descriptor = node.childForFieldName("descriptor");
     const destination = node.childForFieldName("destination");
+    const fileDescriptor = descriptor === null ? {} : { fileDescriptor: descriptor.text };
+    // `<>` and the like parse as an error; read them as a write to anywhere.
+    if (childrenOf(node).some((child) => child.type === "ERROR")) {
+        return { ...fileDescriptor, operator: ">" };
+    }
     const operatorNode = childrenOf(node).find((child) =>
         !child.isNamed && REDIRECT_OPERATORS.has(child.type)
     );
     const operator = (operatorNode?.type ?? "unknown") as BashRedirectOperator;
     const target = destination === null ? undefined : literalWord(destination);
     return {
-        ...(descriptor === null ? {} : { fileDescriptor: descriptor.text }),
+        ...fileDescriptor,
         operator,
         ...(target === undefined ? {} : { target }),
     };
@@ -398,9 +506,54 @@ function collectSubstitutions(root: SyntaxNode): string[] {
             if (inner !== null) {
                 substitutions.push(inner.text);
             }
+        } else if (node.type === "expansion" || isExpandingHeredoc(node)) {
+            // The grammar leaves backticks here as plain text.
+            substitutions.push(...backtickBodies(node.text));
         }
     });
     return substitutions;
+}
+
+function collectShellState(
+    root: SyntaxNode,
+): Pick<ParsedBashScript, "assignments" | "declares"> {
+    const assignments: BashAssignment[] = [];
+    let declares = false;
+    walk(root, (node) => {
+        if (
+            node.type === "declaration_command"
+            || node.type === "unset_command"
+            || node.type === "function_definition"
+        ) {
+            declares = true;
+        } else if (node.type === "variable_assignment") {
+            const value = node.childForFieldName("value");
+            assignments.push({
+                name: node.childForFieldName("name")?.text ?? "",
+                prefix: node.parent?.type === "command",
+                literal: value === null || literalWord(value) !== undefined,
+            });
+        } else if (node.type === "for_statement") {
+            const name = node.childForFieldName("variable")?.text ?? "";
+            assignments.push({ name, prefix: false, literal: false, loop: true });
+        }
+    });
+    return { assignments, declares };
+}
+
+function isExpandingHeredoc(node: SyntaxNode): boolean {
+    if (node.type !== "heredoc_body") {
+        return false;
+    }
+    const start = node.parent === null
+        ? undefined
+        : namedChildrenOf(node.parent).find((child) => child.type === "heredoc_start");
+    return start !== undefined && !/['"\\]/.test(start.text);
+}
+
+function backtickBodies(text: string): string[] {
+    return [...text.matchAll(/\\[\s\S]|`((?:\\[\s\S]|[^`\\])*)`/g)]
+        .flatMap((match) => match[1] === undefined ? [] : [match[1]]);
 }
 
 function walk(node: SyntaxNode, visit: (node: SyntaxNode) => void): void {

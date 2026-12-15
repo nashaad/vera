@@ -168,6 +168,9 @@ export function applyPermissionPreference(
     if (decision.outcome !== "ask" && decision.outcome !== "review") {
         return decision;
     }
+    if (decision.action.reusable === false) {
+        return decision;
+    }
     const preference = preferences.find((candidate) =>
         !isBroadUnknownBashPredicate(candidate.when)
         && permissionPredicateMatches(candidate.when, decision.action)
