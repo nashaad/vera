@@ -51,7 +51,8 @@ export interface DraftFrame extends HTMLIFrameElement {
     draftNote?: {
         id?: string;
         text: string;
-        ensure(): Promise<void>;
+        // Pass keep to create the note even while it is still blank.
+        ensure(keep?: boolean): Promise<void>;
     };
 }
 

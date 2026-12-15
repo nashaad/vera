@@ -81,7 +81,7 @@ test("all Notes request names remain registered and routable", async () => {
     const extension = activateAt(root);
     const runtime = openNotes(root);
     const names = [
-        "image-lookup", "export-meta", "export-chunk", "export-close",
+        "image-lookup", "image-upload", "export-meta", "export-chunk", "export-close",
         "library", "discover", "list", "read", "read-page", "find", "head", "changes", "save", "create", "patch", "rename", "delete", "trash", "resolve-link",
         "backlinks", "broken-links", "block-id", "restore-block", "history", "revision", "restore",
         "conflicts", "resolve", "endpoint", "view",

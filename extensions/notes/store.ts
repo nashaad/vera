@@ -18,6 +18,7 @@ import { trashItem, type TrashKind } from "./trash.ts";
 import { countTitles, indexSource, indexTitle, listBrokenLinks, pruneDeletedIds, refreshTitle, resolveTitle } from "./store/refs.ts";
 import { IMAGE_RETENTION_MS, noteBytes } from "./limits.ts";
 import { closeImageStatements, syncImageLinks } from "./image-links.ts";
+import { attachImage, imageItemForHash, type AttachedItem } from "./image-attach.ts";
 import { readLiveChanges } from "./live.ts";
 import {
     FIND_DEFAULT_LIMIT,
@@ -333,6 +334,19 @@ export class NotesStore {
              JOIN image_items i ON i.doc = l.doc AND i.id = l.item
              WHERE l.doc = ? AND l.path = ? AND l.unlinked_at IS NULL`,
         ).get(id, path) ?? undefined;
+    }
+
+    imageItemForHash(id: string, hash: string): AttachedItem | undefined {
+        requireNote(this.database, id);
+        return imageItemForHash(this.database, id, hash);
+    }
+
+    attachImage(input: { id: string; item: AttachedItem; reused: boolean; ext: string; now?: number }): string {
+        const attach = this.database.transaction(() => {
+            requireNote(this.database, input.id);
+            return attachImage(this.database, { doc: input.id, item: input.item, reused: input.reused, ext: input.ext, now: input.now ?? Date.now() });
+        });
+        return attach.immediate();
     }
 
     hasImageItem(item: string): boolean {

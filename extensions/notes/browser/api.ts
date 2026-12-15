@@ -1,4 +1,6 @@
 import type { BrokenLinkCursor, BrokenLinkPage, ConflictChoice, DiscoveryNote, NoteConflict, NoteConflictUpdate, NoteCreateResult, NoteCursor, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, ResolveConflictResult, SaveNoteResult } from "../types.ts";
+// The note editor frame posts this channel to the Notes page when Full width changes.
+export const NOTE_WIDTH_CHANNEL = "vera-notes-width-v1";
 export const OFFLINE_MESSAGE = "Offline. Changes are kept here and saved when Vera is back.";
 
 export class NotesOfflineError extends Error {
@@ -95,6 +97,17 @@ export class NotesApi {
         if (!response.ok) throw new Error("could not save the Notes view");
     }
 
+    async noteWidthFull(): Promise<boolean> {
+        const response = await fetch(`${this.prefix}note-width`);
+        if (!response.ok) return false;
+        return (await response.json() as { fullWidth?: unknown }).fullWidth === true;
+    }
+
+    async setNoteWidthFull(fullWidth: boolean): Promise<void> {
+        const response = await fetch(`${this.prefix}note-width`, { method: "POST", body: JSON.stringify({ fullWidth }) });
+        if (!response.ok) throw new Error("could not save the note width");
+    }
+
     create(title = "Untitled note", text = ""): Promise<NoteCreateResult> {
         return this.request("create", { title, text }, true);
     }
@@ -140,6 +153,11 @@ export class NotesApi {
 
     imageUrl(id: string, path: string, version: number): string {
         return `${this.prefix}image?${new URLSearchParams({ doc: id, path, version: String(version) })}`;
+    }
+
+    async uploadImage(id: string, image: Blob): Promise<{ path: string }> {
+        const response = await fetch(`${this.prefix}image-upload?${new URLSearchParams({ doc: id })}`, { method: "POST", body: image });
+        return await this.check(response, "image-upload") as { path: string };
     }
 
     editorUrl(id: string): string {
