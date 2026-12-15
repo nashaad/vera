@@ -185,7 +185,7 @@ When Discover is on in Settings > Show, first run also offers a step that choose
 Choose Connect a provider on Home, or Configure providers from Ctrl+P, then Add provider.
 Enter the provider name, endpoint, and API key. Known API providers prefill the endpoint; custom endpoints also expose protocol and credential choices. Typing in the provider step also searches the models.dev provider list, up to 20 matches with their hosts; choosing one opens the key step with its endpoint filled in and saves it as a custom provider.
 A key saved in Vera takes precedence over the provider's environment variable; in the window, Replace on Provided by the environment asks for one.
-OpenAI connects with an API key from platform.openai.com; Vera keeps its chat models and sends requests through the Responses API.
+OpenAI connects with an API key from platform.openai.com; Vera keeps the models models.dev describes as chat models, hides ids models.dev does not list, and sends requests through the Responses API.
 Save reads the provider's catalog and keeps the model ids it returns; display names, effort levels and context come from that listing or the stored model details Vera refreshes, and it says when a key checked against the models endpoint works; it does not verify, assign, or select a model.
 A failed save names the cause and preserves the input. Endpoints must use HTTP or HTTPS.
 Open Switch model, type to search the connected models, then press Enter on one to open a conversation.

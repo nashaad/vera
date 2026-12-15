@@ -64,9 +64,10 @@ model step offers the curated picks available from DeepSeek. You can also
 search its catalog.
 
 OpenAI connects with an API key from platform.openai.com. Vera reads its models
-endpoint and keeps the chat models, so speech, transcription, image, video,
-embedding, moderation, realtime, legacy completion, and search models do not
-appear. Requests use the Responses API, which carries
+endpoint and keeps the models that models.dev describes as chat models, so
+speech, transcription, image, embedding and similar models do not appear. A
+model models.dev does not list yet appears after it is listed there and the
+catalog is refreshed. Requests use the Responses API, which carries
 tools and reasoning together.
 
 Endpoints can use HTTP or HTTPS. Connecting a provider makes its catalog
