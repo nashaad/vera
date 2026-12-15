@@ -183,3 +183,33 @@ test("pins keep the order they were pinned in and carry the opening text of a no
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test("discovery reports pinned notes and folders and resolves a note's folder path", () => {
+    const dir = mkdtempSync(join(tmpdir(), "notes-discovery-pins-"));
+    const store = NotesStore.open(join(dir, "notes.db"));
+    try {
+        const outer = store.library({ action: "createFolder", title: "Projects" }) as { id: string };
+        const inner = store.library({ action: "createFolder", folder: outer.id, title: "Reef" }) as { id: string };
+        const note = store.create({ title: "Reef survey", text: "Clay.", author: "person" });
+        const loose = store.create({ title: "Loose", text: "Crow.", author: "person" });
+        store.library({ action: "moveNote", id: note.id, folder: inner.id });
+        store.library({ action: "pin", id: note.id, kind: "note", title: note.title, value: note.id });
+        store.library({ action: "pin", id: outer.id, kind: "folder", title: "Projects", value: outer.id });
+        expect(store.library({ action: "folders", folder: null, pinned: true })).toEqual([
+            { id: outer.id, title: "Projects", hasChildren: true, pinned: true },
+        ]);
+        expect(store.library({ action: "entries", folder: null, pinned: true })).toEqual([
+            { id: outer.id, title: "Projects", kind: "folder", hasChildren: true, pinned: true },
+            { id: loose.id, title: "Loose", kind: "note", hasChildren: false, pinned: false },
+        ]);
+        expect((store.discover({ folder: inner.id, pinned: true }).notes[0] as { pinned?: boolean }).pinned).toBe(true);
+        expect(store.library({ action: "notePath", id: note.id })).toEqual([
+            { id: outer.id, title: "Projects", parent: null },
+            { id: inner.id, title: "Reef", parent: outer.id },
+        ]);
+        expect(store.library({ action: "notePath", id: loose.id })).toEqual([]);
+    } finally {
+        store.close();
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

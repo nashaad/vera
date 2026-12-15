@@ -232,7 +232,11 @@ export async function attachAgent(
             : { maxLineBytes: options.maxLineBytes }),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
+    // The signal also bounds the handshake: aborting closes the connection so its receive fails.
+    const abortHandshake = (): void => connection.close();
+    options.signal?.addEventListener("abort", abortHandshake, { once: true });
     try {
+        options.signal?.throwIfAborted();
         await connection.send({
             type: "attach",
             agent_id: options.agentId,
@@ -313,6 +317,8 @@ export async function attachAgent(
     } catch (error) {
         connection.close();
         throw error;
+    } finally {
+        options.signal?.removeEventListener("abort", abortHandshake);
     }
 }
 

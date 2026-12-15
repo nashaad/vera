@@ -28,15 +28,13 @@ export interface ApprovalPillProps {
     readonly refused: string | undefined;
     readonly send: (line: string) => void;
     readonly enabled: boolean;
-    readonly running: boolean;
     readonly onDefaultSaved?: () => void;
 }
 
 const REFUSED = "Vera refused that change.";
-const PENDING = "The change applies when the running turn ends.";
 
 // The approval mode of one session, with the menu that changes it and what it has allowed.
-export function ApprovalPill({ approval, refused, send, enabled, running, onDefaultSaved }: ApprovalPillProps) {
+export function ApprovalPill({ approval, refused, send, enabled, onDefaultSaved }: ApprovalPillProps) {
     const [open, setOpen] = useState(false);
     const [sentId, setSentId] = useState<string | undefined>(undefined);
     const root = useRef<HTMLDivElement>(null);
@@ -56,7 +54,6 @@ export function ApprovalPill({ approval, refused, send, enabled, running, onDefa
     const placed = usePopoverPlacement(open, root);
 
     const wasRefused = sentId !== undefined && refused === sentId;
-    const waiting = running && approval?.pending === true && approval.requestId === sentId;
     const disabled = !enabled || approval === undefined;
 
     // A mode change closes the menu; removing a permission leaves it open so several can be removed.
@@ -86,11 +83,9 @@ export function ApprovalPill({ approval, refused, send, enabled, running, onDefa
     const label = approval === undefined ? "Approvals" : modeLabel(approval.mode);
     const hint = wasRefused
         ? REFUSED
-        : waiting
-            ? PENDING
-            : approval === undefined
-                ? "The session has not reported its approval mode yet"
-                : "Choose how tool calls are approved";
+        : approval === undefined
+            ? "The session has not reported its approval mode yet"
+            : "Choose how tool calls are approved";
 
     return (
         <div className="approval-picker" ref={root}>
@@ -106,7 +101,6 @@ export function ApprovalPill({ approval, refused, send, enabled, running, onDefa
             >
                 <HandIcon className="pill-icon" />
                 <span className="pill-label">{label}</span>
-                {waiting ? <span className="pill-sub">after this turn</span> : null}
             </button>
             {open && approval !== undefined ? (
                 <ApprovalMenu style={placed} choices={modeChoices(offeredModeOptions(approval.modes, fullAccess, approval.mode), approval.mode, (mode) => dispatch("mode", (id) => sessionModeCommand(id, mode), true))}>

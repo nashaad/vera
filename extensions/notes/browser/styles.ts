@@ -37,6 +37,7 @@ export function installStyle(): void {
         .notes-paging { justify-content: space-between; margin-top: calc(var(--vera-space) * 2); flex-wrap: wrap; }
         .notes-tab-editor { flex: 1; width: 100%; min-height: 0; border: 0; }
         .notes-page input.notes-title { flex: none; box-sizing: border-box; width: 100%; max-width: 740px; margin: 0 auto; padding: calc(var(--vera-space) * 4) 32px 0; border: 0; outline: none; background: transparent; color: var(--vera-text); font: 600 calc(var(--vera-font-size) * 2) / 1.3 var(--vera-font-family, system-ui); }
+        .notes-full-width .notes-page input.notes-title { max-width: none; padding-left: 32px; padding-right: 32px; }
         .notes-editor { display: flex; flex-direction: column; container-type: inline-size; min-width: 0; min-height: 0; border: thin solid var(--vera-border); border-radius: var(--vera-radius-lg); background: var(--vera-surface-panel); }
         .notes-menu { position: relative; flex: none; }
         .notes-menu-popup, .notes-context-menu { z-index: 10; box-sizing: border-box; min-width: min(calc(100vw - var(--vera-space) * 4), calc(var(--vera-space) * 50)); width: max-content; max-width: calc(100vw - var(--vera-space) * 4); max-height: 100vh; overflow: auto; padding: calc(var(--vera-space) * 1.5); border: thin solid var(--vera-border); border-radius: var(--vera-radius-lg); background: var(--vera-surface-menu); box-shadow: var(--vera-shadow); }

@@ -14,6 +14,7 @@ export interface Entry {
     readonly title: string;
     readonly kind: EntryKind;
     readonly hasChildren?: boolean;
+    readonly pinned?: boolean;
 }
 
 export interface FolderRecord {
@@ -69,6 +70,7 @@ export interface Row {
     readonly kind: EntryKind;
     readonly parent: string;
     readonly hasChildren?: boolean;
+    readonly pinned?: boolean;
     readonly snippet?: string;
     readonly path?: string;
 }

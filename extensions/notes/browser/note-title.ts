@@ -17,6 +17,12 @@ export class NoteTitle {
         this.element.placeholder = UNTITLED;
         this.element.value = saved;
         this.element.addEventListener("change", () => void this.save());
+        this.element.addEventListener("paste", event => {
+            const data = event.clipboardData;
+            if (!data?.files.length || data.getData("text/plain")) return;
+            event.preventDefault();
+            this.error(new Error("Click in the note body to paste an image."));
+        });
         this.element.addEventListener("keydown", event => {
             if (event.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
             event.preventDefault();

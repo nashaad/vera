@@ -5,6 +5,7 @@ import { PAGE_SIZE, type Entry, type FolderStep, type Pin, type Row, type TagCou
 import { attachRowMenu } from "./row-menu.ts";
 import { attachNoteDrag, type NoteDragDesktop } from "./note-drag.ts";
 import { Segmented } from "./segmented.ts";
+import { MAX_OPEN_FOLDERS } from "../desktop-placement.ts";
 
 type TreeMode = "folders" | "tags" | "pins";
 
@@ -26,6 +27,8 @@ export interface TreeHost {
     pin(pin: Pin): void;
     menu(row: Row, node: HTMLElement): readonly ContextMenuItem[];
     pinMenu(pin: Pin): readonly ContextMenuItem[];
+    rename(row: Row, node: HTMLElement): void;
+    foldersChanged(): void;
     // from is the parent an item was dragged out of, when it has a tree row.
     drop(items: readonly Dropped[], folder: string): void;
     remove(row: Row): void;
@@ -127,8 +130,8 @@ export class Tree {
                 .filter(item => item.from !== to && item.id !== to);
             if (!dropped.length) return;
             this.clearMarks();
-            this.expanded.add(to);
-            this.collapsed.delete(to);
+            this.addOpen(to);
+            this.owner.foldersChanged();
             this.owner.drop(dropped, to);
         });
         this.items.addEventListener("dragstart", event => {
@@ -197,6 +200,50 @@ export class Tree {
         for (const line of this.pickable()) line.parentElement!.toggleAttribute("data-marked", this.marked.has(line.dataset.key!));
     }
 
+    private addOpen(id: string): void {
+        // The root has no folder record: storing it makes every session state fail validation.
+        if (!id) return;
+        this.expanded.add(id);
+        this.collapsed.delete(id);
+        while (this.expanded.size > MAX_OPEN_FOLDERS) {
+            const oldest = this.expanded.values().next().value;
+            if (oldest === undefined || oldest === id) break;
+            this.expanded.delete(oldest);
+        }
+    }
+
+    private addClosed(id: string): void {
+        if (!id) return;
+        this.expanded.delete(id);
+        this.collapsed.add(id);
+        while (this.collapsed.size > MAX_OPEN_FOLDERS) {
+            const oldest = this.collapsed.values().next().value;
+            if (oldest === undefined || oldest === id) break;
+            this.collapsed.delete(oldest);
+        }
+    }
+
+    snapshotFolders(): { readonly expanded: readonly string[]; readonly collapsed: readonly string[] } {
+        return { expanded: [...this.expanded].slice(0, MAX_OPEN_FOLDERS), collapsed: [...this.collapsed].slice(0, MAX_OPEN_FOLDERS) };
+    }
+
+    restoreFolders(expanded: readonly string[], collapsed: readonly string[]): void {
+        this.expanded.clear();
+        this.collapsed.clear();
+        for (const id of expanded.slice(0, MAX_OPEN_FOLDERS)) this.expanded.add(id);
+        for (const id of collapsed.slice(0, MAX_OPEN_FOLDERS)) if (!this.expanded.has(id)) this.collapsed.add(id);
+    }
+
+    revealFolders(ids: readonly string[]): void {
+        for (const id of ids) if (id) this.addOpen(id);
+    }
+
+    scrollTo(id: string): void {
+        for (const item of this.items.querySelectorAll<HTMLElement>(".notes-tree-item")) {
+            if (item.dataset.key === id) item.scrollIntoView?.({ block: "nearest" });
+        }
+    }
+
     // Deep mode is one tree: folders open in place at any depth and notes are leaves.
     setDeep(deep: boolean): void {
         if (this.deep === deep) return;
@@ -210,10 +257,7 @@ export class Tree {
 
     // Opens the path to the current folder, so what is in it shows.
     reveal(): void {
-        for (const step of this.owner.view().chain) {
-            this.expanded.add(step.id);
-            this.collapsed.delete(step.id);
-        }
+        for (const step of this.owner.view().chain) if (step.id) this.addOpen(step.id);
     }
 
     markHome(shown: boolean): void {
@@ -385,7 +429,7 @@ export class Tree {
     private async entries(folder: string, limit: number): Promise<Entry[]> {
         const all: Entry[] = [];
         while (all.length <= limit) {
-            const page = await this.api.library<Entry[]>("entries", { folder, offset: all.length });
+            const page = await this.api.library<Entry[]>("entries", { folder, offset: all.length, pinned: true });
             all.push(...page.slice(0, PAGE_SIZE));
             if (page.length <= PAGE_SIZE) break;
         }
@@ -393,17 +437,17 @@ export class Tree {
     }
 
     private flip(id: string, open: boolean): void {
-        if (open) {
-            this.expanded.add(id);
-            this.collapsed.delete(id);
-        } else {
-            this.expanded.delete(id);
-            this.collapsed.add(id);
-        }
+        if (open) this.addOpen(id);
+        else this.addClosed(id);
+        this.owner.foldersChanged();
         void this.render();
     }
 
     private key(event: KeyboardEvent, row: Row, line: HTMLElement): void {
+        if (event.key === "F2" && row.id) {
+            event.preventDefault();
+            return this.owner.rename(row, line);
+        }
         if ((event.key === "Delete" || event.key === "Backspace") && row.id) {
             event.preventDefault();
             return this.owner.remove(row);

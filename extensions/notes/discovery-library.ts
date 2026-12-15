@@ -63,9 +63,13 @@ function text(input: Record<string, unknown>, key: string, limit = 240): string 
     return value.trim();
 }
 
-function withChildren(row: unknown) {
-    const entry = row as { hasChildren: number };
-    return { ...entry, hasChildren: entry.hasChildren === 1 };
+function withChildren(row: unknown, includePinned: boolean) {
+    const entry = row as { hasChildren: number; pinned?: number };
+    return {
+        ...entry,
+        hasChildren: entry.hasChildren === 1,
+        ...(includePinned ? { pinned: entry.pinned === 1 } : {}),
+    };
 }
 
 export function libraryRequest(db: Database, input: Record<string, unknown>) {
@@ -78,27 +82,40 @@ export function libraryRequest(db: Database, input: Record<string, unknown>) {
     )
         throw invalid("Folder unavailable");
     switch (input.action) {
-        case "folders":
+        case "folders": {
+            const pinned = input.pinned === true;
+            const pin = pinned ? ",EXISTS(SELECT 1 FROM note_pins p WHERE p.kind='folder' AND p.id=f.id) AS pinned" : "";
             return db
-                .query(`SELECT f.id,f.title,${HAS_CHILDREN} FROM note_folders f WHERE f.parent IS ? ORDER BY f.title,f.id LIMIT 51 OFFSET ?`)
+                .query(`SELECT f.id,f.title,${HAS_CHILDREN}${pin} FROM note_folders f WHERE f.parent IS ? ORDER BY f.title,f.id LIMIT 51 OFFSET ?`)
                 .all(folder, page)
-                .map(withChildren);
+                .map(row => withChildren(row, pinned));
+        }
         case "entries": {
+            const pinned = input.pinned === true;
+            const folderPin = pinned ? ",EXISTS(SELECT 1 FROM note_pins p WHERE p.kind='folder' AND p.id=f.id) AS pinned" : "";
+            const notePin = pinned ? ",EXISTS(SELECT 1 FROM note_pins p WHERE p.kind='note' AND p.id=d.id) AS pinned" : "";
             const folders = db
-                .query(`SELECT f.id,f.title,'folder' AS kind,${HAS_CHILDREN} FROM note_folders f WHERE f.parent IS ? ORDER BY f.title,f.id LIMIT 51 OFFSET ?`)
+                .query(`SELECT f.id,f.title,'folder' AS kind,${HAS_CHILDREN}${folderPin} FROM note_folders f WHERE f.parent IS ? ORDER BY f.title,f.id LIMIT 51 OFFSET ?`)
                 .all(folder, page);
-            if (folders.length > 50) return folders.map(withChildren);
+            if (folders.length > 50) return folders.map(row => withChildren(row, pinned));
             const skip = folders.length > 0 ? 0 : page - db.query<{ total: number }, [string | null]>("SELECT count(*) AS total FROM note_folders WHERE parent IS ?").get(folder)!.total;
             const member = folder === null
                 ? "NOT EXISTS(SELECT 1 FROM note_membership m WHERE m.doc=d.id)"
                 : memberCondition(db, folder, false, Math.max(0, skip));
             const notes = db
-                .query(`SELECT d.id,d.title,'note' AS kind,0 AS hasChildren FROM documents d WHERE d.deleted_at IS NULL AND ${member} ORDER BY d.title COLLATE NOCASE,d.id LIMIT ? OFFSET ?`)
+                .query(`SELECT d.id,d.title,'note' AS kind,0 AS hasChildren${notePin} FROM documents d WHERE d.deleted_at IS NULL AND ${member} ORDER BY d.title COLLATE NOCASE,d.id LIMIT ? OFFSET ?`)
                 .all(...(folder === null ? [] : [folder]), 51 - folders.length, Math.max(0, skip));
-            return [...folders, ...notes].map(withChildren);
+            return [...folders, ...notes].map(row => withChildren(row, pinned));
         }
         case "path":
             return folder === null ? [] : folderPath(db, folder);
+        case "notePath": {
+            const id = text(input, "id");
+            const member = db
+                .query<{ folder: string }, [string]>("SELECT m.folder FROM note_membership m JOIN documents d ON d.id=m.doc WHERE m.doc=? AND d.deleted_at IS NULL")
+                .get(id);
+            return member ? folderPath(db, member.folder) : [];
+        }
         case "folder":
             return db.query("SELECT id,title,parent,introduction FROM note_folders WHERE id=?").get(folder);
         case "createFolder": {

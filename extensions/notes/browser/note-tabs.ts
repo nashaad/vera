@@ -7,6 +7,7 @@ export interface NoteTabsEvents {
     activate(index: number): void;
     close(index: number): void;
     add(): void;
+    changed(): void;
 }
 
 export const NEW_TAB_TITLE = "New tab";
@@ -51,6 +52,14 @@ export class NoteTabs {
     set(index: number, tab: NoteTab): void {
         this.items[index] = tab;
         this.render();
+        this.events.changed();
+    }
+
+    restore(tabs: readonly NoteTab[], active: number): void {
+        if (!tabs.length || tabs.length > MAX_TABS) return;
+        this.items = tabs.map(tab => ({ id: tab.id, title: tab.title }));
+        this.current = Math.max(0, Math.min(this.items.length - 1, active));
+        this.render();
     }
 
     // Returns the index of the inserted tab after any trimming to the cap.
@@ -64,6 +73,7 @@ export class NoteTabs {
             if (drop < index) index--;
         }
         this.render();
+        this.events.changed();
         return index;
     }
 
@@ -73,11 +83,13 @@ export class NoteTabs {
         if (index < this.current) this.current--;
         this.current = Math.min(this.current, this.items.length - 1);
         this.render();
+        this.events.changed();
     }
 
     select(index: number): void {
         this.current = index;
         this.render();
+        this.events.changed();
     }
 
     rename(id: string, title: string): void {
@@ -87,7 +99,10 @@ export class NoteTabs {
             changed = true;
             return { id, title };
         });
-        if (changed) this.render();
+        if (changed) {
+            this.render();
+            this.events.changed();
+        }
     }
 
     private render(): void {

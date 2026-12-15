@@ -2,14 +2,20 @@ import { button } from "./discovery-dom.ts";
 import { divider } from "./discovery-divider.ts";
 import type { VeraAnnexDesktopContext, VeraAnnexOpenQuery } from "../../../src/sdk/annex-page-context.ts";
 import { Discovery } from "./discovery.ts";
-import { NotesApi, NotesApiError } from "./api.ts";
+import { NOTE_WIDTH_CHANNEL, NotesApi, NotesApiError } from "./api.ts";
 import type { DraftFrame, TabEditorWindow } from "./tab-document.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { NotesHome } from "./notes-home.ts";
 import { NEW_TAB_TITLE, NoteTabs } from "./note-tabs.ts";
 import { NoteTitle } from "./note-title.ts";
 import { installStyle } from "./styles.ts";
-import { MAX_NOTE_ID_LENGTH, NOTES_PLACEMENT_CHANNEL, NOTES_SELECTION_CHANNEL, validNoteId, type NotesSelectionRequest, type NotesSelectionValue } from "../desktop-placement.ts";
+import {
+    MAX_NOTES_SESSION_CHARS, MAX_NOTE_ID_LENGTH, MAX_SESSION_TITLE_LENGTH,
+    NOTES_PLACEMENT_CHANNEL, NOTES_SELECTION_CHANNEL, NOTES_SESSION_CHANNEL,
+    validNoteId, validNotesSession,
+    type NotesSelectionRequest, type NotesSelectionValue,
+    type NotesSessionRequest, type NotesSessionState, type NotesSessionValue,
+} from "../desktop-placement.ts";
 
 interface Context {
     readonly api: string;
@@ -17,6 +23,7 @@ interface Context {
 }
 
 const ACTIVE_NOTE_KEY = "vera.notes.active-note";
+const SESSION_KEY = "vera.notes.session";
 
 interface NotesFrame {
     readonly id: string;
@@ -64,6 +71,48 @@ function clearOwnedNote(frame: string): boolean {
     return true;
 }
 
+interface RememberedSession {
+    readonly frame: string;
+    readonly state: NotesSessionState | null;
+}
+
+function sessionStorageKey(frame: string): string {
+    return `${SESSION_KEY}:${frame}`;
+}
+
+function readStoredSession(frame: string): RememberedSession | undefined {
+    try {
+        const stored = window.sessionStorage.getItem(sessionStorageKey(frame));
+        if (!stored || stored.length > MAX_NOTES_SESSION_CHARS) return undefined;
+        const value: unknown = JSON.parse(stored);
+        if (value === null || typeof value !== "object") return undefined;
+        const { frame: storedFrame, state } = value as Record<string, unknown>;
+        if (typeof storedFrame !== "string" || storedFrame.length > 128) return undefined;
+        if (state === null) return { frame: storedFrame, state: null };
+        const checked = validNotesSession(state);
+        return checked ? { frame: storedFrame, state: checked } : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function writeStoredSession(frame: string, state: NotesSessionState): boolean {
+    try {
+        const serialized = JSON.stringify({ frame, state });
+        if (serialized.length > MAX_NOTES_SESSION_CHARS) return false;
+        window.sessionStorage.setItem(sessionStorageKey(frame), serialized);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function clearOwnedSession(frame: string): boolean {
+    if (readStoredSession(frame)?.frame !== frame) return false;
+    try { window.sessionStorage.removeItem(sessionStorageKey(frame)); } catch {}
+    return true;
+}
+
 export function mount(root: HTMLElement, context: Context): () => void {
     installStyle();
     const page = new NotesPage(root, new NotesApi(context.api), context.desktop);
@@ -93,12 +142,30 @@ class NotesPage {
     private readonly frameName = window.name;
     private readonly frame = notesFrame(this.frameName);
     private center = this.frame?.center === true;
+    private sessionReady = false;
+    private applyingSession = false;
+    private waitingForSession = false;
     private readonly rememberOnLeave = () => {
         if (this.frame !== undefined && window.name === this.frameName && this.center && this.active !== undefined) {
             this.remember(this.active.id);
         }
+        this.sessionChanged();
         void this.flushForNavigation().catch(() => {});
     };
+    private readonly shortcut = (event: KeyboardEvent) => {
+        if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey) return;
+        if (event.code !== "KeyN" && event.key.toLowerCase() !== "n") return;
+        event.preventDefault();
+        this.discovery.createNoteHere();
+    };
+    // The note editor frame reports its Full width choice; every open note follows it.
+    private readonly widthChanged = (event: MessageEvent) => {
+        if (event.data?.channel !== NOTE_WIDTH_CHANNEL || typeof event.data.fullWidth !== "boolean") return;
+        const frames = Array.from(this.root.querySelectorAll("iframe"));
+        if (!frames.some(frame => frame.contentWindow === event.source)) return;
+        this.root.classList.toggle("notes-full-width", event.data.fullWidth);
+    };
+
     private readonly placementChanged = (event: MessageEvent) => {
         if (event.source !== window.parent || event.data?.channel !== NOTES_PLACEMENT_CHANNEL
             || event.data.frame !== this.frameName || typeof event.data.center !== "boolean") return;
@@ -107,11 +174,14 @@ class NotesPage {
         this.center = event.data.center;
         if (!this.center) {
             this.waitingForStored = false;
+            this.waitingForSession = false;
             if (clearOwnedNote(frame.id)) this.sendSelection({ channel: NOTES_SELECTION_CHANNEL, frame: this.frameName, kind: "release" });
+            if (clearOwnedSession(this.frameName)) this.sendSession({ channel: NOTES_SESSION_CHANNEL, frame: this.frameName, kind: "release" });
             return;
         }
         const pending = this.restoring;
         this.remember(this.active?.id ?? (pending?.version === this.restoreVersion ? pending.id : undefined), true);
+        this.sessionChanged();
     };
     private readonly storedSelection = (event: MessageEvent) => {
         if (event.source !== window.parent || event.data?.channel !== NOTES_SELECTION_CHANNEL || event.data.frame !== this.frameName
@@ -121,6 +191,14 @@ class NotesPage {
         const id = event.data.id ?? undefined;
         this.remember(id, true);
         if (id !== undefined) void this.restore(id);
+    };
+    private readonly storedSession = (event: MessageEvent) => {
+        if (event.source !== window.parent || event.data?.channel !== NOTES_SESSION_CHANNEL || event.data.frame !== this.frameName
+            || event.data.kind !== "restored") return;
+        if (!this.waitingForSession || !this.center || this.restoreVersion !== 0 || this.stopped) return;
+        this.waitingForSession = false;
+        const state = validNotesSession(event.data.state);
+        if (state) this.applySession(state);
     };
     private readonly tabs: NoteTabs;
     private focusToggle?: HTMLButtonElement;
@@ -150,6 +228,7 @@ class NotesPage {
             activate: index => void this.activateTab(index),
             close: index => void this.closeTab(index),
             add: () => void this.addTab(),
+            changed: () => this.sessionChanged(),
         });
         this.discovery = new Discovery(this.api, {
             open: (id, newTab) => this.open(id, newTab),
@@ -163,6 +242,10 @@ class NotesPage {
                 if (this.home.element.isConnected) void this.home.render();
             },
             home: () => void this.goHome(),
+            changed: () => {
+                if (this.home.element.isConnected) void this.home.render();
+            },
+            sessionChanged: () => this.sessionChanged(),
         }, layout, desktop);
         const column = document.createElement("div");
         column.className = "notes-editor-column";
@@ -192,6 +275,16 @@ class NotesPage {
         window.addEventListener("pagehide", this.rememberOnLeave);
         window.addEventListener("message", this.placementChanged);
         window.addEventListener("message", this.storedSelection);
+        window.addEventListener("message", this.storedSession);
+        window.addEventListener("message", this.widthChanged);
+        void this.api.noteWidthFull().then(full => this.root.classList.toggle("notes-full-width", full)).catch(() => undefined);
+        window.addEventListener("keydown", this.shortcut);
+        const storedSession = this.center || this.frame === undefined ? readStoredSession(this.frameName) : undefined;
+        if (storedSession?.state) this.applySession(storedSession.state);
+        if (this.center && this.frame !== undefined && storedSession === undefined) {
+            this.waitingForSession = true;
+            this.sendSession({ channel: NOTES_SESSION_CHANNEL, frame: this.frameName, kind: "restore" });
+        }
         const saved = this.center ? readActiveNote() : undefined;
         if (this.center && this.frame !== undefined && saved === undefined) {
             this.waitingForStored = true;
@@ -206,10 +299,52 @@ class NotesPage {
         this.discovery.start();
         this.discovery.markHome(true);
         void this.home.render();
+        this.sessionReady = true;
     }
 
     private sendSelection(message: NotesSelectionRequest | NotesSelectionValue): void {
         if (window.parent !== window) window.parent.postMessage(message, "file://");
+    }
+
+    private sendSession(message: NotesSessionRequest | NotesSessionValue): void {
+        if (window.parent !== window) window.parent.postMessage(message, "file://");
+    }
+
+    private captureSession(): NotesSessionState {
+        const tabs = this.tabs.tabs.map(tab => ({
+            id: validNoteId(tab.id) ? tab.id : null,
+            title: tab.title.slice(0, MAX_SESSION_TITLE_LENGTH),
+        }));
+        if (!tabs.length) tabs.push({ id: null, title: NEW_TAB_TITLE });
+        const active = Math.max(0, Math.min(tabs.length - 1, this.tabs.active));
+        const { folder, expanded, collapsed } = this.discovery.sessionState();
+        return {
+            tabs,
+            active,
+            folder: validNoteId(folder) ? folder : "",
+            expanded: [...expanded].slice(0, 200),
+            collapsed: [...collapsed].slice(0, 200),
+        };
+    }
+
+    private sessionChanged(): void {
+        if ((!this.center && this.frame !== undefined) || !this.sessionReady || this.applyingSession || this.stopped) return;
+        const state = this.captureSession();
+        if (!writeStoredSession(this.frameName, state)) return;
+        if (this.center && this.frame !== undefined) {
+            this.sendSession({ channel: NOTES_SESSION_CHANNEL, frame: this.frameName, kind: "state", state });
+        }
+    }
+
+    private applySession(state: NotesSessionState): void {
+        if (this.stopped) return;
+        this.applyingSession = true;
+        try {
+            this.tabs.restore(state.tabs, state.active);
+            this.discovery.restoreSession(state.folder, state.expanded, state.collapsed);
+        } finally {
+            this.applyingSession = false;
+        }
     }
 
     private remember(id: string | undefined, claim = false): void {
@@ -227,6 +362,7 @@ class NotesPage {
             if (current() && this.active?.id === id) {
                 this.placeTab(id, false);
                 this.visit(true);
+                await this.discovery.revealNote(id);
             }
         } catch (error) {
             if (current()) {
@@ -245,6 +381,8 @@ class NotesPage {
         window.removeEventListener("pagehide", this.rememberOnLeave);
         window.removeEventListener("message", this.placementChanged);
         window.removeEventListener("message", this.storedSelection);
+        window.removeEventListener("message", this.storedSession);
+        window.removeEventListener("keydown", this.shortcut);
         this.desktop.setContextProvider(undefined);
         this.desktop.setOpenHandler(undefined);
         this.desktop.setCloseTabHandler(undefined);
@@ -253,7 +391,7 @@ class NotesPage {
         this.releaseActive();
     }
 
-    private async open(id: string, newTab = false): Promise<boolean> {
+    private async open(id: string, newTab = false, reveal = false): Promise<boolean> {
         if (this.switching) return false;
         if (id === this.active?.id) return true;
         this.restoreVersion++;
@@ -264,6 +402,7 @@ class NotesPage {
             if (this.active?.id !== id) return false;
             this.placeTab(id, newTab);
             this.visit();
+            if (reveal) await this.discovery.revealNote(id);
             return true;
         } catch (error) {
             if (!this.stopped) this.showError(error);
@@ -311,6 +450,7 @@ class NotesPage {
             this.tabs.select(target);
             this.remember(tab.id ?? undefined);
             this.visit();
+            if (tab.id !== null) await this.discovery.revealNote(tab.id);
         } catch (error) {
             if (!this.stopped) this.showError(error);
         } finally {
@@ -335,6 +475,7 @@ class NotesPage {
     private async closeTab(index: number): Promise<void> {
         if (this.switching || this.tabs.tabs[index] === undefined) return;
         if (this.tabs.tabs.length === 1 && this.tabs.tabs[0]?.id === null) return;
+        if (this.restoring !== undefined && this.tabs.tabs.length === 1 && this.active === undefined) return;
         if (index !== this.tabs.active) {
             this.tabs.remove(index);
             return;
@@ -400,7 +541,7 @@ class NotesPage {
     private async show(query: VeraAnnexOpenQuery, history: boolean): Promise<boolean> {
         // The desktop's New note row runs the same action as the New note button on the Notes home.
         if (query.new !== undefined && !history) return this.create("");
-        if (query.note !== undefined) return this.open(query.note, !history);
+        if (query.note !== undefined) return this.open(query.note, !history, true);
         if (!history) return false;
         if (query.folder !== undefined) return this.discovery.showFolder(query.folder);
         return Object.keys(query).length === 0 ? this.goHome() : false;
@@ -555,9 +696,9 @@ class NotesPage {
         if (!id) {
             let pending: Promise<void> | undefined;
             let body = "";
-            const persist = async () => {
+            const persist = async (keep: boolean) => {
                 const firstTitle = name.element.value.trim() || title;
-                if (firstTitle === title && body === "") return;
+                if (!keep && firstTitle === title && body === "") return;
                 const firstText = body;
                 const note = await this.api.create(firstTitle, firstText);
                 id = note.id;
@@ -574,7 +715,11 @@ class NotesPage {
                 this.discovery.markSelected(id);
                 this.discovery.refresh();
             };
-            const ensure = () => pending ?? (id ? Promise.resolve() : pending = persist().finally(() => { pending = undefined; }));
+            const ensure = async (keep = false) => {
+                // A write already in flight may have left a blank draft unsaved, so look again after it.
+                if (pending) await pending;
+                if (!id) await (pending ??= persist(keep).finally(() => { pending = undefined; }));
+            };
             frame.draftNote = { text: "", ensure };
             const edited = () => { if (!id) void ensure().catch(error => this.showError(error)); };
             frame.addEventListener("notes-edit", event => {

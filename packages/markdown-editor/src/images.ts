@@ -104,8 +104,9 @@ class ImageWidget extends WidgetType {
     const frame = document.createElement("div");
     frame.className = "cm-md-image-frame";
     frame.appendChild(img);
-    frame.appendChild(this.bar(view));
     frame.appendChild(this.handle(view, img));
+    // The bar takes its own row above the picture, so it never covers the source line.
+    wrap.appendChild(this.bar(view));
     wrap.appendChild(frame);
     return wrap;
   }

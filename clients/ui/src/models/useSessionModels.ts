@@ -10,7 +10,6 @@ import type { ModelChoice } from "./settings.ts";
 import { reloadSessionCatalog } from "./session-catalog-reload.ts";
 
 const REFUSED = "Vera could not switch to that model.";
-const WAITING = "after this turn";
 
 // The model controls of a running session: changes go out on its watch connection.
 export function useSessionModels(
@@ -34,9 +33,7 @@ export function useSessionModels(
     useEffect(() => {
         if (settings !== undefined) publishFavoriteEntries(settings.shortlist);
     }, [settings]);
-    const running = watch.status !== "idle";
     const refused = sentId !== undefined && watch.modelRefused?.requestId === sentId;
-    const waiting = running && watch.models?.pending === true && watch.models.requestId === sentId;
 
     const actions = useMemo(() => {
         const dispatch = (line: (requestId: string) => string): void => {
@@ -65,7 +62,7 @@ export function useSessionModels(
         settings,
         choice: settings === undefined || settings.model === "" ? undefined : choiceOf(settings),
         enabled: watch.phase === "attached" && settings !== undefined,
-        ...(refused ? { note: REFUSED } : waiting ? { note: WAITING } : {}),
+        ...(refused ? { note: REFUSED } : {}),
         ...(folder === undefined ? {} : { workspace: folder }),
         catalogBridge: bridge,
         reloadCatalog: async () => {

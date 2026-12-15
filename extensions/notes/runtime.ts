@@ -38,6 +38,7 @@ export function openNotes(profile: string): NotesRuntime {
     const handlers = new Map<NotesRequestName, NotesRequestHandler>();
     const register = (name: NotesRequestName, handler: NotesRequestHandler): void => { handlers.set(name, handler); };
     register("image-lookup", (payload) => images.lookup(payload) as JsonValue);
+    register("image-upload", (payload) => images.upload(payload) as JsonValue);
     register("export-meta", (payload) => images.meta(payload) as JsonValue);
     register("export-chunk", (payload) => images.chunk(payload) as JsonValue);
     register("export-close", (payload) => images.closeExport(payload) as JsonValue);

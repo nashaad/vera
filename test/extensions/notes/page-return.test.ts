@@ -178,6 +178,8 @@ test("@core returning to a recreated Notes page reopens the active note and its 
         expect((await new TabDocument(new NotesApi("http://localhost/notes/"), editorId(returned.root)!).read()).text)
             .toBe("The treasure is aboard.");
         expect(returned.root.querySelectorAll("iframe.notes-tab-editor")).toHaveLength(1);
+        expect(Array.from(returned.root.querySelectorAll(".notes-tab-title"), item => item.textContent))
+            .toEqual(["Crow's chart", "Crow's log"]);
     });
 });
 

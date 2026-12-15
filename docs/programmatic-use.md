@@ -6,7 +6,8 @@ description: "Run a prompt, exchange structured messages, or export saved work."
 # Use Vera from scripts
 
 Use the command line for one-off prompts and exports. Use `vera stdio` to
-control a hosted conversation through JSON messages. For application code,
+control a hosted conversation through JSON messages, or
+[`vera session`](session-commands.md) to steer one a command at a time. For application code,
 see the [embedded SDK](embedded-sdk-reviewer.md) or
 [Python workflows](python-workflows.md).
 

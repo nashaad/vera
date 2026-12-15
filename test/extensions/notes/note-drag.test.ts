@@ -51,7 +51,7 @@ function assertDrag(node: HTMLElement): void {
 test("list and folder contents drag notes but not folders and keep opening", () => {
     const opened: Row[] = [];
     const host = document.createElement("div");
-    const list = new ResultList(host, { open: row => opened.push(row), menu: () => [], page: () => {} }, desktop);
+    const list = new ResultList(host, { open: row => opened.push(row), rename: () => {}, menu: () => [], page: () => {} }, desktop);
     list.render({ rows: [folder, note], selected: undefined, page: 0, notes: 1, hasNext: false, empty: "Empty", paths: false });
     const rows = list.element.querySelectorAll<HTMLElement>(".notes-row");
     expect(rows[0]!.draggable).toBe(false);
@@ -82,7 +82,7 @@ test("tree and pinned notes use the note ID rather than the pin ID", async () =>
     const drops: unknown[] = [];
     const tree = new Tree(api, document.createElement("div"), {
         view: () => ({ folder: "", selected: undefined, chain: [{ id: "", title: "Notes" }], rows: [folder, note], tags: [] }),
-        open: row => opened.push(row), nav: () => {}, select: () => {}, tag: () => {}, pin: () => {}, menu: () => [], pinMenu: () => [], home: () => {}, drop: (items, to) => drops.push([items, to]), remove: () => {}, error: error => { throw error; },
+        open: row => opened.push(row), nav: () => {}, select: () => {}, tag: () => {}, pin: () => {}, menu: () => [], pinMenu: () => [], rename: () => {}, foldersChanged: () => {}, home: () => {}, drop: (items, to) => drops.push([items, to]), remove: () => {}, error: error => { throw error; },
     }, desktop);
     await tree.render();
     const line = tree.element.querySelector<HTMLElement>('[data-key="note / 1"]')!;

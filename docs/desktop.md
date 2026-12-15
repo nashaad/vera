@@ -373,22 +373,26 @@ the list shows the limit and keeps the search text so you can shorten it.
 Use Next page or First page to browse the results; the paging buttons hide when every result fits on one page. When a focused paging
 button loads a page, focus stays on an available paging button; if loading
 fails, it stays on the button you pressed.
-Choose New note to create a note. The New Chat screen's New note row opens Notes and runs the same action, both in a New Chat tab and in an empty center. Its name is the title above the text: a new note opens with the title selected, so type the name and press Enter to move into the note. Escape drops an unsaved change. Rename in the Discovery row menu does the same.
+Choose New note to create a note. The New Chat screen's New note row opens Notes and runs the same action, both in a New Chat tab and in an empty center. Its name is the title above the text: a new note opens with the title selected, so type the name and press Enter to move into the note. Escape drops an unsaved change. Rename in the Discovery row menu does the same, and `F2` renames the focused row. A folder row's menu also has `New note` and `New folder`. Use `CmdOrCtrl+Shift+N` while Notes is showing to make a note in the current folder. The Home list refreshes after a rename or delete, and opening a note from search or switching to its tab reveals that note in the file tree.
+Drop an image on the editor, or paste one, to add it to the note. The desktop resizes it before upload: the longest side is at most 2000 px, the image is never enlarged, and WebP quality stays between 0.8 and 0.9, so small text in screenshots stays readable. The stored image is at most 1 MB. A GIF is kept unchanged when it is 500 KB or smaller. PNG, JPEG, GIF and WebP are accepted; SVG and sources over 20 MB are refused. The original file is not kept. The note gets a relative Markdown image link named `pasted-YYYYMMDD-HHMMSS`, with a `-2` or higher suffix when the name is taken. A drop outside the editor does nothing and does not open the file. Dropping or pasting into a new note saves the note first. A note holds up to 1,000 image links and 120 MB of images. Removing an image link from the text unlinks the image, and its file is removed when the 30-day retention ends. Moving a note between folders leaves its images unchanged. Deleting a note keeps its images until the deleted note is purged; the `.trash` Markdown copy does not include them.
+
 Click a note to open it in the current tab. Cmd-click opens another tab.
 Cmd+W closes the active note tab. Use Ctrl on Windows and Linux.
-Returning to Notes in the main area reopens its active note, including after
-quitting and reopening the desktop. When the desktop restores Notes as the
-main page, it reopens that note. If another page was open, the desktop keeps
-its usual startup page and restores the note when you open Notes. Closing the note or
-leaving an empty tab active keeps it closed after a restart. The desktop keeps
-only the active note's identity for each home, not its other note tabs. A
+Returning to Notes in the main area reopens its active note and its other note
+tabs, including after quitting and reopening the desktop. When the desktop
+restores Notes as the main page, it reopens that note. If another page was open,
+the desktop keeps its usual startup page and restores the note when you open
+Notes. Closing the note or leaving an empty tab active keeps it closed after a
+restart. Notes tabs and the folders left open survive a desktop restart. A
 right-pane Notes tab keeps its own selection while open; a new right-pane tab
 starts empty.
 
 Each note opens in Live preview. From its ··· menu, choose Edit as Markdown
 to edit the same draft as source, or Live preview to switch back. Reading view
-renders the draft. Resume editing returns to the editor. The tab follows the
-desktop theme. In the right pane, Add to context offers the selected text or
+renders the draft. Resume editing returns to the editor. Full width in the same
+menu widens the note column to the pane, with 48 px side padding; the narrow
+column is the default. The choice applies to every note and survives a restart.
+The tab follows the desktop theme. In the right pane, Add to context offers the selected text or
 the whole draft. The host starts the local Notes process on first use and
 stops it on exit.
 
@@ -1416,8 +1420,7 @@ and opens a menu:
   calls and asks you about the rest) and `Read only`, then any mode defined in
   the home. `Full access` is listed too once Settings > Approvals offers it, and
   always for a session already in it. Picking one changes this session. A change
-  made while a turn runs applies when the turn ends, and the pill says
-  `after this turn` until then.
+  made while a turn runs applies from that turn's next tool call.
 - `Make this the default for new sessions` saves the session's mode as the
   home's default. It is left out for a session in `Full access` while Full
   access is not offered.
@@ -1563,10 +1566,11 @@ model its provider no longer offers stays in Recent, and its number says why
 instead of picking it.
 
 Picking a model in a session switches it and makes it the default for new
-sessions. A switch made while a turn runs applies when the turn ends, and the
-pill says `after this turn` until then. When Vera refuses the switch, the pill
-says so. On New Chat the pick applies to the new session only; if Vera cannot
-start the session on it, the message stays in the box with a line saying why.
+sessions. A switch made while a turn runs applies from that turn's next model
+request; a reply already streaming finishes on the model it started with. When
+Vera refuses the switch, the pill says so. On New Chat the pick applies to the
+new session only; if Vera cannot start the session on it, the message stays in
+the box with a line saying why.
 
 The effort pill next to it shows the effort level and is hidden when the model
 has only one. It opens a small popover with the current level's name at the

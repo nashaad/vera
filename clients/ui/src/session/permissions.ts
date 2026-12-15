@@ -14,10 +14,10 @@ export interface StandingPermission {
 }
 
 export interface ApprovalState {
-    // The request this reply answers; a reply to a read reports pending whenever a turn is running.
+    // The request this reply answers.
     readonly requestId?: string;
     readonly mode: string;
-    // Set while the change waits for the running turn to end.
+    // A turn was running when the session replied. The mode already applies to its next tool call.
     readonly pending: boolean;
     // "user" when someone chose the mode for this session, "agent-default" when it came from the agent's definition.
     readonly origin?: "user" | "agent-default";
