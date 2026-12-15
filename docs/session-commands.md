@@ -45,7 +45,8 @@ echo "Count the barrels." | vera session send <agent-id> -
 
 `send` prints `started` when the session was idle and the prompt began a
 turn, or `queued` when the prompt waits behind the current turn. The prompt
-is sent exactly as given.
+is sent exactly as given. When the session refuses the prompt, for example
+because no model is selected, `send` prints the reason to stderr and exits 1.
 
 ## Answer a question or an approval
 

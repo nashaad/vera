@@ -67,6 +67,31 @@ socketTest("send while the agent is working reports queued", async () => {
     });
 });
 
+socketTest("@core send fails with the host's reason when the host refuses the prompt", async () => {
+    const agent = new ResidentAgent("refused", "/work/refused", { clientPromptRefusal: "No model selected" });
+    await withHost([agent], async (socketPath) => {
+        await expect(sendPromptThroughHost(socketPath, agent.id, "set sail")).rejects.toThrow("No model selected");
+    });
+});
+
+socketTest("@core send fails with the engine's reason when the engine rejects the prompt", async () => {
+    const agent = new ResidentAgent("halted", "/work/halted");
+    await withHost([agent], async (socketPath) => {
+        const outcome = sendPromptThroughHost(socketPath, agent.id, "set sail");
+        const command = await agent.engine.receive();
+        if (command.type !== "prompt" || command.requestId === undefined) throw new Error("expected a prompt with a requestId");
+        agent.engine.send({
+            type: "prompt_admission",
+            requestId: command.requestId,
+            content: command.content,
+            status: "rejected",
+            reason: "The session stopped",
+            seq: 1,
+        });
+        await expect(outcome).rejects.toThrow("The session stopped");
+    });
+});
+
 socketTest("send refuses empty text before attaching", async () => {
     const agent = new ResidentAgent("empty", "/work/empty");
     await withHost([agent], async (socketPath) => {
