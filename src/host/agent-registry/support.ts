@@ -613,9 +613,9 @@ export function entryStatus(entry: RegisteredAgentEntry): RegisteredAgentStatus 
         ? "failed"
         : entry.agent.closed
             ? "closed"
-            : entry.completed && entry.agent.status === "idle"
+            : entry.completed && entry.agent.reportedStatus === "idle"
                 ? "completed"
-                : entry.agent.status;
+                : entry.agent.reportedStatus;
 }
 
 /** Unattached idle leftovers stay live this long, then the host parks them. */

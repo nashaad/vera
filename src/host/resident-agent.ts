@@ -209,6 +209,9 @@ export class ResidentAgent {
     private pendingCommandCount = 0;
     private pendingPromptCommands = 0;
     private unstartedPrompts = 0;
+    // Prompts in the engine's last queue snapshot. A prompt that starts a turn directly is never listed there.
+    private queuedPromptCount = 0;
+    private notifiedStatus: AgentStatus = "idle";
     // Wakes the engine took that have neither started a turn nor been discarded; one may sit queued behind a running turn.
     private outstandingDeliveryWakes = 0;
     private startedTurnActive = false;
@@ -318,9 +321,10 @@ export class ResidentAgent {
         if (tools?.definitions.length) this.attachmentTools.set(attachmentId, tools);
         this.notifyAttachmentChanged(true);
         if (afterSequence === undefined || afterSequence <= this.checkpoint.seq) {
-            outgoing.push(this.currentStatus === "idle"
+            const status = this.reportedStatus;
+            outgoing.push(status === "idle"
                 ? this.checkpoint
-                : { ...this.checkpoint, status: this.currentStatus }, { counted: false });
+                : { ...this.checkpoint, status }, { counted: false });
         }
         for (const update of this.updatesAfterCheckpoint) {
             if (afterSequence === undefined
@@ -817,6 +821,7 @@ export class ResidentAgent {
         }
         const previousStatus = this.currentStatus;
         let pendingPromptChanged = false;
+        if (snapshot.type === "prompt_queue") this.queuedPromptCount = snapshot.queue.prompts.length;
         if ((snapshot.type === "prompt_admission" && snapshot.status === "rejected")
             || snapshot.type === "prompt_withdrawn"
             || (snapshot.type === "notice" && snapshot.key === "queue_save_failed")) {
@@ -936,11 +941,13 @@ export class ResidentAgent {
             else if (snapshot.type === "ui_request_closed") this.unattendedAnswers.close(snapshot.requestId);
         }
         if (
-            (this.currentStatus !== previousStatus || pendingPromptChanged)
+            (this.currentStatus !== previousStatus || pendingPromptChanged
+                || this.reportedStatus !== this.notifiedStatus)
             && snapshot.type !== "agent_failed"
         ) {
             this.notifyRunStateChanged();
         }
+        this.notifiedStatus = this.reportedStatus;
         if (snapshot.type === "turn_finished") {
             try {
                 this.options.onTurnFinished?.(clone(snapshot));
@@ -1025,6 +1032,13 @@ export class ResidentAgent {
 
     get status(): AgentStatus {
         return this.currentStatus;
+    }
+
+    // What readers are shown: a prompt that will start a turn on its own counts as working before the turn reports it.
+    // Host policy reads status instead, so a halt or a stop wait sees the turn state alone.
+    get reportedStatus(): AgentStatus {
+        if (this.currentStatus !== "idle") return this.currentStatus;
+        return this.unstartedPrompts > this.queuedPromptCount ? "working" : "idle";
     }
 
     get pendingRequests(): readonly UiRequest[] {

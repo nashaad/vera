@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { readSessionStatusThroughHost } from "../../src/host/session-status-client.ts";
+import { sendPromptThroughHost } from "../../src/host/session-control-client.ts";
 import { ResidentAgent } from "../../src/host/resident-agent.ts";
 import { startHostServer } from "../../src/host/server.ts";
 import { HOST_CAPABILITY_AGENT_BACKGROUND_COMMAND_COUNT } from "../../src/host/capabilities.ts";
@@ -123,5 +124,16 @@ socketTest("status cuts a long question to 200 characters", async () => {
             kind: "question",
             summary: question.slice(0, 200),
         });
+    });
+});
+
+socketTest("@core status right after send reports working before the turn starts", async () => {
+    await withAgent(async (agent, socketPath) => {
+        const outcome = sendPromptThroughHost(socketPath, agent.id, "hoist the sails");
+        const command = await agent.engine.receive();
+        if (command.type !== "prompt" || command.requestId === undefined) throw new Error("expected a prompt with a requestId");
+        emit(agent, { type: "prompt_admission", requestId: command.requestId, content: command.content, status: "accepted", seq: 1 });
+        expect(await outcome).toBe("started");
+        expect((await readSessionStatusThroughHost(socketPath, agent.id)).state).toBe("working");
     });
 });

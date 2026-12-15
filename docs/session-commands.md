@@ -131,7 +131,9 @@ vera session status <agent-id>
 `status` prints one line: whether the session is idle, working or waiting
 for you, how much of its context is used, what it has spent, its running
 subagents, background commands and queued prompts, and the open question or
-approval if there is one.
+approval if there is one. A session counts as working from the moment it
+accepts a prompt that will start a turn, so `status` right after `send` never
+reads idle.
 
 ```sh
 vera session list
