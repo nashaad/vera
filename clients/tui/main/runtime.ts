@@ -194,6 +194,8 @@ export interface TuiRuntime {
     hostBuildRefusal: { readonly hostBuildId: string | undefined } | undefined;
     hostReconnectAttempted: boolean;
     hostReconnectBudget?: ReconnectBudget;
+    /** Retries spent waiting for a busy host before a manual reconnect. */
+    hostBusyReconnectAttempts?: number;
     hostReconnectProbeId?: string;
     hostReconnectProbe?: { readonly client: TuiAgentClient };
     agentFailedThisAttachment: boolean;

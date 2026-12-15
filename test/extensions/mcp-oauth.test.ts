@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,7 @@ import {
     freshAccessToken,
     loginServer,
     openInBrowser,
+    renewAccessToken,
     TokenStore,
 } from "../../extensions/mcp/oauth.ts";
 import { startOAuthFixture } from "./fixtures/mcp-oauth-http-server.ts";
@@ -42,7 +43,7 @@ test("Windows OAuth opener preserves the URL and handles launch failures", () =>
     const url = 'https://example.test/authorize?a=1&b=^%"';
     const calls: (readonly string[])[] = [];
     openInBrowser(url, "win32", (argv) => calls.push(argv));
-    expect(calls).toEqual([["explorer.exe", url]]);
+    expect(calls).toEqual([["rundll32", "url.dll,FileProtocolHandler", url]]);
     expect(() => openInBrowser(url, "win32", () => {
         throw new Error("opener unavailable");
     })).not.toThrow();
@@ -96,6 +97,91 @@ test("freshAccessToken refreshes an expired token silently", async () => {
     expect(store.read("fx")?.accessToken).toBe(refreshed!);
 
     expect(await freshAccessToken(store, "absent")).toBeUndefined();
+});
+
+test("loginServer records the server URL and revoke URL with the token", async () => {
+    const fixture = await startOAuthFixture();
+    cleanups.push(fixture.close);
+    const store = new TokenStore(tempDir());
+    const revokeUrl = new URL("/revoke", fixture.url).href;
+    await loginServer({
+        serverName: "fx",
+        serverUrl: fixture.url,
+        store,
+        openUrl: headlessBrowser,
+        timeoutMs: 5_000,
+        revokeUrl,
+    });
+    expect(store.read("fx")?.serverUrl).toBe(fixture.url);
+    expect(store.read("fx")?.revokeUrl).toBe(revokeUrl);
+});
+
+test("loginServer refuses a revoke URL on another origin", async () => {
+    const fixture = await startOAuthFixture();
+    cleanups.push(fixture.close);
+    const store = new TokenStore(tempDir());
+    await expect(loginServer({
+        serverName: "fx",
+        serverUrl: fixture.url,
+        store,
+        openUrl: headlessBrowser,
+        timeoutMs: 5_000,
+        revokeUrl: "https://example.test/revoke",
+    })).rejects.toThrow(/revokeUrl/);
+});
+
+test("renewAccessToken exchanges the refresh token even when the access token looks valid", async () => {
+    const fixture = await startOAuthFixture();
+    cleanups.push(fixture.close);
+    const store = new TokenStore(tempDir());
+    const token = await loginServer({
+        serverName: "fx",
+        serverUrl: fixture.url,
+        store,
+        openUrl: headlessBrowser,
+        timeoutMs: 5_000,
+    });
+    const renewed = await renewAccessToken(store, "fx");
+    expect(renewed).toBeDefined();
+    expect(renewed).not.toBe(token.accessToken);
+    expect(fixture.issued.refreshGrants).toBe(1);
+    expect(store.read("fx")?.accessToken).toBe(renewed!);
+});
+
+test("a token stored for another server URL is not used", async () => {
+    const fixture = await startOAuthFixture();
+    cleanups.push(fixture.close);
+    const veraHome = tempDir();
+    const previous = process.env.VERA_HOME;
+    process.env.VERA_HOME = veraHome;
+    cleanups.push(() => {
+        if (previous === undefined) process.env.VERA_HOME = process.env.VERA_TEST_HOME!;
+        else process.env.VERA_HOME = previous;
+    });
+    const store = new TokenStore(join(veraHome, "machine", "extension-data", "vera.mcp"));
+    store.write("fx", {
+        accessToken: "token-for-another-endpoint",
+        tokenEndpoint: `${fixture.url}/token`,
+        clientId: "client",
+        resource: fixture.url,
+        serverUrl: "https://other.example.test/mcp",
+    });
+
+    const registry = await startExtensionRegistry({
+        extensions: [{
+            path: EXTENSION_DIRECTORY,
+            enabled: true,
+            config: { servers: { fx: { url: fixture.url, auth: "oauth" } } },
+        }],
+        onFailure: (failure) => {
+            throw new Error(failure.message);
+        },
+    });
+    try {
+        expect(registry.tools()).toEqual([]);
+    } finally {
+        await registry.close();
+    }
 });
 
 test("registry skips a logged-out oauth server but offers /mcp-login, then loads it after login", async () => {
@@ -172,4 +258,50 @@ test("registry skips a logged-out oauth server but offers /mcp-login, then loads
     } finally {
         await loggedIn.close();
     }
+});
+
+const storedToken = {
+    accessToken: "access-1",
+    refreshToken: "refresh-1",
+    expiresAt: Date.now() + 60_000,
+    tokenEndpoint: "https://example.test/token",
+    clientId: "client-1",
+    resource: "https://example.test/mcp",
+};
+
+test("TokenStore writes privately in one step and keeps other servers", () => {
+    const directory = tempDir();
+    const store = new TokenStore(directory);
+    store.write("one", storedToken);
+    store.write("two", { ...storedToken, accessToken: "access-2" });
+
+    expect(store.read("one")?.accessToken).toBe("access-1");
+    expect(store.read("two")?.accessToken).toBe("access-2");
+    expect(readdirSync(directory).filter((name) => name.endsWith(".tmp")))
+        .toEqual([]);
+    expect(readdirSync(directory).filter((name) => name.endsWith(".lock")))
+        .toEqual([]);
+    if (process.platform !== "win32") {
+        expect(statSync(join(directory, "tokens.json")).mode & 0o777).toBe(0o600);
+        expect(statSync(directory).mode & 0o777).toBe(0o700);
+    }
+
+    expect(store.delete("one")).toBe(true);
+    expect(store.read("one")).toBeUndefined();
+    expect(store.read("two")?.accessToken).toBe("access-2");
+    expect(store.delete("one")).toBe(false);
+});
+
+test("TokenStore quarantines a corrupt file instead of dropping every token", () => {
+    const directory = tempDir();
+    const store = new TokenStore(directory);
+    store.write("one", storedToken);
+    writeFileSync(join(directory, "tokens.json"), "{not json", "utf8");
+
+    expect(store.read("one")).toBeUndefined();
+    const quarantined = readdirSync(directory)
+        .filter((name) => name.includes(".corrupt-"));
+    expect(quarantined).toHaveLength(1);
+    expect(readFileSync(join(directory, quarantined[0]!), "utf8"))
+        .toBe("{not json");
 });

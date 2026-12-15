@@ -6,6 +6,16 @@ import { extname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { requestExtensionThroughHost } from "../../../src/host/extension-request-client.ts";
+import { requestHostIdentity, requestHostStop } from "../../../src/host/protocol.ts";
+import { reconnectWhenIdle } from "./reconnect.ts";
+import { probeMcpServer } from "./mcp-login/probe.ts";
+import { revokeStoredToken } from "./mcp-login/revoke.ts";
+import { catalogPluginFolder } from "./plugin-catalog.ts";
+import {
+    clearSlackBotTokens,
+    slackBotStatus,
+    writeSlackBotTokens,
+} from "../../../src/plugins/slack-bot.ts";
 import { AgentStartError, createAgentThroughHost } from "../../../src/host/agent-start-client.ts";
 import { moveSessionThroughHost } from "../../../src/host/session-move-client.ts";
 import { setSessionArchivedThroughHost } from "../../../src/host/session-archive-client.ts";
@@ -13,6 +23,10 @@ import { dismissRestartRecordThroughHost, listRestartRecordsThroughHost } from "
 import { checkFile, prepareFiles } from "../../../src/attachments/files.ts";
 import { FILE_COUNT_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { selectedVeraHome } from "../../../src/profile-paths.ts";
+import {
+    mcpTokenStoreDirectory,
+    TokenStore,
+} from "../../../extensions/mcp/tokens.ts";
 import { findDesktopPackage } from "../../../src/release/desktop-packages.ts";
 import { runningDesktopShell } from "../../../src/release/desktop-shell.ts";
 import { desktopBuildPackagesDirectory } from "../../../src/release/layout.ts";
@@ -26,9 +40,18 @@ import type {
     FileEditSave,
     FilePreview,
     FolderListing,
+    IdleReconnectResult,
+    McpLoginResult,
+    McpLoginState,
+    McpSignOutResult,
     OpenSidekickResult,
+    PluginActionAnswer,
     PluginInstallPreviewResult,
     PluginInstallResult,
+    PluginStateResult,
+    SlackBotClearResult,
+    SlackBotSaveResult,
+    SlackBotState,
     SyncSidekickResult,
     UsageLifetimeResult,
 } from "../../ui/src/protocol/bridge.ts";
@@ -66,6 +89,7 @@ import { QuitRequestTracker } from "./quit-request-tracker.ts";
 import { CATALOG_TASK_FILE, CATALOG_TASK_SERVICE, parseCatalogReply, type CatalogTask } from "./extension-catalog/task-protocol.ts";
 import { EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE, parseInstallReply, type InstallTask } from "./extension-install/task-protocol.ts";
 import { PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE, parsePluginInstallTaskReply, type PluginInstallTask } from "./plugin-install/task-protocol.ts";
+import { MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE, parseMcpLoginTaskReply, type McpLoginTask } from "./mcp-login/task-protocol.ts";
 import { catalogAddress } from "./extensions/catalog-address.ts";
 import { ExtensionCatalogService } from "./extensions/catalog-service.ts";
 import { registerExtensionHandlers } from "./extensions/ipc.ts";
@@ -265,8 +289,16 @@ const MAX_EXTENSION_LOG_CHARS = 8_192;
 const themeService = new ThemeService(extensionStore, themesDirectory(selectedVeraHome()), () => installMenu());
 const installTasks = new TaskRunner(() => startTaskProcess<InstallTask>(EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE), parseInstallReply);
 const pluginInstallTasks = new TaskRunner(() => startTaskProcess<PluginInstallTask>(PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE), parsePluginInstallTaskReply);
+const mcpLoginTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE), parseMcpLoginTaskReply, 120_000);
+let mcpLoginAbort: AbortController | undefined;
 const pluginInstallSources = new Map<string, { readonly source: string; readonly expiresAt: number }>();
 const PLUGIN_INSTALL_TOKEN_TTL_MS = 10 * 60_000;
+// Where a catalog plugin can be: the built package first, then a checkout.
+const PLUGIN_ROOTS = [
+    join(import.meta.dirname, "plugins"),
+    join(process.cwd(), "examples", "plugins"),
+    join(import.meta.dirname, "..", "..", "..", "examples", "plugins"),
+];
 const extensionService = new ExtensionService(extensionStore, themeService, (task) => installTasks.run(task), () => installMenu());
 const catalogTasks = new TaskRunner(() => startTaskProcess<CatalogTask>(CATALOG_TASK_FILE, CATALOG_TASK_SERVICE), parseCatalogReply);
 const extensionCatalog = new ExtensionCatalogService(catalogAddress(), extensionStore, extensionService, (task) => catalogTasks.run(task));
@@ -642,6 +674,19 @@ ipcMain.on(CHANNELS.start, (event) => {
 ipcMain.on(CHANNELS.reconnect, (event) => {
     if (fromWindow(event)) startBoot();
 });
+ipcMain.handle(CHANNELS.reconnectWhenIdle, async (event, options: unknown): Promise<IdleReconnectResult> => {
+    if (!fromWindow(event)) return { ok: false, reason: "That window cannot reconnect Vera." };
+    const force = typeof options === "object" && options !== null
+        && (options as { force?: unknown }).force === true;
+    const outcome = await reconnectWhenIdle({
+        socketPath: hostSocketPath,
+        identity: requestHostIdentity,
+        stop: (path, identity, onWaiting) =>
+            requestHostStop(path, identity, onWaiting, { force }),
+        restart: () => startBoot(),
+    });
+    return outcome.reason === undefined ? { ok: true } : { ok: false, reason: outcome.reason };
+});
 ipcMain.on(CHANNELS.answer, (event, payload: unknown) => {
     if (!fromWindow(event) || typeof payload !== "object" || payload === null) return;
     const answer = payload as { id?: unknown; yes?: unknown };
@@ -860,11 +905,17 @@ registerSearchProviderHandlers({
         return result.config;
     },
 });
-ipcMain.handle(CHANNELS.pluginInstallPreview, async (event): Promise<PluginInstallPreviewResult> => {
+ipcMain.handle(CHANNELS.pluginInstallPreview, async (event, catalogId: unknown): Promise<PluginInstallPreviewResult> => {
     if (!fromWindow(event) || window === undefined) return { ok: false, reason: "That window cannot install plugins." };
-    const picked = await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"] });
-    const source = picked.filePaths[0];
-    if (picked.canceled || source === undefined) return { ok: false, cancelled: true };
+    let source: string | undefined;
+    if (catalogId !== undefined) {
+        source = typeof catalogId === "string" ? catalogPluginFolder(catalogId, PLUGIN_ROOTS) : undefined;
+        if (source === undefined) return { ok: false, reason: "That plugin is not in this build." };
+    } else {
+        const picked = await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"] });
+        source = picked.filePaths[0];
+        if (picked.canceled || source === undefined) return { ok: false, cancelled: true };
+    }
     pluginInstallSources.clear();
     try {
         const reply = await pluginInstallTasks.run({ kind: "preview", source });
@@ -888,6 +939,116 @@ ipcMain.handle(CHANNELS.pluginInstallConfirm, async (event, token: unknown): Pro
         return { ok: false, reason: "Vera could not install that plugin." };
     }
 });
+ipcMain.handle(CHANNELS.pluginState, async (event, name: unknown): Promise<PluginStateResult> => {
+    if (!fromWindow(event) || typeof name !== "string" || name.length === 0 || name.length > 256) {
+        return { ok: false, reason: "That is not a plugin." };
+    }
+    try {
+        const reply = await pluginInstallTasks.run({ kind: "state", name });
+        return reply.ok ? { ok: true, record: reply.state ?? null } : { ok: false, reason: reply.reason };
+    } catch {
+        return { ok: false, reason: "Vera could not read its plugin list." };
+    }
+});
+ipcMain.handle(CHANNELS.pluginSetEnabled, async (event, name: unknown, enabled: unknown): Promise<PluginActionAnswer> => {
+    if (!fromWindow(event) || typeof name !== "string" || name.length === 0 || name.length > 256 || typeof enabled !== "boolean") {
+        return { ok: false, reason: "That is not a plugin change." };
+    }
+    try {
+        const reply = await pluginInstallTasks.run({ kind: "enable", name, enabled });
+        if (!reply.ok) return { ok: false, reason: reply.reason };
+        if (reply.action === undefined) return { ok: false, reason: "Vera could not change that plugin." };
+        return {
+            ok: true,
+            message: reply.action.message,
+            ...(reply.action.enabled === undefined ? {} : { enabled: reply.action.enabled }),
+        };
+    } catch {
+        return { ok: false, reason: "Vera could not change that plugin." };
+    }
+});
+ipcMain.handle(CHANNELS.pluginRemove, async (event, name: unknown): Promise<PluginActionAnswer> => {
+    if (!fromWindow(event) || typeof name !== "string" || name.length === 0 || name.length > 256) {
+        return { ok: false, reason: "That is not a plugin." };
+    }
+    try {
+        const reply = await pluginInstallTasks.run({ kind: "remove", name });
+        if (!reply.ok) return { ok: false, reason: reply.reason };
+        if (reply.action === undefined) return { ok: false, reason: "Vera could not remove that plugin." };
+        return { ok: true, message: reply.action.message };
+    } catch {
+        return { ok: false, reason: "Vera could not remove that plugin." };
+    }
+});
+ipcMain.handle(CHANNELS.mcpLogin, async (event, server: unknown): Promise<McpLoginResult> => {
+    if (!fromWindow(event) || typeof server !== "string" || server.length === 0 || server.length > 256) {
+        return { ok: false, reason: "That is not an MCP server." };
+    }
+    const controller = new AbortController();
+    mcpLoginAbort = controller;
+    try {
+        return await mcpLoginTasks.run(
+            { kind: "login", server },
+            { signal: controller.signal },
+        );
+    } catch {
+        return { ok: false, reason: "Sign-in failed." };
+    } finally {
+        if (mcpLoginAbort === controller) mcpLoginAbort = undefined;
+    }
+});
+ipcMain.on(CHANNELS.mcpLoginCancel, (event) => {
+    if (fromWindow(event)) mcpLoginAbort?.abort();
+});
+ipcMain.handle(CHANNELS.mcpLoginState, async (event, server: unknown): Promise<McpLoginState> => {
+    if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) return { signedIn: false };
+    const token = mcpTokenStore().read(server);
+    if (token === undefined || token.accessToken.length === 0) return { signedIn: false };
+    if (token.expiresAt !== undefined && token.expiresAt <= Date.now()) {
+        // A stored refresh token renews at the next use; without one the
+        // sign-in is simply over.
+        return token.refreshToken === undefined
+            ? { signedIn: false, status: "expired" }
+            : { signedIn: true, status: "renewing" };
+    }
+    if (token.serverUrl === undefined) return { signedIn: true, status: "ok" };
+    const status = await probeMcpServer({
+        url: token.serverUrl,
+        accessToken: token.accessToken,
+    });
+    return { signedIn: true, status };
+});
+ipcMain.handle(CHANNELS.mcpSignOut, async (event, server: unknown): Promise<McpSignOutResult> => {
+    if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) {
+        return { ok: false, reason: "That is not an MCP server." };
+    }
+    try {
+        const store = mcpTokenStore();
+        const token = store.read(server);
+        const revoked = token === undefined ? false : await revokeStoredToken(token);
+        return store.delete(server)
+            ? { ok: true, revoked }
+            : { ok: false, reason: `No saved sign-in for ${server}.` };
+    } catch {
+        return { ok: false, reason: "Vera could not remove the saved sign-in." };
+    }
+});
+
+ipcMain.handle(CHANNELS.slackBotState, (event): SlackBotState =>
+    fromWindow(event) ? slackBotStatus(selectedVeraHome()) : { configured: false });
+ipcMain.handle(CHANNELS.slackBotSave, async (event, botToken: unknown, appToken: unknown): Promise<SlackBotSaveResult> => {
+    if (!fromWindow(event)) return { ok: false, reason: "That window cannot save bot tokens." };
+    const result = writeSlackBotTokens(selectedVeraHome(), { botToken, appToken });
+    return result.ok ? { ok: true } : { ok: false, reason: result.reason };
+});
+ipcMain.handle(CHANNELS.slackBotClear, (event): SlackBotClearResult =>
+    fromWindow(event)
+        ? { ok: true, cleared: clearSlackBotTokens(selectedVeraHome()) }
+        : { ok: false, reason: "That window cannot change bot tokens." });
+
+function mcpTokenStore(): TokenStore {
+    return new TokenStore(mcpTokenStoreDirectory(selectedVeraHome()));
+}
 registerUpdateHandlers({ service: updates, fromWindow });
 // A mode name the host can look up; anything else starts the session with the host default.
 const APPROVAL_MODE_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
