@@ -16,7 +16,7 @@ write and which hosts they reach. See [Sandboxed commands](sandbox.md).
 | Mode | What runs without asking | Everything else |
 |---|---|---|
 | `readonly` | Reads, including shell commands that only read such as `cat` or `git log`, `ask_user`, reading process output, functions an SDK program gave its agent | Refused |
-| `ask` | Reads, writes inside the workspace, `git commit`, web searches and page fetches, subagent messages, extensions writing their own data, functions an SDK program gave its agent | Asks you |
+| `ask` | Reads, writes inside the workspace outside `.git`, `git commit`, web searches and page fetches, subagent messages, extensions writing their own data, functions an SDK program gave its agent | Asks you |
 | `auto` | Same as `ask`, plus Arc task writes | Goes to the classifier |
 | `full_access` | Everything except the recursive `rm` cases below | Refused |
 
@@ -306,6 +306,64 @@ grant or saved permission broad enough to match an unidentified bash command
 no longer allows anything, though it remains listed so it can be removed.
 Legacy unscoped `unknown` entries without a tool are still dropped on load.
 Permissions that cannot match such a command remain in effect.
+
+Some commands also offer only Allow once and Don't allow in ask, and no saved
+answer covers them:
+
+- A program name taken from a variable or a substitution, such as `$SHELL git`.
+- A redirect to a target Vera cannot resolve, such as `> $OUT` or `> *.log`.
+  `>|`, `<>` and a redirect on a here-document line count as writes.
+  A saved redirect permission that names no file no longer allows any write,
+  though it remains listed.
+- A command that runs another command: `eval`, `source`, `.`, `exec`, `xargs`,
+  `sudo`, `doas`, `su`, `nohup`, `nice`, `timeout`, `/usr/bin/time`, `stdbuf`,
+  `setsid`, `watch`, `find -exec` and `-execdir`, `fd -x`, `dash -c`,
+  `direnv exec`, `mise exec`, `mapfile -C` and similar.
+- A shell program run with a script file, stdin or a here-string, such as
+  `bash ./build.sh`, `echo x | sh` or `bash <<< x`. A literal `bash -c`, `sh -c`
+  or `zsh -c` offers the reusable approval of the command inside it, such as
+  `make` for `bash -c 'make test'`, and never one for the shell.
+- A `find` or `fd` argument that could turn into a flag, such as `\-exec`,
+  `"$A"` or `*`. A quoted variable after `-name` and similar is fine.
+- A `bash`, `sh` or `zsh` script or option taken from a variable or a
+  substitution, such as `bash -c "$CMD"`.
+
+The same holds for these:
+
+- A `git` subcommand the shell may change, such as `git {push,--force} commit`,
+  or a `git commit` or `git push` argument that could become a flag, such as
+  `$FLAGS` or `"$BRANCH"`. A quoted message after `-m` is fine.
+- A program named by a path, such as `./cat` or `/usr/local/bin/git`. Only a
+  name directly in `/bin`, `/sbin`, `/usr/bin` or `/usr/sbin` counts as that
+  program, so `/usr/bin/git status` is judged as `git status`. Deny rules naming
+  a path-qualified program still apply.
+- A script that changes what a name may run: `export`, `alias`, `source`,
+  `hash`, `read`, `unset`, a function definition, a variable assignment, a
+  `for` loop over an all-uppercase name that is not accepted below, such as
+  `for PAGER in ...`, or `env` with an option. A `for` loop over a name with
+  a lowercase letter, such as `for f in a b`, is not a change. Only `COLUMNS`, `CI`, `FORCE_COLOR`, `LANG`, `LINES`, `NODE_ENV`,
+  `NO_COLOR`, `RUST_BACKTRACE`, `TERM`, `TZ` and any `LC_*` name, set to a
+  literal value before a command or after `env`, are accepted. Other names,
+  such as `FOO` or `PATH`, are not.
+
+Backslashes are removed before flags and paths are checked. Backticks inside
+`${...}` and in a here-document with an unquoted delimiter are read as
+commands.
+
+A write or delete inside a `.git` folder asks in ask and is reviewed in auto.
+An `allow` rule in `permission_rules`, or a saved permission that names the
+path, can allow it.
+
+This applies to the whole call when one of its parts is like this. `env`,
+`command`, `builtin` and the `time` keyword do not count: the command after
+them is judged. Neither does `bash -c`, `sh -c` or `zsh -c` with a literal
+script: the command inside is judged. These limits change only grants, saved
+answers and routine allows in ask and auto. Readonly judges a command by what
+it does, so a read stays allowed under them. The one exception is a variable
+that picks the program or code that runs: an assignment, `env` word or `for`
+loop naming `PATH`, `BASH_ENV`, `ENV`, `LD_*`, `DYLD_*` or `GIT_*`. Readonly
+refuses a command with one of those. `FOO=bar ls` stays allowed. Deny rules and
+allow rules in `permission_rules` apply as before.
 
 A prompt warns `Deleted files don't go to the Trash.` when the call includes a
 delete action, and `This is outside the repo folder.` when it includes a
