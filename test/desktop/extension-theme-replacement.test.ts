@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -19,12 +19,16 @@ import { runInstallTask } from "../../clients/desktop/src/extension-install/run-
 import { tarGzBytes } from "./extension-fixtures.ts";
 
 const NO_TIMERS = { set: () => 0, clear: () => undefined, now: () => 0 };
-const scratch = mkdtempSync(join(process.cwd(), ".extension-theme-replacement-"));
+let scratch = "";
 
 function writeText(path: string, text: string): string {
     writeFileSync(path, text);
     return path;
 }
+
+beforeEach(() => {
+    scratch = mkdtempSync(join(process.cwd(), ".extension-theme-replacement-"));
+});
 
 afterEach(() => {
     setDesktopExtensions([]);
