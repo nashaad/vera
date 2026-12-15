@@ -1,12 +1,14 @@
-import { createReadStream } from "node:fs";
+import { createReadStream, readdirSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 
 import { effectiveCatalog } from "../model/catalog.ts";
 import type { ModelPricing } from "../model/catalog-shape.ts";
+import { listedPricing } from "../model/price-list.ts";
 import type { ModelUsage } from "../model/types.ts";
 import { priceModelCall } from "../model/call-price.ts";
+import { fileReadStamp } from "../store/read-cache.ts";
 import { isUsageSessionId } from "./usage-ids.ts";
 import {
     readWorkflowSpans,
@@ -151,7 +153,7 @@ export interface UsageReport {
     readonly timelineBucket: UsageTimelineBucket;
     readonly models: readonly UsageModelRow[];
     readonly sessions: readonly UsageSessionRow[];
-    readonly estimatedFromOpenRouter: boolean;
+    readonly hasEstimatedCalls: boolean;
 }
 
 export const USAGE_WINDOW_IDS: readonly UsageWindowId[] = [
@@ -170,6 +172,8 @@ export interface FoldUsageReportOptions {
     readonly window: UsageWindowId;
     readonly now?: Date;
     readonly catalogCacheDir?: string;
+    /** The stored models.dev prices of the home being read. Absent means no listed prices. */
+    readonly modelPricesPath?: string;
     readonly reviewLogPath?: string;
     /** Halcyon file journals, whose model calls count toward the totals only. */
     readonly workflowDirectory?: string;
@@ -189,6 +193,7 @@ interface IndexedSession {
 interface FileCallMemo {
     readonly size: number;
     readonly mtimeMs: number;
+    readonly prices: string;
     readonly calls: readonly PricedCall[];
 }
 
@@ -291,7 +296,7 @@ export async function foldUsageReport(
         ? undefined
         : priorBounds(options.window, now);
     const scanStartMs = priorRange?.start.getTime() ?? bounds.start.getTime();
-    const rates = openRouterRates(options.catalogCacheDir);
+    const rates = priceLookup(options);
     const indexed = await indexSessionFiles(
         options.sessionDirectory,
         options.window === "all" ? undefined : scanStartMs,
@@ -363,9 +368,7 @@ export async function foldUsageReport(
         timelineBucket: timeline.bucket,
         models: modelRowsFrom(calls, totals.spend.combined),
         sessions: sessionRowsFrom(indexed, calls),
-        estimatedFromOpenRouter: calls.some((call) =>
-            call.provider === "openrouter" && call.kind === "estimated"
-        ),
+        hasEstimatedCalls: calls.some((call) => call.kind === "estimated"),
     };
 }
 
@@ -377,7 +380,7 @@ export async function foldUsageSessionDetail(
     if (session === undefined) return undefined;
     const now = options.now ?? new Date();
     const bounds = windowBounds(options.window, now);
-    const rates = openRouterRates(options.catalogCacheDir);
+    const rates = priceLookup(options);
     const priorRange = options.window === "all"
         ? undefined
         : priorBounds(options.window, now);
@@ -556,19 +559,62 @@ function startOfLocalDay(date: Date): Date {
     return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
-function openRouterRates(
-    cacheDir?: string,
-): ReadonlyMap<string, ModelPricing> {
-    const catalog = effectiveCatalog("openrouter", cacheDir === undefined
-        ? {}
-        : { cacheDir });
-    const rates = new Map<string, ModelPricing>();
-    for (const model of catalog.models) {
-        if (model.pricing !== undefined) {
-            rates.set(model.id, model.pricing);
-        }
+interface PriceLookup {
+    price(provider: string, model: string, inputTokens: number): ModelPricing | undefined;
+    /** Changes whenever a price the lookup can return changes, so priced calls are not reused stale. */
+    readonly version: string;
+}
+
+/**
+ * A provider's own catalog listing wins where it states prices, else the stored
+ * models.dev listing from the same home.
+ */
+function priceLookup(options: {
+    readonly catalogCacheDir?: string;
+    readonly modelPricesPath?: string;
+}): PriceLookup {
+    const { catalogCacheDir, modelPricesPath } = options;
+    const listings = new Map<string, ReadonlyMap<string, ModelPricing>>();
+    return {
+        version: JSON.stringify([
+            modelPricesPath === undefined ? null : fileReadStamp(modelPricesPath) ?? null,
+            catalogCacheDir === undefined ? null : catalogStamps(catalogCacheDir),
+        ]),
+        price(provider, model, inputTokens) {
+            let listing = listings.get(provider);
+            if (listing === undefined) {
+                listing = catalogPrices(provider, catalogCacheDir);
+                listings.set(provider, listing);
+            }
+            return listing.get(model) ?? (modelPricesPath === undefined
+                ? undefined
+                : listedPricing(provider, model, inputTokens, modelPricesPath));
+        },
+    };
+}
+
+function catalogStamps(cacheDir: string): readonly unknown[] {
+    let names: readonly string[];
+    try {
+        names = readdirSync(cacheDir);
+    } catch {
+        return [];
     }
-    return rates;
+    return names
+        .filter((name) => name.endsWith(".json"))
+        .sort()
+        .map((name) => [name, fileReadStamp(join(cacheDir, name)) ?? null]);
+}
+
+function catalogPrices(
+    provider: string,
+    cacheDir: string | undefined,
+): ReadonlyMap<string, ModelPricing> {
+    const prices = new Map<string, ModelPricing>();
+    for (const model of effectiveCatalog(provider, cacheDir === undefined ? {} : { cacheDir }).models) {
+        if (model.pricing !== undefined) prices.set(model.id, model.pricing);
+    }
+    return prices;
 }
 
 async function indexSessionFiles(
@@ -682,13 +728,14 @@ async function mapPool<T, R>(
 
 async function readSessionCallsMemoized(
     session: IndexedSession,
-    rates: ReadonlyMap<string, ModelPricing>,
+    rates: PriceLookup,
 ): Promise<readonly PricedCall[]> {
     const hit = FILE_CALL_MEMO.get(session.path);
     if (
         hit !== undefined
         && hit.size === session.size
         && hit.mtimeMs === session.mtimeMs
+        && hit.prices === rates.version
     ) {
         return hit.calls;
     }
@@ -696,6 +743,7 @@ async function readSessionCallsMemoized(
     FILE_CALL_MEMO.set(session.path, {
         size: session.size,
         mtimeMs: session.mtimeMs,
+        prices: rates.version,
         calls,
     });
     return calls;
@@ -773,7 +821,7 @@ async function* sessionUsageEntries(
 
 async function readSessionCalls(
     session: IndexedSession,
-    rates: ReadonlyMap<string, ModelPricing>,
+    rates: PriceLookup,
 ): Promise<PricedCall[]> {
     const calls: PricedCall[] = [];
     try {
@@ -827,7 +875,7 @@ function priceCall(
     provider: string,
     model: string,
     usage: ModelUsage,
-    rates: ReadonlyMap<string, ModelPricing>,
+    rates: PriceLookup,
     callKind: UsageCallKind = "turn",
     tools: readonly string[] = [],
 ): PricedCall {
@@ -836,10 +884,7 @@ function priceCall(
     const cachedInputTokens = numeric(usage.cachedInputTokens);
     const cacheWriteInputTokens = numeric(usage.cacheWriteInputTokens);
     const totalTokens = numeric(usage.totalTokens);
-    const price = priceModelCall(
-        { provider, model, timestamp, usage },
-        provider === "openrouter" ? rates.get(model) : undefined,
-    );
+    const price = priceModelCall(usage, rates.price(provider, model, inputTokens));
     return {
         timestamp,
         sessionId,
@@ -1341,7 +1386,7 @@ async function readReviewLogCalls(
     path: string,
     current: { readonly start: Date; readonly end: Date },
     prior: { readonly start: Date; readonly end: Date } | undefined,
-    rates: ReadonlyMap<string, ModelPricing>,
+    rates: PriceLookup,
 ): Promise<{ current: PricedCall[]; prior: PricedCall[] }> {
     const currentCalls: PricedCall[] = [];
     const priorCalls: PricedCall[] = [];
@@ -1408,7 +1453,7 @@ async function readWorkflowCalls(
     workflowDirectory: string,
     current: { readonly start: Date; readonly end: Date },
     prior: { readonly start: Date; readonly end: Date } | undefined,
-    rates: ReadonlyMap<string, ModelPricing>,
+    rates: PriceLookup,
 ): Promise<{ current: PricedCall[]; prior: PricedCall[] }> {
     const currentCalls: PricedCall[] = [];
     const priorCalls: PricedCall[] = [];
@@ -1449,7 +1494,7 @@ async function readWorkflowCalls(
 
 function workflowCall(
     span: WorkflowSpan,
-    rates: ReadonlyMap<string, ModelPricing>,
+    rates: PriceLookup,
 ): PricedCall | undefined {
     const attributes = span.attributes;
     const model = attributes["llm.model_name"];

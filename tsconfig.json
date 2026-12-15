@@ -41,7 +41,8 @@
     "examples/sdk-reviewer/**/*.ts",
     "test/**/*.ts",
     "scripts/**/*.ts",
-    "dev/model/**/*.ts"
+    "dev/model/**/*.ts",
+    "dev/model-details.ts"
   ],
   "exclude": [
     "python/vera/_bun",

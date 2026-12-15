@@ -31,9 +31,10 @@ import {
 import { DEFAULT_MAX_CONCURRENT_CHILD_AGENTS, validChildAgentLimit } from "../engine/agent-limits.ts";
 import type { ToolReviewerSettings } from "../engine/reviewer.ts";
 import type { InboundCommandRouter } from "../engine/inbound-command-router.ts";
-import { availableModels, type ReviewerModelDefault, type ReviewerSettingsPatch } from "../engine/model-settings.ts";
+import type { ReviewerModelDefault, ReviewerSettingsPatch } from "../engine/model-settings.ts";
+import { isCatalogRefreshRefusal, type CatalogRefreshRefusal } from "./catalog-refresh-refusal.ts";
 import type { ModelReasoningEffort, StopCause } from "../model/types.ts";
-import type { SuggestedModel } from "../model/supported-models.ts";
+import type { SuggestedModel } from "../model/suggested-model.ts";
 import { admittedEffortIds, availableModelsWithLevels, knownReasoningEfforts, type PooledModel } from "../model/catalog-view.ts";
 import { projectTranscript } from "../engine/protocol.ts";
 import type { AgentInboxEffect, AgentSendEffect, AppliedToolEffectOutput, ApplyCommittedToolEffect, ApplyToolEffect, CloseSubagentEffect, MessageSubagentEffect, NotifyParentEffect, RegisteredTool, SpawnAsyncSubagentEffect, ToolEffect, ToolEffectContext, ToolOutput } from "../tools/types.ts";
@@ -162,7 +163,6 @@ export class AgentRegistry {
     }
 
     private readonly baseCatalog: EffectiveCatalogOptions;
-    private readonly builtInModels: readonly SuggestedModel[];
     private readonly readAvailableModels: () => readonly SuggestedModel[];
     readonly rosterListeners = new Set<() => void>();
     readonly processRegistry: ManagedProcessRegistry;
@@ -200,8 +200,6 @@ export class AgentRegistry {
         this.baseCatalog = options.cacheDir === undefined
             ? {}
             : { cacheDir: options.cacheDir };
-        // The bundled catalog is constant, so read it once rather than on every compaction bind.
-        this.builtInModels = availableModels();
     }
 
     get availableModels(): readonly SuggestedModel[] {
@@ -799,16 +797,16 @@ export class AgentRegistry {
 
     async refreshHostCatalog(
         provider: string,
-    ): Promise<readonly SuggestedModel[] | undefined> {
+    ): Promise<readonly SuggestedModel[] | CatalogRefreshRefusal | undefined> {
         return registrySettings.refreshHostCatalog(this, provider);
     }
 
     async refreshCatalog(
         id: string,
         provider: string,
-    ): Promise<ModelTurnSettings | undefined> {
+    ): Promise<ModelTurnSettings | CatalogRefreshRefusal | undefined> {
         const result = await registrySettings.refreshCatalog(this, id, provider);
-        if (result !== undefined) this.pushWorkerStateEverywhere();
+        if (result !== undefined && !isCatalogRefreshRefusal(result)) this.pushWorkerStateEverywhere();
         return result;
     }
 
@@ -1353,7 +1351,6 @@ export class AgentRegistry {
                 this.options.compactionOverrides,
                 [
                     ...this.availableModels.filter((model) => model.contextWindow !== undefined),
-                    ...this.builtInModels,
                 ],
             ),
             ...(this.options.toolResults === undefined
@@ -1501,7 +1498,6 @@ export class AgentRegistry {
                 this.options.compactionOverrides,
                 [
                     ...this.availableModels.filter((model) => model.contextWindow !== undefined),
-                    ...this.builtInModels,
                 ],
             );
         const applyToolEffect: ApplyToolEffect = (effect, signal, context) => {
@@ -1796,7 +1792,8 @@ export class AgentRegistry {
                     poolRemove: (poolEntry) =>
                         this.poolRemove(agent.id, poolEntry),
                     refreshCatalog: (provider) =>
-                        this.refreshCatalog(agent.id, provider),
+                        this.refreshCatalog(agent.id, provider).then((result) =>
+                            isCatalogRefreshRefusal(result) ? undefined : result),
                     poolName: (poolEntry, name) =>
                         this.poolName(agent.id, poolEntry, name),
                     poolMove: (poolEntry, delta) =>

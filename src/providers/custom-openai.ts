@@ -10,7 +10,9 @@ import type { OpenRouterChatRequest } from "./openrouter-wire.ts";
 import type { FailedRequestCapture } from "./failed-request-capture.ts";
 import { decodeOpenAiSse, encodeOpenAiMessage } from "./ollama-openai.ts";
 import { providerEndpointUrl } from "./endpoint-url.ts";
-import { effectiveCatalog } from "../model/catalog.ts";
+import type { EffectiveCatalogOptions } from "../model/catalog.ts";
+import { listedEffort } from "../model/effort-levels.ts";
+import { readModelDetails } from "../model/price-list.ts";
 import type { ProviderCacheDefinition } from "./definitions.ts";
 import {
     enableThinkingFromEffort,
@@ -33,6 +35,8 @@ export interface CustomOpenAIAdapterOptions {
     readonly overlay?: SettingsOverlay;
     /** Test seam. Absent reads the default provider catalog cache. */
     readonly cacheDir?: string;
+    /** Test seam. Absent reads the default stored models.dev file. */
+    readonly modelPricesPath?: string;
     readonly fetch?: (
         input: string | URL | Request,
         init?: RequestInit,
@@ -56,6 +60,12 @@ export function createCustomOpenAIAdapter(
         classifyError: classifyCustomProviderError,
     };
 
+    const lookup: EffectiveCatalogOptions = {
+        ...(options.overlay === undefined ? {} : { overlay: options.overlay }),
+        ...(options.cacheDir === undefined ? {} : { cacheDir: options.cacheDir }),
+        ...(options.modelPricesPath === undefined ? {} : { modelPricesPath: options.modelPricesPath }),
+    };
+
     return new OpenAICompatibleAdapter(
         async (request, signal) => {
             const response = await fetchImplementation(endpoint, {
@@ -71,8 +81,7 @@ export function createCustomOpenAIAdapter(
                     request,
                     options.requestLayers ?? [],
                     options.provider,
-                    options.overlay,
-                    options.cacheDir,
+                    lookup,
                     options.cache,
                 ))),
                 signal,
@@ -97,14 +106,15 @@ function encodeRequest(
     request: OpenRouterChatRequest,
     layers: readonly string[],
     provider: string,
-    overlay?: SettingsOverlay,
-    cacheDir?: string,
+    lookup: EffectiveCatalogOptions,
     cache?: ProviderCacheDefinition,
 ): Record<string, unknown> {
     const reasoning = request.reasoning?.effort;
+    const renameReasoning = layers.includes("reasoning-content")
+        || readModelDetails(provider, request.model, lookup.modelPricesPath)?.reasoning_field === "reasoning_content";
     const messages = request.messages.map((message) => {
         const encoded = encodeOpenAiMessage(message);
-        if (!layers.includes("reasoning-content") || encoded.reasoning === undefined) {
+        if (!renameReasoning || encoded.reasoning === undefined) {
             return encoded;
         }
         const { reasoning: reasoningContent, ...rest } = encoded;
@@ -113,20 +123,12 @@ function encodeRequest(
     const overlayRow = joinSettingsOverlay({
         provider,
         listingId: request.model,
-        ...(overlay === undefined ? {} : { overlay }),
+        ...(lookup.overlay === undefined ? {} : { overlay: lookup.overlay }),
     });
     const reasoningFields = overlayThinkingFields(reasoning, overlayRow)
         ?? (layers.includes("thinking-object")
-            ? thinkingObjectFields(reasoning, mappedProviderEffort(reasoning, layers))
-            : layers.includes("cerebras-effort")
-                ? cerebrasEffortFields(reasoning, request.model)
-                : catalogThinkingFields(
-                    provider,
-                    request.model,
-                    reasoning,
-                    overlay,
-                    cacheDir,
-                ));
+            ? thinkingObjectFields(provider, request.model, reasoning, lookup)
+            : catalogThinkingFields(provider, request.model, reasoning, lookup));
     return {
         ...(request.bodyExtensions ?? {}),
         model: request.model,
@@ -160,19 +162,11 @@ function catalogThinkingFields(
     provider: string,
     model: string,
     effort: string | undefined,
-    overlay?: SettingsOverlay,
-    cacheDir?: string,
+    lookup: EffectiveCatalogOptions,
 ): Record<string, unknown> {
     if (effort === undefined) return {};
-    const level = effectiveCatalog(provider, {
-        ...(overlay === undefined ? {} : { overlay }),
-        ...(cacheDir === undefined ? {} : { cacheDir }),
-    }).models.find((candidate) => candidate.id === model)
-        ?.levels.find((candidate) =>
-            candidate.id === effort || (candidate.wire ?? candidate.id) === effort
-        );
-    if (level === undefined) return {};
-    return { reasoning_effort: level.wire ?? level.id };
+    const listed = listedEffort(provider, model, effort, lookup);
+    return listed === undefined ? {} : { reasoning_effort: listed.wire };
 }
 
 function overlayThinkingFields(
@@ -191,43 +185,19 @@ function overlayThinkingFields(
 }
 
 function thinkingObjectFields(
-    reasoning: string | undefined,
-    providerEffort: string | undefined,
+    provider: string,
+    model: string,
+    effort: string | undefined,
+    lookup: EffectiveCatalogOptions,
 ): Record<string, unknown> {
-    if (reasoning === undefined) return {};
-    if (reasoning === "off") return { thinking: { type: "disabled" } };
+    if (effort === undefined) return {};
+    const listed = listedEffort(provider, model, effort, lookup);
+    if (listed === undefined) return {};
+    if (listed.id === "off") return { thinking: { type: "disabled" } };
     return {
         thinking: { type: "enabled" },
-        ...(providerEffort === undefined ? {} : { reasoning_effort: providerEffort }),
+        reasoning_effort: listed.wire,
     };
-}
-
-function cerebrasEffortFields(
-    effort: string | undefined,
-    model: string,
-): Record<string, string> {
-    if (effort === undefined) return {};
-    if (model === "gpt-oss-120b") {
-        return { reasoning_effort: effort === "off" ? "none" : effort };
-    }
-    if (model.startsWith("zai-glm-") && effort === "off") {
-        return { reasoning_effort: "none" };
-    }
-    return {};
-}
-
-function mappedProviderEffort(
-    effort: string | undefined,
-    layers: readonly string[],
-): string | undefined {
-    if (effort === undefined || !layers.includes("deepseek-effort")) {
-        return effort;
-    }
-    if (effort === "xhigh" || effort === "max") return "max";
-    if (effort === "minimal" || effort === "low" || effort === "medium") {
-        return "high";
-    }
-    return effort;
 }
 
 function classifyCustomProviderError(value: unknown): ProviderFailure {

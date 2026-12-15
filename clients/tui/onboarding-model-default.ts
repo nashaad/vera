@@ -17,7 +17,7 @@ export interface OnboardingModelDefaultOptions {
 export function adoptedModelSettingsPatch(
     provider: string,
     model: string,
-    defaultEffort: ModelReasoningEffort | undefined,
+    defaultEffort?: ModelReasoningEffort,
 ): ModelSettingsPatch {
     return {
         provider,

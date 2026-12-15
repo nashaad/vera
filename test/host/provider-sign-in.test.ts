@@ -9,7 +9,7 @@ import { parseHostRequest } from "../../src/host/protocol.ts";
 import { startHostServer } from "../../src/host/server.ts";
 import { providerCatalogCachePath, readProviderCatalogSnapshot, writeProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
 import { curatedSeed } from "../../src/model/curated-models.ts";
-import { configuredCatalog, discoveredDeepSeekModels } from "../../src/host/runtime.ts";
+import { configuredCatalog } from "../../src/host/runtime.ts";
 import { modelsFromConnectedCatalogs } from "../../src/providers/catalog-state.ts";
 import { settingsForClient } from "../../src/host/agent-registry/helpers.ts";
 import { loadOptionalVeraConfig, type VeraConfig } from "../../src/config.ts";
@@ -195,7 +195,7 @@ test("host saves a custom provider into the real stores without returning its ke
     } finally { connection.close(); await host.close(); provider.stop(true); await rm(root, { recursive: true, force: true }); }
 });
 
-test("@core DeepSeek save validates the key without replacing its bundled catalog or client settings", async () => {
+test("@core DeepSeek save stores its listing and shows stored names and levels", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-deepseek-save-rpc-"));
     const socketPath = join(root, "host.sock");
     const cacheDir = join(root, "cache");
@@ -203,7 +203,7 @@ test("@core DeepSeek save validates the key without replacing its bundled catalo
         if (request.headers.get("authorization") !== "Bearer fake-key") {
             return Response.json({ error: { message: "Invalid API key" } }, { status: 401 });
         }
-        return Response.json({ data: [{ id: "deepseek-chat" }, { id: "deepseek-reasoner" }] });
+        return Response.json({ data: [{ id: "deepseek-v4-pro" }, { id: "deepseek-flash" }] });
     } });
     const service = createProviderSignInService({ env: {}, configPath: join(root, "config.json"), cacheDir,
         authStorage: createAuthStorage({ path: join(root, "auth.json") }) });
@@ -217,9 +217,9 @@ test("@core DeepSeek save validates the key without replacing its bundled catalo
 
         const savedConfig = loadOptionalVeraConfig({ path: join(root, "config.json") })!;
         const cached = readProviderCatalogSnapshot("deepseek", { cacheDir });
-        expect(cached?.models.map((model) => ({ id: model.id, levels: model.levels.map((level) => level.id), default_level: model.default_level }))).toEqual([
-            { id: "deepseek-v4-pro", levels: ["max", "high", "off"], default_level: "high" },
-            { id: "deepseek-flash", levels: ["max", "high", "off"], default_level: "high" },
+        expect(cached?.models.map((model) => ({ id: model.id, levels: model.levels.map((level) => level.id) }))).toEqual([
+            { id: "deepseek-v4-pro", levels: [] },
+            { id: "deepseek-flash", levels: [] },
         ]);
         const models = modelsFromConnectedCatalogs(savedConfig, [], {
             authStorage: createAuthStorage({ path: join(root, "auth.json") }), cacheDir,
@@ -231,28 +231,27 @@ test("@core DeepSeek save validates the key without replacing its bundled catalo
         expect(available.filter((model) => model.provider === "deepseek").map((model) => model.model)).toEqual(["deepseek-flash", "deepseek-v4-pro"]);
         expect(available.filter((model) => model.provider === "deepseek").map((model) => ({
             model: model.model,
-            levels: model.levels.map((level) => level.id),
+            label: model.label,
+            levels: model.levels.map((level) => ({ id: level.id, wire: level.wire })),
             defaultLevel: model.defaultLevel,
         }))).toEqual([
-            { model: "deepseek-flash", levels: ["max", "high", "off"], defaultLevel: "high" },
-            { model: "deepseek-v4-pro", levels: ["max", "high", "off"], defaultLevel: "high" },
+            { model: "deepseek-flash", label: "DeepSeek V4.1 Flash 1214", levels: [{ id: "off", wire: undefined }, { id: "low", wire: undefined }, { id: "high", wire: undefined }, { id: "max", wire: undefined }], defaultLevel: undefined },
+            { model: "deepseek-v4-pro", label: "DeepSeek V4 Pro", levels: [{ id: "off", wire: undefined }, { id: "low", wire: undefined }, { id: "high", wire: undefined }, { id: "max", wire: undefined }], defaultLevel: undefined },
         ]);
-        expect(JSON.stringify(settings)).not.toContain("deepseek-chat");
-        expect(JSON.stringify(settings)).not.toContain("deepseek-reasoner");
 
         const firstRecommended = available.find((model) => model.provider === "deepseek" && model.recommended);
         expect(firstRecommended?.model).toBe("deepseek-flash");
         await selectOnboardingModel({ provider: "deepseek", model: firstRecommended!.model, configPath: join(root, "config.json"),
             poolPath: join(root, "pool.json"), verify: async () => ({ status: "passed", provider: "deepseek", model: "deepseek-flash" }) });
         expect(loadOptionalVeraConfig({ path: join(root, "config.json") }))
-            .toMatchObject({ provider: "deepseek", model: "deepseek-flash", reasoning_effort: "high" });
+            .toMatchObject({ provider: "deepseek", model: "deepseek-flash" });
+        expect(loadOptionalVeraConfig({ path: join(root, "config.json") })?.reasoning_effort).toBeUndefined();
 
         await selectOnboardingModel({ provider: "deepseek", model: "deepseek-v4-pro", configPath: join(root, "config.json"),
             poolPath: join(root, "pool.json"), verify: async () => ({ status: "passed", provider: "deepseek", model: "deepseek-v4-pro" }) });
         const selectedConfig = loadOptionalVeraConfig({ path: join(root, "config.json") })!;
-        expect(selectedConfig).toMatchObject({ provider: "deepseek", model: "deepseek-v4-pro", reasoning_effort: "high" });
-        const selectedSettings = settingsForClient({ model: selectedConfig.model, reasoningEffort: selectedConfig.reasoning_effort }, "deepseek", { cacheDir }, configuredCatalog(selectedConfig, cacheDir));
-        expect(selectedSettings.reasoningEffort).toBe("high");
+        expect(selectedConfig).toMatchObject({ provider: "deepseek", model: "deepseek-v4-pro" });
+        expect(selectedConfig.reasoning_effort).toBeUndefined();
     } finally { connection.close(); await host.close(); provider.stop(true); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -312,34 +311,6 @@ test("DeepSeek 401 leaves existing credential, config, and catalog bytes untouch
         expect(await Bun.file(configPath).text()).toBe(originalConfig);
         expect(await Bun.file(catalogPath).text()).toBe(originalCatalog);
     } finally { connection.close(); await host.close(); provider.stop(true); await rm(root, { recursive: true, force: true }); }
-});
-
-test("DeepSeek discovery heals a broken cache and preserves configured model ids", async () => {
-    const root = await mkdtemp(join(tmpdir(), "vera-deepseek-heal-"));
-    const cacheDir = join(root, "cache");
-    const authStorage = createAuthStorage({ path: join(root, "auth.json") });
-    const config = { provider: "deepseek", model: "deepseek-chat" } as VeraConfig;
-    writeProviderCatalogSnapshot({ schema_version: 2, provider: "deepseek", fetched_at: new Date().toISOString(),
-        models: [{ id: "deepseek-chat", label: "deepseek-chat", levels: [] }] }, { cacheDir });
-    try {
-        const models = discoveredDeepSeekModels(config, { authStorage, cacheDir });
-        expect(models.map((model) => model.model)).toEqual(["deepseek-v4-pro", "deepseek-flash"]);
-        const healed = readProviderCatalogSnapshot("deepseek", { cacheDir });
-        expect(healed?.models.map((model) => ({ id: model.id, levels: model.levels.map((level) => level.id) }))).toEqual([
-            { id: "deepseek-v4-pro", levels: ["max", "high", "off"] },
-            { id: "deepseek-flash", levels: ["max", "high", "off"] },
-        ]);
-        expect(config.model).toBe("deepseek-chat");
-        expect(models.some((model) => model.model === config.model)).toBe(false);
-        const visibleModels = configuredCatalog(config, cacheDir);
-        expect(visibleModels.find((model) => model.provider === "deepseek" && model.model === config.model))
-            .toMatchObject({ label: "deepseek-chat", description: "configured model" });
-        const settings = settingsForClient({ model: config.model, reasoningEffort: "high" }, "deepseek", { cacheDir }, visibleModels);
-        expect(settings.reasoningEffort).toBeUndefined();
-        expect(settings.availableReasoningEfforts).toEqual([]);
-        expect(settings.availableModels?.some((model) => model.provider === "deepseek" && model.model === "deepseek-chat"))
-            .toBe(true);
-    } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("provider status decoder refuses malformed rows and drops extra fields", async () => {

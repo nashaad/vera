@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { resolveReasoningSelection } from "../../src/model/reasoning-effort.ts";
 import { realpathSync } from "node:fs";
 import type {
     ContextSizeTriggerHookPayload,
@@ -48,7 +49,7 @@ import { configuredProviders } from "../../src/providers/registry.ts";
 import { AgentRegistry } from "../../src/host/agent-registry.ts";
 import type { AgentAttachment } from "../../src/host/resident-agent.ts";
 import type { PooledModel } from "../../src/model/catalog-view.ts";
-import type { SuggestedModel } from "../../src/model/supported-models.ts";
+import type { SuggestedModel } from "../../src/model/suggested-model.ts";
 import {
     emptyUsage,
     type AssistantMessage,
@@ -66,10 +67,19 @@ import { measureMessages } from "../../src/engine/context-measurement.ts";
 import type { RegisteredTool } from "../../src/tools/types.ts";
 import { ToolHooks } from "../../src/engine/hooks.ts";
 import type { SubagentPoolPolicy } from "../../src/engine/subagent.ts";
+import type { ModelTurnSettings } from "../../src/engine/model-settings.ts";
+import { isCatalogRefreshRefusal, type CatalogRefreshRefusal } from "../../src/host/catalog-refresh-refusal.ts";
 import {
     withoutCallDuration,
     withoutSessionUsage,
 } from "../support/wire-usage.ts";
+
+function settingsOf(result: ModelTurnSettings | CatalogRefreshRefusal | undefined): ModelTurnSettings {
+    if (result === undefined || isCatalogRefreshRefusal(result)) {
+        throw new Error(`refresh refused: ${result?.reason ?? "no result"}`);
+    }
+    return result;
+}
 
 test("a missing workspace is a useful creation failure", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-agent-missing-cwd-"));
@@ -2411,12 +2421,12 @@ test("a session-only effort changes the session but not the saved default", asyn
 
         expect(await registry.updateModelSettings(first.id, {
             provider: "openrouter",
-            model: "z-ai/glm-5.2",
+            model: "acme/unlisted-1",
             reasoningEffort: "max",
-        })).toMatchObject({ model: "z-ai/glm-5.2", reasoningEffort: "max" });
+        })).toMatchObject({ model: "acme/unlisted-1", reasoningEffort: "max" });
         expect(defaultWrites.at(-1)).toEqual({
             provider: "openrouter",
-            model: "z-ai/glm-5.2",
+            model: "acme/unlisted-1",
             reasoningEffort: "low",
         });
 
@@ -2426,10 +2436,9 @@ test("a session-only effort changes the session but not the saved default", asyn
             sessionPath: join(root, "future.jsonl"),
         });
         // The default model changes, but the saved default effort stays low.
-        // This model does not publish low, so its own nearest level starts instead.
         expect(await readAgentSettings(future, "future")).toMatchObject({
-            model: "z-ai/glm-5.2",
-            reasoningEffort: "high",
+            model: "acme/unlisted-1",
+            reasoningEffort: "low",
         });
         expect(await readAgentSettings(first, "first-live")).toMatchObject({
             reasoningEffort: "max",
@@ -2569,7 +2578,7 @@ test("switching models settles an unsupported effort on a middle level", async (
     }
 });
 
-test("an unmapped codex model drops the effort rather than failing the turn", async () => {
+test("an unmapped codex model keeps the stored effort and sends none", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-agent-codex-unmapped-"));
     const registry = new AgentRegistry({
         createAdapter: () => new FauxAdapter([]),
@@ -2585,8 +2594,8 @@ test("an unmapped codex model drops the effort rather than failing the turn", as
             sessionPath: join(root, "agent.jsonl"),
         });
 
-        // Carrying "high" onto a model with no profile would throw inside the
-        // adapter mid-turn, so the switch drops it and says the dial is gone.
+        // No level list stands behind the model, so the dial is not offered but
+        // the chosen effort stays; the adapter sends none.
         const switched = await registry.updateModelSettings(agent.id, {
             model: "gpt-5.6-codex",
         });
@@ -2594,19 +2603,19 @@ test("an unmapped codex model drops the effort rather than failing the turn", as
             model: "gpt-5.6-codex",
             availableReasoningEfforts: [],
         });
-        expect(switched?.reasoningEffort).toBeUndefined();
+        expect(switched?.reasoningEffort).toBe("high");
 
-        // Asking for one outright is a different request, and is refused.
+        // Unknown levels accept an outright request and keep it as asked.
         expect(await registry.updateModelSettings(agent.id, {
             reasoningEffort: "medium",
-        })).toBeUndefined();
+        })).toMatchObject({ reasoningEffort: "medium" });
     } finally {
         await registry.close();
         await rm(root, { recursive: true, force: true });
     }
 });
 
-test("configured settings the provider cannot honour never reach the adapter", async () => {
+test("configured settings the provider cannot honour put no effort on the wire", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-agent-codex-config-"));
     const faux = new FauxAdapter([textResponse("reply")]);
     const requests: ModelRequest[] = [];
@@ -2631,12 +2640,22 @@ test("configured settings the provider cannot honour never reach the adapter", a
         });
         await runPrompt(agent.attach(), "a turn");
 
-        // Config never passes through updateModelSettings, so without a check
-        // at creation this combination would reach the adapter and throw there.
         expect(requests.map((request) => ({
             model: request.model,
             reasoningEffort: request.reasoningEffort,
-        }))).toEqual([{ model: "gpt-5.6-codex", reasoningEffort: undefined }]);
+        }))).toEqual([{ model: "gpt-5.6-codex", reasoningEffort: "max" }]);
+        const emptyCache = await mkdtemp(join(tmpdir(), "vera-agent-codex-cache-"));
+        try {
+            const selection = await resolveReasoningSelection(
+                "openai-codex",
+                "gpt-5.6-codex",
+                "max",
+                { cacheDir: emptyCache },
+            );
+            expect(selection.providerEffort).toBeUndefined();
+        } finally {
+            await rm(emptyCache, { recursive: true, force: true });
+        }
     } finally {
         await registry.close();
         await rm(root, { recursive: true, force: true });
@@ -5757,7 +5776,7 @@ test("a catalog refresh reports the newly fetched list, and a refusal reports no
         readAvailableModels: () => models,
         refreshCatalog: (provider) => {
             asked.push(provider);
-            if (provider === "nowhere") return Promise.resolve(undefined);
+            if (provider === "nowhere") return Promise.resolve({ reason: "This provider is not configured." });
             models = refreshed;
             return Promise.resolve(models);
         },
@@ -5769,16 +5788,16 @@ test("a catalog refresh reports the newly fetched list, and a refusal reports no
             sessionPath: join(root, "agent.jsonl"),
         });
 
-        const settings = await registry.refreshCatalog(agent.id, "openrouter");
+        const settings = settingsOf(await registry.refreshCatalog(agent.id, "openrouter"));
         expect(asked).toEqual(["openrouter"]);
         expect(settings?.availableModels).toMatchObject([
             { provider: "openrouter", model: "moonshotai/kimi-k3" },
         ]);
 
         expect(await registry.refreshCatalog(agent.id, "nowhere"))
-            .toBeUndefined();
+            .toEqual({ reason: "This provider is not configured." });
         expect(await registry.refreshCatalog("no-such-agent", "openrouter"))
-            .toBeUndefined();
+            .toEqual({ reason: "No agent has that id." });
     } finally {
         await registry.close();
         await rm(root, { recursive: true, force: true });

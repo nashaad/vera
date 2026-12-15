@@ -23,9 +23,7 @@ import {
 import {
     effortSubstitutionNotice,
     resolveReasoningSelection,
-    type ResolveReasoningOptions,
 } from "../model/reasoning-effort.ts";
-import { effectiveCatalog } from "../model/catalog.ts";
 import {
     ProviderFailureError,
     type ProviderFailure,
@@ -108,14 +106,10 @@ export class OpenAIResponsesAdapter implements ModelAdapter {
             const reasoning = request.reasoningEffort === undefined
                 ? undefined
                 : await resolveReasoningSelection(
-                    "openai",
+                    this.provider,
                     request.model,
                     request.reasoningEffort,
-                    reasoningLevels(
-                        this.provider,
-                        request.model,
-                        this.catalogCacheDir,
-                    ),
+                    { cacheDir: this.catalogCacheDir },
                 );
             const substituted = reasoning === undefined
                 ? undefined
@@ -317,34 +311,5 @@ function httpFailure(error: ProviderHttpError): ProviderFailure {
         message: error.message,
         statusCode,
         ...diagnostics,
-    };
-}
-
-function reasoningLevels(
-    provider: string,
-    model: string,
-    cacheDir: string | undefined,
-): ResolveReasoningOptions {
-    const catalog = effectiveCatalog(
-        provider,
-        cacheDir === undefined ? {} : { cacheDir },
-    );
-    const catalogModel = catalog.models.find((candidate) => candidate.id === model);
-    if (catalogModel === undefined || catalogModel.levels.length === 0) {
-        return {};
-    }
-    const providerEfforts = Object.fromEntries(
-        catalogModel.levels.flatMap((level) => level.wire === undefined
-            ? []
-            : [[level.id, level.wire] as const]),
-    );
-    return {
-        supportedEfforts: catalogModel.levels.map((level) => level.id),
-        ...(catalogModel.default_level === undefined
-            ? {}
-            : { defaultLevel: catalogModel.default_level }),
-        ...(Object.keys(providerEfforts).length === 0
-            ? {}
-            : { providerEfforts }),
     };
 }

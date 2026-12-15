@@ -2,6 +2,8 @@ import { parseClientTools, type ClientToolCall, type ClientToolReply } from "./c
 import type { RegisteredToolDefinition } from "../tools/types.ts";
 import { parseContextReportRequest, type ContextReportRequest, type ContextReportResponse } from "./context-report.ts";
 import type { ProviderSignInStatus } from "../providers/provider-sign-in.ts";
+import type { DirectoryMatch } from "../providers/model-directory.ts";
+import { isSafeProviderId } from "../providers/provider-id.ts";
 import type { ProviderDeclarationProtocol } from "../providers/definitions.ts";
 import type { JsonValue } from "../sdk/hooks.ts";
 import type { ExtensionRequestErrorCode } from "../extensions/request-error.ts";
@@ -209,6 +211,8 @@ export interface ExtensionRequestFailedResponse {
 export interface CatalogRefreshFailedResponse {
     readonly type: "catalog_refresh_failed";
     readonly provider: string;
+    /** One plain sentence saying why; absent from hosts that predate it. */
+    readonly reason?: string;
 }
 
 /**
@@ -1278,6 +1282,13 @@ export interface ModelOperationCompleteResponse {
 
 export interface ProviderListRequest { readonly type: "provider_list"; readonly request_id: string; }
 export interface ProviderListResult { readonly type: "provider_list_result"; readonly request_id: string; readonly providers: readonly ProviderSignInStatus[]; readonly needs_setup: boolean; }
+export interface ProviderDirectoryRequest { readonly type: "provider_directory"; readonly request_id: string; readonly query: string; }
+export interface ProviderDirectoryResult {
+    readonly type: "provider_directory_result";
+    readonly request_id: string;
+    readonly matches: readonly DirectoryMatch[];
+    readonly total: number;
+}
 export interface ProviderSaveRequest {
     readonly type: "provider_save";
     readonly request_id: string;
@@ -1292,6 +1303,9 @@ export interface ProviderSaveRequest {
     readonly replaces?: string;
     readonly shipped?: boolean;
     readonly restore?: boolean;
+    readonly label?: string;
+    readonly model_source?: string;
+    readonly api_key_env?: string;
 }
 export interface ProviderSaveResult { readonly type: "provider_save_result"; readonly request_id: string; readonly provider: ProviderSignInStatus; }
 export interface ProviderSelectModelRequest { readonly type: "provider_select_model"; readonly request_id: string; readonly provider: string; readonly model: string; }
@@ -1311,6 +1325,7 @@ export type HostRequest =
     | ContextReportRequest
     | MessageSessionsRequest
     | ProviderListRequest
+    | ProviderDirectoryRequest
     | ProviderSaveRequest
     | ProviderSelectModelRequest
     | ProviderSignInRequest
@@ -1384,6 +1399,7 @@ export type HostResponse =
     | ContextReportResponse
     | MessageSessionsResultResponse
     | ProviderListResult
+    | ProviderDirectoryResult
     | ProviderSaveResult
     | ProviderSelectModelResult
     | ProviderSignInUrl
@@ -1580,6 +1596,10 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
     if (value?.type === "provider_list" && validProviderRequestId(value.request_id)) {
         return { type: "provider_list", request_id: value.request_id };
     }
+    if (value?.type === "provider_directory" && validProviderRequestId(value.request_id)
+        && typeof value.query === "string" && value.query.length <= 200 && !/[\u0000-\u001f]/u.test(value.query)) {
+        return { type: "provider_directory", request_id: value.request_id, query: value.query };
+    }
     if (value?.type === "provider_select_model" && validProviderRequestId(value.request_id)
         && validProviderId(value.provider) && typeof value.model === "string" && value.model.trim().length > 0
         && value.model.length <= 512 && !/[\u0000-\u001f]/u.test(value.model)) {
@@ -1601,9 +1621,15 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
         && (value.editing === undefined || validProviderId(value.editing))
         && (value.replaces === undefined || validProviderId(value.replaces))
         && (value.shipped === undefined || typeof value.shipped === "boolean")
-        && (value.restore === undefined || typeof value.restore === "boolean")) {
+        && (value.restore === undefined || typeof value.restore === "boolean")
+        && (value.label === undefined || (typeof value.label === "string" && value.label.trim().length > 0 && value.label.length <= 80))
+        && (value.model_source === undefined || (typeof value.model_source === "string" && isSafeProviderId(value.model_source)))
+        && (value.api_key_env === undefined || (typeof value.api_key_env === "string" && /^[A-Z_][A-Z0-9_]*$/.test(value.api_key_env)))) {
         return { type: "provider_save", request_id: value.request_id, provider: value.provider,
             key: value.key, credential: value.credential, endpoint: value.endpoint, protocol: value.protocol, custom: value.custom,
+            ...(typeof value.label === "string" ? { label: value.label.trim() } : {}),
+            ...(typeof value.model_source === "string" ? { model_source: value.model_source } : {}),
+            ...(typeof value.api_key_env === "string" ? { api_key_env: value.api_key_env } : {}),
             ...(typeof value.reuse_existing === "boolean" ? { reuse_existing: value.reuse_existing } : {}),
             ...(typeof value.editing === "string" ? { editing: value.editing } : {}),
             ...(typeof value.replaces === "string" ? { replaces: value.replaces } : {}),

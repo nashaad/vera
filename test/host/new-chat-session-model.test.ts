@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { updateVeraConfigDefaults } from "../../src/config.ts";
 import { AgentRegistry } from "../../src/host/agent-registry.ts";
+import { writeProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
 import { emptyUsage } from "../../src/model/types.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
@@ -21,8 +22,17 @@ test("@core New Chat session model updates leave defaults and other sessions alo
     const firstPath = join(root, "first", "session.jsonl");
     await writeFile(configPath, JSON.stringify({ provider: "openrouter", model: "first-model", reasoning_effort: "low" }));
     const originalConfig = await readFile(configPath, "utf8");
+    const cacheDir = join(root, "cache");
+    const levels = [{ id: "low", label: "Low" }, { id: "high", label: "High" }];
+    writeProviderCatalogSnapshot({
+        schema_version: 2,
+        provider: "openrouter",
+        fetched_at: new Date().toISOString(),
+        models: ["first-model", "second-model"].map((id) => ({ id, label: id, levels })),
+    }, { cacheDir });
     const makeRegistry = () => new AgentRegistry({
         home: root,
+        cacheDir,
         createAdapter: () => new FauxAdapter([{
             role: "assistant",
             content: [{ type: "text", text: "done" }],

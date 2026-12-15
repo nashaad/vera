@@ -153,7 +153,7 @@ try {
     });
     if (!selectedStyle) throw new Error("Selected model row has an accent outline or underline.");
     await capture("provider-model", wizard);
-    await wizard.getByRole("button", { name: "Check and use" }).click();
+    await wizard.getByRole("button", { name: /^(Check and use|Use this model)$/ }).click();
     await wizard.waitFor({ state: "detached", timeout: 60_000 });
     const input = page.locator(".composer-input");
     await input.fill("Hello crow");

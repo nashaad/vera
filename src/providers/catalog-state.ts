@@ -3,7 +3,7 @@ import type { VeraConfig } from "../config.ts";
 import { readProviderCatalogSnapshot, readSavedProviderCatalogSnapshot, type ProviderCatalogCacheOptions } from "../model/catalog-cache.ts";
 import { catalogRefreshScope, readCatalogRefreshRecord, type CatalogRefreshAttempt } from "../model/catalog-refresh-store.ts";
 import { reduceModels } from "../model/catalog-reduction.ts";
-import type { SuggestedModel } from "../model/supported-models.ts";
+import type { SuggestedModel } from "../model/suggested-model.ts";
 import type { ProviderCatalog } from "../model/catalog-shape.ts";
 import { catalogMatchesEndpoint, catalogReferenceIdentity } from "./catalog-endpoint.ts";
 import { providerEnabled } from "./provider-enabled.ts";
@@ -25,6 +25,8 @@ const connectionCache = createReadCache<readonly ProviderCatalogState[]>(1);
 
 export interface ProviderCatalogStateOptions extends ProviderConnectionOptions, ProviderCatalogCacheOptions {
     readonly snapshot?: ProviderCatalog;
+    readonly modelPricesPath?: string;
+    readonly shippedModelDetailsPath?: string;
 }
 
 export function connectedProviderCatalogs(config: Pick<VeraConfig, "providers" | "provider_endpoints"> | undefined,

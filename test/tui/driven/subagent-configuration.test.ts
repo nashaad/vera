@@ -17,7 +17,7 @@ import {
     addPoolModel,
     recordModelVerification,
 } from "../../../src/model/pool-file-store.ts";
-import type { SuggestedModel } from "../../../src/model/supported-models.ts";
+import type { SuggestedModel } from "../../../src/model/suggested-model.ts";
 import {
     emptyUsage,
     type AssistantMessage,

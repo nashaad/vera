@@ -8,6 +8,8 @@ import type { ModelControls } from "../../clients/ui/src/models/controls.ts";
 import { resetFavoriteEntries } from "../../clients/ui/src/models/favorites.ts";
 import type { ModelEntry, ModelSettings } from "../../clients/ui/src/models/settings.ts";
 import type { ProviderStatus } from "../../clients/ui/src/protocol/bridge.ts";
+import { DEFAULT_DESKTOP_FLAGS } from "../../clients/ui/src/state/desktopFlags.ts";
+import { resetDesktopFlags, setDesktopFlags } from "../../clients/ui/src/state/useDesktopFlags.ts";
 
 const providers: readonly ProviderStatus[] = [
     { id: "openai", name: "OpenAI", methods: ["key"], connected: true, catalog_connected: true, enabled: true, custom: false },
@@ -58,10 +60,20 @@ describe("Settings Models section", () => {
         expect(browser).toContain("Search models");
         expect(browser).toContain("Hide not offered");
         expect(browser).toContain("Model 0");
-        expect(browser).toContain("Compare in Discover");
         expect(browser).toContain("62 models");
         expect(browser).not.toContain("WA score");
         const empty = renderToStaticMarkup(createElement(ModelsEmptyState, { onProviders: () => undefined }));
         expect(empty).toContain(">Connect a provider</button> to choose its models.");
+    });
+
+    test.each([["on", true], ["off", false]] as const)("with Discover %s, the link to it is shown: %p", (discover, shown) => {
+        setDesktopFlags({ ...DEFAULT_DESKTOP_FLAGS, discover });
+        try {
+            const controls = { settings, choice: { provider: "openai", model: "model-0" }, enabled: true, actions: {} } as ModelControls;
+            const browser = renderToStaticMarkup(createElement(ModelsBrowser, { controls }));
+            expect(browser.includes("Compare in Discover")).toBe(shown);
+        } finally {
+            resetDesktopFlags();
+        }
     });
 });

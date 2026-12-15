@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { writeProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
 import { knownReasoningEfforts } from "../../src/model/catalog-view.ts";
+import { SHIPPED_MODEL_DETAILS_PATH } from "../../src/model/price-list.ts";
 import { emptyUsage, type AssistantMessage, type ModelRequest } from "../../src/model/types.ts";
 import { Vera } from "../../src/sdk/agent.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
@@ -20,6 +21,25 @@ writeProviderCatalogSnapshot({
         levels: [{ id: "low", label: "Low" }],
     }],
 });
+
+interface ShippedOption {
+    readonly type: string;
+    readonly values?: readonly string[];
+}
+
+/** A shipped model that takes max effort and whose lowest level is the given one. */
+function shippedModelWithLowest(lowest: string): string {
+    const shipped = JSON.parse(readFileSync(SHIPPED_MODEL_DETAILS_PATH, "utf8")) as {
+        providers: { openrouter: Record<string, { reasoning_options?: readonly ShippedOption[] }> };
+    };
+    const ladder = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+    const found = Object.entries(shipped.providers.openrouter).find(([, details]) => {
+        const values = details.reasoning_options?.find((option) => option.type === "effort")?.values ?? [];
+        return values.includes("max") && ladder.find((level) => values.includes(level)) === lowest;
+    });
+    if (found === undefined) throw new Error(`No shipped model has ${lowest} as its lowest effort`);
+    return found[0];
+}
 
 async function run(model: string, index: number) {
     const workspace = join(root, `workspace-${index}`);
@@ -81,8 +101,8 @@ async function run(model: string, index: number) {
 const results = [];
 for (const [index, model] of [
     "not-a-verified-model",
-    "moonshotai/kimi-k3",
-    "z-ai/glm-5.2",
+    shippedModelWithLowest("low"),
+    shippedModelWithLowest("high"),
 ].entries()) {
     results.push(await run(model, index));
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import type { SuggestedModel } from "../../src/model/supported-models.ts";
+import type { SuggestedModel } from "../../src/model/suggested-model.ts";
 import {
     handleTuiSettingsPickerKey,
     pickerFooter,

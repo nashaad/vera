@@ -1,5 +1,6 @@
 import type { HostModelCatalogSettings } from "../model-catalog-settings.ts";
 import type { HostLog } from "../host-log.ts";
+import type { CatalogRefreshRefusal } from "../catalog-refresh-refusal.ts";
 import type { CommandSandbox, SandboxInspector } from "../../sandbox/types.ts";
 import type { TrustNoticeStore } from "../trust-notice.ts";
 import type { ProviderCatalogState } from "../../providers/catalog-state.ts";
@@ -49,12 +50,10 @@ import type { PermissionPreferenceStore } from "../../engine/permission-preferen
 import type { ModelFallbackPolicy } from "../../engine/recovery.ts";
 import type { EffortPool } from "../../model/effort-pool.ts";
 import {
-    availableModels,
     contextWindowForModel,
     effectiveContextWindow,
     isModelReasoningEffort,
     publishedReasoningLevels,
-    reasoningEffortForModel,
     type ModelSettingsPatch,
     type ModelTurnSettings,
     type OverrideSettingsPatch,
@@ -114,7 +113,7 @@ import type {
     ModelReasoningEffort,
 } from "../../model/types.ts";
 import { emptyUsage } from "../../model/types.ts";
-import type { SuggestedModel } from "../../model/supported-models.ts";
+import type { SuggestedModel } from "../../model/suggested-model.ts";
 import {
     admittedEffortIds,
     availableModelsWithLevels,
@@ -398,7 +397,7 @@ export interface AgentRegistryOptions {
     /** Asks a provider for its model list now, past whatever age the snapshot would otherwise be trusted for, and returns the replacement list. */
     readonly refreshCatalog?: (
         provider: string,
-    ) => Promise<readonly SuggestedModel[] | undefined>;
+    ) => Promise<readonly SuggestedModel[] | CatalogRefreshRefusal | undefined>;
     readonly readPool?: (repoRoot?: string) => readonly PooledModel[];
     readonly sessionPathForId?: (agentId: string) => string;
     readonly eventLogPathForId?: (agentId: string, cwd: string) => string;

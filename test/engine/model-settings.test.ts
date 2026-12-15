@@ -93,18 +93,17 @@ test("a codex model discovery described offers the levels it found", () => {
     ).toBe("low");
 });
 
-test("providers that can infer an effort keep the optimistic list", () => {
-    // OpenRouter looks an unknown model up and infers a level, and the Ollama
-    // profile maps every effort itself, so neither can be asked for something
-    // it cannot answer.
+test("a model neither source describes offers no efforts, for every provider", () => {
+    // No provider gets a guessed level list: silence from the listing and the
+    // stored details means no effort is offered or sent.
     const empty = cacheDir();
     expect(availableReasoningEfforts("openrouter", "vendor/unlisted", empty))
-        .toEqual(EVERY_EFFORT);
+        .toEqual([]);
     expect(availableReasoningEfforts("ollama", "gemma3", empty))
-        .toEqual(EVERY_EFFORT);
+        .toEqual([]);
 });
 
-test("unknown catalog levels preserve provider inference without overriding known empty levels", () => {
+test("unknown catalog levels and known empty levels both offer nothing", () => {
     const options = {
         ...cacheDir({
             ollama: [
@@ -118,7 +117,7 @@ test("unknown catalog levels preserve provider inference without overriding know
         }),
         overlay: { schema_version: 1 as const, generated_at: "2026-11-29", models: [] },
     };
-    expect(availableReasoningEfforts("ollama", "unknown", options)).toEqual(EVERY_EFFORT);
+    expect(availableReasoningEfforts("ollama", "unknown", options)).toEqual([]);
     expect(availableReasoningEfforts("ollama", "known-empty", options)).toEqual([]);
     expect(availableReasoningEfforts("ollama", "declared", options)).toEqual(["high"]);
     expect(availableReasoningEfforts("crow-local", "unknown", options)).toEqual([]);
@@ -186,21 +185,14 @@ test("a model the user did not choose keeps any effort it can resolve", () => {
         reasoningEffortForModel("openai-codex", "gpt-5.6-sol", "high", empty),
     ).toBeUndefined();
 
-    // OpenRouter infers a level the catalog entry does not list, so a narrow
-    // verified list must not read as an adapter limit.
-    const narrow = availableReasoningEfforts(
-        "openrouter",
-        "moonshotai/kimi-k3",
-        empty,
-    );
-    const unlisted = EVERY_EFFORT.find((effort) => !narrow.includes(effort));
-    expect(unlisted).toBeDefined();
+    // With no levels from either source, a request for any effort is dropped
+    // rather than sent with a guessed level.
     expect(reasoningEffortForModel(
         "openrouter",
-        "moonshotai/kimi-k3",
-        unlisted,
+        "vendor/never-listed",
+        "high",
         empty,
-    )).toBe(unlisted);
+    )).toBeUndefined();
 });
 
 test("settings validation accepts the pool and per-model levels", () => {

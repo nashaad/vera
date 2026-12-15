@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { hasEstimatedSpend } from "../../clients/annex/estimate-basis.ts";
 
 const noEstimate = {
-    estimatedFromOpenRouter: false,
+    hasEstimatedCalls: false,
     totals: { spend: { estimated: 0 } },
     models: [{ provider: "local", model: "one", kind: "mixed" as const }],
 };
@@ -17,7 +17,7 @@ test("the blended rate basis is reported when no calls were estimated", () => {
 });
 
 test("the blended rate basis detects OpenRouter and DeepSeek estimates", () => {
-    expect(hasEstimatedSpend({ ...noEstimate, estimatedFromOpenRouter: true })).toBe(true);
+    expect(hasEstimatedSpend({ ...noEstimate, hasEstimatedCalls: true })).toBe(true);
     expect(hasEstimatedSpend({ ...noEstimate, totals: { spend: { estimated: 1 } } })).toBe(true);
     expect(hasEstimatedSpend({
         ...noEstimate,

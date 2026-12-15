@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as Rea
 import { ArrowLeftIcon, LayersIcon, SearchIcon, XIcon } from "../../components/Icons.tsx";
 import { parseModelSettings, type ModelEntry } from "../../models/settings.ts";
 import { useSheetLayer } from "../../overlays/sheetStack.ts";
-import type { DesktopBridge, ProviderStatus } from "../../protocol/bridge.ts";
+import type { DesktopBridge, DirectoryMatch, ProviderStatus } from "../../protocol/bridge.ts";
+import { directoryProvider } from "./provider-wizard/directory.ts";
 import { KeyStep } from "./provider-wizard/KeyStep.tsx";
 import { loadProviderModels } from "./provider-wizard/load-models.ts";
 import { StarterStep } from "./provider-wizard/StarterStep.tsx";
@@ -60,6 +61,9 @@ export function ProviderWizard({ onClose, onComplete, firstRun = false, mode = f
     const [model, setModel] = useState("");
     const [query, setQuery] = useState("");
     const [providerQuery, setProviderQuery] = useState("");
+    const [directory, setDirectory] = useState<readonly DirectoryMatch[]>([]);
+    const [directoryTotal, setDirectoryTotal] = useState(0);
+    const [directoryChoice, setDirectoryChoice] = useState<DirectoryMatch | undefined>();
     const [busy, setBusy] = useState(false);
     const [showDiscover, setShowDiscover] = useState(false);
     const [error, setError] = useState<string | undefined>();
@@ -96,6 +100,19 @@ export function ProviderWizard({ onClose, onComplete, firstRun = false, mode = f
             else { setError(undefined); setStep(step === "extras" ? "model" : step === "model" ? "key" : "provider"); }
         },
     });
+
+    useEffect(() => {
+        if (bridge === undefined || step !== "provider") return;
+        let live = true;
+        const timer = setTimeout(() => {
+            void bridge.searchProviderDirectory(providerQuery).then((result) => {
+                if (!live || !result.ok) return;
+                setDirectory(result.matches);
+                setDirectoryTotal(result.total);
+            }).catch(() => {});
+        }, providerQuery.trim().length === 0 ? 0 : 120);
+        return () => { live = false; clearTimeout(timer); };
+    }, [bridge, step, providerQuery]);
 
     useEffect(() => {
         let live = true;
@@ -136,6 +153,7 @@ export function ProviderWizard({ onClose, onComplete, firstRun = false, mode = f
     }, [bridge, initialProvider, initialProviderStatus, initialReplace]);
 
     function choose(provider: ProviderStatus): void {
+        setDirectoryChoice(undefined);
         setSelected(provider);
         setCustom(provider.custom);
         setReplacing(false);
@@ -147,7 +165,21 @@ export function ProviderWizard({ onClose, onComplete, firstRun = false, mode = f
         setStep("key");
     }
 
+    function chooseDirectory(match: DirectoryMatch): void {
+        setDirectoryChoice(match);
+        setSelected(directoryProvider(match));
+        setCustom(false);
+        setReplacing(false);
+        setId(match.id);
+        setEndpoint(match.api);
+        setKey("");
+        setError(undefined);
+        setKeyConfirmation(undefined);
+        setStep("key");
+    }
+
     function chooseCustom(): void {
+        setDirectoryChoice(undefined);
         setSelected(undefined);
         setCustom(true);
         setReplacing(false);
@@ -198,8 +230,13 @@ export function ProviderWizard({ onClose, onComplete, firstRun = false, mode = f
             } else {
                 const result = await bridge.saveProvider({
                     provider: id.trim(), key, endpoint: endpoint.trim(),
-                    protocol: selected?.protocol ?? "openai-chat", custom,
+                    protocol: selected?.protocol ?? "openai-chat", custom: custom || directoryChoice !== undefined,
                     ...(selected?.connected ? { editing: selected.id } : {}),
+                    ...(directoryChoice === undefined ? {} : {
+                        label: directoryChoice.name,
+                        model_source: directoryChoice.id,
+                        ...(directoryChoice.env === undefined ? {} : { api_key_env: directoryChoice.env }),
+                    }),
                 });
                 if (requestVersion.current !== version) return;
                 if (!result.ok) { setError(result.reason); return; }
@@ -297,15 +334,15 @@ export function ProviderWizard({ onClose, onComplete, firstRun = false, mode = f
                     <div className="provider-wizard-body">
                         {step === "provider" ? <div onKeyDown={onProviderListKeyDown}>
                             <div className="provider-wizard-model-search"><SearchIcon /><input autoFocus aria-label="Search providers" placeholder="Search providers" value={providerQuery} onChange={(event) => setProviderQuery(event.target.value)} /></div>
-                            <ProviderStep providers={providers} runningProvider={runningProvider} query={providerQuery} onChoose={choose} onCustom={chooseCustom} />
+                            <ProviderStep providers={providers} runningProvider={runningProvider} query={providerQuery} directory={directory} directoryTotal={directoryTotal} onChoose={choose} onChooseDirectory={chooseDirectory} onCustom={chooseCustom} />
                         </div> : null}
-                        {step === "key" ? <KeyStep provider={selected} custom={custom} id={id} endpoint={endpoint} apiKey={key} replacing={replacing} busy={busy} onIdChange={setId} onEndpointChange={setEndpoint} onKeyChange={setKey} onReplace={() => { setReplacing(true); setKey(""); }} /> : null}
+                        {step === "key" ? <KeyStep provider={selected} custom={custom} id={id} endpoint={endpoint} apiKey={key} envName={directoryChoice?.env} replacing={replacing} busy={busy} onIdChange={setId} onEndpointChange={setEndpoint} onKeyChange={setKey} onReplace={() => { setReplacing(true); setKey(""); }} /> : null}
                         {step === "model" ? <StarterStep models={models} provider={selected?.id ?? id} providerName={selected?.name ?? id} model={model} query={query} onModelChange={setModel} onQueryChange={setQuery} /> : null}
                         {step === "extras" ? <DiscoverStep chosenModel={models.find((entry) => entry.model === model)?.label ?? model} showDiscover={showDiscover} onShowDiscoverChange={setShowDiscover} /> : null}
                         {step === "model" && keyConfirmation !== undefined ? <KeySaveConfirmation message={keyConfirmation} /> : null}
                         {error === undefined ? null : <p className="provider-wizard-error" role="alert">{error}</p>}
                     </div>
-                    <ProviderWizardFooter step={step} provider={selected} replacing={replacing} busy={busy} id={id} apiKey={key} model={model} note={step === "model" ? "No scores or prices here. Just what each one is good at." : step === "extras" ? "Discover lives in its own pane and can only suggest a model." : undefined} />
+                    <ProviderWizardFooter step={step} provider={selected} replacing={replacing} busy={busy} firstRun={firstRun} id={id} apiKey={key} model={model} note={step === "model" ? "No scores or prices here. Just what each one is good at." : step === "extras" ? "Discover lives in its own pane and can only suggest a model." : undefined} />
                 </form>
             </div>
         </div>

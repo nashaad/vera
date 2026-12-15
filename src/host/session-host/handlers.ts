@@ -1,4 +1,5 @@
 import { PROJECTS_EXTENSION_ID, PROJECTS_OFF_MESSAGE } from "../../extensions/included-state.ts";
+import { isCatalogRefreshRefusal } from "../catalog-refresh-refusal.ts";
 import { sessionScratchDir, sessionScratchPath } from "../../session-scratch.ts";
 import { backgroundCommands as readBackgroundCommands } from "../background-commands.ts";
 import { titlesFromSessionIndex } from "../session-titles.ts";
@@ -339,7 +340,7 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             registry.readHostModelSettingsForSession(workspace, sessionId),
         refreshCatalog: async (provider, workspace) => {
             const refreshed = await registry.refreshHostCatalog(provider);
-            if (refreshed === undefined) return undefined;
+            if (refreshed === undefined || isCatalogRefreshRefusal(refreshed)) return refreshed;
             return registry.readHostModelSettings(workspace);
         },
         updateOverrides: (patch, workspace, sessionId) =>

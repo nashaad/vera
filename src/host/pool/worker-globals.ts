@@ -3,7 +3,8 @@ import { join } from "node:path";
 import type { PermissionPreference } from "../../engine/permission-preferences.ts";
 import { loadPermissionPreferences } from "../../engine/permission-preferences.ts";
 import type { PermissionPredicate } from "../../engine/permissions.ts";
-import type { SuggestedModel } from "../../model/supported-models.ts";
+import type { SuggestedModel } from "../../model/suggested-model.ts";
+import type { CatalogRefreshRefusal } from "../catalog-refresh-refusal.ts";
 import type { ProviderCatalogState } from "../../providers/catalog-state.ts";
 import { defaultAuthStoragePath } from "../../providers/auth-storage.ts";
 import { fileReadStamp } from "../../store/read-cache.ts";
@@ -68,8 +69,8 @@ export class WorkerGlobals {
     providerCatalogs(): readonly ProviderCatalogState[] { return this.catalog?.providerCatalogs ?? []; }
     refreshableProviders(): readonly string[] { return this.catalog?.refreshableProviders ?? []; }
 
-    async refreshCatalog(provider: string): Promise<readonly SuggestedModel[] | undefined> {
-        const result = await this.peer.request<readonly SuggestedModel[] | undefined>("globals.refreshCatalog", [provider]);
+    async refreshCatalog(provider: string): Promise<readonly SuggestedModel[] | CatalogRefreshRefusal | undefined> {
+        const result = await this.peer.request<readonly SuggestedModel[] | CatalogRefreshRefusal | undefined>("globals.refreshCatalog", [provider]);
         this.catalog = undefined;
         await this.ensureCatalog();
         return result;

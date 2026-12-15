@@ -2,6 +2,7 @@
     "schema_version": 1,
     "order": 6,
     "id": "openrouter",
+    "model_source": "openrouter",
     "label": "OpenRouter",
     "short_label": "openrouter",
     "code": "opnrtr",
@@ -23,7 +24,9 @@
     "compatibility": {
         "request": ["openrouter-request-fields"],
         "response": ["openrouter-stream"],
-        "error": ["openrouter-error"]
+        "error": ["openrouter-error"],
+        "tool_schema": { "google": "google-tool-schema" },
+        "cache_markers": ["anthropic"]
     },
     "cache": { "mode": "automatic", "usage": ["read", "write"] }
 }

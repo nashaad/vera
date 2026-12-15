@@ -50,7 +50,7 @@ import { appendTuiError, appendTuiNotice } from "../state.ts";
 import { focusedAgentClient, focusedAgentState } from "./agents-dials.ts";
 import { requestAgentSettings } from "./diagnostics-ops.ts";
 import { focusActiveSurface } from "./focus-switch.ts";
-import { modelLevelFacts, onboardingInput } from "./model-pickers.ts";
+import { onboardingInput } from "./model-pickers.ts";
 import { renderState } from "./render-state.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { requestPoolAdmission } from "../main.ts";
@@ -811,22 +811,11 @@ export function settleWizardVerification(
     // there is, so it becomes the default. Connecting a second provider
     // later leaves the default where the user put it.
     if (session.adopts === true) {
-        const facts = modelLevelFacts(rt, pending.provider, pending.model);
-        const current = focusedAgentState(rt).modelSettings;
-        const currentEffort = current?.provider === pending.provider
-            && current.model === pending.model
-            && facts?.levels.some((level) => level.id === current.reasoningEffort) === true
-            ? current.reasoningEffort
-            : undefined;
-        const defaultEffort = pending.provider === "deepseek"
-            ? currentEffort ?? facts?.defaultLevel
-            : undefined;
         const modelRequest = requestModelSettingsChange(
             rt,
             adoptedModelSettingsPatch(
                 pending.provider,
                 pending.model,
-                defaultEffort,
             ),
             `model → ${pending.provider}/${pending.model}`,
             `the model to ${pending.provider}/${pending.model}`,

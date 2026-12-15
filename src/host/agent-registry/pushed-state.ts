@@ -6,7 +6,7 @@ import type {
 } from "../../engine/model-settings.ts";
 import type { SubagentPoolPolicy } from "../../engine/subagent.ts";
 import type { PooledModel } from "../../model/catalog-view.ts";
-import type { SuggestedModel } from "../../model/supported-models.ts";
+import type { SuggestedModel } from "../../model/suggested-model.ts";
 import type { ProviderCatalogState } from "../../providers/catalog-state.ts";
 import { loopStateOf } from "./helpers.ts";
 import {

@@ -38,10 +38,11 @@ test("@core SDK classifier effort uses only bundled verified levels", async () =
             results: readonly RunResult[];
         };
         expect(cachedLevels).toEqual(["low"]);
+        const [, lowModel, highModel] = results.map((result) => result.model);
         expect(results.map(({ model, outcome, targetExists }) => ({ model, outcome, targetExists }))).toEqual([
             { model: "not-a-verified-model", outcome: "completed", targetExists: false },
-            { model: "moonshotai/kimi-k3", outcome: "completed", targetExists: false },
-            { model: "z-ai/glm-5.2", outcome: "completed", targetExists: false },
+            { model: lowModel!, outcome: "completed", targetExists: false },
+            { model: highModel!, outcome: "completed", targetExists: false },
         ]);
         expect(results.map(({ requests }) => requests)).toEqual([
             [
@@ -50,14 +51,14 @@ test("@core SDK classifier effort uses only bundled verified levels", async () =
                 { model: "not-a-verified-model", effort: "max", hasEffort: true },
             ],
             [
-                { model: "moonshotai/kimi-k3", effort: "max", hasEffort: true },
-                { model: "moonshotai/kimi-k3", effort: "low", hasEffort: true },
-                { model: "moonshotai/kimi-k3", effort: "max", hasEffort: true },
+                { model: lowModel!, effort: "max", hasEffort: true },
+                { model: lowModel!, effort: "low", hasEffort: true },
+                { model: lowModel!, effort: "max", hasEffort: true },
             ],
             [
-                { model: "z-ai/glm-5.2", effort: "max", hasEffort: true },
-                { model: "z-ai/glm-5.2", effort: "high", hasEffort: true },
-                { model: "z-ai/glm-5.2", effort: "max", hasEffort: true },
+                { model: highModel!, effort: "max", hasEffort: true },
+                { model: highModel!, effort: "high", hasEffort: true },
+                { model: highModel!, effort: "max", hasEffort: true },
             ],
         ]);
     } finally {

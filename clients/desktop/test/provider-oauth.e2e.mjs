@@ -115,7 +115,7 @@ try {
     if (!await wizard.getByRole("radio", { name: /DeepSeek V4 Pro/ }).isChecked()) {
         throw new Error("DeepSeek's configured model was not selected by default.");
     }
-    if (deepseekRefreshed) throw new Error("DeepSeek's fixed catalog was refreshed.");
+    if (!deepseekRefreshed) throw new Error("DeepSeek's catalog was not refreshed.");
     await page.keyboard.press("Escape");
     await wizard.getByRole("button", { name: "Continue", exact: true }).waitFor();
     await page.keyboard.press("Escape");
@@ -125,7 +125,7 @@ try {
     await signIn.focus();
     await page.keyboard.press("Enter");
     await wizard.getByRole("radio").first().waitFor({ timeout: 30_000 });
-    await wizard.getByRole("button", { name: "Check and use" }).click();
+    await wizard.getByRole("button", { name: /^(Check and use|Use this model)$/ }).click();
     await wizard.waitFor({ state: "detached", timeout: 30_000 });
     opened = connected;
     if (!opened) throw new Error("The local authorization service was not reached.");

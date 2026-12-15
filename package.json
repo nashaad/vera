@@ -34,8 +34,6 @@
     "records:compact": "bun run scripts/compact-context-records.ts",
     "shot:usage": "bun run scripts/manual-shots/usage-page.ts",
     "smoke:openrouter": "bun run scripts/openrouter-smoke.ts",
-    "models:discover": "bun run scripts/verify-model-catalog.ts --discover",
-    "models:verify": "bun run scripts/verify-model-catalog.ts",
     "smoke:codex": "bun run scripts/codex-smoke.ts",
     "test": "bun test",
     "test:core": "bun test --bail --test-name-pattern @core && (cd packages/arc && bun test --bail --test-name-pattern @core) && bun test --bail test/locked",

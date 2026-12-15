@@ -9,7 +9,7 @@ import { useViewEnvironment } from "../views/env.tsx";
 import { modelName, shortModelName } from "./catalog.ts";
 import type { ModelControls } from "./controls.ts";
 import { ModelMenu } from "./ModelMenu.tsx";
-import { providerLabel } from "./menuRows.ts";
+import { providerLabel, sharedNameProvider } from "./menuRows.ts";
 import { createRecentModelLoader } from "./recent.ts";
 
 export interface ModelPillProps {
@@ -53,6 +53,10 @@ export function ModelPill({ controls, onBrowse }: ModelPillProps) {
     const name = settings === undefined || choice === undefined ? "Model" : shortModelName(settings, choice);
     const fullName = settings === undefined || choice === undefined ? name : modelName(settings, choice);
     const provider = settings === undefined || choice?.provider === undefined ? undefined : providerLabel(settings, choice.provider);
+    const connection = useMemo(
+        () => settings === undefined || choice === undefined ? undefined : sharedNameProvider(settings, choice),
+        [settings, choice],
+    );
     const title = provider === undefined ? "Choose a model" : `${fullName}, via ${provider}`;
 
     return (
@@ -73,6 +77,7 @@ export function ModelPill({ controls, onBrowse }: ModelPillProps) {
                 }}
             >
                 <span className="pill-label">{name}</span>
+                {connection === undefined ? null : <span className="pill-sub model-connection">{connection}</span>}
                 {controls.note === undefined ? null : <span className="pill-sub">{controls.note}</span>}
                 <ChevronDownIcon className="pill-chevron" />
             </button>

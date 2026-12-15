@@ -10,6 +10,7 @@ import {
     curatedKey,
     curatedKeys,
     curatedModels,
+    curatedNameKey,
     curatedSeed,
     parseCuratedList,
     curatedSelection,
@@ -66,7 +67,7 @@ test("the key drops the namespace, the batch suffix and the dated release", () =
     expect(curatedKey("qwen/qwen3.8-max-0902")).toBe("qwen3.8-max");
     expect(curatedKey("deepseek/deepseek-v4-pro-0813:batch")).toBe("deepseek-v4-pro");
     expect(curatedKey("deepseek/deepseek-flash")).toBe("deepseek-flash");
-    expect(curatedKey("openrouter/deepseek-v4.1-flash-1017")).toBe("deepseek-flash");
+    expect(curatedKey("openrouter/deepseek-v4.1-flash-1017")).toBe("deepseek-v4.1-flash");
     expect(curatedKey("~z-ai/glm-latest")).toBe("glm-latest");
     expect(curatedKey("qwen3.8-27b")).toBe("qwen3.8-27b");
 });
@@ -179,25 +180,64 @@ test("an empty address makes no request", () => {
     expect(called).toBe(0);
 });
 
+function listing(...rows: readonly (readonly [string, string])[]): { id: string; label: string }[] {
+    return rows.map(([id, label]) => ({ id, label }));
+}
+
 test("one pick takes one row: not the batch variant, not the dated release", () => {
     const keys = curatedKeys([{ make: "DeepSeek", model: "deepseek-v4-pro" }]);
-    const chosen = curatedSelection([
-        "deepseek/deepseek-v4-pro",
-        "deepseek/deepseek-v4-pro-0813",
-        "deepseek/deepseek-v4-pro-0813:batch",
-    ], keys);
+    const chosen = curatedSelection(listing(
+        ["deepseek/deepseek-v4-pro", "DeepSeek V4 Pro"],
+        ["deepseek/deepseek-v4-pro-0813", "DeepSeek V4 Pro 0813"],
+        ["deepseek/deepseek-v4-pro-0813:batch", "DeepSeek V4 Pro batch"],
+    ), keys);
 
-    expect([...chosen]).toEqual(["deepseek/deepseek-v4-pro"]);
+    expect([...chosen.keys()]).toEqual(["deepseek/deepseek-v4-pro"]);
+});
+
+test("a pick answers to a listed row whose display name carries its key", () => {
+    const keys = curatedKeys([{ make: "DeepSeek", model: "deepseek-v4.1-flash" }]);
+    expect(curatedNameKey("DeepSeek V4.1 Flash 1214")).toBe("deepseek-v4.1-flash");
+    expect([...curatedSelection(listing(
+        ["deepseek/deepseek-v4-pro", "DeepSeek V4 Pro"],
+        ["deepseek-flash", "DeepSeek V4.1 Flash 1214"],
+    ), keys)]).toEqual([["deepseek-flash", "deepseek-v4.1-flash"]]);
+});
+
+test("an id answer beats a name answer to the same pick", () => {
+    const keys = curatedKeys([{ make: "DeepSeek", model: "deepseek-v4.1-flash" }]);
+    const chosen = curatedSelection(listing(
+        ["deepseek-flash", "DeepSeek V4.1 Flash 1214"],
+        ["deepseek/deepseek-v4.1-flash", "Something else"],
+    ), keys);
+
+    expect([...chosen]).toEqual([["deepseek/deepseek-v4.1-flash", "deepseek-v4.1-flash"]]);
+});
+
+test("a v4 row does not answer a v4.1 pick", () => {
+    const keys = curatedKeys([{ make: "DeepSeek", model: "deepseek-v4.1-flash" }]);
+    expect(curatedSelection(listing(
+        ["deepseek/deepseek-v4-flash", "DeepSeek V4 Flash"],
+        ["deepseek/deepseek-v4-flash-0731", "DeepSeek V4 Flash 0731"],
+    ), keys).size).toBe(0);
+});
+
+test("a row with a colon in its id is never a pick, whatever its name says", () => {
+    const keys = curatedKeys([{ make: "DeepSeek", model: "deepseek-v4.1-flash" }]);
+    expect(curatedSelection(listing(
+        ["deepseek/deepseek-v4.1-flash:tee", "DeepSeek V4.1 Flash (TEE)"],
+        ["deepseek/deepseek-v4.1-flash:free", "DeepSeek V4.1 Flash 1214"],
+    ), keys).size).toBe(0);
 });
 
 test("with only dated releases listed, the newest one carries the pick", () => {
     const keys = curatedKeys([{ make: "Alibaba", model: "qwen3.8-max" }]);
-    const chosen = curatedSelection(
-        ["qwen/qwen3.8-max-0701", "qwen/qwen3.8-max-0902"],
-        keys,
-    );
+    const chosen = curatedSelection(listing(
+        ["qwen/qwen3.8-max-0701", "Qwen3.8 Max 0701"],
+        ["qwen/qwen3.8-max-0902", "Qwen3.8 Max 0902"],
+    ), keys);
 
-    expect([...chosen]).toEqual(["qwen/qwen3.8-max-0902"]);
+    expect([...chosen.keys()]).toEqual(["qwen/qwen3.8-max-0902"]);
 });
 
 test("a curated pick marks the provider row it matches", () => {
