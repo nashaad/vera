@@ -71,7 +71,7 @@ async function withRegistry(
     });
     try {
         await run(registry, root, (limits) => registry.create({
-            id: "parent", workspace: root, sessionPath: join(root, "parent.jsonl"), limits,
+            id: "parent", title: "Parent", workspace: root, sessionPath: join(root, "parent.jsonl"), limits,
         }));
     } finally {
         await registry.close();

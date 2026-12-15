@@ -57,7 +57,7 @@ the launch fails; the parent conversation's model is not a fallback. With no
 binding, the existing Defaults > Subagents rules apply. A definition does not
 configure either assignment.
 
-## Example: reading meeting material on eco
+## Example: reading meeting material
 
 Save as `meeting-reader.md`. Adapt the job and boundaries to the user's request.
 The tools below are Vera's built-in file reading, search, and listing tools.

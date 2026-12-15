@@ -171,10 +171,10 @@ test("@core an async_subagent started as explorer offers only the tools its defi
         [response("child done")],
     ], undefined, {
         readPool: () => [{ provider: "faux", model: "small", label: "small", available: true, verified: true, levels: [{ id: "low", label: "Low" }] }],
-        readPolicy: () => ({ assignments: { eco: [{ provider: "faux", model: "small", reasoningEffort: "low" }] } }),
+        readPolicy: () => ({ assigned: [{ provider: "faux", model: "small", reasoningEffort: "low" }] }),
     });
     try {
-        const parent = await registry.create({ id: "parent", workspace: home, sessionPath: join(home, "parent.jsonl") });
+        const parent = await registry.create({ id: "parent", title: "Parent", workspace: home, sessionPath: join(home, "parent.jsonl") });
         await runTurn(registry, parent.id, "delegate");
         await waitForRequest(captured[1]);
         const sent = names(captured[1]!.requests[0]!);

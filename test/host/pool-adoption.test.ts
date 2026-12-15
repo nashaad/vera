@@ -55,8 +55,9 @@ socketAndLoopbackTest("a new host adopts both workers and a running turn survive
         hostname: "127.0.0.1", port: 0,
         async fetch(request) {
             if (!new URL(request.url).pathname.endsWith("/chat/completions")) return new Response("not found", { status: 404 });
-            calls += 1;
-            if (calls === 1) { entered.resolve(); await release.promise; }
+            const titling = (await request.clone().text()).includes("Write a title for this conversation");
+            if (!titling) calls += 1;
+            if (!titling && calls === 1) { entered.resolve(); await release.promise; }
             return new Response([
                 'data: {"id":"x","object":"chat.completion.chunk","model":"stub-model","choices":[{"index":0,"delta":{"role":"assistant","content":"The crow found the map."},"finish_reason":"stop"}]}',
                 "", "data: [DONE]", "",
@@ -204,10 +205,11 @@ socketAndLoopbackTest("@core a monitored command survives host loss and settles 
     let calls = 0;
     const stub = Bun.serve({
         hostname: "127.0.0.1", port: 0,
-        fetch(request) {
+        async fetch(request) {
             if (!new URL(request.url).pathname.endsWith("/chat/completions")) return new Response("not found", { status: 404 });
-            calls += 1;
-            const toolCall = calls === 1;
+            const titling = (await request.clone().text()).includes("Write a title for this conversation");
+            if (!titling) calls += 1;
+            const toolCall = !titling && calls === 1;
             const content = calls === 2 ? "Crow is watching." : calls === 3 ? "Crow saw the map." : "Crow is ready again.";
             const delta = toolCall ? { role: "assistant", tool_calls: [{
                 index: 0, id: "crow-call", type: "function", function: {
@@ -596,8 +598,9 @@ socketAndLoopbackTest("adoption clears a stop wait abandoned by a dead host", as
         hostname: "127.0.0.1", port: 0,
         async fetch(request) {
             if (!new URL(request.url).pathname.endsWith("/chat/completions")) return new Response("not found", { status: 404 });
-            calls += 1;
-            if (calls === 1) { turnEntered.resolve(); await turnRelease.promise; }
+            const titling = (await request.clone().text()).includes("Write a title for this conversation");
+            if (!titling) calls += 1;
+            if (!titling && calls === 1) { turnEntered.resolve(); await turnRelease.promise; }
             return new Response([
                 'data: {"id":"x","object":"chat.completion.chunk","model":"stub-model","choices":[{"index":0,"delta":{"role":"assistant","content":"The crow found the map."},"finish_reason":"stop"}]}',
                 "", "data: [DONE]", "",
