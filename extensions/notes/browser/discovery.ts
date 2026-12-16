@@ -9,6 +9,7 @@ import { ResultList } from "./discovery-list.ts";
 import { moveRequest, pickMove, type MoveSubject } from "./discovery-move.ts";
 import { DiscoveryParts } from "./discovery-parts.ts";
 import { renameInline } from "./discovery-rename.ts";
+import { editTags } from "./discovery-tags.ts";
 import { Tree } from "./discovery-tree.ts";
 import type { Dropped } from "./discovery-tree.ts";
 import type { NoteDragDesktop } from "./note-drag.ts";
@@ -187,6 +188,11 @@ export class Discovery {
     // Follows a note opened from anywhere, so the list and tree mark it.
     markHome(shown: boolean): void {
         this.tree.markHome(shown);
+    }
+
+    // Called when a note's tags change anywhere, so the Tags tab lists the current counts.
+    tagsChanged(): void {
+        void this.tree.render();
     }
 
     markSelected(id: string | undefined): void {
@@ -417,8 +423,13 @@ export class Discovery {
             pinItem,
             { label: "Rename", key: "R", run: () => this.renameNode(row, node, refocus) },
             { label: "Move to…", run: () => this.move(row) },
+            ...(row.kind === "note" ? [{ label: "Tags…", run: () => this.openTags(row) }] : []),
             { label: "Delete", run: () => void this.deleteRows([row]) },
         ];
+    }
+
+    private openTags(row: Row): void {
+        editTags(this.element, this.api, { id: row.id, title: row.title }, () => this.tagsChanged());
     }
 
     private treeFocus(id: string): void {

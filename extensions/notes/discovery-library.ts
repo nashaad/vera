@@ -63,6 +63,23 @@ function text(input: Record<string, unknown>, key: string, limit = 240): string 
     return value.trim();
 }
 
+export const MAX_NOTE_TAGS = 32;
+const MAX_TAG_LENGTH = 120;
+
+function activeNote(db: Database, input: Record<string, unknown>): string {
+    const id = text(input, "id");
+    if (!db.query("SELECT 1 FROM documents WHERE id=? AND deleted_at IS NULL").get(id))
+        throw invalid("Note unavailable");
+    return id;
+}
+
+// Tags are compared without case by the table, so "Chart" and "chart" name one tag.
+function tagName(input: Record<string, unknown>): string {
+    const value = typeof input.tag === "string" ? input.tag.trim() : "";
+    if (!value || value.length > MAX_TAG_LENGTH || /[\u0000-\u001f\u007f]/.test(value)) throw invalid("Invalid tag");
+    return value;
+}
+
 function withChildren(row: unknown, includePinned: boolean) {
     const entry = row as { hasChildren: number; pinned?: number };
     return {
@@ -165,12 +182,27 @@ export function libraryRequest(db: Database, input: Record<string, unknown>) {
                     "SELECT tag AS title,count(*) AS total FROM note_tags JOIN documents ON documents.id=doc WHERE deleted_at IS NULL GROUP BY tag ORDER BY tag LIMIT 51 OFFSET ?",
                 )
                 .all(page);
-        case "tag":
-            db.query("INSERT OR IGNORE INTO note_tags VALUES(?,?)").run(
-                text(input, "id"),
-                text(input, "tag", 120),
-            );
+        case "noteTags": {
+            const id = activeNote(db, input);
+            return db
+                .query<{ tag: string }, [string]>(`SELECT tag FROM note_tags WHERE doc=? ORDER BY tag LIMIT ${MAX_NOTE_TAGS}`)
+                .all(id)
+                .map(row => row.tag);
+        }
+        case "tag": {
+            const id = activeNote(db, input);
+            const tag = tagName(input);
+            if (db.query("SELECT 1 FROM note_tags WHERE doc=? AND tag=?").get(id, tag)) return {};
+            const count = db.query<{ total: number }, [string]>("SELECT count(*) AS total FROM note_tags WHERE doc=?").get(id)!.total;
+            if (count >= MAX_NOTE_TAGS) throw invalid(`A note can have at most ${MAX_NOTE_TAGS} tags`);
+            db.query("INSERT INTO note_tags VALUES(?,?)").run(id, tag);
             return {};
+        }
+        case "untag": {
+            const id = activeNote(db, input);
+            db.query("DELETE FROM note_tags WHERE doc=? AND tag=?").run(id, tagName(input));
+            return {};
+        }
         case "pins":
             return db
                 .query(

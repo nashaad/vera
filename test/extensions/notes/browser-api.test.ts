@@ -103,3 +103,20 @@ describe("Notes browser API", () => {
         await expect(new NotesApi("/").read("note")).rejects.toThrow("Notes request failed (500).");
     });
 });
+
+test("note tag calls send the library actions for one note", async () => {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    globalThis.fetch = (async (url, init) => {
+        calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+        return Response.json(calls.length === 1 ? ["chart", "survey"] : {});
+    }) as typeof fetch;
+    const api = new NotesApi("/notes/");
+    expect(await api.noteTags("note")).toEqual(["chart", "survey"]);
+    await api.addTag("note", "survey");
+    await api.removeTag("note", "chart");
+    expect(calls).toEqual([
+        { url: "/notes/library", body: { action: "noteTags", id: "note" } },
+        { url: "/notes/library", body: { action: "tag", id: "note", tag: "survey" } },
+        { url: "/notes/library", body: { action: "untag", id: "note", tag: "chart" } },
+    ]);
+});

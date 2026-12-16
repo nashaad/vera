@@ -7,6 +7,7 @@ import {
     parseArtifacts,
     parseNotes,
     parseSchedules,
+    notesSearchBody,
 } from "../../clients/desktop/src/palette-requests.ts";
 import { artifactItems, itemId, noteRows, projectItems, scheduleItems, targetOf } from "../../clients/ui/src/overlays/search-items.ts";
 import { mixedRows, type LoadedSources } from "../../clients/ui/src/overlays/search-rows.ts";
@@ -127,4 +128,11 @@ test("@core a show request waits for its page to listen, and goes straight to on
     expect(await requestPageShow(path, { note: "n3" })).toBe(false);
     other();
     refused();
+});
+
+test("a tag search sends the tag as a top level include filter", () => {
+    const base = { query: "", offset: 0, method: "keyword", sort: "relevance" } as const;
+    expect(notesSearchBody({ ...base, tag: "vera" })).toMatchObject({ include: ["vera"] });
+    expect(notesSearchBody({ ...base, tag: "vera" })).not.toHaveProperty("filters");
+    expect(notesSearchBody(base)).not.toHaveProperty("include");
 });

@@ -55,6 +55,7 @@ export function discoveryQuery(db: Database, input: Record<string, unknown>) {
             bindings.push(input.folder);
         }
     }
+    if ("filters" in input) throw new NotesRefusal("Filters go at the top level of the request", 400);
     for (const key of ["include", "exclude"]) {
         const tags = input[key];
         if (tags === undefined) continue;

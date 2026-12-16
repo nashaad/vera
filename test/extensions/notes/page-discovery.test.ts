@@ -201,7 +201,7 @@ test("R renames only from the open row menu", async () => {
     key(target, "r");
     expect(root.querySelector(".notes-rename")).toBeNull();
     const menu = openMenu(target);
-    expect(Array.from(menu.querySelectorAll("[role=menuitem]"), item => item.textContent)).toEqual(["Open in new tab", "PinP", "RenameR", "Move to…", "Delete"]);
+    expect(Array.from(menu.querySelectorAll("[role=menuitem]"), item => item.textContent)).toEqual(["Open in new tab", "PinP", "RenameR", "Move to…", "Tags…", "Delete"]);
     key(menu, "r");
     const input = root.querySelector<HTMLInputElement>(".notes-rename")!;
     expect(input.value).toBe("Harbor log");

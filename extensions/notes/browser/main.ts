@@ -2,7 +2,7 @@ import { button } from "./discovery-dom.ts";
 import { divider } from "./discovery-divider.ts";
 import type { VeraAnnexDesktopContext, VeraAnnexOpenQuery } from "../../../src/sdk/annex-page-context.ts";
 import { Discovery } from "./discovery.ts";
-import { NOTE_WIDTH_CHANNEL, NotesApi, NotesApiError } from "./api.ts";
+import { NOTE_TAGS_CHANNEL, NOTE_WIDTH_CHANNEL, NotesApi, NotesApiError } from "./api.ts";
 import type { DraftFrame, TabEditorWindow } from "./tab-document.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { NotesHome } from "./notes-home.ts";
@@ -166,6 +166,14 @@ class NotesPage {
         this.root.classList.toggle("notes-full-width", event.data.fullWidth);
     };
 
+    // The note editor frame reports a tag change; the Tags tab lists the new counts.
+    private readonly tagsChanged = (event: MessageEvent) => {
+        if (event.data?.channel !== NOTE_TAGS_CHANNEL) return;
+        const frames = Array.from(this.root.querySelectorAll("iframe"));
+        if (!frames.some(frame => frame.contentWindow === event.source)) return;
+        this.discovery.tagsChanged();
+    };
+
     private readonly placementChanged = (event: MessageEvent) => {
         if (event.source !== window.parent || event.data?.channel !== NOTES_PLACEMENT_CHANNEL
             || event.data.frame !== this.frameName || typeof event.data.center !== "boolean") return;
@@ -277,6 +285,7 @@ class NotesPage {
         window.addEventListener("message", this.storedSelection);
         window.addEventListener("message", this.storedSession);
         window.addEventListener("message", this.widthChanged);
+        window.addEventListener("message", this.tagsChanged);
         void this.api.noteWidthFull().then(full => this.root.classList.toggle("notes-full-width", full)).catch(() => undefined);
         window.addEventListener("keydown", this.shortcut);
         const storedSession = this.center || this.frame === undefined ? readStoredSession(this.frameName) : undefined;
@@ -382,6 +391,7 @@ class NotesPage {
         window.removeEventListener("message", this.placementChanged);
         window.removeEventListener("message", this.storedSelection);
         window.removeEventListener("message", this.storedSession);
+        window.removeEventListener("message", this.tagsChanged);
         window.removeEventListener("keydown", this.shortcut);
         this.desktop.setContextProvider(undefined);
         this.desktop.setOpenHandler(undefined);
