@@ -402,6 +402,7 @@ class NotesPage {
         window.removeEventListener("message", this.storedSelection);
         window.removeEventListener("message", this.storedSession);
         window.removeEventListener("message", this.tagsChanged);
+        window.removeEventListener("message", this.linkRequested);
         window.removeEventListener("keydown", this.shortcut);
         this.desktop.setContextProvider(undefined);
         this.desktop.setOpenHandler(undefined);
