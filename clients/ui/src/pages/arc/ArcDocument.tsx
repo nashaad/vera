@@ -1,6 +1,9 @@
 import { ArcRecordContext } from "./ArcRecordSheet.tsx";
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Markdown } from "../../session/Markdown.tsx";
+import { ArcImageLoaderContext } from "../../session/arc-image.tsx";
+import { imageFailureMessage, insertReferences, insertionRange, pickImageFiles, pickedNotice, uploadArcImage, type PickedImages } from "./arc-image-upload.ts";
+import { useArcSources } from "./sources.tsx";
 
 interface ArcDocumentProps {
     label: string;
@@ -25,8 +28,69 @@ const formats = [
     { name: "Link", before: "[", after: "](https://)", path: "m10 14 4-4 M8 16l-1 1a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0 M16 8l1-1a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0" },
 ];
 
+// Gives Markdown under it the image loader for this Arc source, so stored images render outside the editor too.
+export function ArcImageScope({ children }: { children: ReactNode }) {
+    const arc = useArcSources().arc;
+    const loadImage = useMemo(() => arc ? (name: string) => arc.getImage(name) : null, [arc]);
+    return <ArcImageLoaderContext.Provider value={loadImage}>{children}</ArcImageLoaderContext.Provider>;
+}
+
 export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLength, inputRef, onEdit, onChange, children }: ArcDocumentProps) {
     const record = useContext(ArcRecordContext);
+    const arc = useArcSources().arc;
+    const loadImage = useMemo(() => arc ? (name: string) => arc.getImage(name) : null, [arc]);
+    const [imageError, setImageError] = useState<string>();
+    const [adding, setAdding] = useState(false);
+    const valueRef = useRef(value);
+    valueRef.current = value;
+    const mounted = useRef(false);
+    useEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
+    async function insertImages(picked: PickedImages, start: number, end: number) {
+        if (!arc) { setImageError("Images need Arc to be ready."); return; }
+        const captured = { value: valueRef.current, range: { start, end } };
+        setAdding(true);
+        setImageError(undefined);
+        try {
+            const references: string[] = [];
+            let failure: string | undefined;
+            for (const file of picked.images) {
+                if (!mounted.current) return;
+                try {
+                    references.push(await uploadArcImage(file, arc));
+                } catch (error) {
+                    failure = imageFailureMessage(error);
+                    break;
+                }
+            }
+            if (!mounted.current) return;
+            const notice = [failure, pickedNotice(picked)].filter(Boolean).join(" ") || undefined;
+            if (references.length === 0) {
+                setImageError(notice);
+                return;
+            }
+            const current = valueRef.current;
+            const field = input.current;
+            const live = field?.isConnected ? { start: field.selectionStart, end: field.selectionEnd } : undefined;
+            const at = insertionRange(captured, current, live);
+            const inserted = insertReferences(current, at.start, at.end, references);
+            if (maxLength !== undefined && inserted.text.length > maxLength) { setImageError("The description is full."); return; }
+            onChange(inserted.text);
+            setImageError(notice);
+            requestAnimationFrame(() => {
+                const target = input.current;
+                if (!target?.isConnected) return;
+                target.focus();
+                target.setSelectionRange(inserted.caret, inserted.caret);
+            });
+        } catch (error) {
+            if (mounted.current) setImageError(imageFailureMessage(error));
+        } finally {
+            if (mounted.current) setAdding(false);
+        }
+    }
     const [localExpanded, setExpanded] = useState(false);
     const [preview, setPreview] = useState(false);
     const dialog = useRef<HTMLDialogElement>(null);
@@ -55,7 +119,7 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
     const modes = <div className="arc-md-modes" role="group" aria-label="Markdown view">{["Write", "Preview"].map((mode) =>
         <button key={mode} type="button" className="ghost-btn" aria-pressed={preview === (mode === "Preview")}
             onClick={() => setPreview(mode === "Preview")}>{mode}</button>)}</div>;
-    const contents = <>
+    const contents = <ArcImageLoaderContext.Provider value={loadImage}>
         <div className="arc-body-heading"><h2>{label}</h2>
             {!editing && onEdit && <button ref={editButton} type="button" className="ghost-btn arc-edit-description" onClick={onEdit}>Edit description</button>}
             {!record && <button ref={expand} type="button" className="ghost-btn" aria-label={localExpanded ? "Restore editor size" : "Expand to fill"}
@@ -90,14 +154,29 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
             </div>{modes}</div>}
             {editing && !preview ? <textarea ref={input} aria-label={inputLabel} disabled={disabled} maxLength={maxLength}
                 placeholder={label === "Summary" ? "Outline the outcome, scope, and milestones" : "Describe the work and what done looks like"}
-                value={value} onChange={(event) => onChange(event.target.value)} /> : <div className="arc-document-read" onClick={(event) => {
+                value={value} onChange={(event) => onChange(event.target.value)}
+                onPaste={(event) => {
+                    const picked = pickImageFiles(Array.from(event.clipboardData.files));
+                    if (picked.images.length === 0 || disabled) return;
+                    event.preventDefault();
+                    void insertImages(picked, event.currentTarget.selectionStart, event.currentTarget.selectionEnd);
+                }}
+                onDragOver={(event) => { if (Array.from(event.dataTransfer.types).includes("Files")) event.preventDefault(); }}
+                onDrop={(event) => {
+                    if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+                    event.preventDefault();
+                    if (disabled) return;
+                    void insertImages(pickImageFiles(Array.from(event.dataTransfer.files)), event.currentTarget.selectionStart, event.currentTarget.selectionEnd);
+                }} /> : <div className="arc-document-read" onClick={(event) => {
             if (!editing && onEdit && !(event.target as HTMLElement).closest("a,button") && !window.getSelection()?.toString()) onEdit();
         }}>
             {value ? <Markdown text={value} document /> : <p className="arc-meta">{editing ? "Nothing to preview." : "No description yet."}</p>}
         </div>}
-        {editing && <div className="arc-md-foot">Markdown</div>}</div>
+        {editing && <div className="arc-md-foot">Markdown</div>}
+        {adding && <p className="arc-meta">Adding image</p>}
+        {imageError && <p role="alert" className="arc-meta">{imageError}</p>}</div>
         {children}
-    </>;
+    </ArcImageLoaderContext.Provider>;
     return localExpanded ? <dialog ref={dialog} className="arc-document arc-document-expanded" aria-label={label}
         onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }} onCancel={(event) => { event.preventDefault(); closeExpanded(); }}>{contents}</dialog>
         : <section className="arc-document" aria-label={label}>{contents}</section>;

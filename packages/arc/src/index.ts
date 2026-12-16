@@ -26,6 +26,8 @@ export type { ParseDueOptions } from "./due.ts";
 export { ArcStoreError } from "./errors.ts";
 export type { ArcStoreErrorCode } from "./errors.ts";
 export * from "./operations.ts";
+export { ARC_IMAGE_DIRECTORY, arcImageReferences, getArcImage, putArcImage } from "./images.ts";
+export type { ArcImageData, ArcImageStored } from "./images.ts";
 export { runIdempotentArcOperation } from "./idempotent-operation.ts";
 export type { ArcIdempotencyOptions, ArcIdempotentOperationName, ArcIdempotentOperationResult } from "./idempotent-operation.ts";
 export { arcOperationNames } from "./operation-names.ts";

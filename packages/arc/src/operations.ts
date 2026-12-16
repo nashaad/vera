@@ -3,6 +3,8 @@ import { arcUnavailableError } from "./sqlite-errors.ts";
 import type { ArcStoreErrorCode } from "./errors.ts";
 import { arcOperationNames } from "./operation-names.ts";
 import { parseParams } from "./operation-validation.ts";
+import { decodeArcImageBase64, getArcImage, putArcImage } from "./images.ts";
+import type { ArcImageData, ArcImageStored } from "./images.ts";
 export { arcListOptionTypes } from "./operation-validation.ts";
 export type { ArcListOptionType } from "./operation-validation.ts";
 import type {
@@ -33,6 +35,7 @@ export interface ArcOperationPorts {
     identity(): ArcOperationIdentity;
     setPlace?(place: string): ArcOperationIdentity;
     importSource?(sourcePath: string): ImportResult;
+    imageDirectory?: string;
 }
 export type { ArcProjectSummary, ArcTaskSummary } from "./types.ts";
 export interface ArcRecreationStatus {
@@ -101,6 +104,8 @@ export interface ArcOperationParams {
     export: { destination_path: string };
     status: Record<string, never>;
     set_place: { place: string };
+    put_image: { data: string };
+    get_image: { name: string };
 }
 export interface ArcOperationResults {
     list_tasks: Page<ArcTaskSummary>;
@@ -160,6 +165,8 @@ export interface ArcOperationResults {
     export: ArcExportResult;
     status: ArcOperationStatus;
     set_place: null;
+    put_image: ArcImageStored;
+    get_image: ArcImageData | null;
 }
 export type ArcOperationName = typeof arcOperationNames[number];
 export type ArcOperationResult<N extends ArcOperationName> = ArcOperationResults[N] | ArcOperationError;
@@ -318,6 +325,12 @@ export function runArcOperation(ports: ArcOperationPorts, name: string, params: 
                 if (new Set(progress.map(item => item.epic)).size !== progress.length) invalid("Duplicate epic reference");
                 return progress;
             }
+            case "put_image":
+                if (ports.imageDirectory === undefined) throw new ArcOperationException("unavailable", "Arc image storage is unavailable");
+                return putArcImage(ports.imageDirectory, decodeArcImageBase64(p.data as string));
+            case "get_image":
+                if (ports.imageDirectory === undefined) throw new ArcOperationException("unavailable", "Arc image storage is unavailable");
+                return getArcImage(ports.imageDirectory, p.name as string);
             case "set_place":
                 ports.setPlace!(p.place as string);
                 return null;

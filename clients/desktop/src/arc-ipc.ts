@@ -41,6 +41,10 @@ function taskSessionPage(value: unknown): boolean {
             && (item.title === null || typeof item.title === "string"));
 }
 
+function isImageName(value: unknown): value is string {
+    return typeof value === "string" && /^[0-9a-f]{64}\.(png|jpg|webp|gif)$/.test(value);
+}
+
 function bounded(value: unknown): boolean {
     try {
         const text = JSON.stringify(value);
@@ -86,6 +90,11 @@ export function parseArcReply<N extends DesktopArcOperation>(name: N, value: unk
     } else if (name.startsWith("list_")) {
         if (!plain(result) || !Array.isArray(result.items) || result.items.length > 200
             || !(result.nextCursor === null || typeof result.nextCursor === "string")) return invalid;
+    } else if (name === "put_image") {
+        if (!plain(result) || !isImageName(result.name) || typeof result.mime !== "string" || !count(result.size) || result.size === 0) return invalid;
+    } else if (name === "get_image") {
+        if (result !== null && (!plain(result) || !isImageName(result.name) || typeof result.mime !== "string"
+            || typeof result.dataUrl !== "string" || !result.dataUrl.startsWith(`data:${result.mime};base64,`))) return invalid;
     } else if (name === "is_queued") {
         if (typeof result !== "boolean") return invalid;
     } else if (name === "enqueue_task" || name === "dequeue_task" || name === "move_queue_task" || name === "move_queue_task_to"
