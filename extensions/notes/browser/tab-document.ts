@@ -60,6 +60,7 @@ export interface TabEditorWindow extends Window {
     noteTab?: {
         flush(): Promise<boolean>;
         context(): string;
+        text(): string;
         dispose(): void;
     };
 }

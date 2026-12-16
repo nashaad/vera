@@ -29,6 +29,8 @@ export function validNoteId(value: unknown): value is string {
 
 export const NOTES_SESSION_CHANNEL = "vera-notes-session-v1";
 export const MAX_NOTES_TABS = 20;
+// A saved session may hold more tabs than the strip shows; the page keeps the first MAX_NOTES_TABS.
+export const MAX_SESSION_TABS = 200;
 export const MAX_OPEN_FOLDERS = 200;
 export const MAX_SESSION_TITLE_LENGTH = 240;
 export const MAX_NOTES_SESSION_CHARS = 32 * 1024;
@@ -72,7 +74,7 @@ function folderIdList(value: unknown): readonly string[] | undefined {
 export function validNotesSession(value: unknown): NotesSessionState | undefined {
     if (typeof value !== "object" || value === null) return undefined;
     const record = value as Record<string, unknown>;
-    if (!Array.isArray(record.tabs) || record.tabs.length < 1 || record.tabs.length > MAX_NOTES_TABS) return undefined;
+    if (!Array.isArray(record.tabs) || record.tabs.length < 1 || record.tabs.length > MAX_SESSION_TABS) return undefined;
     const tabs: NotesSessionTab[] = [];
     for (const item of record.tabs) {
         if (typeof item !== "object" || item === null) return undefined;

@@ -1,10 +1,63 @@
 import { diffWordsWithSpace } from "diff";
+import { isolateHistory, redoDepth, undoDepth } from "@codemirror/commands";
+import { EditorState, StateEffect, StateField, Transaction, type Extension, type TransactionSpec } from "@codemirror/state";
 
 export interface Edit {
     from: number;
     to: number;
     insert: string;
 }
+
+export interface AdoptGate {
+    draft: string;
+    baseText: string;
+    conflicted: boolean;
+    reviewOpen: boolean;
+    busy: boolean;
+}
+
+// Saved text replaces a clean draft only when the editor has nothing to lose.
+export function adoptsIncoming(gate: AdoptGate): boolean {
+    return !gate.busy && !gate.reviewOpen && !gate.conflicted && gate.draft === gate.baseText;
+}
+
+// Minimal edits keep the selection mapped through the change, so the caret stays on the same text.
+export function incomingTransaction(state: EditorState, text: string): TransactionSpec | undefined {
+    const current = state.doc.toString();
+    if (current === text) return undefined;
+    return { changes: edits(current, text), annotations: [Transaction.addToHistory.of(false), isolateHistory.of("full")], effects: adopted.of(null) };
+}
+
+// Undo and redo stop at an adopted change: history from before it no longer matches the text.
+const adopted = StateEffect.define<null>();
+
+interface Floor {
+    undo: number;
+    redo: number;
+}
+
+const floor = StateField.define<Floor>({
+    create: () => ({ undo: 0, redo: 0 }),
+    update(value, tr) {
+        if (tr.effects.some(effect => effect.is(adopted))) {
+            return { undo: undoDepth(tr.startState), redo: redoDepth(tr.startState) };
+        }
+        // A fresh edit clears the redo stack, so nothing older is left to guard.
+        if (tr.docChanged && !tr.isUserEvent("undo") && !tr.isUserEvent("redo") && tr.annotation(Transaction.addToHistory) !== false) {
+            return { ...value, redo: 0 };
+        }
+        return value;
+    },
+});
+
+const blockStaleHistory = EditorState.transactionFilter.of(tr => {
+    const { undo, redo } = tr.startState.field(floor);
+    if (tr.isUserEvent("undo") && undoDepth(tr.startState) <= undo) return [];
+    if (tr.isUserEvent("redo") && redoDepth(tr.startState) <= redo) return [];
+    return tr;
+});
+
+export const historyBoundary: Extension = [floor, blockStaleHistory];
 
 export function edits(base: string, next: string): Edit[] {
     const changes: Edit[] = [];

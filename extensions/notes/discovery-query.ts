@@ -1,24 +1,11 @@
 import { indexVectorBatch, vectorCandidates, vectorWords } from "./discovery-vectors.ts";
 import type { Database } from "bun:sqlite";
-import { isDiscoverySort, type DiscoverySort } from "./discovery-sort.ts";
+import { isDiscoverySort, noteOrder } from "./discovery-sort.ts";
 import { SEARCH_LIMIT_MESSAGE, searchWords } from "./search-query.ts";
-import { folderPath } from "./discovery-library.ts";
+import { folderPath, sortPreference } from "./discovery-library.ts";
 import { docCondition, memberCondition } from "./discovery-members.ts";
 import { NotesRefusal } from "./store/refusal.ts";
 import type { DiscoveryNote } from "./types.ts";
-
-// The id tiebreak runs in the sort's direction so each order is one walk of its index.
-const ordering: Record<DiscoverySort, string> = {
-    relevance: "d.updated_at DESC,d.id DESC",
-    titleAsc: "d.title COLLATE NOCASE ASC,d.id ASC",
-    titleDesc: "d.title COLLATE NOCASE DESC,d.id DESC",
-    sizeAsc: "d.bytes ASC,d.id ASC",
-    sizeDesc: "d.bytes DESC,d.id DESC",
-    modifiedDesc: "d.updated_at DESC,d.id DESC",
-    modifiedAsc: "d.updated_at ASC,d.id ASC",
-    createdDesc: "d.created_at DESC,d.id DESC",
-    createdAsc: "d.created_at ASC,d.id ASC",
-};
 
 export function discoveryQuery(db: Database, input: Record<string, unknown>) {
     indexPending(db, input);
@@ -39,10 +26,7 @@ export function discoveryQuery(db: Database, input: Record<string, unknown>) {
             "INSERT INTO discovery_preference VALUES(1,?) ON CONFLICT(id) DO UPDATE SET sort=excluded.sort",
         ).run(input.saveSort);
     }
-    const preferred = db
-        .query<{ sort: string }, []>("SELECT sort FROM discovery_preference WHERE id=1")
-        .get()?.sort;
-    const sort = isDiscoverySort(input.sort) ? input.sort : isDiscoverySort(preferred) ? preferred : "relevance";
+    const sort = isDiscoverySort(input.sort) ? input.sort : sortPreference(db);
     const conditions = ["d.deleted_at IS NULL"];
     const bindings: (number | string)[] = [];
     if (input.folder !== undefined) {
@@ -103,7 +87,7 @@ export function discoveryQuery(db: Database, input: Record<string, unknown>) {
             ? vector
                 ? "v.similarity DESC,d.id"
                 : "bm25(notes_fts,8,1),d.id"
-            : ordering[sort];
+            : noteOrder[sort];
     const pinned = input.pinned === true;
     const rows = db
         .query<DiscoveryNote, (string | number)[]>(

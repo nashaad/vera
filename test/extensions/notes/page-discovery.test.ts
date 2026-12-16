@@ -353,7 +353,8 @@ test("Notes view in View swaps the tree and list for one tree with notes, and ba
     expect(discovery.classList.contains("tree-only")).toBe(true);
     const panel = root.querySelector<HTMLElement>(".discovery-parts > div")!;
     const shown = () => Array.from(panel.children).filter(item => !(item as HTMLElement).hidden).length;
-    expect(shown()).toBe(3);
+    expect(shown()).toBe(4);
+    expect(panel.querySelector<HTMLElement>(".discovery-parts-sort")!.hidden).toBe(false);
     expect(panel.querySelector<HTMLElement>("select[aria-label=Layout]")!.closest("label")!.hidden).toBe(false);
     await waitFor(() => root.querySelector('.notes-tree-item[data-key="n1"]') !== null);
     const projects = root.querySelector<HTMLElement>('.notes-tree-item[data-key="f1"]')!;
@@ -696,8 +697,7 @@ test("@core pagehide with a pending folder draft create starts saving and keeps 
     await waitFor(() => row("Projects") !== undefined);
     row("Projects")!.click();
     await waitFor(() => root.querySelector(".notes-folder-page h2")?.textContent === "Projects");
-    root.querySelector<HTMLButtonElement>(".notes-new-note")!.click();
-    byText("New note", root.querySelector(".notes-context-menu")!)!.click();
+    byText("New note", openMenu(root.querySelector<HTMLElement>('.notes-tree-item[data-key="f1"]')!))!.click();
     await waitFor(() => openTitle() === "Untitled note");
     const frame = root.querySelector("iframe")!;
     let flushed = false;
@@ -943,15 +943,29 @@ test("F2 renames the focused list and tree rows", async () => {
     expect(root.querySelector<HTMLInputElement>(".notes-tree .notes-rename")!.value).toBe("Projects");
 });
 
-test("CmdOrCtrl+Shift+N starts a new note in the current folder", async () => {
+test("CmdOrCtrl+Shift+N starts a new note in the folder of the active note", async () => {
     await waitFor(() => row("Projects") !== undefined);
     row("Projects")!.click();
     await waitFor(() => root.querySelector(".notes-folder-page h2")?.textContent === "Projects");
+    row("Drift log")!.click();
+    await waitFor(() => openTitle() === "Drift log");
     window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "N", code: "KeyN", metaKey: true, shiftKey: true, bubbles: true, cancelable: true }));
     await waitFor(() => openTitle() === "Untitled note");
     const frame = root.querySelector("iframe")!;
     frame.dispatchEvent(new window.CustomEvent("notes-edit", { detail: "Log body" }));
     await waitFor(() => calls.some(call => call.name === "library" && call.body.action === "moveNote" && call.body.folder === "f1"));
+});
+
+test("CmdOrCtrl+Shift+N from a folder page with no active note starts at the root", async () => {
+    await waitFor(() => row("Projects") !== undefined);
+    row("Projects")!.click();
+    await waitFor(() => root.querySelector(".notes-folder-page h2")?.textContent === "Projects");
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "N", code: "KeyN", metaKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    await waitFor(() => openTitle() === "Untitled note");
+    root.querySelector("iframe")!.dispatchEvent(new window.CustomEvent("notes-edit", { detail: "Root body" }));
+    await waitFor(() => calls.some(call => call.name === "create"));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(calls.some(call => call.name === "library" && call.body.action === "moveNote")).toBe(false);
 });
 
 test("tabs and open folders survive a reload", async () => {

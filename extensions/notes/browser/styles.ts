@@ -57,6 +57,7 @@ export function installStyle(): void {
         .notes-tabs button { border: 0; padding: calc(var(--vera-space) * 1.5) 0; background: transparent; color: var(--vera-text-muted); }
         .notes-tabs button[aria-current] { color: var(--vera-text); border-bottom: thin solid var(--vera-focus); }
         .notes-notice pre { margin: calc(var(--vera-space) * 1.5) 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+        .notes-deleted { display: flex; flex: none; align-items: center; justify-content: space-between; gap: calc(var(--vera-space) * 3); box-sizing: border-box; width: 100%; max-width: 740px; margin: calc(var(--vera-space) * 2) auto 0; padding: calc(var(--vera-space) * 2) 32px; color: var(--vera-danger); font-size: var(--vera-font-size-label); }
         .notes-error { color: var(--vera-danger); }
         .notes-empty { padding: calc(var(--vera-space) * 6) calc(var(--vera-space) * 3); color: var(--vera-text-muted); text-align: center; }
         .notes-home { flex: 1; min-height: 0; overflow: auto; padding: calc(var(--vera-space) * 5.5) calc(var(--vera-space) * 7); container-type: inline-size; }

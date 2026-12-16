@@ -2,11 +2,11 @@ import { button } from "./discovery-dom.ts";
 import { divider } from "./discovery-divider.ts";
 import type { VeraAnnexDesktopContext, VeraAnnexOpenQuery } from "../../../src/sdk/annex-page-context.ts";
 import { Discovery } from "./discovery.ts";
-import { NOTE_WIDTH_CHANNEL, NotesApi, NotesApiError } from "./api.ts";
+import { NOTE_SHORTCUT_CHANNEL, NOTE_WIDTH_CHANNEL, NotesApi, NotesApiError } from "./api.ts";
 import type { DraftFrame, TabEditorWindow } from "./tab-document.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { NotesHome } from "./notes-home.ts";
-import { NEW_TAB_TITLE, NoteTabs } from "./note-tabs.ts";
+import { MAX_TABS, NEW_TAB_TITLE, NoteTabs } from "./note-tabs.ts";
 import { NoteTitle } from "./note-title.ts";
 import { installStyle } from "./styles.ts";
 import {
@@ -120,6 +120,11 @@ export function mount(root: HTMLElement, context: Context): () => void {
     return () => page.stop();
 }
 
+function isNewNoteShortcut(event: KeyboardEvent): boolean {
+    if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey) return false;
+    return event.code === "KeyN" || event.key.toLowerCase() === "n";
+}
+
 class NoteUnavailableError extends Error {
     constructor() {
         super("This note is no longer available. Choose another note or create one.");
@@ -131,7 +136,7 @@ class NotesPage {
     private readonly home: NotesHome;
     private editor: HTMLElement;
     private readonly error: HTMLElement;
-    private active?: { id: string; title: string; frame: DraftFrame; name: NoteTitle };
+    private active?: { id: string; title: string; frame: DraftFrame; name: NoteTitle; folder: string; deleted?: HTMLElement };
     private switching = false;
     // The folder whose page the editor column shows, if any.
     private folder: string | undefined;
@@ -153,9 +158,14 @@ class NotesPage {
         void this.flushForNavigation().catch(() => {});
     };
     private readonly shortcut = (event: KeyboardEvent) => {
-        if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey) return;
-        if (event.code !== "KeyN" && event.key.toLowerCase() !== "n") return;
+        if (!isNewNoteShortcut(event)) return;
         event.preventDefault();
+        this.discovery.createNoteHere();
+    };
+    // The editor frame keeps the caret's keystrokes, so it relays New note to the page.
+    private readonly frameShortcut = (event: MessageEvent) => {
+        if (event.data?.channel !== NOTE_SHORTCUT_CHANNEL || event.data.shortcut !== "new-note") return;
+        if (!Array.from(this.root.querySelectorAll("iframe")).some(frame => frame.contentWindow === event.source)) return;
         this.discovery.createNoteHere();
     };
     // The note editor frame reports its Full width choice; every open note follows it.
@@ -229,6 +239,7 @@ class NotesPage {
             close: index => void this.closeTab(index),
             add: () => void this.addTab(),
             changed: () => this.sessionChanged(),
+            dropped: title => this.discovery.announce(`Closed “${title}” to keep ${MAX_TABS} tabs open.`),
         });
         this.discovery = new Discovery(this.api, {
             open: (id, newTab) => this.open(id, newTab),
@@ -245,7 +256,12 @@ class NotesPage {
             changed: () => {
                 if (this.home.element.isConnected) void this.home.render();
             },
+            libraryChanged: () => {
+                if (this.home.element.isConnected) void this.home.render();
+                void this.syncActiveTitle();
+            },
             sessionChanged: () => this.sessionChanged(),
+            activeFolder: () => this.activeFolder(),
         }, layout, desktop);
         const column = document.createElement("div");
         column.className = "notes-editor-column";
@@ -279,6 +295,7 @@ class NotesPage {
         window.addEventListener("message", this.widthChanged);
         void this.api.noteWidthFull().then(full => this.root.classList.toggle("notes-full-width", full)).catch(() => undefined);
         window.addEventListener("keydown", this.shortcut);
+        window.addEventListener("message", this.frameShortcut);
         const storedSession = this.center || this.frame === undefined ? readStoredSession(this.frameName) : undefined;
         if (storedSession?.state) this.applySession(storedSession.state);
         if (this.center && this.frame !== undefined && storedSession === undefined) {
@@ -383,6 +400,7 @@ class NotesPage {
         window.removeEventListener("message", this.storedSelection);
         window.removeEventListener("message", this.storedSession);
         window.removeEventListener("keydown", this.shortcut);
+        window.removeEventListener("message", this.frameShortcut);
         this.desktop.setContextProvider(undefined);
         this.desktop.setOpenHandler(undefined);
         this.desktop.setCloseTabHandler(undefined);
@@ -453,6 +471,8 @@ class NotesPage {
             if (tab.id !== null) await this.discovery.revealNote(tab.id);
         } catch (error) {
             if (!this.stopped) this.showError(error);
+            // A tab whose note is gone cannot open, so it goes instead of lingering.
+            if (error instanceof NoteUnavailableError) this.tabs.remove(index);
         } finally {
             this.setSwitching(false);
         }
@@ -560,6 +580,7 @@ class NotesPage {
         this.editor.replaceWith(empty);
         this.editor = empty;
         void this.home.render();
+        this.discovery.showRoot();
         this.discovery.markSelected(undefined);
         this.discovery.markHome(true);
     }
@@ -630,6 +651,30 @@ class NotesPage {
         }
     }
 
+    // The editor adopts a clean body itself and offers a review when it has edits, so only the title and tab label follow here.
+    private async syncActiveTitle(): Promise<void> {
+        const active = this.active;
+        if (active === undefined || active.id === "") return;
+        const head = await this.api.head(active.id).catch((error: unknown) => {
+            if (error instanceof NotesApiError && error.status === 404 && this.active === active && active.deleted === undefined) this.markDeleted(active);
+            return undefined;
+        });
+        if (head === undefined || this.active !== active || head.title === active.title) return;
+        if (active.name.element.contains(document.activeElement)) return;
+        active.title = head.title;
+        active.name.set(head.title);
+        this.tabs.rename(active.id, head.title);
+    }
+
+    // A draft remembers the folder it was made in; a saved note asks the store where it lives.
+    private async activeFolder(): Promise<string> {
+        const active = this.active;
+        if (active === undefined) return "";
+        if (active.id === "") return active.folder;
+        const steps = await this.api.library<{ id: string }[]>("notePath", { id: active.id });
+        return steps.at(-1)?.id ?? "";
+    }
+
     private async create(folder: string): Promise<boolean> {
         if (this.switching) return false;
         this.restoreVersion++;
@@ -653,6 +698,8 @@ class NotesPage {
 
     private async flushForNavigation(): Promise<boolean> {
         if (!this.active) return true;
+        // A deleted note has nothing to save, and its notice already keeps the text on screen.
+        if (this.active.deleted !== undefined) return true;
         const { frame, name } = this.active;
         const editor = (frame.contentWindow as TabEditorWindow | null)?.noteTab;
         // Both start now: a page being hidden gets no later turn.
@@ -666,7 +713,54 @@ class NotesPage {
             }
         }
         const values = await saved;
-        return values.every(Boolean);
+        if (values.every(Boolean)) return true;
+        // A failed save on a note another writer deleted keeps the page and shows the notice instead of a raw error.
+        await this.checkDeleted();
+        return false;
+    }
+
+    private async checkDeleted(): Promise<void> {
+        const active = this.active;
+        if (active === undefined || active.id === "" || active.deleted !== undefined) return;
+        try {
+            await this.api.head(active.id);
+        } catch (error) {
+            if (error instanceof NotesApiError && error.status === 404 && this.active === active) this.markDeleted(active);
+        }
+    }
+
+    private markDeleted(active: NonNullable<NotesPage["active"]>): void {
+        const banner = document.createElement("div");
+        banner.className = "notes-deleted";
+        banner.setAttribute("role", "alert");
+        const message = document.createElement("span");
+        message.textContent = "This note was deleted. The text below is kept so you can copy it.";
+        banner.append(message);
+        const text = (active.frame.contentWindow as TabEditorWindow | null)?.noteTab?.text() ?? "";
+        if (text.trim() !== "") banner.append(button("Save as new note", () => void this.saveDeletedAsNew(active, text)));
+        active.deleted = banner;
+        active.name.element.after(banner);
+        this.discovery.markSelected(undefined);
+    }
+
+    private async saveDeletedAsNew(active: NonNullable<NotesPage["active"]>, text: string): Promise<void> {
+        if (this.switching || this.active !== active) return;
+        this.restoreVersion++;
+        this.setSwitching(true);
+        try {
+            const title = active.name.element.value.trim() || active.title;
+            const note = await this.api.create(title, text);
+            if (active.folder) await this.api.library("moveNote", { id: note.id, folder: active.folder }, true).catch(() => undefined);
+            await this.showNote(note.id);
+            if (this.active?.id !== note.id) return;
+            this.placeTab(note.id, false);
+            this.visit();
+            this.discovery.refresh();
+        } catch (error) {
+            if (!this.stopped) this.showError(error);
+        } finally {
+            this.setSwitching(false);
+        }
     }
 
     private async showNote(id: string, current: () => boolean = () => true): Promise<void> {
@@ -731,7 +825,7 @@ class NotesPage {
         panel.append(name.element, frame);
         this.editor.replaceWith(panel);
         this.editor = panel;
-        this.active = { id, title, frame, name };
+        this.active = { id, title, frame, name, folder };
         this.desktop.setContextProvider(() => {
             const text = (frame.contentWindow as TabEditorWindow | null)?.noteTab?.context();
             const label = this.active?.title ?? title;

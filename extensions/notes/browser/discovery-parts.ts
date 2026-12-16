@@ -15,6 +15,8 @@ export class DiscoveryParts {
     private readonly shape = document.createElement("select");
     private readonly settings = document.createElement("dialog");
     private shaped: readonly HTMLElement[] = [];
+    private sortItem: HTMLElement | undefined;
+    private sortOnTree = true;
     private readonly dismiss = (event: Event): void => {
         if (!this.menu.open) return;
         if (event.type === "pointerdown" && this.menu.contains(event.target as Node)) return;
@@ -41,6 +43,7 @@ export class DiscoveryParts {
             check.dataset.part = key;
             check.addEventListener("change", () => {
                 discovery.classList.toggle(`hide-${key}`, !check.checked);
+                this.syncSort();
                 if (check.checked || panel.querySelector("[data-part]:checked")) return;
                 check.checked = true;
                 discovery.classList.remove(`hide-${key}`);
@@ -112,8 +115,10 @@ export class DiscoveryParts {
         this.panel.prepend(open);
         const rule = document.createElement("hr");
         this.panel.append(document.createElement("hr"), sorting, subfolders, rule, layout);
-        // The part checkboxes, Sort and Include subfolders only shape the tree and list pair.
-        this.shaped = Array.from(this.panel.children).filter(item => item !== open && item !== layout && item !== rule) as HTMLElement[];
+        // The part checkboxes and Include subfolders shape the tree and list pair; Sort follows syncSort.
+        this.sortItem = sorting;
+        this.shaped = Array.from(this.panel.children).filter(item => item !== open && item !== layout && item !== rule && item !== sorting) as HTMLElement[];
+        this.syncSort();
     }
 
     setView(view: "tree" | "split"): void {
@@ -128,7 +133,21 @@ export class DiscoveryParts {
             }
         }
         for (const item of this.shaped) item.hidden = treeOnly;
+        this.syncSort();
         this.onShape(treeOnly);
+    }
+
+    setSortOnTree(folders: boolean): void {
+        this.sortOnTree = folders;
+        this.syncSort();
+    }
+
+    // The list and the folder tree both order notes, so Sort is hidden only where neither shows them.
+    private syncSort(): void {
+        if (this.sortItem === undefined) return;
+        const treeOnly = this.discovery.classList.contains("tree-only");
+        const listShown = !treeOnly && !this.discovery.classList.contains("hide-results");
+        this.sortItem.hidden = !(listShown || (treeOnly && this.sortOnTree));
     }
 
     setReadingOnly(value: boolean): void {

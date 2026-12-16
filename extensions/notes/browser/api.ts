@@ -1,6 +1,7 @@
 import type { BrokenLinkCursor, BrokenLinkPage, ConflictChoice, DiscoveryNote, NoteConflict, NoteConflictUpdate, NoteCreateResult, NoteCursor, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, ResolveConflictResult, SaveNoteResult } from "../types.ts";
 // The note editor frame posts this channel to the Notes page when Full width changes.
 export const NOTE_WIDTH_CHANNEL = "vera-notes-width-v1";
+export const NOTE_SHORTCUT_CHANNEL = "vera-notes-shortcut-v1";
 export const OFFLINE_MESSAGE = "Offline. Changes are kept here and saved when Vera is back.";
 
 export class NotesOfflineError extends Error {

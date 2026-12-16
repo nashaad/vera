@@ -5,6 +5,7 @@ import { Crumbs } from "./discovery-crumbs.ts";
 import { divider } from "./discovery-divider.ts";
 import { askConfirm, askName, button, text } from "./discovery-dom.ts";
 import { FolderPage } from "./discovery-folder-page.ts";
+import { LibraryWatch } from "./library-watch.ts";
 import { ResultList } from "./discovery-list.ts";
 import { moveRequest, pickMove, type MoveSubject } from "./discovery-move.ts";
 import { DiscoveryParts } from "./discovery-parts.ts";
@@ -30,7 +31,11 @@ export interface DiscoveryActions {
     pinsChanged(): void;
     home(): void;
     changed(): void;
+    // Called when another window or the API changed the library; the page has already redrawn.
+    libraryChanged(): void;
     sessionChanged(): void;
+    // The folder a new note from the header or the shortcut goes to: the active note's, or root.
+    activeFolder(): Promise<string>;
 }
 
 interface State {
@@ -57,6 +62,8 @@ interface Undo {
 const HISTORY_LIMIT = 80;
 const ROOT: FolderStep = { id: "", title: ROOT_TITLE };
 
+const NOTICE_MS = 5000;
+
 export class Discovery {
     readonly element = document.createElement("section");
     readonly newNote: HTMLButtonElement;
@@ -68,6 +75,7 @@ export class Discovery {
     private readonly flat = document.createElement("input");
     private readonly list: ResultList;
     private readonly tree: Tree;
+    private readonly watch: LibraryWatch;
     private readonly body = document.createElement("div");
     private readonly undo: HTMLButtonElement;
     private readonly notice = text("p", "", "notes-notice");
@@ -91,7 +99,7 @@ export class Discovery {
         this.newNote = button("+", () => {
             const box = this.newNote.getBoundingClientRect();
             showContextMenu(this.element, box.left, box.bottom + 4, [
-                { label: "New note", run: () => void this.createNote() },
+                { label: "New note", run: () => void this.createNoteHere() },
                 { label: "New folder", run: () => void this.createFolder() },
             ], () => this.newNote.focus());
         }, "notes-new-note");
@@ -140,6 +148,7 @@ export class Discovery {
             pinMenu: pin => [{ label: "Unpin", run: () => void this.unpin(pin) }],
             rename: (row, node) => this.renameNode(row, node, () => this.treeFocus(row.id)),
             foldersChanged: () => this.actions.sessionChanged(),
+            modeChanged: folders => this.parts.setSortOnTree(folders),
             home: () => this.actions.home(),
             drop: (items, folder) => { void this.dropItems(items, folder); },
             remove: row => void this.deleteRows(this.tree.selection(row.id) ?? [row]),
@@ -164,6 +173,7 @@ export class Discovery {
         if (typeof IntersectionObserver === "function") {
             new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) readView(); }).observe(this.element);
         }
+        this.watch = new LibraryWatch(api, this.element, () => this.libraryChanged());
         this.body.className = "notes-branchbody";
         this.body.append(this.tree.element, divider(this.body, "--notes-nav-width", "Resize collection tree", 45, 18, 65), this.list.element);
         this.element.append(head, this.body, this.list.paging);
@@ -176,8 +186,16 @@ export class Discovery {
     stop(): void {
         this.stopped = true;
         this.ticket++;
+        clearTimeout(this.noticeTimer);
+        this.watch.stop();
         this.tree.stop();
         this.parts.stop();
+    }
+
+    private libraryChanged(): void {
+        if (this.stopped) return;
+        void this.draw(this.snapshot());
+        this.actions.libraryChanged();
     }
 
     refresh(): void {
@@ -241,7 +259,10 @@ export class Discovery {
     }
 
     createNoteHere(): void {
-        void this.createNote();
+        this.actions.activeFolder().then(
+            folder => this.createNote(folder),
+            error => this.actions.error(connectionError(error)),
+        ).catch(() => {});
     }
 
     private async draw(restore?: Restore, pressed?: { readonly page: number }): Promise<boolean> {
@@ -361,6 +382,15 @@ export class Discovery {
         this.tree.reset(folder);
         this.change(this.state);
         return true;
+    }
+
+    // With no note open, the header, the highlighted row and + all point at the root.
+    showRoot(): void {
+        if (this.stopped || (this.state.folder === "" && this.state.selected === undefined)) return;
+        this.folderPage = undefined;
+        this.tree.reset("");
+        this.state = { folder: "", selected: undefined, page: 0 };
+        this.change(this.state);
     }
 
     // Moves the heading and + to a folder without opening its page.
@@ -604,8 +634,17 @@ export class Discovery {
         }
     }
 
+    private noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+    // A notice clears itself so it does not outstay the moment it reports.
     private say(message: string): void {
+        clearTimeout(this.noticeTimer);
         this.notice.textContent = message;
+        if (message !== "") this.noticeTimer = setTimeout(() => { this.notice.textContent = ""; }, NOTICE_MS);
+    }
+
+    announce(message: string): void {
+        this.say(message);
     }
 }
 

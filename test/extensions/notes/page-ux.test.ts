@@ -92,3 +92,52 @@ test("an offline note list gives a recovery action", async () => {
         restore();
     }
 });
+
+test("a note deleted by another writer shows a notice and never blocks navigation", async () => {
+    const restore = installDOM();
+    const originalFetch = globalThis.fetch;
+    let gone = false;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const name = new URL(String(input)).pathname.slice(1);
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        if (name === "library") return Response.json([]);
+        if (name === "discover") return Response.json({ notes: [
+            { id: "a", title: "Doomed", updatedAt: 2 },
+            { id: "b", title: "Other", updatedAt: 1 },
+        ], next_cursor: null });
+        if (name === "head" && body.id === "a" && gone) return Response.json({ error: "note not found" }, { status: 404 });
+        if (name === "head") return Response.json({ rev: 1, title: body.id === "a" ? "Doomed" : "Other", text: "" });
+        if (name === "create") return Response.json({ id: "c", headRev: 1 });
+        if (name === "conflicts") return Response.json({ conflicts: [], next_before: null });
+        if (name === "editors") return Response.json({ pages: [], nextOffset: null });
+        if (name === "editor-default") return Response.json({ editor: null });
+        if (name === "backlinks") return Response.json({ backlinks: [], next_cursor: null });
+        return Response.json({});
+    }) as unknown as typeof fetch;
+    const root = document.createElement("div");
+    document.body.append(root);
+    const stop = mount(root, { api: "http://localhost/", desktop: new FakeDesktop() });
+    try {
+        await waitFor(() => root.querySelectorAll(".notes-row").length === 2);
+        root.querySelectorAll<HTMLButtonElement>(".notes-row")[0]!.click();
+        await waitFor(() => root.querySelector("iframe.notes-tab-editor") !== null);
+        const frame = root.querySelector("iframe.notes-tab-editor") as HTMLIFrameElement;
+        (frame.contentWindow as unknown as Record<string, unknown>).noteTab = {
+            flush: async () => false, text: () => "kept text", context: () => "", dispose() {},
+        };
+        gone = true;
+        root.querySelectorAll<HTMLButtonElement>(".notes-row")[1]!.click();
+        await waitFor(() => root.querySelector(".notes-deleted") !== null);
+        const banner = root.querySelector<HTMLElement>(".notes-deleted")!;
+        expect(banner.textContent).toContain("This note was deleted");
+        expect(banner.textContent).toContain("Save as new note");
+        root.querySelectorAll<HTMLButtonElement>(".notes-row")[1]!.click();
+        await waitFor(() => root.querySelector(".notes-deleted") === null && root.querySelector("iframe.notes-tab-editor") !== null);
+        expect(root.querySelector<HTMLInputElement>("input.notes-title")!.value).toBe("Other");
+    } finally {
+        stop();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        globalThis.fetch = originalFetch;
+        restore();
+    }
+});

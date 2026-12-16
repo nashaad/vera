@@ -1,12 +1,12 @@
 import {followDesktopTheme,inDesktopNotesPane} from "./desktop-theme";
 import {colEditor,emphasisKeys,formatSelection,hasFormattingText,headings,ImageRefusal,imageResolver,mouseSelection,navigation,notePreview,notesFlavor,prepareImage,renderNote,tableGrid,tableReview,type DroppedFile} from "@corvines/markdown-editor";
 import {MarkdownEditor, type MarkdownEditorHandle} from "@corvines/markdown-editor/react";
-import {Compartment,Prec,Transaction} from '@codemirror/state';
+import {Compartment,Prec} from '@codemirror/state';
 import {applyTheme} from "../../clients/ui/src/theme/apply";
 import {BUILTIN_THEME_REGISTRY} from "../../clients/ui/src/theme/registry";
 import {markers,addGutter} from './markers';
-import {applyIncoming, edits, hunks, inspectDraft, preview, rebaseDraft, type Edit} from './incoming';
-import {NotesApi} from '../../extensions/notes/browser/api';
+import {adoptsIncoming, applyIncoming, historyBoundary, hunks, incomingTransaction, inspectDraft, preview, rebaseDraft, type Edit} from './incoming';
+import {NOTE_SHORTCUT_CHANNEL, NotesApi, NotesApiError} from '../../extensions/notes/browser/api';
 import {TabDocument, type DraftFrame, type TabEditorWindow} from '../../extensions/notes/browser/tab-document';
 import {imageURL as demoImageURL} from './demo-images';
 import {tableReviewMarkers} from './table-review';
@@ -163,7 +163,7 @@ async function storeImage(file:DroppedFile):Promise<string|null>{
 }
 // The editor installs the image preview from this host, so the host carries the resolver too.
 const assets={store:storeImage,resolve:imageURL};
-const extensions=[Prec.highest(emphasisKeys),navigation,Prec.highest(mouseSelection),addGutter,imageResolver.of(imageURL),inlineMode.of([]),gridMode.of([notePreview,tableGrid,colEditor]),EditorView.updateListener.of(u=>{view=u.view;if(u.docChanged){insertAt=null;dismiss='';active=0}requestAnimationFrame(refresh)})];
+const extensions=[historyBoundary,Prec.highest(emphasisKeys),navigation,Prec.highest(mouseSelection),addGutter,imageResolver.of(imageURL),inlineMode.of([]),gridMode.of([notePreview,tableGrid,colEditor]),EditorView.updateListener.of(u=>{view=u.view;if(u.docChanged){insertAt=null;dismiss='';active=0}requestAnimationFrame(refresh)})];
 async function post(path,data){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error);return result}
 document.addEventListener("click",e=>{
  const link=(e.target as Element).closest("a[data-note-heading],article.reading a[href^='/follow?title=%23']");
@@ -193,10 +193,28 @@ const editor=React.useRef<MarkdownEditorHandle | null>(null);
 function loadText(text:string){editor.current?.setContent(text);load(text)}
 function mergeText(text:string){
     if(view){
-        const current=view.state.doc.toString();
-        if(current!==text)view.dispatch({changes:edits(current,text),annotations:Transaction.addToHistory.of(false)});
+        const spec=incomingTransaction(view.state,text);
+        if(spec)view.dispatch(spec);
     }else editor.current?.setContent(text);
     load(text);
+}
+// A clean draft takes saved text by itself; the notice only reports it. Other states keep the review path.
+const adoptGate=React.useRef({reviewOpen:false,busy:false});
+adoptGate.current={reviewOpen:details,busy:pending};
+const updatedNotice=React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+function adoptClean(latest):boolean{
+    if(latest.text===baseText)return false;
+    const gate=adoptGate.current;
+    if(!adoptsIncoming({draft,baseText,conflicted:latest.conflicts.length>0,reviewOpen:gate.reviewOpen,busy:gate.busy||saveRequest.current!==undefined}))return false;
+    base=latest.headRev;
+    baseText=draft=latest.text;
+    mergeText(latest.text);
+    setDirty(false);
+    scheduler.current!.changed(false);
+    setNotice('Updated');
+    clearTimeout(updatedNotice.current);
+    updatedNotice.current=setTimeout(()=>setNotice(current=>current==='Updated'?'':current),2000);
+    return true;
 }
 React.useEffect(()=>{
     const sync=(event:StorageEvent)=>{if(event.key==='notes.autosave'||event.key===null)setAutosave(localStorage.getItem('notes.autosave')!=='0')};
@@ -226,7 +244,7 @@ React.useEffect(() => {
             if (alive && next.version > seen) {
                 snapshot = next;
                 seen = next.version;
-                if (!finishReview(next)) setNotice('Note changed');
+                if (!adoptClean(next) && !finishReview(next)) setNotice('Note changed');
                 refreshReview(tick => tick + 1);
             }
         } catch {
@@ -292,7 +310,7 @@ async function saveDraft() {
         return true;
     } catch (error) {
         scheduler.current!.saving();
-        setNotice(error instanceof Error && error.message ? error.message : 'Could not save note');
+        setNotice(error instanceof NotesApiError && error.status === 404 ? 'This note was deleted' : error instanceof Error && error.message ? error.message : 'Could not save note');
         return false;
     } finally {
         setSaving(false);
@@ -339,6 +357,7 @@ React.useEffect(() => {
     if (tab || local) (window as TabEditorWindow).noteTab = {
         flush: flushDraft,
         context: () => window.getSelection()?.toString() || draft,
+        text: () => draft,
         dispose: () => {
             delete (window as TabEditorWindow).noteTab;
             root.unmount();
@@ -351,6 +370,12 @@ React.useEffect(() => {
             inspect(false);
             list(false);
             view?.focus();
+        }
+        if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && (event.code === 'KeyN' || event.key.toLowerCase() === 'n')) {
+            if (window.parent === window) return;
+            event.preventDefault();
+            window.parent.postMessage({channel: NOTE_SHORTCUT_CHANNEL, shortcut: 'new-note'}, location.origin);
+            return;
         }
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
             event.preventDefault();
