@@ -47,3 +47,17 @@ export function parseWikiTarget(target: string): WikiTarget | null {
         blockIdStart: block ? lastHash + 2 : null,
     };
 }
+
+// Also reads `#Heading` and `#^id`, which point into the note that holds them and so have an empty title.
+export function parseLinkTarget(target: string): WikiTarget | null {
+    if (!target.startsWith("#")) return parseWikiTarget(target);
+    const parsed = parseWikiTarget(`_${target}`);
+    if (!parsed || !(parsed.blockId || parsed.heading)) return null;
+    return {
+        ...parsed,
+        title: "",
+        titleEnd: 0,
+        labelStart: parsed.labelStart === null ? null : parsed.labelStart - 1,
+        blockIdStart: parsed.blockIdStart === null ? null : parsed.blockIdStart - 1,
+    };
+}

@@ -1,12 +1,12 @@
 import {followDesktopTheme,inDesktopNotesPane} from "./desktop-theme";
-import {colEditor,emphasisKeys,formatSelection,hasFormattingText,headings,ImageRefusal,imageResolver,mouseSelection,navigation,notePreview,notesFlavor,prepareImage,renderNote,tableGrid,tableReview,type DroppedFile} from "@corvines/markdown-editor";
+import {colEditor,emphasisKeys,escapeWikiTitle,formatSelection,hasFormattingText,headings,ImageRefusal,imageResolver,mouseSelection,navigation,notePreview,notesFlavor,parseLinkTarget,prepareImage,renderNote,tableGrid,tableReview,wikiExists,type DroppedFile} from "@corvines/markdown-editor";
 import {MarkdownEditor, type MarkdownEditorHandle} from "@corvines/markdown-editor/react";
 import {Compartment,Prec,Transaction} from '@codemirror/state';
 import {applyTheme} from "../../clients/ui/src/theme/apply";
 import {BUILTIN_THEME_REGISTRY} from "../../clients/ui/src/theme/registry";
 import {markers,addGutter} from './markers';
 import {applyIncoming, edits, hunks, inspectDraft, preview, rebaseDraft, type Edit} from './incoming';
-import {NotesApi} from '../../extensions/notes/browser/api';
+import {checkReveal,NOTE_LINK_CHANNEL,NotesApi,type NoteReveal} from '../../extensions/notes/browser/api';
 import {TagsPanel} from './tags';
 import {TabDocument, type DraftFrame, type TabEditorWindow} from '../../extensions/notes/browser/tab-document';
 import {imageURL as demoImageURL} from './demo-images';
@@ -164,17 +164,125 @@ async function storeImage(file:DroppedFile):Promise<string|null>{
 }
 // The editor installs the image preview from this host, so the host carries the resolver too.
 const assets={store:storeImage,resolve:imageURL};
-const extensions=[Prec.highest(emphasisKeys),navigation,Prec.highest(mouseSelection),addGutter,imageResolver.of(imageURL),inlineMode.of([]),gridMode.of([notePreview,tableGrid,colEditor]),EditorView.updateListener.of(u=>{view=u.view;if(u.docChanged){insertAt=null;dismiss='';active=0}requestAnimationFrame(refresh)})];
+const reveal=noteId?checkReveal(new URL(location.href).searchParams.get('block'),new URL(location.href).searchParams.get('heading')):null;
+const editorView=()=>{const content=document.querySelector<HTMLElement>('.md-editor > .cm-editor .cm-content');return content?EditorView.findFromDOM(content):null};
+// Moves the caret to a block marker or heading and scrolls it into view.
+function revealIn(target:EditorView,at:NoteReveal):boolean{
+ let pos:number|undefined;
+ if(at.block){
+  const marker=new RegExp(`(?:^|\\s)\\^${at.block}(?=\\s*$)`);
+  for(let n=1;n<=target.state.doc.lines&&pos===undefined;n++){const line=target.state.doc.line(n);if(marker.test(line.text))pos=line.from}
+ }else if(at.heading){
+  pos=headings(target.state.doc.toString()).find(h=>h.name===at.heading)?.pos;
+ }
+ if(pos===undefined)return false;
+ target.dispatch({selection:{anchor:pos},effects:EditorView.scrollIntoView(pos,{y:'center'})});
+ // Line heights are estimated until measured, so the first scroll can land off target.
+ for(const wait of [50,300])setTimeout(()=>{if(target.dom.isConnected&&target.state.selection.main.head===pos)target.dispatch({effects:EditorView.scrollIntoView(pos,{y:'center'})})},wait);
+ target.focus();
+ return true;
+}
+function revealOnLoad(){
+ if(!reveal)return;
+ const target=editorView();
+ if(!target)return;
+ if(revealIn(target,reveal))return;
+ say(reveal.block?'That block is not in this note.':'No heading matches that link.');
+}
+type LinkContext={readonly pos:number;readonly state:{readonly doc:{lineAt(pos:number):{from:number;text:string}}}};
+// Offers note titles after [[ . The index answers the query, so the frame only filters by what was typed.
+const linkSuggestions=async(context:LinkContext)=>{
+ const line=context.state.doc.lineAt(context.pos);
+ const typed=/\[\[([^\]\n|#\\]*)$/.exec(line.text.slice(0,context.pos-line.from));
+ if(!typed)return null;
+ const query=typed[1]??'';
+ const found=await api.suggestTitles(query).catch(()=>null);
+ if(!found)return null;
+ return {from:context.pos-query.length,filter:false,options:found.notes.map(note=>({label:note.title,apply:`${escapeWikiTitle(note.title)}]]`}))};
+};
+// Moves to a place in the open note: the rendered article in reading view, otherwise the editor.
+function revealHere(at:NoteReveal|null){
+ const article=document.querySelector<HTMLElement>('article.reading');
+ let found=true;
+ if(!at){
+  if(article)article.scrollIntoView({block:'center'});
+  else editorView()?.dispatch({selection:{anchor:0},effects:EditorView.scrollIntoView(0,{y:'center'})});
+ }else if(article){
+  const marker=at.block?new RegExp(`(?:^|\\s)\\^${at.block}(?=\\s*$)`,'m'):null;
+  const places=Array.from(article.querySelectorAll<HTMLElement>(marker?'p,li,h1,h2,h3,h4,h5,h6,td':'h1,h2,h3,h4,h5,h6'));
+  const place=places.find(el=>marker?marker.test(el.textContent??''):el.textContent===at.heading);
+  place?.scrollIntoView({block:'center'});
+  found=!!place;
+ }else{
+  const here=editorView();
+  found=!!here&&revealIn(here,at);
+ }
+ if(!found)say(at?.block?'That block is not in this note.':'No heading matches that link.');
+}
+// The Notes page asks for this when the link it was opening points at the note already shown.
+window.addEventListener('message',e=>{
+ if(e.source!==window.parent||e.origin!==location.origin||e.data?.channel!==NOTE_LINK_CHANNEL||e.data.kind!=='reveal')return;
+ revealHere(checkReveal(e.data.reveal?.block,e.data.reveal?.heading));
+});
+// Link messages clear on the next link click and after a few seconds.
+let linkMessage='';
+let clearMessage=(_text:string)=>{};
+const say=(text:string)=>{linkMessage=text;announce(text);setTimeout(()=>clearMessage(text),6000)};
+const openNote=(id:string,reveal:NoteReveal|null,newTab:boolean)=>{
+ if(id===noteId){revealHere(reveal);return}
+ if(window.parent===window){say('Links to other notes open in the Notes page.');return}
+ window.parent.postMessage({channel:NOTE_LINK_CHANNEL,kind:'open',id,newTab,reveal},location.origin);
+};
+// Notes sharing a title are offered by folder, so the reader picks the one the link meant.
+function chooseNote(notes:readonly {id:string;title:string;folder:string}[],pick:(id:string)=>void){
+ document.querySelector('.link-choices')?.remove();
+ const box=document.createElement('div');
+ box.className='link-choices';box.setAttribute('role','dialog');box.setAttribute('aria-label','Choose a note');
+ const close=()=>{box.remove();document.removeEventListener('keydown',key,true);document.removeEventListener('mousedown',away,true)};
+ const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.stopPropagation();close()}};
+ const away=(e:MouseEvent)=>{if(!box.contains(e.target as Node))close()};
+ const heading=document.createElement('p');heading.textContent='More than one note has that title. Choose one.';box.append(heading);
+ for(const note of notes){
+  const item=document.createElement('button');item.type='button';
+  const name=document.createElement('span');name.textContent=note.title;
+  const where=document.createElement('small');where.textContent=note.folder||'No folder';
+  item.append(name,where);
+  item.addEventListener('click',()=>{close();pick(note.id)});
+  box.append(item);
+ }
+ document.body.append(box);
+ document.addEventListener('keydown',key,true);document.addEventListener('mousedown',away,true);
+ (box.querySelector('button') as HTMLElement|null)?.focus();
+}
+// Links to other notes go to the Notes page, which opens them in a tab.
+const followLink=async(target:string,options:{newTab:boolean})=>{
+ clearMessage(linkMessage);
+ const parsed=parseLinkTarget(target);
+ if(!parsed){say('That link is not valid.');return}
+ if(!parsed.title){revealHere(checkReveal(parsed.blockId,parsed.heading));return}
+ const link=await api.resolveLink(target).catch(()=>null);
+ if(!link){say('The link could not be followed.');return}
+ if(link.status==='missing'){say('No note has that title.');return}
+ if(link.status==='ambiguous'){
+  if(link.more){say(`More than ${link.notes.length} notes have that title. Rename some so the link can pick one.`);return}
+  const wanted=checkReveal(parsed.blockId,parsed.heading);
+  chooseNote(link.notes,id=>openNote(id,wanted,options.newTab));
+  return;
+ }
+ if(link.status==='deleted'){say('That block was deleted.');return}
+ openNote(link.id,checkReveal(link.block_id,parsed.heading),options.newTab);
+};
+const extensions=[wikiExists.of(async target=>{const link=await api.resolveLink(target).catch(()=>null);return !link||link.status!=='missing'}),Prec.highest(emphasisKeys),navigation,Prec.highest(mouseSelection),addGutter,imageResolver.of(imageURL),inlineMode.of([]),gridMode.of([notePreview,tableGrid,colEditor]),EditorView.updateListener.of(u=>{view=u.view;if(u.docChanged){insertAt=null;dismiss='';active=0}requestAnimationFrame(refresh)})];
 async function post(path,data){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error);return result}
 document.addEventListener("click",e=>{
- const link=(e.target as Element).closest("a[data-note-heading],article.reading a[href^='/follow?title=%23']");
- if(!link || !window.getSelection()?.isCollapsed)return;
- const name=link.getAttribute("data-note-heading")??new URL(link.href).searchParams.get("title")?.slice(1);
- const entry=headings(draft).find(h=>h.name===name);
- if(!entry)return;
+ const link=(e.target as Element).closest<HTMLAnchorElement>("a[data-note-heading],a[href^='/follow?title=']");
+ if(!link)return;
+ // Following the href would replace the editor with a page that does not exist.
  e.preventDefault();
- if(link.closest("article")){Array.from(document.querySelectorAll("article.reading :is(h1,h2,h3,h4,h5,h6)")).find(el=>el.textContent===name)?.scrollIntoView();return}
- view.dispatch({selection:{anchor:entry.pos},effects:EditorView.scrollIntoView(entry.pos,{y:"start"})});view.focus();
+ if(!window.getSelection()?.isCollapsed)return;
+ const heading=link.dataset.noteHeading;
+ const target=heading===undefined?new URL(link.href).searchParams.get("title"):`#${heading}`;
+ if(target)void followLink(target,{newTab:e.metaKey||e.ctrlKey});
 },true);
 const desktopPane=inDesktopNotesPane();
 function App(){
@@ -184,7 +292,7 @@ const mq=matchMedia("(prefers-color-scheme: dark)");
 const sync=()=>applyTheme(theme==="system"?(mq.matches?"dark":"light"):theme);
 sync();localStorage.setItem("notes.theme",theme);if(theme==="system")mq.addEventListener("change",sync);
 return ()=>mq.removeEventListener("change",sync)},[theme]);
-const [reading,readMode]=useState(false);const [source,mode]=useState(false),[menu,show]=useState(false),[hist,list]=useState(false);const [notice,setNotice]=useState(snapshot.conflicts.length?'Review change':''),[details,inspect]=useState(false),[value,load]=useState(initial),[rows,setRows]=useState([]),[pending,lock]=useState(false);announce=setNotice;
+const [reading,readMode]=useState(false);const [source,mode]=useState(false),[menu,show]=useState(false),[hist,list]=useState(false);const [notice,setNotice]=useState(snapshot.conflicts.length?'Review change':''),[details,inspect]=useState(false),[value,load]=useState(initial),[rows,setRows]=useState([]),[pending,lock]=useState(false);announce=setNotice;clearMessage=text=>setNotice(current=>current===text?'':current);
 const [fullWidth,setFullWidth]=useState(false);
 // Tags need a saved note. A draft is saved when Tags opens, and its id is read then, not at render.
 const [tagNote,setTagNote]=useState<string|undefined>(noteId??undefined);
@@ -223,6 +331,7 @@ if (!scheduler.current) scheduler.current=new AutosaveScheduler(()=>{
 React.useEffect(()=>{scheduler.current!.update(autosave,pending||details||hist||!!snapshot.conflicts.length,draft!==baseText)});
 React.useEffect(()=>()=>scheduler.current?.dispose(),[]);
 React.useEffect(()=>{if(view)view.dispatch({effects:gridMode.reconfigure(source?[]:[notePreview,tableGrid,colEditor])})},[source]);
+React.useEffect(()=>{revealOnLoad()},[]);
 const read = readState;
 React.useEffect(() => {
     let alive = true;
@@ -431,7 +540,7 @@ React.useEffect(()=>{
         ? [markers(baseText,snapshot.text,draft,accept),tableReview.of(tableReviewMarkers({base:baseText,saved:snapshot.text,apply:accept}))] : [])});
 },[inline, seen, reviewTick, value, details, pending]);
 const unsaved=!autosave&&dirty;
-return <><header className={desktopPane?"pane":undefined}>{!desktopPane&&"Notes"}<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside>{!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}<button className="autosave-toggle" aria-pressed={autosave} onClick={()=>{setAutosave(!autosave);localStorage.setItem('notes.autosave',autosave?'0':'1');show(false)}}>Save automatically<span aria-hidden="true">{autosave?'On':'Off'}</span></button><button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button className="autosave-toggle" aria-pressed={fullWidth} onClick={()=>{chooseWidth(!fullWidth);show(false)}}>Full width<span aria-hidden="true">{fullWidth?'On':'Off'}</span></button>{(noteId||local)&&<button onClick={openTags}>Tags…</button>}<button onClick={async()=>{setRows(tab ? await tab.history() : local ? [] : await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header>{tagging&&tagNote&&<TagsPanel api={api} note={tagNote} onClose={()=>setTagging(false)}/>}<main className={fullWidth?'full-width':undefined}>{(notice||unsaved)&&<section role="status" className={notice==='Saved'&&!unsaved&&!snapshot.conflicts.length&&snapshot.headRev===base?'toast passing':'toast'}>{notice}{unsaved&&notice!=='Unsaved changes'&&<> {notice&&' · '}Unsaved changes</>} {(snapshot.conflicts.length>0||snapshot.headRev!==base)&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor ref={editor} flavour={notesFlavor} assets={assets} value={initial} readOnly={(pending&&!saving)||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{if(s===draft)return;draft=s;if(local&&!local.id)frame!.dispatchEvent(new CustomEvent('notes-edit',{detail:s}));const changed=draft!==baseText;setDirty(changed);scheduler.current!.changed(changed);if(!snapshot.conflicts.length&&snapshot.headRev===base)setNotice(changed?'Unsaved changes':'Saved')}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft,imageURL)}}/>}</main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
+return <><header className={desktopPane?"pane":undefined}>{!desktopPane&&"Notes"}<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside>{!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}<button className="autosave-toggle" aria-pressed={autosave} onClick={()=>{setAutosave(!autosave);localStorage.setItem('notes.autosave',autosave?'0':'1');show(false)}}>Save automatically<span aria-hidden="true">{autosave?'On':'Off'}</span></button><button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button className="autosave-toggle" aria-pressed={fullWidth} onClick={()=>{chooseWidth(!fullWidth);show(false)}}>Full width<span aria-hidden="true">{fullWidth?'On':'Off'}</span></button>{(noteId||local)&&<button onClick={openTags}>Tags…</button>}<button onClick={async()=>{setRows(tab ? await tab.history() : local ? [] : await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header>{tagging&&tagNote&&<TagsPanel api={api} note={tagNote} onClose={()=>setTagging(false)}/>}<main className={fullWidth?'full-width':undefined}>{(notice||unsaved)&&<section role="status" className={notice==='Saved'&&!unsaved&&!snapshot.conflicts.length&&snapshot.headRev===base?'toast passing':'toast'}>{notice}{unsaved&&notice!=='Unsaved changes'&&<> {notice&&' · '}Unsaved changes</>} {(snapshot.conflicts.length>0||snapshot.headRev!==base)&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor ref={editor} flavour={notesFlavor} assets={assets} links={linkSuggestions} onFollowLink={followLink} value={initial} readOnly={(pending&&!saving)||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{if(s===draft)return;draft=s;if(local&&!local.id)frame!.dispatchEvent(new CustomEvent('notes-edit',{detail:s}));const changed=draft!==baseText;setDirty(changed);scheduler.current!.changed(changed);if(!snapshot.conflicts.length&&snapshot.headRev===base)setNotice(changed?'Unsaved changes':'Saved')}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft,imageURL)}}/>}</main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
     const {before,after}=preview(baseText,group);
     const states=group.map(edit=>inspectDraft(baseText,draft,edit));
     const overlap=states.some(r=>r.state==="overlap");

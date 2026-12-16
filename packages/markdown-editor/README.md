@@ -36,7 +36,7 @@ const editor = mountMarkdownEditor(parent, {
 | `focus()` | Focuses the editor. |
 | `destroy()` | Removes the editor and the `md-editor` class. |
 
-Options: `value`, `onChange`, `flavour` (extra Lezer Markdown syntax), `assets` (where dropped files go and how image refs resolve), `links` (a completion source), `extensions`, `readOnly`, `sourceMode`, `onSourceModeChange`, `autoFocus`, `className`.
+Options: `value`, `onChange`, `flavour` (extra Lezer Markdown syntax), `assets` (where dropped files go and how image refs resolve), `links` (a completion source), `onFollowLink` (called when a rendered `[[link]]` is clicked outside the cursor; the second argument reports Cmd or Ctrl), `extensions`, `readOnly`, `sourceMode`, `onSourceModeChange`, `autoFocus`, `className`.
 
 ## Notes extensions
 

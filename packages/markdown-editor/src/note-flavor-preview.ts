@@ -74,12 +74,11 @@ function build(state:EditorState){
         if(code(line.from))continue;
         if(/^::: warning\s*$/.test(line.text)){warning=true;marks.push(Decoration.line({class:"note-warning-title"}).range(line.from));if(!active)marks.push(Decoration.replace({}).range(line.from,line.from+4));continue}
         if(warning){const closing=/^:::\s*$/.test(line.text);marks.push(Decoration.line({class:closing&&!active?"note-warning-end":"note-warning-body"}).range(line.from));if(closing){warning=false;if(!active)marks.push(Decoration.replace({}).range(line.from,line.to));continue}}
-        for(const match of line.text.matchAll(/==([^=\s](?:.*?[^=\s])?)==|\[\[#([^\]|]+)(?:\|([^\]]+))?\]\]/g)){
+        for(const match of line.text.matchAll(/==([^=\s](?:.*?[^=\s])?)==/g)){
             const start=line.from+match.index,end=start+match[0].length;
             if(code(start)||line.text[match.index-1]==="\\")continue;
-            const heading=match[2]??"",link=!!heading,prefix=link?(match[3]?match[0].indexOf("|")+1:3):2;
-            marks.push(Decoration.mark(link?{tagName:"a",attributes:{href:"#"+encodeURIComponent(heading),"data-note-heading":heading}}:{class:"note-highlight"}).range(start+prefix,end-2));
-            if(!active)marks.push(Decoration.replace({}).range(start,start+prefix),Decoration.replace({}).range(end-2,end));
+            marks.push(Decoration.mark({class:"note-highlight"}).range(start+2,end-2));
+            if(!active)marks.push(Decoration.replace({}).range(start,start+2),Decoration.replace({}).range(end-2,end));
         }
     }
     return Decoration.set(marks,true);

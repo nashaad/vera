@@ -34,16 +34,18 @@ test("file-backed refs and backlinks preserve link forms", () => {
             { from_line: 3, to_doc: target.id, to_id: "old" },
             { from_line: 4, to_doc: target.id, to_id: null },
         ]);
-        expect(original.backlinks(target.id).backlinks.map(row => row.paragraph)).toEqual([0, 1, 2, 3, 4]);
+        expect(original.backlinks(target.id).backlinks.map(row => [row.paragraph, row.links])).toEqual([[0, 5]]);
         original.close();
         original = NotesStore.open(path);
         expect(original.read(source.id)?.text).toBe(body);
-        expect(original.backlinks(target.id).backlinks.map(row => row.paragraph)).toEqual([0, 1, 2, 3, 4]);
+        expect(original.backlinks(target.id).backlinks.map(row => [row.paragraph, row.links])).toEqual([[0, 5]]);
 
         expect(original.resolveLink("Crow#Chart|Map", "old")).toMatchObject({ status: "resolved", blockId: "kept" });
         original.rename(target.id, "Renamed");
-        expect(original.read(source.id)?.text).toBe(body);
-        expect(original.backlinks(target.id).backlinks).toEqual([]);
+        expect(original.read(source.id)?.text).toBe([
+            "[[Renamed|map]]", "[[Renamed#Deck]]", "[[Renamed#Deck|deck label]]", "[[Renamed#^old|old label]]", "[[Renamed#Missing]]",
+        ].join("\r\n"));
+        expect(original.backlinks(target.id).backlinks.map(row => [row.paragraph, row.links])).toEqual([[0, 5]]);
     } finally {
         raw.close();
         original.close();
@@ -73,8 +75,8 @@ test("table links index labels and escaped title pipes", () => {
             { from_line: 5, to_doc: literal.id, to_id: null },
             { from_line: 6, to_doc: literal.id, to_id: "old-map" },
         ]);
-        expect(original.backlinks(target.id).backlinks.map(row => row.paragraph)).toEqual([2, 3, 4]);
-        expect(original.backlinks(literal.id).backlinks.map(row => row.paragraph)).toEqual([5, 6]);
+        expect(original.backlinks(target.id).backlinks.map(row => [row.paragraph, row.links])).toEqual([[2, 3]]);
+        expect(original.backlinks(literal.id).backlinks.map(row => [row.paragraph, row.links])).toEqual([[5, 2]]);
         expect(original.read(source.id)?.text).toBe(text);
     } finally {
         raw.close();
@@ -112,8 +114,8 @@ test("file-backed CRLF refs preserve tables and fenced regions", () => {
             { from_line: 4, to_doc: literal.id, to_id: null },
             { from_line: 10, to_doc: target.id, to_id: null },
         ]);
-        expect(store.backlinks(target.id).backlinks.map(row => row.paragraph)).toEqual([4, 10]);
-        expect(store.backlinks(literal.id).backlinks.map(row => row.paragraph)).toEqual([4]);
+        expect(store.backlinks(target.id).backlinks.map(row => [row.paragraph, row.links])).toEqual([[4, 2]]);
+        expect(store.backlinks(literal.id).backlinks.map(row => [row.paragraph, row.links])).toEqual([[4, 1]]);
     } finally {
         raw.close();
         store.close();
@@ -136,7 +138,7 @@ test("completed old indexes gain link forms when the source is next saved", () =
         store = NotesStore.open(path);
         expect(store.backlinks(target.id).backlinks).toEqual([]);
         store.save({ id: source.id, baseRev: 1, text: source.text, author: "person" });
-        expect(store.backlinks(target.id).backlinks.map(row => row.paragraph)).toEqual([0, 1]);
+        expect(store.backlinks(target.id).backlinks.map(row => [row.paragraph, row.links])).toEqual([[0, 2]]);
     } finally {
         raw.close();
         store.close();

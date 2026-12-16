@@ -22,6 +22,7 @@
         "page-return.test.ts",
         "page-search-limits.test.ts",
         "page-navigation-backlinks.test.ts",
+        "title-suggest.test.ts",
         "pager-focus.test.ts",
         "page-discovery.test.ts",
         "discovery-tags.test.ts",

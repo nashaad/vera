@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NotesStore } from "../../../extensions/notes/store.ts";
 
-test("backlinks page source paragraphs with one text read per source", () => {
+test("backlinks list each linking note once and page source paragraphs with one text read per source", () => {
     const dir = mkdtempSync(join(tmpdir(), "notes-backlinks-"));
     const store = NotesStore.open(join(dir, "notes.db"));
     try {
@@ -23,23 +23,23 @@ test("backlinks page source paragraphs with one text read per source", () => {
             return query(sql);
         }) as typeof database.query;
 
-        const first = store.backlinks(target.id, { limit: 2 });
+        const first = store.backlinks(target.id, { limit: 1 });
+        expect(first.total).toBe(2);
         expect(first.backlinks).toEqual([
-            { id: newer.id, title: "Newer map", paragraph: 0, blockId: "long", rev: 2, text: long.slice(0, 200), updatedAt: 30 },
-            { id: newer.id, title: "Newer map", paragraph: 1, blockId: "second", rev: 2, text: "[[Treasure]] ^second", updatedAt: 30 },
+            { id: newer.id, title: "Newer map", paragraph: 0, blockId: "long", rev: 2, text: long.slice(0, 200), updatedAt: 30, links: 3 },
         ]);
         expect(first.backlinks[0]!.text).toHaveLength(200);
-        expect(first.nextCursor).toEqual({ id: newer.id, updatedAt: 30, line: 1 });
+        expect(first.nextCursor).toEqual({ id: newer.id, updatedAt: 30, line: 0 });
         expect(textReads).toBe(2);
 
         textReads = 0;
-        const second = store.backlinks(target.id, { limit: 2, cursor: first.nextCursor! });
+        const second = store.backlinks(target.id, { limit: 1, cursor: first.nextCursor! });
         expect(second.backlinks).toEqual([
-            { id: newer.id, title: "Newer map", paragraph: 2, blockId: "third", rev: 2, text: "[[Treasure]] ^third", updatedAt: 30 },
-            { id: older.id, title: "Older map", paragraph: 0, blockId: "older", rev: 1, text: "[[Treasure]] ^older", updatedAt: 10 },
+            { id: older.id, title: "Older map", paragraph: 0, blockId: "older", rev: 1, text: "[[Treasure]] ^older", updatedAt: 10, links: 1 },
         ]);
         expect(second.nextCursor).toBeNull();
-        expect(textReads).toBe(3);
+        expect(second.total).toBeNull();
+        expect(textReads).toBe(2);
     } finally {
         store.close();
         rmSync(dir, { recursive: true, force: true });

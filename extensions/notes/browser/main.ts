@@ -2,7 +2,8 @@ import { button } from "./discovery-dom.ts";
 import { divider } from "./discovery-divider.ts";
 import type { VeraAnnexDesktopContext, VeraAnnexOpenQuery } from "../../../src/sdk/annex-page-context.ts";
 import { Discovery } from "./discovery.ts";
-import { NOTE_TAGS_CHANNEL, NOTE_WIDTH_CHANNEL, NotesApi, NotesApiError } from "./api.ts";
+import { checkReveal, NOTE_LINK_CHANNEL, NOTE_TAGS_CHANNEL, NOTE_WIDTH_CHANNEL, NotesApi, NotesApiError, type NoteLinkOpen, type NoteLinkReveal, type NoteReveal } from "./api.ts";
+import { Backlinks } from "./backlinks.ts";
 import type { DraftFrame, TabEditorWindow } from "./tab-document.ts";
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../../src/attachments/file-limits.ts";
 import { NotesHome } from "./notes-home.ts";
@@ -131,7 +132,7 @@ class NotesPage {
     private readonly home: NotesHome;
     private editor: HTMLElement;
     private readonly error: HTMLElement;
-    private active?: { id: string; title: string; frame: DraftFrame; name: NoteTitle };
+    private active?: { id: string; title: string; frame: DraftFrame; name: NoteTitle; backlinks?: Backlinks };
     private switching = false;
     // The folder whose page the editor column shows, if any.
     private folder: string | undefined;
@@ -159,6 +160,14 @@ class NotesPage {
         this.discovery.createNoteHere();
     };
     // The note editor frame reports its Full width choice; every open note follows it.
+    // The note editor frame asks for a [[link]] target; the page opens it in the current tab or a new one.
+    private readonly linkRequested = (event: MessageEvent) => {
+        const data = event.data as Partial<NoteLinkOpen> | null | undefined;
+        if (data?.channel !== NOTE_LINK_CHANNEL || data.kind !== "open" || !validNoteId(data.id) || typeof data.newTab !== "boolean") return;
+        const frames = Array.from(this.root.querySelectorAll("iframe"));
+        if (!frames.some(frame => frame.contentWindow === event.source)) return;
+        void this.open(data.id, data.newTab, false, checkReveal(data.reveal?.block, data.reveal?.heading));
+    };
     private readonly widthChanged = (event: MessageEvent) => {
         if (event.data?.channel !== NOTE_WIDTH_CHANNEL || typeof event.data.fullWidth !== "boolean") return;
         const frames = Array.from(this.root.querySelectorAll("iframe"));
@@ -286,6 +295,7 @@ class NotesPage {
         window.addEventListener("message", this.storedSession);
         window.addEventListener("message", this.widthChanged);
         window.addEventListener("message", this.tagsChanged);
+        window.addEventListener("message", this.linkRequested);
         void this.api.noteWidthFull().then(full => this.root.classList.toggle("notes-full-width", full)).catch(() => undefined);
         window.addEventListener("keydown", this.shortcut);
         const storedSession = this.center || this.frame === undefined ? readStoredSession(this.frameName) : undefined;
@@ -401,14 +411,17 @@ class NotesPage {
         this.releaseActive();
     }
 
-    private async open(id: string, newTab = false, reveal = false): Promise<boolean> {
+    private async open(id: string, newTab = false, reveal = false, link: NoteReveal | null = null): Promise<boolean> {
         if (this.switching) return false;
-        if (id === this.active?.id) return true;
+        if (id === this.active?.id) {
+            if (link) this.revealInActive(link);
+            return true;
+        }
         this.restoreVersion++;
         this.setSwitching(true);
         try {
             if (!await this.flushForNavigation()) return false;
-            await this.showNote(id);
+            await this.showNote(id, undefined, link);
             if (this.active?.id !== id) return false;
             this.placeTab(id, newTab);
             this.visit();
@@ -420,6 +433,11 @@ class NotesPage {
         } finally {
             this.setSwitching(false);
         }
+    }
+
+    private revealInActive(reveal: NoteReveal): void {
+        const message: NoteLinkReveal = { channel: NOTE_LINK_CHANNEL, kind: "reveal", reveal };
+        this.active?.frame.contentWindow?.postMessage(message, window.location.origin);
     }
 
     // A note already in a tab moves to that tab; otherwise it fills the current tab or a new one.
@@ -577,6 +595,7 @@ class NotesPage {
     private releaseActive(): void {
         this.folder = undefined;
         const frame = this.active?.frame;
+        this.active?.backlinks?.dispose();
         (frame?.contentWindow as TabEditorWindow | null)?.noteTab?.dispose();
         frame?.remove();
         this.active = undefined;
@@ -610,6 +629,7 @@ class NotesPage {
         if (this.active?.id === id) {
             this.active.title = title;
             this.active.name.set(title);
+            void this.active.backlinks?.refresh().catch(error => this.showError(error));
         }
         this.tabs.rename(id, title);
     }
@@ -679,20 +699,21 @@ class NotesPage {
         return values.every(Boolean);
     }
 
-    private async showNote(id: string, current: () => boolean = () => true): Promise<void> {
+    private async showNote(id: string, current: () => boolean = () => true, link: NoteReveal | null = null): Promise<void> {
         const note = await this.api.head(id).catch((error: unknown) => {
             if (error instanceof NotesApiError && error.status === 404) throw new NoteUnavailableError();
             throw error;
         });
         if (this.stopped || !current()) return;
-        this.mountEditor(id, note.title);
+        this.mountEditor(id, note.title, "", link);
     }
 
-    private mountEditor(id: string, title: string, folder = ""): void {
+    private mountEditor(id: string, title: string, folder = "", link: NoteReveal | null = null): void {
         const frame: DraftFrame = document.createElement("iframe");
         frame.title = "Notes editor";
         frame.className = "notes-tab-editor";
-        frame.src = this.api.editorUrl(id);
+        frame.src = this.api.editorUrl(id, link);
+        const backlinks = id ? new Backlinks(this.api, id, (target, newTab, reveal) => void this.open(target, newTab, false, reveal), error => this.showError(error)) : undefined;
         const panel = document.createElement("div");
         panel.className = "notes-editor";
         const name = new NoteTitle(title, async value => {
@@ -738,10 +759,11 @@ class NotesPage {
             });
         }
         this.releaseActive();
-        panel.append(name.element, frame);
+        panel.append(name.element, frame, ...(backlinks ? [backlinks.element] : []));
         this.editor.replaceWith(panel);
         this.editor = panel;
-        this.active = { id, title, frame, name };
+        this.active = { id, title, frame, name, backlinks };
+        if (backlinks) void backlinks.count().catch(error => this.showError(error));
         this.desktop.setContextProvider(() => {
             const text = (frame.contentWindow as TabEditorWindow | null)?.noteTab?.context();
             const label = this.active?.title ?? title;

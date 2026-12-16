@@ -125,7 +125,7 @@ export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
     for (const name of [
         "library", "discover", "list", "head", "changes", "save", "create", "rename", "delete", "trash",
         "history", "revision", "restore", "conflicts", "resolve",
-        "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
+        "resolve-link", "backlinks", "suggest-titles", "broken-links", "block-id", "restore-block",
     ]) {
         page.route(name, async (request) => {
             if (request.method !== "POST") return Response.json({ error: "use POST" }, { status: 405 });
