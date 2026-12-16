@@ -36,6 +36,8 @@ export function checkReveal(block: unknown, heading: unknown): NoteReveal | null
     if (validBlock === null && validHeading === null) return null;
     return { block: validBlock, heading: validHeading };
 }
+
+export const NOTE_SHORTCUT_CHANNEL = "vera-notes-shortcut-v1";
 export const OFFLINE_MESSAGE = "Offline. Changes are kept here and saved when Vera is back.";
 
 export class NotesOfflineError extends Error {

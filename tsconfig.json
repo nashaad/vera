@@ -71,6 +71,8 @@
     "test/extensions/notes/page-discovery.test.ts",
     "test/extensions/notes/discovery-tags.test.ts",
     "test/extensions/notes/note-drag.test.ts",
+    "test/extensions/notes/note-tabs.test.ts",
+    "test/extensions/notes/library-watch.test.ts",
     "test/extensions/notes/editor-page-url.test.ts",
     "test/fixtures/notes/editor/page.ts",
     "test/extensions/notes/page-upload-warnings.test.ts"

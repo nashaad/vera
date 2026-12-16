@@ -15,7 +15,10 @@ export const discoveryStyles = `
     .notes-page .notes-strip .reading-toggle { flex: none; white-space: nowrap; margin-inline-start: auto; padding: var(--vera-space) calc(var(--vera-space) * 2); border: 0; border-radius: var(--vera-radius-sm); background: transparent; color: var(--vera-text-muted); font-size: var(--vera-font-size-label); }
     .notes-tabs { display: flex; align-items: center; gap: var(--vera-space); flex: 1 1 auto; min-width: 0; }
     .notes-tab-list { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-    .notes-tab { display: flex; align-items: center; gap: calc(var(--vera-space) * 1.5); flex: 0 0 auto; width: 140px; height: 28px; box-sizing: border-box; padding: 0 var(--vera-space) 0 calc(var(--vera-space) * 2); border-radius: var(--vera-radius-sm); color: var(--vera-text-muted); font-size: var(--vera-font-size-label); cursor: default; user-select: none; }
+    .notes-tabs.overflow-end .notes-tab-list { mask-image: linear-gradient(to right, var(--vera-text) calc(100% - 32px), transparent); }
+    .notes-tabs.overflow-start .notes-tab-list { mask-image: linear-gradient(to left, var(--vera-text) calc(100% - 32px), transparent); }
+    .notes-tabs.overflow-start.overflow-end .notes-tab-list { mask-image: linear-gradient(to right, transparent, var(--vera-text) 32px, var(--vera-text) calc(100% - 32px), transparent); }
+    .notes-tab { display: flex; align-items: center; gap: calc(var(--vera-space) * 1.5); flex: 0 0 auto; width: 128px; height: 28px; box-sizing: border-box; padding: 0 var(--vera-space) 0 calc(var(--vera-space) * 2); border-radius: var(--vera-radius-sm); color: var(--vera-text-muted); font-size: var(--vera-font-size-label); cursor: default; user-select: none; }
     .notes-tab:hover { background: var(--vera-surface-hover); color: var(--vera-text); }
     .notes-tab[aria-selected=true] { background: var(--vera-surface-selected); color: var(--vera-text); }
     .notes-tab:focus-visible { outline: 2px solid var(--vera-focus); outline-offset: -2px; }
@@ -45,7 +48,7 @@ export const discoveryStyles = `
     .notes-discovery.tree-only .notes-list, .notes-discovery.tree-only .notes-branchbody > .notes-divider, .notes-discovery.tree-only > .notes-paging { display: none; }
     .notes-discovery.tree-only .notes-tree { flex: 1; width: auto; max-width: none; }
     .notes-discovery.hide-results .notes-tree { flex: 1; width: auto; max-width: none; }
-    .notes-discovery-head { flex: none; padding: calc(var(--vera-space) * 2.5) calc(var(--vera-space) * 3); }
+    .notes-discovery-head { position: relative; z-index: 2; flex: none; padding: calc(var(--vera-space) * 2.5) calc(var(--vera-space) * 3); }
     .discovery-heading { display: flex; align-items: center; gap: calc(var(--vera-space) * 1.5); margin: 0 0 calc(var(--vera-space) * 2.5); }
     .discovery-heading h1 { flex: 1; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--vera-font-size) * 16 / 13); font-weight: 600; }
     .notes-page .discovery-heading button { flex: none; height: 28px; min-width: 28px; padding: 0 calc(var(--vera-space) * 1.75); border: 0; border-radius: var(--vera-radius-sm); background: transparent; color: var(--vera-text-muted); }
@@ -55,6 +58,7 @@ export const discoveryStyles = `
     .notes-page .discovery-heading .notes-new-note:hover:not(:disabled) { background: var(--vera-accent); color: var(--vera-surface); filter: brightness(1.08); }
     .notes-page .discovery-heading .notes-back[hidden] { display: none; }
     .notes-notice:empty { display: none; }
+    .notes-discovery-head .notes-notice { position: absolute; inset-inline: 0; top: calc(100% - var(--vera-space) * 1.5); box-sizing: border-box; margin: 0; padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 3); background: var(--vera-surface-sidebar); border-bottom: 1px solid var(--vera-border-input); }
     .notes-page .discovery-heading .notes-search-open { display: flex; align-items: center; justify-content: center; padding: 0; }
     .notes-search-open svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
     .discovery-parts > div > [hidden] { display: none; }

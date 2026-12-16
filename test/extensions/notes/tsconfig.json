@@ -27,6 +27,8 @@
         "page-discovery.test.ts",
         "discovery-tags.test.ts",
         "note-drag.test.ts",
+        "note-tabs.test.ts",
+        "library-watch.test.ts",
         "../../../extensions/notes/browser/**/*.ts"
     ],
     "exclude": []

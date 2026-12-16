@@ -336,12 +336,20 @@ try {
         assert.equal(attempts, 0);
     });
 
+    await run('clean note adopts an external edit', async page => {
+        await page.goto(url);
+        externalSave(store.read(id).text.replace('Second paragraph', 'Other paragraph'));
+        await until(async () => (await page.locator('.cm-content').innerText()).includes('Other paragraph'), 'external edit adopted', 2000);
+        await page.getByRole('status').getByText('Updated', { exact: true }).waitFor();
+        assert.equal(await page.getByRole('button', { name: 'View change' }).count(), 0);
+    });
+
     await run('dirty status with incoming changes', async page => {
         await page.goto(url);
         await toggle(page);
+        await typeAtEnd(page, page, ' local');
         externalSave(store.read(id).text.replace('Second paragraph', 'Other paragraph'));
         await page.getByRole('button', { name: 'View change' }).waitFor();
-        await typeAtEnd(page, page, ' local');
         await page.getByRole('status').filter({ hasText: 'Unsaved changes' }).waitFor();
         await page.keyboard.press('Meta+z');
         await until(async () => !(await page.getByRole('status').innerText()).includes('Unsaved changes'), 'clean status');
@@ -450,6 +458,9 @@ try {
     await run('manual review applies incoming changes', async page => {
         await page.goto(url);
         await toggle(page);
+        await page.locator('.cm-line').filter({ hasText: 'Launch plan' }).first().click();
+        await page.keyboard.press('Home');
+        await page.keyboard.insertText('Local line\n');
         const original = store.read(id).text;
         externalSave(original.replace('Launch Monday', 'Launch Friday').replace('Second paragraph', 'Other paragraph'));
         await page.getByRole('button', { name: 'View change' }).click();
@@ -460,6 +471,7 @@ try {
         await cards.last().getByRole('button', { name: 'Apply to draft' }).click();
         await page.getByRole('heading', { name: 'Saved changes' }).waitFor({ state: 'hidden' });
         assert.ok((await page.locator('.cm-content').innerText()).includes('Launch Friday'));
+        assert.ok((await page.locator('.cm-content').innerText()).includes('Local line'));
         assert.ok((await page.locator('.cm-content').innerText()).includes('Other paragraph'));
         assert.equal(attempts, 0);
     });

@@ -8,10 +8,11 @@ export interface NoteTabsEvents {
     close(index: number): void;
     add(): void;
     changed(): void;
+    dropped(title: string): void;
 }
 
 export const NEW_TAB_TITLE = "New tab";
-const MAX_TABS = 20;
+export const MAX_TABS = 20;
 
 // Holds only ids and titles; the page keeps one live editor, for the active tab.
 export class NoteTabs {
@@ -34,6 +35,14 @@ export class NoteTabs {
         add.addEventListener("click", () => events.add());
         this.element.append(this.list, add);
         this.list.addEventListener("keydown", event => this.key(event));
+        this.list.addEventListener("scroll", () => this.markOverflow());
+        // A mouse wheel only moves vertically, so it scrolls the strip sideways.
+        this.list.addEventListener("wheel", event => {
+            if (event.deltaX !== 0 || this.list.scrollWidth <= this.list.clientWidth) return;
+            event.preventDefault();
+            this.list.scrollLeft += event.deltaY;
+        }, { passive: false });
+        if (typeof ResizeObserver === "function") new ResizeObserver(() => this.markOverflow()).observe(this.list);
         this.render();
     }
 
@@ -55,10 +64,21 @@ export class NoteTabs {
         this.events.changed();
     }
 
+    // Past the cap, the first tabs are kept and the active one takes the last slot.
     restore(tabs: readonly NoteTab[], active: number): void {
-        if (!tabs.length || tabs.length > MAX_TABS) return;
-        this.items = tabs.map(tab => ({ id: tab.id, title: tab.title }));
-        this.current = Math.max(0, Math.min(this.items.length - 1, active));
+        if (!tabs.length) return;
+        const chosen = Math.max(0, Math.min(tabs.length - 1, active));
+        const copies = tabs.map(tab => ({ id: tab.id, title: tab.title }));
+        if (copies.length <= MAX_TABS) {
+            this.items = copies;
+            this.current = chosen;
+        } else if (chosen < MAX_TABS) {
+            this.items = copies.slice(0, MAX_TABS);
+            this.current = chosen;
+        } else {
+            this.items = [...copies.slice(0, MAX_TABS - 1), copies[chosen]!];
+            this.current = MAX_TABS - 1;
+        }
         this.render();
     }
 
@@ -66,14 +86,16 @@ export class NoteTabs {
     insert(tab: NoteTab): number {
         this.items.splice(this.current + 1, 0, tab);
         let index = this.current + 1;
+        let dropped: string | undefined;
         while (this.items.length > MAX_TABS) {
             const drop = this.items.findIndex((_, at) => at !== this.current && at !== index);
-            this.items.splice(drop, 1);
+            dropped = this.items.splice(drop, 1)[0]!.title;
             if (drop < this.current) this.current--;
             if (drop < index) index--;
         }
         this.render();
         this.events.changed();
+        if (dropped !== undefined) this.events.dropped(dropped);
         return index;
     }
 
@@ -113,6 +135,14 @@ export class NoteTabs {
         const active = this.list.querySelector<HTMLElement>("[aria-selected=true]");
         active?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
         if (focused) active?.focus();
+        this.markOverflow();
+    }
+
+    // Fades the edge that has more tabs past it.
+    private markOverflow(): void {
+        const { scrollLeft, scrollWidth, clientWidth } = this.list;
+        this.element.classList.toggle("overflow-start", scrollLeft > 1);
+        this.element.classList.toggle("overflow-end", scrollLeft + clientWidth < scrollWidth - 1);
     }
 
     private tab(tab: NoteTab, index: number): HTMLElement {
