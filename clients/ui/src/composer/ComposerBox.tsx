@@ -1,7 +1,8 @@
-import { useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 import { ArrowUpIcon, PlusIcon, SquareIcon } from "../components/Icons.tsx";
 import { pastedFilePaths } from "./images.ts";
+import { useNoteDrop } from "./useNoteDrop.ts";
 import { SlashMenu, slashOptionId, SLASH_MENU_ID, type SlashMenuView } from "./slash/SlashMenu.tsx";
 import { useComposerFit } from "./useComposerFit.ts";
 
@@ -19,6 +20,8 @@ export interface ComposerBoxProps {
     // Files dropped on the box or pasted into it, and image paths pasted as text. Without onAttach there is no attach button.
     readonly onFiles?: (files: readonly File[]) => void;
     readonly onPaths?: (paths: readonly string[]) => void;
+    // A note dragged from the Notes page, by id.
+    readonly onNote?: (noteId: string) => void;
     readonly onAttach?: () => void;
     readonly attachEnabled: boolean;
     readonly autoFocus?: boolean;
@@ -43,6 +46,7 @@ export function ComposerBox({
     onPress,
     onFiles,
     onPaths,
+    onNote,
     onAttach,
     attachEnabled,
     barStart,
@@ -58,13 +62,19 @@ export function ComposerBox({
     useComposerFit(bar);
     const stop = buttonMode === "stop";
     const activeEntry = slash?.entries[slash.active];
+    // Each box has its own drop id, so a drag over one chat highlights only that box.
+    const dropId = useId();
+    const note = useNoteDrop(dropId, !disabled && onNote !== undefined, (noteId) => onNote?.(noteId));
+    const noteOver = note.over && !disabled && onNote !== undefined;
 
     const onDragOver = (event: DragEvent<HTMLDivElement>): void => {
+        note.props.onDragOver?.(event);
         if (!attachEnabled || !event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
         setDropping(true);
     };
     const onDrop = (event: DragEvent<HTMLDivElement>): void => {
+        note.props.onDrop?.(event);
         setDropping(false);
         if (!attachEnabled || onFiles === undefined || event.dataTransfer.files.length === 0) return;
         event.preventDefault();
@@ -87,9 +97,12 @@ export function ComposerBox({
         <div
             className="composer"
             ref={box}
-            data-dropping={dropping}
+            data-dropping={dropping || noteOver}
             onDragOver={onDragOver}
-            onDragLeave={() => setDropping(false)}
+            onDragLeave={(event) => {
+                note.props.onDragLeave?.(event);
+                setDropping(false);
+            }}
             onDrop={onDrop}
         >
             <textarea

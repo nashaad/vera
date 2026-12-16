@@ -342,7 +342,12 @@ Settings stays in the center.
 
 Registered items can also be dragged to a pane. Drag an Arc task or note to open
 or focus its own tab there. If it already has a tab, that tab moves to the target
-instead of being duplicated.
+instead of being duplicated. Dragging a note onto a chat's transcript or composer, or onto the New Chat composer,
+inserts a reference, `Note "<title>" (id <id>)`, at the composer caret and leaves
+the note body out; the note does not open in a pane. A caret inside a word moves
+to the end of that word, quotes and line breaks in the title are replaced, and
+Cmd+Z removes the reference. The agent reads the dropped note with `note_read`,
+which must be listed in `enabled_tools` in Home config for the agent to read it.
 
 Back and forward sit in the sidebar's top row, or in the main header when the
 sidebar is hidden. Each is disabled when there is no page in its direction.

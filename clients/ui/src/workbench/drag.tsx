@@ -219,8 +219,13 @@ export interface DropOptions {
     readonly onOver?: (event: DragEvent) => void;
 }
 
+const NO_DROP: DropTarget = { active: false, over: false, props: {} };
+
+// Without a DragProvider nothing can be dragged, so the target stays inert.
 export function useDropTarget({ id, accepts, onDrop, onOver }: DropOptions): DropTarget {
-    const { payload, hover, setHover, end, validateDrop } = useDrag();
+    const drag = useOptionalDrag();
+    if (drag === undefined) return NO_DROP;
+    const { payload, hover, setHover, end, validateDrop } = drag;
     const active = payload !== undefined && accepts(payload);
     if (!active) return { active: false, over: false, props: {} };
     return {
