@@ -1,3 +1,5 @@
+export const NOTE_DROP_LABEL = "Drop note to reference";
+
 export function transcriptDropEnabled(attachEnabled: boolean, connected: boolean, ended: boolean, detached: boolean, current: boolean): boolean {
     return attachEnabled && connected && !ended && !detached && current;
 }

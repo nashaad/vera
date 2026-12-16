@@ -19,6 +19,7 @@ import type { SessionComposerProps } from "./Composer.tsx";
 import { ApprovalPill } from "./ApprovalPill.tsx";
 import type { DraftCaptureRecipient } from "./draft-capture-recipient.ts";
 import { ComposerBox } from "./ComposerBox.tsx";
+import { useNoteInsert } from "./useNoteInsert.ts";
 import { ContextChips } from "./ContextChips.tsx";
 import { DiffCommentChips } from "./DiffCommentChips.tsx";
 import { getDiffComments, removeDiffComments } from "./diff-comments.ts";
@@ -536,6 +537,8 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
         });
     };
 
+    const insertNote = useNoteInsert({ input, text, setText, previewNote: (id) => bridge.previewNote(id), setNotice });
+
     useEffect(() => {
         const onDrop = (event: Event): void => {
             const detail = (event as CustomEvent<{ agentId: string; files: readonly File[] }>).detail;
@@ -543,6 +546,15 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
         };
         window.addEventListener("vera-composer-drop", onDrop);
         return () => window.removeEventListener("vera-composer-drop", onDrop);
+    });
+
+    useEffect(() => {
+        const onNote = (event: Event): void => {
+            const detail = (event as CustomEvent<{ agentId: string; id: string }>).detail;
+            if (attachEnabled && detail?.agentId === agentId) insertNote(detail.id);
+        };
+        window.addEventListener("vera-composer-note", onNote);
+        return () => window.removeEventListener("vera-composer-note", onNote);
     });
 
     const stopping = running && empty;
@@ -623,6 +635,7 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
                 buttonEnabled={hold === undefined && !preparing && (stopping ? attached : attached && !empty && (messageAll.isBroadcast || (!selected.busy && ready.kind === "ready")))}
                 onPress={() => (stopping ? send(abortCommand()) : void submit())}
                 onFiles={addFiles}
+                onNote={insertNote}
                 onPaths={(paths) => void selected.add(paths)}
                 onAttach={() => void bridge.chooseImages().then((paths) => selected.add(paths))}
                 attachEnabled={attachEnabled}
