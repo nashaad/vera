@@ -7,6 +7,7 @@ import {
     mkdtempSync,
     readdirSync,
     readFileSync,
+    readlinkSync,
     rmSync,
     writeFileSync,
 } from "node:fs";
@@ -280,5 +281,99 @@ test("@core Linux denies a whole folder this user cannot read", async () => {
         expect(existsSync(join(workspace, "ok.txt"))).toBe(true);
     } finally {
         chmodSync(locked, 0o755);
+    }
+});
+
+function processesWithToken(token: string): string[] {
+    const output = execFileSync("ps", ["-eo", "args="], { encoding: "utf8" });
+    return output.split("\n").filter((line) => line.includes(token));
+}
+
+function childProcessesWithToken(token: string): string[] {
+    return processesWithToken(token).filter((line) => line.trim().startsWith(`${token} `));
+}
+
+async function waitForChildProcess(token: string): Promise<void> {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+        if (childProcessesWithToken(token).length > 0) return;
+        await Bun.sleep(20);
+    }
+    throw new Error(`sandboxed child ${token} never appeared`);
+}
+
+async function waitForNoProcess(token: string): Promise<void> {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+        if (processesWithToken(token).length === 0) return;
+        await Bun.sleep(20);
+    }
+    throw new Error(`sandboxed process ${token} stayed alive: ${processesWithToken(token).join(" | ")}`);
+}
+
+test("@core Linux runs commands wrapped in Bubblewrap with a private PID namespace", async () => {
+    if (!linux) return;
+    const workspace = directory();
+    const { registry, entries } = registryWithLog();
+    const hostNamespace = readlinkSync("/proc/self/ns/pid");
+    const result = exited(await run(registry, workspace,
+        "printf 'NoNewPrivs='; grep '^NoNewPrivs:' /proc/self/status | tr -dc '0-9'; echo; readlink /proc/self/ns/pid",
+        "wrapped"));
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain("NoNewPrivs=1");
+    expect(result.output.trim().split("\n").at(-1)).not.toBe(hostNamespace);
+    expect(entries.some((entry) => entry.type === "sandbox_command")).toBe(true);
+});
+
+test("@core Linux interruption stops a wrapped command and its background child", async () => {
+    if (!linux) return;
+    const workspace = directory();
+    const { registry } = registryWithLog();
+    const token = `vera-sandbox-abort-${process.pid}-${Date.now()}`;
+    const controller = new AbortController();
+    const running = registry.scope("live-linux").run({
+        command: `(exec -a ${token} sleep 60) & wait`,
+        cwd: workspace,
+        env: { ...process.env },
+        interactive: false,
+        signal: controller.signal,
+        sandbox: { sessionId: "live-linux", toolCallId: "abort" },
+    });
+    try {
+        await waitForChildProcess(token);
+        controller.abort();
+        const result = await running;
+        expect(result).toMatchObject({ kind: "aborted", terminated: true });
+        await waitForNoProcess(token);
+    } finally {
+        controller.abort();
+        await running.catch(() => undefined);
+    }
+});
+
+test("@core Linux process kill stops a wrapped command and its background child", async () => {
+    if (!linux) return;
+    const workspace = directory();
+    const { registry } = registryWithLog();
+    const token = `vera-sandbox-kill-${process.pid}-${Date.now()}`;
+    const scope = registry.scope("live-linux");
+    const running = await scope.run({
+        command: `(exec -a ${token} sleep 60) & wait`,
+        cwd: workspace,
+        env: { ...process.env },
+        interactive: false,
+        yieldAfterMs: 300,
+        sandbox: { sessionId: "live-linux", toolCallId: "kill" },
+    });
+    expect(running.kind).toBe("running");
+    if (running.kind !== "running") return;
+    try {
+        await waitForChildProcess(token);
+        const snapshot = await scope.kill(running.snapshot.processId);
+        expect(snapshot?.status).toBe("exited");
+        expect(snapshot?.terminationError).toBeUndefined();
+        await waitForNoProcess(token);
+    } finally {
+        await scope.kill(running.snapshot.processId).catch(() => undefined);
     }
 });
