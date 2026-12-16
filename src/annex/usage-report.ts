@@ -1,7 +1,6 @@
-import { createReadStream, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
-import { basename, join } from "node:path";
-import { createInterface } from "node:readline";
+import { basename, dirname, join } from "node:path";
 
 import { effectiveCatalog } from "../model/catalog.ts";
 import type { ModelPricing } from "../model/catalog-shape.ts";
@@ -10,6 +9,7 @@ import type { ModelUsage } from "../model/types.ts";
 import { priceModelCall } from "../model/call-price.ts";
 import { fileReadStamp } from "../store/read-cache.ts";
 import { isUsageSessionId } from "./usage-ids.ts";
+import { decodeLine, fileLines, readUsageLines } from "./usage-lines.ts";
 import {
     readWorkflowSpans,
     type WorkflowSpan,
@@ -19,6 +19,7 @@ import {
     sessionIsSubagent,
     type SessionHeader,
 } from "../store/session-store.ts";
+import { sessionNamePath } from "../store/session-metadata.ts";
 
 export type UsageWindowId = "today" | "7d" | "30d" | "all";
 
@@ -203,6 +204,18 @@ interface FileLifetimeMemo extends UsageLifetime {
 }
 
 const FILE_CALL_MEMO = new Map<string, FileCallMemo>();
+const TOOL_REVIEW = Buffer.from('"tool_review"');
+let REVIEW_LOG_MEMO: {
+    readonly path: string;
+    readonly ino: number;
+    readonly prices: string;
+    readonly offset: number;
+    readonly calls: readonly PricedCall[];
+} | undefined;
+const SESSION_INDEX_MEMO = new Map<string, {
+    readonly nameMtimeMs: number;
+    readonly session: IndexedSession;
+}>();
 const FOLD_CONCURRENCY = 32;
 const LIFETIME_FILE_LIMIT = 4096;
 
@@ -648,10 +661,40 @@ async function indexSessionFiles(
     for (const session of indexed) {
         if (session !== undefined) sessions.set(session.id, session);
     }
+    forgetDeletedSessions(directory, new Set(paths));
     return sessions;
 }
 
+function forgetDeletedSessions(directory: string, listed: ReadonlySet<string>): void {
+    for (const path of SESSION_INDEX_MEMO.keys()) {
+        if (dirname(path) === directory && !listed.has(path)) SESSION_INDEX_MEMO.delete(path);
+    }
+}
+
+// A rename writes only the name file, so its mtime is part of the key.
 async function indexSessionPath(
+    path: string,
+    fileStat: { readonly mtimeMs: number; readonly mtime: Date; readonly size: number },
+): Promise<IndexedSession> {
+    const nameMtimeMs = await stat(sessionNamePath(path)).then(
+        (nameStat) => nameStat.mtimeMs,
+        () => -1,
+    );
+    const hit = SESSION_INDEX_MEMO.get(path);
+    if (
+        hit !== undefined
+        && hit.session.size === fileStat.size
+        && hit.session.mtimeMs === fileStat.mtimeMs
+        && hit.nameMtimeMs === nameMtimeMs
+    ) {
+        return hit.session;
+    }
+    const session = await readIndexedSession(path, fileStat);
+    SESSION_INDEX_MEMO.set(path, { nameMtimeMs, session });
+    return session;
+}
+
+async function readIndexedSession(
     path: string,
     fileStat: { readonly mtimeMs: number; readonly mtime: Date; readonly size: number },
 ): Promise<IndexedSession> {
@@ -753,16 +796,7 @@ async function readSessionCallsMemoized(
 async function* sessionUsageEntries(
     session: IndexedSession,
 ): AsyncGenerator<SessionUsageEntry> {
-    const lines = createInterface({
-        input: createReadStream(session.path, { encoding: "utf8" }),
-        crlfDelay: Infinity,
-    });
-    for await (const line of lines) {
-        if (
-            !line.includes('"assistant"')
-            && !line.includes('"compaction"')
-            && !line.includes('"session_ask"')
-        ) continue;
+    for await (const line of readUsageLines(session.path)) {
         let record: Record<string, unknown>;
         try {
             record = JSON.parse(line) as Record<string, unknown>;
@@ -1394,59 +1428,91 @@ async function readReviewLogCalls(
     const endMs = current.end.getTime();
     const priorStartMs = prior?.start.getTime();
     const priorEndMs = prior?.end.getTime();
-    try {
-        const lines = createInterface({
-            input: createReadStream(path, { encoding: "utf8" }),
-            crlfDelay: Infinity,
-        });
-        for await (const line of lines) {
-            if (!line.includes('"tool_review"')) continue;
-            let record: Record<string, unknown>;
-            try {
-                record = JSON.parse(line) as Record<string, unknown>;
-            } catch {
-                continue;
-            }
-            if (record.type !== "tool_review") continue;
-            const usage = record.usage as ModelUsage | undefined;
-            if (
-                usage === undefined
-                || typeof record.model !== "string"
-                || typeof record.timestamp !== "string"
-            ) {
-                continue;
-            }
-            const at = Date.parse(record.timestamp);
-            if (Number.isNaN(at)) continue;
-            const inCurrent = at >= startMs && at <= endMs;
-            const inPrior = priorStartMs !== undefined
-                && priorEndMs !== undefined
-                && at >= priorStartMs
-                && at <= priorEndMs;
-            if (!inCurrent && !inPrior) continue;
-            const provider = typeof record.provider === "string"
-                ? record.provider
-                : "unknown";
-            const sessionId = typeof record.sessionId === "string"
-                ? record.sessionId
-                : "";
-            const call = priceCall(
-                sessionId,
-                record.timestamp,
-                provider,
-                record.model,
-                usage,
-                rates,
-                "reviewer",
-                [],
-            );
-            if (inCurrent) currentCalls.push(call);
-            else priorCalls.push(call);
+    for (const call of await reviewLogCallsMemoized(path, rates)) {
+        const at = Date.parse(call.timestamp);
+        if (at >= startMs && at <= endMs) currentCalls.push(call);
+        else if (
+            priorStartMs !== undefined
+            && priorEndMs !== undefined
+            && at >= priorStartMs
+            && at <= priorEndMs
+        ) {
+            priorCalls.push(call);
         }
-    } catch {
-        return { current: [], prior: [] };
     }
     return { current: currentCalls, prior: priorCalls };
+}
+
+// The review log is append-only, so a later read parses only the bytes added since.
+async function reviewLogCallsMemoized(
+    path: string,
+    rates: PriceLookup,
+): Promise<readonly PricedCall[]> {
+    let fileStat: { readonly ino: number; readonly size: number };
+    try {
+        fileStat = await stat(path);
+    } catch {
+        return [];
+    }
+    const hit = REVIEW_LOG_MEMO;
+    const reusable = hit !== undefined
+        && hit.path === path
+        && hit.ino === fileStat.ino
+        && hit.prices === rates.version
+        && hit.offset <= fileStat.size;
+    const base = reusable ? hit : { path, ino: fileStat.ino, prices: rates.version, offset: 0, calls: [] };
+    if (base.offset === fileStat.size) return base.calls;
+    const added: PricedCall[] = [];
+    let offset = base.offset;
+    try {
+        for await (const line of fileLines(path, base.offset)) {
+            if (!line.complete) break;
+            offset = line.next;
+            if (!line.bytes.includes(TOOL_REVIEW)) continue;
+            const call = reviewCallFrom(decodeLine(line.bytes), rates);
+            if (call !== undefined) added.push(call);
+        }
+    } catch {
+        return base.calls;
+    }
+    const calls = added.length === 0 ? base.calls : base.calls.concat(added);
+    REVIEW_LOG_MEMO = { ...base, offset, calls };
+    return calls;
+}
+
+function reviewCallFrom(line: string, rates: PriceLookup): PricedCall | undefined {
+    let record: Record<string, unknown>;
+    try {
+        record = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+        return undefined;
+    }
+    if (record.type !== "tool_review") return undefined;
+    const usage = record.usage as ModelUsage | undefined;
+    if (
+        usage === undefined
+        || typeof record.model !== "string"
+        || typeof record.timestamp !== "string"
+        || Number.isNaN(Date.parse(record.timestamp))
+    ) {
+        return undefined;
+    }
+    const provider = typeof record.provider === "string"
+        ? record.provider
+        : "unknown";
+    const sessionId = typeof record.sessionId === "string"
+        ? record.sessionId
+        : "";
+    return priceCall(
+        sessionId,
+        record.timestamp,
+        provider,
+        record.model,
+        usage,
+        rates,
+        "reviewer",
+        [],
+    );
 }
 
 async function readWorkflowCalls(
