@@ -1,4 +1,5 @@
 import { ChevronRightIcon, FolderIcon, LayersIcon } from "../../components/Icons.tsx";
+import { arcImageText } from "./arc-image-text.ts";
 import type { ArcProjectSummary, EpicProgress } from "../../../../../packages/arc/src/types.ts";
 
 export interface CatalogRow {
@@ -44,7 +45,7 @@ export function CatalogTable({ rows, root, board, columns, open, directory = fal
 }) {
     const fields: readonly CatalogColumn[] = root || directory ? columns : ["Status", "Progress", "Open", "Blocked"];
     const identity = ({ item }: CatalogRow) => <><span className="arc-catalog-icon">{root ? <FolderIcon /> : <LayersIcon />}</span><span className="arc-catalog-identity">
-        <strong title={item.name}>{item.name}</strong>{item.brief && <small>{item.brief.split("\n", 1)[0]}</small>}</span></>;
+        <strong title={item.name}>{item.name}</strong>{item.brief && <small>{arcImageText(item.brief).split("\n", 1)[0]}</small>}</span></>;
     if (board && root) return <div className="arc-project-board">{rows.map((row) => <button className="arc-project-tile" key={row.item.key} onClick={() => open(row.item.key)}>
         <span className="arc-table-task">{identity(row)}</span><span className="arc-tile-properties">{fields.map((key) => <span key={key}>{field(row, key)}{key === "Epics" ? " epics" : ""}</span>)}</span>
     </button>)}</div>;

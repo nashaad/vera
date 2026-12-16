@@ -1178,3 +1178,6 @@ button.arc-todo-title { cursor: text; }
     .arc-catalog-crumb + .arc-heading h1 { font-size: calc(var(--vera-font-size) * 22 / 13); }
     .arc-catalog-crumb + .arc-heading .arc-catalog-icon { width: calc(var(--vera-space) * 7.5); height: calc(var(--vera-space) * 7.5); }
 }
+
+.arc-image { display: block; max-width: 100%; height: auto; }
+.arc-image[hidden] { display: none; }

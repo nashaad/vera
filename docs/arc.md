@@ -173,6 +173,20 @@ page shows the error with Retry link and Open session; Retry link uses the same
 session. If the creation response is lost, the outcome is unknown and the
 desktop does not automatically create another session.
 
+### Images
+
+Paste an image into a task, project, or epic description, or drop an image file on
+the field. The desktop resizes it to at most 2000 pixels on its longest side, stores
+it in the `arc-images` folder beside `arc.db` in the Vera home, and inserts
+`![](arc-image:NAME)` at the cursor, where NAME is the SHA-256 hash of the stored
+bytes with its extension. Accepted types are PNG, JPEG, WebP and GIF; SVG is refused.
+A stored image is at most 1 MiB, and a GIF at most 500 KB. Identical images share one
+file. Arc never deletes stored images, so removing a reference leaves the file in
+place. Preview shows an image at the width of the field.
+
+`vera arc task show` and the `get_task` tool list each image the body references
+under `images`, with the absolute path of its file.
+
 ### Queue
 
 Open Queue in the Tasks navigation to see the single queue across all projects,

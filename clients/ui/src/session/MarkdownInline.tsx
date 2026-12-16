@@ -3,6 +3,7 @@ import type { Token, Tokens } from "marked";
 
 import { PageLink } from "../pagepane/PageLinks.tsx";
 import { splitAddresses } from "../pagepane/links.ts";
+import { ArcImage, isArcImageHref } from "./arc-image.tsx";
 
 interface InlineOptions {
     readonly fade: boolean;
@@ -74,8 +75,9 @@ export function inlineTokens(tokens: readonly Token[], key: string, options: Inl
                 return linkNode(token as Tokens.Link, tokenKey, options);
             case "image": {
                 const label = inlineTokens(token.tokens ?? [], tokenKey, { fade: false, links: false });
-                if (!options.links) return label;
-                return <a key={tokenKey} role="link" aria-disabled="true" title={token.href}>{label}</a>;
+                const fallback = options.links ? <a key={tokenKey} role="link" aria-disabled="true" title={token.href}>{label}</a> : label;
+                if (isArcImageHref(token.href)) return <ArcImage key={tokenKey} href={token.href} alt={token.text} fallback={fallback} />;
+                return fallback;
             }
             default:
                 return plain(token.raw, tokenKey, options);

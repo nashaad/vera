@@ -309,6 +309,12 @@ export function parseParams(name: ArcOperationName, params: unknown): Record<str
         p = envelope(params, ["destination_path"]);
     } else if (name === "set_place") {
         p = envelope(params, ["place"]);
+    } else if (name === "put_image") {
+        p = envelope(params, ["data"]);
+        if (typeof p.data !== "string") invalid("Image data must be base64");
+    } else if (name === "get_image") {
+        p = envelope(params, ["name"]);
+        if (typeof p.name !== "string") invalid("Invalid image name");
     } else {
         p = envelope(params, ["ref"]);
     }

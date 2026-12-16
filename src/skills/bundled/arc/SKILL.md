@@ -64,6 +64,9 @@ Relevant files, related tasks, notes and what has not been checked.
 
 ## Work a task
 
+- A task body's `![](arc-image:NAME)` references are files: `arc_task_get` and
+  `vera arc task show` list them under `images` with absolute paths. Open a file
+  with your file tools only when the picture matters to the work.
 - Before resuming after a break or compaction, reread the task and its comments
   with `arc_task_get` and `arc_task_comments`, or `vera arc task show REF` and
   `vera arc task comment list REF`. Continue a tool's task body with its

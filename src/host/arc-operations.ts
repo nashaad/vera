@@ -1,4 +1,4 @@
-import { isAbsolute } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import type { ArcOperationName } from "../../packages/arc/src/index.ts";
 import type { ArcOperationStatus } from "../../packages/arc/src/operations.ts";
 import type { HostArcDatabase } from "./arc-store.ts";
@@ -8,7 +8,7 @@ import { MAX_FRAME_BYTES } from "./connection.ts";
 import { decorateTaskSessionResult } from "./arc-session-titles.ts";
 import type { SessionTitleLookup } from "./session-titles.ts";
 import type { SessionWorkspaceLookup } from "./session-workspaces.ts";
-import type { HostArcRecentTaskSession } from "./arc-result-types.ts";
+import type { HostArcRecentTaskSession, HostArcTask } from "./arc-result-types.ts";
 
 function boundedMessage(message: string): string {
     return message.slice(0, 1024) || "Arc store is unavailable";
@@ -35,13 +35,15 @@ export async function executeHostArc(
             ? { type: "arc_result", ...base, result: { state: "unavailable", reason: "Arc could not be loaded", ...recreation }, ...(recreation.recreatedThisRun ? { storeRecreated: true as const } : {}) }
             : { type: "arc_failed", ...base, code: "unavailable", message: "Arc could not be loaded" };
     }
-    const { ArcOperationException, importArcDatabase, runArcOperation } = operations;
+    const { ArcOperationException, ARC_IMAGE_DIRECTORY, arcImageReferences, importArcDatabase, runArcOperation } = operations;
     if (closed()) return undefined;
     const handle = status.state === "ready" ? await owner.get().catch(() => undefined) : undefined;
     if (closed()) return undefined;
     const { type: _type, request_id: _requestId, ...params } = request;
+    const imageDirectory = () => handle === undefined ? undefined : join(dirname(handle.path), ARC_IMAGE_DIRECTORY);
     const result = runArcOperation({
         store: () => handle?.store ?? null,
+        get imageDirectory() { return imageDirectory(); },
         identity: () => ({ account: handle?.account ?? "", place: handle?.place ?? "" }),
         setPlace: place => {
             handle!.setPlace(place);
@@ -52,11 +54,17 @@ export async function executeHostArc(
             return importArcDatabase(handle!.store, source);
         },
     }, request.type.slice(4) as ArcOperationName, params);
-    let value: typeof result | ArcOperationStatus | HostArcRecentTaskSession = result;
+    let value: typeof result | ArcOperationStatus | HostArcRecentTaskSession | HostArcTask = result;
     if (request.type === "arc_status" && status.state === "unavailable" && typeof result === "object"
         && result !== null && "state" in result && result.state === "unavailable") value = { ...status, reason: boundedMessage(status.reason) };
     if (request.type === "arc_status" && value !== null && typeof value === "object" && "state" in value) {
         value = { ...value, ...recreation };
+    }
+    if (request.type === "arc_get_task" && value !== null && typeof value === "object" && "body" in value
+        && typeof value.body === "string" && arcImageReferences(value.body).length > 0 && imageDirectory() !== undefined) {
+        const directory = imageDirectory()!;
+        const images = arcImageReferences(value.body).map(name => ({ name, path: join(directory, name) }));
+        value = { ...value, images } as HostArcTask;
     }
     value = await decorateTaskSessionResult(request.type, value, readSessionTitles, closed) as typeof value;
     if (request.type === "arc_get_recent_task_session" && value !== null && typeof value === "object"

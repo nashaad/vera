@@ -1,7 +1,8 @@
 // Turns a picked image into the bytes the Notes host accepts. Browser APIs only.
 // Raster images are re-encoded as WebP; animated GIFs are kept whole when small enough.
 
-export const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
+// Source bytes are only held long enough to decode; the stored result is capped by MAX_STORED_BYTES.
+export const MAX_SOURCE_BYTES = 100 * 1024 * 1024;
 export const MAX_GIF_BYTES = 500 * 1024;
 export const TARGET_BYTES = 400 * 1024;
 export const MAX_STORED_BYTES = 1024 * 1024;
@@ -19,7 +20,7 @@ export interface PreparedImage {
 
 export async function prepareImage(source: Blob): Promise<PreparedImage> {
   if (source.size === 0) throw new ImageRefusal("That image is empty.");
-  if (source.size > MAX_SOURCE_BYTES) throw new ImageRefusal("Images over 20 MB cannot be inserted.");
+  if (source.size > MAX_SOURCE_BYTES) throw new ImageRefusal("Images over 100 MB cannot be inserted.");
   const head = new Uint8Array(await source.slice(0, 4096).arrayBuffer());
   const kind = sniff(head);
   if (kind === "svg") throw new ImageRefusal("SVG images cannot be inserted. Use PNG, JPEG, GIF or WebP.");

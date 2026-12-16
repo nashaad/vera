@@ -82,8 +82,8 @@ test("prepareImage refuses SVG, unknown types, empty files and oversize files", 
     await expect(prepareImage(svg)).rejects.toThrow("SVG images cannot be inserted");
     await expect(prepareImage(new Blob(["hello"]))).rejects.toThrow("Use a PNG, JPEG, GIF or WebP image.");
     await expect(prepareImage(new Blob([]))).rejects.toThrow(ImageRefusal);
-    const big = new Blob([new Uint8Array(20 * 1024 * 1024 + 1)]);
-    await expect(prepareImage(big)).rejects.toThrow("Images over 20 MB cannot be inserted.");
+    const big = new Blob([new Uint8Array(100 * 1024 * 1024 + 1)]);
+    await expect(prepareImage(big)).rejects.toThrow("Images over 100 MB cannot be inserted.");
     const gif = new Blob([Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(500 * 1024)])]);
     await expect(prepareImage(gif)).rejects.toThrow("GIF images must be 500 KB or smaller.");
 });

@@ -225,3 +225,20 @@ test("@core arc bridge validates decorated session pages", () => {
     expect(parseArcReply("list_task_sessions", page([{ ...session, firstAt: null }])).ok).toBe(false);
     expect(parseArcReply("list_task_sessions", page([session], 1)).ok).toBe(false);
 });
+
+test("arc bridge validates image operations and their replies", () => {
+    const hash = "e".repeat(64);
+    expect(isArcArgument({ name: "put_image", params: { data: "iVBORw0KGgo=" } })).toBe(true);
+    expect(isArcArgument({ name: "put_image", params: { data: 3 } })).toBe(true);
+    expect(isArcArgument({ name: "get_image", params: { name: `${hash}.png` } })).toBe(true);
+    const stored = { name: `${hash}.png`, mime: "image/png", size: 12 };
+    expect(parseArcReply("put_image", { ok: true, result: stored }).ok).toBe(true);
+    expect(parseArcReply("put_image", { ok: true, result: { ...stored, name: "../x.png" } }).ok).toBe(false);
+    expect(parseArcReply("put_image", { ok: true, result: { ...stored, mime: "image/svg+xml" } }).ok).toBe(true);
+    expect(parseArcReply("put_image", { ok: true, result: { ...stored, size: 0 } }).ok).toBe(false);
+    expect(parseArcReply("get_image", { ok: true, result: null }).ok).toBe(true);
+    const image = { name: `${hash}.png`, mime: "image/png", dataUrl: "data:image/png;base64,AAAA" };
+    expect(parseArcReply("get_image", { ok: true, result: image }).ok).toBe(true);
+    expect(parseArcReply("get_image", { ok: true, result: { ...image, dataUrl: "data:image/jpeg;base64,AAAA" } }).ok).toBe(false);
+    expect(parseArcReply("get_image", { ok: true, result: { ...image, name: "x.svg" } }).ok).toBe(false);
+});

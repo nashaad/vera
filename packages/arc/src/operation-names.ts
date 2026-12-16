@@ -9,4 +9,5 @@ export const arcOperationNames = [
     "add_comment", "list_comments", "list_body_versions", "get_body_version", "list_events", "get_event_tail",
     "create_saved_filter", "get_saved_filter", "update_saved_filter", "list_saved_filters", "delete_saved_filter",
     "count_tasks", "count_todos", "count_projects", "project_progress",
+    "put_image", "get_image",
 ] as const;
