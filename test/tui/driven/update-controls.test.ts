@@ -228,6 +228,10 @@ test("@core /update shows each phase above the composer and Esc cancels before t
             limitMs: 300_000,
         });
         await session.waitForVisiblePane("Updating · waiting for Fix parser and 1 more · 12s of 5m · Esc cancels");
+        const rows = session.captureVisiblePane().split("\n");
+        const notice = rows.findIndex((row) => row.includes("Updating · waiting"));
+        const composerTop = rows.findIndex((row) => row.includes("╭"));
+        expect(notice).toBe(composerTop - 1);
 
         session.sendText("a draft in progress");
         await session.waitForVisiblePane("a draft in progress");
