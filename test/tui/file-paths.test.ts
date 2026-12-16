@@ -42,3 +42,19 @@ test("prepares a terminal path through the same chat copy and folder reference r
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test("leaves device paths such as /dev/null in the text and attaches nothing", async () => {
+    expect(filePathMentions("/dev/null")).toEqual([]);
+    expect(filePathMentions("Run curl -sS -o /dev/null https://github.com")).toEqual([]);
+    const dir = mkdtempSync(join(tmpdir(), "vera-tui-device-"));
+    try {
+        const path = join(dir, "report.txt");
+        writeFileSync(path, "report");
+        expect(filePathMentions(`curl -o /dev/null then read ${path}`)).toEqual([{ text: path, path }]);
+        expect(filePathMentions(`look in ${dir}`)).toEqual([{ text: dir, path: dir }]);
+        const text = "Run curl -sS -o /dev/null https://github.com";
+        expect(await prepareTuiFileText(text, { workspace: dir, chat: false }, 0)).toBe(text);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
