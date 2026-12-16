@@ -29,6 +29,8 @@ export function startTrial() {
     const userHome = sourceTestHome(join(trialRoot, "user"));
     const bun = process.env.VERA_DESKTOP_BUN
         || execFileSync("which", ["bun"], { encoding: "utf8" }).trim();
+    // The Notes editor page is a gitignored build output that the source checkout serves; a fresh checkout lacks it.
+    execFileSync(bun, ["-e", `import { buildNotesPage } from ${JSON.stringify(join(root, "src", "release", "notes-page.ts"))}; buildNotesPage(${JSON.stringify(root)}, ${JSON.stringify(join(root, "extensions", "notes", "editor.html"))});`], { stdio: "inherit" });
     const apps = [];
 
     // The tour and the bench pass visible: true; every other run stays out of sight.

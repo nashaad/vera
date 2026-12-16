@@ -1,6 +1,8 @@
 import type { BrokenLinkCursor, BrokenLinkPage, ConflictChoice, DiscoveryNote, NoteConflict, NoteConflictUpdate, NoteCreateResult, NoteCursor, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, ResolveConflictResult, SaveNoteResult } from "../types.ts";
 // The note editor frame posts this channel to the Notes page when Full width changes.
 export const NOTE_WIDTH_CHANNEL = "vera-notes-width-v1";
+// The note editor frame posts this channel after a tag is added or removed, so the Tags tab refreshes.
+export const NOTE_TAGS_CHANNEL = "vera-notes-tags-v1";
 export const OFFLINE_MESSAGE = "Offline. Changes are kept here and saved when Vera is back.";
 
 export class NotesOfflineError extends Error {
@@ -72,6 +74,18 @@ export class NotesApi {
 
     library<T>(action: string, options: object = {}, keepalive = false): Promise<T> {
         return this.request("library", {...options, action}, keepalive);
+    }
+
+    noteTags(id: string): Promise<readonly string[]> {
+        return this.library("noteTags", { id });
+    }
+
+    addTag(id: string, tag: string): Promise<Record<string, never>> {
+        return this.library("tag", { id, tag });
+    }
+
+    removeTag(id: string, tag: string): Promise<Record<string, never>> {
+        return this.library("untag", { id, tag });
     }
 
     discover(query: string, offset: number, options: object): Promise<{notes: DiscoveryNote[]; nextOffset: number | null; sort: string}> {

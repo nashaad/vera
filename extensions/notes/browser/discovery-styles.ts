@@ -127,6 +127,10 @@ export const discoveryStyles = `
     .notes-page .notes-folder-page > button:hover { background: var(--vera-surface-hover); }
     .notes-page .notes-folder-page > .notes-folder-move { width: auto; margin-top: calc(var(--vera-space) * 4); border: 1px solid var(--vera-border-input); }
     .notes-page .notes-name-dialog { width: min(21rem, 85vw); padding: 1rem; color: var(--vera-text); background: var(--vera-surface-menu); border: 1px solid var(--vera-border-input); border-radius: var(--vera-radius-lg); box-shadow: var(--vera-shadow); }
+    .notes-page .notes-tag-list { list-style: none; margin: 0 0 0.5rem; padding: 0; overflow: hidden; }
+    .notes-page .notes-tag-row { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+    .notes-page .notes-tag-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .notes-page .notes-tag-row > button { flex: none; }
     .notes-name-dialog::backdrop, .notes-move-dialog::backdrop { background: color-mix(in srgb, var(--vera-surface) 60%, transparent); }
     .notes-name-dialog label, .notes-name-dialog input { display: block; box-sizing: border-box; width: 100%; }
     .notes-name-dialog input { margin: .5rem 0 1rem; padding: .55rem .7rem; color: var(--vera-text); background: var(--vera-surface-input); border: 1px solid var(--vera-border-input); border-radius: var(--vera-radius); }
