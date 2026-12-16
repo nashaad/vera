@@ -2378,6 +2378,7 @@ export async function startTui(
         renderer: rt.renderer,
         transcript: rt.upper,
         homeSurface: rt.homeView.surface,
+        mainNotice: rt.agentNoticeText,
         theme: sidebarTheme(rt),
         syntaxStyle: rt.markdownStyle,
         ...(rt.sidebarWidth === undefined ? {} : { initialWidth: rt.sidebarWidth }),
@@ -2796,7 +2797,6 @@ export async function startTui(
     rt.app.add(rt.dialCard);
     rt.app.add(rt.keysCardView.box);
     rt.app.add(rt.onboardingWizardView.surface);
-    rt.app.add(rt.agentNoticeText);
     rt.app.add(rt.resumeOverlay.surface);
     rt.app.add(rt.statusBand);
     rt.renderer.root.add(rt.app);
