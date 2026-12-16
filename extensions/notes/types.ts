@@ -174,6 +174,46 @@ export interface BrokenLinkPage {
     readonly next_cursor: BrokenLinkCursor | null;
 }
 
+export interface BacklinkCursor {
+    readonly updated_at: number;
+    readonly id: string;
+    readonly paragraph: number;
+}
+
+export interface Backlink {
+    readonly id: string;
+    readonly title: string;
+    readonly paragraph: number;
+    readonly block_id: string | null;
+    readonly rev: number;
+    readonly text: string;
+    readonly updated_at: number;
+    readonly links: number;
+}
+
+export interface BacklinkPage {
+    readonly backlinks: readonly Backlink[];
+    readonly next_cursor: BacklinkCursor | null;
+    readonly total: number | null;
+}
+
+export type ResolvedLink =
+    | { readonly status: "resolved"; readonly id: string; readonly title: string; readonly rev: number; readonly block_id: string | null; readonly paragraph: number | null; readonly text: string }
+    | { readonly status: "deleted"; readonly id: string; readonly title: string; readonly block_id: string; readonly rev: number | null }
+    | { readonly status: "missing" }
+    | { readonly status: "ambiguous"; readonly notes: readonly LinkCandidate[]; readonly more: boolean };
+
+export interface LinkCandidate {
+    readonly id: string;
+    readonly title: string;
+    readonly folder: string;
+}
+
+export interface TitleSuggestion {
+    readonly id: string;
+    readonly title: string;
+}
+
 export type ConflictChoice = "theirs" | "mine" | "suggested" | "edited";
 
 export interface ConflictPageOptions {

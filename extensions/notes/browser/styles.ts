@@ -13,6 +13,16 @@ export function installStyle(): void {
         .page > div:has(> .notes-page) { flex: 1 1 0; min-height: 0; }
         .notes-page { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; color: var(--vera-text); font-family: var(--vera-font-ui); }
         .notes-paging { display: flex; align-items: center; gap: calc(var(--vera-space) * 3); }
+        .notes-backlinks { flex: 0 1 auto; max-height: 40%; overflow-y: auto; display: flex; flex-direction: column; align-items: flex-start; gap: calc(var(--vera-space) * 2); margin-top: calc(var(--vera-space) * 4); padding-top: calc(var(--vera-space) * 2); border-top: thin solid var(--vera-border); }
+        .notes-backlinks[hidden], .notes-backlinks [hidden] { display: none; }
+        .notes-page .notes-backlinks-toggle, .notes-page .notes-backlinks-more { padding: 0; border: 0; color: var(--vera-text-muted); background: transparent; cursor: pointer; }
+        .notes-page .notes-backlinks-toggle:hover, .notes-page .notes-backlinks-more:hover { color: var(--vera-text); }
+        .notes-backlinks ul { display: flex; flex-direction: column; align-self: stretch; gap: calc(var(--vera-space)); margin: 0; padding: 0; list-style: none; }
+        .notes-page .notes-backlink { display: flex; flex-direction: column; align-items: flex-start; width: 100%; min-width: 0; padding: calc(var(--vera-space)) calc(var(--vera-space) * 2); border: 0; border-radius: var(--vera-radius-sm); color: var(--vera-text); background: transparent; text-align: left; cursor: pointer; }
+        .notes-page .notes-backlink:hover { background: var(--vera-surface-hover); }
+        .notes-backlink-links { color: var(--vera-text-muted); font-size: var(--vera-font-size-label); }
+        .notes-backlink-title { font-weight: 600; }
+        .notes-backlink-text { max-width: 100%; overflow: hidden; color: var(--vera-text-muted); text-overflow: ellipsis; white-space: nowrap; }
         .notes-page button, .notes-page input, .notes-page select { font: inherit; }
         .notes-button, .notes-menu-trigger { display: inline-flex; justify-content: center; align-items: center; gap: calc(var(--vera-space) * 1.5); min-height: var(--vera-row-height); padding: 0 calc(var(--vera-space) * 3); border: thin solid var(--vera-border-input); border-radius: var(--vera-radius); color: var(--vera-text); background: transparent; cursor: pointer; transition: background var(--vera-motion); }
         .notes-button:hover:not(:disabled):not([aria-disabled="true"]), .notes-menu-trigger:hover:not(:disabled) { background: var(--vera-surface-hover); }
@@ -35,10 +45,10 @@ export function installStyle(): void {
         .notes-row-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
         .notes-row-date, .notes-muted, .notes-status { color: var(--vera-text-muted); font-size: var(--vera-font-size-label); }
         .notes-paging { justify-content: space-between; margin-top: calc(var(--vera-space) * 2); flex-wrap: wrap; }
-        .notes-tab-editor { flex: 1; width: 100%; min-height: 0; border: 0; }
+        .notes-tab-editor { flex: 1 1 0; width: 100%; min-height: 12rem; border: 0; }
         .notes-page input.notes-title { flex: none; box-sizing: border-box; width: 100%; max-width: 740px; margin: 0 auto; padding: calc(var(--vera-space) * 4) 32px 0; border: 0; outline: none; background: transparent; color: var(--vera-text); font: 600 calc(var(--vera-font-size) * 2) / 1.3 var(--vera-font-family, system-ui); }
         .notes-full-width .notes-page input.notes-title { max-width: none; padding-left: 32px; padding-right: 32px; }
-        .notes-editor { display: flex; flex-direction: column; container-type: inline-size; min-width: 0; min-height: 0; border: thin solid var(--vera-border); border-radius: var(--vera-radius-lg); background: var(--vera-surface-panel); }
+        .notes-editor { overflow: hidden; display: flex; flex-direction: column; container-type: inline-size; min-width: 0; min-height: 0; border: thin solid var(--vera-border); border-radius: var(--vera-radius-lg); background: var(--vera-surface-panel); }
         .notes-menu { position: relative; flex: none; }
         .notes-menu-popup, .notes-context-menu { z-index: 10; box-sizing: border-box; min-width: min(calc(100vw - var(--vera-space) * 4), calc(var(--vera-space) * 50)); width: max-content; max-width: calc(100vw - var(--vera-space) * 4); max-height: 100vh; overflow: auto; padding: calc(var(--vera-space) * 1.5); border: thin solid var(--vera-border); border-radius: var(--vera-radius-lg); background: var(--vera-surface-menu); box-shadow: var(--vera-shadow); }
         .notes-context-menu { position: fixed; }

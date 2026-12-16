@@ -29,6 +29,8 @@ import { markdownDecorations, markdownInteractions } from "./markdown-decoration
 import { assetDropHandler, type AssetHost } from "./assets";
 import { imagePreview } from "./images";
 import { fenceAutoClose } from "./fences";
+import { wikiFollow, type WikiFollowOptions } from "./wiki-follow";
+import { wikiLinks } from "./wiki-links";
 
 export interface MarkdownEditorOptions {
     value: string;
@@ -39,6 +41,8 @@ export interface MarkdownEditorOptions {
     assets?: AssetHost;
     // Completion source for linking to other documents.
     links?: CompletionSource;
+    // Called when a rendered [[link]] is clicked outside the cursor. Without it, clicks place the cursor as usual.
+    onFollowLink?: (target: string, options: WikiFollowOptions) => void;
     // Appended last, so it can override the defaults. Replace later with setExtensions.
     extensions?: Extension[];
     readOnly?: boolean;
@@ -117,6 +121,7 @@ function previewExtension(opts: Pick<BuildOpts, "assets">) {
     return [
         markdownDecorations,
         markdownInteractions,
+        wikiLinks,
         ...(opts.assets ? [imagePreview(opts.assets)] : []),
     ];
 }
@@ -127,6 +132,7 @@ interface BuildOpts {
     flavour?: MarkdownConfig[];
     assets?: AssetHost;
     links?: CompletionSource;
+    follow?: Extension;
 }
 
 function buildExtensions(opts: BuildOpts, readOnlyCompartment: Compartment, previewCompartment: Compartment) {
@@ -151,6 +157,7 @@ function buildExtensions(opts: BuildOpts, readOnlyCompartment: Compartment, prev
         previewCompartment.of(opts.sourceMode ? [] : previewExtension(opts)),
         ...(opts.assets && !opts.readOnly ? [assetDropHandler(opts.assets)] : []),
         ...(opts.links ? [autocompletion({ override: [opts.links] })] : []),
+        ...(opts.follow ? [opts.follow] : []),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({
@@ -173,6 +180,9 @@ export function mountMarkdownEditor(parent: HTMLElement, options: MarkdownEditor
         flavour: options.flavour,
         assets: options.assets,
         links: options.links,
+        follow: options.onFollowLink
+            ? wikiFollow((target, follow) => options.onFollowLink?.(target, follow))
+            : undefined,
     };
     let silent = false;
     const setPreview = (view: EditorView, sourceMode: boolean) => {

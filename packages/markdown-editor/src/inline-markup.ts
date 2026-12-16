@@ -1,4 +1,4 @@
-import { parseWikiTarget } from "./wiki-target";
+import { parseLinkTarget } from "./wiki-target";
 
 export interface WikiDisplay {
     from: number;
@@ -18,10 +18,11 @@ export function* wikiDisplays(line: string): Iterable<WikiDisplay> {
         for (let index = from - 1; index >= 0 && line[index] === "\\"; index--) slashes++;
         if (slashes % 2 !== 0) continue;
         const target = match[1]!;
-        const parsed = parseWikiTarget(target);
+        const parsed = parseLinkTarget(target);
         if (!parsed) continue;
-        const labelStart = parsed.labelStart ?? 0;
-        const labelEnd = parsed.labelStart === null && parsed.blockId !== null ? parsed.titleEnd : target.length;
+        // A link into the same note reads without its leading #.
+        const labelStart = parsed.labelStart ?? (parsed.title ? 0 : 1);
+        const labelEnd = parsed.labelStart === null && parsed.blockId !== null && parsed.titleEnd > 0 ? parsed.titleEnd : target.length;
         if (labelStart >= labelEnd) continue;
         const labelFrom = from + 2 + labelStart;
         const labelTo = from + 2 + labelEnd;

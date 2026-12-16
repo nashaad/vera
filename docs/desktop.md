@@ -411,6 +411,33 @@ press the save shortcut to retry. Switching away from a note or closing its tab
 saves pending edits first. If that save fails, the editor keeps the note open.
 A tab with no unsaved edits can be left even when a conflict is waiting.
 
+While the cursor is outside it, a `[[Title]]` link in a note shows only its label,
+and clicking it opens that note. With the cursor inside, the link shows its
+Markdown and a click edits it. Cmd+click (Ctrl+click on Windows and Linux) opens it in a
+new tab. A `[[Title#^block-id]]` link opens the note at that block, and `[[Title#Heading]]`
+opens it at that heading. `[[#Heading]]`
+and `[[#^block-id]]` move within the open note. Links in tables and in reading
+view follow the same way, and links inside code stay as written. A link that
+matches no note shows a dashed red underline, and clicking it shows a short message
+and creates nothing. A link that names a deleted block does the same. When more than
+one note has the title, clicking the link opens a chooser that lists those notes
+with their folders, and choosing one opens it; a link with a block id that only one
+of them holds opens that note directly. Typing
+`[[` offers up to 20 note titles that start with what you typed; choosing one
+inserts `Title]]`. A note that other notes link to shows a collapsed "Linked
+from N" section below its text, where N counts the linking notes. Expanding it lists
+one row per note, paged with Show more; a note that links more than once shows "N links"
+on its row. Clicking a row opens that note.
+The section is hidden when no note links to the open one.
+
+Renaming a note rewrites the `[[Old Title]]` links that point at it, in every note that
+links to it, as part of the rename. The `#Heading`, `#^block-id` and `|label` parts stay,
+and links inside code stay as written. Each rewritten note gets a new revision. If any
+rewrite fails, the rename and all rewrites are undone. A link that already matched more
+than one note with the old title is left alone unless a block id picked this note. When a
+rewritten note is open with unsaved edits, it shows the usual "Note changed" prompt
+with View change.
+
 When another writer changes the note, choose View change to compare the saved
 text with your draft. Apply to draft accepts a change where it fits. Show gutter
 changes and Hide gutter changes control the markers beside the text. If a save

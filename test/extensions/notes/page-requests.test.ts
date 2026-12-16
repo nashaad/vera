@@ -82,14 +82,14 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         expect([...handlers.keys()].sort()).toEqual([
             "list", "read", "read-page", "find", "patch", "head", "changes", "save", "create", "rename", "delete", "trash",
             "history", "revision", "restore", "conflicts", "resolve",
-            "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
+            "resolve-link", "backlinks", "suggest-titles", "broken-links", "block-id", "restore-block",
             "image-lookup", "image-upload", "export-meta", "export-chunk", "export-close",
             "library", "discover", "endpoint", "view",
         ].sort());
         expect([...routes.keys()].sort()).toEqual([
             "list", "read", "head", "changes", "save", "view-preference", "create", "rename", "delete", "trash",
             "history", "revision", "restore", "conflicts", "resolve", "bundle", "editors", "editor-default", "note-width", "editor",
-            "resolve-link", "backlinks", "broken-links", "block-id", "restore-block",
+            "resolve-link", "backlinks", "suggest-titles", "broken-links", "block-id", "restore-block",
             "image", "image-upload",
             "library", "discover",
         ].sort());
@@ -185,11 +185,14 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
                 text: `north ^${assigned.block_id}`,
             });
             expect(await backlinks(target.id)).toEqual({
-                backlinks: [{ id: source.id, title: "Route", rev: 1, block_id: null, paragraph: 0, text: `Follow [[${link}]]`, updated_at: sourceSummary.updatedAt }],
+                backlinks: [{ id: source.id, title: "Route", rev: 1, block_id: null, paragraph: 0, text: `Follow [[${link}]]`, updated_at: sourceSummary.updatedAt, links: 1 }],
                 next_cursor: null,
+                total: 1,
             });
             await post("create", { title: "Lantern", text: "another\n" });
-            expect(await resolveLink("Lantern")).toEqual({ status: "ambiguous" });
+            expect(await resolveLink("Lantern")).toMatchObject({ status: "ambiguous", more: false, notes: [{ title: "Lantern", folder: "" }, { title: "Lantern", folder: "" }] });
+            expect((await post("suggest-titles", { query: "lant" })).notes.map((note: { title: string }) => note.title)).toEqual(["Lantern", "Lantern"]);
+            expect(await post("suggest-titles", { query: "x".repeat(300) })).toEqual({ notes: [] });
             expect((await resolveLink(link)).status).toBe("resolved");
 
             const broken = await api.save(target.id, 2, "star\n");

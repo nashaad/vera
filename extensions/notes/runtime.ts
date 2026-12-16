@@ -17,6 +17,7 @@ import { readSection } from "./core/parse.ts";
 const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 const PAGE_MAX_LINES = 2_000;
 const PAGE_MAX_BYTES = 256 * 1024;
+const MAX_SUGGEST_QUERY_BYTES = 256;
 
 export type NotesRequestContext = Omit<VeraExtensionRequestContext, "origin"> & Partial<Pick<VeraExtensionRequestContext, "origin">>;
 type NotesRequestHandler = (payload: JsonValue, context: NotesRequestContext) => JsonValue | Promise<JsonValue>;
@@ -135,9 +136,9 @@ export function openNotes(profile: string): NotesRuntime {
         return { id: created.id };
     });
     register("rename", (payload, context) => {
-        saveAuthor(context);
+        const author = saveAuthor(context);
         const input = record(payload);
-        if (store.rename(stringField(input, "id"), stringField(input, "title")) === undefined) throw new NoteNotFoundError();
+        if (store.rename(stringField(input, "id"), stringField(input, "title"), Date.now(), author) === undefined) throw new NoteNotFoundError();
         return {};
     });
     register("delete", (payload, context) => {
@@ -158,6 +159,9 @@ export function openNotes(profile: string): NotesRuntime {
         const parsed = parseWikiTarget(target);
         if (!parsed) return { status: "missing" };
         const result = store.resolveLink(parsed.title, parsed.blockId);
+        if (result.status === "unresolved" && result.reason === "ambiguous") {
+            return { status: "ambiguous", ...store.titleMatches(parsed.title, MAX_LINK_CANDIDATES) };
+        }
         if (result.status === "unresolved") return { status: result.reason };
         if (result.status === "deleted") {
             return { status: "deleted", id: result.note.id, title: result.note.title, block_id: result.blockId, rev: result.rev };
@@ -176,12 +180,19 @@ export function openNotes(profile: string): NotesRuntime {
         return {
             backlinks: result.backlinks.map((link) => ({
                 id: link.id, title: link.title, paragraph: link.paragraph, block_id: link.blockId,
-                rev: link.rev, text: link.text, updated_at: link.updatedAt,
+                rev: link.rev, text: link.text, updated_at: link.updatedAt, links: link.links,
             })),
             next_cursor: result.nextCursor && {
                 id: result.nextCursor.id, updated_at: result.nextCursor.updatedAt, paragraph: result.nextCursor.line,
             },
+            total: result.total,
         };
+    });
+    register("suggest-titles", (payload): JsonValue => {
+        const query = stringField(record(payload), "query");
+        // An over-long query cannot be a title prefix worth matching, so the editor gets an empty list.
+        if (Buffer.byteLength(query, "utf8") > MAX_SUGGEST_QUERY_BYTES) return { notes: [] };
+        return { notes: store.suggestTitles(query).map(note => ({ id: note.id, title: note.title })) };
     });
     register("broken-links", (payload) => {
         const input = record(payload);
@@ -339,6 +350,8 @@ function record(value: unknown): Record<string, unknown> {
     if (value === null || typeof value !== "object" || Array.isArray(value)) throw new NotesRefusal("invalid request", 400);
     return value as Record<string, unknown>;
 }
+
+const MAX_LINK_CANDIDATES = 10;
 
 function backlinkCursor(value: unknown): { updatedAt: number; id: string; line: number } | undefined {
     if (value === undefined || value === null) return undefined;

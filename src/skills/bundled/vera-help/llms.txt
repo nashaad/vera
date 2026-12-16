@@ -50,6 +50,7 @@ Escape stops a running turn from the desktop composer or transcript, after any o
 When the desktop window reloads, built-in pages, individual Arc task tabs, eligible conversations and durable annex pages return in either pane, including inactive tabs.
 Browser and generic app pages do not return after a restart.
 Annex pages, including Notes, Usage and Artifacts, follow the desktop theme and Appearance settings. Manual: `docs/desktop.md`.
+In Notes, a `[[Title]]` link opens that note when clicked, and typing `[[` suggests note titles; a link to a missing note has a dashed red underline, and a link whose title several notes share opens a chooser that lists them with their folders; a note's "Linked from" section lists the notes that link to it, one row per note with "N links" when it links more than once; renaming a note rewrites the `[[Title]]` links that point at it in other notes, keeping `#Heading`, `#^block-id` and `|label`, as one all-or-nothing change with a new revision per rewritten note. Manual: `docs/desktop.md`.
 Open Notes from the sidebar or a content pane to browse, search, rename and open notes in tabs. Manual: `docs/desktop.md`.
 Returning to Notes in the center reopens its active note and its other note tabs, including after restarting the desktop; a note closed before quitting stays closed. The folders left open survive a restart too. Manual: `docs/desktop.md`.
 The host starts the local Notes process on first use and stops it when the host exits. Manual: `docs/desktop.md`.

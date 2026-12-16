@@ -1,11 +1,13 @@
 import { syntaxTree } from "@codemirror/language";
-import type { EditorState, Range } from "@codemirror/state";
+import { Facet, StateEffect, type EditorState, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { wikiDisplays } from "./inline-markup";
+import { parseLinkTarget } from "./wiki-target";
 import { keptSource, previewStale } from "./keep-source";
 
 const label = Decoration.mark({ class: "cm-md-link cm-md-wiki" });
 const blockId = Decoration.mark({ class: "cm-md-block-id" });
+const missingLabel = Decoration.mark({ class: "cm-md-link cm-md-wiki cm-md-wiki-missing" });
 const hidden = Decoration.replace({});
 
 function selected(state: EditorState, from: number, to: number): boolean {
@@ -19,7 +21,15 @@ function inside(state: EditorState, at: number, names: readonly string[]): boole
     return false;
 }
 
-function build(view: EditorView): DecorationSet {
+// Answers whether the note a link names exists. Without it no link is marked missing.
+export const wikiExists = Facet.define<(target: string) => Promise<boolean>, ((target: string) => Promise<boolean>) | null>({
+    combine: values => values[0] ?? null,
+});
+const answered = StateEffect.define<null>();
+const FRESH_MS = 10_000;
+const MAX_KNOWN = 500;
+
+function build(view: EditorView, known: Map<string, { exists: boolean; at: number }>, ask: (target: string) => void): DecorationSet {
     const state = view.state;
     const doc = state.doc;
     const ranges: Range<Decoration>[] = [];
@@ -29,14 +39,18 @@ function build(view: EditorView): DecorationSet {
         const last = doc.lineAt(visible.to).number;
         for (let n = first; n <= last; n++) {
             const line = doc.line(n);
-            const active = selected(state, line.from, line.to);
             for (const link of wikiDisplays(line.text)) {
                 const from = line.from + link.from;
                 if (inside(state, from, ["FencedCode", "CodeBlock", "InlineCode", "Link"])) continue;
                 const labelFrom = line.from + link.labelFrom;
                 const labelTo = line.from + link.labelTo;
+                const active = selected(state, from, line.from + link.to);
                 if (!active) ranges.push(hidden.range(from, labelFrom));
-                if (labelFrom < labelTo) ranges.push(label.range(labelFrom, labelTo));
+                const target = line.text.slice(link.from + 2, link.to - 2);
+                const parsed = parseLinkTarget(target);
+                const answer = parsed?.title ? known.get(target) : undefined;
+                if (parsed?.title && (!answer || Date.now() - answer.at > FRESH_MS)) ask(target);
+                if (labelFrom < labelTo) ranges.push((answer && !answer.exists ? missingLabel : label).range(labelFrom, labelTo));
                 if (!active) {
                     for (const escape of link.escapes) ranges.push(hidden.range(line.from + escape, line.from + escape + 1));
                     ranges.push(hidden.range(labelTo, line.from + link.to));
@@ -53,11 +67,30 @@ function build(view: EditorView): DecorationSet {
     return Decoration.set(ranges, true);
 }
 
-// [[Note]], [[Note|label]] and [[Note#^id]] links show only their label away from the cursor; ^id block ids are tagged.
+// [[Note]], [[Note|label]] and [[Note#^id]] links show only their label while the cursor is outside them; ^id block ids are tagged.
 export const wikiLinks = ViewPlugin.fromClass(class {
     decorations: DecorationSet;
-    constructor(view: EditorView) { this.decorations = build(view); }
+    private readonly known = new Map<string, { exists: boolean; at: number }>();
+    private readonly asking = new Set<string>();
+    private gone = false;
+    constructor(private readonly view: EditorView) { this.decorations = this.draw(); }
     update(update: ViewUpdate): void {
-        if (update.viewportChanged || update.transactions.some(previewStale)) this.decorations = build(update.view);
+        if (update.viewportChanged || update.transactions.some(previewStale) || update.transactions.some(tr => tr.effects.some(e => e.is(answered)))) {
+            this.decorations = this.draw();
+        }
+    }
+    destroy(): void { this.gone = true; }
+    private draw(): DecorationSet { return build(this.view, this.known, target => this.ask(target)); }
+    private ask(target: string): void {
+        const exists = this.view.state.facet(wikiExists);
+        if (!exists || this.asking.has(target)) return;
+        this.asking.add(target);
+        void exists(target).then(found => {
+            if (this.known.size >= MAX_KNOWN) this.known.clear();
+            const before = this.known.get(target)?.exists;
+            this.known.set(target, { exists: found, at: Date.now() });
+            // Redraw only when the answer is new or changed, so a fresh answer cannot loop.
+            if (!this.gone && before !== found) queueMicrotask(() => { if (!this.gone) this.view.dispatch({ effects: answered.of(null) }); });
+        }, () => undefined).finally(() => this.asking.delete(target));
     }
 }, { decorations: value => value.decorations });
