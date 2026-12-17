@@ -27,12 +27,15 @@ async function pasteImage(app, base64) {
     }, base64);
 }
 
+// The editor hides a stored reference behind its preview, so the text is read from the editor's own state.
+const editorText = (field) => field.evaluate(el => el.cmTile.root.view.state.doc.toString());
+
 // Pastes into a labelled description, waits for its stored reference, and returns the stored file name.
 async function pasteDescription(app, field, label) {
     await field.click();
     await pasteImage(app, PNG_1X1);
-    await waitFor(async () => (await field.inputValue()).includes("(arc-image:"), `image reference in ${label}`, 15_000);
-    const match = (await field.inputValue()).match(REFERENCE);
+    await waitFor(async () => (await editorText(field)).includes("(arc-image:"), `image reference in ${label}`, 15_000);
+    const match = (await editorText(field)).match(REFERENCE);
     assert.ok(match, `${label} must hold an arc-image reference`);
     return match[1];
 }
@@ -84,10 +87,9 @@ try {
     const reference = await pasteDescription(app, body, "the task body");
     assert.ok(existsSync(join(trial.home, "runtime", "arc-images", reference)), "stored task image missing");
 
-    await form.getByRole("group", { name: "Markdown view" }).getByRole("button", { name: "Preview", exact: true }).click();
     const image = form.locator("canvas.arc-image:not([hidden])");
     await image.waitFor({ timeout: 15_000 });
-    const decoded = await waitFor(() => image.evaluate(el => (el.width > 0 ? el.width : undefined)), "preview image decoded");
+    const decoded = await waitFor(() => image.evaluate(el => (el.width > 0 ? el.width : undefined)), "editor image decoded");
     assert.ok(decoded > 0);
     const maxWidth = await image.evaluate(el => getComputedStyle(el).maxWidth);
     assert.equal(maxWidth, "100%");

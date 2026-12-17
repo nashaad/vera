@@ -31,7 +31,7 @@ export function ArcDraftWarning({ title, tabs, onCancel, onDiscard }: ArcDraftWa
     }, []);
 
     const keepEditing = () => {
-        const editor = wrapper.current?.ownerDocument.querySelector<HTMLElement>('textarea[aria-label="Task body"]:not([readonly])');
+        const editor = wrapper.current?.ownerDocument.querySelector<HTMLElement>('textarea[aria-label="Task body"]:not([readonly]), [role="textbox"][aria-label="Task body"][contenteditable="true"]');
         returnTo.current = editor && !editor.closest("[hidden]") ? editor : opener.current;
         onCancel();
     };
@@ -44,7 +44,7 @@ export function ArcDraftWarning({ title, tabs, onCancel, onDiscard }: ArcDraftWa
         }
         if (event.key !== "Tab") return;
         const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+            'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"], a[href], [tabindex]:not([tabindex="-1"])',
         )).filter((element) => !element.closest("[hidden]"));
         if (controls.length === 0) return;
         const active = event.currentTarget.ownerDocument.activeElement;

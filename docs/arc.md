@@ -173,6 +173,17 @@ page shows the error with Retry link and Open session; Retry link uses the same
 session. If the creation response is lost, the outcome is unknown and the
 desktop does not automatically create another session.
 
+### Description editor
+
+On the desktop, the description of a task, project or epic is edited in the same live
+preview Markdown editor as Notes: headings, lists, checklists, code and links show
+formatted as you type, and Mod-Alt-s switches the field to plain Markdown source and
+back. The Heading, Bold, Italic, Bullet list, Checklist, Code and Link buttons above
+the field format the selection or the current lines. Typing or pasting past the
+length limit changes nothing and shows "The description is full."; the next edit
+clears the message. The field stays read only while a save is in progress. Outside
+edit mode, the description shows as formatted text, and clicking it starts editing.
+
 ### Images
 
 Paste an image into a task, project, or epic description, or drop an image file on
@@ -182,7 +193,8 @@ it in the `arc-images` folder beside `arc.db` in the Vera home, and inserts
 bytes with its extension. Accepted types are PNG, JPEG, WebP and GIF; SVG is refused.
 A stored image is at most 1 MiB, and a GIF at most 500 KB. Identical images share one
 file. Arc never deletes stored images, so removing a reference leaves the file in
-place. Preview shows an image at the width of the field.
+place. The editor shows a stored image at the width of the field. The image's
+`![](arc-image:NAME)` text appears while the cursor is on its line.
 
 `vera arc task show` and the `get_task` tool list each image the body references
 under `images`, with the absolute path of its file.

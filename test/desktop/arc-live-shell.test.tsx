@@ -19,6 +19,7 @@ import { sessionRows } from "../../clients/ui/src/protocol/sessions.ts";
 import { ViewEnvContext } from "../../clients/ui/src/views/env.tsx";
 import type { DesktopBridge, DesktopEvent } from "../../clients/ui/src/protocol/bridge.ts";
 import { openArcStore, runArcOperation } from "../../packages/arc/src/index.ts";
+import { editorGlobals, editorView, setEditorText, waitForEditor } from "./editor-dom.ts";
 import type { ArcOperationPorts } from "../../packages/arc/src/index.ts";
 
 let cleanup: (() => Promise<void>) | undefined;
@@ -49,7 +50,7 @@ async function setup(unavailable = false, initiallyConnected = true, pendingStat
     const window = new Window({ url: "https://example.test/" });
     const previous = new Map<string, PropertyDescriptor | undefined>();
     const globals: Record<string, unknown> = {
-        window, document: window.document, navigator: window.navigator,
+        ...editorGlobals(window), window, document: window.document, navigator: window.navigator,
         HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, CustomEvent: window.CustomEvent,
         MouseEvent: window.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true,
         requestAnimationFrame: window.requestAnimationFrame.bind(window),
@@ -923,25 +924,20 @@ test("an unsaved task draft survives a host disconnect and reconnect", async () 
     const ctx = await setup();
     const task = ctx.store.createTask({ title: "Chart the shoals", body: "Original" });
     await ctx.render({ kind: "arcTask", taskId: task.id });
-    expect(ctx.container.querySelector('textarea[aria-label="Task body"]')).toBeNull();
+    expect(editorView(ctx.container, "Task body")).toBeNull();
     const editBody = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent === "Edit description")!;
     await act(async () => editBody.click());
-    const input = ctx.container.querySelector('textarea[aria-label="Task body"]') as HTMLTextAreaElement | null;
-    if (!input) throw new Error("Task body not found");
-    await act(async () => {
-        const setter = Object.getOwnPropertyDescriptor(ctx.window.HTMLTextAreaElement.prototype, "value")?.set;
-        setter?.call(input, "Unsaved draft");
-        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
-    });
+    const input = await waitForEditor(ctx.container, "Task body");
+    await setEditorText(input, "Unsaved draft");
     expect(ctx.container.textContent).toContain("Unsaved changes");
     await act(async () => { ctx.disconnect(); });
     expect(ctx.container.textContent).toContain("The host is not running.");
-    expect(input.closest("[hidden]")).not.toBeNull();
+    expect(input.dom.closest("[hidden]")).not.toBeNull();
     await act(async () => { ctx.connect(); });
     await ctx.settle();
-    expect(ctx.container.querySelector('textarea[aria-label="Task body"]')).toBe(input);
-    expect(input.value).toBe("Unsaved draft");
-    expect(input.closest("[hidden]")).toBeNull();
+    expect(editorView(ctx.container, "Task body")).toBe(input);
+    expect(input.state.doc.toString()).toBe("Unsaved draft");
+    expect(input.dom.closest("[hidden]")).toBeNull();
 });
 
 async function expectEpicDraftSurvives(layout: "list" | "board", mode: "create" | "rename") {
@@ -1016,20 +1012,17 @@ test("body conflict shows one warning and archive protects the draft", async () 
     const ctx = await setup();
     const task = ctx.store.createTask({ title: "Chart the shoals", body: "Original" });
     await ctx.render({ kind: "arcTask", taskId: task.id });
-    expect(ctx.container.querySelector('textarea[aria-label="Task body"]')).toBeNull();
+    expect(editorView(ctx.container, "Task body")).toBeNull();
     const editBody = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent === "Edit description")!;
     await act(async () => editBody.click());
-    const input = ctx.container.querySelector('textarea[aria-label="Task body"]') as HTMLTextAreaElement;
-    await act(async () => {
-        Object.getOwnPropertyDescriptor(ctx.window.HTMLTextAreaElement.prototype, "value")?.set?.call(input, "My draft");
-        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
-    });
+    const input = await waitForEditor(ctx.container, "Task body");
+    await setEditorText(input, "My draft");
     ctx.store.updateTask(task.id, { body: "Changed elsewhere" });
     const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find((item) => item.textContent?.trim() === label)!;
     await act(async () => { button("Save").click(); });
     await ctx.settle();
     expect(ctx.container.querySelectorAll('[role="alert"]')).toHaveLength(1);
-    expect(input.value).toBe("My draft");
+    expect(input.state.doc.toString()).toBe("My draft");
     const trigger = ctx.container.querySelector('button[aria-label="Task menu"]') as HTMLButtonElement;
     const openTaskMenu = async () => {
         await act(async () => { trigger.click(); });
@@ -1050,7 +1043,7 @@ test("body conflict shows one warning and archive protects the draft", async () 
     expect(ctx.store.getTask(task.id)?.archivedAt).toBeNull();
     expect(ctx.container.textContent).toContain("Keep editing");
     await act(async () => { button("Keep editing").click(); });
-    expect(input.value).toBe("My draft");
+    expect(input.state.doc.toString()).toBe("My draft");
     await openTaskMenu();
     await act(async () => { archive().click(); });
     await act(async () => { button("Discard changes").click(); });
@@ -1062,14 +1055,11 @@ test("a failed body conflict reload shows one error and keeps the draft visible"
     const ctx = await setup();
     const task = ctx.store.createTask({ title: "Chart the shoals", body: "Original" });
     await ctx.render({ kind: "arcTask", taskId: task.id });
-    expect(ctx.container.querySelector('textarea[aria-label="Task body"]')).toBeNull();
+    expect(editorView(ctx.container, "Task body")).toBeNull();
     const editBody = Array.from(ctx.container.querySelectorAll("button")).find((button) => button.textContent === "Edit description")!;
     await act(async () => editBody.click());
-    const input = ctx.container.querySelector('textarea[aria-label="Task body"]') as HTMLTextAreaElement;
-    await act(async () => {
-        Object.getOwnPropertyDescriptor(ctx.window.HTMLTextAreaElement.prototype, "value")?.set?.call(input, "My draft");
-        input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }) as unknown as Event);
-    });
+    const input = await waitForEditor(ctx.container, "Task body");
+    await setEditorText(input, "My draft");
     ctx.store.updateTask(task.id, { body: "Changed elsewhere" });
     ctx.source.getTask = async () => { throw new Error("Read unavailable"); };
     const save = Array.from(ctx.container.querySelectorAll("button")).find((item) => item.textContent?.trim() === "Save")!;
@@ -1077,8 +1067,8 @@ test("a failed body conflict reload shows one error and keeps the draft visible"
     await ctx.settle();
     expect(ctx.container.querySelectorAll('[role="alert"]')).toHaveLength(1);
     expect(ctx.container.textContent).toContain("latest version could not be loaded");
-    expect(input.value).toBe("My draft");
-    expect(input.closest("[hidden]")).toBeNull();
+    expect(input.state.doc.toString()).toBe("My draft");
+    expect(input.dom.closest("[hidden]")).toBeNull();
 });
 
 test("task text filters query after typing pauses", async () => {
