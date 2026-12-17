@@ -260,7 +260,7 @@ describe("arc host tool adapter", () => {
         const owner = setup();
         const created = (await call(owner, "create", { title: "Chart", body: "Reef" }, "captain")).value;
         expect(created).toMatchObject({
-            project_name: "Personal",
+            project_name: "General",
             epic_name: null,
             created_session: "captain",
             body_version: 1,

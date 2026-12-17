@@ -317,7 +317,7 @@ test("@core todo due ordering works and project filters are refused", async () =
         const sorted = await invoke(client, ["todo", "list", "--order=due", "--json"]);
         expect(JSON.parse(sorted.stdout).items.map((item: { title: string }) => item.title)).toEqual(["Sooner", "Later"]);
         for (const action of ["list", "count"]) {
-            for (const flags of [["--project", "Personal"], ["--clear-project"], ["--epic", "1"], ["--clear-epic"]]) {
+            for (const flags of [["--project", "General"], ["--clear-project"], ["--epic", "1"], ["--clear-epic"]]) {
                 for (const group of action === "count" ? [[], ["--group-by", "status"]] : [[]]) {
                     const rejected = await invoke(client, ["todo", action, ...group, ...flags]);
                     expect(rejected.code).toBe(1);

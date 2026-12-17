@@ -2,6 +2,7 @@ import { constants, Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { ArcStoreError } from "./errors.ts";
+import { DEFAULT_PROJECT_NAME } from "./default-project.ts";
 import { validateShortName } from "./ids.ts";
 import type { Context } from "./internal.ts";
 
@@ -61,13 +62,13 @@ export function setPlace(context: Context, place: string): void {
         if (!identity || identity.account !== context.account || identity.place !== context.place) {
             throw new ArcStoreError("conflict", "Arc store identity changed");
         }
-        if (db.query("SELECT 1 FROM tasks UNION ALL SELECT 1 FROM projects WHERE name != 'Personal' UNION ALL SELECT 1 FROM epics UNION ALL SELECT 1 FROM aliases LIMIT 1").get()) {
+        if (db.query("SELECT 1 FROM tasks UNION ALL SELECT 1 FROM projects WHERE name != ? UNION ALL SELECT 1 FROM epics UNION ALL SELECT 1 FROM aliases LIMIT 1").get(DEFAULT_PROJECT_NAME)) {
             throw new ArcStoreError("conflict", "Arc store has records or aliases");
         }
         if (place === context.place) return;
         const counter = db.query("UPDATE counters SET place = ? WHERE place = ?").run(place, context.place);
         if (counter.changes !== 1) throw new ArcStoreError("not_found", "Arc store counter is missing");
-        db.query("UPDATE projects SET place = ? WHERE place = ? AND name = 'Personal'").run(place, context.place);
+        db.query("UPDATE projects SET place = ? WHERE place = ? AND name = ?").run(place, context.place, DEFAULT_PROJECT_NAME);
         db.query("UPDATE meta SET place = ? WHERE id = 1").run(place);
     }).immediate();
     context.place = place;

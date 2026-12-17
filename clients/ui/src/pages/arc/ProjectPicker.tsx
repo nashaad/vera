@@ -40,12 +40,12 @@ interface ProjectPickerViewProps {
 export function ProjectPickerView({ state, value, onChange, onBack, onNext, onRetry, disabled, desktop, defaultProject, filter, onAll, all, onlyProjects }: ProjectPickerViewProps) {
     const selectedOutsidePage = value !== null && !state.projects.some((project) => project.key === value.key);
     if (desktop) {
-        const choices = [...(filter ? [{ value: "all", label: "All projects" }] : []), ...(onlyProjects ? [] : [{ value: "", label: filter ? "No project" : defaultProject ? "Default project (Personal)" : "None" }])];
+        const choices = [...(filter ? [{ value: "all", label: "All projects" }] : []), ...(onlyProjects ? [] : [{ value: "", label: filter ? "No project" : defaultProject ? "Default project (General)" : "None" }])];
         if (selectedOutsidePage && value !== null) choices.push({ value: String(value.key), label: value.name });
         choices.push(...state.projects.map((project) => ({ value: String(project.key), label: project.name })));
         return <div className="arc-create-field">
             {!filter && <span>Project</span>}
-            <ArcChoice label="Project" accessibleLabel={onlyProjects ? `Project: ${all ? "All projects" : value?.name ?? ""}` : undefined} title={onlyProjects ? value?.name : undefined} value={all ? "all" : value === null ? "" : String(value.key)} display={all ? onlyProjects ? "All projects" : "Any" : value?.name ?? (filter ? "No project" : defaultProject ? "Personal" : "None")}
+            <ArcChoice label="Project" accessibleLabel={onlyProjects ? `Project: ${all ? "All projects" : value?.name ?? ""}` : undefined} title={onlyProjects ? value?.name : undefined} value={all ? "all" : value === null ? "" : String(value.key)} display={all ? onlyProjects ? "All projects" : "Any" : value?.name ?? (filter ? "No project" : defaultProject ? "General" : "None")}
                 choices={choices} disabled={disabled} placementKey={`${state.cursor}:${state.projects.length}:${state.loading}:${Boolean(state.error)}`}
                 onChange={(key) => {
                     if (key === "all") onAll?.();

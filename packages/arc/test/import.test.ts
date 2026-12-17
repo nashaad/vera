@@ -227,13 +227,13 @@ test("@core unsupported source migrations or records fail without partial import
     db.close();
     const store = openArcStore({ path: target, account: "nash", place: "mbp" });
     expect(() => importArcDatabase(store, source)).toThrow("migrations");
-    expect(store.listProjects({ includeArchived: true }).items.map(project => project.name)).toEqual(["Personal"]);
+    expect(store.listProjects({ includeArchived: true }).items.map(project => project.name)).toEqual(["General"]);
     db = new Database(source);
     db.exec("INSERT INTO counters (name, value) VALUES ('priority_scale', 2)");
     db.exec("UPDATE issues SET priority = 9 WHERE id = 'old-11'");
     db.close();
     expect(() => importArcDatabase(store, source)).toThrow("priority");
-    expect(store.listProjects({ includeArchived: true }).items.map(project => project.name)).toEqual(["Personal"]);
+    expect(store.listProjects({ includeArchived: true }).items.map(project => project.name)).toEqual(["General"]);
     expect(store.listTasks({ includeArchived: true }).items).toHaveLength(0);
     expect(store.createTask({ title: "next" }).number).toBe(1);
     store.close();
@@ -243,7 +243,7 @@ test("@core an alias collision leaves an import atomic", () => {
     const { source, target } = fixture();
     const store = openArcStore({ path: target, account: "nash", place: "old" });
     expect(() => importArcDatabase(store, source)).toThrow();
-    expect(store.listProjects({ includeArchived: true }).items.map(project => project.name)).toEqual(["Personal"]);
+    expect(store.listProjects({ includeArchived: true }).items.map(project => project.name)).toEqual(["General"]);
     expect(store.listTasks({ includeArchived: true }).items).toHaveLength(0);
     expect(store.resolveTaskRef("old-2")).toBeNull();
     expect(store.createTask({ title: "next" }).number).toBe(1);

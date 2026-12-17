@@ -106,7 +106,7 @@ test("@core grouped counts match filtered task and todo pages", () => {
         }
         expect(store.countTasks({ q: "not present" }, "project")).toEqual({ groups: [], nextCursor: null });
         expect(store.countTasks({ project: null }, "project")).toEqual({ groups: [], nextCursor: null });
-        expect(store.countTasks({ project: "Personal" }, "project")).toEqual({ groups: [{ key: store.getProject("Personal")!.key, count: 1, label: "Personal" }], nextCursor: null });
+        expect(store.countTasks({ project: "General" }, "project")).toEqual({ groups: [{ key: store.getProject("General")!.key, count: 1, label: "General" }], nextCursor: null });
         expect(() => store.countTasks({ project: "missing" }, "status")).toThrow("Project not found: missing");
         expect(() => store.countTasks({ parent: "missing" }, "status")).toThrow("Parent task not found: missing");
         expect(() => store.countTasks({}, "wrong" as never)).toThrow("Invalid task grouping");
@@ -131,7 +131,7 @@ test("@core project count labels reflect current names across pages", () => {
         store.createTask({ title: "alpha", project: alpha.key });
         store.createTask({ title: "beta", project: beta.key });
         const first = store.countTasks({ limit: 1 }, "project");
-        expect(first.groups).toEqual([{ key: store.getProject("Personal")!.key, count: 1, label: "Personal" }]);
+        expect(first.groups).toEqual([{ key: store.getProject("General")!.key, count: 1, label: "General" }]);
         const second = store.countTasks({ limit: 1, cursor: first.nextCursor }, "project");
         expect(second.groups).toEqual([{ key: alpha.key, count: 1, label: "Alpha" }]);
         store.updateProject(beta.key, { name: "Renamed" });
@@ -165,7 +165,7 @@ test("@core grouped counts page more than 200 projects and match filtered rows",
         const options: TaskListOptions = { q: "batch", kind: "task" };
         const defaultPage = store.countTasks(options, "project");
         expect(defaultPage.groups).toHaveLength(50);
-        expect(defaultPage.groups[0]).toEqual({ key: store.getProject("Personal")!.key, count: 1, label: "Personal" });
+        expect(defaultPage.groups[0]).toEqual({ key: store.getProject("General")!.key, count: 1, label: "General" });
         expect(defaultPage.nextCursor).not.toBeNull();
         const first = store.countTasks({ ...options, limit: 1000 }, "project");
         expect(first.groups).toHaveLength(200);
@@ -174,8 +174,8 @@ test("@core grouped counts page more than 200 projects and match filtered rows",
         expect(second.groups).toHaveLength(12);
         expect(second.nextCursor).toBeNull();
         const combined = [...first.groups, ...second.groups];
-        expect(combined.map(group => group.key)).toEqual([store.getProject("Personal")!.key, ...projectKeys]);
-        expect(combined.map(group => group.label)).toEqual(["Personal", ...projectKeys.map((_, i) => `Project ${i}`)]);
+        expect(combined.map(group => group.key)).toEqual([store.getProject("General")!.key, ...projectKeys]);
+        expect(combined.map(group => group.label)).toEqual(["General", ...projectKeys.map((_, i) => `Project ${i}`)]);
         const listed: ArcTaskSummary[] = [];
         let cursor: string | null = null;
         do {
@@ -187,7 +187,7 @@ test("@core grouped counts page more than 200 projects and match filtered rows",
         expect(counts(combined)).toEqual(groups(listed, "project"));
         expect(combined.reduce((sum, group) => sum + group.count, 0)).toBe(listed.length);
         const nullOnly = store.countTasks({ ...options, limit: 1 }, "project");
-        expect(nullOnly.groups).toEqual([{ key: store.getProject("Personal")!.key, count: 1, label: "Personal" }]);
+        expect(nullOnly.groups).toEqual([{ key: store.getProject("General")!.key, count: 1, label: "General" }]);
         expect(store.countTasks({ ...options, limit: 1, cursor: nullOnly.nextCursor }, "project").groups[0]?.key)
             .toBe(projectKeys[0]);
     } finally {

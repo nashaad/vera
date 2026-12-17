@@ -1,5 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openArcStore } from "../src/index.ts";
 import { migrate } from "../src/schema.ts";
 import { restoreVersion6Schema } from "./legacy-store-fixture.ts";
 
@@ -41,10 +45,10 @@ describe("Arc schema migration", () => {
         `);
         const indexes = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE tbl_name = 'tasks' AND type IN ('index', 'trigger') ORDER BY name").all();
         migrate(db, "crow", "ship");
-        expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 10 });
+        expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
         expect(db.query("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
         expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
-        expect(db.query("SELECT number, brief, status, target_date, archived_at FROM projects WHERE name = 'Personal'").get()).toEqual({ number: 12, brief: 'keep', status: 'in_progress', target_date: '2030-01-01', archived_at: null });
+        expect(db.query("SELECT number, brief, status, target_date, archived_at FROM projects WHERE name = 'General'").get()).toEqual({ number: 12, brief: 'keep', status: 'in_progress', target_date: '2030-01-01', archived_at: null });
         expect(db.query("SELECT id, project_id, epic_id FROM tasks ORDER BY id").all()).toEqual([
             { id: 1, project_id: 12, epic_id: null }, { id: 2, project_id: 12, epic_id: null },
             { id: 3, project_id: 13, epic_id: null }, { id: 4, project_id: 13, epic_id: null },
@@ -73,21 +77,21 @@ describe("Arc schema migration", () => {
         db.close();
     });
 
-    test("creates Personal on first open and checks identity", () => {
+    test("creates General on first open and checks identity", () => {
         const db = new Database(":memory:");
         migrate(db, "crow", "ship");
-        expect(db.query("SELECT name, status FROM projects").get()).toEqual({ name: 'Personal', status: 'in_progress' });
+        expect(db.query("SELECT name, status FROM projects").get()).toEqual({ name: 'General', status: 'in_progress' });
         expect(() => migrate(db, "other", "ship")).toThrow();
         db.close();
     });
 
-    test("preserves an existing planned Personal and rejects another identity", () => {
+    test("preserves an existing planned built-in project and rejects another identity", () => {
         const db = legacyStore();
         db.exec("INSERT INTO projects (number, place, name, status, created_at, updated_at, archived_at) VALUES (8, 'ship', 'Personal', 'planned', 'a', 'b', 'c')");
         expect(() => migrate(db, "other", "ship")).toThrow();
         expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 6 });
         migrate(db, "crow", "ship");
-        expect(db.query("SELECT number, status, archived_at FROM projects WHERE name = 'Personal'").get()).toEqual({ number: 8, status: 'planned', archived_at: null });
+        expect(db.query("SELECT number, status, archived_at FROM projects WHERE name = 'General'").get()).toEqual({ number: 8, status: 'planned', archived_at: null });
         db.close();
     });
 
@@ -99,6 +103,93 @@ describe("Arc schema migration", () => {
         expect(db.query("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
         expect(db.query("SELECT name FROM sqlite_master WHERE name = 'epics'").get()).toBeNull();
         expect(db.query("SELECT * FROM aliases").all()).toHaveLength(1);
+        db.close();
+    });
+});
+
+describe("built-in project rename (schema v11)", () => {
+    const identity = { account: "nash", place: "mbp" };
+    const dirs: string[] = [];
+
+    afterEach(() => {
+        for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+    });
+
+    function storePath(): string {
+        const dir = mkdtempSync(join(tmpdir(), "arc-general-"));
+        dirs.push(dir);
+        return join(dir, "store.sqlite");
+    }
+
+    // Schema v11 differs from v10 only in the built-in project's name, so a v10 store is a v11 store
+    // with that name set back to Personal and the version rewound.
+    function rewindToVersion10(path: string, extra: string = ""): void {
+        const db = new Database(path);
+        db.exec(`UPDATE projects SET name = 'Personal' WHERE name = 'General'; ${extra} PRAGMA user_version = 10`);
+        db.close();
+    }
+
+    function readProjects(path: string): unknown[] {
+        const db = new Database(path);
+        try {
+            return db.query("SELECT number, name, status, archived_at FROM projects ORDER BY number").all();
+        } finally {
+            db.close();
+        }
+    }
+
+    test("a v10 store renames Personal to General and keeps its number and tasks", () => {
+        const path = storePath();
+        let store = openArcStore({ path, ...identity });
+        const task = store.createTask({ title: "loose" });
+        const key = store.getProject("General")!.key;
+        store.close();
+        rewindToVersion10(path);
+
+        store = openArcStore({ path, ...identity });
+        expect(store.getProject("General")).toMatchObject({ key, name: "General", status: "in_progress", archivedAt: null });
+        expect(store.getProject("Personal")).toBeNull();
+        expect(store.getTask(task.id)?.project).toBe(key);
+        expect(store.createTask({ title: "new" }).project).toBe(key);
+        store.close();
+    });
+
+    test("a v10 store with an archived General adopts it and leaves Personal as an ordinary project", () => {
+        const path = storePath();
+        let store = openArcStore({ path, ...identity });
+        const loose = store.createTask({ title: "loose" });
+        store.close();
+        rewindToVersion10(path, "INSERT INTO projects (place, name, status, created_at, updated_at, archived_at) VALUES ('mbp', 'General', 'completed', 'a', 'b', 'c');");
+
+        store = openArcStore({ path, ...identity });
+        const general = store.getProject("General")!;
+        expect(general).toMatchObject({ name: "General", status: "in_progress", archivedAt: null });
+        const personal = store.getProject("Personal")!;
+        expect(personal.key).not.toBe(general.key);
+        expect(store.getTask(loose.id)?.project).toBe(personal.key);
+        expect(store.createTask({ title: "new" }).project).toBe(general.key);
+        expect(store.updateProject(personal.key, { name: "Renamed" }).name).toBe("Renamed");
+        expect(store.archiveProject(personal.key).archivedAt).not.toBeNull();
+        expect(() => store.updateProject(general.key, { name: "Other" })).toThrow("General cannot be renamed or completed");
+        store.close();
+    });
+
+    test("a fresh store has General and no Personal", () => {
+        const path = storePath();
+        const store = openArcStore({ path, ...identity });
+        expect(store.listProjects({ includeArchived: true }).items.map(project => project.name)).toEqual(["General"]);
+        store.close();
+    });
+
+    test("reopening a migrated v11 store changes nothing", () => {
+        const path = storePath();
+        openArcStore({ path, ...identity }).close();
+        const before = readProjects(path);
+        const store = openArcStore({ path, ...identity });
+        store.close();
+        expect(readProjects(path)).toEqual(before);
+        const db = new Database(path);
+        expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
         db.close();
     });
 });

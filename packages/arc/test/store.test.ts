@@ -102,7 +102,7 @@ test("@core pages filtered lists without duplicates and supports archive and ord
     expect(store.listTasks({ project: "A", parent: parent.id, includeArchived: true, order: "oldest" }).items.map(item => item.id)).toEqual(ids);
     expect(store.listTasks({ project: "A", parent: parent.id, includeArchived: true, order: "newest" }).items.map(item => item.id)).toEqual([...ids].reverse());
     store.archiveProject(project.key);
-    expect(store.listProjects({}).items.map(item => item.name)).toEqual(["Personal"]);
-    expect(store.listProjects({ includeArchived: true }).items.map(item => item.key)).toEqual([project.key, store.getProject("Personal")!.key]);
+    expect(store.listProjects({}).items.map(item => item.name)).toEqual(["General"]);
+    expect(store.listProjects({ includeArchived: true }).items.map(item => item.key)).toEqual([project.key, store.getProject("General")!.key]);
     store.close();
 });

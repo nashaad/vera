@@ -51,10 +51,10 @@ test("@core extended Arc CLI validates filters and kinds over a host socket", as
         }
         expect((await run("todo", "count", "--group-by", "status")).code).toBe(0);
         const epicName = "🦜".repeat(500);
-        const epic = await run("epic", "new", epicName, "--project", "Personal", "--json");
+        const epic = await run("epic", "new", epicName, "--project", "General", "--json");
         expect(epic.code).toBe(0);
         const epicKey = JSON.parse(epic.out).key as number;
-        for (const args of [["epic", "new", `${epicName}🦜`, "--project", "Personal"], ["epic", "edit", String(epicKey), "--name", `${epicName}🦜`]]) {
+        for (const args of [["epic", "new", `${epicName}🦜`, "--project", "General"], ["epic", "edit", String(epicKey), "--name", `${epicName}🦜`]]) {
             const rejected = await run(...args);
             expect(rejected.code).toBe(1);
             expect(rejected.err).toBe("vera arc: epic name exceeds 500 characters.\n");

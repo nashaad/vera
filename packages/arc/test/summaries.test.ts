@@ -49,7 +49,7 @@ test("@core project list briefs preserve Unicode and embedded NULs", () => {
         }
         const page = store.listProjects({ limit: 200 });
         expect(page.items).toHaveLength(briefs.length + 1);
-        expect(page.items.find(project => project.name === "Personal")?.brief).toBe("");
+        expect(page.items.find(project => project.name === "General")?.brief).toBe("");
         for (let i = 0; i < briefs.length; i++) {
             const item = page.items.find(project => project.name === `Project ${i}`)!;
             const chars = Array.from(briefs[i]!);

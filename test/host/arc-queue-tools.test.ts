@@ -122,7 +122,7 @@ test("registered queue listing bounds pages and rejects invalid inputs without w
             ["move", { ref: tasks[0]!.id, direction: "sideways" }],
             ["move", { ref: tasks[0]!.id, direction: "up", project: 0 }],
             ["move", { ref: other.id, direction: "up" }],
-            ["move", { ref: tasks[0]!.id, direction: "up", project: "Personal" }],
+            ["move", { ref: tasks[0]!.id, direction: "up", project: "General" }],
         ];
         for (const [name, input, session] of invalid) {
             const result = await call(name, input, session);

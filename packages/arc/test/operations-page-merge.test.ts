@@ -54,7 +54,7 @@ test("@core operation page filters and new orders use real summary queries", () 
         expect(projects.nextCursor).not.toBeNull();
         const nextProjects = runArcOperation(ports, "list_projects", { options: { order: "target_date", limit: 2, cursor: projects.nextCursor } });
         if (!("items" in nextProjects)) throw new Error("Expected another project page");
-        expect(nextProjects.items.map(item => item.key)).toEqual([store.getProject("Personal")!.key, undatedProject.key]);
+        expect(nextProjects.items.map(item => item.key)).toEqual([store.getProject("General")!.key, undatedProject.key]);
         expect(nextProjects.nextCursor).toBeNull();
     } finally {
         store.close();
