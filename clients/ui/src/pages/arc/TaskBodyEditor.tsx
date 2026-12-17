@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ArcDocument } from "./ArcDocument.tsx";
+import type { ArcFieldHandle } from "./ArcMarkdownField.tsx";
 import { Markdown } from "../../session/Markdown.tsx";
 import { ChevronRightIcon } from "../../components/Icons.tsx";
 import { useArcDesktop } from "./ArcDesktop.tsx";
@@ -31,20 +32,18 @@ export function TaskBodyEditor({ taskId, body, bodyVersion, onSave, onDirtyChang
     const current = useRef(draft);
     const input = useRef<TaskBodySnapshot>({ taskId, body, bodyVersion });
     const [editing, setEditing] = useState(false);
-    const focusEditor = useRef(false);
-    useLayoutEffect(() => {
-        if (editing && focusEditor.current) { textarea.current?.focus(); focusEditor.current = false; }
-    }, [editing]);
+    const [focusOnEdit, setFocusOnEdit] = useState(false);
     const [preview, setPreview] = useState(false);
     const callback = useRef(onDirtyChange);
     const draftCallback = useRef(onDraftChange);
     const mounted = useRef(false);
     const textarea = useRef<HTMLTextAreaElement>(null);
+    const field = useRef<ArcFieldHandle>(null);
     const restoreFocus = useRef(false);
     useLayoutEffect(() => {
         if (!draft.saving && restoreFocus.current) {
             restoreFocus.current = false;
-            textarea.current?.focus();
+            (field.current ?? textarea.current)?.focus();
         }
     }, [draft.saving]);
     callback.current = onDirtyChange;
@@ -116,9 +115,9 @@ export function TaskBodyEditor({ taskId, body, bodyVersion, onSave, onDirtyChang
     const versionAvailable = validTaskBodyVersion(bodyVersion) && validTaskBodyVersion(draft.baseVersion);
     const editable = versionAvailable && onSave !== undefined && !draft.switchedTo;
     const dirty = isTaskBodyDirty(draft);
-    if (desktop && !readOnlyView) return <ArcDocument label="Description" inputLabel="Task body" inputRef={textarea}
+    if (desktop && !readOnlyView) return <ArcDocument label="Description" inputLabel="Task body" inputRef={field} autoFocus={focusOnEdit}
         editing={editing} value={draft.body} disabled={!editable || Boolean(draft.saving)}
-        onEdit={editable ? () => { focusEditor.current = true; setEditing(true); } : undefined}
+        onEdit={editable ? () => { setFocusOnEdit(true); setEditing(true); } : undefined}
         onChange={(value) => update(editTaskBody(current.current, value))}>
         {editing ? <>
             <div className="arc-create-actions">

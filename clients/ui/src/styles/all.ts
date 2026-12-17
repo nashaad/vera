@@ -10,6 +10,7 @@ import "./sidebar-foot.css";
 import "./updates.css";
 import "./sidebar-nav.css";
 import "./pages.css";
+import "@corvines/markdown-editor/styles.css";
 import "./arc.css";
 import "./message-all.css";
 import "./transcript.css";

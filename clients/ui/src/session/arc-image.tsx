@@ -64,7 +64,7 @@ export function ArcImage({ href, alt, fallback }: { readonly href: string; reado
     </>;
 }
 
-async function loadBitmap(loader: ArcImageLoader, name: string): Promise<ImageBitmap | null> {
+export async function loadBitmap(loader: ArcImageLoader, name: string): Promise<ImageBitmap | null> {
     const image = await loader(name);
     if (!image) return null;
     const { bytes, mime } = decodeDataUrl(image.dataUrl);
