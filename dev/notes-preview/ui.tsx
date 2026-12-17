@@ -8,6 +8,8 @@ import {markers,addGutter} from './markers';
 import {adoptsIncoming, applyIncoming, historyBoundary, hunks, incomingTransaction, inspectDraft, preview, rebaseDraft, type Edit} from './incoming';
 import {checkReveal,NOTE_LINK_CHANNEL,NOTE_SHORTCUT_CHANNEL,NotesApi,NotesApiError,type NoteReveal} from '../../extensions/notes/browser/api';
 import {TagsPanel} from './tags';
+import {ModeSwitch} from './mode-switch';
+import {isSaveChord} from './save-shortcut';
 import {TabDocument, type DraftFrame, type TabEditorWindow} from '../../extensions/notes/browser/tab-document';
 import {imageURL as demoImageURL} from './demo-images';
 import {tableReviewMarkers} from './table-review';
@@ -496,7 +498,7 @@ React.useEffect(() => {
             window.parent.postMessage({channel: NOTE_SHORTCUT_CHANNEL, shortcut: 'new-note'}, location.origin);
             return;
         }
-        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        if (isSaveChord(event)) {
             event.preventDefault();
             if (!event.repeat && (!pending || saveRequest.current)) {
                 if (snapshot.conflicts.length) {
@@ -565,7 +567,22 @@ React.useEffect(()=>{
         ? [markers(baseText,snapshot.text,draft,accept),tableReview.of(tableReviewMarkers({base:baseText,saved:snapshot.text,apply:accept}))] : [])});
 },[inline, seen, reviewTick, value, details, pending]);
 const unsaved=!autosave&&dirty;
-return <><header className={desktopPane?"pane":undefined}>{!desktopPane&&"Notes"}<button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>{menu&&<aside>{!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}<button className="autosave-toggle" aria-pressed={autosave} onClick={()=>{setAutosave(!autosave);localStorage.setItem('notes.autosave',autosave?'0':'1');show(false)}}>Save automatically<span aria-hidden="true">{autosave?'On':'Off'}</span></button><button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button><button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button><button onClick={()=>{readMode(false);mode(!source);show(false)}}>{source?'Live preview':'Edit as Markdown'}</button><button className="autosave-toggle" aria-pressed={fullWidth} onClick={()=>{chooseWidth(!fullWidth);show(false)}}>Full width<span aria-hidden="true">{fullWidth?'On':'Off'}</span></button>{(noteId||local)&&<button onClick={openTags}>Tags…</button>}<button onClick={async()=>{setRows(tab ? await tab.history() : local ? [] : await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button></aside>}</header>{tagging&&tagNote&&<TagsPanel api={api} note={tagNote} onClose={()=>setTagging(false)}/>}<main className={fullWidth?'full-width':undefined}>{(notice||unsaved)&&<section role="status" className={notice==='Saved'&&!unsaved&&!snapshot.conflicts.length&&snapshot.headRev===base?'toast passing':'toast'}>{notice}{unsaved&&notice!=='Unsaved changes'&&<> {notice&&' · '}Unsaved changes</>} {(snapshot.conflicts.length>0||snapshot.headRev!==base)&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor ref={editor} flavour={notesFlavor} assets={assets} links={linkSuggestions} onFollowLink={followLink} value={initial} readOnly={(pending&&!saving)||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{if(s===draft)return;draft=s;if(local&&!local.id)frame!.dispatchEvent(new CustomEvent('notes-edit',{detail:s}));const changed=draft!==baseText;setDirty(changed);scheduler.current!.changed(changed);if(!snapshot.conflicts.length&&snapshot.headRev===base)setNotice(changed?'Unsaved changes':'Saved')}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft,imageURL)}}/>}</main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
+const chooseMode=(next:boolean)=>{readMode(false);mode(next);requestAnimationFrame(()=>editor.current?.focus())};
+return <>
+    <header className={desktopPane?"pane":undefined}>
+        {!desktopPane&&"Notes"}
+        <ModeSwitch source={source} onChoose={chooseMode}/>
+        <button aria-label="Note menu" onClick={()=>show(!menu)}>···</button>
+        {menu&&<aside>
+            {!desktopPane&&<label>Theme <select value={theme} onChange={e=>setTheme(e.target.value)}>{BUILTIN_THEME_REGISTRY.map(t=><option key={t.name} value={t.name}>{t.label}</option>)}<option value="system">System</option></select></label>}
+            <button className="autosave-toggle" aria-pressed={autosave} onClick={()=>{setAutosave(!autosave);localStorage.setItem('notes.autosave',autosave?'0':'1');show(false)}}>Save automatically<span aria-hidden="true">{autosave?'On':'Off'}</span></button>
+            <button aria-pressed={inline} onClick={()=>{setInline(!inline);localStorage.setItem("notes.inline",inline?"0":"1");show(false)}}>{inline?"Hide gutter changes":"Show gutter changes"}</button>
+            <button onClick={()=>{readMode(!reading);show(false)}}>{reading?"Resume editing":"Reading view"}</button>
+            <button className="autosave-toggle" aria-pressed={fullWidth} onClick={()=>{chooseWidth(!fullWidth);show(false)}}>Full width<span aria-hidden="true">{fullWidth?'On':'Off'}</span></button>
+            {(noteId||local)&&<button onClick={openTags}>Tags…</button>}
+            <button onClick={async()=>{setRows(tab ? await tab.history() : local ? [] : await fetch('history').then(r=>r.json()));list(true);show(false)}}>History</button>
+        </aside>}
+    </header>{tagging&&tagNote&&<TagsPanel api={api} note={tagNote} onClose={()=>setTagging(false)}/>}<main className={fullWidth?'full-width':undefined}>{(notice||unsaved)&&<section role="status" className={notice==='Saved'&&!unsaved&&!snapshot.conflicts.length&&snapshot.headRev===base?'toast passing':'toast'}>{notice}{unsaved&&notice!=='Unsaved changes'&&<> {notice&&' · '}Unsaved changes</>} {(snapshot.conflicts.length>0||snapshot.headRev!==base)&&<button onClick={()=>inspect(!details)}>View change</button>}</section>}<div hidden={reading}><MarkdownEditor ref={editor} flavour={notesFlavor} assets={assets} links={linkSuggestions} onFollowLink={followLink} value={initial} readOnly={(pending&&!saving)||details} sourceMode={source} onSourceModeChange={mode} extensions={extensions} onChange={s=>{if(s===draft)return;draft=s;if(local&&!local.id)frame!.dispatchEvent(new CustomEvent('notes-edit',{detail:s}));const changed=draft!==baseText;setDirty(changed);scheduler.current!.changed(changed);if(!snapshot.conflicts.length&&snapshot.headRev===base)setNotice(changed?'Unsaved changes':'Saved')}}/></div>{reading&&<article className="reading" dangerouslySetInnerHTML={{__html:renderNote(draft,imageURL)}}/>}</main>{details&&<dialog open><button onClick={()=>inspect(false)}>Close</button><h2>Saved changes</h2><div className="change-list" aria-label="Changes since you opened this revision">{hunks(baseText,snapshot.text).map(group=>{
     const {before,after}=preview(baseText,group);
     const states=group.map(edit=>inspectDraft(baseText,draft,edit));
     const overlap=states.some(r=>r.state==="overlap");

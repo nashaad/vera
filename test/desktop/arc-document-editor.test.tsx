@@ -151,6 +151,64 @@ test("format buttons wrap the selection or prefix its lines", async () => {
     expect(shownValue()).toBe("## - [ ] **one** two\n- [ ] three");
 });
 
+const modeButton = (name: string) => [...container.querySelectorAll<HTMLButtonElement>(".arc-md-mode button")].find((button) => button.textContent === name)!;
+const pressedMode = () => container.querySelector<HTMLButtonElement>('.arc-md-mode button[aria-pressed="true"]')?.textContent;
+
+test("the mode switch shows Formatted pressed and toggles the editor between preview and source", async () => {
+    await act(async () => root.render(<Harness initial={`Top\n${reference(7)}\nEnd`} />));
+    const view = await waitForEditor(container, "Task body");
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(container.querySelector('[role="group"][aria-label="Editor mode"]')).not.toBeNull();
+    expect(pressedMode()).toBe("Formatted");
+    expect(container.querySelector(".cm-arc-image")).not.toBeNull();
+    await act(async () => { modeButton("Markdown").click(); });
+    expect(pressedMode()).toBe("Markdown");
+    expect(container.querySelector(".cm-arc-image")).toBeNull();
+    expect(view.contentDOM.textContent).toContain("arc-image:");
+    await act(async () => { modeButton("Formatted").click(); });
+    expect(pressedMode()).toBe("Formatted");
+});
+
+test("Mod-Alt-s moves the mode switch between Formatted and Markdown", async () => {
+    await act(async () => root.render(<Harness initial="Plain" />));
+    const view = await waitForEditor(container, "Task body");
+    const toggle = async () => {
+        // Mod is Cmd on macOS and Ctrl elsewhere, so the event carries the modifier the platform binds.
+        const mod = process.platform === "darwin" ? { metaKey: true } : { ctrlKey: true };
+        const key = new window.KeyboardEvent("keydown", { key: "s", code: "KeyS", altKey: true, ...mod, bubbles: true, cancelable: true });
+        await act(async () => { view.contentDOM.dispatchEvent(key as unknown as Event); });
+    };
+    await toggle();
+    expect(pressedMode()).toBe("Markdown");
+    await toggle();
+    expect(pressedMode()).toBe("Formatted");
+});
+
+test("the chosen mode stays through Expand and Restore", async () => {
+    await act(async () => root.render(<Harness initial={`Top\n${reference(7)}\nEnd`} />));
+    await waitForEditor(container, "Task body");
+    await act(async () => { modeButton("Markdown").click(); });
+    const sizeButton = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    await act(async () => { sizeButton("Expand to fill").click(); });
+    let view = await waitForEditor(container, "Task body");
+    expect(container.querySelector("dialog.arc-document-expanded")).not.toBeNull();
+    expect(pressedMode()).toBe("Markdown");
+    expect(container.querySelector(".cm-arc-image")).toBeNull();
+    expect(view.contentDOM.textContent).toContain("arc-image:");
+    await act(async () => { sizeButton("Restore editor size").click(); });
+    view = await waitForEditor(container, "Task body");
+    expect(container.querySelector("dialog.arc-document-expanded")).toBeNull();
+    expect(pressedMode()).toBe("Markdown");
+    expect(view.contentDOM.textContent).toContain("arc-image:");
+});
+
+test("the field has no Markdown footer under the editor", async () => {
+    await act(async () => root.render(<Harness initial="Plain" />));
+    await waitForEditor(container, "Task body");
+    expect(container.querySelector(".arc-md-foot")).toBeNull();
+    expect(container.querySelector(".arc-md-surface + div")).toBeNull();
+});
+
 test("a stored image reference is hidden behind its preview until the cursor is on the line", async () => {
     await act(async () => root.render(<Harness initial={`Top\n${reference(7)}\nEnd`} />));
     const view = await waitForEditor(container, "Task body");

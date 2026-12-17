@@ -179,14 +179,17 @@ desktop does not automatically create another session.
 
 ### Description editor
 
-On the desktop, the description of a task, project or epic is edited in the same live
-preview Markdown editor as Notes: headings, lists, checklists, code and links show
-formatted as you type, and Mod-Alt-s switches the field to plain Markdown source and
-back. The Heading, Bold, Italic, Bullet list, Checklist, Code and Link buttons above
-the field format the selection or the current lines. Typing or pasting past the
-length limit changes nothing and shows "The description is full."; the next edit
-clears the message. The field stays read only while a save is in progress. Outside
-edit mode, the description shows as formatted text, and clicking it starts editing.
+On the desktop, a task's description and a project's or epic's Summary are edited in
+the same live preview Markdown editor as Notes: headings, lists, checklists, code and
+links show formatted as you type. The Formatted | Markdown switch at the right end of
+the toolbar shows the field as Markdown source and back, and Mod-Alt-s does the same.
+The field opens on Formatted. A field with an Expand control keeps the chosen side
+when you expand it to fill the window or restore it. The Heading, Bold, Italic, Bullet
+list, Checklist, Code and Link buttons above the field format the selection or the
+current lines. Typing or pasting past the length limit changes nothing and shows "The
+description is full."; the next edit clears the message. The field stays read only
+while a save is in progress. Outside edit mode, the description shows as formatted
+text, and clicking it starts editing.
 
 ### Images
 

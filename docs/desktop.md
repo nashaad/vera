@@ -396,9 +396,10 @@ restart. Notes tabs and the folders left open survive a desktop restart. A
 right-pane Notes tab keeps its own selection while open; a new right-pane tab
 starts empty.
 
-Each note opens in Live preview. From its ··· menu, choose Edit as Markdown
-to edit the same draft as source, or Live preview to switch back. Reading view
-renders the draft. Resume editing returns to the editor. Full width in the same
+Each note opens formatted. The Formatted | Markdown switch beside its ···
+menu edits the same draft as Markdown source and back, and Mod-Alt-s does the
+same. Reading view, in the ··· menu, renders the draft; choosing either side of
+the switch leaves it. Resume editing returns to the editor. Full width in the same
 menu widens the note column to the pane, with 48 px side padding; the narrow
 column is the default. The choice applies to every note and survives a restart.
 The tab follows the desktop theme. In the right pane, Add to context offers the selected text or

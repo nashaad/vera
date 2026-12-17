@@ -22,6 +22,8 @@ interface ArcMarkdownFieldProps {
     disabled?: boolean;
     maxLength?: number;
     autoFocus?: boolean;
+    sourceMode: boolean;
+    onSourceModeChange: (sourceMode: boolean) => void;
     loadImage: ArcImageLoader | null;
     onChange: (value: string) => void;
     onImages: InsertImages;
@@ -35,7 +37,7 @@ export default function ArcMarkdownField(props: ArcMarkdownFieldProps) {
     latest.current = props;
     const imageLoader = useRef<ArcImageLoaderSlot>({ current: props.loadImage });
     imageLoader.current.current = props.loadImage;
-    const [sourceMode, setSourceMode] = useState(false);
+    const sourceMode = props.sourceMode;
     const [images] = useState(() => new Compartment());
     const [extensions] = useState<Extension[]>(() => [
         ViewPlugin.define((editor) => {
@@ -46,11 +48,11 @@ export default function ArcMarkdownField(props: ArcMarkdownFieldProps) {
         placeholderText(props.placeholder),
         maxLengthFilter(() => latest.current.maxLength, () => latest.current.onFull()),
         imageFileHandlers(() => latest.current.onImages),
-        images.of(arcImagePreview(imageLoader.current)),
+        images.of(props.sourceMode ? [] : arcImagePreview(imageLoader.current)),
     ]);
     // Source mode shows the markdown of every line, so the image previews go with the other previews.
     function changeSourceMode(next: boolean) {
-        setSourceMode(next);
+        props.onSourceModeChange(next);
         view.current?.dispatch({ effects: images.reconfigure(next ? [] : arcImagePreview(imageLoader.current)) });
     }
     useLayoutEffect(() => {
@@ -72,6 +74,11 @@ export default function ArcMarkdownField(props: ArcMarkdownFieldProps) {
             else if (props.handleRef) props.handleRef.current = null;
         };
     }, [props.handleRef]);
+    // Switching the view leaves the text alone, so the buttons stay live while the field is disabled.
+    function chooseMode(next: boolean) {
+        if (next !== sourceMode) changeSourceMode(next);
+        view.current?.focus();
+    }
     function format(choice: ArcFormat) {
         const editor = view.current;
         if (!editor) return;
@@ -89,10 +96,14 @@ export default function ArcMarkdownField(props: ArcMarkdownFieldProps) {
                 disabled={props.disabled} onClick={() => format(choice)}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={choice.path} /></svg>
             </button>)}
-        </div></div>
+            </div>
+            <div className="right-seg arc-md-mode" role="group" aria-label="Editor mode">
+                <button type="button" className="right-seg-option" aria-pressed={!sourceMode} data-on={!sourceMode} onClick={() => chooseMode(false)}>Formatted</button>
+                <button type="button" className="right-seg-option" aria-pressed={sourceMode} data-on={sourceMode} onClick={() => chooseMode(true)}>Markdown</button>
+            </div>
+        </div>
         <MarkdownEditor className="arc-md-surface" value={props.value} onChange={props.onChange} extensions={extensions}
             readOnly={props.disabled} sourceMode={sourceMode} onSourceModeChange={changeSourceMode} autoFocus={props.autoFocus} />
-        <div className="arc-md-foot">Markdown</div>
     </>;
 }
 
