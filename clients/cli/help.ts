@@ -35,6 +35,7 @@ export const CLI_COMMANDS: readonly CliCommandHelp[] = [
     { usage: "vera session compact <agent-id>", docs: "session-commands.md", description: "Compact the session's context now and print the result" },
     { usage: "vera session rewind <agent-id> --list | vera session rewind <agent-id> <N|last>", docs: "session-commands.md", description: "List the session's prompts, or remove one prompt and everything after it" },
     { usage: "vera session status <agent-id>", docs: "session-commands.md", description: "Print one line with the session's state" },
+    { usage: "vera session wait <agent-id> [--timeout DURATION]", docs: "session-commands.md", description: "Wait until the session is idle, asks for an answer, or closes" },
     { usage: "vera session list [--workspace DIR]", docs: "session-commands.md", description: "List live sessions: id, state, workspace, name" },
     { usage: "vera doctor", docs: "runtime-and-worktrees.md", description: "Check the resident host, Vera process health, leftover tmux sockets, and providers; stops leftovers after asking; does not stop SDK instances or live tmux servers" },
     { usage: "vera doctor --yes", description: "Stop leftovers without asking first; does not stop SDK instances or live tmux servers" },

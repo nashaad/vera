@@ -2,7 +2,12 @@ import { expect, test } from "bun:test";
 
 import { runCli } from "../clients/cli/main.ts";
 import { renderCommandHelp } from "../clients/cli/help.ts";
-import { formatSessionStatus, runSessionCommand, type SessionCommandDependencies } from "../clients/cli/session-command.ts";
+import { formatSessionStatus, runSessionCommand, sessionHostSockets, type SessionCommandDependencies } from "../clients/cli/session-command.ts";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHostLockfile, HostProtocolMismatchError } from "../src/host/lockfile.ts";
+import { HOST_MIN_COMPATIBLE_PROTOCOL_VERSION, HOST_PROTOCOL_VERSION } from "../src/host/protocol.ts";
 import { AgentAttachError } from "../src/host/attached-client.ts";
 import { AnswerRefusedError } from "../src/host/session-answer-client.ts";
 import { SessionNameError } from "../src/host/session-control-client.ts";
@@ -51,7 +56,11 @@ function fakes(overrides: Partial<SessionCommandDependencies> = {}) {
         },
         status: async (agentId) => {
             record("status", agentId);
-            return { state: "idle", subagentsRunning: 0, backgroundCommands: 0, queuedPrompts: 0 };
+            return { state: "idle", subagentsRunning: 0, backgroundCommands: 0, queuedPrompts: 0, heldPrompts: 0 };
+        },
+        wait: async (agentId, timeoutMs) => {
+            record("wait", { agentId, timeoutMs });
+            return { outcome: "idle", status: { state: "idle", subagentsRunning: 0, backgroundCommands: 0, queuedPrompts: 0, heldPrompts: 0 } };
         },
         compact: async (agentId) => {
             record("compact", agentId);
@@ -201,7 +210,7 @@ test("model sends the library name's provider/model", async () => {
 });
 
 test("status prints the state first and omits unknown facts", () => {
-    expect(formatSessionStatus({ state: "idle", subagentsRunning: 0, backgroundCommands: 0, queuedPrompts: 0 }))
+    expect(formatSessionStatus({ state: "idle", subagentsRunning: 0, backgroundCommands: 0, queuedPrompts: 0, heldPrompts: 0 }))
         .toBe("idle subagents=0 commands=0 queued=0\n");
 });
 
@@ -214,6 +223,7 @@ test("status prints context, spend, counts and the pending request", () => {
         subagentsRunning: 2,
         backgroundCommands: 1,
         queuedPrompts: 3,
+        heldPrompts: 0,
         pending: { requestId: "0123456789abcdef", kind: "approval", summary: "bash {\"cmd\":\"ls\"}" },
     };
     expect(formatSessionStatus(status)).toBe(
@@ -232,6 +242,7 @@ test("status prints one line through the command", async () => {
             subagentsRunning: 0,
             backgroundCommands: 0,
             queuedPrompts: 0,
+            heldPrompts: 0,
             pending: { requestId: "req-question-1", kind: "question", summary: "Which map?\nThe old one" },
         };
     };
@@ -276,6 +287,18 @@ test("start prints the new id even when the host refuses its name, then exits 1"
     expect(await result.code()).toBe(1);
     expect(result.out).toEqual(["agent-new\n"]);
     expect(result.err.join("")).toContain("Session name was rejected");
+});
+
+test("start with a taken name exits 1 and prints no id", async () => {
+    const { deps } = fakes({
+        start: async () => {
+            throw new Error("The live session agent-lookout already has the name lookout. Pick another name.");
+        },
+    });
+    const result = run(["start", "--name", "lookout"], deps);
+    expect(await result.code()).toBe(1);
+    expect(result.out).toEqual([]);
+    expect(result.err.join("")).toContain("agent-lookout already has the name lookout");
 });
 
 test("an unknown session exits 4 with one plain line", async () => {
@@ -368,7 +391,7 @@ test("usage errors exit 2 and print the verb's usage row", async () => {
 test("vera session dispatches through runCli with injected operations", async () => {
     const out: string[] = [];
     const err: string[] = [];
-    const { deps } = fakes({ status: async () => ({ state: "idle", subagentsRunning: 0, backgroundCommands: 0, queuedPrompts: 0 }) });
+    const { deps } = fakes({ status: async () => ({ state: "idle", subagentsRunning: 0, backgroundCommands: 0, queuedPrompts: 0, heldPrompts: 0 }) });
     const code = await runCli(["session", "status", "lookout"], {
         stdout: { write: (text: string) => out.push(text) },
         stderr: { write: (text: string) => err.push(text) },
@@ -525,8 +548,192 @@ test("rewind refusal prints its message to stderr and exits 1", async () => {
 
 test("session help prints the rows for every verb with the manual page", () => {
     const help = renderCommandHelp("session", 200)!;
-    for (const verb of ["start", "send", "answer", "interrupt", "model", "status", "list", "compact", "rewind"]) {
+    for (const verb of ["start", "send", "answer", "interrupt", "model", "status", "wait", "list", "compact", "rewind"]) {
         expect(help).toContain(`vera session ${verb}`);
     }
     expect(help).toContain("session-commands.md");
+});
+
+test("@core session commands do not re-run as the host's release", async () => {
+    const { deps } = fakes();
+    const out: string[] = [];
+    const code = await runCli(["session", "status", AGENT_ID], {
+        stdout: { write: (text: string) => out.push(text) },
+        stderr: { write() {} },
+        dispatchToHostRelease: async () => {
+            throw new Error("session commands must not dispatch");
+        },
+        sessionCommand: deps,
+    });
+    expect(code).toBe(0);
+    expect(out.length).toBe(1);
+});
+
+async function lockedHost(protocolVersion: number) {
+    const directory = await mkdtemp(join(tmpdir(), "vera-session-host-"));
+    const socketPath = join(directory, "host.sock");
+    const startedAt = new Date().toISOString();
+    const lockfile = createHostLockfile({
+        path: join(directory, "host.json"),
+        socketPath,
+        startedAt,
+        buildId: "another-build",
+        inspectSocket: async () => ({
+            pid: process.pid,
+            started_at: startedAt,
+            protocol_version: protocolVersion,
+            minimum_compatible_protocol_version: HOST_MIN_COMPATIBLE_PROTOCOL_VERSION,
+            build_id: "another-build",
+        }),
+    });
+    await lockfile.publish();
+    return { directory, socketPath, lockfile };
+}
+
+test("@core session commands reach a live host of another build in the protocol range", async () => {
+    const host = await lockedHost(HOST_PROTOCOL_VERSION);
+    try {
+        const started: string[] = [];
+        const sockets = sessionHostSockets({
+            lockfile: host.lockfile,
+            startHost: async () => {
+                started.push("start");
+                return "/started.sock";
+            },
+        });
+        expect(await sockets.live()).toBe(host.socketPath);
+        expect(await sockets.start()).toBe(host.socketPath);
+        expect(started).toEqual([]);
+    } finally {
+        await rm(host.directory, { recursive: true, force: true });
+    }
+});
+
+test("@core session commands refuse a host outside the protocol range and name both versions", async () => {
+    const host = await lockedHost(HOST_MIN_COMPATIBLE_PROTOCOL_VERSION - 1);
+    try {
+        const sockets = sessionHostSockets({ lockfile: host.lockfile, startHost: async () => "/started.sock" });
+        const error = await sockets.live().catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(HostProtocolMismatchError);
+        expect(String(error)).toContain(`protocol ${HOST_MIN_COMPATIBLE_PROTOCOL_VERSION - 1}`);
+        expect(String(error)).toContain(`protocol ${HOST_PROTOCOL_VERSION}`);
+    } finally {
+        await rm(host.directory, { recursive: true, force: true });
+    }
+});
+
+test("session start launches a host only when none is live", async () => {
+    const sockets = sessionHostSockets({
+        lockfile: { read: async () => undefined },
+        startHost: async () => "/started.sock",
+    });
+    expect(await sockets.start()).toBe("/started.sock");
+    await expect(sockets.live()).rejects.toThrow("No live Vera host");
+});
+
+test("@core wait prints the status line and exits 0 when the session is idle", async () => {
+    const { deps, calls } = fakes();
+    const result = run(["wait", "lookout"], deps);
+    expect(await result.code()).toBe(0);
+    expect(calls.wait).toEqual([{ agentId: AGENT_ID, timeoutMs: 3_600_000 }]);
+    expect(result.out).toEqual(["idle subagents=0 commands=0 queued=0\n"]);
+    expect(result.err).toEqual([]);
+});
+
+test("wait exits 3 with the status line when a request is open", async () => {
+    const { deps } = fakes({
+        wait: async () => ({
+            outcome: "waiting",
+            status: {
+                state: "waiting",
+                subagentsRunning: 0,
+                backgroundCommands: 0,
+                queuedPrompts: 0,
+                heldPrompts: 0,
+                pending: { requestId: "req-approval-1", kind: "approval", summary: "Write the chart" },
+            },
+        }),
+    });
+    const result = run(["wait", AGENT_ID], deps);
+    expect(await result.code()).toBe(3);
+    expect(result.out).toEqual(["waiting subagents=0 commands=0 queued=0 approval request=req-appr Write the chart\n"]);
+});
+
+test("wait exits 6 with the error on the status line when the last turn failed", async () => {
+    const { deps } = fakes({
+        wait: async () => ({
+            outcome: "failed",
+            status: {
+                state: "idle",
+                subagentsRunning: 0,
+                backgroundCommands: 0,
+                queuedPrompts: 1,
+                heldPrompts: 1,
+                failure: "Provider rate limit\nretry later",
+            },
+        }),
+    });
+    const result = run(["wait", AGENT_ID], deps);
+    expect(await result.code()).toBe(6);
+    expect(result.out).toEqual(["idle subagents=0 commands=0 queued=1 held=1 error=Provider rate limit retry later\n"]);
+});
+
+test("wait exits 4 with a message on stderr when the session is gone", async () => {
+    const { deps } = fakes({ wait: async () => ({ outcome: "gone" }) });
+    const result = run(["wait", "lookout"], deps);
+    expect(await result.code()).toBe(4);
+    expect(result.out).toEqual([]);
+    expect(result.err.join("")).toBe("No live session has the id lookout. Run 'vera session list' to see them.\n");
+});
+
+test("wait exits 5 on timeout and passes --timeout as milliseconds", async () => {
+    const waits: number[] = [];
+    const { deps } = fakes({
+        wait: async (_agentId, timeoutMs) => {
+            waits.push(timeoutMs);
+            return { outcome: "timeout" };
+        },
+    });
+    expect(await run(["wait", AGENT_ID, "--timeout", "90s"], deps).code()).toBe(5);
+    expect(await run(["wait", AGENT_ID, "--timeout", "10m"], deps).code()).toBe(5);
+    expect(await run(["wait", AGENT_ID, "--timeout", "2"], deps).code()).toBe(5);
+    expect(waits).toEqual([90_000, 600_000, 2_000]);
+});
+
+test("wait prints the status line on timeout when the host reports one", async () => {
+    const { deps } = fakes({
+        wait: async () => ({
+            outcome: "timeout",
+            status: { state: "working", subagentsRunning: 1, backgroundCommands: 0, queuedPrompts: 0, heldPrompts: 0 },
+        }),
+    });
+    const result = run(["wait", AGENT_ID, "--timeout", "1h"], deps);
+    expect(await result.code()).toBe(5);
+    expect(result.out).toEqual(["working subagents=1 commands=0 queued=0\n"]);
+});
+
+test("wait rejects durations that are not a positive integer with an optional s, m or h, up to 24 hours", async () => {
+    const { deps, calls } = fakes();
+    for (const value of ["0", "1.5m", "25h", "5d", "-3", "", "10x", "24h1"]) {
+        const result = run(["wait", AGENT_ID, "--timeout", value], deps);
+        expect(await result.code()).toBe(2);
+        expect(result.err.every((line) => line.startsWith("usage: vera session wait"))).toBe(true);
+    }
+    expect(await run(["wait", AGENT_ID, "--timeout", "24h"], deps).code()).toBe(0);
+    expect(calls.wait).toEqual([{ agentId: AGENT_ID, timeoutMs: 86_400_000 }]);
+});
+
+test("an empty session id is a usage error for every verb that takes one", async () => {
+    const { deps, calls } = fakes();
+    for (const args of [["wait", ""], ["status", ""], ["send", "", "Caw"], ["interrupt", ""], ["compact", ""]]) {
+        const result = run(args, deps);
+        expect(await result.code()).toBe(2);
+    }
+    expect(calls.wait).toBeUndefined();
+});
+
+test("wait resolves a session name like status does", async () => {
+    const { deps, calls } = fakes();
+    expect(await run(["wait", "lookout"], deps).code()).toBe(0);
+    expect(calls.wait).toEqual([{ agentId: AGENT_ID, timeoutMs: 3_600_000 }]);
 });

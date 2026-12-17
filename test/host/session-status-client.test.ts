@@ -52,6 +52,7 @@ socketTest("status reads an idle session with no pending item", async () => {
             subagentsRunning: 0,
             backgroundCommands: 0,
             queuedPrompts: 0,
+            heldPrompts: 0,
         });
     });
 });
@@ -105,7 +106,7 @@ socketTest("status reports a waiting approval with its tool and input", async ()
     });
 });
 
-socketTest("status cuts a long question to 200 characters", async () => {
+socketTest("status cuts a long question to 200 characters and marks the cut", async () => {
     await withAgent(async (agent, socketPath) => {
         const question = "Which map? ".repeat(40);
         emit(agent, {
@@ -122,8 +123,27 @@ socketTest("status cuts a long question to 200 characters", async () => {
         expect(status.pending).toEqual({
             requestId: "req-question",
             kind: "question",
-            summary: question.slice(0, 200),
+            summary: `${question.slice(0, 199)}…`,
         });
+    });
+});
+
+socketTest("status counts no held prompts and no failure while a turn runs", async () => {
+    await withAgent(async (agent, socketPath) => {
+        emit(agent, {
+            type: "history",
+            entries: [{ kind: "user", text: "chart a course" }, { kind: "error", outcome: "error", detail: "the reef ate the request" }],
+            seq: 0,
+        });
+        emit(agent, { type: "status", state: "working", seq: 1 });
+        emit(agent, {
+            type: "prompt_queue",
+            queue: { prompts: [{ content: "then find the rum", state: "held" }], draining: false },
+            seq: 2,
+        });
+        const status = await readSessionStatusThroughHost(socketPath, "agent-status");
+        expect(status).toMatchObject({ state: "working", queuedPrompts: 1, heldPrompts: 0 });
+        expect(status.failure).toBeUndefined();
     });
 });
 

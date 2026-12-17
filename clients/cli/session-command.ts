@@ -6,6 +6,7 @@ import { resolveBoundModelRef } from "../../src/model/pool-names.ts";
 import { loadPoolFile } from "../../src/model/pool-file-loader.ts";
 import { CLI_COMMANDS } from "./help.ts";
 import type { RegisteredAgentSummary } from "../../src/host/agent-registry.ts";
+import type { HostLockfile } from "../../src/host/lockfile.ts";
 import { AgentAttachError } from "../../src/host/attached-client.ts";
 import { listAgentPageThroughHost, type ListedAgentsPage } from "../../src/host/agent-list-client.ts";
 import { AnswerRefusedError, answerThroughHost, type SessionAnswer } from "../../src/host/session-answer-client.ts";
@@ -22,6 +23,7 @@ import {
 } from "../../src/host/session-control-client.ts";
 import { readSessionStatusThroughHost, type SessionStatus } from "../../src/host/session-status-client.ts";
 import { compactThroughHost, type CompactResult } from "../../src/host/session-compact-client.ts";
+import { waitForAttentionThroughHost, type AttentionResult } from "../../src/host/session-wait-client.ts";
 import {
     listRewindPointsThroughHost,
     rewindThroughHost,
@@ -29,9 +31,9 @@ import {
     type RewindResult,
 } from "../../src/host/session-rewind-client.ts";
 
-type Verb = "start" | "send" | "answer" | "interrupt" | "model" | "status" | "list" | "compact" | "rewind";
+type Verb = "start" | "send" | "answer" | "interrupt" | "model" | "status" | "wait" | "list" | "compact" | "rewind";
 
-const VERBS: readonly Verb[] = ["start", "send", "answer", "interrupt", "model", "status", "list", "compact", "rewind"];
+const VERBS: readonly Verb[] = ["start", "send", "answer", "interrupt", "model", "status", "wait", "list", "compact", "rewind"];
 
 const VALUE_FLAGS: Record<Verb, readonly string[]> = {
     start: ["--workspace", "--model", "--effort", "--name", "--permission-mode", "--agent"],
@@ -40,6 +42,7 @@ const VALUE_FLAGS: Record<Verb, readonly string[]> = {
     interrupt: ["--queue"],
     model: ["--model", "--effort"],
     status: [],
+    wait: ["--timeout"],
     list: ["--workspace"],
     compact: [],
     rewind: [],
@@ -52,6 +55,9 @@ const SWITCH_FLAGS: Partial<Record<Verb, readonly string[]>> = {
 const QUEUE_ACTIONS: readonly QueueAction[] = ["keep", "send", "clear"];
 const LIST_LIMIT = 500;
 const REWIND_PREVIEW_LENGTH = 200;
+const WAIT_DEFAULT_MS = 3_600_000;
+const WAIT_MAX_MS = 86_400_000;
+const WAIT_UNIT_MS: Readonly<Record<string, number>> = { "": 1_000, s: 1_000, m: 60_000, h: 3_600_000 };
 
 export type RewindRequest = "list" | number | "last";
 
@@ -62,6 +68,7 @@ export interface SessionCommandOperations {
     interrupt(agentId: string, queue: QueueAction): Promise<void>;
     changeModel(agentId: string, change: ModelChange): Promise<void>;
     status(agentId: string): Promise<SessionStatus>;
+    wait(agentId: string, timeoutMs: number): Promise<AttentionResult>;
     compact(agentId: string): Promise<CompactResult>;
     listRewindPoints(agentId: string): Promise<readonly RewindPoint[]>;
     rewind(agentId: string, target: number | "last"): Promise<RewindResult>;
@@ -82,6 +89,24 @@ export interface SessionHostSockets {
     start(): Promise<string>;
 }
 
+export interface SessionHostLookup {
+    readonly lockfile: Pick<HostLockfile, "read">;
+    startHost(): Promise<string>;
+}
+
+// Any host in the protocol range answers session commands, whatever its build; the lockfile read refuses one outside the range.
+export function sessionHostSockets(lookup: SessionHostLookup): SessionHostSockets {
+    const live = async (): Promise<string | undefined> => (await lookup.lockfile.read())?.socket_path;
+    return {
+        live: async () => {
+            const socket = await live();
+            if (socket === undefined) throw new Error("No live Vera host");
+            return socket;
+        },
+        start: async () => await live() ?? lookup.startHost(),
+    };
+}
+
 export interface SessionOutput {
     write(text: string): unknown;
 }
@@ -98,6 +123,7 @@ type SessionCommand =
     | { readonly verb: "interrupt"; readonly agentId: string; readonly queue: QueueAction }
     | { readonly verb: "model"; readonly agentId: string; readonly change: ModelChange }
     | { readonly verb: "status"; readonly agentId: string }
+    | { readonly verb: "wait"; readonly agentId: string; readonly timeoutMs: number }
     | { readonly verb: "list"; readonly workspace?: string }
     | { readonly verb: "compact"; readonly agentId: string }
     | { readonly verb: "rewind"; readonly agentId: string; readonly request: RewindRequest };
@@ -127,8 +153,7 @@ export async function runSessionCommand(
         return 2;
     }
     try {
-        await execute(command, dependencies, output);
-        return 0;
+        return (await execute(command, dependencies, output)) ?? 0;
     } catch (error) {
         errorOutput.write(`${failureMessage(error, command)}\n`);
         return failureCode(error);
@@ -142,6 +167,8 @@ export function formatSessionStatus(status: SessionStatus): string {
     }
     if (status.spendUsd !== undefined) parts.push(`spend=${status.spendUsd.toFixed(4)}`);
     parts.push(`subagents=${status.subagentsRunning}`, `commands=${status.backgroundCommands}`, `queued=${status.queuedPrompts}`);
+    if (status.heldPrompts > 0) parts.push(`held=${status.heldPrompts}`);
+    if (status.failure !== undefined) parts.push(`error=${oneLine(status.failure)}`);
     if (status.pending !== undefined) {
         parts.push(`${status.pending.kind} request=${status.pending.requestId.slice(0, 8)} ${oneLine(status.pending.summary)}`);
     }
@@ -156,6 +183,7 @@ export function residentSessionOperations(host: SessionHostSockets): SessionComm
         interrupt: async (agentId, queue) => interruptThroughHost(await host.live(), agentId, queue),
         changeModel: async (agentId, change) => setSessionModelThroughHost(await host.live(), agentId, change),
         status: async (agentId) => readSessionStatusThroughHost(await host.live(), agentId),
+        wait: async (agentId, timeoutMs) => waitForAttentionThroughHost(() => host.live(), agentId, { timeoutMs }),
         compact: async (agentId) => compactThroughHost(await host.live(), agentId),
         listRewindPoints: async (agentId) => listRewindPointsThroughHost(await host.live(), agentId),
         rewind: async (agentId, target) => rewindThroughHost(await host.live(), agentId, target),
@@ -220,6 +248,17 @@ function readFlags(
     return { positionals, values, switches };
 }
 
+// Accepts a positive integer with an optional s, m or h unit; no unit means seconds.
+function parseWaitTimeout(value: string | undefined): number | undefined {
+    if (value === undefined) return WAIT_DEFAULT_MS;
+    const match = /^([0-9]+)([smh]?)$/.exec(value);
+    if (match === null) return undefined;
+    const count = Number(match[1]);
+    const milliseconds = count * WAIT_UNIT_MS[match[2]!]!;
+    if (!Number.isSafeInteger(milliseconds) || count === 0 || milliseconds > WAIT_MAX_MS) return undefined;
+    return milliseconds;
+}
+
 function parseRewindTarget(value: string | undefined): number | "last" | undefined {
     if (value === "last") return "last";
     if (value === undefined || !/^[0-9]+$/.test(value)) return undefined;
@@ -233,6 +272,8 @@ function parseSessionCommand(args: readonly string[]): SessionCommand | undefine
     const flags = readFlags(args.slice(1), VALUE_FLAGS[verb], SWITCH_FLAGS[verb]);
     if (flags === undefined) return undefined;
     const { positionals, values, switches } = flags;
+    // An empty target would match every session by prefix.
+    if (positionals[0] === "") return undefined;
     switch (verb) {
         case "start": {
             if (positionals.length !== 0) return undefined;
@@ -298,6 +339,12 @@ function parseSessionCommand(args: readonly string[]): SessionCommand | undefine
             if (agentId === undefined || extra !== undefined) return undefined;
             return { verb, agentId };
         }
+        case "wait": {
+            const [agentId, extra] = positionals;
+            const timeoutMs = parseWaitTimeout(values.get("--timeout"));
+            if (agentId === undefined || extra !== undefined || timeoutMs === undefined) return undefined;
+            return { verb, agentId, timeoutMs };
+        }
         case "list": {
             if (positionals.length !== 0) return undefined;
             const workspace = values.get("--workspace");
@@ -328,7 +375,8 @@ function optional<K extends string>(key: K, value: string | undefined): Partial<
     return value === undefined ? {} : { [key]: value } as Record<K, string>;
 }
 
-async function execute(command: SessionCommand, dependencies: SessionCommandDependencies, output: SessionOutput): Promise<void> {
+// Returns the exit code for verbs that report one; every other verb exits 0.
+async function execute(command: SessionCommand, dependencies: SessionCommandDependencies, output: SessionOutput): Promise<number | void> {
     switch (command.verb) {
         case "start":
             try {
@@ -367,12 +415,29 @@ async function execute(command: SessionCommand, dependencies: SessionCommandDepe
             output.write(formatSessionStatus(await dependencies.status(agentId)));
             return;
         }
+        case "wait": {
+            const agentId = await resolveTarget(command.agentId, dependencies);
+            return finishWait(await dependencies.wait(agentId, command.timeoutMs), command.agentId, output);
+        }
         case "compact":
             await compactSession(await resolveTarget(command.agentId, dependencies), dependencies, output);
             return;
         case "rewind":
             await rewindSession(command.agentId, command.request, dependencies, output);
             return;
+    }
+}
+
+function finishWait(result: AttentionResult, typedId: string, output: SessionOutput): number {
+    switch (result.outcome) {
+        case "idle":
+        case "failed":
+        case "waiting":
+        case "timeout":
+            if (result.status !== undefined) output.write(formatSessionStatus(result.status));
+            return { idle: 0, failed: 6, waiting: 3, timeout: 5 }[result.outcome];
+        case "gone":
+            throw new SessionCommandError(`No live session has the id ${typedId}. Run 'vera session list' to see them.`, 4);
     }
 }
 
