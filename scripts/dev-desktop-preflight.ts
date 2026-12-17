@@ -16,7 +16,7 @@ export function trialPreflight(root: string, electronBinary: string | undefined)
         problems.push("The annex page is not built, so no extension page opens. Run: bun run pack:web");
     }
     if (electronBinary === undefined || !existsSync(electronBinary)) {
-        problems.push("The Electron binary is missing. Run: bun install --cwd clients/desktop, then node clients/desktop/node_modules/electron/install.js");
+        problems.push("The Electron binary is missing. Run: bun run worktree:setup");
     }
     for (const extension of includedExtensions()) {
         for (const page of pagesOf(extension.path)) {
