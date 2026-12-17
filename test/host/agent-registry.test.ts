@@ -5097,8 +5097,8 @@ function createRegistry(
 
 function slugIdentityProvider(): SessionIdentityProvider {
     return {
-        mint({ taken }) {
-            const name = mintAgentName(taken);
+        mint({ taken, sessionId }) {
+            const name = mintAgentName(taken, undefined, sessionId);
             return {
                 name,
                 key: agentNameKey(name)!,
@@ -5951,6 +5951,26 @@ test("every session gets a stable identity name the host can resolve", async () 
         expect(registry.agentIdForArcSession(first.id)).toBe(first.id);
         expect(registry.agentIdForArcSession("misty-wren:0000"))
             .toBeUndefined();
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a created agent's name ends with the first four characters of its id", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-name-tail-"));
+    const registry = createRegistry(
+        () => readMarkerScript(),
+        slugIdentityProvider(),
+    );
+
+    try {
+        const agent = await registry.create({
+            id: "fdb3c815-0000-4000-8000-000000000000",
+            workspace: root,
+            sessionPath: join(root, "tail.jsonl"),
+        });
+        expect(registry.arcNameOf(agent.id)).toMatch(/:fdb3$/);
     } finally {
         await registry.close();
         await rm(root, { recursive: true, force: true });

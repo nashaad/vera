@@ -54,10 +54,20 @@ export function agentNameForFilename(name: string): string {
     return name.replaceAll(":", "-");
 }
 
+const PAIR_COUNT = ADJECTIVES.length * NOUNS.length;
+
 export function mintAgentName(
     isTaken: (key: string) => boolean,
     random: (bytes: number) => Buffer = randomBytes,
+    sessionId?: string,
 ): string {
+    const sessionHex = leadingHex4(sessionId);
+    if (sessionHex !== undefined) {
+        const named = mintWithFixedHex4(isTaken, random, sessionHex);
+        if (named !== undefined) {
+            return named;
+        }
+    }
     for (;;) {
         const seed = random(4);
         const adjective = ADJECTIVES[seed[0]! % ADJECTIVES.length]!;
@@ -70,4 +80,35 @@ export function mintAgentName(
             return name;
         }
     }
+}
+
+/** The session's own first four characters, lowercased, when they are hex. */
+function leadingHex4(sessionId: string | undefined): string | undefined {
+    const head = sessionId?.slice(0, 4).toLowerCase();
+    return head !== undefined && HEX4_PATTERN.test(head) ? head : undefined;
+}
+
+/**
+ * Walks every adjective and noun pair under one fixed hex4, starting at the
+ * pair the seed picks. Returns undefined when all of them are taken, so the
+ * caller falls back to a random hex4 instead of looping forever.
+ */
+function mintWithFixedHex4(
+    isTaken: (key: string) => boolean,
+    random: (bytes: number) => Buffer,
+    hex4: string,
+): string | undefined {
+    const seed = random(4);
+    const start = (seed[0]! % ADJECTIVES.length) * NOUNS.length
+        + (seed[1]! % NOUNS.length);
+    for (let step = 0; step < PAIR_COUNT; step += 1) {
+        const pair = (start + step) % PAIR_COUNT;
+        const adjective = ADJECTIVES[Math.floor(pair / NOUNS.length)]!;
+        const noun = NOUNS[pair % NOUNS.length]!;
+        const name = `${adjective}-${noun}:${hex4}`;
+        if (!isTaken(name)) {
+            return name;
+        }
+    }
+    return undefined;
 }

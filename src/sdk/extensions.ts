@@ -126,6 +126,8 @@ export interface SessionIdentity {
 export interface SessionIdentityMintRequest {
     /** True when the key is already reserved and must not be returned. */
     readonly taken: (key: string) => boolean;
+    /** The session being named. The default provider ends the handle with its first four characters. */
+    readonly sessionId: string;
 }
 
 export interface SessionIdentityProvider {

@@ -70,6 +70,30 @@ describe("agent name minting", () => {
         expect(second).not.toBe(first);
         expect(parseAgentName(second)).not.toBeNull();
     });
+
+    test("a session id supplies the handle's hex4", () => {
+        const name = mintAgentName(() => false, undefined, "fdb3c815-0000-4000-8000-000000000000");
+        expect(name.endsWith(":fdb3")).toBe(true);
+    });
+
+    test("an uppercase session id is lowercased into the hex4", () => {
+        const name = mintAgentName(() => false, undefined, "FDB3C815-0000-4000-8000-000000000000");
+        expect(name.endsWith(":fdb3")).toBe(true);
+    });
+
+    test("a session id that is not hex keeps the random hex4", () => {
+        const name = mintAgentName(() => false, fixedThenRandom(), "agent-1");
+        expect(parseAgentName(name)).not.toBeNull();
+        expect(name).toBe(mintAgentName(() => false, fixedThenRandom()));
+    });
+
+    test("when every pair with the session hex is taken, minting still returns", () => {
+        const sessionHex = "fdb3";
+        const isTaken = (key: string) => key.endsWith(`:${sessionHex}`);
+        const name = mintAgentName(isTaken, undefined, "fdb3c815-0000-4000-8000-000000000000");
+        expect(name.endsWith(`:${sessionHex}`)).toBe(false);
+        expect(parseAgentName(name)).not.toBeNull();
+    });
 });
 
 /** Deterministic draws that change every call, to force one collision. */

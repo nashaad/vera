@@ -992,6 +992,7 @@ export async function bindSessionIdentity(reg: AgentRegistry, store: SessionStor
         for (let attempt = 0; attempt < 1_024; attempt += 1) {
             minted = provider.mint({
                 taken: (key) => reg.identityKeyTaken(key),
+                sessionId: store.header.id,
             });
             if (!isSessionIdentity(minted)) {
                 throw new Error(
