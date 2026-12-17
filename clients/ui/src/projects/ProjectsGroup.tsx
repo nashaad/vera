@@ -1,6 +1,7 @@
 import { memo, useCallback, useMemo, useRef, useState, type MouseEvent } from "react";
 
-import { PROJECT_ROW_ICON, PROJECT_ROW_RENAME, projectRowMenu } from "../commands/project-row-menu.ts";
+import { PROJECT_ROW_DELETE, PROJECT_ROW_ICON, PROJECT_ROW_RENAME, projectRowMenu } from "../commands/project-row-menu.ts";
+import { PROJECT_COMMANDS } from "../commands/session-window-commands.ts";
 import { ChevronRightIcon, MoreIcon, PinIcon, PinOffIcon, PlusIcon } from "../components/Icons.tsx";
 import { useRouter } from "../pages/router.tsx";
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
@@ -12,6 +13,7 @@ import { SessionIconPicker } from "../session/SessionIconPicker.tsx";
 import { setSessionTagIcon } from "../state/useSessionTags.ts";
 import type { WorkDetails } from "../state/useWorkDetails.ts";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
+import { useWorkbench } from "../workbench/context.tsx";
 import { RenameProjectDialog } from "./RenameProjectDialog.tsx";
 import { canShowMoreProjects, MAX_PROJECTS, projectListCapped, showMoreProjects, type ProjectsState } from "./store.ts";
 import { projectCoordinator, projectRowFor, projectStatus, projectThread, projectThreads, PROJECT_THREAD_PAGE, type ProjectRowLookup, type ProjectThread } from "./threadRows.ts";
@@ -128,6 +130,7 @@ export function sameProjectRow(prev: ProjectRowProps, next: ProjectRowProps): bo
 
 function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRowProps) {
     const { route } = useRouter();
+    const { run } = useWorkbench();
     const rowRef = useRef<HTMLButtonElement>(null);
     const [menu, setMenu] = useState<{ readonly x: number; readonly y: number }>();
     const [renaming, setRenaming] = useState(false);
@@ -149,6 +152,9 @@ function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRo
     const runMenu = (command: string): void => {
         if (command === PROJECT_ROW_ICON && rowRef.current !== null) onOpenIconPicker(project.id, rowRef.current);
         if (command === PROJECT_ROW_RENAME) setRenaming(true);
+        if (command === PROJECT_ROW_DELETE) {
+            run(PROJECT_COMMANDS.delete, { id: project.id, title: project.title, sessionCount: project.session_count });
+        }
     };
     return (
         <li className="session-item project-item" data-nested="false" data-depth="0" data-last="false">
@@ -163,9 +169,7 @@ function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRo
                     aria-current={active ? "page" : undefined}
                     aria-label={label}
                     title={coordinator === undefined ? `${project.title}, no coordinator` : project.title}
-                    onClick={() => {
-                        if (coordinator !== undefined) props.onOpenProject(project);
-                    }}
+                    onClick={() => props.onOpenProject(project)}
                 >
                     <SessionIcon sessionId={project.id} subagent={false} icon={icon} className="session-row-icon" />
                     <span className="session-name">{project.title}</span>

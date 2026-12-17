@@ -166,6 +166,33 @@ test("@core a thread link opens that thread's chat in the right pane", () => {
     expect(followedProjectThread()).toMatchObject({ coordinatorId: "coordinator-1", threadId: thread.id });
 });
 
+test("@core a project without a coordinator opens its panel and a thread", () => {
+    const snapshot = registry(true);
+    const held = hostFor(HOME, snapshot);
+    const orphan = project({
+        coordinator_count: 0,
+        session_count: 2,
+        sessions: [
+            { id: "thread-1", role: "thread" },
+            { id: "thread-2", role: "thread" },
+        ],
+    });
+    expect(openProject(held.host, orphan, new Map())).toBe(true);
+    expect(projectViewState()?.project.id).toBe("project-1");
+    expect(projectPanelState()).toMatchObject({ coordinatorId: "project-1", panel: "threads" });
+    const opened = resolveLayout(held.state.layout, snapshot);
+    expect(opened.locations.rightPane.visible).toBe(true);
+    expect(opened.panes.center.tabs).toHaveLength(0);
+
+    openProjectThread(held.host, orphan, orphan.sessions![0]!, new Map());
+    const layout = resolveLayout(held.state.layout, snapshot);
+    const open = layout.panes.rightPane.tabs.find((tab) => chatTabs.snapshot().get(tab.id)?.agentId === "thread-1");
+    expect(open).toBeDefined();
+    expect(layout.panes.rightPane.activeTab?.id).toBe(open!.id);
+    expect(followedProjectThread()).toMatchObject({ coordinatorId: "project-1", threadId: "thread-1" });
+    expect(projectPanelState()).toBeUndefined();
+});
+
 test("@core a thread opened from a project-session event before its row exists uses the event's title", () => {
     const snapshot = registry(true);
     const routed = route("coordinator-1", "Crow chart");

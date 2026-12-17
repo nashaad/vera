@@ -301,6 +301,24 @@ test("trash refuses while a child is still working and moves nothing", async () 
     });
 });
 
+test("a forced trash stops a working child and keeps the child's file", async () => {
+    await withRegistry(asyncChildAdapters(300), async (harness) => {
+        const childId = await startParentWithAsyncChild(harness);
+        expect(harness.registry.list().find((agent) => agent.id === childId))
+            .toMatchObject({ status: "working" });
+
+        expect(await harness.registry.trashSession("parent", { force: true }))
+            .toBe("trashed");
+
+        expect(existsSync(join(harness.root, "parent.jsonl"))).toBe(false);
+        expect(existsSync(join(harness.root, `${childId}.jsonl`))).toBe(true);
+        expect(harness.ended.map((payload) => payload.sessionId).sort())
+            .toEqual(["parent", childId].sort());
+        expect(harness.ended.every((payload) => payload.reason === "deleted"))
+            .toBe(true);
+    });
+});
+
 test("trash refuses while a grandchild is working under a finished child", async () => {
     await withRegistry(
         (agentNumber) => agentNumber === 3

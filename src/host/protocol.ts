@@ -552,6 +552,11 @@ export interface AgentContextSyncedResponse {
 export interface TrashSessionRequest {
     readonly type: "trash_session";
     readonly target_agent_id: string;
+    /**
+     * Stops the session and its live descendants first when set. Without it, a
+     * session that is still working is refused with `busy`.
+     */
+    readonly force?: true;
 }
 
 /**
@@ -2085,6 +2090,7 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
         return {
             type: "trash_session",
             target_agent_id: value.target_agent_id,
+            ...(value.force === true ? { force: true as const } : {}),
         };
     }
     if (

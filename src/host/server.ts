@@ -432,6 +432,7 @@ export interface StartHostServerOptions {
     }>;
     readonly trashSession?: (
         targetAgentId: string,
+        force?: boolean,
     ) => Promise<"trashed" | "busy" | "not_found" | "failed">;
     readonly closeAgent?: (
         targetAgentId: string,
@@ -1053,6 +1054,7 @@ function receiveConnection(
     }>,
     trashSession: (
         targetAgentId: string,
+        force?: boolean,
     ) => Promise<"trashed" | "busy" | "not_found" | "failed">,
     closeAgent: (
         targetAgentId: string,
@@ -2742,6 +2744,7 @@ function receiveConnection(
             finished = true;
             void trashSession(
                 request.target_agent_id,
+                request.force === true,
             ).then(
                 (result) => result === "trashed"
                     ? send({

@@ -25,6 +25,7 @@ import type { SavedPins } from "./pins.ts";
 import type { ProjectRequestName, ProjectsResult, StartProjectCoordinatorResult } from "./projects.ts";
 import type { SavedSessionTags, SessionIcon, SessionTagColor } from "./session-tags.ts";
 import type { MoveSessionOutcome } from "./sessionMove.ts";
+import type { TrashSessionResult } from "../../../../src/host/session-trash-client.ts";
 import type { SidebarSettings } from "./sidebarSettings.ts";
 import type { ImportedThemeSummary } from "../theme/imported.ts";
 import type { ThemeChoice } from "../theme/tokens.ts";
@@ -65,6 +66,7 @@ export type DesktopArcResult<N extends DesktopArcOperation> =
     | { readonly ok: false; readonly code: ArcOperationErrorCode | "result_too_large" | "transport"; readonly message: string };
 
 export type { FileLineChange } from "../../../shared/git-wire.ts";
+export type { TrashSessionResult } from "../../../../src/host/session-trash-client.ts";
 
 export type DesktopPhase = "starting" | "waiting" | "attached";
 
@@ -470,6 +472,9 @@ export interface DesktopBridge {
     // The host ends the session's watch connections while it moves, so the page attaches again after "moved".
     moveSession(agentId: string): Promise<MoveSessionOutcome>;
     setSessionArchived(agentId: string, archived: boolean): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: string }>;
+    // Moves the session's files to the system Trash. A session that is still working is refused with
+    // reason "busy" unless force is set, which stops it and its live descendants first.
+    trashSession(agentId: string, force?: boolean): Promise<TrashSessionResult>;
     // Asks the attached host to create a session in an absolute folder, in the approval mode given or the host default.
     // With no folder the host creates a chat, a session that works in a folder of its own.
     // With notesOffer true the session may offer to keep notes; the host fixes that when it creates the session.
