@@ -22,7 +22,7 @@ test("@core newer schema versions are refused without migration", () => {
     store.createTask({ title: "kept" });
     store.close();
     let db = new Database(file);
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 10 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
     db.exec("PRAGMA user_version = 17");
     db.close();
     expect(() => openArcStore({ path: file, account: "nash", place: "mbp" })).toThrow("newer");
@@ -98,7 +98,7 @@ test("@core migration 3 upgrades a version 2 store atomically without changing r
     expect(store.getSavedFilter(saved.id)).toEqual(saved);
     store.close();
     db = new Database(file, { readonly: true });
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 10 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
     expect(db.query("SELECT COUNT(*) AS n FROM legacy_import_sources").get()).toEqual({ n: 0 });
     db.close();
     store = openArcStore({ path: file, account: "nash", place: "mbp" });
@@ -126,7 +126,7 @@ test("@core migration 4 indexes nullable dates and preserves version 3 records a
     expect(store.getProject(project.key)).toEqual(project);
     store.close();
     db = new Database(file, { readonly: true });
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 10 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
     const indexes = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE name IN ('tasks_due_order', 'projects_target_order') ORDER BY name").all();
     expect(indexes.map(row => row.name)).toEqual(["projects_target_order", "tasks_due_order"]);
     const plans = [
@@ -160,7 +160,7 @@ test("@core migration 5 preserves version 4 records and rolls back on identity m
     expect(store.getTask(task.id)).toEqual(task);
     store.close();
     db = new Database(file, { readonly: true });
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 10 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
     expect(db.query("SELECT watermark, record_count, encoded_bytes FROM idempotency_meta").get()).toEqual({
         watermark: 0, record_count: 0, encoded_bytes: 0,
     });
@@ -221,7 +221,7 @@ test("@core projects and todos page independently and include archived records o
         projectKeys.push(...page.items.map(project => project.key));
         projectCursor = page.nextCursor;
     } while (projectCursor);
-    expect(projectKeys).toEqual([store.getProject("Personal")!.key, ...projects.map(project => project.key)]);
+    expect(projectKeys).toEqual([store.getProject("General")!.key, ...projects.map(project => project.key)]);
     let todoCursor: string | null = null;
     const todoIds: string[] = [];
     do {
@@ -245,8 +245,8 @@ test("@core project and parent edits preserve every existing sub-task invariant"
     const other = store.createTask({ title: "other" });
     expect(store.updateTask(root.id, { project: two.key }).project).toBe(two.key);
     expect(store.getTask(child.id)?.project).toBe(two.key);
-    expect(store.updateTask(root.id, { project: null }).project).toBe(store.getProject("Personal")!.key);
-    expect(store.getTask(child.id)?.project).toBe(store.getProject("Personal")!.key);
+    expect(store.updateTask(root.id, { project: null }).project).toBe(store.getProject("General")!.key);
+    expect(store.getTask(child.id)?.project).toBe(store.getProject("General")!.key);
     expect(() => store.updateTask(root.id, { parent: other.id })).toThrow();
     expect(() => store.updateTask(root.id, { parent: root.id })).toThrow();
     expect(store.updateTask(root.id, { project: two.key }).project).toBe(two.key);

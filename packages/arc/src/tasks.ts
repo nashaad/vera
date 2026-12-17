@@ -1,6 +1,7 @@
 import type { SQLQueryBindings } from "bun:sqlite";
 import { writeAuthor } from "./author.ts";
 import { appendEvent } from "./events.ts";
+import { DEFAULT_PROJECT_NAME } from "./default-project.ts";
 import { ArcStoreError } from "./errors.ts";
 import { requireEpic } from "./epics.ts";
 import { checkFieldCap } from "./field-caps.ts";
@@ -142,7 +143,7 @@ function fields(context: Context, kind: TaskKind, input: TaskInput, currentKey: 
             throw new ArcStoreError("invalid_request", "A task with sub-tasks cannot have a parent");
         }
     } else if (kind === "task") {
-        project ??= requireProject(context, "Personal").key;
+        project ??= requireProject(context, DEFAULT_PROJECT_NAME).key;
         if (input.epic != null) {
             const selected = requireEpic(context, input.epic);
             if (changes.epic !== undefined) project = selected.project;

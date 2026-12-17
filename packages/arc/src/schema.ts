@@ -1,9 +1,10 @@
 import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
+import { DEFAULT_PROJECT_NAME } from "./default-project.ts";
 import { ArcStoreError } from "./errors.ts";
 import { rebuildImageRefs } from "./image-refs.ts";
 
-export const VERSION = 10;
+export const VERSION = 11;
 
 const MIGRATION_1 = `
 CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK (id = 1), account TEXT NOT NULL, place TEXT NOT NULL);
@@ -284,6 +285,18 @@ function migrateEpics(db: Database, place: string): void {
     if (db.query("PRAGMA foreign_key_check").get()) throw new ArcStoreError("conflict", "Arc migration found invalid foreign keys");
 }
 
+export function renameDefaultProject(db: Database, place: string): void {
+    const now = new Date().toISOString();
+    const general = db.query<{ number: number }, [string, string]>("SELECT number FROM projects WHERE place = ? AND name = ?").get(place, DEFAULT_PROJECT_NAME);
+    if (general) {
+        db.query(`UPDATE projects SET archived_at = NULL, updated_at = ?,
+            status = CASE WHEN status = 'completed' THEN 'in_progress' ELSE status END
+            WHERE place = ? AND name = ?`).run(now, place, DEFAULT_PROJECT_NAME);
+        return;
+    }
+    db.query("UPDATE projects SET name = ?, updated_at = ? WHERE place = ? AND name = 'Personal'").run(DEFAULT_PROJECT_NAME, now, place);
+}
+
 export function validIncarnation(value: unknown): value is string {
     return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 }
@@ -357,6 +370,10 @@ export function migrate(db: Database, account: string, place: string, expectedIn
             db.exec(MIGRATION_10);
             rebuildImageRefs(db, new Date().toISOString());
             db.exec("PRAGMA user_version = 10");
+        }
+        if (version < 11) {
+            renameDefaultProject(db, place);
+            db.exec("PRAGMA user_version = 11");
         }
         return incarnation;
         }).immediate();

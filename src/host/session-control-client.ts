@@ -4,6 +4,7 @@ import type { AgentUpdate, SessionNameReplyUpdate } from "../engine/protocol.ts"
 import type { ModelSettingsPatch } from "../engine/model-settings.ts";
 import { splitModelId } from "../model/pool-file.ts";
 import type { AttachedAgentClient } from "./attached-client.ts";
+import { listAgentPageThroughHost } from "./agent-list-client.ts";
 import { createAgentThroughHost } from "./agent-start-client.ts";
 import { attachSettled, receiveWithin, release, withinHostWait } from "./session-attach.ts";
 
@@ -27,6 +28,7 @@ export interface StartSessionOptions {
 }
 
 export async function startSessionThroughHost(socketPath: string, options: StartSessionOptions): Promise<string> {
+    if (options.name !== undefined) await refuseTakenTitle(socketPath, options.name.trim());
     const ready = await createAgentThroughHost(
         socketPath,
         options.workspace,
@@ -55,6 +57,17 @@ export async function startSessionThroughHost(socketPath: string, options: Start
     return ready.id;
 }
 
+// Commands find a session by its title, so a second live session with the same title could not be reached by it.
+async function refuseTakenTitle(socketPath: string, title: string): Promise<void> {
+    let cursor: string | undefined;
+    do {
+        const page = await listAgentPageThroughHost(socketPath, { live: true, ...(cursor === undefined ? {} : { cursor }) });
+        const holder = page.agents.find((agent) => agent.title === title);
+        if (holder !== undefined) throw new Error(`The live session ${holder.id} already has the name ${title}. Pick another name.`);
+        cursor = page.nextCursor;
+    } while (cursor !== undefined);
+}
+
 export type SendOutcome = "started" | "queued";
 
 export async function sendPromptThroughHost(socketPath: string, agentId: string, text: string): Promise<SendOutcome> {
@@ -78,6 +91,7 @@ export async function interruptThroughHost(socketPath: string, agentId: string, 
         await session.client.send({ type: "abort" });
         if (queue === "send") {
             await session.client.send({ type: "release_queued_prompts", mode: "all" });
+            if ((session.queue?.prompts.length ?? 0) > 0) await awaitNothingHeld(session.client);
         } else if (queue === "clear") {
             // The host withdraws the newest held prompt on each command and ignores the id for targeting.
             const held = session.queue?.prompts.filter((prompt) => prompt.state === "held").length ?? 0;
@@ -128,6 +142,16 @@ function parseModelPatch(model: string): Pick<ModelSettingsPatch, "provider" | "
 
 function isSessionNameReply(update: AgentUpdate): update is SessionNameReplyUpdate {
     return update.type === "session_name" || update.type === "session_name_rejected";
+}
+
+// A wait that reads the queue before the release lands would see held prompts and report idle.
+async function awaitNothingHeld(client: AttachedAgentClient): Promise<void> {
+    const deadline = Date.now() + REPLY_WAIT_MS;
+    for (;;) {
+        const update = await receiveWithin(client, deadline - Date.now());
+        if (update === undefined) return;
+        if (update.type === "prompt_queue" && update.queue.prompts.every((prompt) => prompt.state !== "held")) return;
+    }
 }
 
 async function awaitReply<T extends AgentUpdate>(

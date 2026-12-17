@@ -17,11 +17,15 @@ project. A task belongs to a project and can also belong to one epic. A sub-task
 is a task under another task, one level deep; it inherits its parent's project
 and epic. A todo is a one-line item outside projects.
 
-Every store has a Personal project. Tasks created without a project go there;
-Personal cannot be renamed, completed or archived. When the store is migrated,
-projectless top-level tasks move to Personal and every sub-task moves to its
-parent's project. An existing project named Personal is adopted, restored if
-archived and moved to in progress if completed.
+Every store has a General project. Tasks created without a project go there;
+General cannot be renamed, completed or archived. When the store is migrated,
+projectless top-level tasks move to General and every sub-task moves to its
+parent's project. Stores made before General had a built-in project named
+Personal; migration renames it to General with its tasks. If the store already
+has a project named General, that project is adopted instead, restored if
+archived and moved to in progress if completed, and Personal stays as an
+ordinary project with its tasks.
+Importing an export from an older store applies the same rename.
 
 ## Sessions
 
@@ -35,7 +39,7 @@ session's scratch checklist. An agent's tool restrictions still apply. `vera -p`
 and in-process `Vera.create()` do not provide these tools.
 
 Task lists return the most recently updated tasks first. A new top-level task
-without an explicit project or epic belongs to Personal; new tasks start as
+without an explicit project or epic belongs to General; new tasks start as
 `draft` and `publish` makes them `ready`. Priority 1 is highest, 5 is lowest,
 and 0 means no priority. Tool replies are JSON with snake_case fields, such as
 `short_id`, `project_name` and `body_version`. If a body version is stale,
@@ -98,7 +102,7 @@ if Show archived is off, focus moves to the next epic, or the previous epic if
 there is no next one, or New epic if none remain. With Show archived on, focus
 returns to the archived row if it remains on the current page, otherwise to
 New epic. After an unarchive, focus moves to the epic's first
-control. Personal has no project rename, complete or archive controls. Task
+control. General has no project rename, complete or archive controls. Task
 board cards show the title above their metadata. Task list rows and board cards
 outside a status group show the status as text beside
 its marker. Back and Next are hidden when a task list or board column has only
@@ -204,7 +208,7 @@ under `images`, with the absolute path of its file.
 ### Queue
 
 Open Queue in the Tasks navigation to see the single queue across all projects,
-including Personal. Add a task from its task page. In Queue, open a task, remove
+including General. Add a task from its task page. In Queue, open a task, remove
 it, move it up or down, or drag it by its six-dot grip and drop it on the upper
 or lower half of another row. The whole row follows the pointer as the drag
 image. The grip is not a keyboard stop; use the move buttons from the keyboard.
@@ -451,7 +455,7 @@ The place starts from the device model: MacBook Pro is `mbp`, MacBook Air is
 `mba`, Mac mini is `mini`, Mac Studio is `studio`, and iMac is `imac`. For
 another device, the first word of its name is normalized to form the place.
 
-Before the store contains any task, todo, epic, project other than Personal, or alias, choose a different
+Before the store contains any task, todo, epic, project other than General, or alias, choose a different
 place with `vera arc place set <name>`. A place name starts with a lowercase
 letter and contains at most 16 lowercase letters or digits. Once any of those
 records exists, the place cannot be changed.
@@ -470,8 +474,8 @@ store, without writing to the source or creating source sidecars. If Vera detect
 a change to the database or write-ahead log while copying, it refuses the import;
 retry with a consistent snapshot. The staged files are removed after import.
 Work issues become tasks and todo issues become todos. Projectless tasks go to
-Personal; todos remain outside projects. A source project with the exact name
-of an existing project, including Personal, uses that project. Old task IDs
+General; todos remain outside projects. A source project with the exact name
+of an existing project, including General, uses that project. Old task IDs
 remain aliases. Dependencies, supported board entries as comments, eligible
 body history and mappable saved filters also import. Filters with unsupported
 paths or criteria are skipped; mappable todo filters and issue filters without

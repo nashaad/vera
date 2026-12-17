@@ -70,7 +70,7 @@ test("@core missing source tables fail at their reads and roll back the import",
             db.exec(`DROP TABLE ${table}`);
             expectError(() => importArcDatabase(store, source), "invalid_request", `${source} is not an Arc database this version can import.`);
             expect(store.listTasks().items).toHaveLength(0);
-            expect(store.listProjects().items.map(project => project.name)).toEqual(["Personal"]);
+            expect(store.listProjects().items.map(project => project.name)).toEqual(["General"]);
         } finally { db.close(); store.close(); }
     }
 });
@@ -99,7 +99,7 @@ test("@core an alias colliding with a local task ID is a conflict and rolls back
     try {
         expectError(() => importArcDatabase(store, source), "conflict", "Source task mbp-2 collides with local task nash/mbp/2");
         expect(store.listTasks().items).toHaveLength(0);
-        expect(store.listProjects().items.map(project => project.name)).toEqual(["Personal"]);
+        expect(store.listProjects().items.map(project => project.name)).toEqual(["General"]);
     } finally { db.close(); store.close(); }
 });
 
@@ -109,7 +109,7 @@ test("@core invalid legacy data identifies the task and rolls back", () => {
     try {
         expectError(() => importArcDatabase(store, source), "invalid_request", "9 (old-2)");
         expect(store.listTasks().items).toHaveLength(0);
-        expect(store.listProjects().items.map(project => project.name)).toEqual(["Personal"]);
+        expect(store.listProjects().items.map(project => project.name)).toEqual(["General"]);
     } finally { db.close(); store.close(); }
 });
 
@@ -120,7 +120,7 @@ test("@core invalid update and due dates identify the task and roll back", () =>
             db.query(`UPDATE issues SET ${field} = ? WHERE id = 'old-2'`).run("bad-date");
             expectError(() => importArcDatabase(store, source), "invalid_request", `Invalid task ${label} (old-2): bad-date`);
             expect(store.listTasks().items).toHaveLength(0);
-            expect(store.listProjects().items.map(project => project.name)).toEqual(["Personal"]);
+            expect(store.listProjects().items.map(project => project.name)).toEqual(["General"]);
             db.query(`UPDATE issues SET ${field} = ? WHERE id = 'old-2'`).run("2024-01-02");
             expect(importArcDatabase(store, source).tasks.imported).toBe(2);
         } finally { db.close(); store.close(); }
@@ -133,7 +133,7 @@ test("@core legacy field caps report the record and roll back", () => {
     try {
         expectError(() => importArcDatabase(store, source), "too_large", "Legacy record old-2: title exceeds 500");
         expect(store.listTasks().items).toHaveLength(0);
-        expect(store.listProjects().items.map(project => project.name)).toEqual(["Personal"]);
+        expect(store.listProjects().items.map(project => project.name)).toEqual(["General"]);
     } finally { db.close(); store.close(); }
 });
 
@@ -157,7 +157,7 @@ test("@core import skip reason limits report too_large and roll back", () => {
         for (let index = 0; index < 201; index++) insert.run(`kind-${index}`);
         expectError(() => importArcDatabase(store, source), "too_large", "Too many import skip reasons");
         expect(store.listTasks().items).toHaveLength(0);
-        expect(store.listProjects().items.map(project => project.name)).toEqual(["Personal"]);
+        expect(store.listProjects().items.map(project => project.name)).toEqual(["General"]);
     } finally { db.close(); store.close(); }
 });
 
@@ -182,7 +182,7 @@ test("@core unreadable source database and WAL leave the destination unchanged",
             try {
                 expectError(() => importArcDatabase(store, source), "invalid_request", `Cannot read Arc source: ${path}`);
                 expect(store.listTasks().items).toHaveLength(0);
-                expect(store.listProjects().items.map(project => project.name)).toEqual(["Personal"]);
+                expect(store.listProjects().items.map(project => project.name)).toEqual(["General"]);
             } finally {
                 chmodSync(path, 0o600);
             }

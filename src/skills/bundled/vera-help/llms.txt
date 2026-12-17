@@ -140,7 +140,7 @@ An asynchronous subagent's Arc work is recorded under its own session, and a syn
 Sessions can filter tasks by epic, assign or clear an epic on a task, and mark a task as needing breakdown or make it ready again.
 Use `vera arc epic` to manage epics within projects and inspect their progress; `vera arc epic unarchive REF` restores an archived epic and `vera arc epic edit REF --status in_progress` reopens a completed epic.
 Use `--epic` with `vera arc task` to assign or filter tasks by epic.
-Tasks without a chosen project go to Personal, which cannot be renamed, completed or archived.
+Tasks without a chosen project go to General, which cannot be renamed, completed or archived. Migration renames the built-in Personal project of older stores to General.
 A sub-task always shares its parent's project and inherits its parent's epic.
 Giving a task a parent moves it to the parent's project and removes its own epic.
 To change a sub-task's project, move its parent or first make the sub-task top-level.
@@ -158,7 +158,7 @@ On a desktop Arc task page, use Session to start a linked session on This Mac or
 Filter desktop tasks by comment kind or for tasks you created.
 Desktop task lists and boards outside a status group show status as text; desktop Arc choice menus support keyboard navigation.
 Desktop board headings bring fitting columns fully into view and load cards on focus. New task focuses Title and New project focuses Name. Escape closes the Save filter form or unsaved-task warning; the warning keeps Tab inside it.
-Use `vera arc status` to see the store status, `vera arc place` to see the account and place, and `vera arc place set <name>` to set the place before the store has items other than Personal or aliases. If a previously created store file is missing, Arc creates an empty store and warns in the CLI and desktop; status keeps the replacement time.
+Use `vera arc status` to see the store status, `vera arc place` to see the account and place, and `vera arc place set <name>` to set the place before the store has items other than General or aliases. If a previously created store file is missing, Arc creates an empty store and warns in the CLI and desktop; status keeps the replacement time.
 Task and todo `--due-at` accepts local dates and times, ISO date-times and relative dates, and `--clear-due-at` removes a due date.
 Arc value flags also accept `--flag=value`, and `--` marks the start of positional text.
 Plain Arc output escapes control characters; `--json` keeps the original values.
@@ -273,7 +273,10 @@ A program can drive one Vera session over standard input and output with `vera s
 `vera stdio --turn-deadline`, `--max-tool-calls` and `--max-spend` set work limits on a new session, counting its subagents, and a session that reaches one refuses later prompts (`docs/programmatic-use.md`).
 A prompt sent through `vera stdio` can carry a JSON Schema, and the turn's result then has the parsed output or says what did not fit (`docs/programmatic-use.md`).
 `vera stdio --home` uses only the home it names, with no fallback to another home (`docs/programmatic-use.md`).
-`vera session start`, `send`, `answer`, `interrupt`, `model`, `compact`, `rewind`, `status` and `list` drive a live session one command at a time, each printing one short answer and exiting while the session keeps running in the host (`docs/session-commands.md`).
+`vera session start`, `send`, `answer`, `interrupt`, `model`, `compact`, `rewind`, `status`, `wait` and `list` drive a live session one command at a time, each printing one short answer and exiting while the session keeps running in the host (`docs/session-commands.md`).
+`vera session wait` blocks until a session is idle, ends a turn in an error, asks for an answer, or closes, and exits with a code for each (`docs/session-commands.md`).
+`vera close` ends a session, and `vera export <agent-id> --last-reply` prints its last reply (`docs/session-commands.md`).
+The TypeScript and Python SDKs connect to the resident host to start a session, send it prompts, read its status and wait until it needs attention (`docs/programmatic-use.md`, `docs/python-agents.md`).
 Every client receives the latest page of a conversation when it attaches and asks for older pages as it needs them; a client that falls far behind is disconnected and reattaches. Manual: `docs/programmatic-use.md`.
 Finished tool results saved before a crash remain in the transcript.
 The terminal and desktop show a command's non-zero exit code in its tool activity; the terminal marks a bash call that errors without an exit code as failed. Manual: `docs/sessions.md` and `docs/desktop.md`.

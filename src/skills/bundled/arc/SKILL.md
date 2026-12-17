@@ -37,7 +37,7 @@ check before retrying.
    Check both what the task waits on and what it unblocks.
 4. New tasks stay `draft`. Publish, set a priority, or create a project or epic
    only when the user asks. A task with no chosen project or epic goes to
-   Personal. Priority 1 is highest, 5 lowest and 0 means none.
+   General. Priority 1 is highest, 5 lowest and 0 means none.
 5. Report the task's short ID.
 
 ### Body template

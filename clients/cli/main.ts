@@ -151,7 +151,13 @@ import { renderCliHelp, renderCliUsage, renderCommandHelp, renderHelpRedirect } 
 import { runRulesCli } from "./rules.ts";
 import { runScheduleCli } from "./schedule.ts";
 import { runArcCli } from "./arc.ts";
-import { runSessionCommand, sessionCommandDependencies, type SessionCommandDependencies, type SessionHostSockets } from "./session-command.ts";
+import {
+    runSessionCommand,
+    sessionCommandDependencies,
+    sessionHostSockets as sessionHostSocketsFor,
+    type SessionCommandDependencies,
+    type SessionHostSockets,
+} from "./session-command.ts";
 import type { ArcHostClient } from "../../src/host/arc-client.ts";
 import type { ScheduleOperation } from "../../src/scheduler/types.ts";
 import { runScheduleOperationThroughHost } from "../../src/host/schedule-client.ts";
@@ -559,7 +565,8 @@ export async function runCli(
     const unusableHome = hostHomeProblem();
     if (unusableHome !== undefined) throw unusableHome;
     let dispatchedHost: VerifiedHostLock | undefined;
-    const dispatched = await (dependencies.dispatchToHostRelease
+    // Session commands talk to any host in the protocol range, so they never re-run as the host's release.
+    const dispatched = args[0] === "session" ? undefined : await (dependencies.dispatchToHostRelease
         ?? ((argv: readonly string[]) => dispatchToHostRelease({
             argv,
             lockfile: dependencies.hostLockfile,
@@ -2041,18 +2048,14 @@ async function closeLiveAgent(agentId: string): Promise<CloseAgentResult> {
 }
 
 function sessionHostSockets(launch: CliHostLaunch): SessionHostSockets {
-    return {
-        live: async () => {
-            const host = await readPairedLiveHost();
-            if (host === undefined) throw new Error("No live Vera host");
-            return host.socket_path;
-        },
-        start: async () => {
+    return sessionHostSocketsFor({
+        lockfile: launch.lockfile ?? createHostLockfile(),
+        startHost: async () => {
             const { findOrStartResidentHost } = await import("../host/launch.ts");
             const host = await findOrStartResidentHost({ ...launch, requester: cliHostRequester("session start") });
             return host.socket_path;
         },
-    };
+    });
 }
 
 async function readPairedLiveHost(): Promise<HostLockRecord | undefined> {

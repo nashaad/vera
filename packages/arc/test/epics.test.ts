@@ -9,16 +9,16 @@ function store() {
     return openArcStore({ path: ":memory:", account: "nash", place: "mbp" });
 }
 
-test("Personal is protected and does not prevent setting a place", () => {
+test("General is protected and does not prevent setting a place", () => {
     const arc = store();
-    const personal = arc.getProject("Personal")!;
+    const personal = arc.getProject("General")!;
     expect(personal.status).toBe("in_progress");
     expect(() => arc.updateProject(personal.key, { name: "Other" })).toThrow();
     expect(() => arc.updateProject(personal.key, { status: "completed" })).toThrow();
     expect(() => arc.archiveProject(personal.key)).toThrow();
     expect(arc.updateProject(personal.key, { brief: "private", targetDate: "2026-12-01" }).brief).toBe("private");
     arc.setPlace("laptop");
-    expect(arc.getProject("Personal")?.place).toBe("laptop");
+    expect(arc.getProject("General")?.place).toBe("laptop");
     expect(arc.createTask({ title: "default" }).project).toBe(personal.key);
     expect(arc.createTodo({ title: "todo" }).project).toBeNull();
     expect(() => arc.setPlace("other")).toThrow();
