@@ -108,7 +108,7 @@ let electron: string;
 try {
     electron = createRequire(join(root, "clients", "desktop", "package.json"))("electron") as string;
 } catch {
-    console.error("Electron is not installed. Run: bun install --cwd clients/desktop");
+    console.error("Electron is not installed. Run: bun run worktree:setup");
     process.exit(1);
 }
 

@@ -2857,11 +2857,12 @@ server; `--base-url` needs `--out`.
 ## Development
 
 ```
-bun install --cwd clients/desktop
+bun run worktree:setup
 bun run dev:desktop
 ```
 
-`dev:desktop` builds the app, prepares the worktree's development home, and
+`worktree:setup` installs the root and desktop dependencies and unpacks the Electron
+app. `dev:desktop` builds the app, prepares the worktree's development home, and
 launches Electron with the worktree CLI. It reuses the `dev:tui` home, so the
 terminal UI and desktop can attach to the same trial host at the same time.
 

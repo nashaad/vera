@@ -1,13 +1,16 @@
 #!/usr/bin/env bun
 
-// A root install does not cover clients/desktop, whose own package holds the
-// Electron types the desktop source and its tests are typechecked against.
+// A root install does not cover clients/desktop, whose own package holds
+// Electron: its types for the typecheck and its app for trials.
 
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-const ELECTRON_PACKAGE = join("clients", "desktop", "node_modules", "electron", "package.json");
+const ELECTRON_DIRECTORY = join("clients", "desktop", "node_modules", "electron");
+const ELECTRON_PACKAGE = join(ELECTRON_DIRECTORY, "package.json");
+// Electron's install script writes path.txt, the app's executable inside dist, after it has unpacked the app.
+const ELECTRON_PATH_FILE = join(ELECTRON_DIRECTORY, "path.txt");
 
 export interface WorktreeSetupStep {
     readonly description: string;
@@ -16,29 +19,39 @@ export interface WorktreeSetupStep {
     readonly args: readonly string[];
 }
 
-export function desktopDependenciesInstalled(
-    root: string,
-    exists: (path: string) => boolean = existsSync,
-): boolean {
-    return exists(join(root, ELECTRON_PACKAGE));
+export function desktopDependenciesInstalled(root: string): boolean {
+    return existsSync(join(root, ELECTRON_PACKAGE));
 }
 
-export function worktreeSetupSteps(
-    root: string,
-    exists: (path: string) => boolean = existsSync,
-): WorktreeSetupStep[] {
+export function electronAppInstalled(root: string): boolean {
+    const pathFile = join(root, ELECTRON_PATH_FILE);
+    if (!existsSync(pathFile)) return false;
+    const executable = readFileSync(pathFile, "utf8").trim();
+    return executable !== "" && existsSync(join(root, ELECTRON_DIRECTORY, "dist", executable));
+}
+
+export function worktreeSetupSteps(root: string): WorktreeSetupStep[] {
     const steps: WorktreeSetupStep[] = [{
         description: "Installing the root dependencies.",
         directory: root,
         command: process.execPath,
         args: ["install", "--frozen-lockfile"],
     }];
-    if (!desktopDependenciesInstalled(root, exists)) {
+    if (!desktopDependenciesInstalled(root)) {
         steps.push({
             description: "Installing the desktop dependencies.",
             directory: join(root, "clients", "desktop"),
             command: process.execPath,
             args: ["install", "--frozen-lockfile"],
+        });
+    }
+    if (!electronAppInstalled(root)) {
+        // Under Node 26 Electron's install script stops after the first file it unzips; under Bun it unpacks the app.
+        steps.push({
+            description: "Unpacking the Electron app.",
+            directory: join(root, ELECTRON_DIRECTORY),
+            command: process.execPath,
+            args: ["install.js"],
         });
     }
     return steps;
@@ -61,6 +74,10 @@ if (import.meta.main) {
     }
     if (!desktopDependenciesInstalled(root)) {
         console.error(`The desktop dependencies are still missing at ${join(root, ELECTRON_PACKAGE)}.`);
+        process.exit(1);
+    }
+    if (!electronAppInstalled(root)) {
+        console.error(`The Electron app is still missing from ${join(root, ELECTRON_DIRECTORY, "dist")}.`);
         process.exit(1);
     }
     console.log("Dependencies are installed.");
