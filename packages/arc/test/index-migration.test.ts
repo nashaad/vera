@@ -28,6 +28,13 @@ function snapshot(db: Database): unknown {
     return Object.fromEntries(tables.map(table => [table, db.query(`SELECT * FROM ${table} ORDER BY rowid`).all()]));
 }
 
+// Version 11 renames the built-in project and stamps its updated_at; nothing else may change.
+function normalizeBuiltInProject(snap: unknown): unknown {
+    const copy = structuredClone(snap) as { projects: Array<Record<string, unknown>> };
+    copy.projects = copy.projects.map(row => (row.name === "Personal" || row.name === "General") ? { ...row, name: "General", updated_at: null } : row);
+    return copy;
+}
+
 function indexes(db: Database): unknown {
     return db.query(`SELECT name, sql FROM sqlite_master WHERE type = 'index' AND name IN
         ('tasks_updated', 'tasks_created', 'projects_updated', 'projects_created', 'epics_target_order', 'events_create_task', 'tasks_project_progress', 'tasks_epic_progress', 'epics_name',
@@ -74,8 +81,8 @@ test("@core version 7 disk store upgrades its list indexes without changing reco
     store = openArcStore({ path: file, ...identity });
     store.close();
     db = new Database(file, { readonly: true });
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 10 });
-    expect(snapshot(db)).toEqual(before);
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
+    expect(normalizeBuiltInProject(snapshot(db))).toEqual(normalizeBuiltInProject(before));
     expect(indexes(db)).toEqual([
         { name: "comments_kind_task", sql: "CREATE INDEX comments_kind_task ON comments(comment_kind, task_id) WHERE kind = 'comment'" },
         { name: "epics_name", sql: "CREATE INDEX epics_name ON epics(place, name, number)" },
@@ -99,9 +106,9 @@ test("@core version 7 disk store upgrades its list indexes without changing reco
     store = openArcStore({ path: file, ...identity });
     store.close();
     db = new Database(file, { readonly: true });
-    expect(snapshot(db)).toEqual(before);
+    expect(normalizeBuiltInProject(snapshot(db))).toEqual(normalizeBuiltInProject(before));
     expect(indexes(db)).toEqual(upgradedIndexes);
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 10 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
     db.close();
 });
 

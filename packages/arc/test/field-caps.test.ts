@@ -76,7 +76,7 @@ test("@core legacy over-cap records reject the whole import and identify the old
             const column = item.field === "assignee" ? "assigned_to" : item.field === "createdSession" ? "created_session" : item.field;
             db.query(`UPDATE issues SET ${column} = ? WHERE id = 'old-2'`).run(item.invalid);
             expect(() => importArcDatabase(store, source)).toThrow(`Legacy record old-2: ${item.error}`);
-            expect(store.listProjects().items.map(project => project.name)).toEqual(["Personal"]);
+            expect(store.listProjects().items.map(project => project.name)).toEqual(["General"]);
             expect(store.listTasks().items).toHaveLength(0);
             expect(store.listTodos().items).toHaveLength(0);
             expect(store.resolveTaskRef("old-1")).toBeNull();
@@ -85,7 +85,7 @@ test("@core legacy over-cap records reject the whole import and identify the old
         const name = "x".repeat(500);
         db.query("UPDATE projects SET name = ? WHERE id = 'project-old'").run(name + "x");
         expect(() => importArcDatabase(store, source)).toThrow("Legacy record project-old: project name exceeds 500 characters");
-        expect(store.listProjects().items.map(project => project.name)).toEqual(["Personal"]);
+        expect(store.listProjects().items.map(project => project.name)).toEqual(["General"]);
         expect(store.listTasks().items).toHaveLength(0);
         db.query("UPDATE projects SET name = ? WHERE id = 'project-old'").run(name);
         expect(importArcDatabase(store, source).todos.imported).toBe(1);

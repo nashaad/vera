@@ -84,12 +84,12 @@ test("@core imported comments and body versions enforce UTF-8 caps atomically", 
     const store = openArcStore({ path: target, account: "nash", place: "mbp" });
     try {
         expect(() => importArcDatabase(store, source)).toThrow("Legacy record old-2 body version 3: body exceeds 262144 UTF-8 bytes");
-        expect(store.listProjects().items.map(project => project.name)).toEqual(["Personal"]);
+        expect(store.listProjects().items.map(project => project.name)).toEqual(["General"]);
         expect(store.listTasks().items).toHaveLength(0);
         expect(store.resolveTaskRef("old-1")).toBeNull();
         db.query("UPDATE body_versions SET body = ? WHERE issue_id = 'old-2'").run(version);
         expect(() => importArcDatabase(store, source)).toThrow("Legacy record board entry 42 (old-2): comment exceeds 65536 UTF-8 bytes");
-        expect(store.listProjects().items.map(project => project.name)).toEqual(["Personal"]);
+        expect(store.listProjects().items.map(project => project.name)).toEqual(["General"]);
         expect(store.listTasks().items).toHaveLength(0);
         expect(store.resolveTaskRef("old-1")).toBeNull();
         db.query("UPDATE board_entries SET message = ? WHERE id = 42").run(comment);

@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { EXPORT_MARKER } from "./export.ts";
+import { DEFAULT_PROJECT_NAME } from "./default-project.ts";
 import { ArcStoreError } from "./errors.ts";
 import type { SQLQueryBindings } from "bun:sqlite";
 import { checkFieldCap } from "./field-caps.ts";
@@ -171,7 +172,7 @@ export function importArcDatabase(store: ArcStore, sourcePath: string): ImportRe
                     if (!destinationProject) throw new ArcStoreError("not_found", `Imported project not found: ${old.project_id}`);
                     if (old.type === "work") project = destinationProject.key;
                 }
-                if (old.type === "work" && project === null) project = getProject(context, "Personal")!.key;
+                if (old.type === "work" && project === null) project = getProject(context, DEFAULT_PROJECT_NAME)!.key;
                 const count = old.type === "todo" ? result.todos : result.tasks;
                 const existing = context.db.query<{ task_id: number }, [string]>("SELECT task_id FROM aliases WHERE old_id = ?").get(id);
                 if (existing) {

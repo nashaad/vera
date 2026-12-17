@@ -206,7 +206,7 @@ export function ArcNewTaskForm({ source, initialGroup, initialFilter, initialSco
     useEffect(() => {
         if (!desktop || !arc || initialScope || initialGroup?.row.projectKey != null) return;
         let current = true;
-        void arc.getProject(initialProject ?? "Personal").then((item) => {
+        void arc.getProject(initialProject ?? "General").then((item) => {
             if (current && item && !projectTouched.current) setProject({ key: item.key, name: item.name });
         }, () => {});
         return () => { current = false; };

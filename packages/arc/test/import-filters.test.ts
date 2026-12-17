@@ -74,7 +74,7 @@ test("@core legacy saved filters map supported criteria and preserve metadata", 
     expect(JSON.parse(result[1]!.filter_json)).toEqual({ kind: "todo", status: "ready", maxPriority: 3 });
     expect(JSON.parse(result[1]!.view_json)).toEqual({ layout: "list", groupBy: "status", order: "priority", properties: ["place"] });
     expect(JSON.parse(result[2]!.filter_json)).toEqual({ kind: "todo", status: "ready" });
-    expect(JSON.parse(result[3]!.filter_json)).toEqual({ kind: "task", project: f.context.db.query<{ number: number }, []>("SELECT number FROM projects WHERE name = 'Personal'").get()!.number });
+    expect(JSON.parse(result[3]!.filter_json)).toEqual({ kind: "task", project: f.context.db.query<{ number: number }, []>("SELECT number FROM projects WHERE name = 'General'").get()!.number });
     expect(JSON.parse(result[4]!.filter_json)).toEqual({ kind: "todo", status: "ready" });
     expect(JSON.parse(result[5]!.filter_json)).toEqual({ kind: "todo", status: "ready" });
     expect(JSON.parse(result[6]!.filter_json)).toEqual({ kind: "task" });

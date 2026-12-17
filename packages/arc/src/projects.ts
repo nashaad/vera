@@ -1,5 +1,6 @@
 import type { SQLQueryBindings } from "bun:sqlite";
 import { ArcStoreError } from "./errors.ts";
+import { DEFAULT_PROJECT_NAME } from "./default-project.ts";
 import { checkFieldCap } from "./field-caps.ts";
 import type { Context } from "./internal.ts";
 import { projectOwner, syncImageRefs } from "./image-refs.ts";
@@ -96,8 +97,8 @@ export function updateProject(context: Context, ref: ProjectRef, patch: Partial<
     return context.db.transaction(() => {
         const existing = requireProject(context, ref);
         const values = fields({ ...existing, ...patch });
-        if (existing.name === "Personal" && (values.name !== "Personal" || values.status === "completed")) {
-            throw new ArcStoreError("conflict", "Personal cannot be renamed or completed");
+        if (existing.name === DEFAULT_PROJECT_NAME && (values.name !== DEFAULT_PROJECT_NAME || values.status === "completed")) {
+            throw new ArcStoreError("conflict", `${DEFAULT_PROJECT_NAME} cannot be renamed or completed`);
         }
         const now = new Date().toISOString();
         context.db.query(
@@ -111,7 +112,7 @@ export function updateProject(context: Context, ref: ProjectRef, patch: Partial<
 export function archiveProject(context: Context, ref: ProjectRef): Project {
     return context.db.transaction(() => {
         const existing = requireProject(context, ref);
-        if (existing.name === "Personal") throw new ArcStoreError("conflict", "Personal cannot be archived");
+        if (existing.name === DEFAULT_PROJECT_NAME) throw new ArcStoreError("conflict", `${DEFAULT_PROJECT_NAME} cannot be archived`);
         if (!existing.archivedAt) {
             const now = new Date().toISOString();
             context.db.query("UPDATE projects SET archived_at = ?, updated_at = ? WHERE number = ?").run(now, now, existing.key);

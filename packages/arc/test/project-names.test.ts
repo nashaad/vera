@@ -33,13 +33,13 @@ test("@core task results show current project names without bodies on lists", ()
         const todo = store.createTodo({ title: "Todo" });
         store.addDependency(task.id, dependency.id);
         expect(task.projectName).toBe("Harbor & Fleet");
-        expect(loose.projectName).toBe("Personal");
+        expect(loose.projectName).toBe("General");
         expect(todo.projectName).toBeNull();
         expect(store.getTask(task.id)?.projectName).toBe("Harbor & Fleet");
         expect(store.getTodo(todo.id)?.projectName).toBeNull();
         expect(store.updateTask(task.id, { title: "Map updated" }).projectName).toBe("Harbor & Fleet");
         expect(store.updateTask(loose.id, { project: project.key }).projectName).toBe("Harbor & Fleet");
-        expect(store.updateTask(loose.id, { project: null }).projectName).toBe("Personal");
+        expect(store.updateTask(loose.id, { project: null }).projectName).toBe("General");
         store.updateProject(project.key, { name: "Renamed harbor" });
         expect(store.getTask(task.id)?.projectName).toBe("Renamed harbor");
         expect(store.listTasks({ q: "Renamed harbor" }).items.map(item => item.id)).toEqual([task.id]);
@@ -60,7 +60,7 @@ test("@core task results show current project names without bodies on lists", ()
             }
             cursor = page.nextCursor;
         } while (cursor);
-        expect([...names.entries()]).toEqual([[task.id, "Renamed harbor"], [dependency.id, "Station"], [loose.id, "Personal"]]);
+        expect([...names.entries()]).toEqual([[task.id, "Renamed harbor"], [dependency.id, "Station"], [loose.id, "General"]]);
         expect(store.archiveTask(task.id).projectName).toBe("Renamed harbor");
         store.close();
         store = openArcStore({ path: file, account: "nash", place: "mbp" });
@@ -89,9 +89,9 @@ test("@core task and project group operations return project names", () => {
         expect(runArcOperation(ports, "list_dependents", { ref: second.id })).toMatchObject({ items: [{ projectName: "Renamed" }] });
         expect(runArcOperation(ports, "list_ready", {})).toMatchObject({ items: [{ id: first.id, projectName: "Renamed" }] });
         expect(runArcOperation(ports, "count_tasks", { options: {}, groupBy: "project" })).toEqual({
-            groups: [{ key: store.getProject("Personal")!.key, count: 1, label: "Personal" }, { key: project.key, count: 2, label: "Renamed" }], nextCursor: null,
+            groups: [{ key: store.getProject("General")!.key, count: 1, label: "General" }, { key: project.key, count: 2, label: "Renamed" }], nextCursor: null,
         });
-        expect(runArcOperation(ports, "get_task", { ref: loose.id })).toMatchObject({ projectName: "Personal" });
+        expect(runArcOperation(ports, "get_task", { ref: loose.id })).toMatchObject({ projectName: "General" });
         const db = contextOf(store).db;
         const original = db.query;
         let statements = 0;

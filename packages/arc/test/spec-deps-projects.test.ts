@@ -34,7 +34,7 @@ test("@core project names retain display text and reject duplicates and blanks",
         expect(project.name).toBe("Crow's Nest");
         expect(() => store.createProject({ name: "Crow's Nest" })).toThrow();
         expect(() => store.createProject({ name: "   " })).toThrow();
-        expect(store.listProjects().items.map(item => item.key)).toEqual([project.key, store.getProject("Personal")!.key]);
+        expect(store.listProjects().items.map(item => item.key)).toEqual([project.key, store.getProject("General")!.key]);
     } finally {
         store.close();
     }
@@ -57,8 +57,8 @@ test("@core archived project retains its task association", () => {
         const project = store.createProject({ name: "deck" });
         const task = store.createTask({ title: "task", project: project.key });
         store.archiveProject(project.key);
-        expect(store.listProjects().items.map(item => item.name)).toEqual(["Personal"]);
-        expect(store.listProjects({ includeArchived: true }).items.map(item => item.key)).toEqual([project.key, store.getProject("Personal")!.key]);
+        expect(store.listProjects().items.map(item => item.name)).toEqual(["General"]);
+        expect(store.listProjects({ includeArchived: true }).items.map(item => item.key)).toEqual([project.key, store.getProject("General")!.key]);
         expect(store.getTask(task.id)?.project).toBe(project.key);
     } finally {
         store.close();
@@ -75,7 +75,7 @@ test("@core task lists filter project and assignee including unset values", () =
         const ids = (options: Parameters<typeof store.listTasks>[0]) => store.listTasks(options).items.map(item => item.id).sort();
         expect(ids({ project: project.key })).toEqual([assignedProject.id]);
         expect(ids({ project: null })).toEqual([]);
-        expect(ids({ project: "Personal" })).toEqual([loose.id, assigned.id].sort());
+        expect(ids({ project: "General" })).toEqual([loose.id, assigned.id].sort());
         expect(ids({ assignee: "crew/first-mate" })).toEqual([assigned.id]);
         expect(ids({ assignee: null })).toEqual([assignedProject.id, loose.id].sort());
     } finally {

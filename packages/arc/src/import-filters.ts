@@ -1,3 +1,4 @@
+import { DEFAULT_PROJECT_NAME } from "./default-project.ts";
 import { ArcStoreError } from "./errors.ts";
 import type { ImportSource } from "./import-source.ts";
 import { skipImport } from "./import-counts.ts";
@@ -75,9 +76,9 @@ function translate(context: Context, source: ImportSource, path: string): Transl
                     break;
                 }
                 if (value === "none") {
-                    filter.project = context.db.query<{ number: number }, [string]>(
-                        "SELECT number FROM projects WHERE place = ? AND name = 'Personal'",
-                    ).get(context.place)!.number;
+                    filter.project = context.db.query<{ number: number }, [string, string]>(
+                        "SELECT number FROM projects WHERE place = ? AND name = ?",
+                    ).get(context.place, DEFAULT_PROJECT_NAME)!.number;
                     break;
                 }
                 const old = source.query<{ name: string }, [string]>("SELECT name FROM projects WHERE id = ?").get(value);

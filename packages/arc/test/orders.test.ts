@@ -74,10 +74,10 @@ test("@core project orders page across tied and null target dates", () => {
     db.query("UPDATE projects SET created_at = CASE WHEN number <= ? THEN '2026-01-01' ELSE '2026-01-02' END, updated_at = CASE WHEN number <= ? THEN '2026-01-02' ELSE '2026-01-01' END").run(third, third);
     db.close();
     const expected: Record<ProjectListOrder, string[]> = {
-        target_date: ["project-2", "project-4", "project-1", "Personal", "project-0", "project-3", "project-5"],
-        oldest: ["Personal", "project-0", "project-1", "project-2", "project-3", "project-4", "project-5"],
-        newest: ["project-5", "project-4", "project-3", "project-2", "project-1", "project-0", "Personal"],
-        recently_updated: ["project-2", "project-1", "project-0", "Personal", "project-5", "project-4", "project-3"],
+        target_date: ["project-2", "project-4", "project-1", "General", "project-0", "project-3", "project-5"],
+        oldest: ["General", "project-0", "project-1", "project-2", "project-3", "project-4", "project-5"],
+        newest: ["project-5", "project-4", "project-3", "project-2", "project-1", "project-0", "General"],
+        recently_updated: ["project-2", "project-1", "project-0", "General", "project-5", "project-4", "project-3"],
     };
     for (const order of Object.keys(expected) as ProjectListOrder[]) {
         const result = collect(cursor => store.listProjects({ limit: 2, cursor, order }));

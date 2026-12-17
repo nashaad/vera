@@ -596,7 +596,7 @@ test("project-grouped task board labels groups with project names", async () => 
     expect(board?.querySelector(`[data-arc-task="${task.id}"] .arc-status`)?.getAttribute("aria-label")).toBe("Ready");
     const headings = Array.from(board?.querySelectorAll(".arc-board-heading") ?? []).map((item) => item.textContent);
     expect(headings.some((item) => item?.includes("Raven voyage"))).toBe(true);
-    expect(headings.some((item) => item?.includes("Personal"))).toBe(true);
+    expect(headings.some((item) => item?.includes("General"))).toBe(true);
 });
 
 test("epic task filter, field and board use real store membership", async () => {

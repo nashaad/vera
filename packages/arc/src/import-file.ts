@@ -1,4 +1,5 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
+import { DEFAULT_PROJECT_NAME } from "./default-project.ts";
 import { ArcStoreError } from "./errors.ts";
 import { EXPORT_TABLES } from "./export.ts";
 import { importCounts, skipImport } from "./import-counts.ts";
@@ -6,7 +7,7 @@ import { forEachLine } from "./import-lines.ts";
 import { rebuildImageRefs } from "./image-refs.ts";
 import { nextNumber, validateShortName } from "./ids.ts";
 import type { Context } from "./internal.ts";
-import { VERSION } from "./schema.ts";
+import { renameDefaultProject, VERSION } from "./schema.ts";
 import type { ImportCount, ImportResult } from "./types.ts";
 
 type ExportTable = (typeof EXPORT_TABLES)[number];
@@ -164,7 +165,7 @@ function remap(row: Row, key: string, map: Map<number, number>, what: string): v
 
 function storeIsEmpty(db: Database): boolean {
     const records = db.query("SELECT 1 FROM tasks UNION ALL SELECT 1 FROM epics UNION ALL SELECT 1 FROM aliases UNION ALL SELECT 1 FROM saved_filters UNION ALL SELECT 1 FROM events UNION ALL SELECT 1 FROM legacy_import_sources LIMIT 1").get();
-    const projects = db.query("SELECT 1 FROM projects WHERE NOT (name = 'Personal' AND archived_at IS NULL AND brief = '' AND status = 'in_progress' AND target_date IS NULL) LIMIT 1").get();
+    const projects = db.query("SELECT 1 FROM projects WHERE NOT (name = ? AND archived_at IS NULL AND brief = '' AND status = 'in_progress' AND target_date IS NULL) LIMIT 1").get(DEFAULT_PROJECT_NAME);
     return !records && !projects;
 }
 
@@ -193,6 +194,7 @@ function restore(db: Database, header: ExportHeader, state: LoadState, result: I
             if (count) count.imported++;
         }
     }
+    if (header.schema < 11) renameDefaultProject(db, header.place);
 }
 
 function add(db: Database, context: Context, header: ExportHeader, state: LoadState, result: ImportResult): void {
@@ -203,9 +205,12 @@ function add(db: Database, context: Context, header: ExportHeader, state: LoadSt
     const refs = new Map<string, string>();
     const taskRefs = new Map<number, string>();
     const parents: [number, number][] = [];
-    for (const source of rows(db, "projects", state)) {
+    const sourceProjects = [...rows(db, "projects", state)];
+    const builtInWasPersonal = header.schema < 11 && !sourceProjects.some(source => source.name === DEFAULT_PROJECT_NAME);
+    for (const source of sourceProjects) {
+        const name = builtInWasPersonal && source.name === "Personal" ? DEFAULT_PROJECT_NAME : String(source.name);
         const existing = db.query<{ number: number }, [string, string]>("SELECT number FROM projects WHERE place = ? AND name = ?")
-            .get(place, String(source.name));
+            .get(place, name);
         if (existing) {
             projects.set(Number(source.number), existing.number);
             skipImport(result.projects, "already_present");

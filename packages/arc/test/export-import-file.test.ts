@@ -258,3 +258,46 @@ test("@core adding an export maps a legacy alias parent in a saved filter, even 
     const filter = target.listSavedFilters().items.find(item => item.name === "Under old")!;
     expect(filter.filter.parent).toBe(copy.id);
 });
+
+function asSchema10(file: string): void {
+    const lines = readFileSync(file, "utf8").split("\n").map(line => {
+        if (line.startsWith('{"arcExport"')) return line.replace('"schema":11', '"schema":10');
+        if (line.startsWith('["projects"')) return line.replace('"name":"General"', '"name":"Personal"');
+        return line;
+    });
+    writeFileSync(file, lines.join("\n"));
+}
+
+test("@core restoring a schema 10 export renames its Personal project to General", () => {
+    const dir = directory();
+    const source = open(dir, "source.sqlite", "nash", "mbp");
+    source.createTask({ title: "Loose" });
+    const file = join(dir, "old.jsonl");
+    source.exportArc(file);
+    asSchema10(file);
+
+    const target = open(dir, "target.sqlite", "ana", "desk");
+    importArcDatabase(target, file);
+    const names = target.listProjects({ limit: 100 }).items.map(project => project.name);
+    expect(names).toEqual(["General"]);
+    const loose = target.listTasks({ limit: 100 }).items.find(task => task.title === "Loose")!;
+    expect(loose.project).toBe(target.getProject("General")!.key);
+    expect(target.createTask({ title: "New" }).project).toBe(target.getProject("General")!.key);
+});
+
+test("@core adding a schema 10 export puts its Personal tasks in General", () => {
+    const dir = directory();
+    const source = open(dir, "source.sqlite", "nash", "mbp");
+    source.createTask({ title: "Loose" });
+    const file = join(dir, "old.jsonl");
+    source.exportArc(file);
+    asSchema10(file);
+
+    const target = open(dir, "target.sqlite", "nash", "desk");
+    target.createTask({ title: "Existing" });
+    const result = importArcDatabase(target, file);
+    expect(result.projects.skippedByReason.already_present).toBe(1);
+    expect(target.listProjects({ limit: 100 }).items.map(project => project.name)).toEqual(["General"]);
+    const loose = target.listTasks({ limit: 100 }).items.find(task => task.title === "Loose")!;
+    expect(loose.project).toBe(target.getProject("General")!.key);
+});

@@ -13,7 +13,7 @@ import { defaultArcDisplay } from "../../clients/ui/src/pages/arc/helpers.ts";
 import { editorGlobals } from "./editor-dom.ts";
 import type { Epic } from "../../packages/arc/src/types.ts";
 
-const epic: Epic = { key: 2, project: 1, projectName: "Personal", place: "ship", name: "Voyage", brief: "", status: "planned", targetDate: null, createdAt: "2026-01-01", updatedAt: "2026-01-01", archivedAt: null };
+const epic: Epic = { key: 2, project: 1, projectName: "General", place: "ship", name: "Voyage", brief: "", status: "planned", targetDate: null, createdAt: "2026-01-01", updatedAt: "2026-01-01", archivedAt: null };
 
 for (const action of ["Rename", "Complete", "Archive"] as const) {
     test(`unknown epic ${action} requires an individual refresh`, async () => {
@@ -42,7 +42,7 @@ for (const action of ["Rename", "Complete", "Archive"] as const) {
         const button = (label: string) => [...container.querySelectorAll("button")].find((item) => item.textContent === label)!;
         const click = async (label: string) => { await act(async () => { button(label).focus(); button(label).click(); }); };
         try {
-            await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="Personal" source={source} /></ArcDesktopProvider>); });
+            await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="General" source={source} /></ArcDesktopProvider>); });
             await click("Epics");
             await click(action);
             if (action === "Rename") {
@@ -101,7 +101,7 @@ test("failed or pending epic lookup keeps writes blocked and respects moved focu
     const root = createRoot(container as unknown as HTMLElement);
     const button = (label: string) => [...container.querySelectorAll("button")].find((item) => item.textContent === label)!;
     try {
-        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="Personal" source={source} /></ArcDesktopProvider>); });
+        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="General" source={source} /></ArcDesktopProvider>); });
         await act(async () => { button("Epics").click(); });
         await act(async () => { button("Complete").click(); });
         await act(async () => { button("Confirm").click(); });
@@ -154,7 +154,7 @@ for (const result of ["missing", "error", "archived"] as const) {
         const root = createRoot(container as unknown as HTMLElement);
         const button = (label: string) => [...container.querySelectorAll("button")].find((item) => item.textContent === label)!;
         try {
-            await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="Personal" source={source} /></ArcDesktopProvider>); });
+            await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="General" source={source} /></ArcDesktopProvider>); });
             await act(async () => { button("Epics").click(); });
             await act(async () => { button("Rename").click(); });
             const input = container.querySelector("input")!;
@@ -213,7 +213,7 @@ test("unknown epic refresh respects focus moved during page reload", async () =>
     const root = createRoot(container as unknown as HTMLElement);
     const button = (label: string) => [...container.querySelectorAll("button")].find((item) => item.textContent === label)!;
     try {
-        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="Personal" source={source} /></ArcDesktopProvider>); });
+        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="General" source={source} /></ArcDesktopProvider>); });
         await act(async () => { button("Epics").click(); });
         await act(async () => { button("Complete").click(); });
         await act(async () => { button("Confirm").click(); });
@@ -264,7 +264,7 @@ test("project epics page requests, progress and mutations", async () => {
         await act(async () => { button!.click(); });
     };
     try {
-        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="Personal" source={source} /></ArcDesktopProvider>); });
+        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="General" source={source} /></ArcDesktopProvider>); });
         expect(container.querySelector(".arc-epic-disclosure .arc-epic-chevron")).not.toBeNull();
         expect(calls).toEqual([]);
         await click("Epics");
@@ -409,7 +409,7 @@ test("epic create refresh and rename preserve concurrent edits", async () => {
         await act(async () => { setter.call(input, value); input.dispatchEvent(new window.Event("input", { bubbles: true })); });
     };
     try {
-        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="Personal" source={source} /></ArcDesktopProvider>); });
+        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="General" source={source} /></ArcDesktopProvider>); });
         await click("Epics");
         await click("Rename");
         current = { ...current, name: "CLI voyage" };
@@ -424,7 +424,7 @@ test("epic create refresh and rename preserve concurrent edits", async () => {
         await edit("Duplicate voyage");
         mode = "conflict";
         await submit();
-        expect(container.querySelector('[role="alert"]')?.textContent).toContain('epic named "Duplicate voyage" already exists in Personal');
+        expect(container.querySelector('[role="alert"]')?.textContent).toContain('epic named "Duplicate voyage" already exists in General');
         expect(container.querySelector("input")?.value).toBe("Duplicate voyage");
         expect(window.document.activeElement === container.querySelector("input")).toBe(true);
         mode = "unknown";
@@ -469,7 +469,7 @@ test("external completion closes the confirmation and reports the change", async
         unarchiveEpic: async () => epic,
         archiveEpic: async () => epic,
     };
-    const row = { id: "1", title: "Personal", status: "planned", place: "ship", summary: "", createdAt: 0, updatedAt: 0, progress: { state: "ready" as const, value: { doneTasks: 0, totalTasks: 0 } } };
+    const row = { id: "1", title: "General", status: "planned", place: "ship", summary: "", createdAt: 0, updatedAt: 0, progress: { state: "ready" as const, value: { doneTasks: 0, totalTasks: 0 } } };
     const container = window.document.createElement("div");
     window.document.body.appendChild(container);
     const { createRoot } = await import("react-dom/client");
@@ -518,7 +518,7 @@ test("epic save does not steal focus moved during the request", async () => {
     const root = createRoot(container as unknown as HTMLElement);
     const button = (label: string) => [...container.querySelectorAll("button")].find((item) => item.textContent === label)!;
     try {
-        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="Personal" source={source} /></ArcDesktopProvider>); });
+        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="General" source={source} /></ArcDesktopProvider>); });
         await act(async () => { button("Epics").click(); });
         await act(async () => { button("New epic").click(); });
         const input = container.querySelector("input")!;
@@ -567,7 +567,7 @@ test("paging restores its control or list without stealing moved focus", async (
     const root = createRoot(container as unknown as HTMLElement);
     const button = (label: string) => [...container.querySelectorAll("button")].find((item) => item.textContent === label)!;
     try {
-        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="Personal" source={source} /></ArcDesktopProvider>); });
+        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="General" source={source} /></ArcDesktopProvider>); });
         await act(async () => { button("Epics").click(); });
         await act(async () => { button("Next").focus(); button("Next").click(); });
         await act(async () => { release!({ items: [epic], nextCursor: null }); });
@@ -614,7 +614,7 @@ test("focused epic controls recover only for verified external archives", async 
         unarchiveEpic: async () => epic,
         archiveEpic: async () => epic,
     };
-    const row = { id: "1", title: "Personal", status: "planned", place: "ship", summary: "", createdAt: 0, updatedAt: 0, progress: { state: "ready" as const, value: { doneTasks: 0, totalTasks: 0 } } };
+    const row = { id: "1", title: "General", status: "planned", place: "ship", summary: "", createdAt: 0, updatedAt: 0, progress: { state: "ready" as const, value: { doneTasks: 0, totalTasks: 0 } } };
     const observerPrototype = window.MutationObserver.prototype;
     const originalObserve = observerPrototype.observe;
     const originalDisconnect = observerPrototype.disconnect;
@@ -636,7 +636,7 @@ test("focused epic controls recover only for verified external archives", async 
         getProject: async () => {
             calls++;
             if (delayProject) await new Promise<void>((resolve) => { releaseProject = resolve; });
-            return { ...epic, name: "Personal", archivedAt: projectArchived ? "2026-01-02" : null };
+            return { ...epic, name: "General", archivedAt: projectArchived ? "2026-01-02" : null };
         },
         getEpic: async () => { calls++; return { ...epic, archivedAt: epicArchived ? "2026-01-02" : null }; },
     };
@@ -661,7 +661,7 @@ test("focused epic controls recover only for verified external archives", async 
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
         expect(window.document.activeElement).toBe(container.querySelector("h1"));
         expect(pageObservers.size).toBe(0);
-        expect(container.querySelector('[role="status"]')?.textContent).toContain('Project "Personal" was archived.');
+        expect(container.querySelector('[role="status"]')?.textContent).toContain('Project "General" was archived.');
         expect(calls).toBe(1);
 
         projectArchived = false;
@@ -765,7 +765,7 @@ test("an archived project restores focus from its populated board editor", async
     window.HTMLElement.prototype.getBoundingClientRect = () => ({
         x: 0, y: 0, left: 0, right: 100, top: 0, bottom: 100, width: 100, height: 100, toJSON: () => ({}),
     });
-    const row: ArcProjectCard = { id: "1", title: "Personal", status: "planned", place: "ship", summary: "", createdAt: 0, updatedAt: 0, progress: { state: "ready", value: { doneTasks: 0, totalTasks: 0 } } };
+    const row: ArcProjectCard = { id: "1", title: "General", status: "planned", place: "ship", summary: "", createdAt: 0, updatedAt: 0, progress: { state: "ready", value: { doneTasks: 0, totalTasks: 0 } } };
     const source: ProjectEpicsSource = {
         getEpic: async () => epic,
         listEpics: async () => ({ items: [epic], nextCursor: null }),
@@ -786,7 +786,7 @@ test("an archived project restores focus from its populated board editor", async
     });
     const board = { controller, groupKey: (key: string) => key, groupLabel: (key: string) => key };
     const archiveLookup = {
-        getProject: async () => ({ ...epic, name: "Personal", archivedAt: archived ? "2026-01-02" : null }),
+        getProject: async () => ({ ...epic, name: "General", archivedAt: archived ? "2026-01-02" : null }),
         getEpic: async () => epic,
     };
     const container = window.document.createElement("div");
@@ -813,7 +813,7 @@ test("an archived project restores focus from its populated board editor", async
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
         expect(container.querySelector("[data-arc-project='1']")).toBeNull();
         expect(window.document.activeElement).toBe(container.querySelector("h1"));
-        expect(container.textContent).toContain('Project "Personal" was archived.');
+        expect(container.textContent).toContain('Project "General" was archived.');
     } finally {
         await act(async () => { root.unmount(); });
         controller.dispose();
@@ -825,14 +825,14 @@ test("an archived project restores focus from its populated board editor", async
     }
 });
 
-test("Personal has no project mutation controls", () => {
-    const markup = renderToStaticMarkup(<ArcProjectsPage rows={{ state: "ready", value: [{ id: "1", title: "Personal", status: "planned", place: "ship", summary: "", createdAt: 0, updatedAt: 0, progress: { state: "ready", value: { doneTasks: 0, totalTasks: 0 } } }] }} display={{ ...defaultArcDisplay("projects"), layout: "list" }} onDisplayChange={() => {}} />);
-    expect(markup).toContain("Personal");
+test("General has no project mutation controls", () => {
+    const markup = renderToStaticMarkup(<ArcProjectsPage rows={{ state: "ready", value: [{ id: "1", title: "General", status: "planned", place: "ship", summary: "", createdAt: 0, updatedAt: 0, progress: { state: "ready", value: { doneTasks: 0, totalTasks: 0 } } }] }} display={{ ...defaultArcDisplay("projects"), layout: "list" }} onDisplayChange={() => {}} />);
+    expect(markup).toContain("General");
     expect(markup).toContain('<div class="arc-progress"><progress');
     expect(markup).not.toContain(">Rename</button>");
     expect(markup).not.toContain(">Complete</button>");
     expect(markup).not.toContain(">Archive</button>");
-    const desktop = renderToStaticMarkup(<ArcDesktopProvider><ArcProjectsPage rows={{ state: "ready", value: [{ id: "1", title: "Personal", status: "planned", place: "ship", summary: "", createdAt: 0, updatedAt: 0, progress: { state: "ready", value: { doneTasks: 0, totalTasks: 0 } } }] }} display={{ ...defaultArcDisplay("projects"), layout: "list" }} onDisplayChange={() => {}} /></ArcDesktopProvider>);
+    const desktop = renderToStaticMarkup(<ArcDesktopProvider><ArcProjectsPage rows={{ state: "ready", value: [{ id: "1", title: "General", status: "planned", place: "ship", summary: "", createdAt: 0, updatedAt: 0, progress: { state: "ready", value: { doneTasks: 0, totalTasks: 0 } } }] }} display={{ ...defaultArcDisplay("projects"), layout: "list" }} onDisplayChange={() => {}} /></ArcDesktopProvider>);
     expect(desktop).toContain('class="icon arc-group-chevron"');
     expect(desktop).toContain('<progress class="arc-progress-track"');
     expect(markup).not.toContain('class="icon arc-group-chevron"');
@@ -870,7 +870,7 @@ test("archive focuses the next surviving epic, then the previous, then New epic"
         await click(button(row, "Confirm"));
     };
     try {
-        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="Personal" source={source} /></ArcDesktopProvider>); });
+        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="General" source={source} /></ArcDesktopProvider>); });
         await click(button(container, "Epics"));
         await archive(2);
         expect(window.document.activeElement).toBe(button(container.querySelector('[data-arc-epic="3"]')!, "Rename"));
@@ -923,7 +923,7 @@ test("epic actions restore focus after paging away and back", async () => {
         expect(row()).not.toBeNull();
     };
     try {
-        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="Personal" source={source} /></ArcDesktopProvider>); });
+        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="General" source={source} /></ArcDesktopProvider>); });
         await click(button(container, "Epics"));
         const originalRename = button(row(), "Rename");
         await click(originalRename);
@@ -990,7 +990,7 @@ test("archived epic toggle resets paging and ignores a stale page", async () => 
     const root = createRoot(container as unknown as HTMLElement);
     const button = (label: string) => [...container.querySelectorAll("button")].find((item) => item.textContent === label)!;
     try {
-        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="Personal" source={source} /></ArcDesktopProvider>); });
+        await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="General" source={source} /></ArcDesktopProvider>); });
         await act(async () => { button("Epics").click(); });
         expect(button("Show archived").getAttribute("aria-pressed")).toBe("false");
         await act(async () => { button("Next").click(); });
@@ -1053,7 +1053,7 @@ for (const action of ["Reopen", "Unarchive"] as const) {
         const button = (label: string) => [...container.querySelectorAll("button")].find((item) => item.textContent === label)!;
         const click = async (label: string) => { await act(async () => { button(label).focus(); button(label).click(); }); };
         try {
-            await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="Personal" source={source} /></ArcDesktopProvider>); });
+            await act(async () => { root.render(<ArcDesktopProvider><ProjectEpics project="1" projectName="General" source={source} /></ArcDesktopProvider>); });
             await click("Epics");
             if (action === "Unarchive") await click("Show archived");
             await click(action);

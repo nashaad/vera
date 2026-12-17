@@ -27,7 +27,7 @@ export function register(vera: ArcExtensionApi): void {
                             "minimum": 1
                         }
                     ],
-                    "description": "Project: string '1' is a name; number 1 is a key. Without a project or epic, a top-level task uses Personal."
+                    "description": "Project: string '1' is a name; number 1 is a key. Without a project or epic, a top-level task uses General."
                 },
                 "epic": {
                     "anyOf": [
