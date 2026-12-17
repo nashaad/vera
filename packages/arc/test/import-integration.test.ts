@@ -199,7 +199,7 @@ test("@core slice 1 imports gain history and events while local versions remain 
             (1, 'mbp', 1, 'task', 'First', 'current head', 'ready', 1, '2024-01-01', '2024-02-01', '{"created_at":"2024-01-01"}'),
             (2, 'mbp', 2, 'task', 'Second', 'same body', 'done', 2, '2024-01-02', '2024-02-02', '{"created_at":"2024-01-02"}');
         INSERT INTO aliases (old_id, task_id) VALUES ('old-1', 1), ('old-2', 2);
-        PRAGMA user_version = 1;
+        DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 1;
     `);
     db.close();
     const store = openArcStore({ path: target, ...identity });
@@ -250,7 +250,7 @@ test("@core slice 1 source mismatches do not bind a source or change prior rows"
             VALUES (1, 'mbp', 1, 'task', 'First', 'current head', 'ready', 1, '2024-01-01', '2024-02-01',
                 '{"created_at":"2024-01-01"}');
         INSERT INTO aliases (old_id, task_id) VALUES ('old-1', 1);
-        PRAGMA user_version = 1;
+        DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 1;
     `);
     db.close();
     db = new Database(source);

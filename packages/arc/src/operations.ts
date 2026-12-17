@@ -3,8 +3,10 @@ import { arcUnavailableError } from "./sqlite-errors.ts";
 import type { ArcStoreErrorCode } from "./errors.ts";
 import { arcOperationNames } from "./operation-names.ts";
 import { parseParams } from "./operation-validation.ts";
+import { contextOf } from "./internal.ts";
 import { decodeArcImageBase64, getArcImage, putArcImage } from "./images.ts";
 import type { ArcImageData, ArcImageStored } from "./images.ts";
+import { recordArcImageUpload } from "./image-refs.ts";
 export { arcListOptionTypes } from "./operation-validation.ts";
 export type { ArcListOptionType } from "./operation-validation.ts";
 import type {
@@ -326,11 +328,9 @@ export function runArcOperation(ports: ArcOperationPorts, name: string, params: 
                 return progress;
             }
             case "put_image":
-                if (ports.imageDirectory === undefined) throw new ArcOperationException("unavailable", "Arc image storage is unavailable");
-                return putArcImage(ports.imageDirectory, decodeArcImageBase64(p.data as string));
+                return storeImage(ports, decodeArcImageBase64(p.data as string));
             case "get_image":
-                if (ports.imageDirectory === undefined) throw new ArcOperationException("unavailable", "Arc image storage is unavailable");
-                return getArcImage(ports.imageDirectory, p.name as string);
+                return getArcImage(requireImageDirectory(ports), p.name as string);
             case "set_place":
                 ports.setPlace!(p.place as string);
                 return null;
@@ -349,4 +349,17 @@ export function runArcOperation(ports: ArcOperationPorts, name: string, params: 
             return { code: "unavailable", message: "Arc operation failed" };
         }
     }
+}
+
+function requireImageDirectory(ports: ArcOperationPorts): string {
+    if (ports.imageDirectory === undefined) throw new ArcOperationException("unavailable", "Arc image storage is unavailable");
+    return ports.imageDirectory;
+}
+
+function storeImage(ports: ArcOperationPorts, bytes: Uint8Array): ArcImageStored {
+    const directory = requireImageDirectory(ports);
+    const stored = putArcImage(directory, bytes);
+    const store = ports.store();
+    if (store !== null) recordArcImageUpload(contextOf(store).db, directory, stored.name, new Date().toISOString());
+    return stored;
 }

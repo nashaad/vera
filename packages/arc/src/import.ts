@@ -6,6 +6,7 @@ import { EXPORT_MARKER } from "./export.ts";
 import { ArcStoreError } from "./errors.ts";
 import type { SQLQueryBindings } from "bun:sqlite";
 import { checkFieldCap } from "./field-caps.ts";
+import { rebuildImageRefs } from "./image-refs.ts";
 import { contextOf, nullableText, optionalTimestamp, taskStatuses, text, timestamp } from "./internal.ts";
 import { copyImportSource } from "./import-copy.ts";
 import { importCounts, skipImport } from "./import-counts.ts";
@@ -202,6 +203,7 @@ export function importArcDatabase(store: ArcStore, sourcePath: string): ImportRe
             }
             importLegacyRelations(context, source, result);
             importLegacyFilters(context, source, result.savedFilters);
+            rebuildImageRefs(context.db, new Date().toISOString());
         }).immediate();
         source.exec("COMMIT");
         return result;

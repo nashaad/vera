@@ -115,7 +115,7 @@ test("@core queue migration, paging and rollback are safe", () => {
     const task = store.createTask({ title: "Existing" });
     store.close();
     let db = new Database(file);
-    db.exec("DROP TRIGGER task_queue_project_update; DROP TABLE task_queue; PRAGMA user_version = 8");
+    db.exec("DROP TRIGGER task_queue_project_update; DROP TABLE task_queue; DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 8");
     db.close();
     store = openArcStore({ path: file, ...identity });
     expect(store.getTask(task.id)).toEqual(task);

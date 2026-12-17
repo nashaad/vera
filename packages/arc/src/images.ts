@@ -6,6 +6,8 @@ import { ArcStoreError } from "./errors.ts";
 export const ARC_IMAGE_DIRECTORY = "arc-images";
 export const MAX_ARC_IMAGE_BYTES = 1024 * 1024;
 export const MAX_ARC_GIF_BYTES = 500 * 1024;
+// An image unused for this long is deleted by the purge; an upload restarts the clock.
+export const ARC_IMAGE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 export type ArcImageExtension = "png" | "jpg" | "webp" | "gif";
 export interface ArcImageStored { readonly name: string; readonly mime: string; readonly size: number }

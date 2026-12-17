@@ -2,6 +2,7 @@ import type { SQLQueryBindings } from "bun:sqlite";
 import { ArcStoreError } from "./errors.ts";
 import { checkFieldCap } from "./field-caps.ts";
 import type { Context } from "./internal.ts";
+import { projectOwner, syncImageRefs } from "./image-refs.ts";
 import { dateOnly, projectStatuses, text } from "./internal.ts";
 import { cursorClause, nextCursor, orderClause, paging } from "./paging.ts";
 import type { ArcProjectSummary, Page, Project, ProjectInput, ProjectListOptions, ProjectRef, ProjectStatus } from "./types.ts";
@@ -80,12 +81,15 @@ function fields(input: ProjectInput): { name: string; brief: string; status: Pro
 
 export function createProject(context: Context, input: ProjectInput): Project {
     const values = fields(input);
-    const now = new Date().toISOString();
-    const row = context.db.query<{ number: number }, SQLQueryBindings[]>(
-        `INSERT INTO projects (place, name, brief, status, target_date, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING number`,
-    ).get(context.place, values.name, values.brief, values.status, values.targetDate, now, now)!;
-    return requireProject(context, row.number);
+    return context.db.transaction(() => {
+        const now = new Date().toISOString();
+        const row = context.db.query<{ number: number }, SQLQueryBindings[]>(
+            `INSERT INTO projects (place, name, brief, status, target_date, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING number`,
+        ).get(context.place, values.name, values.brief, values.status, values.targetDate, now, now)!;
+        syncImageRefs(context.db, projectOwner(row.number), values.brief, now);
+        return requireProject(context, row.number);
+    }).immediate();
 }
 
 export function updateProject(context: Context, ref: ProjectRef, patch: Partial<ProjectInput>): Project {
@@ -95,9 +99,11 @@ export function updateProject(context: Context, ref: ProjectRef, patch: Partial<
         if (existing.name === "Personal" && (values.name !== "Personal" || values.status === "completed")) {
             throw new ArcStoreError("conflict", "Personal cannot be renamed or completed");
         }
+        const now = new Date().toISOString();
         context.db.query(
             "UPDATE projects SET name = ?, brief = ?, status = ?, target_date = ?, updated_at = ? WHERE number = ?",
-        ).run(values.name, values.brief, values.status, values.targetDate, new Date().toISOString(), existing.key);
+        ).run(values.name, values.brief, values.status, values.targetDate, now, existing.key);
+        syncImageRefs(context.db, projectOwner(existing.key), values.brief, now);
         return requireProject(context, existing.key);
     }).immediate();
 }

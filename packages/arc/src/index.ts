@@ -15,6 +15,7 @@ import { contextOf, register, unregister } from "./internal.ts";
 import * as projects from "./projects.ts";
 import * as queue from "./queue.ts";
 import * as savedFilters from "./saved-filters.ts";
+import { maintainImagesAtOpen } from "./image-refs.ts";
 import { migrate, validIncarnation, verifyArcIdentity } from "./schema.ts";
 import * as tasks from "./tasks.ts";
 import * as transitions from "./transitions.ts";
@@ -26,7 +27,7 @@ export type { ParseDueOptions } from "./due.ts";
 export { ArcStoreError } from "./errors.ts";
 export type { ArcStoreErrorCode } from "./errors.ts";
 export * from "./operations.ts";
-export { ARC_IMAGE_DIRECTORY, arcImageReferences, getArcImage, putArcImage } from "./images.ts";
+export { ARC_IMAGE_DIRECTORY, ARC_IMAGE_RETENTION_MS, arcImageReferences, getArcImage, putArcImage } from "./images.ts";
 export type { ArcImageData, ArcImageStored } from "./images.ts";
 export { runIdempotentArcOperation } from "./idempotent-operation.ts";
 export type { ArcIdempotencyOptions, ArcIdempotentOperationName, ArcIdempotentOperationResult } from "./idempotent-operation.ts";
@@ -47,6 +48,11 @@ export interface OpenExistingArcStoreOptions extends OpenArcStoreOptions {
 
 export function openArcStore(options: OpenArcStoreOptions): ArcStore {
     return openStore(options);
+}
+
+// Registers unknown image files and purges one batch. Call once after the store opens.
+export function maintainArcImagesAtOpen(store: ArcStore, directory: string): void {
+    maintainImagesAtOpen(contextOf(store).db, directory, new Date().toISOString());
 }
 
 export function openExistingArcStore(options: OpenExistingArcStoreOptions): ArcStore {

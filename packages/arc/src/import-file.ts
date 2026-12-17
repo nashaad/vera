@@ -3,6 +3,7 @@ import { ArcStoreError } from "./errors.ts";
 import { EXPORT_TABLES } from "./export.ts";
 import { importCounts, skipImport } from "./import-counts.ts";
 import { forEachLine } from "./import-lines.ts";
+import { rebuildImageRefs } from "./image-refs.ts";
 import { nextNumber, validateShortName } from "./ids.ts";
 import type { Context } from "./internal.ts";
 import { VERSION } from "./schema.ts";
@@ -63,6 +64,7 @@ export function importArcExport(context: Context, sourcePath: string): ImportRes
                     OR q.position < 1 OR q.position > 9007199254740991 LIMIT 1`).get()) {
                 throw new ArcStoreError("invalid_request", "Invalid queue in Arc export");
             }
+            rebuildImageRefs(db, new Date().toISOString());
             if (trigger) db.exec(trigger.sql);
         }).immediate();
     } finally {

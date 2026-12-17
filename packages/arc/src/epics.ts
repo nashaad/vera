@@ -4,6 +4,7 @@ import { checkFieldCap } from "./field-caps.ts";
 import type { Context } from "./internal.ts";
 import { dateOnly, projectStatuses, text } from "./internal.ts";
 import { cursorClause, nextCursor, orderClause, paging } from "./paging.ts";
+import { epicOwner, syncImageRefs } from "./image-refs.ts";
 import { requireProject } from "./projects.ts";
 import type { ArcEpicSummary, Epic, EpicInput, EpicListOptions, EpicProgress, EpicRef, Page, ProjectInput, ProjectStatus } from "./types.ts";
 
@@ -80,21 +81,26 @@ function fields(input: ProjectInput): { name: string; brief: string; status: Pro
 
 export function createEpic(context: Context, input: EpicInput): Epic {
     const values = fields(input);
-    const project = requireProject(context, input.project);
-    const now = new Date().toISOString();
-    const row = context.db.query<{ number: number }, SQLQueryBindings[]>(
-        `INSERT INTO epics (place, project_id, name, brief, status, target_date, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING number`,
-    ).get(context.place, project.key, values.name, values.brief, values.status, values.targetDate, now, now)!;
-    return requireEpic(context, row.number);
+    return context.db.transaction(() => {
+        const project = requireProject(context, input.project);
+        const now = new Date().toISOString();
+        const row = context.db.query<{ number: number }, SQLQueryBindings[]>(
+            `INSERT INTO epics (place, project_id, name, brief, status, target_date, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING number`,
+        ).get(context.place, project.key, values.name, values.brief, values.status, values.targetDate, now, now)!;
+        syncImageRefs(context.db, epicOwner(row.number), values.brief, now);
+        return requireEpic(context, row.number);
+    }).immediate();
 }
 
 export function updateEpic(context: Context, ref: EpicRef, patch: Partial<ProjectInput>): Epic {
     return context.db.transaction(() => {
         const existing = requireEpic(context, ref);
         const values = fields({ ...existing, ...patch });
+        const now = new Date().toISOString();
         context.db.query("UPDATE epics SET name = ?, brief = ?, status = ?, target_date = ?, updated_at = ? WHERE number = ?")
-            .run(values.name, values.brief, values.status, values.targetDate, new Date().toISOString(), existing.key);
+            .run(values.name, values.brief, values.status, values.targetDate, now, existing.key);
+        syncImageRefs(context.db, epicOwner(existing.key), values.brief, now);
         return requireEpic(context, existing.key);
     }).immediate();
 }
