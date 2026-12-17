@@ -11,6 +11,7 @@ import {
 import type { ProviderCatalogState } from "../../src/providers/catalog-state.ts";
 import { browseModels, initialModelBrowseScope } from "./model-browse.ts";
 import { subagentTitle } from "./subagent-title.ts";
+import { sessionLabel } from "./session-label.ts";
 import { stopAndCloseDescription } from "./background-command-count.ts";
 import {
     bg,
@@ -1456,7 +1457,7 @@ function sessionPickerOption(
     group: string,
 ): TuiSettingsPickerOption {
     const title = sessionTitle(
-        subagentTitle(agent.title ?? agent.id, agent.parent_id),
+        subagentTitle(sessionLabel({ title: agent.title, handle: agent.name, id: agent.id }), agent.parent_id),
     );
     return {
         value: agent.session_path,

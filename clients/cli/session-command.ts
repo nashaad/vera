@@ -511,16 +511,6 @@ async function resolveAgent(
     dependencies: SessionCommandDependencies,
 ): Promise<RegisteredAgentSummary | undefined> {
     const agents = await dependencies.listAgents();
-    if (!agents.some((agent) => agent.id === input || agent.name === input)) {
-        const titled = agents.filter((agent) => agent.title === input);
-        if (titled.length === 1) return titled[0];
-        if (titled.length > 1) {
-            throw new SessionCommandError(
-                `${input} names more than one session. Use one of ${titled.map((agent) => agent.id).join(", ")}.`,
-                1,
-            );
-        }
-    }
     const target = resolveAgentIdentifier(input, agents);
     if (target.status === "ambiguous") {
         throw new SessionCommandError(

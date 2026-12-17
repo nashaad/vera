@@ -3,8 +3,8 @@ import { agentNameKey, mintAgentName } from "./names.ts";
 
 export function activate(vera: VeraExtensionApi): void {
     vera.sessions.registerIdentity({
-        mint({ taken }) {
-            const name = mintAgentName(taken);
+        mint({ taken, sessionId }) {
+            const name = mintAgentName(taken, undefined, sessionId);
             return {
                 name,
                 key: agentNameKey(name)!,

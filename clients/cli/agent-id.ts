@@ -1,4 +1,5 @@
 import type { RegisteredAgentSummary } from "../../src/host/agent-registry.ts";
+import { listedTitleOf } from "../../src/host/agent-registry/session-title.ts";
 
 export interface ResolvedAgentId {
     readonly status: "resolved";
@@ -13,35 +14,50 @@ export interface AmbiguousAgentId {
 
 export type AgentIdResolution = ResolvedAgentId | AmbiguousAgentId;
 
+// Steps run in order; an ambiguous step stops the search, so a title is never
+// consulted when an id or handle already named more than one agent.
 export function resolveAgentIdentifier(
     input: string,
     agents: readonly RegisteredAgentSummary[],
 ): AgentIdResolution {
+    // An empty input would prefix-match every id.
+    if (input === "") {
+        return { status: "resolved", id: input, label: input };
+    }
     const exactId = agents.find((agent) => agent.id === input);
     if (exactId !== undefined) {
         return resolved(exactId);
     }
-    const byName = agents.filter((agent) => agent.name === input);
-    if (byName.length === 1 && byName[0] !== undefined) {
-        return resolved(byName[0]);
+    return (
+        pick(agents.filter((agent) => agent.name === input), handleCandidate)
+        ?? pick(agents.filter((agent) => agent.id.startsWith(input)), handleCandidate)
+        ?? pick(agents.filter((agent) => agent.title === listedTitleOf(input)), titleCandidate)
+        ?? { status: "resolved", id: input, label: input }
+    );
+}
+
+function pick(
+    matches: readonly RegisteredAgentSummary[],
+    candidate: (agent: RegisteredAgentSummary) => string,
+): AgentIdResolution | undefined {
+    const only = matches[0];
+    if (matches.length === 1 && only !== undefined) {
+        return resolved(only);
     }
-    if (byName.length > 1) {
-        return { status: "ambiguous", candidates: byName.map(candidateLabel) };
+    if (matches.length > 1) {
+        return { status: "ambiguous", candidates: matches.map(candidate) };
     }
-    const byPrefix = agents.filter((agent) => agent.id.startsWith(input));
-    if (byPrefix.length === 1 && byPrefix[0] !== undefined) {
-        return resolved(byPrefix[0]);
-    }
-    if (byPrefix.length > 1) {
-        return { status: "ambiguous", candidates: byPrefix.map(candidateLabel) };
-    }
-    return { status: "resolved", id: input, label: input };
+    return undefined;
 }
 
 function resolved(agent: RegisteredAgentSummary): ResolvedAgentId {
     return { status: "resolved", id: agent.id, label: agent.name ?? agent.id };
 }
 
-function candidateLabel(agent: RegisteredAgentSummary): string {
+function handleCandidate(agent: RegisteredAgentSummary): string {
     return agent.name === undefined ? agent.id : `${agent.name} (${agent.id})`;
+}
+
+function titleCandidate(agent: RegisteredAgentSummary): string {
+    return `${agent.title} (${agent.id})`;
 }

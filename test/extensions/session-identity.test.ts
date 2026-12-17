@@ -40,7 +40,7 @@ test("the included namer uses the public sessions.identity seam", async () => {
     });
     const provider = registry.sessionIdentity();
     expect(provider).toBeDefined();
-    const identity = provider!.mint({ taken: () => false });
+    const identity = provider!.mint({ taken: () => false, sessionId: "agent-1" });
     expect(parseAgentName(identity.name)).not.toBeNull();
     expect(identity.key).toBe(agentNameKey(identity.name)!);
     expect(Object.keys(identity).sort()).toEqual(["key", "name"]);
@@ -59,7 +59,7 @@ test("duplicate session identity providers disable the later extension", async (
         ],
         onFailure: (failure) => failures.push(failure),
     });
-    expect(registry.sessionIdentity()?.mint({ taken: () => false }).name)
+    expect(registry.sessionIdentity()?.mint({ taken: () => false, sessionId: "agent-1" }).name)
         .toBe("first:0001");
     expect(failures).toHaveLength(1);
     expect(failures[0]?.message).toContain("Duplicate session identity provider");

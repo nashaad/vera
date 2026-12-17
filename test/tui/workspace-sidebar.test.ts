@@ -741,14 +741,14 @@ describe("the drawn card", () => {
             .not.toContain("✓ count to 5");
     });
 
-    test("a session with no title reads untitled, never its id", () => {
+    test("a session with no title reads its handle, never untitled", () => {
         const text = workspaceSidebarText(
-            open([{ ...running("bare"), title: undefined } as never]),
+            open([{ ...running("bare"), title: undefined, handle: "quiet-reef:fdb3" }]),
             COLUMNS,
             NOW,
         );
-        expect(text).toContain("untitled");
-        expect(text).not.toContain("bare");
+        expect(text).toContain("quiet-reef:fdb3");
+        expect(text).not.toContain("untitled");
     });
 
     test("the footer names the keys for the previous and next session, switch, and hide", () => {

@@ -1,6 +1,7 @@
 import type { WorkRow } from "../../src/host/work-index.ts";
 import type { RegisteredAgentSummary } from "../../src/host/agent-registry.ts";
 import { subagentTitle } from "./subagent-title.ts";
+import { sessionLabel } from "./session-label.ts";
 
 /** The jump menu's presentation model, with no OpenTUI in it. The menu lists only the places there are to go from the current session: the session the user jumped here from. */
 
@@ -101,7 +102,7 @@ export function buildJumpRows(input: {
 
 function agentLabel(agent: RegisteredAgentSummary): string {
     return subagentTitle(
-        agent.title ?? agent.name ?? agent.id.slice(0, 8),
+        sessionLabel({ title: agent.title, handle: agent.name, id: agent.id }),
         agent.parent_id,
     );
 }

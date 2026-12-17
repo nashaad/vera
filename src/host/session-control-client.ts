@@ -5,6 +5,7 @@ import type { ModelSettingsPatch } from "../engine/model-settings.ts";
 import { splitModelId } from "../model/pool-file.ts";
 import type { AttachedAgentClient } from "./attached-client.ts";
 import { listAgentPageThroughHost } from "./agent-list-client.ts";
+import { listedTitleOf } from "./agent-registry/session-title.ts";
 import { createAgentThroughHost } from "./agent-start-client.ts";
 import { attachSettled, receiveWithin, release, withinHostWait } from "./session-attach.ts";
 
@@ -62,7 +63,7 @@ async function refuseTakenTitle(socketPath: string, title: string): Promise<void
     let cursor: string | undefined;
     do {
         const page = await listAgentPageThroughHost(socketPath, { live: true, ...(cursor === undefined ? {} : { cursor }) });
-        const holder = page.agents.find((agent) => agent.title === title);
+        const holder = page.agents.find((agent) => agent.title === listedTitleOf(title));
         if (holder !== undefined) throw new Error(`The live session ${holder.id} already has the name ${title}. Pick another name.`);
         cursor = page.nextCursor;
     } while (cursor !== undefined);
