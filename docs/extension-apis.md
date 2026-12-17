@@ -189,7 +189,8 @@ The tool still registers and its manifest entry still applies. Naming it in
 `enabled_tools` offers it to a new session; an open session keeps the tool
 list it started with. A project config, skill or agent definition cannot
 switch it on, and a `permission_rules` deny that names only the tool also
-removes it from new sessions. The four Notes tools ship this way.
+removes it from new sessions. The Notes tools `note_find`, `note_create` and
+`note_patch` ship this way.
 
 ## Command tools in included extensions
 
