@@ -200,7 +200,7 @@ vera session wait "$id" && vera export "$id" --last-reply
 ```
 
 `vera export --last-reply` prints the last reply the session saved. It takes
-the agent id or the session's handle, not its title. After a
+the agent id, the session's handle or its title. After a
 `wait` that exits 6 it can be a reply from an earlier turn, since the failed
 turn may not have written one. See
 [Export a conversation](programmatic-use.md#export-a-conversation).
@@ -211,8 +211,9 @@ turn may not have written one. See
 vera close "$id"
 ```
 
-`vera close` takes the agent id or the handle. It ends the session's agent and discards its queued prompts. The
-session stays on disk, and `vera resume <agent-id>` opens it again. After a
+`vera close` takes the agent id, the handle or the title. It ends the session's agent and discards its queued prompts. The
+session stays on disk, and `vera resume <id>` opens it again; `vera resume`
+takes the full id or the session file's path. After a
 close, every `vera session` command for that id exits 4.
 
 ## Exit codes
@@ -230,10 +231,14 @@ close, every `vera session` command for that id exits 4.
 A closed session is not reopened: every command that takes `<agent-id>`
 exits 4 for it. Open it again with `vera` first.
 
-Wherever a command takes `<agent-id>`, the session's title, its handle (the
-AGENT column of `vera ls`, such as `quiet-reef:7e3d`) or a unique start of its
-id works too. A title that more than one live session shares, as after a
-`/rename`, exits 1 and lists their ids.
+Wherever a command takes `<agent-id>`, the session's handle (the AGENT
+column of `vera ls`, such as `quiet-reef:7e3d`, which ends with the first four
+characters of the id), a unique start of its id or its title works too, tried
+in that order. Titles are compared by their first 80 characters, as lists show
+them. `vera session` and `vera close` look only at live sessions; `vera export`
+and `vera block` also find saved ones by id or title, so a title reused after a
+close can match more than one there. A handle finds only a live session. A title that more than one session shares, as after a
+`/rename`, exits 1 and lists each title with its id.
 
 The commands work with a host of any Vera build that speaks a compatible
 protocol, such as a newer host or one started from another install. A host

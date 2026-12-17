@@ -265,7 +265,7 @@ test("names resolve by exact name, prefix, and ambiguity exits 1 with candidates
     expect(result.err.join("")).toContain("agent-bbb3");
 });
 
-test("a session name set at start resolves, and a shared one exits 1 with the ids", async () => {
+test("a session name set at start resolves, and a shared one exits 1 with the titles and ids", async () => {
     const agents = [
         agent("agent-aaa1", "vivid-summit:1", "/work/voyage", "crow-deck"),
         agent("agent-bbb2", "calm-reef:2", "/work/voyage", "gull-watch"),
@@ -276,7 +276,7 @@ test("a session name set at start resolves, and a shared one exits 1 with the id
     expect(calls.status).toEqual(["agent-aaa1"]);
     const shared = run(["status", "gull-watch"], deps);
     expect(await shared.code()).toBe(1);
-    expect(shared.err.join("")).toContain("agent-bbb2, agent-bbb3");
+    expect(shared.err.join("")).toContain("gull-watch (agent-bbb2), gull-watch (agent-bbb3)");
 });
 
 test("start prints the new id even when the host refuses its name, then exits 1", async () => {

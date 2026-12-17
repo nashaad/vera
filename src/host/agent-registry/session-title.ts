@@ -2,6 +2,11 @@ import type { SessionMessageEntry, SessionStore } from "../../store/session-stor
 
 const LISTED_TITLE_LENGTH = 80;
 
+// Lists carry only this much of a title, so two names that share it cannot be told apart there.
+export function listedTitleOf(text: string): string {
+    return text.slice(0, LISTED_TITLE_LENGTH);
+}
+
 export function firstPromptEntry(
     entries: readonly SessionMessageEntry[],
 ): SessionMessageEntry | undefined {
@@ -26,11 +31,11 @@ export function listedTitle(
         : undefined);
     return title === undefined || title.length === 0
         ? undefined
-        : title.slice(0, LISTED_TITLE_LENGTH);
+        : listedTitleOf(title);
 }
 
 // Skips reading the branch when the session has a name.
 export function storeListedTitle(store: SessionStore): string | undefined {
     const name = store.name();
-    return name === undefined ? store.firstUserFacts()?.title : name.slice(0, LISTED_TITLE_LENGTH);
+    return name === undefined ? store.firstUserFacts()?.title : listedTitleOf(name);
 }

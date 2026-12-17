@@ -1026,6 +1026,43 @@ test("vera close refuses an ambiguous prefix and names the candidates", async ()
     expect(error).toContain("slate-heron:9c0e (uuid-bbbb-2222)");
 });
 
+test("vera close accepts a session title", async () => {
+    const closed: string[] = [];
+    let output = "";
+    const titled = { ...closeableAgent("uuid-aaaa-1111", "amber-ember:333d"), title: "Release notes" };
+
+    const exitCode = await runCli(["close", "Release notes"], {
+        listAgents: async () => [titled, closeableAgent("uuid-bbbb-2222", "slate-heron:9c0e")],
+        closeAgent: async (agentId) => {
+            closed.push(agentId);
+            return { status: "closed", sessionRetained: true };
+        },
+        stdout: { write: (text) => output += text },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(closed).toEqual(["uuid-aaaa-1111"]);
+    expect(output).toContain("Closed amber-ember:333d.");
+});
+
+test("vera close by title ignores a closed session with the same title", async () => {
+    const closed: string[] = [];
+    const live = { ...closeableAgent("uuid-aaaa-1111", "amber-ember:333d"), title: "Release notes" };
+    const finished = { ...closeableAgent("uuid-bbbb-2222", "slate-heron:9c0e"), title: "Release notes", live: false };
+
+    const exitCode = await runCli(["close", "Release notes"], {
+        listAgents: async () => [finished, live],
+        closeAgent: async (agentId) => {
+            closed.push(agentId);
+            return { status: "closed", sessionRetained: true };
+        },
+        stdout: { write: () => undefined },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(closed).toEqual(["uuid-aaaa-1111"]);
+});
+
 test("vera close still reaches not_found for an id nothing matches", async () => {
     const closed: string[] = [];
     let error = "";

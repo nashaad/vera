@@ -222,6 +222,15 @@ socketTest("@core start refuses a name a live session already has, before starti
     expect(created).toBe(false);
 });
 
+socketTest("@core start refuses a long name whose listed start a live session already has", async () => {
+    const long = `${"tide ".repeat(16)}and the rest`;
+    const holder = { id: "agent-tide", title: long.slice(0, 80), live: true, workspace: "/work", session_path: "/s", kind: "interactive", status: "idle" } as RegisteredAgentSummary;
+    await withHost([], async (socketPath) => {
+        await expect(startSessionThroughHost(socketPath, { workspace: "/work", name: long }))
+            .rejects.toThrow("The live session agent-tide already has the name");
+    }, { listAgents: () => [holder] });
+});
+
 socketTest("model change requires a model or an effort", async () => {
     await expect(setSessionModelThroughHost("/unused.sock", "x", {})).rejects.toThrow("needs a model or an effort");
 });
