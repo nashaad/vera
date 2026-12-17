@@ -150,11 +150,17 @@ func testTreeCleanup(t *testing.T, leaderExits bool) {
 		t.Fatal("guard did not exit")
 	}
 	for _, pid := range pids {
+		// Check once per pass: a zombie reaped between kill(pid, 0) and the
+		// /proc read looks running to a second call.
+		exited := false
 		deadline = time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) && !processExited(pid) {
-			time.Sleep(10 * time.Millisecond)
+		for !exited && time.Now().Before(deadline) {
+			exited = processExited(pid)
+			if !exited {
+				time.Sleep(10 * time.Millisecond)
+			}
 		}
-		if !processExited(pid) {
+		if !exited {
 			t.Errorf("process %d is still running", pid)
 		}
 	}
