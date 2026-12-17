@@ -843,6 +843,8 @@ dialog.arc-document-expanded {
 .arc-md-toolbar .arc-format-tools { display: flex; gap: calc(var(--vera-space) * .75); margin: 0; }
 .arc-md-toolbar .ghost-btn { padding: 0 calc(var(--vera-space) * 2); min-height: calc(var(--vera-space) * 7); border: 0; }
 .arc-md-toolbar .arc-format-tools button { display: grid; place-items: center; width: calc(var(--vera-space) * 7); padding: 0; }
+.arc-md-toolbar .arc-md-mode { margin: 0; }
+.arc-md-toolbar .arc-md-mode .right-seg-option { flex: 0 0 auto; height: calc(var(--vera-space) * 6); padding: 0 calc(var(--vera-space) * 2); }
 .arc-format-tools svg { width: var(--vera-font-size); height: var(--vera-font-size); }
 .arc-md-editor .arc-md-surface {
     --panel: var(--vera-surface); --raised: var(--vera-surface-panel); --line: var(--vera-border); --ink: var(--vera-text);
@@ -854,7 +856,6 @@ dialog.arc-document-expanded {
 .arc-document-expanded .arc-md-editor .arc-md-surface .cm-scroller { max-height: none; }
 .arc-md-loading { padding: calc(var(--vera-space) * 4); color: var(--vera-text-dim); }
 .cm-arc-image { padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2); }
-.arc-md-foot { border-top: thin solid var(--vera-border); padding: calc(var(--vera-space) * 1.25) calc(var(--vera-space) * 2); font-size: calc(var(--vera-font-size) * .83); color: var(--vera-text-dim); }
 .arc-record-content .arc-create-form .arc-create-actions {
     flex: none; justify-content: flex-end; margin: 0; border-top: thin solid var(--vera-border);
     background: var(--vera-surface); padding: calc(var(--vera-space) * 2.75) calc(var(--vera-space) * 4.5);
