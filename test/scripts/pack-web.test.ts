@@ -29,7 +29,7 @@ test("pack-web writes index.html, main.js, and styles.css", async () => {
     expect(readFileSync(join(output, "index.html"), "utf8")).toContain("<title>Vera</title>");
     expect(readFileSync(join(output, "styles.css"), "utf8").length).toBeGreaterThan(0);
     const javascript = readFileSync(join(output, "main.js"), "utf8");
-    expect(javascript).toContain("at current OpenRouter rates");
+    expect(javascript).toContain("reported / estimated");
     expect(javascript).toContain("/api/usage");
     expect(readFileSync(join(output, "build-id"), "utf8").trim()).toBe(result.buildId);
 });
