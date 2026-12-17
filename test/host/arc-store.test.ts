@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -94,6 +94,42 @@ test("@core a reopened host store retains task data and related records", async 
         } finally {
             reopened.close();
         }
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("@core the host cleans Arc images when it opens a store", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "arc.db");
+    const images = join(directory, "arc-images");
+    const staleTemp = join(images, `.${"a".repeat(64)}.png.${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)}.tmp`);
+    try {
+        mkdirSync(images);
+        writeFileSync(staleTemp, "partial");
+        const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+        utimesSync(staleTemp, twoDaysAgo, twoDaysAgo);
+        const opened = await openHostArcStore(path, async () => ({ account: "crow", place: "mbp" }));
+        opened.close();
+        expect(existsSync(staleTemp)).toBe(false);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("@core a failed Arc image cleanup is logged and the store still opens", async () => {
+    const directory = temporaryDirectory();
+    const path = join(directory, "arc.db");
+    const events: { type: string; message?: string }[] = [];
+    try {
+        writeFileSync(join(directory, "arc-images"), "not a folder");
+        const opened = await openHostArcStore(path, async () => ({ account: "crow", place: "mbp" }), event => events.push(event));
+        try {
+            expect(opened.store.createTask({ title: "Still works" }).title).toBe("Still works");
+        } finally {
+            opened.close();
+        }
+        expect(events.map(event => event.type)).toEqual(["arc_image_maintenance_failed"]);
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }

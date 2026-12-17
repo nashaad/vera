@@ -26,7 +26,7 @@ test("@core migration 2 backfills existing tasks and runs once", () => {
         INSERT INTO tasks (id, place, number, kind, title, body, status, priority, created_at, updated_at)
         VALUES (1, 'mbp', 1, 'task', 'old', 'original body', 'in_progress', 0,
             '2026-01-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z');
-        PRAGMA user_version = 1;
+        DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 1;
     `);
     db.close();
     expect(() => openArcStore({ path: file, account: "other", place: "mbp" })).toThrow();
@@ -41,7 +41,7 @@ test("@core migration 2 backfills existing tasks and runs once", () => {
     });
     store.close();
     db = new Database(file, { readonly: true });
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 9 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 10 });
     expect(db.query("SELECT status_changed_at FROM tasks WHERE id = 1").get()).toEqual({ status_changed_at: "2026-02-01T00:00:00.000Z" });
     db.close();
     store = openArcStore({ path: file, ...identity });

@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { readArcStoreRecord, writeArcStoreRecord } from "./arc-store-record.ts";
 import type { ArcStore } from "../../packages/arc/src/index.ts";
 import type { ArcDefaults } from "./arc-defaults.ts";
@@ -48,17 +48,32 @@ function wrapHostStore(path: string, store: ArcStore, before: FileIdentity | und
     };
 }
 
+// Image cleanup never stops the store from opening.
+function maintainImagesAtOpen(
+    store: ArcStore,
+    directory: string,
+    maintain: (store: ArcStore, directory: string) => void,
+    log: (event: { type: string; message?: string }) => void,
+): void {
+    try {
+        maintain(store, directory);
+    } catch (error) {
+        try { log({ type: "arc_image_maintenance_failed", message: String(error).slice(0, 1024) }); } catch {}
+    }
+}
+
 export async function openHostArcStore(
     path: string,
     readDefaults: () => Promise<ArcDefaults> = async () => (await import("./arc-defaults.ts")).readArcDefaults(),
     log: (event: { type: string; message?: string }) => void = () => {},
 ): Promise<HostArcDatabase> {
-    const { openArcStore, readArcStoreIdentity } = await import("../../packages/arc/src/index.ts");
+    const { ARC_IMAGE_DIRECTORY, maintainArcImagesAtOpen, openArcStore, readArcStoreIdentity } = await import("../../packages/arc/src/index.ts");
     if (basename(dirname(path)) !== "runtime" || basename(path) !== "arc.db") {
         const before = fileIdentity(path);
         const saved = readArcStoreIdentity(path);
         const identity = saved ?? await readDefaults();
         const store = openArcStore({ path, ...identity });
+        maintainImagesAtOpen(store, join(dirname(path), ARC_IMAGE_DIRECTORY), maintainArcImagesAtOpen, log);
         return wrapHostStore(path, store, before);
     }
     const home = dirname(dirname(path));
@@ -80,6 +95,7 @@ export async function openHostArcStore(
     const saved = readArcStoreIdentity(path);
     const identity = saved ?? await readDefaults();
     const store = openArcStore({ path, ...identity });
+    maintainImagesAtOpen(store, join(dirname(path), ARC_IMAGE_DIRECTORY), maintainArcImagesAtOpen, log);
     const recreatedThisRun = before === undefined && record !== null;
     const recreatedAt = recreatedThisRun ? new Date().toISOString() : record?.recreatedAt ?? null;
     const handle = wrapHostStore(path, store, before, recreatedAt, recreatedThisRun);

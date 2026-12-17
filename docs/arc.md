@@ -181,8 +181,10 @@ it in the `arc-images` folder beside `arc.db` in the Vera home, and inserts
 `![](arc-image:NAME)` at the cursor, where NAME is the SHA-256 hash of the stored
 bytes with its extension. Accepted types are PNG, JPEG, WebP and GIF; SVG is refused.
 A stored image is at most 1 MiB, and a GIF at most 500 KB. Identical images share one
-file. Arc never deletes stored images, so removing a reference leaves the file in
-place. Preview shows an image at the width of the field.
+file. An image that no current text references is kept for 30 days after its last
+reference is removed, then deleted. Re-inserting the image before then keeps it. Only the
+current text of a task body, project brief or epic brief counts; History may still show
+an image whose file has been deleted. Preview shows an image at the width of the field.
 
 `vera arc task show` and the `get_task` tool list each image the body references
 under `images`, with the absolute path of its file.

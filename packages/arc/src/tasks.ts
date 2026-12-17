@@ -10,6 +10,7 @@ import { fullId, nextNumber, requireKey, resolveKey } from "./ids.ts";
 import { cursorClause, nextCursor, orderClause, paging } from "./paging.ts";
 import type { Paging } from "./paging.ts";
 import { requireProject } from "./projects.ts";
+import { syncImageRefs, taskOwner } from "./image-refs.ts";
 import { prepareTaskFilter } from "./task-filters.ts";
 import type { PreparedTaskFilter } from "./task-filters.ts";
 import type { ArcTaskSummary, CursorPageOptions, Page, RecentTaskSession, Task, TaskInput, TaskKind, TaskListOptions, TaskSession, TaskStatus, TaskUpdateOptions, WriteOptions } from "./types.ts";
@@ -170,6 +171,7 @@ export function createTask(context: Context, input: TaskInput, kind: TaskKind, o
             values.project, values.epic, values.parent, values.assignee, values.dueAt, now, now, values.createdSession)!;
         context.db.query("UPDATE body_versions SET author_kind = ?, author_session_id = ? WHERE task_id = ? AND version = 1")
             .run(author.kind, author.sessionId, row.id);
+        syncImageRefs(context.db, taskOwner(row.id), values.body, now);
         appendEvent(context, "create", row.id, author, values.body);
         return fromRow(context, rowByKey(context, row.id)!);
     }).immediate();
@@ -209,6 +211,7 @@ export function updateTask(
                 assignee = ?, due_at = ?, created_session = ?, updated_at = ? WHERE id = ?`,
         ).run(values.title, values.body, version, values.status, now, values.status, values.priority, values.topic,
             values.project, values.epic, values.parent, values.assignee, values.dueAt, values.createdSession, now, row.id);
+        syncImageRefs(context.db, taskOwner(row.id), values.body, now);
         if (row.parent_id === null && (values.project !== row.project_id || values.epic !== row.epic_id)) {
             context.db.query("UPDATE tasks SET project_id = ?, updated_at = ? WHERE parent_id = ?").run(values.project, now, row.id);
             for (const child of context.db.query<{ id: number }, [number]>("SELECT id FROM tasks WHERE parent_id = ?").iterate(row.id)) {

@@ -1,8 +1,9 @@
 import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { ArcStoreError } from "./errors.ts";
+import { rebuildImageRefs } from "./image-refs.ts";
 
-export const VERSION = 9;
+export const VERSION = 10;
 
 const MIGRATION_1 = `
 CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK (id = 1), account TEXT NOT NULL, place TEXT NOT NULL);
@@ -220,6 +221,13 @@ WHEN NEW.project_id IS NOT OLD.project_id BEGIN
 END;
 `;
 
+const MIGRATION_10 = `
+CREATE TABLE images (name TEXT PRIMARY KEY, unused_since TEXT) WITHOUT ROWID;
+CREATE INDEX images_unused ON images(unused_since) WHERE unused_since IS NOT NULL;
+CREATE TABLE image_refs (owner TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (owner, name)) WITHOUT ROWID;
+CREATE INDEX image_refs_name ON image_refs(name);
+`;
+
 function migrateEpics(db: Database, place: string): void {
     db.exec(`
         CREATE TABLE epics (
@@ -344,6 +352,11 @@ export function migrate(db: Database, account: string, place: string, expectedIn
         if (version < 9) {
             db.exec(MIGRATION_9);
             db.exec("PRAGMA user_version = 9");
+        }
+        if (version < 10) {
+            db.exec(MIGRATION_10);
+            rebuildImageRefs(db, new Date().toISOString());
+            db.exec("PRAGMA user_version = 10");
         }
         return incarnation;
         }).immediate();
