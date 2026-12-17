@@ -73,5 +73,5 @@ async function resolveSessionPath(
     const looksLikePath = selector.includes("/") || selector.startsWith(".") || selector.endsWith(".jsonl");
     throw new LastReplyExportError(looksLikePath
         ? `Session not found: ${selector}`
-        : `Session not found: ${selector}. Names need a running host; use a UUID or path.`);
+        : `Session not found: ${selector}. Handles and titles need a running host; use a UUID or path.`);
 }

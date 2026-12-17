@@ -838,7 +838,7 @@ export function beginSessionResume(rt: TuiRuntime,
         && previousId !== undefined
     ) {
         rt.backOriginId = previousId;
-        rt.backOriginTitle = rt.sessionTitle;
+        rt.backOriginTitle = rt.sessionTitle || rt.sessionHandle;
         armedNow = true;
     }
     const draft = currentDraft(rt);
@@ -947,9 +947,10 @@ export function beginSessionResume(rt: TuiRuntime,
             ) {
                 originTitle = await rt.dependencies.listAgents().then(
                     (agents) =>
-                        agents.find((agent) =>
-                            agent.id === rt.backOriginId
-                        )?.title,
+                    {
+                        const origin = agents.find((agent) => agent.id === rt.backOriginId);
+                        return origin?.title || origin?.name;
+                    },
                 ).catch(() => undefined);
             }
             rt.state = appendTuiNotice(

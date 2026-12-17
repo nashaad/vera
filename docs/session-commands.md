@@ -236,8 +236,8 @@ column of `vera ls`, such as `quiet-reef:7e3d`, which ends with the first four
 characters of the id), a unique start of its id or its title works too, tried
 in that order. Titles are compared by their first 80 characters, as lists show
 them. `vera session` and `vera close` look only at live sessions; `vera export`
-and `vera block` also find saved ones by id or title, so a title reused after a
-close can match more than one there. A handle finds only a live session. A title that more than one session shares, as after a
+and `vera block` also find closed ones, which keep their handle, so a title
+reused after a close can match more than one there. A title that more than one session shares, as after a
 `/rename`, exits 1 and lists each title with its id.
 
 The commands work with a host of any Vera build that speaks a compatible
