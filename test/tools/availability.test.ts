@@ -7,6 +7,22 @@ import { executeToolHandler, toolDefinitionsForCapabilities } from "../../src/to
 import { workerToolDefinition } from "../../src/host/worker/handle.ts";
 import { ToolRuntime } from "../../src/tools/runtime.ts";
 import type { RegisteredTool } from "../../src/tools/types.ts";
+import type { VeraExtensionToolSpec } from "../../src/sdk/extensions.ts";
+import { registerNotesTools } from "../../extensions/notes/tools/index.ts";
+
+function registeredNotesTools(): RegisteredTool[] {
+    const specs: VeraExtensionToolSpec[] = [];
+    registerNotesTools({ tools: { register: (spec: VeraExtensionToolSpec) => specs.push(spec) } } as never, () => {
+        throw new Error("the Notes process is not started at registration");
+    });
+    return specs.map((spec) => ({
+        definition: { name: spec.name, description: spec.description, inputSchema: spec.inputSchema },
+        ...(spec.enabledByDefault === undefined ? {} : { enabledByDefault: spec.enabledByDefault }),
+        execute: async () => {
+            throw new Error("the availability test does not run tools");
+        },
+    }));
+}
 
 function tool(name: string, enabledByDefault?: boolean): RegisteredTool {
     return {
@@ -36,12 +52,22 @@ test("@core a whole-tool deny removes the tool from the session offer", () => {
 });
 
 test("@core a tool that ships off waits for enabled_tools", () => {
-    const extensionTools = [tool("note_read", false), tool("note_find", false), tool("read_file")];
+    const extensionTools = [tool("note_create", false), tool("note_find", false), tool("read_file")];
 
     expect([...unavailableTools(extensionTools, undefined, undefined)])
-        .toEqual(["note_read", "note_find"]);
-    expect([...unavailableTools(extensionTools, ["note_read"], undefined)])
+        .toEqual(["note_create", "note_find"]);
+    expect([...unavailableTools(extensionTools, ["note_create"], undefined)])
         .toEqual(["note_find"]);
+});
+
+test("@core the Notes tools offer note_read by default and keep the other three off", () => {
+    const notesTools = registeredNotesTools();
+
+    expect([...unavailableTools(notesTools, undefined, undefined)])
+        .toEqual(["note_find", "note_create", "note_patch"]);
+    expect([...unavailableTools(notesTools, ["note_create"], undefined)])
+        .toEqual(["note_find", "note_patch"]);
+    expect(unavailableTools(notesTools, ["note_read"], undefined).has("note_read")).toBe(false);
 });
 
 test("@core only a deny with no call condition removes a tool", () => {

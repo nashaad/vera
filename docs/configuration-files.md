@@ -67,12 +67,21 @@ Some tools ship off. Switch one on by naming it in Home config:
 
 ```json
 {
-    "enabled_tools": ["note_read", "note_create"]
+    "enabled_tools": ["note_find", "note_create"]
 }
 ```
 
-The four Notes tools, `note_find`, `note_read`, `note_create` and `note_patch`,
-ship off. A project config, skill or agent definition cannot switch one on.
+The Notes tool `note_read` is on by default. The other three Notes tools,
+`note_find`, `note_create` and `note_patch`, ship off. To turn `note_read` off,
+add a whole-tool deny to `permission_rules`:
+
+```json
+"permission_rules": [
+    { "when": { "tool": "note_read" }, "then": "deny" }
+]
+```
+
+A project config, skill or agent definition cannot switch one on.
 A new session reads the list when it starts. An already-open session keeps the
 tools it started with, even after the host reloads config. A permission rule
 that denies a whole tool also removes it from new sessions, while an open

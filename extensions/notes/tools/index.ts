@@ -61,7 +61,6 @@ export function registerNotesTools(vera: VeraExtensionApi, process: () => NotesP
             additionalProperties: false,
         },
         permissionOperation: STORAGE_READ,
-        enabledByDefault: false,
         run: (request) => runSafely(async () => output(await notesRequest(process(), "read-page", {
             id: stringInput(request.input, "id"),
             heading: request.input.heading,
