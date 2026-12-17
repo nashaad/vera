@@ -28,12 +28,14 @@ optional:
 | `--workspace DIR` | The folder the session works in. Defaults to the current folder. |
 | `--model MODEL` | A model from your library (`vera library list`), by `provider/model` or its short name. |
 | `--effort LEVEL` | The reasoning effort for that model. |
-| `--name NAME` | The session's name, as shown by `vera ls` and `vera session list`. |
+| `--name NAME` | The session's title, as shown in the TITLE column of `vera ls` and by `vera session list`. |
 | `--permission-mode MODE` | The approval mode, as in `vera -p`. |
 | `--agent NAME` | An agent definition to run as. |
 
-If no host is running, `start` starts one. If the host refuses the name, the
-session still exists: `start` prints its id, then the reason, and exits 1.
+If no host is running, `start` starts one. A title that a live session
+already has is refused before anything starts: `start` names that session and
+exits 1. If the host refuses the name for another reason, the session still
+exists: `start` prints its id, then the reason, and exits 1.
 
 ## Send a prompt
 
@@ -80,8 +82,10 @@ vera session interrupt <agent-id> --queue send
 ```
 
 `interrupt` stops the current turn. The session stays live. Queued prompts
-are kept by default; `--queue send` sends them next and `--queue clear`
-removes them.
+are kept by default and held until someone sends them; `--queue send` sends
+them next and `--queue clear` removes them. With `--queue send`, `interrupt`
+returns once the host has released them, so a `wait` right after it waits for
+those prompts.
 
 ## Switch the model or effort
 
@@ -130,8 +134,10 @@ vera session status <agent-id>
 
 `status` prints one line: whether the session is idle, working or waiting
 for you, how much of its context is used, what it has spent, its running
-subagents, background commands and queued prompts, and the open question or
-approval if there is one. A session counts as working from the moment it
+subagents, background commands and queued prompts, and the open question,
+approval or configuration request if there is one. On an idle session,
+`held=N` counts the queued prompts that wait to be sent, as after `interrupt`,
+and `error=` gives the error that ended the last turn. A session counts as working from the moment it
 accepts a prompt that will start a turn, so `status` right after `send` never
 reads idle.
 
@@ -141,8 +147,73 @@ vera session list --workspace ~/voyage
 ```
 
 `list` prints one line per live session, separated by tabs: its agent id,
-state, workspace and session name (the one set with `--name`, shown as TITLE
+state, workspace and title (the one set with `--name`, shown as TITLE
 by `vera ls`).
+
+## Wait for a session
+
+```sh
+vera session send lookout "Chart the reef" && vera session wait lookout
+```
+
+`wait` blocks until the session is idle, has a turn that failed, has an
+approval, question or configuration request open for you, or closes. It returns at once when the session already needs you. Then
+it prints the same line as `status` (for `gone` it prints only the "No live
+session" message on stderr, and for `timeout` the line appears only when the
+last read succeeded), and its exit code says what happened:
+
+| Code | Outcome | Meaning |
+| --- | --- | --- |
+| 0 | idle | Not working, with no queued prompts other than held ones. |
+| 3 | waiting | An approval, question or configuration request is open. |
+| 4 | gone | The session closed, or no live session has that id. |
+| 5 | timeout | Nothing happened before `--timeout` ran out. |
+| 6 | failed | Not working, and the last turn ended in an error. |
+
+A configuration request asks for a setting, such as a model for subagents.
+`answer` does not take one: open the session in `vera` to choose it.
+
+Background commands and subagents do not count as working, so a session
+running them can be idle; `status` shows both counts. A finished turn that
+starts a queued prompt keeps the session working, so `wait` keeps going.
+Held prompts do not run on their own, so they do not keep `wait` going.
+
+```sh
+vera session wait lookout --timeout 10m
+```
+
+`--timeout` takes a whole number from 1 with an optional unit: `s` for
+seconds (the default when no unit is given), `m` for minutes or `h` for
+hours. The longest wait is 24 hours. The default is 1 hour. Any other value
+exits 2.
+
+If the host restarts during a wait, the wait reconnects to the new host and
+carries on. If no host is back within 30 seconds, it exits 1. A wait that
+finds no host when it starts exits 1 at once. A restart cuts
+short the turn that was running, so the session comes back idle and the wait
+exits 0 without that turn's reply.
+
+## Read the reply
+
+```sh
+vera session wait "$id" && vera export "$id" --last-reply
+```
+
+`vera export --last-reply` prints the last reply the session saved. It takes
+the agent id or the session's handle, not its title. After a
+`wait` that exits 6 it can be a reply from an earlier turn, since the failed
+turn may not have written one. See
+[Export a conversation](programmatic-use.md#export-a-conversation).
+
+## Close a session
+
+```sh
+vera close "$id"
+```
+
+`vera close` takes the agent id or the handle. It ends the session's agent and discards its queued prompts. The
+session stays on disk, and `vera resume <agent-id>` opens it again. After a
+close, every `vera session` command for that id exits 4.
 
 ## Exit codes
 
@@ -151,11 +222,22 @@ by `vera ls`).
 | 0 | Done. |
 | 1 | The command failed, for example nothing was waiting for an answer. |
 | 2 | The command line was not valid. |
+| 3 | `wait`: an approval, question or configuration request is open. |
 | 4 | No live session has that id. |
+| 5 | `wait`: the `--timeout` passed before the session needed you. |
+| 6 | `wait`: the last turn ended in an error. |
 
-Wherever a command takes `<agent-id>`, the session's name, its handle (the
-AGENT column of `vera ls`) or a unique start of its id works too. A name
-that more than one session shares exits 1 and lists their ids.
+A closed session is not reopened: every command that takes `<agent-id>`
+exits 4 for it. Open it again with `vera` first.
+
+Wherever a command takes `<agent-id>`, the session's title, its handle (the
+AGENT column of `vera ls`, such as `quiet-reef:7e3d`) or a unique start of its
+id works too. A title that more than one live session shares, as after a
+`/rename`, exits 1 and lists their ids.
+
+The commands work with a host of any Vera build that speaks a compatible
+protocol, such as a newer host or one started from another install. A host
+outside that range exits 1 with both protocol versions.
 
 A command that hears nothing from the host within 10 seconds gives up and
 exits 1. `compact` waits up to 10 minutes for the compaction to finish.

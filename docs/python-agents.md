@@ -142,3 +142,55 @@ ends. To have another agent judge the reply, give the hook its own `Vera`.
 The context manager closes the child process and removes its temporary runtime
 directory. If you create an instance without `with`, call `vera.close()` when
 you finish. The temporary runtime directory is separate from your Vera home.
+
+## Drive a session in the resident host
+
+`vera.connect()` attaches to the host that `vera` runs for your Vera home. The
+crow sends its lookout out with `start()`, gives it work with `send()`, and
+waits for it to finish or ask for something. The host does the work, so the
+session keeps running after your script exits.
+
+```python
+import vera
+
+with vera.connect() as host:
+    lookout = host.start(workspace="/home/crow/voyage", name="lookout")
+    host.send(lookout, "Chart the reef.")
+    status = host.status(lookout)
+    attention = host.wait(lookout, timeout=600)
+    print(attention.outcome, attention.status)
+```
+
+`connect()` does not start a host. With no live host for the current home it
+raises `RuntimeError`, and the message says to start one with `vera`. Sessions
+are named by their agent id, a string that `start()` returns. The id is the
+only handle your script keeps.
+
+`start()` takes `name`, `model`, `effort`, `permission_mode` and `agent` as
+keyword arguments. A relative `workspace` resolves against the directory the
+script was in when it called `connect()`. A name that a live session already
+has as its title raises `RuntimeError` and starts nothing. If the host
+refuses the name for another reason, the session still starts and `start()`
+raises `SessionNameError`, whose
+`agent_id` is the running session. `send()` returns `"started"` when the session begins a turn
+and `"queued"` when the prompt waits behind one. `status()` returns a
+`SessionStatus` with `state`, `subagents_running`, `background_commands`,
+`queued_prompts`, `held_prompts`, and, when the host knows them,
+`context_tokens`, `context_capacity`, `spend_usd`, `pending` and `failure`.
+`pending` is a `Pending` with `request_id`, `kind` (`approval`, `question` or
+`configuration`) and `summary` while the session waits for an answer.
+`held_prompts` and `failure` are set only while the session is idle. `failure` is the error that ended the last turn.
+
+`wait()` takes `timeout` in seconds, which defaults to 3600 and must be above
+0 and at most 86400 (24 hours). It returns an `Attention` with an `outcome` of `idle`,
+`failed`, `waiting`, `gone` or `timeout`, and a `status` that is `None` when the outcome
+is `gone` and may be `None` on `timeout`. The outcomes match
+[`vera session wait`](session-commands.md#wait-for-a-session). Ctrl-C stops
+the wait and raises `KeyboardInterrupt`. The session keeps running. If the
+host does not confirm the stop within 5 seconds, the `Host` closes and later
+calls raise `RuntimeError`; call `connect()` again.
+
+A `Host` handles one call at a time, and `close()` waits for a call in
+progress, so a `wait()` on another thread holds it. Close it with `host.close()`, or let the
+`with` block close it. Closing ends the connection and leaves every session
+running.

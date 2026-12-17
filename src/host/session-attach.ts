@@ -1,5 +1,6 @@
-import { attachAgent, type AttachedAgentClient } from "./attached-client.ts";
+import { AgentAttachError, attachAgent, type AttachedAgentClient } from "./attached-client.ts";
 import { STDIO_CAPABILITIES } from "./capabilities.ts";
+import { isSessionLiveThroughHost } from "./session-live-client.ts";
 import type { AgentUpdate, HistoryUpdate, UiRequestUpdate } from "../engine/protocol.ts";
 import type { PromptQueueState } from "../engine/prompt-queue.ts";
 
@@ -16,6 +17,10 @@ const HOST_WAIT_MS = 10_000;
 const REPLAY_WAIT_MS = 50;
 
 export async function attachSettled(socketPath: string, agentId: string): Promise<SettledSession> {
+    // A closed durable session is restored on attach, so check liveness first.
+    if (await isSessionLiveThroughHost(socketPath, agentId, HOST_WAIT_MS) === false) {
+        throw new AgentAttachError(`No live session has the id ${agentId}`, "not_found");
+    }
     const client = await attachAgent({
         socketPath,
         agentId,

@@ -64,6 +64,36 @@ for await (const page of vera.history("voyage")) {
 await vera.close();
 ```
 
+## Drive a session in the resident host
+
+```ts
+import { Vera } from "vera";
+
+const host = await Vera.connect();
+const lookout = await host.start({ workspace: "/home/crow/voyage", name: "lookout" });
+await host.send(lookout, "Chart the reef and mark the wrecks.");
+const { outcome, status } = await host.wait(lookout, { timeoutMs: 600_000 });
+```
+
+`Vera.connect()` uses the resident host that `vera` runs for the current Vera
+home. It does not start one, and it throws when no host is running. The
+session keeps running after the script exits, and the terminal UI can attach
+to it.
+
+`timeoutMs` defaults to one hour and must be above 0 and at most 24 hours. An
+aborted `signal` rejects the wait and leaves the session running. `wait`
+returns one of the outcomes `idle`, `failed`, `waiting`, `gone` or `timeout`,
+with the same rules as `vera session wait`
+([wait for a session](session-commands.md#wait-for-a-session)). `status` is
+absent for `gone` and may be absent for `timeout`.
+
+A name that a live session already has as its title throws an error and
+starts nothing. If the host refuses the name for another reason, the session
+still starts and `start` throws a `SessionNameError` whose `agentId` is the
+running session.
+
+Pass agent ids only, as returned by `start` or shown by `vera session list`.
+
 ## Exchange JSON messages
 
 `vera stdio` connects to the resident host and exchanges one JSON object per

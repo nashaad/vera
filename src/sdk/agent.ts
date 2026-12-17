@@ -39,6 +39,7 @@ import { SessionStore } from "../store/session-store.ts";
 import { historyPageFromStore, type HistoryPageResult } from "../host/history-page.ts";
 import { ToolHooks } from "../engine/hooks.ts";
 import type { PreTurnHook, TurnEndingHook } from "./hooks.ts";
+import type { VeraHost } from "./host.ts";
 import {
     checkFunctionTools,
     registeredFunctionTool,
@@ -248,6 +249,11 @@ export class Vera {
         private readonly readToolConfig: () => VeraConfig,
         private readonly runtime: SdkRuntime = new SdkRuntime(),
     ) {}
+
+    static async connect(): Promise<VeraHost> {
+        const { connectHost } = await import("./host.ts");
+        return connectHost();
+    }
 
     static async create(options: VeraCreateOptions = {}): Promise<Vera> {
         const workspace = options.workspace ?? process.cwd();
