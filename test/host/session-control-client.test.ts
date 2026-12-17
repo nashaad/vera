@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { RegisteredAgentSummary } from "../../src/host/agent-registry.ts";
 import { ResidentAgent } from "../../src/host/resident-agent.ts";
 import { startHostServer, type StartHostServerOptions } from "../../src/host/server.ts";
 import {
@@ -16,7 +17,7 @@ import { socketTest } from "../support/socket-probe.ts";
 async function withHost(
     agents: readonly ResidentAgent[],
     run: (socketPath: string, root: string) => Promise<void>,
-    extra: Pick<StartHostServerOptions, "createAgent"> = {},
+    extra: Pick<StartHostServerOptions, "createAgent" | "listAgents"> = {},
 ): Promise<void> {
     const root = await mkdtemp(join(tmpdir(), "vera-session-control-"));
     const socketPath = join(root, "host.sock");
@@ -123,6 +124,29 @@ socketTest("interrupt send releases every queued prompt after aborting", async (
     });
 });
 
+socketTest("interrupt send returns once the host shows the queue released", async () => {
+    const agent = new ResidentAgent("release-held", "/work/release");
+    agent.engine.send({
+        type: "prompt_queue",
+        queue: { draining: false, prompts: [{ content: "hoist the sails", state: "held" }] },
+        seq: 1,
+    });
+    await withHost([agent], async (socketPath) => {
+        let done = false;
+        const interrupt = interruptThroughHost(socketPath, agent.id, "send").finally(() => { done = true; });
+        expect(await agent.engine.receive()).toEqual({ type: "abort" });
+        expect(await agent.engine.receive()).toEqual({ type: "release_queued_prompts", mode: "all" });
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(done).toBe(false);
+        agent.engine.send({
+            type: "prompt_queue",
+            queue: { draining: true, prompts: [{ content: "hoist the sails", state: "released" }] },
+            seq: 2,
+        });
+        await interrupt;
+    });
+});
+
 socketTest("interrupt clear withdraws one held prompt per queued entry", async () => {
     const agent = new ResidentAgent("clear", "/work/clear");
     agent.engine.send({
@@ -180,6 +204,22 @@ socketTest("model change throws when the host rejects it", async () => {
         });
         await expect(change).rejects.toThrow("unavailable");
     });
+});
+
+socketTest("@core start refuses a name a live session already has, before starting anything", async () => {
+    let created = false;
+    const holder = { id: "agent-lookout", title: "lookout", live: true, workspace: "/work", session_path: "/s", kind: "interactive", status: "idle" } as RegisteredAgentSummary;
+    await withHost([], async (socketPath) => {
+        await expect(startSessionThroughHost(socketPath, { workspace: "/work", name: " lookout " }))
+            .rejects.toThrow("The live session agent-lookout already has the name lookout. Pick another name.");
+    }, {
+        listAgents: () => [holder],
+        createAgent: async () => {
+            created = true;
+            throw new Error("should not start");
+        },
+    });
+    expect(created).toBe(false);
 });
 
 socketTest("model change requires a model or an effort", async () => {

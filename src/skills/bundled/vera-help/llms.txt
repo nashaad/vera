@@ -273,7 +273,10 @@ A program can drive one Vera session over standard input and output with `vera s
 `vera stdio --turn-deadline`, `--max-tool-calls` and `--max-spend` set work limits on a new session, counting its subagents, and a session that reaches one refuses later prompts (`docs/programmatic-use.md`).
 A prompt sent through `vera stdio` can carry a JSON Schema, and the turn's result then has the parsed output or says what did not fit (`docs/programmatic-use.md`).
 `vera stdio --home` uses only the home it names, with no fallback to another home (`docs/programmatic-use.md`).
-`vera session start`, `send`, `answer`, `interrupt`, `model`, `compact`, `rewind`, `status` and `list` drive a live session one command at a time, each printing one short answer and exiting while the session keeps running in the host (`docs/session-commands.md`).
+`vera session start`, `send`, `answer`, `interrupt`, `model`, `compact`, `rewind`, `status`, `wait` and `list` drive a live session one command at a time, each printing one short answer and exiting while the session keeps running in the host (`docs/session-commands.md`).
+`vera session wait` blocks until a session is idle, ends a turn in an error, asks for an answer, or closes, and exits with a code for each (`docs/session-commands.md`).
+`vera close` ends a session, and `vera export <agent-id> --last-reply` prints its last reply (`docs/session-commands.md`).
+The TypeScript and Python SDKs connect to the resident host to start a session, send it prompts, read its status and wait until it needs attention (`docs/programmatic-use.md`, `docs/python-agents.md`).
 Every client receives the latest page of a conversation when it attaches and asks for older pages as it needs them; a client that falls far behind is disconnected and reattaches. Manual: `docs/programmatic-use.md`.
 Finished tool results saved before a crash remain in the transcript.
 The terminal and desktop show a command's non-zero exit code in its tool activity; the terminal marks a bash call that errors without an exit code as failed. Manual: `docs/sessions.md` and `docs/desktop.md`.
