@@ -43,6 +43,7 @@ import type {
     SessionSearchRequest,
     SessionSearchResult,
     SessionPane,
+    TrashSessionResult,
     UsageLifetimeResult,
 } from "../../ui/src/protocol/bridge.ts";
 import type {
@@ -198,6 +199,8 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.sessionClose, agentId)) as CloseSessionResult,
     setSessionArchived: async (agentId: string, archived: boolean) =>
         (await ipcRenderer.invoke(CHANNELS.sessionArchive, agentId, archived)) as { readonly ok: true } | { readonly ok: false; readonly reason: string },
+    trashSession: async (agentId: string, force?: boolean) =>
+        (await ipcRenderer.invoke(CHANNELS.sessionTrash, agentId, force === true)) as TrashSessionResult,
     moveSession: async (agentId: string) =>
         (await ipcRenderer.invoke(CHANNELS.sessionMove, agentId)) as MoveSessionOutcome,
     existingFolders: async (folders: readonly string[]) => {

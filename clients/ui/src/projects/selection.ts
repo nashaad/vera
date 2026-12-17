@@ -5,7 +5,10 @@ import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts"
 // The project whose fixed right-pane tabs are showing. `project` is the summary the row opened with.
 export interface ProjectView {
     readonly project: ProjectSummary;
+    // The coordinator's session id, or the project id when the project has no coordinator.
     readonly coordinatorId: string;
+    // The project has no coordinator, so its panel does not follow a center chat.
+    readonly coordinatorless?: true;
     // The project's thread ids when the view was selected; absent on hand-built test views.
     readonly knownThreadIds?: ReadonlySet<string>;
 }
@@ -37,6 +40,14 @@ function changed(): void {
 
 export function selectProjectView(project: ProjectSummary, coordinatorId: string): void {
     projectView = { project, coordinatorId, knownThreadIds: new Set(projectThreadIds(project)) };
+    changed();
+}
+
+// The anchor is the project id, which no session uses, so no chat stands in as the coordinator.
+export function selectCoordinatorlessProject(project: ProjectSummary): void {
+    projectView = {
+        project, coordinatorId: project.id, coordinatorless: true, knownThreadIds: new Set(projectThreadIds(project)),
+    };
     changed();
 }
 

@@ -1590,6 +1590,19 @@ test("@core projects: removing a thread or a project removes its index entries",
     expect(resolvedIndex(h)).toContain(`thread-keep ${kept}`);
 });
 
+test("@core projects: removing a coordinator keeps its other sessions and the project", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "coordinator-1", "coordinator");
+    addSession(h, id, "thread-1");
+    addSession(h, id, "thread-2");
+    request(h, "remove-session", { project_id: id, session_id: "coordinator-1" });
+    expect(request<ProjectRecord>(h, "get", { id }).sessions.map((session) => session.id))
+        .toEqual(["thread-1", "thread-2"]);
+    expect(request<{ projects: ProjectSummary[] }>(h, "list", {}).projects.map((project) => project.id))
+        .toContain(id);
+});
+
 test("@core projects: the record decoder refuses malformed thread report fields", () => {
     const h = harness();
     const id = create(h, "Crow project");

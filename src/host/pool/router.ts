@@ -915,7 +915,7 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
         }
     }
 
-    async trash(id: string, reserved = false): Promise<"trashed" | "busy" | "not_found" | "failed"> {
+    async trash(id: string, reserved = false, force = false): Promise<"trashed" | "busy" | "not_found" | "failed"> {
         const prepared = await this.serial(async (): Promise<PreparedTrash | StoredTrash | "busy"> => {
             if (this.trashing.has(id)) return "busy";
             const recorded = this.owners.get(id);
@@ -946,7 +946,7 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
             try {
                 const endpoints = [...this.endpoints.entries()];
                 const results = await Promise.allSettled(endpoints.map(([owner, endpoint]) =>
-                    endpoint.reserveTrash(members.filter((entry) => entry.owner === owner).map((entry) => entry.session.id), id, registered, ids)
+                    endpoint.reserveTrash(members.filter((entry) => entry.owner === owner).map((entry) => entry.session.id), id, registered, ids, force)
                 ));
                 if (results.every((result) => result.status === "fulfilled" && result.value.status === "reserved")) {
                     return { root, members, residents, plans: results.flatMap((result) =>
@@ -968,7 +968,7 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
         if (typeof prepared === "string") return prepared;
         if ("storedOwner" in prepared) {
             try {
-                const outcome = await this.endpoint(prepared.storedOwner).trash(id, reserved);
+                const outcome = await this.endpoint(prepared.storedOwner).trash(id, reserved, force);
                 if (outcome === "trashed") {
                     await Promise.all([...this.endpoints.values()].map((endpoint) => endpoint.forgetStored(id)));
                 }

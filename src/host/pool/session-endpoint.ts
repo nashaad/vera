@@ -87,8 +87,8 @@ export interface SessionEndpoint extends ExtensionSessionServices, PeerSessionSe
     rename(id: string, name: string | null, reserved?: boolean): Promise<RenameSessionOutcome>;
     setArchived(id: string, archived: boolean, reserved?: boolean): Promise<"updated" | "not_found" | "failed">;
     move(id: string, request: MoveSessionInput, reserved?: boolean): Promise<MoveSessionOutcome>;
-    trash(id: string, reserved?: boolean): Promise<"trashed" | "busy" | "not_found" | "failed">;
-    reserveTrash(ids: readonly string[], rootId: string, registeredIds: readonly string[], reservedIds: readonly string[]): Promise<TrashReservation>;
+    trash(id: string, reserved?: boolean, force?: boolean): Promise<"trashed" | "busy" | "not_found" | "failed">;
+    reserveTrash(ids: readonly string[], rootId: string, registeredIds: readonly string[], reservedIds: readonly string[], force?: boolean): Promise<TrashReservation>;
     quiesceClose(ids: readonly string[]): Promise<readonly CloseTicket[]>;
     waitClose(tickets: readonly CloseTicket[]): Promise<void>;
     finishCloseMember(ticket: CloseTicket, reason: SessionEndReason): Promise<ClosedMember | undefined>;

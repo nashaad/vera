@@ -121,7 +121,7 @@ export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     readonly renameSessionReserved: (agentId: string, name: string | null) => Promise<RenameSessionOutcome>;
     readonly setSessionArchivedReserved: (agentId: string, archived: boolean) => Promise<"updated" | "not_found" | "failed">;
     readonly moveSessionReserved: (agentId: string, request: MoveSessionInput) => Promise<MoveSessionOutcome>;
-    readonly trashSessionReserved: (agentId: string) => Promise<"trashed" | "busy" | "not_found" | "failed">;
+    readonly trashSessionReserved: (agentId: string, force?: boolean) => Promise<"trashed" | "busy" | "not_found" | "failed">;
     readonly releaseAgent: (id: string) => Promise<CloseAgentOutcome>;
     readonly searchShard: (query: SessionSearchQuery, includePaths?: readonly string[], excludePaths?: readonly string[]) => Promise<SessionSearchShard>;
     readonly workSchedules: (agents: readonly WorkAgentFacts[]) => readonly WorkScheduleFacts[];
@@ -206,8 +206,8 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             });
         },
     };
-    const trashSessionReserved = async (targetId: string): Promise<"trashed" | "busy" | "not_found" | "failed"> => {
-        const resident = await registry.trashSession(targetId);
+    const trashSessionReserved = async (targetId: string, force?: boolean): Promise<"trashed" | "busy" | "not_found" | "failed"> => {
+        const resident = await registry.trashSession(targetId, force === true ? { force: true } : {});
         if (resident === "trashed") {
             storedSessionIndex.delete(targetId);
             const forgotten = forgetRestartRecords(targetId);
@@ -446,7 +446,7 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
         },
         commitBranch: (agentId) => registry.commitBranch(agentId),
         syncAgentContext: (agentId) => registry.syncBranchContext(agentId),
-        trashSession: (targetId) => withTarget(targetId, () => trashSessionReserved(targetId)),
+        trashSession: (targetId, force) => withTarget(targetId, () => trashSessionReserved(targetId, force)),
         trashSessionReserved,
         closeAgent: (targetId, reason) => closeSession(targetId, reason),
         releaseAgent: (targetId) => closeSession(targetId, undefined, true),

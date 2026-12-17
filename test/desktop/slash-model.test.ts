@@ -69,10 +69,14 @@ describe("the slash entries", () => {
         registerSessionWindowCommands(registry, {
             navigate: () => {},
             leaveSession: () => {},
+            closeSessionView: () => {},
             parentRoute: () => undefined,
             bridge: () => undefined,
             backgroundCommandCount: async () => ({ ok: true, count: 0 }),
             warnAboutBackgroundCommands: () => {},
+            confirmDeleteSession: () => {},
+            sessionWorking: () => false,
+            refreshSessions: () => {},
         });
         registerSubagentCommands(registry, { show: () => {} });
         registerPageCommands(registry, { open: () => {}, list: () => {} }, []);

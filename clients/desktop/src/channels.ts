@@ -51,6 +51,7 @@ export const CHANNELS = {
     sidekickSync: "vera:sidekick-sync",
     sessionMove: "vera:session-move",
     sessionArchive: "vera:session-archive",
+    sessionTrash: "vera:session-trash",
     folderChoose: "vera:folder-choose",
     foldersExisting: "vera:folders-existing",
     branchRead: "vera:branch-read",

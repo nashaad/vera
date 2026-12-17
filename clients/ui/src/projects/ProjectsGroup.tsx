@@ -163,9 +163,7 @@ function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRo
                     aria-current={active ? "page" : undefined}
                     aria-label={label}
                     title={coordinator === undefined ? `${project.title}, no coordinator` : project.title}
-                    onClick={() => {
-                        if (coordinator !== undefined) props.onOpenProject(project);
-                    }}
+                    onClick={() => props.onOpenProject(project)}
                 >
                     <SessionIcon sessionId={project.id} subagent={false} icon={icon} className="session-row-icon" />
                     <span className="session-name">{project.title}</span>
