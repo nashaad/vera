@@ -18,6 +18,7 @@ const NAMES = [
     "get",
     "create",
     "update",
+    "delete",
     "add-folder",
     "remove-folder",
     "owned-sessions",
@@ -63,10 +64,15 @@ function isProjectUpdatePayload(payload: Record<string, unknown>): boolean {
         && typeof payload.title === "string";
 }
 
+function isProjectDeletePayload(payload: Record<string, unknown>): boolean {
+    return Object.keys(payload).length === 1 && typeof payload.id === "string" && PROJECT_ID.test(payload.id);
+}
+
 export function isProjectRequest(name: unknown, payload: unknown): payload is Record<string, unknown> {
     if (typeof name !== "string" || !(NAMES as readonly string[]).includes(name)) return false;
     if (!plain(payload)) return false;
     if (name === "update" && !isProjectUpdatePayload(payload)) return false;
+    if (name === "delete" && !isProjectDeletePayload(payload)) return false;
     return bounded(payload, name === "set-description" ? MAX_DESCRIPTION_REQUEST_BYTES : MAX_REQUEST_BYTES);
 }
 

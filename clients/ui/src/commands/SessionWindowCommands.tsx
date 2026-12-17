@@ -7,8 +7,15 @@ import { backgroundCommandCount } from "../protocol/backgroundCommands.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { CloseBackgroundCommandsSheet, type BackgroundCommandWarning } from "../session/CloseBackgroundCommandsSheet.tsx";
 import { DeleteSessionSheet } from "../session/DeleteSessionSheet.tsx";
+import { DeleteProjectSheet } from "../projects/DeleteProjectSheet.tsx";
 import type { CommandRegistry } from "./registry.ts";
-import { planSessionViewClose, registerSessionWindowCommands, sessionViewPlacement, type DeleteSessionRequest } from "./session-window-commands.ts";
+import {
+    planSessionViewClose,
+    registerSessionWindowCommands,
+    sessionViewPlacement,
+    type DeleteProjectRequest,
+    type DeleteSessionRequest,
+} from "./session-window-commands.ts";
 
 // Registers the session commands that need the router and the session list.
 export function SessionWindowCommands({ commands }: { readonly commands: CommandRegistry }) {
@@ -21,6 +28,7 @@ export function SessionWindowCommands({ commands }: { readonly commands: Command
     const refreshSessionsRef = useRef(refreshSessions);
     const [warning, setWarning] = useState<BackgroundCommandWarning | undefined>();
     const [deletion, setDeletion] = useState<DeleteSessionRequest | undefined>();
+    const [projectDeletion, setProjectDeletion] = useState<DeleteProjectRequest | undefined>();
     navigation.current = router;
     rows.current = connection.sessionRows;
     listAgentsRef.current = listAgents;
@@ -49,6 +57,7 @@ export function SessionWindowCommands({ commands }: { readonly commands: Command
         backgroundCommandCount: (agentId) => backgroundCommandCount(listAgentsRef.current, agentId),
         warnAboutBackgroundCommands: (target, count, confirm) => setWarning({ target, count, confirm }),
         confirmDeleteSession: (request) => setDeletion(request),
+        confirmDeleteProject: (request) => setProjectDeletion(request),
         sessionWorking: (agentId) => {
             const row = (rows.current ?? []).find((candidate) => candidate.id === agentId);
             return row === undefined ? undefined : row.status === "working";
@@ -75,6 +84,17 @@ export function SessionWindowCommands({ commands }: { readonly commands: Command
                     onConfirm={() => {
                         const current = deletion;
                         setDeletion(undefined);
+                        current.confirm();
+                    }}
+                />
+            )}
+            {projectDeletion === undefined ? null : (
+                <DeleteProjectSheet
+                    request={projectDeletion}
+                    onCancel={() => setProjectDeletion(undefined)}
+                    onConfirm={() => {
+                        const current = projectDeletion;
+                        setProjectDeletion(undefined);
                         current.confirm();
                     }}
                 />

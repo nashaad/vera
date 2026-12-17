@@ -94,6 +94,10 @@ export function openProjects(profile: string, options: ProjectStoreOptions = {})
         }
         return store.update({ id, title, ask }) as unknown as JsonValue;
     });
+    register("delete", (payload) => {
+        const id = projectIdField(inputOf(payload), "id");
+        return store.delete(id) as unknown as JsonValue;
+    });
     register("add-session", (payload) => {
         const input = inputOf(payload);
         const projectId = projectIdField(input, "project_id");

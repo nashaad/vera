@@ -9,6 +9,7 @@ import { activeSession, whenSessionActive } from "../session/activeSession.ts";
 import { renameSession } from "../session/rename.ts";
 import { openSessionSheet } from "../session/sessionSheets.ts";
 import { requestProjectsReload } from "../projects/store.ts";
+import { clearProjectView, projectViewState } from "../projects/selection.ts";
 import { setSidebarGrouping } from "../state/useSidebarGrouping.ts";
 import { toggleSessionPin } from "../state/usePins.ts";
 import { LAYOUT_COMMANDS } from "./layout-commands.ts";
@@ -26,6 +27,8 @@ export interface SessionWindowDeps {
     readonly warnAboutBackgroundCommands: (target: SessionTarget, count: number, confirm: () => void) => void;
     // Asks for confirmation; a busy request warns that the session is still working.
     readonly confirmDeleteSession: (request: DeleteSessionRequest) => void;
+    // Asks for confirmation before a project and its sessions move to the Trash.
+    readonly confirmDeleteProject: (request: DeleteProjectRequest) => void;
     // The live session list's view of whether the session is mid-turn.
     // True when the live list says the session is mid-turn; undefined when it does not list it.
     readonly sessionWorking: (agentId: string) => boolean | undefined;
@@ -50,6 +53,19 @@ export interface DeleteSessionRequest {
     readonly busy: boolean;
     readonly confirm: () => void;
 }
+
+export interface ProjectDeleteTarget {
+    readonly id: string;
+    readonly title: string;
+    readonly sessionCount: number;
+}
+
+export interface DeleteProjectRequest {
+    readonly target: ProjectDeleteTarget;
+    readonly confirm: () => void;
+}
+
+export const PROJECT_COMMANDS = { delete: "projects.delete" } as const;
 
 // Commands on a sidebar row's session. They take the row as their argument, so the palette does not list them.
 export const SESSION_ROW_COMMANDS = {
@@ -115,6 +131,32 @@ function projectIdOf(value: unknown): string | undefined {
     if (typeof project !== "object" || project === null) return undefined;
     const id = (project as { readonly id?: unknown }).id;
     return typeof id === "string" && id.length > 0 ? id : undefined;
+}
+
+export function projectDeleteTargetOf(args: unknown): ProjectDeleteTarget | undefined {
+    if (typeof args !== "object" || args === null) return undefined;
+    const fields = args as Record<string, unknown>;
+    if (typeof fields.id !== "string" || fields.id.length === 0) return undefined;
+    if (typeof fields.title !== "string") return undefined;
+    const count = fields.sessionCount;
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 0) return undefined;
+    return { id: fields.id, title: fields.title, sessionCount: count };
+}
+
+// The projects extension answers `delete` with the session ids the project listed; anything else is none.
+function deletedSessionIds(value: unknown): readonly string[] {
+    if (typeof value !== "object" || value === null) return [];
+    const sessions = (value as { readonly sessions?: unknown }).sessions;
+    if (!Array.isArray(sessions)) return [];
+    return sessions.filter((id): id is string => typeof id === "string");
+}
+
+const PROJECT_DELETE_FAILED_TEXT = "The project could not be deleted.";
+
+function projectDeleteResultText(failed: number): string {
+    if (failed === 0) return "Project deleted";
+    const noun = failed === 1 ? "session" : "sessions";
+    return `Project deleted. ${failed} ${noun} could not be moved to the Trash.`;
 }
 
 function routeTo(target: SessionTarget): SessionRoute {
@@ -219,6 +261,49 @@ export function registerSessionWindowCommands(registry: CommandRegistry, deps: S
             },
         });
     };
+    // Asks the projects record to delete the project; undefined means nothing was deleted and no session is touched.
+    const deleteProjectRecord = async (bridge: DesktopBridge, projectId: string): Promise<readonly string[] | undefined> => {
+        const projects = bridge.projects;
+        if (projects === undefined) return undefined;
+        try {
+            const result = await projects("delete", { id: projectId });
+            return result.ok ? deletedSessionIds(result.value) : undefined;
+        } catch {
+            return undefined;
+        }
+    };
+    // True when the session is in the Trash, or was already gone; a closed view for either.
+    const trashProjectSession = async (bridge: DesktopBridge, agentId: string): Promise<boolean> => {
+        try {
+            const result = await bridge.trashSession(agentId, true);
+            if (result.status === "trashed" || result.reason === "not_found") {
+                deps.closeSessionView(agentId);
+                return true;
+            }
+            return false;
+        } catch {
+            return false;
+        }
+    };
+    const trashProjectSessions = async (bridge: DesktopBridge, sessionIds: readonly string[]): Promise<number> => {
+        let failed = 0;
+        for (const agentId of sessionIds) {
+            if (!(await trashProjectSession(bridge, agentId))) failed += 1;
+        }
+        return failed;
+    };
+    const deleteProject = async (bridge: DesktopBridge, target: ProjectDeleteTarget): Promise<void> => {
+        const sessionIds = await deleteProjectRecord(bridge, target.id);
+        if (sessionIds === undefined) {
+            showToast(PROJECT_DELETE_FAILED_TEXT, "danger");
+            return;
+        }
+        if (projectViewState()?.project.id === target.id) clearProjectView();
+        const failed = await trashProjectSessions(bridge, sessionIds);
+        requestProjectsReload();
+        deps.refreshSessions();
+        showToast(projectDeleteResultText(failed), failed === 0 ? "success" : "danger");
+    };
     const onRow = (run: (target: SessionTarget) => void) => (args: unknown) => {
         const target = sessionTarget(args);
         if (target !== undefined) run(target);
@@ -317,6 +402,17 @@ export function registerSessionWindowCommands(registry: CommandRegistry, deps: S
             title: "Close Session",
             needsArgs: true,
             run: withBridge((bridge, target) => close(bridge, target)),
+        }),
+        registry.register({
+            id: PROJECT_COMMANDS.delete,
+            title: "Delete Project…",
+            needsArgs: true,
+            run: (args) => {
+                const target = projectDeleteTargetOf(args);
+                const bridge = deps.bridge();
+                if (target === undefined || bridge === undefined) return;
+                deps.confirmDeleteProject({ target, confirm: () => void deleteProject(bridge, target) });
+            },
         }),
         registry.register({
             id: SESSION_ROW_COMMANDS.delete,

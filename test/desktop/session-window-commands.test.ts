@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { installDOM } from "../dom.ts";
+import { resetProjects } from "../../clients/ui/src/projects/store.ts";
 
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { sessionRowColorMenu, sessionRowMenu } from "../../clients/ui/src/commands/session-row-menu.ts";
@@ -33,6 +34,7 @@ describe("window session commands", () => {
         closeSessionSheet();
         clearActiveSession("crow-1");
         chatTabs.reset();
+        resetProjects();
     });
 
     function wired(
@@ -60,6 +62,7 @@ describe("window session commands", () => {
                 warnings.push({ agentId: target.agentId, count: warningCount, confirm });
             },
             confirmDeleteSession: (request) => deletions.push(request),
+            confirmDeleteProject: () => {},
             sessionWorking: () => working === "unknown" ? undefined : working,
             refreshSessions: () => { refreshed += 1; },
         });
@@ -93,6 +96,7 @@ describe("window session commands", () => {
             backgroundCommandCount: async () => ({ ok: true, count: 0 }),
             warnAboutBackgroundCommands: () => {},
             confirmDeleteSession: () => {},
+            confirmDeleteProject: () => {},
             sessionWorking: () => false,
             refreshSessions: () => {},
         });

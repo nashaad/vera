@@ -200,9 +200,15 @@ export interface SetDescriptionResult {
     readonly updated_at: number;
 }
 
+export interface DeleteProjectResult {
+    readonly deleted: true;
+    readonly sessions: readonly string[];
+}
+
 /** One JSON file per project; every write is a rename and every read is bounded by its caller. */
 export class ProjectStore {
     private readonly root: string;
+    private readonly trashRoot: string;
     private readonly now: () => number;
     private readonly projects = new Map<string, CachedProject>();
     private readonly broken = new Map<string, BrokenProject>();
@@ -224,6 +230,7 @@ export class ProjectStore {
 
     constructor(profile: string, options: ProjectStoreOptions = {}) {
         this.root = join(profile, "projects");
+        this.trashRoot = join(profile, ".trash");
         this.now = options.now ?? Date.now;
     }
 
@@ -265,6 +272,22 @@ export class ProjectStore {
 
     get(id: string): ProjectRecord {
         return this.readRecord(requireProjectId(id));
+    }
+
+    delete(id: string): DeleteProjectResult {
+        requireProjectId(id);
+        const sessions = this.sessionIdsForDelete(id);
+        const target = this.trashTarget(id);
+        mkdirSync(this.trashRoot, { recursive: true, mode: 0o700 });
+        renameSync(this.projectFolder(id), target);
+        this.dropEntry(id);
+        this.broken.delete(id);
+        if (this.dropResolvedProjects([id])) this.writeResolvedIndex();
+        // The folder has moved, so the delete stands; another store still finds the record gone on its next read.
+        try {
+            this.markChanged();
+        } catch {}
+        return { deleted: true, sessions };
     }
 
     create(input: CreateProjectInput): { id: string } {
@@ -1201,17 +1224,37 @@ export class ProjectStore {
         }
         const path = this.recordPath(record.id);
         atomicWrite(path, text);
-        // Both signals are cleared before the root touch so a failed touch
-        // cannot leave a session cached as a non-member.
-        this.indexStamp = undefined;
-        this.indexToken = undefined;
         try {
-            atomicWrite(this.tokenPath(), crypto.randomUUID());
-            const now = new Date();
-            utimesSync(this.root, now, now);
+            this.markChanged();
         } finally {
             this.remember(record, path);
         }
+    }
+
+    // Both signals are cleared before the root touch so a failed touch
+    // cannot leave a session cached as a non-member.
+    private markChanged(): void {
+        this.indexStamp = undefined;
+        this.indexToken = undefined;
+        atomicWrite(this.tokenPath(), crypto.randomUUID());
+        const now = new Date();
+        utimesSync(this.root, now, now);
+    }
+
+    // An unreadable record still has a folder to move; its sessions are unknown, so none are reported.
+    private sessionIdsForDelete(id: string): string[] {
+        try {
+            return this.readRecord(id).sessions.map((session) => session.id);
+        } catch (error) {
+            if (!(error instanceof ProjectRefusal) || error.status !== 409) throw error;
+            if (!existsSync(this.projectFolder(id))) throw new ProjectRefusal(`unknown project ${id}`, 404);
+            return [];
+        }
+    }
+
+    private trashTarget(id: string): string {
+        const direct = join(this.trashRoot, id);
+        return existsSync(direct) ? join(this.trashRoot, `${id}-${this.now()}`) : direct;
     }
 
     private remember(record: ProjectRecord, path: string): void {

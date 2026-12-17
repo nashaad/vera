@@ -14,6 +14,7 @@ export type ProjectRequestName =
     | "get"
     | "create"
     | "update"
+    | "delete"
     | "add-folder"
     | "remove-folder"
     | "owned-sessions"

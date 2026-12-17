@@ -185,6 +185,7 @@ scripts. Other extensions cannot call these handlers.
 | `get` | `{ id }` | the project record |
 | `create` | `{ title, ask?, folders? }` | `{ id }` |
 | `update` | `{ id, title?, ask? }` | `{ id, title, ask, updated_at }` |
+| `delete` | `{ id }` | `{ deleted: true, sessions }`, where `sessions` lists every session id in the project. The project folder moves to `.trash/`. |
 | `add-folder` | `{ project_id, folder }` | `{ folders, updated_at }` |
 | `remove-folder` | `{ project_id, folder }` | `{ folders, updated_at }` |
 | `add-session` | `{ project_id, session_id, role }` | `{ session, updated_at }` |

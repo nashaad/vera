@@ -668,10 +668,19 @@ Nine views ship with the app:
   stored folders stay as they were. A project without
   a chosen icon shows a generated glyph from its
   project id, as a subagent does. Hovering a project row reveals its `…`
-  button; its menu holds Change icon…, which opens the same picker as a session
-  row, and the chosen emoji or glyph color is kept in
-  `machine/desktop/session-tags.json` under the project id. Project icons are
-  local to the desktop and are not part of the project record.
+  button; its menu holds Rename…, Change icon… and Delete Project…. Change
+  icon… opens the same picker as a session row, and the chosen emoji or glyph
+  color is kept in `machine/desktop/session-tags.json` under the project id.
+  Project icons are local to the desktop and are not part of the project
+  record. Delete Project… opens a sheet that names the project and says how
+  many of its sessions move to the system Trash, with Cancel and Delete
+  Project. Deleting removes the project from the Projects group, moves each of
+  its sessions to the system Trash (a working session is stopped first),
+  closes the project view and every tab showing those sessions, and says
+  `Project deleted`. The project's record, description and plan are kept in
+  the Projects `.trash` folder in your Vera home. Folders you added to the
+  project are not changed. A session that cannot be moved stays in the sidebar
+  as an ordinary session, and the toast says how many could not be moved.
 
   Its first 50 projects load with their session IDs and roles, and
   `Show more` adds 50 at a time up to 200 projects. Projects past the 200 most
