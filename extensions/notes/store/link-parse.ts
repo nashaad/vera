@@ -14,7 +14,14 @@ export interface ParsedWikiLink {
     readonly embed: boolean;
 }
 
-export function parseWikiLinks(text: string, onLink?: (link: ParsedWikiLink, blockIdStart: number | null) => void): ParsedWikiLink[] {
+// Where the raw title text sits in the note, so a rename can replace it in place.
+export interface TitleSpan {
+    readonly start: number;
+    readonly end: number;
+    readonly inTableCell: boolean;
+}
+
+export function parseWikiLinks(text: string, onLink?: (link: ParsedWikiLink, blockIdStart: number | null, title: TitleSpan) => void): ParsedWikiLink[] {
     const sourceBlocks = liftIds(text).ids.some((id) => !id.leftover) ? blocks(text) : [];
     const result: ParsedWikiLink[] = [];
     let line = 0;
@@ -71,12 +78,14 @@ export function parseWikiLinks(text: string, onLink?: (link: ParsedWikiLink, blo
             else active = block;
         }
         const source = active && line < active.end ? active : list && line < list.end ? list : undefined;
+        const titleStart = link.start + prefix.length;
+        const titleEnd = titleStart + (inTableCell ? encodeTablePipes(decodedTarget.slice(0, target.titleEnd)).length : target.titleEnd);
         const parsed = { title: target.title, blockId: target.blockId, fromId: source?.id ?? null, line, embed: link.embed };
         result.push(parsed);
         const targetPrefix = target.blockIdStart === null ? null : decodedTarget.slice(0, target.blockIdStart);
         const blockIdStart = targetPrefix === null ? null
             : link.start + prefix.length + (inTableCell ? encodeTablePipes(targetPrefix).length : targetPrefix.length);
-        onLink?.(parsed, blockIdStart);
+        onLink?.(parsed, blockIdStart, { start: titleStart, end: titleEnd, inTableCell });
     }
     return result;
 }

@@ -33,6 +33,7 @@ import type {
     WriteOptions,
 } from "../../../../../packages/arc/src/types.ts";
 import type { ArcOperationStatus } from "../../../../../packages/arc/src/operations.ts";
+import type { ArcImageData, ArcImageStored } from "../../../../../packages/arc/src/images.ts";
 import type { DesktopBridge } from "../../protocol/bridge.ts";
 import { mapArcProjectCard, mapArcSession, mapArcTaskRow, mapArcTodoRow } from "./arc-source-map.ts";
 import { ArcSourceError, createArcSourceRequest } from "./arc-source-operations.ts";
@@ -94,6 +95,8 @@ export interface ArcSource extends ArcTaskPageSource {
     updateSavedFilter(id: number, input: SavedFilterInput): Promise<SavedFilter>;
     listSavedFilters(options?: CursorPageOptions): Promise<Page<SavedFilter>>;
     deleteSavedFilter(id: number): Promise<void>;
+    putImage(data: string): Promise<ArcImageStored>;
+    getImage(name: string): Promise<ArcImageData | null>;
 }
 
 function checkAuthor(options: WriteOptions | undefined): void {
@@ -120,6 +123,8 @@ export function createArcSource(bridge: Pick<DesktopBridge, "arc">): ArcSource {
         },
         projectCreate: { createProject: (input) => bridge.arc("create_project", { input }) },
         status: () => request("status", {}),
+        putImage: (data) => request("put_image", { data }),
+        getImage: (name) => request("get_image", { name }),
         loadTasks: async ({ query, cursor, limit, signal }) => {
             const page = await taskPage(options => request("list_tasks", { options }, { signal }), { ...query, cursor, limit }, signal);
             return mapPage(page, mapArcTaskRow);

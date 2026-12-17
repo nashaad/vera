@@ -2,6 +2,7 @@ import type { AgentDefinition } from "../../src/agents/definition.ts";
 
 export const COORDINATOR_AGENT: AgentDefinition = {
     name: "coordinator",
+    hidden: true,
     description: "Coordinates one project through threads.",
     tools: [
         "start_thread",
@@ -32,6 +33,7 @@ export const COORDINATOR_AGENT: AgentDefinition = {
 
 export const THREAD_AGENT: AgentDefinition = {
     name: "thread",
+    hidden: true,
     description: "Runs one thread of project work. A project coordinator starts it.",
     instructions:
         "Your messages are copied to the project's coordinator. Keep each reply "

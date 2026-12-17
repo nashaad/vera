@@ -2344,10 +2344,14 @@ function parseExtensionAgent(spec: VeraExtensionAgentSpec): AgentDefinition {
         }),
         ...(spec.nudges === undefined ? {} : { nudges: spec.nudges }),
     };
-    return parseAgentDefinition(
+    if (spec.hidden !== undefined && typeof spec.hidden !== "boolean") {
+        throw new Error("Invalid extension agent registration");
+    }
+    const parsed = parseAgentDefinition(
         spec.name,
         `---\n${JSON.stringify(frontmatter)}\n---\n${spec.instructions}`,
     );
+    return spec.hidden === true ? { ...parsed, hidden: true } : parsed;
 }
 
 function annexPageUrl(base: string, extensionId: string, pageId: string): string {

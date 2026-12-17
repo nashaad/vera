@@ -8,6 +8,7 @@ import type { ArcProjectsRoute, TaskScope } from "../routes.ts";
 import { CatalogCompletion, CatalogTable, catalogDate, projectColumns, statusText, type CatalogColumn, type CatalogRow } from "./CatalogTable.tsx";
 import { Markdown } from "../../session/Markdown.tsx";
 import { ArcRecordSheet } from "./ArcRecordSheet.tsx";
+import { ArcImageScope } from "./ArcDocument.tsx";
 import { CatalogEpicList, loadEpicRows } from "./CatalogEpicList.tsx";
 import { CatalogEditor } from "./CatalogEditor.tsx";
 import { ArcNewTaskForm } from "./NewTaskForm.tsx";
@@ -133,7 +134,7 @@ function Catalog({ route, source, openTask, visibility }: CatalogProps & { visib
         </div></header>
         {issue && <p role="alert">{issue} <button onClick={refresh}>Retry</button></p>}
         {record && <section className="arc-catalog-overview">
-            {!epic && record.brief && <p className="arc-catalog-summary">{record.brief}</p>}
+            {!epic && record.brief && <ArcImageScope><div className="arc-catalog-summary"><Markdown text={record.brief} document /></div></ArcImageScope>}
             <div className="arc-catalog-facts"><span className="arc-state-label" data-status={record.archivedAt ? "archived" : record.status}>{record.archivedAt ? "Archived" : statusText(record.status)}</span>
             {epic && <><CatalogCompletion {...progress} /><span>{progress.open} open</span><span>{progress.blocked} blocked</span></>}
             {record.targetDate && <span>{catalogDate(record.targetDate)}</span>}<span aria-label={"Stored on " + record.place}><LaptopIcon /> {record.place}</span></div>
@@ -168,7 +169,7 @@ function Catalog({ route, source, openTask, visibility }: CatalogProps & { visib
         </>}
         {epic && record && <section className="arc-epic-overview"><header className="arc-heading"><h2>Summary</h2>
             {!record.archivedAt && <button className="ghost-btn" onClick={() => setEdit("task")}><PlusIcon />New task</button>}</header>
-            <div className="arc-epic-document"><Markdown text={record.brief || "No summary yet"} document /></div>
+            <ArcImageScope><div className="arc-epic-document"><Markdown text={record.brief || "No summary yet"} document /></div></ArcImageScope>
         </section>}
         {(epic ? record : state.page) && <footer className="arc-catalog-foot">{count} {noun}{count !== 1 && "s"}{paged && " on this page"}</footer>}
         {root && <CatalogEpicList source={source} visibility={visibility} openEpic={(item) => navigate({ kind: "arcProjects", project: item.project, epic: item.key })} />}

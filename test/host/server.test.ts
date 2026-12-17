@@ -917,6 +917,50 @@ socketTest(
 );
 
 socketTest(
+    "@core a client create_agent naming an agent the new-session list leaves out is refused",
+    async () => {
+        const directory = temporaryHostDirectory();
+        const socketPath = join(directory, "host.sock");
+        const created = new ResidentAgent("created", "/work/created");
+        let creates = 0;
+        const server = await startHostServer({
+            socketPath,
+            lockPath: join(directory, "host.json"),
+            readNewSessionAgents: async () => ({
+                startsOn: "default",
+                agents: [{ name: "crow", scope: "system", writable: false }],
+                notices: [],
+            }),
+            createAgent: async () => {
+                creates += 1;
+                return created;
+            },
+        });
+        try {
+            const hidden = await connectHost({ socketPath });
+            try {
+                await hidden.send({ type: "create_agent", workspace: "/work/created", agent: "coordinator" });
+                expect(await hidden.receive()).toMatchObject({ type: "agent_start_failed", operation: "create" });
+                expect(creates).toBe(0);
+            } finally {
+                hidden.close();
+            }
+            const listed = await connectHost({ socketPath });
+            try {
+                await listed.send({ type: "create_agent", workspace: "/work/created", agent: "crow" });
+                expect(await listed.receive()).toMatchObject({ type: "agent_ready", agent_id: "created" });
+                expect(creates).toBe(1);
+            } finally {
+                listed.close();
+            }
+        } finally {
+            created.close();
+            await server.close();
+        }
+    },
+);
+
+socketTest(
     "attached sends session id and path only to a client that negotiated session-path, and omits the path for ephemeral sessions",
     async () => {
         const directory = temporaryHostDirectory();

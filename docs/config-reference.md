@@ -48,9 +48,12 @@ limit in [Desktop](desktop.md).
 ### Tool availability
 
 Some tools ship off. To switch one on, add its name to `enabled_tools` in
-Home config, for example `"enabled_tools": ["note_read", "note_create"]`. The
-four Notes tools, `note_find`, `note_read`, `note_create` and `note_patch`,
-ship off. A project config, skill or agent definition cannot switch one on.
+Home config, for example `"enabled_tools": ["note_find", "note_create"]`. The
+Notes tool `note_read` is on by default, so an agent can read a note dragged
+into chat. The other three Notes tools, `note_find`, `note_create` and
+`note_patch`, ship off. To turn `note_read` off, add a whole-tool deny to
+`permission_rules`: `{ "when": { "tool": "note_read" }, "then": "deny" }`.
+A project config, skill or agent definition cannot switch one on.
 A new session reads the list when it starts; an open session keeps the tools
 it started with. A `permission_rules` deny that names only a tool removes that
 tool from new sessions, and blocks its calls immediately in open ones;

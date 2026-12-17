@@ -63,8 +63,7 @@ export function CatalogEditor({ source, item, project, projectName, place, close
         <form className="arc-create-form arc-catalog-editor" aria-label={title} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
             <div className={kind === "project" ? "arc-project-form" : "arc-record-grid"}><div className="arc-form-document">
             <label>Name<input placeholder={kind === "project" ? "Project name" : "Epic name"} autoFocus required maxLength={500} value={name} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
-            {kind === "project" ? <label>Summary<textarea placeholder="Add a description" rows={2} aria-label="Project summary" value={brief} disabled={busy} onChange={(event) => setBrief(event.target.value)} /></label>
-                : <ArcDocument label="Summary" inputLabel="Epic summary" editing value={brief} onChange={setBrief} disabled={busy} />}
+            <ArcDocument label="Summary" inputLabel={kind === "project" ? "Project summary" : "Epic summary"} editing value={brief} onChange={setBrief} disabled={busy} />
             </div><aside className="arc-form-properties" aria-label={kind + " properties"}>
                 {kind === "epic" && <h3>Properties</h3>}
             {kind === "epic" ? <RecordStatusPicker value={status}

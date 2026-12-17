@@ -8,6 +8,7 @@ import { TaskBodyEditor } from "../../clients/ui/src/pages/arc/TaskBodyEditor.ts
 import { LiveTaskPage } from "../../clients/ui/src/pages/arc/task/LiveTaskPage.tsx";
 import { TaskRelations } from "../../clients/ui/src/pages/arc/task/TaskRelations.tsx";
 import type { ArcTaskPageSource } from "../../clients/ui/src/pages/arc/types.ts";
+import { editorGlobals } from "./editor-dom.ts";
 import type { Task } from "../../packages/arc/src/types.ts";
 
 const source = {
@@ -195,7 +196,7 @@ test("dependency removal restores focus to the appropriate control", async () =>
 test("body save returns keyboard focus on success and conflict without reclaiming moved focus", async () => {
     const window = new Window({ url: "https://example.test" });
     const previous = new Map<string, PropertyDescriptor | undefined>();
-    const globals = { window, document: window.document, navigator: window.navigator, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, IS_REACT_ACT_ENVIRONMENT: true };
+    const globals = { ...editorGlobals(window), window, document: window.document, navigator: window.navigator, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, IS_REACT_ACT_ENVIRONMENT: true };
     for (const [key, value] of Object.entries(globals)) {
         previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
         Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });

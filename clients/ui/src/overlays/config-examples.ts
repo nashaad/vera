@@ -30,7 +30,7 @@ export const CONFIG_EXAMPLES: readonly ConfigExample[] = [
     {
         title: "Enable Notes tools",
         description: "Switches on tools that ship off. A new session reads the list when it starts.",
-        snippet: "\"enabled_tools\": [\"note_read\", \"note_create\"]",
+        snippet: "\"enabled_tools\": [\"note_find\", \"note_create\"]",
     },
     {
         title: "Turn off Projects",

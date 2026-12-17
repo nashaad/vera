@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import {
     DEFAULT_AGENT,
+    defineAgent,
     parseAgentDefinition,
 } from "../../src/agents/definition.ts";
 import {
@@ -407,4 +408,11 @@ test("a removed tier name in subagent_assignment binds nothing", () => {
         "research", "---\nsubagent_assignment: eco\n---\nFind the evidence.",
     );
     expect(resolveAgentSnapshot(definition).subagentAssignment).toBeUndefined();
+});
+
+test("@core hidden is an extension field, never a file key", () => {
+    expect(() => parseAgentDefinition("x", "---\nhidden: true\n---\nb")).toThrow("unknown key: hidden");
+    expect(parseAgentDefinition("x", "b").hidden).toBeUndefined();
+    expect(() => defineAgent({ name: "x", instructions: "b", hidden: "yes" as unknown as boolean })).toThrow("hidden must be true or false");
+    expect(defineAgent({ name: "x", instructions: "b", hidden: true }).hidden).toBe(true);
 });

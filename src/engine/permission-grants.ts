@@ -52,6 +52,9 @@ export function applyPermissionGrant(
     if (decision.outcome !== "ask" && decision.outcome !== "review") {
         return decision;
     }
+    if (decision.action.reusable === false) {
+        return decision;
+    }
     const grant = grants.find((candidate) =>
         !isBroadUnknownBashPredicate(candidate.when)
         && permissionPredicateMatches(candidate.when, decision.action)
@@ -67,7 +70,10 @@ export function permissionGrantProposals(
     if (decision.behavior !== "ask" && decision.behavior !== "review") {
         return [];
     }
-    if (decision.actions.some(({ action }) => isUnidentifiedBashAction(action))) {
+    if (decision.actions.some(({ action, outcome }) =>
+        isUnidentifiedBashAction(action)
+        || (action.reusable === false && (outcome === "ask" || outcome === "review"))
+    )) {
         return [];
     }
     const proposals: PermissionGrantProposal[] = [];
@@ -91,7 +97,11 @@ export function permissionGrantProposals(
 }
 
 export function isBroadUnknownBashPredicate(predicate: PermissionPredicate): boolean {
-    return permissionPredicateMatches(predicate, { tool: "bash", verb: "unknown" });
+    // A redirect grant with no path would cover a write to any file.
+    return permissionPredicateMatches(predicate, { tool: "bash", verb: "unknown" })
+        || (predicate.executable === "shell_redirect"
+            && predicate.path === undefined
+            && predicate.pathGlob === undefined);
 }
 
 function isUnidentifiedBashAction(action: PermissionAction): boolean {

@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { liftIds } from "../core/ids.ts";
 import type { BrokenLinkCursor, BrokenLinkPage, BrokenNoteLink } from "../types.ts";
+import { escapeWikiTitle } from "../link-target.ts";
+import { encodeTablePipes } from "@corvines/markdown-editor/table";
 import { parseWikiLinks } from "./link-parse.ts";
 
 export function titleKey(title: string): string {
@@ -19,7 +21,7 @@ function titleIndexComplete(database: Database): boolean {
     return !!state && state.phase !== "titles" && state.phase !== "incomplete" && !state.failed;
 }
 
-function* titleCandidates(database: Database, title: string): Generator<{ id: string }> {
+export function* titleCandidates(database: Database, title: string): Generator<{ id: string }> {
     const key = titleKey(title);
     if (titleIndexComplete(database)) {
         const rows = database.query<{ id: string }, [string]>(
@@ -70,6 +72,23 @@ export function resolveTitle(database: Database, title: string, blockId: string 
     } finally {
         candidates.return(undefined);
     }
+}
+
+export function suggestTitles(database: Database, query: string, limit: number): { id: string; title: string }[] {
+    const key = titleKey(query);
+    return database.query<{ id: string; title: string }, [string, string, number]>(
+        `SELECT documents.id AS id, documents.title AS title
+         FROM note_titles JOIN documents ON documents.id = note_titles.doc
+         WHERE note_titles.title_key >= ?1 AND note_titles.title_key < ?2 AND documents.deleted_at IS NULL
+         ORDER BY note_titles.title_key, documents.id LIMIT ?3`,
+    ).all(key, `${key}\uffff`, limit);
+}
+
+export function countLinkingNotes(database: Database, doc: string): number {
+    return database.query<{ count: number }, [string]>(
+        `SELECT count(DISTINCT documents.id) AS count FROM refs JOIN documents ON documents.id = refs.from_doc
+         WHERE refs.to_doc = ? AND documents.deleted_at IS NULL`,
+    ).get(doc)!.count;
 }
 
 export function blockIdsChanged(before: string, after: string): boolean {
@@ -223,4 +242,35 @@ export function pruneDeletedIds(database: Database, _force = false): void {
         SELECT 1 FROM referenced WHERE referenced.doc = block_ids.doc AND referenced.id = block_ids.id
     )`);
     database.exec("DELETE FROM notes_ref_prune");
+}
+
+// The notes whose refs rows point at `doc`, each with the ordinals of those links, other notes first.
+export function linkingSources(database: Database, doc: string): Map<string, Set<number>> {
+    const rows = database.query<{ from_doc: string; ordinal: number }, [string]>(
+        `SELECT refs.from_doc, refs.ordinal FROM refs JOIN documents ON documents.id = refs.from_doc
+         WHERE refs.to_doc = ? AND documents.deleted_at IS NULL ORDER BY refs.from_doc, refs.ordinal`,
+    ).all(doc);
+    const sources = new Map<string, Set<number>>();
+    for (const row of rows) {
+        const ordinals = sources.get(row.from_doc) ?? new Set<number>();
+        ordinals.add(row.ordinal);
+        sources.set(row.from_doc, ordinals);
+    }
+    return sources;
+}
+
+// Replaces the title of the links at `ordinals` that still carry the old title. Returns the same text when none changed.
+export function retitleLinks(text: string, ordinals: ReadonlySet<number>, oldTitle: string, newTitle: string): string {
+    const oldKey = titleKey(oldTitle);
+    let result = "";
+    let position = 0;
+    let ordinal = 0;
+    parseWikiLinks(text, (link, _blockIdStart, span) => {
+        const index = ordinal++;
+        if (!ordinals.has(index) || titleKey(link.title) !== oldKey) return;
+        const escaped = escapeWikiTitle(newTitle);
+        result += text.slice(position, span.start) + (span.inTableCell ? encodeTablePipes(escaped) : escaped);
+        position = span.end;
+    });
+    return position === 0 ? text : result + text.slice(position);
 }

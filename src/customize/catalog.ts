@@ -61,6 +61,7 @@ export async function loadCustomizationCatalog(options: {
         }
     }
     for (const row of options.agents.agents) {
+        if (row.definition.hidden === true) continue;
         await add({
             id: `agents:${row.definition.name}`, category: "agents",
             name: row.definition.name, description: row.definition.description ?? "",

@@ -30,10 +30,8 @@ test("references migrate, resolve duplicates by block, and follow writes", () =>
         expect(store.resolveLink("crow", "absent")).toEqual({ status: "unresolved", reason: "ambiguous" });
         const other = store.create({ title: "More", text: "[[Crow#^first]]\n[[Crow#^first]]", author: "person", now: 20 });
         const page = store.backlinks(first.id, { limit: 1 });
-        expect(page.backlinks).toMatchObject([{ id: other.id, paragraph: 0, text: "[[Crow#^first]]" }]);
-        expect(page.nextCursor).toEqual({ updatedAt: 20, id: other.id, line: 0 });
-        expect(store.backlinks(first.id, { limit: 1, cursor: page.nextCursor! }).backlinks)
-            .toMatchObject([{ id: other.id, paragraph: 1 }]);
+        expect(page.backlinks).toMatchObject([{ id: other.id, paragraph: 0, text: "[[Crow#^first]]", links: 2 }]);
+        expect(page.total).toBe(2);
         store.delete(other.id);
         const saved = store.save({ id: first.id, baseRev: 1, text: "", author: "person" });
         expect(saved.broken_links).toEqual([{ fromDoc: source.id, fromId: "source", toDoc: first.id, toId: "first" }]);

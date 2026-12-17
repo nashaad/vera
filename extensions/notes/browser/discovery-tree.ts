@@ -29,6 +29,7 @@ export interface TreeHost {
     pinMenu(pin: Pin): readonly ContextMenuItem[];
     rename(row: Row, node: HTMLElement): void;
     foldersChanged(): void;
+    modeChanged(folders: boolean): void;
     // from is the parent an item was dragged out of, when it has a tree row.
     drop(items: readonly Dropped[], folder: string): void;
     remove(row: Row): void;
@@ -60,6 +61,7 @@ export class Tree {
     readonly element = document.createElement("nav");
     private readonly mode = new Segmented<TreeMode>("Navigation view", [["folders", "Folders"], ["tags", "Tags"], ["pins", "Pinned"]], () => {
         this.offset = 0;
+        this.owner.modeChanged(this.mode.value === "folders");
         void this.render();
     });
     private readonly items = document.createElement("div");
@@ -303,8 +305,11 @@ export class Tree {
             return;
         }
         const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".notes-tree-items [data-key]");
+        // Removing the focused row lets the browser's scroll anchoring move the list.
+        const scroll = this.items.scrollTop;
         this.items.replaceChildren(fragment);
         if (focused) this.focusKey(focused.dataset.key!);
+        this.items.scrollTop = scroll;
     }
 
     private focusKey(key: string): void {

@@ -41,7 +41,7 @@ describe("Arc schema migration", () => {
         `);
         const indexes = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE tbl_name = 'tasks' AND type IN ('index', 'trigger') ORDER BY name").all();
         migrate(db, "crow", "ship");
-        expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 9 });
+        expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 10 });
         expect(db.query("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
         expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
         expect(db.query("SELECT number, brief, status, target_date, archived_at FROM projects WHERE name = 'Personal'").get()).toEqual({ number: 12, brief: 'keep', status: 'in_progress', target_date: '2030-01-01', archived_at: null });

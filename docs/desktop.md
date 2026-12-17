@@ -342,7 +342,12 @@ Settings stays in the center.
 
 Registered items can also be dragged to a pane. Drag an Arc task or note to open
 or focus its own tab there. If it already has a tab, that tab moves to the target
-instead of being duplicated.
+instead of being duplicated. Dragging a note onto a chat's transcript or composer, or onto the New Chat composer,
+inserts a reference, `Note "<title>" (id <id>)`, at the composer caret and leaves
+the note body out; the note does not open in a pane. A caret inside a word moves
+to the end of that word, quotes and line breaks in the title are replaced, and
+Cmd+Z removes the reference. The agent reads the dropped note with `note_read`,
+which is on by default, so it reads the note without any setup.
 
 Back and forward sit in the sidebar's top row, or in the main header when the
 sidebar is hidden. Each is disabled when there is no page in its direction.
@@ -362,9 +367,9 @@ the entries of parts that are off. On other platforms the modifier is Ctrl.
 Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
 In the tree, drag a note or a folder onto a folder to move it there; dropping on a note moves it to that note's folder. Option-click adds a note to a selection and Shift-click selects a range; dragging any selected note moves them all, and Escape clears the selection. Undo appears after the move. The Notes home has a New note button. Delete in a note or folder menu, or the Delete key, removes it after you confirm (the whole selection when several are picked), and leaves a Markdown copy in the Notes `.trash` folder in your Vera home. Images are not copied. New note opens a blank editor. Notes saves it when you first enter a title or text. Leaving it untouched adds nothing to Recent, the tree, search or Back.
 
-Discovery switches between Folders, Tags and Pinned with the segments above the tree; Left and Right arrows move between them. When no note is open, the editor column shows the Notes home, and Recent at the top of the tree brings it back to the current tab and stays highlighted while it shows. The home lists Pinned items as cards with the opening text of the note, and the ten most recently modified notes with their folder and when they changed. Click a card or row to open it, and the card's Unpin button to remove the pin. A folder has an editable introduction. Include subfolders lists descendant notes. Notes view, in Settings > Notes or under Notes settings… in the ⋯ View menu, chooses between Tree with notes, the default, and Tree and list. The choice is kept in the Vera home. Tree with notes replaces both with one tree of folders and notes: a folder opens in place at any depth, a note opens in the editor, and the notes list is not shown. Clicking a folder also makes it the current folder, so the heading and + follow it. To open a folder's page there, choose Open folder page from its right-click menu. Search scope defaults to All folders. Choose This folder to limit a search to its branch.
+Discovery switches between Folders, Tags and Pinned with the segments above the tree; Left and Right arrows move between them. Tags are kept in the Vera home and are not written into the note's Markdown. A note's row menu and the open note's ··· menu each have Tags…, which lists the note's tags with a Remove button on each and a field where Enter adds a tag. A tag is 1 to 120 characters after trimming, and it does not depend on case, so Chart and chart are one tag. A note holds up to 32 tags, and a deleted note takes none. The Tags segment lists each tag with the number of notes that carry it, and choosing one searches those notes. It refreshes after a tag changes. When no note is open, the editor column shows the Notes home, and Recent at the top of the tree brings it back to the current tab and stays highlighted while it shows. The home lists Pinned items as cards with the opening text of the note, and the ten most recently modified notes with their folder and when they changed. Click a card or row to open it, and the card's Unpin button to remove the pin. A folder has an editable introduction. Include subfolders lists descendant notes. Notes view, in Settings > Notes or under Notes settings… in the ⋯ View menu, chooses between Tree with notes, the default, and Tree and list. The choice is kept in the Vera home. Tree with notes replaces both with one tree of folders and notes: a folder opens in place at any depth, a note opens in the editor, and the notes list is not shown. Clicking a folder also makes it the current folder, so the heading and + follow it. To open a folder's page there, choose Open folder page from its right-click menu. Search scope defaults to All folders. Choose This folder to limit a search to its branch.
 Choose Keyword for field-specific matching or Semantic for local corpus similarity. Filters restrict tags, modified dates and note byte size before the result page is selected. Pin a note or a search to reopen it from Pinned.
-The Sort notes setting persists in the profile. A pinned search recalls its own sort for that search. Relevance orders ordinary browsing by last modification.
+The Sort notes setting persists in the profile. A pinned search recalls its own sort for that search. Relevance orders search results only and is not in the Sort menu; ordinary browsing uses the sort you choose. The same sort orders the notes in the folder tree; folders stay in name order. Sort is shown wherever it orders notes: in the notes list, and in the single tree while Folders is selected.
 Search notes by title or text; each search term matches the start of a word,
 and every term must match. Letters with accents match without them, `ß` is its
 own letter, and punctuation is ignored. A search can have up to 1,000 characters
@@ -373,11 +378,15 @@ the list shows the limit and keeps the search text so you can shorten it.
 Use Next page or First page to browse the results; the paging buttons hide when every result fits on one page. When a focused paging
 button loads a page, focus stays on an available paging button; if loading
 fails, it stays on the button you pressed.
-Choose New note to create a note. The New Chat screen's New note row opens Notes and runs the same action, both in a New Chat tab and in an empty center. Its name is the title above the text: a new note opens with the title selected, so type the name and press Enter to move into the note. Escape drops an unsaved change. Rename in the Discovery row menu does the same, and `F2` renames the focused row. A folder row's menu also has `New note` and `New folder`. Use `CmdOrCtrl+Shift+N` while Notes is showing to make a note in the current folder. The Home list refreshes after a rename or delete, and opening a note from search or switching to its tab reveals that note in the file tree.
-Drop an image on the editor, or paste one, to add it to the note. The desktop resizes it before upload: the longest side is at most 2000 px, the image is never enlarged, and WebP quality stays between 0.8 and 0.9, so small text in screenshots stays readable. The stored image is at most 1 MB. A GIF is kept unchanged when it is 500 KB or smaller. PNG, JPEG, GIF and WebP are accepted; SVG and sources over 20 MB are refused. The original file is not kept. The note gets a relative Markdown image link named `pasted-YYYYMMDD-HHMMSS`, with a `-2` or higher suffix when the name is taken. A drop outside the editor does nothing and does not open the file. Dropping or pasting into a new note saves the note first. A note holds up to 1,000 image links and 120 MB of images. Removing an image link from the text unlinks the image, and its file is removed when the 30-day retention ends. Moving a note between folders leaves its images unchanged. Deleting a note keeps its images until the deleted note is purged; the `.trash` Markdown copy does not include them.
+Choose New note to create a note. The New Chat screen's New note row opens Notes and runs the same action, both in a New Chat tab and in an empty center. Its name is the title above the text: a new note opens with the title selected, so type the name and press Enter to move into the note. Escape drops an unsaved change. Rename in the Discovery row menu does the same, and `F2` renames the focused row. A folder row's menu also has `New note` and `New folder`. The header's + menu and `CmdOrCtrl+Shift+N` while Notes is showing make a note in the folder of the open note, or at the root when no note is open. The shortcut also works while the cursor is in the note. Opening a note from search or switching to its tab reveals that note in the file tree.
+While Notes is on screen, it checks about every three seconds for changes made in another window, and it refreshes the tree, the list and the Home list when something changed. Open folders, the selection and the scroll position stay as they were. The open note's title follows the change too. If the editor has no unsaved edits and no change review is open, it takes the new text, keeps the cursor where it was on the same text, and shows Updated for a moment. Otherwise its text is not replaced: the editor shows Note changed with View change, described below, and keeps unsaved edits. No check runs while Notes is hidden.
+Drop an image on the editor, or paste one, to add it to the note. The desktop resizes it before upload: the longest side is at most 2000 px, the image is never enlarged, and WebP quality stays between 0.8 and 0.9, so small text in screenshots stays readable. The stored image is at most 1 MB. A GIF is kept unchanged when it is 500 KB or smaller. PNG, JPEG, GIF and WebP are accepted; SVG and sources over 100 MB are refused. The original file is not kept. The note gets a relative Markdown image link named `pasted-YYYYMMDD-HHMMSS`, with a `-2` or higher suffix when the name is taken. A drop outside the editor does nothing and does not open the file. Dropping or pasting into a new note saves the note first. A note holds up to 1,000 image links and 120 MB of images. Removing an image link from the text unlinks the image, and its file is removed when the 30-day retention ends. Moving a note between folders leaves its images unchanged. Deleting a note keeps its images until the deleted note is purged; the `.trash` Markdown copy does not include them.
 
 Click a note to open it in the current tab. Cmd-click opens another tab.
-Cmd+W closes the active note tab. Use Ctrl on Windows and Linux.
+Cmd+W closes the active note tab. Use Ctrl on Windows and Linux. When the strip holds more tabs than fit, the mouse wheel scrolls it sideways and a fade marks the edge with more tabs.
+If another writer deletes the open note, a notice says so and the text stays on screen so you can copy it. Save as new note, shown when the text is not empty, keeps it as a new note. Closing the tab, switching tabs, opening another note and New note keep working.
+Undo does not reach past a change taken from another writer.
+Notes keeps up to 20 tabs. Opening a note in a new tab when 20 are open closes the oldest tab that is not active and shows a message with its title for a few seconds. On restore, the first 20 tabs are kept; when the active tab was past the 20th, it takes the 20th place.
 Returning to Notes in the main area reopens its active note and its other note
 tabs, including after quitting and reopening the desktop. When the desktop
 restores Notes as the main page, it reopens that note. If another page was open,
@@ -411,7 +420,34 @@ press the save shortcut to retry. Switching away from a note or closing its tab
 saves pending edits first. If that save fails, the editor keeps the note open.
 A tab with no unsaved edits can be left even when a conflict is waiting.
 
-When another writer changes the note, choose View change to compare the saved
+While the cursor is outside it, a `[[Title]]` link in a note shows only its label,
+and clicking it opens that note. With the cursor inside, the link shows its
+Markdown and a click edits it. Cmd+click (Ctrl+click on Windows and Linux) opens it in a
+new tab. A `[[Title#^block-id]]` link opens the note at that block, and `[[Title#Heading]]`
+opens it at that heading. `[[#Heading]]`
+and `[[#^block-id]]` move within the open note. Links in tables and in reading
+view follow the same way, and links inside code stay as written. A link that
+matches no note shows a dashed red underline, and clicking it shows a short message
+and creates nothing. A link that names a deleted block does the same. When more than
+one note has the title, clicking the link opens a chooser that lists those notes
+with their folders, and choosing one opens it; a link with a block id that only one
+of them holds opens that note directly. Typing
+`[[` offers up to 20 note titles that start with what you typed; choosing one
+inserts `Title]]`. A note that other notes link to shows a collapsed "Linked
+from N" section below its text, where N counts the linking notes. Expanding it lists
+one row per note, paged with Show more; a note that links more than once shows "N links"
+on its row. Clicking a row opens that note.
+The section is hidden when no note links to the open one.
+
+Renaming a note rewrites the `[[Old Title]]` links that point at it, in every note that
+links to it, as part of the rename. The `#Heading`, `#^block-id` and `|label` parts stay,
+and links inside code stay as written. Each rewritten note gets a new revision. If any
+rewrite fails, the rename and all rewrites are undone. A link that already matched more
+than one note with the old title is left alone unless a block id picked this note. When a
+rewritten note is open with unsaved edits, it shows the usual "Note changed" prompt
+with View change.
+
+When another writer changes the note while the draft has unsaved edits, choose View change to compare the saved
 text with your draft. Apply to draft accepts a change where it fits. Show gutter
 changes and Hide gutter changes control the markers beside the text. If a save
 creates a conflict, review the submitted edit and choose Keep saved, Use my
@@ -2821,11 +2857,12 @@ server; `--base-url` needs `--out`.
 ## Development
 
 ```
-bun install --cwd clients/desktop
+bun run worktree:setup
 bun run dev:desktop
 ```
 
-`dev:desktop` builds the app, prepares the worktree's development home, and
+`worktree:setup` installs the root and desktop dependencies and unpacks the Electron
+app. `dev:desktop` builds the app, prepares the worktree's development home, and
 launches Electron with the worktree CLI. It reuses the `dev:tui` home, so the
 terminal UI and desktop can attach to the same trial host at the same time.
 

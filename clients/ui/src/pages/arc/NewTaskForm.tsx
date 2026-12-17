@@ -32,6 +32,7 @@ export interface ArcNewTaskFormProps {
 
 export interface ArcTaskCreateViewProps {
     hideHeading?: boolean;
+    focusBody?: boolean;
     readonly source: ArcTaskCreateSource;
     readonly title: string;
     readonly body: string;
@@ -100,7 +101,7 @@ export function ArcTaskCreateView(props: ArcTaskCreateViewProps) {
             />
         </label>
         {props.onAssigneeChange ? <ArcDocument label="Description" inputLabel="Task body" value={props.body}
-            editing disabled={busy} maxLength={256 * 1024} onChange={props.onBodyChange} /> : <label>
+            editing autoFocus={props.focusBody} disabled={busy} maxLength={256 * 1024} onChange={props.onBodyChange} /> : <label>
             Body
             <textarea
                 aria-label="Task body"

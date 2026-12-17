@@ -4,7 +4,7 @@ import { sessionRouteOf } from "../chat/route.ts";
 import { ChatResidency } from "../chat/residency.ts";
 import { chatTabs } from "../chat/store.ts";
 import { CONTENT_AREAS, type PaneTab } from "../layout/model.ts";
-import type { ResolvedContainer } from "../layout/resolve.ts";
+import type { ResolvedContainer, ResolvedTab } from "../layout/resolve.ts";
 import { GENERIC_PAGE_KIND, pagePathOfKind } from "../pagepane/kinds.ts";
 import { pageTabs, usePageTabPath, usePageTabReload } from "../pagepane/store.ts";
 import { pageAt } from "../browser/address.ts";
@@ -17,6 +17,7 @@ import { useRouter } from "../pages/router.tsx";
 import { SessionPage } from "../pages/SessionPage.tsx";
 import { projectPanelFits, useProjectPanel, useProjectView } from "../projects/selection.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
+import { isNoteDrag } from "../composer/note-reference.ts";
 import { PageFrame } from "../views/PageFrame.tsx";
 import { keepPageShowing, requestPageShow, showKeptPage } from "../views/page-show.ts";
 import { contentElementId } from "./content-id.ts";
@@ -134,6 +135,13 @@ function boxStyle(box: Box | undefined): CSSProperties | undefined {
     return box === undefined ? undefined : { left: box.left, top: box.top, width: box.width, height: box.height };
 }
 
+// Chat panes and the New Chat page both hold a composer that takes note drops.
+function takesNotes(tab: ResolvedTab | undefined): boolean {
+    if (tab === undefined) return false;
+    if (tab.container.id === CORE_CONTAINERS.chat) return true;
+    return tab.container.id === ROUTE_PANE_KIND && tab.route?.kind === "home";
+}
+
 export function LiveContent({ root, center, rightPane, rightVisible, titlebar = null, rightFrame = null, centerDrop, rightDrop, platform }: LiveContentProps) {
     const router = useRouter();
     const { layout } = useWorkbench();
@@ -154,9 +162,13 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
     const centerVisible = boxes.center !== undefined && boxes.center.width > 0 && boxes.center.height > 0;
     const rightBodyVisible = shown && rightVisible && boxes.rightPane !== undefined && boxes.rightPane.width > 0 && boxes.rightPane.height > 0
         && right.activeTab?.container.id !== CORE_CONTAINERS.browser;
+    // A note dropped on a chat or on the New Chat page is referenced by that page's composer, so such a pane stays uncovered for it.
+    const noteOnChat = payload !== undefined && isNoteDrag(payload);
     const shieldCenter = centerVisible && payload?.kind === "item" && sourceArea !== "center"
-        && layout.panes.center.activeTab?.container.id !== CORE_CONTAINERS.browser;
-    const shieldRight = rightBodyVisible && payload?.kind === "item" && sourceArea !== "rightPane";
+        && layout.panes.center.activeTab?.container.id !== CORE_CONTAINERS.browser
+        && !(noteOnChat && takesNotes(layout.panes.center.activeTab));
+    const shieldRight = rightBodyVisible && payload?.kind === "item" && sourceArea !== "rightPane"
+        && !(noteOnChat && takesNotes(right.activeTab));
     const rightTarget = right.activeTab?.container.id === CORE_CONTAINERS.browser ? boxes.rightHeader : boxes.rightTarget;
     const browserTab = visibleBrowserTab(layout, shown && rightVisible);
     // A closed right pane unmounts its views; a chat stays mounted because its watch outlives the pane.

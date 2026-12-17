@@ -7,9 +7,12 @@ import { ArcChoice } from "../ArcChoice.tsx";
 import { useArcDesktop } from "../ArcDesktop.tsx";
 import { relativeTime } from "../../../protocol/sessions.ts";
 import { ListStatus } from "./ListStatus.tsx";
+import { arcImageText } from "../arc-image-text.ts";
 import { eventRowKey, identifiedRowKey } from "./row-keys.ts";
 import { createTaskPageRequests, postTaskComment } from "./section-requests.ts";
 import { taskErrorMessage } from "./task-actions.ts";
+
+const commentFileMessage = "Images and files cannot be added to comments yet. Add them to the task description.";
 import { useTaskPageList } from "./use-task-page-list.ts";
 
 export interface TaskActivityProps {
@@ -138,7 +141,7 @@ export function TaskActivity({ taskId, source }: TaskActivityProps) {
                                         {" · "}{authorLabel(comment.author)}{" · "}
                                         <time dateTime={comment.createdAt} title={desktop ? new Date(comment.createdAt).toLocaleString() : undefined}>{desktop ? relativeTime(Date.parse(comment.createdAt), Date.now()) : comment.createdAt}</time></span>
                                 </div>
-                                <div style={{ whiteSpace: "pre-wrap" }}>{comment.body}</div>
+                                <div style={{ whiteSpace: "pre-wrap" }}>{arcImageText(comment.body)}</div>
                             </li>
                         ))}
                     </ul>
@@ -153,6 +156,16 @@ export function TaskActivity({ taskId, source }: TaskActivityProps) {
                             ref={commentInput}
                             value={body}
                             onChange={(event) => setBody(event.target.value)}
+                            onPaste={(event) => {
+                                if (Array.from(event.clipboardData.files).length === 0) return;
+                                event.preventDefault();
+                                setError(commentFileMessage);
+                            }}
+                            onDrop={(event) => {
+                                if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+                                event.preventDefault();
+                                setError(commentFileMessage);
+                            }}
                             disabled={saving}
                             required
                         />
@@ -177,9 +190,9 @@ export function TaskActivity({ taskId, source }: TaskActivityProps) {
                                     <span>{desktop ? entry.kind.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase()) : entry.kind}{" · "}
                                         <time dateTime={entry.createdAt} title={desktop ? new Date(entry.createdAt).toLocaleString() : undefined}>{desktop ? relativeTime(Date.parse(entry.createdAt), Date.now()) : entry.createdAt}</time></span>
                                 </div>
-                                <div className="arc-event-title">{entry.payload.title}</div>
+                                <div className="arc-event-title">{arcImageText(entry.payload.title)}</div>
                                 {entry.payload.excerpt ? (
-                                    <div className="arc-event-detail" style={{ whiteSpace: "pre-wrap" }}>{desktop && entry.kind === "status" ? entry.payload.excerpt.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase()) : entry.payload.excerpt}</div>
+                                    <div className="arc-event-detail" style={{ whiteSpace: "pre-wrap" }}>{desktop && entry.kind === "status" ? entry.payload.excerpt.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase()) : arcImageText(entry.payload.excerpt)}</div>
                                 ) : null}
                             </li>
                         ))}

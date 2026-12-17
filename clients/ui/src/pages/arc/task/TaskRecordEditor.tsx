@@ -26,7 +26,6 @@ export function TaskRecordEditor({ task, actions, finish, description }: { task:
     }
     dirty.current = Object.keys(patch).length > 0;
     useEffect(() => registerArcDraft({ tab, isDirty: () => dirty.current, isSaving: () => active.current, discard: () => finishRef.current() }), [tab]);
-    useEffect(() => { if (description) root.current?.querySelector("textarea")?.focus(); }, [description]);
     function change(update: Partial<Task>) {
         setDraft((current) => ({ ...current, ...update }));
         setError("");
@@ -55,7 +54,7 @@ export function TaskRecordEditor({ task, actions, finish, description }: { task:
         if (event.key === "Escape" && !event.defaultPrevented && !active.current && !(event.target as HTMLElement).closest("dialog")) {
             event.preventDefault(); event.stopPropagation(); finish();
         }
-    }}><ArcTaskCreateView hideHeading formTitle="Edit task" source={arc.taskCreate} title={draft.title} body={draft.body}
+    }}><ArcTaskCreateView hideHeading focusBody={description} formTitle="Edit task" source={arc.taskCreate} title={draft.title} body={draft.body}
         state={{ phase: busy ? "sending" : "idle", message: error || null }} project={draft.project == null ? null : { key: draft.project, name: draft.projectName ?? "" }}
         inheritedProject={draft.parent !== null} priority={draft.priority} topic={draft.topic} assignee={draft.assignee}
         onTitleChange={(title) => change({ title })} onBodyChange={(body) => change({ body })}

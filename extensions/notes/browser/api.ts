@@ -1,6 +1,43 @@
-import type { BrokenLinkCursor, BrokenLinkPage, ConflictChoice, DiscoveryNote, NoteConflict, NoteConflictUpdate, NoteCreateResult, NoteCursor, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, ResolveConflictResult, SaveNoteResult } from "../types.ts";
+import type { Backlink, BacklinkCursor, BacklinkPage, BrokenLinkCursor, BrokenLinkPage, ConflictChoice, DiscoveryNote, NoteConflict, NoteConflictUpdate, NoteCreateResult, NoteCursor, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, ResolveConflictResult, ResolvedLink, SaveNoteResult, TitleSuggestion } from "../types.ts";
 // The note editor frame posts this channel to the Notes page when Full width changes.
 export const NOTE_WIDTH_CHANNEL = "vera-notes-width-v1";
+// The note editor frame posts this channel after a tag is added or removed, so the Tags tab refreshes.
+export const NOTE_TAGS_CHANNEL = "vera-notes-tags-v1";
+
+// The note editor frame asks the Notes page to open a link target. The page answers reveals
+// through the new frame's URL, so the frame never posts back on this channel.
+export const NOTE_LINK_CHANNEL = "vera-notes-link-v1";
+export const LINK_BLOCK_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
+export const LINK_HEADING_MAX_LENGTH = 300;
+
+export interface NoteLinkOpen {
+    readonly channel: typeof NOTE_LINK_CHANNEL;
+    readonly kind: "open";
+    readonly id: string;
+    readonly newTab: boolean;
+    readonly reveal: NoteReveal;
+}
+
+export interface NoteLinkReveal {
+    readonly channel: typeof NOTE_LINK_CHANNEL;
+    readonly kind: "reveal";
+    readonly reveal: NoteReveal;
+}
+
+export interface NoteReveal {
+    readonly block: string | null;
+    readonly heading: string | null;
+}
+
+// Keeps only the block and heading forms a wiki link can carry, so a URL or message cannot inject anything else.
+export function checkReveal(block: unknown, heading: unknown): NoteReveal | null {
+    const validBlock = typeof block === "string" && LINK_BLOCK_PATTERN.test(block) ? block : null;
+    const validHeading = typeof heading === "string" && heading.length > 0 && heading.length <= LINK_HEADING_MAX_LENGTH ? heading : null;
+    if (validBlock === null && validHeading === null) return null;
+    return { block: validBlock, heading: validHeading };
+}
+
+export const NOTE_SHORTCUT_CHANNEL = "vera-notes-shortcut-v1";
 export const OFFLINE_MESSAGE = "Offline. Changes are kept here and saved when Vera is back.";
 
 export class NotesOfflineError extends Error {
@@ -72,6 +109,18 @@ export class NotesApi {
 
     library<T>(action: string, options: object = {}, keepalive = false): Promise<T> {
         return this.request("library", {...options, action}, keepalive);
+    }
+
+    noteTags(id: string): Promise<readonly string[]> {
+        return this.library("noteTags", { id });
+    }
+
+    addTag(id: string, tag: string): Promise<Record<string, never>> {
+        return this.library("tag", { id, tag });
+    }
+
+    removeTag(id: string, tag: string): Promise<Record<string, never>> {
+        return this.library("untag", { id, tag });
     }
 
     discover(query: string, offset: number, options: object): Promise<{notes: DiscoveryNote[]; nextOffset: number | null; sort: string}> {
@@ -160,8 +209,23 @@ export class NotesApi {
         return await this.check(response, "image-upload") as { path: string };
     }
 
-    editorUrl(id: string): string {
-        return `${this.prefix}editor?${new URLSearchParams({ note: id })}`;
+    editorUrl(id: string, reveal: NoteReveal | null = null): string {
+        const params = new URLSearchParams({ note: id });
+        if (reveal?.block) params.set("block", reveal.block);
+        if (reveal?.heading) params.set("heading", reveal.heading);
+        return `${this.prefix}editor?${params}`;
+    }
+
+    resolveLink(target: string): Promise<ResolvedLink> {
+        return this.request("resolve-link", { target });
+    }
+
+    suggestTitles(query: string): Promise<{ notes: readonly TitleSuggestion[] }> {
+        return this.request("suggest-titles", { query });
+    }
+
+    backlinks(id: string, cursor: BacklinkCursor | null = null, limit = 20): Promise<BacklinkPage> {
+        return this.request("backlinks", { id, cursor, limit });
     }
 
     async editors(): Promise<readonly EditorPage[]> {

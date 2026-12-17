@@ -114,6 +114,7 @@
   cursor: text;
 }
 .cm-md-link.cm-md-link-clickable { cursor: pointer; }
+.cm-tooltip.cm-tooltip-autocomplete > ul { font-family: var(--vera-font-family, system-ui, sans-serif) !important; }
 
 /* Bold / italic / strike marks: explicit text-decoration so they win
    against the editor-wide none above and any leaked underline. */
@@ -558,7 +559,7 @@
 .notes-table td,.reading table td{border-color:var(--color-base-300)}
 .notes-table th,.reading table th,.notes-table td,.reading table td{color:var(--color-base-content)}
 body .reading img{max-width:100%}
-html[data-theme=light] .reading a{color:#285c83}
+
 
 
 .md-editor .cm-line.cm-md-code-block{padding-inline:1rem}
@@ -580,7 +581,8 @@ html[data-theme=light] .reading a{color:#285c83}
 
 .md-editor .cm-editor.cm-focused .cm-selectionBackground,.md-editor .cm-editor .cm-selectionBackground{background:var(--color-selection)!important}
 
-body .md-editor a,body .reading a,html[data-theme] .reading a{color:var(--color-link)}
+body .md-editor a,body .reading a,html[data-theme] .reading a,body .notes-table a{color:var(--color-primary)}
+.cm-md-link.cm-md-wiki-missing{color:var(--color-error,#d9534f);text-decoration-style:dashed}
 
 body .note-highlight,body .reading mark{background:color-mix(in srgb,var(--warning, var(--color-warning)) 36%,var(--color-paper));color:var(--color-base-content)}
 

@@ -78,7 +78,8 @@ export interface TuiSidebar {
     setComposer(composer: Renderable | undefined): void;
     setPicker(picker: Renderable | undefined): void;
     pickerBounds(): { x: number; y: number; width: number; height: number };
-    setMainComposer(composer: Renderable): void;
+    /** `above` rows sit directly over the composer in the main column. */
+    setMainComposer(composer: Renderable, above?: readonly Renderable[]): void;
     isFocused(): boolean;
     setTabs(tabs: readonly TuiSidebarTab[], selectedId: string | undefined): void;
     setHeader(text: string | undefined): void;
@@ -503,7 +504,8 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
             width: pickerHost.width,
             height: pickerHost.height,
         }),
-        setMainComposer(composer): void {
+        setMainComposer(composer, above = []): void {
+            for (const row of above) mainColumn.add(row);
             mainColumn.add(composer);
         },
         setTabs(nextTabs, selectedId): void {

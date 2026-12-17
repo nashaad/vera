@@ -96,9 +96,25 @@ export interface SandboxManagerOptions {
     readonly scanProtected?: (roots: readonly string[]) => ProtectedScanResult;
     /** Overrides srt's per-command cleanup; tests pass a counter. */
     readonly cleanupAfterCommand?: () => void;
+    /** Overrides srt's per-command network lists; tests pass a fake. */
+    readonly networkLists?: CommandNetworkLists;
+    /** Overrides srt's runtime reset used for a network mode change; tests count it. */
+    readonly resetRuntime?: () => Promise<void>;
+    /** How long a network mode change waits for running commands; default 30 s. */
+    readonly networkChangeTimeoutMs?: number;
     /** The clock recovery windows are measured with; tests advance a fake. */
     readonly now?: () => number;
 }
+
+export interface CommandNetworkLists {
+    register(commandId: string, lists: { allowedDomains: string[] }): void;
+    unregister(commandId: string): void;
+}
+
+const srtNetworkLists: CommandNetworkLists = {
+    register: (commandId, lists) => Srt.registerCommandNetworkLists(commandId, lists),
+    unregister: (commandId) => Srt.unregisterCommandNetworkLists(commandId),
+};
 
 export interface SandboxAvailability {
     readonly ok: boolean;
@@ -123,6 +139,13 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
     private reason: string | undefined;
     private failure: Availability | undefined;
     private starting: Promise<void> | undefined;
+    // The network mode the runtime was started in. srt fixes its filter at
+    // start, so a command in the other mode cannot be served by it.
+    private domainListsStarted: boolean | undefined;
+    // Sandboxed commands prepared (or being prepared) and not yet ended.
+    private inFlight = 0;
+    private idleWaiters: Array<() => void> = [];
+    private restarting: Promise<"ok" | "timeout"> | undefined;
     private readonly warned = new Set<string>();
     private readonly results = new WeakMap<
         SandboxPreparedCommand,
@@ -158,10 +181,12 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
     >();
     private readonly loggedLines = new Map<string, true>();
     private readonly now: () => number;
+    private readonly networkLists: CommandNetworkLists;
 
     constructor(private readonly options: SandboxManagerOptions) {
         this.platform = options.platform ?? process.platform;
         this.now = options.now ?? Date.now;
+        this.networkLists = options.networkLists ?? srtNetworkLists;
     }
 
     async prepare(
@@ -201,7 +226,30 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         if (!await this.ensureStarted(config)) {
             return this.unavailablePreparation(request, commandId);
         }
-        const policy = this.policyFor(request, config, scan.paths);
+        const settled = await this.settleNetworkMode(config);
+        if (settled === "timeout") {
+            return { refusal: NETWORK_CHANGE_REFUSAL };
+        }
+        if (settled === "unavailable") {
+            return this.unavailablePreparation(request, commandId);
+        }
+        let handedOff = false;
+        try {
+            const result = await this.prepareStarted(request, config, scan.paths, commandId);
+            handedOff = result.prepared !== undefined;
+            return result;
+        } finally {
+            if (!handedOff) this.leaveFlight();
+        }
+    }
+
+    private async prepareStarted(
+        request: SandboxCommandRequest,
+        config: SandboxConfig,
+        scanPaths: readonly string[],
+        commandId: string,
+    ): Promise<SandboxPreparation> {
+        const policy = this.policyFor(request, config, scanPaths);
         try {
             const wrapped = await Srt.wrapWithSandboxArgv(
                 request.command,
@@ -232,6 +280,14 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
             const suffix = sandboxSessionSuffix(wrapped.argv);
             if (suffix !== undefined && this.sessionSuffix === undefined) {
                 this.sessionSuffix = suffix;
+            }
+            // srt decides a connection by the list registered under the id the
+            // connection presents, so the list is registered per command and
+            // never passed to srt's start config.
+            if (policy.network !== undefined) {
+                this.networkLists.register(commandId, {
+                    allowedDomains: [...policy.network.allowedDomains],
+                });
             }
             const prepared: SandboxPreparedCommand = {
                 argv: wrapped.argv,
@@ -360,6 +416,8 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         this.closeSpan(prepared);
         if (this.released.has(prepared)) return;
         this.released.add(prepared);
+        this.leaveFlight();
+        this.networkLists.unregister(prepared.commandId);
         try {
             if (this.options.cleanupAfterCommand !== undefined) {
                 this.options.cleanupAfterCommand();
@@ -370,6 +428,84 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
             // srt's cleanup is best effort; a failure must not fail the
             // command that already ran.
         }
+    }
+
+    private leaveFlight(): void {
+        this.inFlight = Math.max(0, this.inFlight - 1);
+        if (this.inFlight > 0) return;
+        const waiters = this.idleWaiters;
+        this.idleWaiters = [];
+        for (const wake of waiters) wake();
+    }
+
+    /**
+     * srt fixes its network filter when it starts, so a command in the other
+     * network mode waits for running commands and restarts srt. Commands that
+     * arrive during a restart wait on it; only one restart runs at a time.
+     */
+    private async settleNetworkMode(
+        config: SandboxConfig,
+    ): Promise<"ok" | "timeout" | "unavailable"> {
+        const want = config.network === "allowlist";
+        for (;;) {
+            if (this.disposed) return "unavailable";
+            if (this.restarting !== undefined) {
+                const outcome = await this.restarting;
+                if (outcome === "timeout") return "timeout";
+                continue;
+            }
+            // Counted in the same step as the check, so no restart can begin
+            // between them.
+            if (this.domainListsStarted === want) {
+                this.inFlight++;
+                return "ok";
+            }
+            this.restarting = this.restartRuntime(config).finally(() => {
+                this.restarting = undefined;
+            });
+            const outcome = await this.restarting;
+            if (outcome === "timeout") return "timeout";
+            if (!this.ready) return "unavailable";
+        }
+    }
+
+    private async restartRuntime(config: SandboxConfig): Promise<"ok" | "timeout"> {
+        if (this.inFlight > 0) {
+            const timeout = this.options.networkChangeTimeoutMs ?? NETWORK_CHANGE_TIMEOUT_MS;
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            let wake: (() => void) | undefined;
+            const idle = new Promise<"idle">((resolve) => {
+                wake = () => resolve("idle");
+                this.idleWaiters.push(wake);
+            });
+            const outcome = await Promise.race([
+                idle,
+                new Promise<"timeout">((resolve) => {
+                    timer = setTimeout(() => resolve("timeout"), timeout);
+                }),
+            ]);
+            if (timer !== undefined) clearTimeout(timer);
+            if (outcome === "timeout") {
+                this.idleWaiters = this.idleWaiters.filter((w) => w !== wake);
+                return "timeout";
+            }
+        }
+        if (this.disposed) return "ok";
+        try {
+            await (this.options.resetRuntime ?? (() => Srt.reset()))();
+        } catch (error) {
+            this.goUnavailable({
+                ok: false,
+                reason: messageOf(error),
+                errors: [messageOf(error)],
+                warnings: [],
+            });
+            return "ok";
+        }
+        if (this.disposed) return "ok";
+        this.state = "idle";
+        await this.ensureStarted(config);
+        return "ok";
     }
 
     private closeSpan(prepared: SandboxPreparedCommand): void {
@@ -631,6 +767,9 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         this.recoveryResolve = undefined;
         resolve?.();
         this.recoveryAbort?.abort();
+        const idleWaiters = this.idleWaiters;
+        this.idleWaiters = [];
+        for (const wakeWaiter of idleWaiters) wakeWaiter();
         if (this.state === "ready" || this.state === "starting") {
             await Promise.allSettled([Srt.reset(), stopStrayMonitors()]);
         }
@@ -754,10 +893,11 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
             return false;
         }
         this.state = "starting";
+        this.domainListsStarted = config.network === "allowlist";
         this.starting = (async () => {
             try {
                 await Srt.initialize(
-                    baseConfig() as SandboxRuntimeConfig,
+                    baseConfig(config.network === "allowlist") as SandboxRuntimeConfig,
                     undefined,
                     true,
                 );
@@ -1068,6 +1208,9 @@ function monitorPids(): number[] {
     return pids;
 }
 
+const NETWORK_CHANGE_TIMEOUT_MS = 30_000;
+const NETWORK_CHANGE_REFUSAL = "The sandbox network setting changes once running sandboxed commands finish. Stop them or try again.";
+
 function commandIdFor(request: SandboxCommandRequest): string {
     const random = randomBytes(16).toString("base64url");
     return `${random}-${request.sessionId}-${request.toolCallId}`.slice(
@@ -1076,9 +1219,18 @@ function commandIdFor(request: SandboxCommandRequest): string {
     );
 }
 
-function baseConfig(): unknown {
+/**
+ * srt filters every connection once its start config defines
+ * `network.allowedDomains`, even as an empty list. An allowlist runtime
+ * therefore starts with empty lists, and the domains come per command.
+ * An open runtime starts with none, so it does not filter.
+ */
+function baseConfig(allowlist: boolean): unknown {
     return {
-        network: { allowMachLookup: [...DNS_MACH_SERVICES] },
+        network: {
+            allowMachLookup: [...DNS_MACH_SERVICES],
+            ...(allowlist ? { allowedDomains: [], deniedDomains: [] } : {}),
+        },
         filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
         ...(seccompApplyPath() === undefined
             ? {}

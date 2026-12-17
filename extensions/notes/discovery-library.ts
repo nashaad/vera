@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { memberCondition } from "./discovery-members.ts";
+import { isDiscoverySort, noteOrder, type DiscoverySort } from "./discovery-sort.ts";
 import { NotesRefusal } from "./store/refusal.ts";
 
 export function installLibrary(db: Database): void {
@@ -10,13 +11,50 @@ export function installLibrary(db: Database): void {
         CREATE INDEX IF NOT EXISTS note_folder_parent ON note_folders(parent,title,id);
         CREATE INDEX IF NOT EXISTS documents_active_title ON documents(title COLLATE NOCASE,id) WHERE deleted_at IS NULL;
         CREATE INDEX IF NOT EXISTS documents_active_bytes ON documents(bytes,id) WHERE deleted_at IS NULL;
+        CREATE INDEX IF NOT EXISTS documents_active_updated ON documents(updated_at,id) WHERE deleted_at IS NULL;
         CREATE INDEX IF NOT EXISTS documents_active_created ON documents(created_at,id) WHERE deleted_at IS NULL;
         CREATE TABLE IF NOT EXISTS note_membership(doc TEXT PRIMARY KEY REFERENCES documents(id),folder TEXT NOT NULL REFERENCES note_folders(id));
         CREATE INDEX IF NOT EXISTS note_membership_folder ON note_membership(folder,doc);
         CREATE TABLE IF NOT EXISTS note_tags(doc TEXT REFERENCES documents(id),tag TEXT COLLATE NOCASE,PRIMARY KEY(doc,tag));
         CREATE INDEX IF NOT EXISTS note_tags_name ON note_tags(tag,doc);
         CREATE TABLE IF NOT EXISTS note_pins(id TEXT PRIMARY KEY,label TEXT NOT NULL,kind TEXT NOT NULL,value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS library_marker(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL);
     `);
+    // Seeding only when absent keeps an up-to-date open from needing the write lock.
+    if (db.query("SELECT 1 FROM library_marker WHERE id=1").get() === null) db.query("INSERT OR IGNORE INTO library_marker(id,version) VALUES(1,0)").run();
+    // Every write that changes what the library lists bumps one counter, whichever connection made it.
+    const marked = [
+        ["documents", "INSERT"],
+        ["documents", "DELETE"],
+        ["documents", "UPDATE OF title,deleted_at,updated_at,bytes"],
+        ["note_folders", "INSERT"],
+        ["note_folders", "DELETE"],
+        ["note_folders", "UPDATE OF title,parent,introduction"],
+        ["note_membership", "INSERT"],
+        ["note_membership", "DELETE"],
+        ["note_membership", "UPDATE"],
+        ["note_tags", "INSERT"],
+        ["note_tags", "DELETE"],
+        ["note_pins", "INSERT"],
+        ["note_pins", "DELETE"],
+        ["note_pins", "UPDATE"],
+    ] as const;
+    for (const [table, event] of marked) {
+        const name = `library_marker_${table}_${event.split(" ")[0]!.toLowerCase()}_${event.includes("OF") ? "fields" : "all"}`;
+        if (db.query("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?").get(name) !== null) continue;
+        db.exec(`CREATE TRIGGER IF NOT EXISTS ${name} AFTER ${event} ON ${table} BEGIN UPDATE library_marker SET version=version+1 WHERE id=1; END;`);
+    }
+}
+
+// The order the list and the tree use for notes. Relevance without a query is the list's recent-first order.
+export function sortPreference(db: Database): DiscoverySort {
+    const saved = db.query<{ sort: string }, []>("SELECT sort FROM discovery_preference WHERE id=1").get()?.sort;
+    return isDiscoverySort(saved) ? saved : "relevance";
+}
+
+// The tree keeps its title order when no sort is chosen, so a folder reads the same as before.
+function treeOrder(sort: DiscoverySort): string {
+    return noteOrder[sort === "relevance" ? "titleAsc" : sort];
 }
 
 const invalid = (message: string) => new NotesRefusal(message, 400);
@@ -63,6 +101,23 @@ function text(input: Record<string, unknown>, key: string, limit = 240): string 
     return value.trim();
 }
 
+export const MAX_NOTE_TAGS = 32;
+const MAX_TAG_LENGTH = 120;
+
+function activeNote(db: Database, input: Record<string, unknown>): string {
+    const id = text(input, "id");
+    if (!db.query("SELECT 1 FROM documents WHERE id=? AND deleted_at IS NULL").get(id))
+        throw invalid("Note unavailable");
+    return id;
+}
+
+// Tags are compared without case by the table, so "Chart" and "chart" name one tag.
+function tagName(input: Record<string, unknown>): string {
+    const value = typeof input.tag === "string" ? input.tag.trim() : "";
+    if (!value || value.length > MAX_TAG_LENGTH || /[\u0000-\u001f\u007f]/.test(value)) throw invalid("Invalid tag");
+    return value;
+}
+
 function withChildren(row: unknown, includePinned: boolean) {
     const entry = row as { hasChildren: number; pinned?: number };
     return {
@@ -103,10 +158,12 @@ export function libraryRequest(db: Database, input: Record<string, unknown>) {
                 ? "NOT EXISTS(SELECT 1 FROM note_membership m WHERE m.doc=d.id)"
                 : memberCondition(db, folder, false, Math.max(0, skip));
             const notes = db
-                .query(`SELECT d.id,d.title,'note' AS kind,0 AS hasChildren${notePin} FROM documents d WHERE d.deleted_at IS NULL AND ${member} ORDER BY d.title COLLATE NOCASE,d.id LIMIT ? OFFSET ?`)
+                .query(`SELECT d.id,d.title,'note' AS kind,0 AS hasChildren${notePin} FROM documents d WHERE d.deleted_at IS NULL AND ${member} ORDER BY ${treeOrder(sortPreference(db))} LIMIT ? OFFSET ?`)
                 .all(...(folder === null ? [] : [folder]), 51 - folders.length, Math.max(0, skip));
             return [...folders, ...notes].map(row => withChildren(row, pinned));
         }
+        case "marker":
+            return db.query<{ version: number }, []>("SELECT version FROM library_marker WHERE id=1").get()!.version;
         case "path":
             return folder === null ? [] : folderPath(db, folder);
         case "notePath": {
@@ -165,12 +222,27 @@ export function libraryRequest(db: Database, input: Record<string, unknown>) {
                     "SELECT tag AS title,count(*) AS total FROM note_tags JOIN documents ON documents.id=doc WHERE deleted_at IS NULL GROUP BY tag ORDER BY tag LIMIT 51 OFFSET ?",
                 )
                 .all(page);
-        case "tag":
-            db.query("INSERT OR IGNORE INTO note_tags VALUES(?,?)").run(
-                text(input, "id"),
-                text(input, "tag", 120),
-            );
+        case "noteTags": {
+            const id = activeNote(db, input);
+            return db
+                .query<{ tag: string }, [string]>(`SELECT tag FROM note_tags WHERE doc=? ORDER BY tag LIMIT ${MAX_NOTE_TAGS}`)
+                .all(id)
+                .map(row => row.tag);
+        }
+        case "tag": {
+            const id = activeNote(db, input);
+            const tag = tagName(input);
+            if (db.query("SELECT 1 FROM note_tags WHERE doc=? AND tag=?").get(id, tag)) return {};
+            const count = db.query<{ total: number }, [string]>("SELECT count(*) AS total FROM note_tags WHERE doc=?").get(id)!.total;
+            if (count >= MAX_NOTE_TAGS) throw invalid(`A note can have at most ${MAX_NOTE_TAGS} tags`);
+            db.query("INSERT INTO note_tags VALUES(?,?)").run(id, tag);
             return {};
+        }
+        case "untag": {
+            const id = activeNote(db, input);
+            db.query("DELETE FROM note_tags WHERE doc=? AND tag=?").run(id, tagName(input));
+            return {};
+        }
         case "pins":
             return db
                 .query(

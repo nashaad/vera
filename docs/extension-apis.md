@@ -189,7 +189,8 @@ The tool still registers and its manifest entry still applies. Naming it in
 `enabled_tools` offers it to a new session; an open session keeps the tool
 list it started with. A project config, skill or agent definition cannot
 switch it on, and a `permission_rules` deny that names only the tool also
-removes it from new sessions. The four Notes tools ship this way.
+removes it from new sessions. The Notes tools `note_find`, `note_create` and
+`note_patch` ship this way.
 
 ## Command tools in included extensions
 
@@ -877,13 +878,19 @@ zero-based source line numbers.
   with no restorable revision. An unresolved target returns
   `{ status: "missing" }` or `{ status: "ambiguous" }`.
 - `backlinks` takes `{ id, cursor?, limit? }` and returns
-  `{ backlinks, next_cursor }`. Each backlink is
+  `{ backlinks, next_cursor, total }`. `total` is the number of distinct notes
+  that link to the target. It is set on the first page only and is `null` when
+  `cursor` is given. Each backlink is
   `{ id, title, paragraph, block_id, rev, text, updated_at }` for the source
   note. `block_id` can be `null`; `text` is the source line, without its line
   ending, truncated to 200 UTF-16 code units. `rev` is the source revision.
   Pass `next_cursor`, shaped `{ updated_at, id, paragraph }`, as `cursor` for
   the next page; it is `null` at the end. The limit defaults to 50 and is
   capped at 50.
+- `suggest-titles` takes `{ query }` and returns `{ notes: [{ id, title }] }`.
+  It matches note titles that start with `query`, ignoring case, and skips
+  deleted notes. It returns at most 20 notes. A query longer than 256 UTF-8
+  bytes returns `{ notes: [] }`.
 - `broken-links` takes `{ id, after?, limit? }` for a target note and returns
   `{ broken_links, next_cursor }`. Entries have the same shape as on `save`.
   Pass `next_cursor`, shaped `{ fromDoc, fromLine, ordinal }`, as `after` for

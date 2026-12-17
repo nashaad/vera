@@ -2495,7 +2495,7 @@ export async function startTui(
             applySideComposerTheme(draft);
         },
     });
-    rt.sidebar.setMainComposer(rt.composerBox);
+    rt.sidebar.setMainComposer(rt.composerBox, [rt.heldAddressText, rt.agentNoticeText]);
 
     /** Keep a side agent's running pair while accepting the main host's fresh global shortlist. */
 
@@ -2792,11 +2792,9 @@ export async function startTui(
 
     rt.app.add(rt.experimentalTuiHost.footer);
     rt.app.add(rt.experimentalTuiHost.composerAdornment);
-    rt.app.add(rt.heldAddressText);
     rt.app.add(rt.dialCard);
     rt.app.add(rt.keysCardView.box);
     rt.app.add(rt.onboardingWizardView.surface);
-    rt.app.add(rt.agentNoticeText);
     rt.app.add(rt.resumeOverlay.surface);
     rt.app.add(rt.statusBand);
     rt.renderer.root.add(rt.app);

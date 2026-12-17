@@ -18,6 +18,7 @@ const CROW: AgentDefinition = {
 
 async function withRegistry(
     run: (input: { registry: AgentRegistry; root: string; home: string; sessionPath: string; workspace: string }) => Promise<void>,
+    agents: readonly AgentDefinition[] = [CROW],
 ): Promise<void> {
     const root = await mkdtemp(join(tmpdir(), "vera-create-options-"));
     const home = join(root, "home");
@@ -35,7 +36,7 @@ async function withRegistry(
         model: "faux/test",
         approvalMode: "auto",
         home,
-        registeredAgents: [CROW],
+        registeredAgents: agents,
         customProviderIds: () => ["faux"],
         readPool: () => [
             { provider: "faux", model: "agentpick", label: "agentpick", poolName: "agentpick", available: true, verified: true, levels: [] },
@@ -171,4 +172,43 @@ test("@core a create refused by an existing session file leaves that file untouc
         })).rejects.toThrow();
         expect(await Bun.file(sessionPath).text()).toBe("existing transcript\n");
     });
+});
+
+const BACKSTAGE: AgentDefinition = { name: "backstage", instructions: "Extension only.", hidden: true };
+
+test("@core a hidden agent is left out of every agent list", async () => {
+    await withRegistry(async ({ registry, workspace, sessionPath }) => {
+        await registry.create({ id: "s", workspace, sessionPath });
+        const names = (await registry.listAgentsFor("s")).agents.map((agent) => agent.name);
+        expect(names).toContain("crow");
+        expect(names).not.toContain("backstage");
+        const fresh = (await registry.listNewSessionAgents(workspace)).agents.map((agent) => agent.name);
+        expect(fresh).not.toContain("backstage");
+    }, [CROW, BACKSTAGE]);
+});
+
+test("@core a user selection cannot switch a session to a hidden agent", async () => {
+    await withRegistry(async ({ registry, workspace, sessionPath }) => {
+        await registry.create({ id: "s", workspace, sessionPath });
+        expect(await registry.selectAgentFor("s", "backstage")).toBeUndefined();
+        expect((await registry.listAgentsFor("s")).selected).toBe("default");
+    }, [CROW, BACKSTAGE]);
+});
+
+test("@core the host can start a session on a hidden agent", async () => {
+    await withRegistry(async ({ registry, workspace, sessionPath }) => {
+        await registry.create({ id: "s", workspace, sessionPath, agentName: "backstage" });
+        const stored = await SessionStore.open(sessionPath);
+        expect(stored.selectedAgent()?.name).toBe("backstage");
+    }, [CROW, BACKSTAGE]);
+});
+
+test("@core a project session can select only the hidden agent of its own role", async () => {
+    const thread: AgentDefinition = { name: "thread", instructions: "Thread.", hidden: true };
+    const coordinator: AgentDefinition = { name: "coordinator", instructions: "Coordinate.", hidden: true };
+    await withRegistry(async ({ registry, workspace, sessionPath }) => {
+        await registry.create({ id: "s", workspace, sessionPath, projectRole: "thread" });
+        expect(await registry.selectAgentFor("s", "coordinator")).toBeUndefined();
+        expect((await registry.selectAgentFor("s", "thread"))?.name).toBe("thread");
+    }, [CROW, thread, coordinator]);
 });

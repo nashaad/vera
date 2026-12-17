@@ -705,6 +705,36 @@ test("reviewer spend in the prior window counts toward prior totals", async () =
     expect(report.prior?.spend.combined).toBeCloseTo(4, 8);
 });
 
+test("a growing review log counts each appended call once and waits for a partial line", async () => {
+    const sessionDirectory = tempDir("vera-usage-review-grow-");
+    const logPath = join(tempDir("vera-usage-review-grow-log-"), "reviewer.jsonl");
+    const review = (cost: number) => JSON.stringify({
+        timestamp: NOW.toISOString(),
+        type: "tool_review",
+        provider: "openrouter",
+        model: "anthropic/claude-sonnet-4",
+        usage: usage({ cost }),
+        sessionId: "current",
+    });
+    const fold = () => foldUsageReport({
+        sessionDirectory,
+        window: "7d",
+        now: NOW,
+        catalogCacheDir: catalogDir(),
+        reviewLogPath: logPath,
+    });
+    writeFileSync(logPath, review(1) + "\n");
+    expect((await fold()).totals.spend.combined).toBeCloseTo(1, 8);
+
+    const second = review(2);
+    appendFileSync(logPath, second.slice(0, 40));
+    expect((await fold()).totals.spend.combined).toBeCloseTo(1, 8);
+
+    appendFileSync(logPath, second.slice(40) + "\n");
+    expect((await fold()).totals.spend.combined).toBeCloseTo(3, 8);
+    expect((await fold()).totals.spend.combined).toBeCloseTo(3, 8);
+});
+
 function writeRunSpans(
     workflowDirectory: string,
     runId: string,

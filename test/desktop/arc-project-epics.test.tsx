@@ -10,6 +10,7 @@ import { ArcBoardController } from "../../clients/ui/src/pages/arc/board-control
 import { ArcRequestBudget } from "../../clients/ui/src/pages/arc/request-budget.ts";
 import type { ArcProjectCard } from "../../clients/ui/src/pages/arc/types.ts";
 import { defaultArcDisplay } from "../../clients/ui/src/pages/arc/helpers.ts";
+import { editorGlobals } from "./editor-dom.ts";
 import type { Epic } from "../../packages/arc/src/types.ts";
 
 const epic: Epic = { key: 2, project: 1, projectName: "Personal", place: "ship", name: "Voyage", brief: "", status: "planned", targetDate: null, createdAt: "2026-01-01", updatedAt: "2026-01-01", archivedAt: null };
@@ -249,7 +250,7 @@ test("project epics page requests, progress and mutations", async () => {
     };
     const window = new Window({ url: "https://example.test" });
     const previous = new Map<string, PropertyDescriptor | undefined>();
-    for (const [key, value] of Object.entries({ window, document: window.document, navigator: window.navigator, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, MouseEvent: window.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true })) {
+    for (const [key, value] of Object.entries({ ...editorGlobals(window), window, document: window.document, navigator: window.navigator, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, MouseEvent: window.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true })) {
         previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
         Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     }
@@ -391,7 +392,7 @@ test("epic create refresh and rename preserve concurrent edits", async () => {
     };
     const window = new Window({ url: "https://example.test" });
     const previous = new Map<string, PropertyDescriptor | undefined>();
-    for (const [key, value] of Object.entries({ window, document: window.document, navigator: window.navigator, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, MouseEvent: window.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true })) {
+    for (const [key, value] of Object.entries({ ...editorGlobals(window), window, document: window.document, navigator: window.navigator, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, MouseEvent: window.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true })) {
         previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
         Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     }
@@ -507,7 +508,7 @@ test("epic save does not steal focus moved during the request", async () => {
     };
     const window = new Window({ url: "https://example.test" });
     const previous = new Map<string, PropertyDescriptor | undefined>();
-    for (const [key, value] of Object.entries({ window, document: window.document, navigator: window.navigator, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, MouseEvent: window.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true })) {
+    for (const [key, value] of Object.entries({ ...editorGlobals(window), window, document: window.document, navigator: window.navigator, HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event, MouseEvent: window.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true })) {
         previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
         Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     }

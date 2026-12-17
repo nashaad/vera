@@ -36,6 +36,15 @@ extension, plugin, home, and repo definitions after them, in that order;
 later definitions with the same name take precedence. If no default definition
 loads, Vera uses its default constant as a fallback.
 
+An extension can register an agent with `hidden: true` when only that extension
+starts it. The host leaves a hidden agent out of every agent list, so `/agent`,
+the Choose Agent sheet and the command palette do not show it, and a model's
+`subagent` and `async_subagent` calls cannot name it. Selecting it by name answers
+`No agent named <name>`, except in a session of the matching project role, and a
+client that asks for it when creating a session gets `Agent "<name>" was not found.` `hidden` is
+not a Markdown frontmatter key; an agent file that sets it fails to load with an
+unknown-key notice.
+
 Definitions can restrict the conversation's permissions. They cannot grant
 access beyond what the conversation allows.
 

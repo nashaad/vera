@@ -1,5 +1,5 @@
 import { installVectorIndex,indexVectorBatch } from "./discovery-vectors.ts";
-import { installLibrary, libraryRequest } from "./discovery-library.ts";
+import { folderPath, installLibrary, libraryRequest } from "./discovery-library.ts";
 import { discoveryQuery } from "./discovery-query.ts";
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
@@ -15,7 +15,7 @@ import { liftIds } from "./core/ids.ts";
 import { newBlockId } from "./store/block-id.ts";
 import { indexNotesBatch } from "./store/indexing.ts";
 import { trashItem, type TrashKind } from "./trash.ts";
-import { countTitles, indexSource, indexTitle, listBrokenLinks, pruneDeletedIds, refreshTitle, resolveTitle } from "./store/refs.ts";
+import { countLinkingNotes, countTitles, indexSource, indexTitle, linkingSources, listBrokenLinks, pruneDeletedIds, refreshTitle, resolveTitle, retitleLinks, suggestTitles, titleCandidates, titleKey } from "./store/refs.ts";
 import { IMAGE_RETENTION_MS, noteBytes } from "./limits.ts";
 import { closeImageStatements, syncImageLinks } from "./image-links.ts";
 import { attachImage, imageItemForHash, type AttachedItem } from "./image-attach.ts";
@@ -59,6 +59,7 @@ export { MAX_NOTE_BYTES, noteBytes } from "./limits.ts";
 export { InvalidBaseRevisionError, InvalidNoteMergeError, NoteNotFoundError } from "./writes.ts";
 export const DELETED_RETENTION_MS = IMAGE_RETENTION_MS;
 export const PURGE_BATCH_SIZE = 50;
+export const SUGGEST_TITLES_LIMIT = 20;
 
 export class ParagraphChangedError extends Error {
     readonly code = "paragraph_changed";
@@ -211,26 +212,27 @@ export class NotesStore {
         return patchNote(this.database, input);
     }
 
+    // One row per linking note, at its first link, with the number of links it holds. The first page carries the number of notes that link here; later pages leave it null.
     backlinks(id: string, options: { cursor?: { updatedAt: number; id: string; line: number }; limit?: number } = {}): {
-        backlinks: { id: string; title: string; paragraph: number; blockId: string | null; rev: number; text: string; updatedAt: number }[];
+        backlinks: { id: string; title: string; paragraph: number; blockId: string | null; rev: number; text: string; updatedAt: number; links: number }[];
         nextCursor: { updatedAt: number; id: string; line: number } | null;
+        total: number | null;
     } {
         requireNote(this.database, id);
         const limit = Math.max(1, Math.min(50, Math.trunc(options.limit ?? 50) || 50));
         const cursor = options.cursor;
         const rows = this.database.query<
-            { id: string; title: string; paragraph: number; blockId: string | null; rev: number; updatedAt: number },
-            [string, number | null, string | null, number | null, number]
-        >(`SELECT DISTINCT documents.id, documents.title, refs.from_line AS paragraph,
-                  refs.from_id AS blockId, documents.head_rev AS rev, documents.updated_at AS updatedAt
+            { id: string; title: string; paragraph: number; blockId: string | null; rev: number; updatedAt: number; links: number },
+            [string, number | null, string | null, number]
+        >(`SELECT documents.id, documents.title, MIN(refs.from_line) AS paragraph, refs.from_id AS blockId,
+                  documents.head_rev AS rev, documents.updated_at AS updatedAt, count(*) AS links
            FROM refs JOIN documents ON documents.id = refs.from_doc
            WHERE refs.to_doc = ?1 AND documents.deleted_at IS NULL AND (
-               ?2 IS NULL OR documents.updated_at < ?2 OR
-               (documents.updated_at = ?2 AND documents.id < ?3) OR
-               (documents.updated_at = ?2 AND documents.id = ?3 AND refs.from_line > ?4)
+               ?2 IS NULL OR documents.updated_at < ?2 OR (documents.updated_at = ?2 AND documents.id < ?3)
            )
-           ORDER BY documents.updated_at DESC, documents.id DESC, refs.from_line ASC LIMIT ?5`).all(
-            id, cursor?.updatedAt ?? null, cursor?.id ?? null, cursor?.line ?? null, limit + 1,
+           GROUP BY documents.id
+           ORDER BY documents.updated_at DESC, documents.id DESC LIMIT ?4`).all(
+            id, cursor?.updatedAt ?? null, cursor?.id ?? null, limit + 1,
         );
         const hasMore = rows.length > limit;
         let sourceId: string | undefined;
@@ -243,7 +245,16 @@ export class NotesStore {
             return { ...row, text: (sourceLines[row.paragraph]?.replace(/\r?\n$/, "") ?? "").slice(0, 200) };
         });
         const last = selected.at(-1);
-        return { backlinks: selected, nextCursor: hasMore && last ? { updatedAt: last.updatedAt, id: last.id, line: last.paragraph } : null };
+        return {
+            backlinks: selected,
+            nextCursor: hasMore && last ? { updatedAt: last.updatedAt, id: last.id, line: last.paragraph } : null,
+            total: cursor === undefined ? countLinkingNotes(this.database, id) : null,
+        };
+    }
+
+    // Prefix matches on the title index, at most 20 notes.
+    suggestTitles(query: string, limit = SUGGEST_TITLES_LIMIT): { id: string; title: string }[] {
+        return suggestTitles(this.database, query, Math.max(1, Math.min(SUGGEST_TITLES_LIMIT, Math.trunc(limit) || SUGGEST_TITLES_LIMIT)));
     }
 
     brokenLinks(id: string, options: { after?: { fromDoc: string; fromLine: number; ordinal: number }; limit?: number } = {}): ReturnType<typeof listBrokenLinks> {
@@ -307,6 +318,27 @@ export class NotesStore {
             current = row.target;
         }
         return { status: "unresolved", reason: "missing" };
+    }
+
+    // The notes sharing a title, at most `limit`, each with its folder path so a reader can tell them apart.
+    titleMatches(title: string, limit: number): { notes: { id: string; title: string; folder: string }[]; more: boolean } {
+        const found: { id: string }[] = [];
+        const candidates = titleCandidates(this.database, title);
+        try {
+            for (const candidate of candidates) {
+                if (found.length > limit) break;
+                found.push(candidate);
+            }
+        } finally {
+            candidates.return(undefined);
+        }
+        const folderOf = this.database.query<{ folder: string }, [string]>("SELECT folder FROM note_membership WHERE doc = ?");
+        const notes = found.slice(0, limit).map((candidate) => {
+            const member = folderOf.get(candidate.id);
+            const path = member ? folderPath(this.database, member.folder).map((step) => step.title).join(" / ") : "";
+            return { id: candidate.id, title: requireNote(this.database, candidate.id).title, folder: path };
+        });
+        return { notes, more: found.length > limit };
     }
 
     blockId(input: BlockIdInput): { blockId: string; rev: number; patch: ReturnType<typeof noteChanges> | null } {
@@ -411,7 +443,8 @@ export class NotesStore {
         return restoreNote(this.database, input);
     }
 
-    rename(id: string, title: string, now = Date.now()): NoteDocument | undefined {
+    // Links that resolved to the note move to the new title in the same transaction, one revision per rewritten note.
+    rename(id: string, title: string, now = Date.now(), author = "rename"): NoteDocument | undefined {
         const rename = this.database.transaction(() => {
             const previous = this.read(id);
             const result = this.database.query<NoteDocument, [string, number, string]>(
@@ -419,13 +452,24 @@ export class NotesStore {
                  RETURNING id, title, kind, head_rev AS headRev, text, bytes,
                            created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt`,
             ).get(title, now, id) ?? undefined;
-            if (result && previous && previous.title !== title) {
-                indexTitle(this.database, id, title);
-                if (previous) refreshTitle(this.database, previous.title);
-                refreshTitle(this.database, title);
-                pruneDeletedIds(this.database);
+            if (!result || !previous || previous.title === title) return result;
+            const sources = linkingSources(this.database, id);
+            indexTitle(this.database, id, title);
+            for (const [sourceId, ordinals] of sources) {
+                const source = requireNote(this.database, sourceId);
+                const text = retitleLinks(source.text, ordinals, previous.title, title);
+                if (text === source.text) continue;
+                writeRevision(this.database, source, text, noteBytes(text), source.headRev, author, "patch", now);
             }
-            return result;
+            // Lines and ordinals do not move, and the links still resolve to this note, so only the stored key changes.
+            this.database.query(
+                `UPDATE ref_targets SET target_title = ? WHERE target_title = ?
+                 AND id IN (SELECT source_ref FROM refs WHERE to_doc = ?)`,
+            ).run(titleKey(title), titleKey(previous.title), id);
+            refreshTitle(this.database, previous.title);
+            refreshTitle(this.database, title);
+            pruneDeletedIds(this.database);
+            return this.read(id);
         });
         return rename.immediate();
     }

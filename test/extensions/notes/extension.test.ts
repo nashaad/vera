@@ -34,7 +34,7 @@ function activateAt(profile: string) {
     };
 }
 
-test("@core the notes extension is included with its page and four opt-in tools", () => {
+test("@core the notes extension is included with its page and four tools, one on by default", () => {
     const extension = includedExtensions().find((entry) => entry.id === "vera.notes");
     expect(extension?.core).toBe(false);
     const { manifest } = loadExtensionManifest(extension!.path);
@@ -46,7 +46,9 @@ test("@core the notes extension is included with its page and four opt-in tools"
     const root = mkdtempSync(join(tmpdir(), "vera-notes-tools-"));
     const { tools, dispose } = activateAt(root);
     expect([...tools.keys()]).toEqual(["note_find", "note_read", "note_create", "note_patch"]);
-    expect([...tools.values()].every((tool) => tool.enabledByDefault === false)).toBe(true);
+    expect(tools.get("note_read")?.enabledByDefault).toBeUndefined();
+    expect(["note_find", "note_create", "note_patch"]
+        .every((name) => tools.get(name)?.enabledByDefault === false)).toBe(true);
     void dispose();
     rmSync(root, { recursive: true, force: true });
     expect(manifest.contributes.pages).toEqual([
@@ -83,7 +85,7 @@ test("all Notes request names remain registered and routable", async () => {
     const names = [
         "image-lookup", "image-upload", "export-meta", "export-chunk", "export-close",
         "library", "discover", "list", "read", "read-page", "find", "head", "changes", "save", "create", "patch", "rename", "delete", "trash", "resolve-link",
-        "backlinks", "broken-links", "block-id", "restore-block", "history", "revision", "restore",
+        "backlinks", "suggest-titles", "broken-links", "block-id", "restore-block", "history", "revision", "restore",
         "conflicts", "resolve", "endpoint", "view",
     ];
     try {

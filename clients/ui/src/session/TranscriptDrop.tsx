@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { transcriptDropLabel } from "./transcript-drop-label.ts";
+import { useNoteDrop } from "../composer/useNoteDrop.ts";
+import { NOTE_DROP_LABEL, transcriptDropLabel } from "./transcript-drop-label.ts";
 
 interface TranscriptDropProps {
     readonly agentId: string;
@@ -11,6 +12,9 @@ export function TranscriptDrop({ agentId, enabled, children }: TranscriptDropPro
     const [label, setLabel] = useState<string>();
     const wrapper = useRef<HTMLDivElement>(null);
     const clear = () => { setLabel(undefined); };
+    const note = useNoteDrop(`transcript:${agentId}`, enabled, (id) => {
+        window.dispatchEvent(new CustomEvent("vera-composer-note", { detail: { agentId, id } }));
+    });
 
     useEffect(() => {
         clear();
@@ -42,10 +46,12 @@ export function TranscriptDrop({ agentId, enabled, children }: TranscriptDropPro
         setLabel(next);
     };
     const leave = (event: DragEvent<HTMLDivElement>) => {
+        note.props.onDragLeave?.(event);
         if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
         clear();
     };
     const over = (event: DragEvent<HTMLDivElement>) => {
+        note.props.onDragOver?.(event);
         if (!enabled) return;
         const next = transcriptDropLabel(event.dataTransfer);
         if (next === undefined) return;
@@ -53,6 +59,7 @@ export function TranscriptDrop({ agentId, enabled, children }: TranscriptDropPro
         setLabel(next);
     };
     const drop = (event: DragEvent<HTMLDivElement>) => {
+        note.props.onDrop?.(event);
         clear();
         if (event.dataTransfer.files.length === 0) return;
         event.preventDefault();
@@ -60,10 +67,11 @@ export function TranscriptDrop({ agentId, enabled, children }: TranscriptDropPro
         window.dispatchEvent(new CustomEvent("vera-composer-drop", { detail: { agentId, files: [...event.dataTransfer.files] } }));
     };
 
+    const shown = note.over ? NOTE_DROP_LABEL : label;
     return (
         <div ref={wrapper} className="transcript-drop" onDragEnter={enter} onDragLeave={leave} onDragOver={over} onDrop={drop}>
             {children}
-            <div className="transcript-drop-overlay" data-active={enabled && label !== undefined} aria-hidden="true">{label}</div>
+            <div className="transcript-drop-overlay" data-active={enabled && shown !== undefined} aria-hidden="true">{shown}</div>
         </div>
     );
 }

@@ -8,9 +8,10 @@ import footnote from 'markdown-it-footnote';
 import defs from 'markdown-it-deflist';
 import abbr from 'markdown-it-abbr';
 import container from 'markdown-it-container';
+import {parseWikiTarget} from './wiki-target';
 import hljs from 'highlight.js/lib/common';
 import DOMPurify from 'dompurify';
-const md=new MarkdownIt({html:false,linkify:true,typographer:true,highlight:(text,lang)=>hljs.getLanguage(lang)?hljs.highlight(text,{language:lang}).value:''});
+const md=new MarkdownIt({html:false,breaks:true,linkify:true,typographer:true,highlight:(text,lang)=>hljs.getLanguage(lang)?hljs.highlight(text,{language:lang}).value:''});
 for(const plugin of [emoji,sub,sup,ins,mark,footnote,defs,abbr])md.use(plugin);
 md.use(container,'warning');
 md.inline.ruler.before('image','wiki_image',(state,silent)=>{
@@ -24,8 +25,9 @@ md.inline.ruler.before('image','wiki_image',(state,silent)=>{
  state.pos+=match[0].length;return true;
 });
 md.inline.ruler.before('link','wiki',(state,silent)=>{
- const m=/^\[\[([^\[\]#|\n]+)(?:\|([^\]\n]+))?\]\]/.exec(state.src.slice(state.pos));if(!m)return false;
- if(!silent){const t=state.push('link_open','a',1);t.attrSet('href','/follow?title='+encodeURIComponent(m[1]));const body=state.push('text','',0);body.content=m[2]||m[1];state.push('link_close','a',-1)}state.pos+=m[0].length;return true;
+ const m=/^\[\[([^\[\]#|\n]+(?:#[^\[\]|\n]*)?)(?:\|([^\]\n]+))?\]\]/.exec(state.src.slice(state.pos));if(!m)return false;
+ const target=parseWikiTarget(m[1]);if(!target)return false;
+ if(!silent){const t=state.push('link_open','a',1);t.attrSet('href','/follow?title='+encodeURIComponent(m[1]));const body=state.push('text','',0);body.content=m[2]||(target.blockId?target.title:m[1]);state.push('link_close','a',-1)}state.pos+=m[0].length;return true;
 });
 // DOMPurify imported before a window exists is an unbound factory without sanitize.
 let purify,purifyWindow;

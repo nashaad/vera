@@ -11,6 +11,7 @@ import { MessageAllSummary } from "../session/MessageAllSummary.tsx";
 import { useViewEnvironment } from "../views/env.tsx";
 import type { NewChatComposerProps } from "./Composer.tsx";
 import { ComposerBox } from "./ComposerBox.tsx";
+import { useNoteInsert } from "./useNoteInsert.ts";
 import { ContextChips } from "./ContextChips.tsx";
 import { pathsOfFiles } from "./files.ts";
 import { ImageChips } from "./ImageChips.tsx";
@@ -51,6 +52,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
     // The agent picked for the new session; undefined leaves the one the host starts it on.
     const [pick, setPick] = useState<string | undefined>(undefined);
     const [text, setText] = useState("");
+    const input = useRef<HTMLTextAreaElement>(null);
     const prefill = useNewChatPrefill();
     const [contextItems, setContextItems] = useState<readonly PaneTextContext[]>([]);
     const contextCount = useRef(0);
@@ -65,6 +67,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
     // What a slash command said; the typed text stays or clears as that command needs.
     const [notice, setNotice] = useState<string | undefined>(undefined);
     const [busy, setBusy] = useState(false);
+    const insertNote = useNoteInsert({ input, text, setText, previewNote: (id) => bridge.previewNote(id), setNotice });
     const setBroadcastNotice = useCallback((message: string | undefined) => {
         setProblem(undefined);
         setNotice(message);
@@ -324,6 +327,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
             <ComposerBox
                 text={text}
                 onText={setText}
+                inputRef={input}
                 placeholder="Describe a task or ask a question"
                 disabled={busy}
                 onKeyDown={onKeyDown}
@@ -333,6 +337,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
                 buttonEnabled={!empty && !busy && (messageAll.isBroadcast || !checkingFiles)}
                 onPress={() => void submit()}
                 onFiles={addFiles}
+                onNote={insertNote}
                 onPaths={(paths) => void addPaths(paths)}
                 onAttach={() => void bridge.chooseImages().then((paths) => addPaths(paths))}
                 attachEnabled={!busy}

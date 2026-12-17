@@ -8,6 +8,7 @@ import type {
 } from "../../packages/arc/src/operations.ts";
 import type { ArcOperationStatus as ArcStatus } from "../../packages/arc/src/operations.ts";
 import type { HostArcOperationResults } from "./arc-result-types.ts";
+import type { ArcImageData, ArcImageStored } from "../../packages/arc/src/images.ts";
 export type { ArcOperationStatus as ArcStatus } from "../../packages/arc/src/operations.ts";
 import { HOST_CAPABILITY_ARC } from "./capabilities.ts";
 import { connectHost } from "./connection.ts";
@@ -96,6 +97,8 @@ export interface ArcHostClient {
     importArc(sourcePath: string): Promise<ImportResult>;
     exportArc(destinationPath: string): Promise<ArcExportResult>;
     setPlace(place: string): Promise<void>;
+    putImage(base64: string): Promise<ArcImageStored>;
+    getImage(name: string): Promise<ArcImageData | null>;
 }
 
 export interface ArcRequestOptions {
@@ -225,6 +228,8 @@ export function createArcHostClient(socketPath: string, options: ArcClientOption
         importArc: (sourcePath) => request("import", { source_path: sourcePath }),
         exportArc: (destinationPath) => request("export", { destination_path: destinationPath }),
         setPlace: async (place) => { await request("set_place", { place }); },
+        putImage: (data) => request("put_image", { data }),
+        getImage: (name) => request("get_image", { name }),
     };
 }
 
@@ -262,6 +267,14 @@ function isProjectSummary(value: unknown): value is ArcProjectSummary {
 function isPage<T>(value: unknown, valid: Validator<T>): value is Page<T> {
     const item = record(value);
     return item !== undefined && Array.isArray(item.items) && item.items.length <= 200 && item.items.every(valid) && nullable(isString)(item.nextCursor);
+}
+function isImageStored(value: unknown): value is ArcImageStored {
+    const item = record(value);
+    return item !== undefined && isString(item.name) && isString(item.mime) && Number.isSafeInteger(item.size) && (item.size as number) > 0;
+}
+function isImageData(value: unknown): value is ArcImageData {
+    const item = record(value);
+    return item !== undefined && isString(item.name) && isString(item.mime) && isString(item.dataUrl);
 }
 function isTaskPage(value: unknown): value is Page<ArcTaskSummary> { return isPage(value, isTaskSummary); }
 function isProjectPage(value: unknown): value is Page<ArcProjectSummary> { return isPage(value, isProjectSummary); }
@@ -393,4 +406,6 @@ const validators: Record<ArcHostOperationName, (value: unknown) => boolean> = {
     export: isArcExportResult,
     status: isStatus,
     set_place: isNull,
+    put_image: isImageStored,
+    get_image: (value): value is unknown => value === null || isImageData(value),
 };

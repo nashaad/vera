@@ -117,18 +117,23 @@ function failure(error: unknown, fallback: string): { readonly ok: false; readon
     return { ok: false, reason: error instanceof Error && error.message.length > 0 ? error.message : fallback };
 }
 
+// The discover route reads tag filters at the top level of the body.
+export function notesSearchBody(request: NotesSearchRequest): Fields {
+    return {
+        query: request.query,
+        offset: request.offset,
+        descendants: false,
+        field: "any",
+        method: request.method,
+        sort: request.sort,
+        paths: true,
+        ...(request.tag === undefined ? {} : { include: [request.tag] }),
+    };
+}
+
 export async function searchNotes(socketPath: string | undefined, request: NotesSearchRequest): Promise<NotesSearchResult> {
     try {
-        const body = await postNotes(socketPath, "discover", {
-            query: request.query,
-            offset: request.offset,
-            descendants: false,
-            field: "any",
-            method: request.method,
-            sort: request.sort,
-            paths: true,
-            filters: request.tag === undefined ? {} : { include: [request.tag] },
-        });
+        const body = await postNotes(socketPath, "discover", notesSearchBody(request));
         const notes = isFields(body) ? parseNotes(body.notes) : undefined;
         if (!isFields(body) || notes === undefined) return { ok: false, reason: "Notes sent results this window could not read." };
         const next = body.nextOffset;

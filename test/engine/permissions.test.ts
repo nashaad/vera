@@ -923,10 +923,12 @@ test("accident guard follows shell inside backticks and process substitution pas
 });
 
 test("arithmetic expansion at the nesting cap is not mistaken for a substitution", () => {
+    // A literal shell -c is judged by its payload, so the wrapped command matches the bare one.
     const command = bash(wrapInShells("echo $((1+1))", 4));
-    expect(decide("ask", command).behavior).toBe("ask");
-    expect(decide("auto", command).behavior).toBe("review");
-    expect(decide("full_access", command).behavior).toBe("allow");
+    for (const mode of modes()) {
+        expect(decide(mode, command).behavior)
+            .toBe(decide(mode, bash("echo $((1+1))")).behavior);
+    }
 });
 
 test("substitutions at the nesting cap are still refused next to arithmetic", () => {
@@ -950,10 +952,8 @@ test("substitutions at the nesting cap are still refused next to arithmetic", ()
 test("shell nested within the inspected depth keeps its ordinary decision", () => {
     for (let wrappers = 0; wrappers <= 4; wrappers += 1) {
         const command = bash(wrapInShells("echo hello", wrappers));
-        expect(decide("ask", command).behavior)
-            .toBe(wrappers === 0 ? "allow" : "ask");
-        expect(decide("auto", command).behavior)
-            .toBe(wrappers === 0 ? "allow" : "review");
+        expect(decide("ask", command).behavior).toBe("allow");
+        expect(decide("auto", command).behavior).toBe("allow");
         expect(decide("full_access", command).behavior).toBe("allow");
     }
 });
