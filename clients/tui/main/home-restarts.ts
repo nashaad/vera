@@ -4,8 +4,7 @@ import { isHomeClient } from "../home-client.ts";
 import type { TuiRuntime } from "./runtime.ts";
 import { homeStateWithRestarts, type HomeRestart } from "../home-screen.ts";
 import { showStatusNotice } from "./notices.ts";
-
-const UNTITLED_RESTART = "Untitled conversation";
+import { sessionLabel } from "../session-label.ts";
 
 /**
  * Only sessions the host still lists can be opened, so a record for a session
@@ -28,7 +27,7 @@ export function homeRestartsFor(
         restarts.push({
             sessionId: record.session_id,
             sessionPath: agent.session_path,
-            title: agent.title ?? UNTITLED_RESTART,
+            title: sessionLabel({ title: agent.title, handle: agent.name, id: agent.id }),
             cause: record.cause,
         });
     }

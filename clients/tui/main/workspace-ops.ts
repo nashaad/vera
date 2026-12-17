@@ -4,6 +4,7 @@ import { startTuiCommandPalette } from "../command-palette.ts";
 import { startTuiHelp } from "../help.ts";
 import { isWorkerFreeClient } from "../jsonl-view-client.ts";
 import { subagentTitle } from "../subagent-title.ts";
+import { sessionLabel } from "../session-label.ts";
 import { buildJumpRows, openJumpMenu as openJumpMenuState, type JumpOrigin } from "../jump.ts";
 import { beginCreateSession, beginSessionResume } from "../main.ts";
 import { focusedAgentClient, focusedAgentState } from "../main/agents-dials.ts";
@@ -43,8 +44,7 @@ export function openJumpMenuOverlay(rt: TuiRuntime): void {
                 sessionId: originAgent.id,
                 sessionPath: originAgent.session_path,
                 title: subagentTitle(
-                    originAgent.title ?? originAgent.name
-                        ?? "previous conversation",
+                    sessionLabel({ title: originAgent.title, handle: originAgent.name, id: originAgent.id }),
                     originAgent.parent_id,
                 ),
             };

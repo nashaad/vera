@@ -31,6 +31,7 @@ import { openCommandPalette, openResumePicker, openSearchOverlay, refreshWorkspa
 import { hasSessionCloseWork, type TuiSessionLeaveDisposition, type TuiSessionLeaveResult } from "../session-lifecycle.ts";
 import { sessionPickerLists, startTuiCreateLeavePicker, startTuiSessionClosePicker, startTuiSessionPicker } from "../settings-picker.ts";
 import { subagentTitle } from "../subagent-title.ts";
+import { sessionLabel } from "../session-label.ts";
 import { SESSION_CREATE_LEAVE_OPTIONS } from "../settings-picker-types.ts";
 import { appendTuiError, appendTuiNotice, applyAgentUpdate, createTuiState, dropTuiAdmission, setTuiWorkspaceRoot } from "../state.ts";
 import type { TuiRuntime } from "./runtime.ts";
@@ -187,6 +188,7 @@ export function switchToClient(rt: TuiRuntime,
     watchSessionShow(rt, next);
     watchStopWait(rt, next);
     rt.sessionTitle = undefined;
+    rt.sessionHandle = undefined;
     rt.sessionParentId = undefined;
     rt.mainHeaderVisible = true;
     rt.sidebarHeaderVisible = true;
@@ -286,7 +288,7 @@ export function requestCloseSession(rt: TuiRuntime): void {
         if (rt.shuttingDown || rt.sessionSwitchPending || rt.client !== source) return;
         if (count > 0 || hasSessionCloseWork(rt.state, rt.pendingUiRequest !== undefined)) {
             rt.sessionCloseConfirm = startTuiSessionClosePicker(
-                subagentTitle(rt.sessionTitle ?? "untitled", rt.sessionParentId),
+                subagentTitle(sessionLabel({ title: rt.sessionTitle, handle: rt.sessionHandle, id: rt.client.agentId ?? "" }), rt.sessionParentId),
                 count,
             );
             renderState(rt);

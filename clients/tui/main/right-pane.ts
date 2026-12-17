@@ -30,6 +30,7 @@ import { INCLUDED_SIDEBAR_CHAT, isIncludedSidebarChat } from "../../../src/exten
 import { renderStatus } from "./render-status.ts";
 import { showStatusNotice } from "./notices.ts";
 import type { TuiRuntime } from "./runtime.ts";
+import { sessionLabel } from "../session-label.ts";
 
 const ENTER_PATH = "\0enter-path";
 const persistenceBlocked = new WeakMap<TuiRuntime, string>();
@@ -590,7 +591,7 @@ async function runRightPanePicker(rt: TuiRuntime): Promise<void> {
     const primary = rt.client.agentId;
     const hasBtw = rt.clientExtensionRegistry?.commands().some((command) => command.name === INCLUDED_SIDEBAR_CHAT.command && command.source === INCLUDED_SIDEBAR_CHAT.owner) === true;
     const canStartBtw = primary !== undefined && primary.length > 0 && !rt.client.home;
-    const project = (agent: typeof sessions[number]) => ({ id: agent.id, title: agent.title ?? agent.name ?? agent.id, description: agent.status });
+    const project = (agent: typeof sessions[number]) => ({ id: agent.id, title: agent.title, handle: agent.name, description: agent.status });
     const model = buildRightPanePicker({
         sideChats: sessions.filter((agent) => primary !== undefined && agent.forked_from === primary && agent.parent_id === undefined).map(project),
         subagents: sessions.filter((agent) => primary !== undefined && agent.parent_id === primary).map(project),
@@ -649,7 +650,7 @@ async function runRightPanePicker(rt: TuiRuntime): Promise<void> {
     try {
         saveScroll(rt);
         const item = sessions.find((agent) => agent.id === target.id);
-        const tab = rt.rightPane.openChat(target.id, item?.title ?? item?.name ?? target.id);
+        const tab = rt.rightPane.openChat(target.id, sessionLabel({ title: item?.title, handle: item?.name, id: target.id }));
         persistRightPane(rt);
         showSelected(rt);
         if (!rt.hostedSidebar.attachments.some((attachment) => attachment.pane.agentId === target.id)) {

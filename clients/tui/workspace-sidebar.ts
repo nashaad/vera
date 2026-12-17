@@ -78,6 +78,7 @@ export function workspaceSidebarSessions(
             status: agent.status,
             live: agent.live,
             ...(agent.title === undefined ? {} : { title: agent.title }),
+            ...(agent.name === undefined ? {} : { handle: agent.name }),
             ...(agent.imported_from === undefined
                 ? {}
                 : { importLabel: importedSessionLabel(agent.imported_from.tool) }),

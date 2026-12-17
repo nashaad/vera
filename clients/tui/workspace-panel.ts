@@ -2,6 +2,7 @@ import type { VeraClientSession } from "../../src/sdk/extensions.ts";
 import { relativeTime } from "../../src/relative-time.ts";
 import { tuiBrailleSpinner } from "./activity-pulse.ts";
 import { subagentTitle } from "./subagent-title.ts";
+import { sessionLabel } from "./session-label.ts";
 
 export type WorkspacePanelWidth = "wide" | "medium" | "narrow";
 
@@ -29,13 +30,12 @@ export const WORKING_GROUP = "ACTIVE";
 export const IDLE_GROUP = "IDLE";
 export const RECENT_GROUP = "RECENT";
 
-export const UNTITLED_SESSION = "untitled";
-
 export type WorkspaceRowMarker = string;
 
 export type WorkspaceSessionStatus = VeraClientSession["status"];
 
 export interface WorkspaceSession extends VeraClientSession {
+    readonly handle?: string;
     readonly ephemeral?: boolean;
     // `[imported · Claude Code]`; the title is clipped before it is.
     readonly importLabel?: string;
@@ -331,7 +331,7 @@ function sessionRow(
         context.now,
     );
     const title = subagentTitle(
-        session.title ?? UNTITLED_SESSION,
+        sessionLabel({ title: session.title, handle: session.handle, id: session.id }),
         session.parentId,
     );
     const age = context.showAge && group === RECENT_GROUP

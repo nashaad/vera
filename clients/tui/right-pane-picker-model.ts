@@ -1,11 +1,13 @@
 import { basename, dirname, isAbsolute, relative, sep } from "node:path";
+import { sessionLabel } from "./session-label.ts";
 import type { VeraClientPickerRequest, VeraClientPickerRow } from "../../src/sdk/extensions.ts";
 
 export const RIGHT_PANE_PICKER_LIMIT = 100;
 
 export interface RightPanePickerSession {
     readonly id: string;
-    readonly title: string;
+    readonly title?: string;
+    readonly handle?: string;
     readonly description?: string;
 }
 
@@ -42,7 +44,7 @@ export function buildRightPanePicker(input: RightPanePickerInput): RightPanePick
             const id = `${kind}:${session.id}`;
             if (!session.id || targets.has(id)) continue;
             targets.set(id, { kind, id: session.id });
-            rows.push({ id, label: session.title || session.id, ...(session.description === undefined ? {} : { description: session.description }), heading });
+            rows.push({ id, label: sessionLabel({ title: session.title, handle: session.handle, id: session.id }), ...(session.description === undefined ? {} : { description: session.description }), heading });
             count++;
         }
     };

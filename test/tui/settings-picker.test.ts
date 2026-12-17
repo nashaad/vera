@@ -477,7 +477,9 @@ test("a child picker can include an untitled hosted agent", async () => {
         parent_id: "parent",
     }], "parent", false, new Date(), true);
 
-    expect(await pickerFrame(state)).toContain("frosty-frost:9f3a:UAT-tester");
+    const frame = await pickerFrame(state);
+    expect(frame).toContain("frosty-f");
+    expect(frame).not.toContain("frosty-frost:9f3a:UAT-tester");
     const leave = handleTuiSettingsPickerKey(state, { name: "enter" }).state!;
     expect(handleTuiSettingsPickerKey(leave, { name: "enter" }).selection)
         .toEqual({

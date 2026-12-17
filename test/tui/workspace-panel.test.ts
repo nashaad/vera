@@ -364,9 +364,14 @@ describe("row text", () => {
         expect(row.title.length).toBe(46);
     });
 
-    test("reads untitled when a session has no title, never the id", () => {
-        const result = layout([session({ id: "abc123" })]);
-        expect(sessionRows(result)[0]?.title).toBe("untitled");
+    test("an untitled session reads its handle, never the id", () => {
+        const result = layout([session({ id: "abc123def456", handle: "quiet-reef:fdb3" })]);
+        expect(sessionRows(result)[0]?.title).toBe("quiet-reef:fdb3");
+    });
+
+    test("an untitled session with no handle reads the first 8 characters of its id", () => {
+        const result = layout([session({ id: "abc123def456" })]);
+        expect(sessionRows(result)[0]?.title).toBe("abc123de");
     });
 
     test("a session with no usable timestamp shows no age", () => {

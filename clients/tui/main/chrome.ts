@@ -63,6 +63,7 @@ export function refreshTerminalTitle(rt: TuiRuntime): void {
         }
         const agent = agents.find((candidate) => candidate.id === agentId);
         rt.sessionTitle = agent?.title;
+        rt.sessionHandle = agent?.name;
         rt.sessionParentId = agent?.parent_id;
         rt.importedSession = agent?.imported_from === undefined
             ? undefined
