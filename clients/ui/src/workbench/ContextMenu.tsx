@@ -92,6 +92,12 @@ export function ContextMenu({ entries, x, y, anchorTop, align = "start", onRun, 
         };
     }, [onClose]);
 
+    // A menu taller than the window scrolls, so the item the arrow keys reach is brought into view.
+    useEffect(() => {
+        if (focused === undefined) return;
+        ref.current?.querySelector<HTMLElement>('[data-focused="true"]')?.scrollIntoView({ block: "nearest" });
+    }, [focused]);
+
     const move = (step: 1 | -1): void => {
         const indexes = enabledIndexes(entries);
         if (indexes.length === 0) return;
