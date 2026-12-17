@@ -6,6 +6,15 @@ export * from "./src/engine/hooks.ts";
 export * from "./src/engine/permissions.ts";
 export * from "./src/sdk/hooks.ts";
 export * from "./src/sdk/agent.ts";
+export { SessionNameError } from "./src/sdk/host.ts";
+export type {
+    AttentionOutcome,
+    AttentionResult,
+    HostSessionStart,
+    HostWaitOptions,
+    SessionStatus,
+    VeraHost,
+} from "./src/sdk/host.ts";
 export * from "./src/agents/definition.ts";
 export * from "./src/providers/openrouter.ts";
 export * from "./src/providers/openai-codex.ts";

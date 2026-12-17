@@ -8,6 +8,7 @@ import type {
     TurnEndingHookPayload,
     TurnEndingHookResult,
 } from "../../src/sdk/hooks.ts";
+import type { VeraHost } from "../../src/sdk/host.ts";
 import { ModelEventStream } from "../../src/model/stream.ts";
 import {
     emptyUsage,
@@ -428,10 +429,184 @@ async function historyPage(vera: Vera, request: HistoryRequest): Promise<void> {
     }
 }
 
+interface HostStartRequest {
+    readonly id: number;
+    readonly type: "host_start";
+    readonly workspace: string;
+    readonly name?: string;
+    readonly model?: string;
+    readonly effort?: string;
+    readonly permissionMode?: string;
+    readonly agent?: string;
+}
+
+interface HostSendRequest {
+    readonly id: number;
+    readonly type: "host_send";
+    readonly agentId: string;
+    readonly text: string;
+}
+
+interface HostStatusRequest {
+    readonly id: number;
+    readonly type: "host_status";
+    readonly agentId: string;
+}
+
+interface HostWaitRequest {
+    readonly id: number;
+    readonly type: "host_wait";
+    readonly agentId: string;
+    readonly timeoutMs: number;
+}
+
+type HostChildRequest =
+    | HostStartRequest
+    | HostSendRequest
+    | HostStatusRequest
+    | HostWaitRequest
+    | AbortRequest;
+
+function startsHostMode(line: string): boolean {
+    try {
+        const value: unknown = JSON.parse(line);
+        return isRecord(value) && value.type === "init_host";
+    } catch {
+        return false;
+    }
+}
+
+// Host mode serves the resident host through connectHost(), one request per id.
+async function hostMain(lines: AsyncIterator<string>): Promise<void> {
+    const { connectHost, SessionNameError } = await import("../../src/sdk/host.ts");
+    let host: VeraHost;
+    try {
+        host = await connectHost();
+    } catch (caught) {
+        send({ type: "error", kind: "runtime", message: errorMessage(caught) });
+        return;
+    }
+    send({ type: "ready" });
+
+    const inFlight = new Map<number, AbortController>();
+    const pending = new Set<Promise<void>>();
+    for (;;) {
+        const next = await lines.next();
+        if (next.done === true) break;
+        if (next.value.trim().length === 0) continue;
+        let request: HostChildRequest;
+        try {
+            request = hostChildRequest(JSON.parse(next.value));
+        } catch (caught) {
+            send({ type: "error", kind: "protocol", message: errorMessage(caught) });
+            continue;
+        }
+        if (request.type === "abort") {
+            inFlight.get(request.id)?.abort();
+            continue;
+        }
+        const controller = new AbortController();
+        const id = request.id;
+        inFlight.set(id, controller);
+        const work = hostWork(host, request, controller.signal)
+            .then((value) => {
+                send({ id, type: "result", value });
+            })
+            .catch((caught: unknown) => {
+                // A refused name still started the session, so its id goes back.
+                const started = caught instanceof SessionNameError ? { agent_id: caught.agentId } : {};
+                send({ id, type: "error", kind: "runtime", message: errorMessage(caught), ...started });
+            })
+            .finally(() => {
+                inFlight.delete(id);
+                pending.delete(work);
+            });
+        pending.add(work);
+    }
+    for (const controller of inFlight.values()) controller.abort();
+    await Promise.allSettled(pending);
+}
+
+function hostWork(
+    host: VeraHost,
+    request: Exclude<HostChildRequest, AbortRequest>,
+    signal: AbortSignal,
+): Promise<unknown> {
+    if (request.type === "host_start") {
+        return host.start({
+            workspace: request.workspace,
+            ...(request.name === undefined ? {} : { name: request.name }),
+            ...(request.model === undefined ? {} : { model: request.model }),
+            ...(request.effort === undefined ? {} : { effort: request.effort }),
+            ...(request.permissionMode === undefined ? {} : { permissionMode: request.permissionMode }),
+            ...(request.agent === undefined ? {} : { agent: request.agent }),
+        });
+    }
+    if (request.type === "host_send") return host.send(request.agentId, request.text);
+    if (request.type === "host_status") return host.status(request.agentId);
+    return host.wait(request.agentId, { timeoutMs: request.timeoutMs, signal });
+}
+
+function hostChildRequest(value: unknown): HostChildRequest {
+    if (!isRecord(value)) {
+        throw new Error("A request must be an object");
+    }
+    if (typeof value.id !== "number" || !Number.isInteger(value.id)) {
+        throw new Error("A request needs an integer id");
+    }
+    if (value.type === "abort") {
+        return { type: "abort", id: value.id };
+    }
+    if (value.type === "host_start") {
+        const name = optionalString(value.name, "name");
+        const model = optionalString(value.model, "model");
+        const effort = optionalString(value.effort, "effort");
+        const permissionMode = optionalString(value.permission_mode, "permission_mode");
+        const agent = optionalString(value.agent, "agent");
+        return {
+            id: value.id,
+            type: "host_start",
+            workspace: requiredString(value.workspace, "workspace"),
+            ...(name === undefined ? {} : { name }),
+            ...(model === undefined ? {} : { model }),
+            ...(effort === undefined ? {} : { effort }),
+            ...(permissionMode === undefined ? {} : { permissionMode }),
+            ...(agent === undefined ? {} : { agent }),
+        };
+    }
+    if (value.type === "host_send") {
+        return {
+            id: value.id,
+            type: "host_send",
+            agentId: requiredString(value.agent_id, "agent_id"),
+            text: requiredString(value.text, "text"),
+        };
+    }
+    if (value.type === "host_status") {
+        return { id: value.id, type: "host_status", agentId: requiredString(value.agent_id, "agent_id") };
+    }
+    if (value.type === "host_wait") {
+        if (typeof value.timeout_ms !== "number" || !Number.isFinite(value.timeout_ms)) {
+            throw new Error("timeout_ms must be a finite number");
+        }
+        return {
+            id: value.id,
+            type: "host_wait",
+            agentId: requiredString(value.agent_id, "agent_id"),
+            timeoutMs: value.timeout_ms,
+        };
+    }
+    throw new Error(`Unknown request type ${String(value.type)}`);
+}
+
 async function main(): Promise<void> {
     const lines = console[Symbol.asyncIterator]();
     const first = await lines.next();
     if (first.done === true) return;
+    if (startsHostMode(first.value)) {
+        await hostMain(lines);
+        return;
+    }
     let vera: Vera;
     try {
         vera = await createVera(initRequest(JSON.parse(first.value)));
