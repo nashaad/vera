@@ -1,8 +1,12 @@
 import { spawn } from "node:child_process";
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import { join } from "node:path";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+
+import { isLoopbackHostname } from "../../src/net/loopback.ts";
 import { urlOpenerCommand } from "../../src/url-opener.ts";
+import { TokenStore, type StoredToken } from "./tokens.ts";
+
+export { TokenStore } from "./tokens.ts";
+export type { StoredToken } from "./tokens.ts";
 
 export interface AuthorizationEndpoints {
     readonly authorizationEndpoint: string;
@@ -11,48 +15,7 @@ export interface AuthorizationEndpoints {
     readonly resource: string;
 }
 
-export interface StoredToken {
-    readonly accessToken: string;
-    readonly refreshToken?: string;
-    readonly expiresAt?: number;
-    readonly tokenEndpoint: string;
-    readonly clientId: string;
-    readonly resource: string;
-}
-
 export class McpOAuthError extends Error {}
-
-const TOKENS_FILE = "tokens.json";
-
-export class TokenStore {
-    private readonly path: string;
-
-    constructor(storageDirectory: string) {
-        this.path = join(storageDirectory, TOKENS_FILE);
-    }
-
-    read(server: string): StoredToken | undefined {
-        return this.readAll()[server];
-    }
-
-    write(server: string, token: StoredToken): void {
-        const all = this.readAll();
-        all[server] = token;
-        writeFileSync(this.path, `${JSON.stringify(all, null, 2)}\n`);
-        chmodSync(this.path, 0o600);
-    }
-
-    private readAll(): Record<string, StoredToken> {
-        try {
-            return JSON.parse(readFileSync(this.path, "utf8")) as Record<
-                string,
-                StoredToken
-            >;
-        } catch {
-            return {};
-        }
-    }
-}
 
 export async function discoverAuthorization(
     url: string,
@@ -122,26 +85,48 @@ export interface LoginOptions {
     readonly serverUrl: string;
     readonly store: TokenStore;
     readonly clientId?: string;
+    readonly authorizationEndpoint?: string;
+    readonly userScope?: readonly string[];
+    readonly redirectUri?: string;
+    readonly revokeUrl?: string;
     readonly openUrl?: (url: string) => void | Promise<void>;
     readonly timeoutMs?: number;
     readonly signal?: AbortSignal;
 }
 
 export async function loginServer(options: LoginOptions): Promise<StoredToken> {
-    const endpoints = await discoverAuthorization(
-        options.serverUrl,
-        options.signal,
-    );
-    const { server, redirectUri, code } = await waitForCallback(
+    let endpoints: AuthorizationEndpoints;
+    try {
+        endpoints = await discoverAuthorization(
+            options.serverUrl,
+            options.signal,
+        );
+    } catch (error) {
+        throw new McpOAuthError(
+            `could not reach ${options.serverUrl}: ${describeFetchError(error)}`,
+        );
+    }
+    if (options.revokeUrl !== undefined) {
+        assertSameOrigin(options.revokeUrl, [
+            options.serverUrl,
+            endpoints.authorizationEndpoint,
+            endpoints.tokenEndpoint,
+        ]);
+    }
+    const { servers, redirectUri, code } = await waitForCallback(
         options.timeoutMs ?? 300_000,
+        options.redirectUri,
+        options.signal,
     );
     try {
         const clientId = options.clientId
             ?? await registerClient(endpoints, redirectUri, options.signal);
         const verifier = randomToken();
         const state = randomToken();
-        const authorizeUrl = new URL(endpoints.authorizationEndpoint);
-        authorizeUrl.search = new URLSearchParams({
+        const authorizeUrl = new URL(
+            options.authorizationEndpoint ?? endpoints.authorizationEndpoint,
+        );
+        const params: Record<string, string> = {
             response_type: "code",
             client_id: clientId,
             redirect_uri: redirectUri,
@@ -149,7 +134,12 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
             code_challenge: await pkceChallenge(verifier),
             code_challenge_method: "S256",
             resource: endpoints.resource,
-        }).toString();
+        };
+        if (options.userScope !== undefined && options.userScope.length > 0) {
+            params.scope = "";
+            params.user_scope = options.userScope.join(",");
+        }
+        authorizeUrl.search = new URLSearchParams(params).toString();
         await (options.openUrl ?? openInBrowser)(authorizeUrl.toString());
         const callback = await code;
         if (callback.state !== state) {
@@ -163,10 +153,17 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
             code_verifier: verifier,
             resource: endpoints.resource,
         }, clientId, endpoints.resource, options.signal);
-        options.store.write(options.serverName, token);
-        return token;
+        const stored: StoredToken = {
+            ...token,
+            serverUrl: options.serverUrl,
+            ...(options.revokeUrl === undefined
+                ? {}
+                : { revokeUrl: options.revokeUrl }),
+        };
+        options.store.write(options.serverName, stored);
+        return stored;
     } finally {
-        server.close();
+        for (const server of servers) server.close();
     }
 }
 
@@ -184,6 +181,31 @@ export async function freshAccessToken(
     if (!expired) {
         return token.accessToken;
     }
+    return await refreshStoredToken(store, serverName, token, signal);
+}
+
+/**
+ * Exchanges the stored refresh token even when the access token still looks
+ * valid, for a server that answered 401 anyway.
+ */
+export async function renewAccessToken(
+    store: TokenStore,
+    serverName: string,
+    signal?: AbortSignal,
+): Promise<string | undefined> {
+    const token = store.read(serverName);
+    if (token === undefined) {
+        return undefined;
+    }
+    return await refreshStoredToken(store, serverName, token, signal);
+}
+
+async function refreshStoredToken(
+    store: TokenStore,
+    serverName: string,
+    token: StoredToken,
+    signal?: AbortSignal,
+): Promise<string | undefined> {
     if (token.refreshToken === undefined) {
         return undefined;
     }
@@ -197,6 +219,12 @@ export async function freshAccessToken(
         store.write(serverName, {
             ...refreshed,
             refreshToken: refreshed.refreshToken ?? token.refreshToken,
+            ...(token.serverUrl === undefined
+                ? {}
+                : { serverUrl: token.serverUrl }),
+            ...(token.revokeUrl === undefined
+                ? {}
+                : { revokeUrl: token.revokeUrl }),
         });
         return refreshed.accessToken;
     } catch {
@@ -252,8 +280,9 @@ async function exchangeToken(
         signal: signal ?? null,
     });
     if (!response.ok) {
+        const detail = await response.text().catch(() => "");
         throw new McpOAuthError(
-            `token request failed with HTTP ${response.status}`,
+            `token request failed with HTTP ${response.status}${detail.length === 0 ? "" : `: ${detail.slice(0, 500)}`}`,
         );
     }
     const body = await response.json() as {
@@ -296,62 +325,149 @@ async function firstJson(
 }
 
 interface CallbackWaiter {
-    readonly server: Server;
+    readonly servers: readonly Server[];
     readonly redirectUri: string;
     readonly code: Promise<{ code: string; state: string }>;
 }
 
-function waitForCallback(timeoutMs: number): Promise<CallbackWaiter> {
-    return new Promise((resolveWaiter, rejectWaiter) => {
-        let settle: (result: { code: string; state: string }) => void;
-        let fail: (error: Error) => void;
-        const code = new Promise<{ code: string; state: string }>(
-            (resolve, reject) => {
-                settle = resolve;
-                fail = reject;
-            },
-        );
-        const server = createServer((request, response) => {
-            const url = new URL(request.url ?? "/", "http://127.0.0.1");
-            if (url.pathname !== "/callback") {
-                response.writeHead(404).end();
-                return;
-            }
-            const authCode = url.searchParams.get("code");
-            const state = url.searchParams.get("state");
-            if (authCode === null || state === null) {
-                response.writeHead(400).end("Missing code or state.");
-                fail(new McpOAuthError(
-                    url.searchParams.get("error_description")
-                        ?? url.searchParams.get("error")
-                        ?? "authorization was denied",
-                ));
-                return;
-            }
-            response
-                .writeHead(200, { "content-type": "text/plain" })
-                .end("Login complete. You can close this tab.");
-            settle({ code: authCode, state });
-        });
-        const timer = setTimeout(() => {
-            fail(new McpOAuthError("login timed out"));
-            server.close();
-        }, timeoutMs);
-        code.finally(() => clearTimeout(timer)).catch(() => {});
-        server.on("error", rejectWaiter);
-        server.listen(0, "127.0.0.1", () => {
-            const address = server.address();
-            if (address === null || typeof address === "string") {
-                rejectWaiter(new McpOAuthError("loopback listener failed"));
-                return;
-            }
-            resolveWaiter({
-                server,
-                redirectUri: `http://127.0.0.1:${address.port}/callback`,
-                code,
+async function waitForCallback(
+    timeoutMs: number,
+    configured?: string,
+    signal?: AbortSignal,
+): Promise<CallbackWaiter> {
+    const callback = new URL(configured ?? "http://127.0.0.1:0/callback");
+    const host = callback.hostname.startsWith("[") && callback.hostname.endsWith("]")
+        ? callback.hostname.slice(1, -1)
+        : callback.hostname;
+    if (callback.protocol !== "http:" || !isLoopbackHostname(host)) {
+        throw new McpOAuthError("redirectUri must be an http loopback URL");
+    }
+    const path = callback.pathname;
+    let settle: (result: { code: string; state: string }) => void;
+    let fail: (error: Error) => void;
+    const code = new Promise<{ code: string; state: string }>(
+        (resolve, reject) => {
+            settle = resolve;
+            fail = reject;
+        },
+    );
+    const servers: Server[] = [];
+    const closeAll = (): void => {
+        for (const server of servers) server.close();
+    };
+    const handler = (request: IncomingMessage, response: ServerResponse): void => {
+        const url = new URL(request.url ?? "/", "http://127.0.0.1");
+        if (url.pathname !== path) {
+            response.writeHead(404).end();
+            return;
+        }
+        const authCode = url.searchParams.get("code");
+        const state = url.searchParams.get("state");
+        if (authCode === null || state === null) {
+            response.writeHead(400).end("Missing code or state.");
+            fail(new McpOAuthError(
+                url.searchParams.get("error_description")
+                    ?? url.searchParams.get("error")
+                    ?? "authorization was denied",
+            ));
+            return;
+        }
+        response
+            .writeHead(200, { "content-type": "text/plain" })
+            .end("Login complete. You can close this tab.");
+        settle({ code: authCode, state });
+    };
+    const timer = setTimeout(() => {
+        fail(new McpOAuthError("login timed out"));
+        closeAll();
+    }, timeoutMs);
+    // Cancelling has to release the loopback port; otherwise the next attempt
+    // cannot listen on a fixed redirectUri.
+    const onAbort = (): void => {
+        fail(new McpOAuthError("login cancelled"));
+        closeAll();
+    };
+    if (signal?.aborted === true) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+    code.finally(() => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+    }).catch(() => {});
+
+    if (configured === undefined) {
+        const server = createServer(handler);
+        servers.push(server);
+        await new Promise<void>((resolve, reject) => {
+            server.once("error", reject);
+            server.listen(0, "127.0.0.1", () => {
+                server.off("error", reject);
+                resolve();
             });
         });
+        const address = server.address();
+        if (address === null || typeof address === "string") {
+            closeAll();
+            throw new McpOAuthError("loopback listener failed");
+        }
+        return {
+            servers,
+            redirectUri: `http://127.0.0.1:${address.port}/callback`,
+            code,
+        };
+    }
+
+    const port = Number(callback.port || "80");
+    // "localhost" can resolve to either family, so listen on both.
+    const hosts = host === "localhost" ? ["127.0.0.1", "::1"] : [host];
+    const attempts = hosts.map((listenHost) => new Promise<Server | undefined>((resolve) => {
+        const server = createServer(handler);
+        server.once("error", () => resolve(undefined));
+        server.listen(port, listenHost, () => resolve(server));
+    }));
+    for (const server of await Promise.all(attempts)) {
+        if (server !== undefined) servers.push(server);
+    }
+    if (servers.length === 0) {
+        closeAll();
+        throw new McpOAuthError(`could not listen on ${configured}`);
+    }
+    return { servers, redirectUri: configured, code };
+}
+
+// A revoke URL the server did not name could send the token somewhere else.
+// Slack's revoke endpoint lives on slack.com while its MCP server is on
+// mcp.slack.com, so the authorization server's origin counts too.
+function assertSameOrigin(
+    revokeUrl: string,
+    allowed: readonly string[],
+): void {
+    let revoke: URL;
+    try {
+        revoke = new URL(revokeUrl);
+    } catch {
+        throw new McpOAuthError(`revokeUrl is not a valid URL: ${revokeUrl}`);
+    }
+    const origins = allowed.flatMap((value) => {
+        try {
+            return [new URL(value).origin];
+        } catch {
+            return [];
+        }
     });
+    if (!origins.includes(revoke.origin)) {
+        throw new McpOAuthError(
+            `revokeUrl ${revokeUrl} must share an origin with the server or its authorization server`,
+        );
+    }
+}
+
+// fetch reports only "fetch failed"; the cause names DNS, TLS or a refused
+// connection, which is what tells a person what to fix.
+export function describeFetchError(error: unknown): string {
+    if (!(error instanceof Error)) return String(error);
+    const cause = error.cause;
+    if (cause instanceof Error) return `${error.message}: ${cause.message}`;
+    return error.message;
 }
 
 export function openInBrowser(
@@ -364,15 +480,20 @@ export function openInBrowser(
     },
 ): void {
     if (platform === "win32") {
+        // rundll32 receives the whole URL as one argument; explorer.exe and
+        // cmd both split it at an unescaped `&`.
         try {
-            run(urlOpenerCommand(url, { platform }));
+            run(["rundll32", "url.dll,FileProtocolHandler", url]);
         } catch {
             return;
         }
         return;
     }
-    const command = process.platform === "darwin" ? "open" : "xdg-open";
-    spawn(command, [url], { stdio: "ignore", detached: true }).unref();
+    try {
+        run(urlOpenerCommand(url, { platform }));
+    } catch {
+        // A missing platform opener must not interrupt sign-in.
+    }
 }
 
 function randomToken(): string {

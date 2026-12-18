@@ -7,6 +7,7 @@ import { DESKTOP_BUILD_ID_SYMBOL } from "./src/client-build.ts";
 import { extensionFramePage } from "./extension-frame-page.ts";
 import { EXTENSION_FRAME_FILE } from "./src/extension-frame-file.ts";
 import { INCLUDED_EXTENSIONS, TASKS } from "./task-entries.ts";
+import { PLUGIN_CATALOG } from "./src/plugin-catalog.ts";
 import { checkBuildPaths } from "./check-build-paths.ts";
 import { copyHostManifests } from "./host-manifests.ts";
 
@@ -185,6 +186,16 @@ cpSync(index, join(rendererOut, "index.html"));
 
 // Bundled config code reads provider definitions from this folder.
 cpSync(join(root, "..", "..", "src", "providers", "definitions"), join(out, "definitions"), { recursive: true });
+
+// Catalog plugins ship beside the build, so Install works in an installed app
+// with no checkout around it.
+for (const folder of Object.values(PLUGIN_CATALOG)) {
+    cpSync(
+        join(root, "..", "..", "examples", "plugins", folder),
+        join(out, "plugins", folder),
+        { recursive: true },
+    );
+}
 
 // Desktop extensions that ship with the app: one folder each, with its vera.desktop.json at the root.
 const included = join(root, "extensions");

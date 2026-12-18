@@ -57,8 +57,29 @@ export function removeClientRecord(home: string, record?: DevClientRecord): void
     rmSync(clientRecordPath(home), { force: true });
 }
 
-export function clientStartTime(pid: number): string | undefined {
+export function clientStartTime(
+    pid: number,
+    platform: NodeJS.Platform = process.platform,
+): string | undefined {
+    // Windows has no ps; the process start time comes from PowerShell instead.
+    if (platform === "win32") return windowsClientStartTime(pid);
     const result = spawnSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8" });
+    if (result.status !== 0 || typeof result.stdout !== "string") return undefined;
+    return result.stdout.trim().replace(/\s+/g, " ") || undefined;
+}
+
+function windowsClientStartTime(pid: number): string | undefined {
+    if (!Number.isSafeInteger(pid) || pid <= 0) return undefined;
+    const result = spawnSync(
+        "powershell.exe",
+        [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString("o")`,
+        ],
+        { encoding: "utf8", windowsHide: true },
+    );
     if (result.status !== 0 || typeof result.stdout !== "string") return undefined;
     return result.stdout.trim().replace(/\s+/g, " ") || undefined;
 }

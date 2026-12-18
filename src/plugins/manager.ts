@@ -35,9 +35,18 @@ import {
     type PluginComponentSummary,
     type PluginComponents,
 } from "./components.ts";
+import {
+    mcpTokenStoreDirectory,
+    TokenStore,
+    type StoredToken,
+} from "../../extensions/mcp/tokens.ts";
 import { PluginManifestError } from "./errors.ts";
 import { withMigratedLegacyRemoval } from "./migrate-remove.ts";
-import { mapPluginMcpServers, type PluginMcpMapping } from "./mcp.ts";
+import {
+    mapPluginMcpServers,
+    type PluginMcpMapping,
+    type PluginMcpServer,
+} from "./mcp.ts";
 import { loadPluginPackage, type LoadedPluginPackage, type PluginLayout } from "./manifest.ts";
 import {
     assertSafePluginData,
@@ -134,6 +143,53 @@ export interface PluginRemoval {
     readonly data_kept: boolean;
     readonly data_bytes: number;
     readonly legacy_removed?: readonly string[];
+}
+
+const REVOKE_TIMEOUT_MS = 3_000;
+
+/**
+ * Revokes the MCP tokens a plugin owns, before its removal deletes them. Best
+ * effort: a server that offers no revoke URL, or cannot be reached within the
+ * timeout, leaves the local delete as the only effect.
+ */
+export async function revokePluginMcpTokens(
+    name: string,
+    options: PluginManagerOptions = {},
+): Promise<void> {
+    let record: PluginRecord | undefined;
+    try {
+        const paths = pluginStorePaths(options);
+        record = readPluginRegistry(paths.registry_path)
+            .plugins.find((plugin) => plugin.name === name);
+        if (record === undefined || record.components.mcp_servers.length === 0) {
+            return;
+        }
+        const store = new TokenStore(mcpTokenStoreDirectory(paths.vera_home));
+        for (const server of record.components.mcp_servers) {
+            const token = store.read(server);
+            if (token?.revokeUrl === undefined) continue;
+            await revokeToken(token);
+        }
+    } catch {
+        // Removal must not fail on a token or network problem.
+    }
+}
+
+async function revokeToken(token: StoredToken): Promise<void> {
+    if (token.revokeUrl === undefined) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REVOKE_TIMEOUT_MS);
+    try {
+        await fetch(token.revokeUrl, {
+            method: "POST",
+            headers: { authorization: `Bearer ${token.accessToken}` },
+            signal: controller.signal,
+        });
+    } catch {
+        // Ignored: removal proceeds without the revoke.
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 export interface PluginManagerOperations {
@@ -358,6 +414,30 @@ export function showPlugin(
     };
 }
 
+/**
+ * Finds the MCP server a person is acting on by its server name, across all
+ * enabled plugins. A plugin's name and its server's name need not match.
+ */
+export function findPluginMcpServer(
+    serverName: string,
+    options: PluginManagerOptions = {},
+): { readonly plugin: string; readonly server: PluginMcpServer } | undefined {
+    for (const entry of listPlugins(options).plugins) {
+        if (!entry.record.enabled) continue;
+        let shown: PluginShowResult;
+        try {
+            shown = showPlugin(entry.record.name, options);
+        } catch {
+            continue;
+        }
+        const server = shown.mcp.servers.find((candidate) => candidate.name === serverName);
+        if (server !== undefined) {
+            return { plugin: entry.record.name, server };
+        }
+    }
+    return undefined;
+}
+
 export function setPluginEnabled(
     name: string,
     enabled: boolean,
@@ -415,6 +495,15 @@ export function removePlugin(
             return removedPaths;
         });
         rmSync(tombstone, { recursive: true, force: true });
+        try {
+            removePluginMcpTokens(
+                paths,
+                record,
+                registry.plugins.filter((entry) => entry.name !== name),
+            );
+        } catch {
+            // A token store that cannot be read must not fail the removal.
+        }
 
         if (options.purge === true) {
             rmSync(dataDirectory, { recursive: true, force: true });
@@ -429,6 +518,37 @@ export function removePlugin(
     }, pluginError);
 }
 
+// A removed plugin takes its MCP tokens with it, unless another plugin or the
+// home config still owns a server with the same name.
+function removePluginMcpTokens(
+    paths: PluginStorePaths,
+    record: PluginRecord,
+    remaining: readonly PluginRecord[],
+): void {
+    const names = record.components.mcp_servers;
+    if (names.length === 0) return;
+    const owned = new Set(
+        remaining.flatMap((entry) => entry.components.mcp_servers),
+    );
+    const config = loadOptionalVeraConfig({
+        path: defaultVeraConfigPath(paths.vera_home),
+    });
+    for (const extension of config?.extensions ?? []) {
+        const servers = (extension.config as { servers?: unknown } | undefined)
+            ?.servers;
+        if (
+            typeof servers === "object"
+            && servers !== null
+            && !Array.isArray(servers)
+        ) {
+            for (const server of Object.keys(servers)) owned.add(server);
+        }
+    }
+    const store = new TokenStore(mcpTokenStoreDirectory(paths.vera_home));
+    for (const server of names) {
+        if (!owned.has(server)) store.delete(server);
+    }
+}
 
 export function removePluginForExtension(
     id: string,

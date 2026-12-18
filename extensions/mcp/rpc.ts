@@ -194,13 +194,19 @@ function dispatch(line: string, pending: Map<number, PendingRequest>): void {
     }
 }
 
+export type HttpHeaders = Readonly<Record<string, string>>;
+
 export function startHttpTransport(
     url: string,
-    headers: Readonly<Record<string, string>>,
+    headers: HttpHeaders | (() => HttpHeaders),
+    onUnauthorized?: (signal?: AbortSignal) => Promise<boolean>,
 ): McpTransport {
     let nextId = 1;
     let alive = true;
     let sessionId: string | undefined;
+    // A getter lets a refreshed token apply to the next request without a
+    // new transport, which keeps the MCP session id.
+    const currentHeaders = typeof headers === "function" ? headers : () => headers;
 
     const post = async (
         body: Record<string, unknown>,
@@ -209,19 +215,27 @@ export function startHttpTransport(
         if (!alive) {
             throw new Error("mcp connection closed");
         }
-        const response = await fetch(url, {
-            method: "POST",
-            headers: {
-                ...headers,
-                "content-type": "application/json",
-                accept: "application/json, text/event-stream",
-                ...(sessionId === undefined
-                    ? {}
-                    : { "mcp-session-id": sessionId }),
-            },
-            body: JSON.stringify(body),
-            signal: signal ?? null,
-        });
+        const send = (): Promise<Response> =>
+            fetch(url, {
+                method: "POST",
+                headers: {
+                    ...currentHeaders(),
+                    "content-type": "application/json",
+                    accept: "application/json, text/event-stream",
+                    ...(sessionId === undefined
+                        ? {}
+                        : { "mcp-session-id": sessionId }),
+                },
+                body: JSON.stringify(body),
+                signal: signal ?? null,
+            });
+        let response = await send();
+        // A token can expire while the host stays up; refresh once and retry.
+        if (response.status === 401 && onUnauthorized !== undefined) {
+            if (await onUnauthorized(signal)) {
+                response = await send();
+            }
+        }
         sessionId = response.headers.get("mcp-session-id") ?? sessionId;
         if (response.status === 202) {
             return undefined;

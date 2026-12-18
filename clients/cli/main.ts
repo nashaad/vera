@@ -220,6 +220,7 @@ import {
 } from "../../src/extensions/manager-command.ts";
 import {
     pluginManager,
+    revokePluginMcpTokens,
     type PluginManagerOperations,
 } from "../../src/plugins/manager.ts";
 import {
@@ -679,6 +680,9 @@ export async function runCli(
                 );
                 output.write(renderPluginMutation(command.operation, record));
                 return 0;
+            }
+            if (dependencies.pluginManager === undefined) {
+                await revokePluginMcpTokens(command.name);
             }
             output.write(renderPluginRemoval(manager.remove(command.name, {
                 purge: command.purge,
