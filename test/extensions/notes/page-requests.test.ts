@@ -88,7 +88,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         ].sort());
         expect([...routes.keys()].sort()).toEqual([
             "list", "read", "head", "changes", "save", "view-preference", "create", "rename", "delete", "trash",
-            "history", "revision", "restore", "conflicts", "resolve", "bundle", "editors", "editor-default", "note-width", "editor",
+            "history", "revision", "restore", "conflicts", "resolve", "bundle", "editors", "editor-default", "note-width", "discovery-layout", "editor",
             "resolve-link", "backlinks", "suggest-titles", "broken-links", "block-id", "restore-block",
             "image", "image-upload",
             "library", "discover",

@@ -17,6 +17,7 @@ import {
     type SavedTabSession,
 } from "./model.ts";
 import { dropTabs, highestTabNumber } from "./tabs.ts";
+import { withoutRoom } from "./room.ts";
 import { parsePageAreas } from "./page-areas.ts";
 
 // Caps keep a damaged or hostile file from growing the layout without bound.
@@ -134,10 +135,11 @@ function parseTabs(source: Record<string, unknown>, savedActive: string | undefi
 // What is written to disk: tabs of kinds that do not survive a restart are left out, and the pane's
 // active tab moves to a neighbour when it was one of them.
 export function forSave(
-    state: LayoutState,
+    unsaved: LayoutState,
     transient: (container: string) => boolean,
     entries: ReadonlyMap<string, ChatEntry> = new Map(),
 ): LayoutState {
+    const state = withoutRoom(unsaved);
     const sessions = new Map<string, SavedTabSession>();
     for (const tab of CONTENT_AREAS.flatMap((area) => state.panes[area].tabs)) {
         if (tab.container !== CORE_CONTAINERS.chat) continue;

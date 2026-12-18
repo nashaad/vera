@@ -79,7 +79,6 @@ function keepTabInside(event: KeyboardEvent<HTMLDivElement>): void {
 function notesSettingsOf(start: SearchStart | undefined): NotesSettings {
     const options = start?.options ?? {};
     return {
-        method: options.method === "semantic" ? "semantic" : "keyword",
         sort: NOTES_SORTS.find(([value]) => value === options.sort)?.[0] ?? "",
         tag: options.tag === undefined || options.tag.length === 0 ? undefined : options.tag,
     };
@@ -296,7 +295,6 @@ export function SearchPalette({ commands, onClose }: SearchPaletteProps) {
                 <div className="search-palette-body">
                     <div className="palette-list" role="listbox" ref={listRef}>
                         {status?.failure !== undefined ? <div className="palette-note">{status.failure}</div> : null}
-                        {shown === "notes" && notes.indexing ? <div className="palette-note">Indexing notes. Semantic results appear when it finishes.</div> : null}
                         {ranked.length === 0 && !waiting && status?.failure === undefined ? <div className="palette-empty">{emptyText}</div> : null}
                         {sections.map((section) => (
                             <div key={section.title || "all"} role="presentation">

@@ -69,6 +69,7 @@
     "test/extensions/notes/title-suggest.test.ts",
     "test/extensions/notes/pager-focus.test.ts",
     "test/extensions/notes/page-discovery.test.ts",
+    "test/extensions/notes/page-discovery-tag-sort.test.ts",
     "test/extensions/notes/discovery-tags.test.ts",
     "test/extensions/notes/note-drag.test.ts",
     "test/extensions/notes/note-tabs.test.ts",

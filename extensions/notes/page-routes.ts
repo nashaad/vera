@@ -6,6 +6,7 @@ import { installImageRoutes } from "./page-images.ts";
 import { parseEditorPreference, readEditorPreference, writeEditorPreference } from "./editor-preferences.ts";
 import { parseNotesView, readNotesView, writeNotesView } from "./view-preference.ts";
 import { parseNoteWidthPreference, readNoteWidthPreference, writeNoteWidthPreference } from "./note-width-preference.ts";
+import { parseDiscoveryLayout, readDiscoveryLayout, writeDiscoveryLayout } from "./discovery-layout.ts";
 import { createPageBundle } from "./page-bundle.ts";
 import { decodePageRefusal } from "./page-refusal.ts";
 import { notesClient } from "./notes-client.ts";
@@ -98,6 +99,22 @@ export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
             return Response.json(preference);
         } catch {
             return new Response("could not save note width preference", { status: 500 });
+        }
+    });
+    page.route("discovery-layout", async (request) => {
+        if (request.method === "GET") return Response.json(readDiscoveryLayout(page.storage.profile));
+        if (request.method !== "POST") return new Response("method not allowed", { status: 405 });
+        let layout;
+        try {
+            layout = parseDiscoveryLayout(await jsonBody(request, MAX_PREFERENCE_BYTES));
+        } catch {
+            return new Response("invalid Discovery layout", { status: 400 });
+        }
+        try {
+            writeDiscoveryLayout(page.storage.profile, layout);
+            return Response.json(layout);
+        } catch {
+            return new Response("could not save the Discovery layout", { status: 500 });
         }
     });
     page.route("editor-default", async (request) => {

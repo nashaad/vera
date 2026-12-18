@@ -32,7 +32,7 @@ test("folder scopes, tags, saved searches and sort choices survive store reopen"
                 .notes.map((n) => n.id),
         ).toEqual([aa.id]);
         expect(
-            store.discover({ query: "crow", method: "semantic", exclude: ["chart"] }).notes.map((n) => n.id),
+            store.discover({ query: "crow", exclude: ["chart"] }).notes.map((n) => n.id),
         ).toEqual([bb.id]);
         expect(store.discover({ query: "sky", field: "title", minBytes: 500 }).notes).toEqual([]);
         expect(store.discover({}).sort).toBe("titleDesc");

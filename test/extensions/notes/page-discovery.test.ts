@@ -10,6 +10,7 @@ interface FakePin { id: string; title: string; kind: string; value: string; snip
 interface Call { readonly name: string; readonly body: Record<string, unknown>; readonly keepalive?: boolean }
 
 let restore: () => void;
+let innerWidthBefore: PropertyDescriptor | undefined;
 let originalFetch: typeof fetch;
 let folders: FakeFolder[];
 let notes: FakeNote[];
@@ -19,6 +20,10 @@ let desktop: FakeDesktop;
 let calls: Call[];
 let root: HTMLElement;
 let stop: (() => void) | undefined;
+let layoutStore: Record<string, unknown>;
+let viewStore: string;
+let holdLayoutRead: boolean;
+let releaseLayoutRead: (() => void) | undefined;
 
 function json(value: unknown, status = 200): Response {
     return Response.json(value, { status });
@@ -113,6 +118,12 @@ beforeEach(() => {
     pins = [];
     failMove = false;
     calls = [];
+    innerWidthBefore = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    Object.defineProperty(window, "innerWidth", { value: 1200, configurable: true });
+    layoutStore = { treeWidth: 264, splitWidth: 480, treeShare: 45, showTree: true, showList: true, arrange: "auto" };
+    viewStore = "tree";
+    holdLayoutRead = false;
+    releaseLayoutRead = undefined;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const name = new URL(String(input)).pathname.slice(1);
         const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
@@ -126,6 +137,19 @@ beforeEach(() => {
         if (name === "read") {
             const note = notes.find(item => item.id === body.id)!;
             return json({ rev: 1, title: note.title, text: "crow" });
+        }
+        if (name === "discovery-layout") {
+            if (init?.method === "POST") layoutStore = body;
+            else if (holdLayoutRead) {
+                const snapshot = { ...layoutStore };
+                await new Promise<void>(resolve => { releaseLayoutRead = resolve; });
+                return json(snapshot);
+            }
+            return json(layoutStore);
+        }
+        if (name === "view-preference") {
+            if (init?.method === "POST") viewStore = body.view as string;
+            return json({ view: viewStore });
         }
         if (name === "conflicts") return json({ conflicts: [], next_before: null });
         if (name === "editors") return json({ pages: [], nextOffset: null });
@@ -155,6 +179,8 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+    releaseLayoutRead?.();
+    if (innerWidthBefore) Object.defineProperty(window, "innerWidth", innerWidthBefore);
     stop?.();
     await new Promise(resolve => setTimeout(resolve, 20));
     globalThis.fetch = originalFetch;
@@ -337,7 +363,7 @@ test("a folder hidden before Tree with notes does not leave Discovery empty", as
     check.checked = false;
     check.dispatchEvent(new window.Event("change"));
     expect(discovery.classList.contains("hide-tree")).toBe(true);
-    const select = root.querySelector<HTMLSelectElement>('.notes-settings select[aria-label="Notes view"]')!;
+    const select = root.querySelector<HTMLSelectElement>('.discovery-parts select[aria-label="Notes view"]')!;
     select.value = "tree";
     select.dispatchEvent(new window.Event("change"));
     expect(discovery.classList.contains("hide-tree")).toBe(false);
@@ -346,8 +372,8 @@ test("a folder hidden before Tree with notes does not leave Discovery empty", as
 test("Notes view in View swaps the tree and list for one tree with notes, and back", async () => {
     await waitFor(() => root.querySelector('.notes-tree-item[data-key="f1"]') !== null);
     const discovery = root.querySelector<HTMLElement>(".notes-discovery")!;
-    const select = root.querySelector<HTMLSelectElement>('.notes-settings select[aria-label="Notes view"]')!;
-    expect(Array.from(select.options, option => option.textContent)).toEqual(["Tree and list", "Tree with notes"]);
+    const select = root.querySelector<HTMLSelectElement>('.discovery-parts select[aria-label="Notes view"]')!;
+    expect(Array.from(select.options, option => option.textContent)).toEqual(["Tree with notes", "Tree and list"]);
     select.value = "tree";
     select.dispatchEvent(new window.Event("change"));
     expect(discovery.classList.contains("tree-only")).toBe(true);
@@ -378,7 +404,7 @@ test("Notes view in View swaps the tree and list for one tree with notes, and ba
     select.value = "split";
     select.dispatchEvent(new window.Event("change"));
     expect(discovery.classList.contains("tree-only")).toBe(false);
-    expect(shown()).toBe(8);
+    expect(shown()).toBe(7);
 });
 
 function tabTitles(): string[] {
@@ -523,7 +549,7 @@ test("@core search, a tag and a saved search open the desktop search on the Note
     await waitFor(() => byText("Logs", items) !== undefined);
     byText("Logs", items)!.click();
     await waitFor(() => desktop.searches.length === 3);
-    expect(desktop.searches.at(-1)).toEqual({ tab: "notes", query: "log", options: { method: "semantic", sort: "titleAsc" } });
+    expect(desktop.searches.at(-1)).toEqual({ tab: "notes", query: "log", options: { sort: "titleAsc" } });
     expect(root.querySelector(".notes-palette")).toBeNull();
 });
 
@@ -802,7 +828,7 @@ test("a folder row menu creates a folder inside that folder", async () => {
     expect(labels).toContain("New note");
     expect(labels).toContain("New folder");
     byText("New folder", menu)!.click();
-    const dialog = root.querySelector<HTMLDialogElement>(".notes-name-dialog:not(.notes-settings)")!;
+    const dialog = root.querySelector<HTMLDialogElement>(".notes-name-dialog")!;
     const input = dialog.querySelector<HTMLInputElement>("input")!;
     input.value = "Logs";
     dialog.querySelector("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
@@ -852,7 +878,7 @@ test("renaming a note in the tree updates the Notes home list", async () => {
 test("deleting a note in the tree updates the Notes home list", async () => {
     await waitFor(() => root.querySelectorAll(".notes-home-row").length === 3);
     byText("Delete", openMenu(row("Quay log")!))!.click();
-    root.querySelector<HTMLButtonElement>(".notes-name-dialog:not(.notes-settings) .notes-button-primary")!.click();
+    root.querySelector<HTMLButtonElement>(".notes-name-dialog .notes-button-primary")!.click();
     await waitFor(() => row("Quay log") === undefined);
     await waitFor(() => root.querySelectorAll(".notes-home-row").length === 2);
 });
@@ -998,4 +1024,192 @@ test("tabs and open folders survive a reload", async () => {
     await waitFor(() => root.querySelector('.notes-tree-item[data-key="n2"]') !== null);
     expect(root.querySelector('.notes-tree-item[data-key="n2"]')!.getAttribute("aria-current")).toBe("true");
     expect(root.querySelector<HTMLElement>('[aria-label="Toggle Projects"]')!.getAttribute("aria-expanded")).toBe("true");
+});
+
+function layoutSaves(): Record<string, unknown>[] {
+    return calls.filter(call => call.name === "discovery-layout" && "treeWidth" in call.body).map(call => call.body);
+}
+
+function pointer(type: string, clientX: number): Event {
+    return Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { button: 0, pointerId: 1, clientX });
+}
+
+function grip(label: string): HTMLElement {
+    return root.querySelector<HTMLElement>(`.notes-divider[aria-label="${label}"]`)!;
+}
+
+// jsdom has no pointer capture or layout, so the grip is given the geometry a drag needs.
+function prepareDrag(): HTMLElement {
+    const layout = root.querySelector<HTMLElement>(".notes-layout")!;
+    layout.getBoundingClientRect = () => new window.DOMRect(0, 0, 1000, 800);
+    for (const element of root.querySelectorAll<HTMLElement>(".notes-divider")) {
+        element.setPointerCapture = () => {};
+        element.releasePointerCapture = () => {};
+        element.hasPointerCapture = () => true;
+    }
+    return layout;
+}
+
+function chooseView(view: "tree" | "split"): void {
+    const select = root.querySelector<HTMLSelectElement>('.discovery-parts select[aria-label="Notes view"]')!;
+    select.value = view;
+    select.dispatchEvent(new window.Event("change"));
+}
+
+function sortRow(): HTMLElement {
+    return Array.from(root.querySelectorAll<HTMLElement>(".discovery-parts-sort")).find(item => item.textContent!.startsWith("Sort"))!;
+}
+
+function openParts(): void {
+    root.querySelector<HTMLDetailsElement>(".discovery-parts")!.open = true;
+}
+
+test("@core Sort is in every view and segment, and no settings dialog remains", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    expect(root.querySelector(".notes-settings")).toBeNull();
+    expect(byText("Notes settings…")).toBeUndefined();
+    expect(root.textContent).not.toContain("Notes settings");
+    openParts();
+    for (const view of ["split", "tree"] as const) {
+        chooseView(view);
+        for (const segment of ["Folders", "Tags", "Pinned"]) {
+            byText(segment)!.click();
+            expect(sortRow().hidden).toBe(false);
+        }
+    }
+    chooseView("split");
+    expect(sortRow().hidden).toBe(false);
+});
+
+test("View in the ⋯ menu is the first row and saves the choice at once", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    openParts();
+    const first = root.querySelector<HTMLElement>(".discovery-parts > div")!.firstElementChild as HTMLElement;
+    expect(first.textContent).toContain("View");
+    expect(first.querySelector('select[aria-label="Notes view"]')).not.toBeNull();
+    chooseView("split");
+    await waitFor(() => calls.some(call => call.name === "view-preference" && call.body.view === "split"));
+    expect(root.querySelector<HTMLDetailsElement>(".discovery-parts")!.open).toBe(true);
+});
+
+test("a view and width saved elsewhere appear when the app shows Notes again", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    const discovery = root.querySelector<HTMLElement>(".notes-discovery")!;
+    const view = root.querySelector<HTMLSelectElement>('select[aria-label="Notes view"]')!;
+    const shownAgain = (frame: string): void => {
+        window.dispatchEvent(new window.MessageEvent("message", {
+            data: { channel: "vera-notes-shown-v1", frame }, source: window.parent,
+        }));
+    };
+    expect(view.value).toBe("tree");
+    viewStore = "split";
+    layoutStore = { ...layoutStore, splitWidth: 520 };
+    calls = [];
+    shownAgain("another frame");
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(calls.filter(call => call.name === "view-preference")).toEqual([]);
+    shownAgain(window.name);
+    await waitFor(() => view.value === "split");
+    expect(discovery.classList.contains("tree-only")).toBe(false);
+    expect(root.querySelector('[aria-label="Resize Discovery"]')!.getAttribute("aria-valuenow")).toBe("520");
+});
+
+test("the ⋯ menu follows its button when a new view moves it", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    const discovery = root.querySelector<HTMLElement>(".notes-discovery")!;
+    const summary = root.querySelector<HTMLElement>(".discovery-parts summary")!;
+    const panel = root.querySelector<HTMLElement>(".discovery-parts > div")!;
+    summary.getBoundingClientRect = () => new window.DOMRect(discovery.classList.contains("tree-only") ? 200 : 400, 20, 28, 28);
+    chooseView("tree");
+    openParts();
+    await waitFor(() => panel.style.left === "228px");
+    chooseView("split");
+    expect(panel.style.left).toBe("428px");
+    chooseView("tree");
+    expect(panel.style.left).toBe("228px");
+});
+
+test("@core a drag of the Discovery edge saves once, when the drag ends", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    const layout = prepareDrag();
+    const edge = grip("Resize Discovery");
+    edge.dispatchEvent(pointer("pointerdown", 300));
+    edge.dispatchEvent(pointer("pointermove", 320));
+    edge.dispatchEvent(pointer("pointermove", 340));
+    await new Promise(resolve => setTimeout(resolve, 400));
+    expect(layoutSaves()).toHaveLength(0);
+    expect(layout.style.getPropertyValue("--notes-browse-width")).toBe("340px");
+    edge.dispatchEvent(pointer("pointerup", 340));
+    await waitFor(() => layoutSaves().length === 1);
+    expect(layoutSaves()[0]!.treeWidth).toBe(340);
+});
+
+test("@core arrow keys on the Discovery edge and the tree edge save their steps", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    prepareDrag();
+    key(grip("Resize Discovery"), "ArrowRight");
+    await waitFor(() => layoutSaves().length === 1);
+    expect(layoutSaves()[0]!.treeWidth).toBe(280);
+    key(grip("Resize collection tree"), "ArrowRight");
+    await waitFor(() => layoutSaves().length === 2);
+    expect(layoutSaves()[1]!.treeShare).toBe(47);
+});
+
+test("each view keeps its own Discovery width", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    const layout = prepareDrag();
+    key(grip("Resize Discovery"), "ArrowRight");
+    expect(layout.style.getPropertyValue("--notes-browse-width")).toBe("280px");
+    chooseView("split");
+    expect(layout.style.getPropertyValue("--notes-browse-width")).toBe("480px");
+    key(grip("Resize Discovery"), "ArrowLeft");
+    chooseView("tree");
+    expect(layout.style.getPropertyValue("--notes-browse-width")).toBe("280px");
+    await waitFor(() => layoutSaves().some(saved => saved.treeWidth === 280 && saved.splitWidth === 464));
+});
+
+test("parts and Layout come back on a new page", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    openParts();
+    chooseView("split");
+    const list = root.querySelector<HTMLInputElement>('.discovery-parts input[data-part="results"]')!;
+    list.checked = false;
+    list.dispatchEvent(new window.Event("change"));
+    const arrange = root.querySelector<HTMLSelectElement>('.discovery-parts select[aria-label="Layout"]')!;
+    arrange.value = "stacked";
+    arrange.dispatchEvent(new window.Event("change"));
+    await waitFor(() => layoutSaves().some(saved => saved.showList === false && saved.arrange === "stacked"));
+
+    const previous = root;
+    stop?.();
+    stop = undefined;
+    previous.remove();
+    root = document.createElement("div");
+    document.body.append(root);
+    desktop = new FakeDesktop();
+    stop = mount(root, { api: "http://localhost/", desktop });
+    await waitFor(() => root.querySelector<HTMLElement>(".notes-discovery")!.classList.contains("hide-results"));
+    expect(root.querySelector<HTMLSelectElement>('.discovery-parts select[aria-label="Layout"]')!.value).toBe("stacked");
+    expect(root.querySelector<HTMLElement>(".notes-layout")!.classList.contains("layout-stacked")).toBe(true);
+});
+
+test("a slow read of the layout does not undo a change made while it was pending", async () => {
+    await waitFor(() => row("Harbor log") !== undefined);
+    stop?.();
+    stop = undefined;
+    root.remove();
+    root = document.createElement("div");
+    document.body.append(root);
+    holdLayoutRead = true;
+    desktop = new FakeDesktop();
+    stop = mount(root, { api: "http://localhost/", desktop });
+    await waitFor(() => row("Harbor log") !== undefined);
+    const layout = prepareDrag();
+    key(grip("Resize Discovery"), "ArrowRight");
+    expect(layout.style.getPropertyValue("--notes-browse-width")).toBe("280px");
+    layoutStore = { ...layoutStore, treeWidth: 400 };
+    releaseLayoutRead!();
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(layout.style.getPropertyValue("--notes-browse-width")).toBe("280px");
+    holdLayoutRead = false;
 });

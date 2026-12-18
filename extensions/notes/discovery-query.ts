@@ -1,4 +1,3 @@
-import { indexVectorBatch, vectorCandidates, vectorWords } from "./discovery-vectors.ts";
 import type { Database } from "bun:sqlite";
 import { isDiscoverySort, noteOrder } from "./discovery-sort.ts";
 import { SEARCH_LIMIT_MESSAGE, searchWords } from "./search-query.ts";
@@ -8,7 +7,6 @@ import { NotesRefusal } from "./store/refusal.ts";
 import type { DiscoveryNote } from "./types.ts";
 
 export function discoveryQuery(db: Database, input: Record<string, unknown>) {
-    indexPending(db, input);
     const query = input.query ?? "";
     if (typeof query !== "string") throw new NotesRefusal("Invalid query", 400);
     const terms = searchWords(query);
@@ -68,37 +66,26 @@ export function discoveryQuery(db: Database, input: Record<string, unknown>) {
         conditions.push(expression);
         bindings.push(value);
     }
-    const vector = terms.length > 0 && input.method === "semantic";
     const searching = terms.length > 0 || titleTerms.length > 0;
-    const matched = searching && !vector;
-    if (vector) bindings.unshift(JSON.stringify(vectorWords(query).slice(0, 32)));
     const phrase = (words: readonly string[]) => words.map((term) => '"' + term.replaceAll('"', '""') + '"*').join(" AND ");
-    if (matched) {
+    if (searching) {
         const column = input.field === "title" ? "title" : input.field === "text" ? "text" : "";
         const parts = terms.length ? [column ? column + " : (" + phrase(terms) + ")" : phrase(terms)] : [];
         if (titleTerms.length) parts.push("title : (" + phrase(titleTerms) + ")");
         conditions.push("notes_fts MATCH ?");
         bindings.push(parts.join(" AND "));
-    } else if (vector && titleTerms.length) {
-        conditions.push("d.seq IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?)");
-        bindings.push("title : (" + phrase(titleTerms) + ")");
     }
-    const order =
-        (terms.length > 0 || matched) && sort === "relevance"
-            ? vector
-                ? "v.similarity DESC,d.id"
-                : "bm25(notes_fts,8,1),d.id"
-            : noteOrder[sort];
+    const order = searching && sort === "relevance" ? "bm25(notes_fts,8,1),d.id" : noteOrder[sort];
     const pinned = input.pinned === true;
     const rows = db
         .query<DiscoveryNote, (string | number)[]>(
             `
         SELECT d.id,d.title,d.kind,d.head_rev AS headRev,d.bytes,d.created_at AS createdAt,
             d.updated_at AS updatedAt,d.deleted_at AS deletedAt,
-            ${matched ? "snippet(notes_fts,-1,'⟦','⟧','…',16)" : "substr(d.text,1,125)"} AS snippet,
+            ${searching ? "snippet(notes_fts,-1,'⟦','⟧','…',16)" : "substr(d.text,1,125)"} AS snippet,
             (SELECT folder FROM note_membership WHERE doc=d.id) AS folder
             ${pinned ? ",EXISTS(SELECT 1 FROM note_pins p WHERE p.kind='note' AND p.id=d.id) AS pinned" : ""}
-        FROM documents d ${vector ? "JOIN (" + vectorCandidates + ") v ON v.doc=d.id" : matched ? "JOIN notes_fts ON notes_fts.rowid=d.seq" : ""}
+        FROM documents d ${searching ? "JOIN notes_fts ON notes_fts.rowid=d.seq" : ""}
         WHERE ${conditions.join(" AND ")} ORDER BY ${order} LIMIT 51 OFFSET ?`,
         )
         .all(...bindings, offset);
@@ -115,9 +102,4 @@ export function discoveryQuery(db: Database, input: Record<string, unknown>) {
         }
     }
     return { notes, nextOffset: rows.length > 50 ? offset + 50 : null, sort };
-}
-
-function indexPending(db: Database, input: Record<string, unknown>) {
-    if (input.method === "semantic" && indexVectorBatch(db))
-        throw new NotesRefusal("Indexing notes. Retry semantic search shortly.", 409);
 }

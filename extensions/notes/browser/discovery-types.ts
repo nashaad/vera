@@ -54,13 +54,10 @@ export interface FilterSet {
     readonly max?: string;
 }
 
-export type SearchMethod = "keyword" | "semantic";
-
 export interface SavedSearch {
     readonly folder: string;
     readonly query: string;
     readonly filters: FilterSet;
-    readonly method: SearchMethod;
     readonly sort?: string;
 }
 

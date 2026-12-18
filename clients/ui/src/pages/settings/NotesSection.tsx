@@ -41,16 +41,23 @@ function ViewPreview({ view }: { readonly view: "tree" | "split" }) {
     );
 }
 
-export function NotesSection() {
+// The ⋯ menu in Notes changes the same setting, so the saved view is read again each time the page is shown.
+export function NotesSection({ visible = true }: { readonly visible?: boolean }) {
     const bridge = window.veraDesktop;
     const [view, setView] = useState<"tree" | "split" | undefined>();
     const [asked, setAsked] = useState(false);
     useEffect(() => {
+        if (!visible) return undefined;
+        let current = true;
         void bridge?.notesView?.().then((saved) => {
+            if (!current) return;
             setView(saved);
             setAsked(true);
         });
-    }, [bridge]);
+        return () => {
+            current = false;
+        };
+    }, [bridge, visible]);
     const choose = (next: "tree" | "split"): void => {
         void bridge?.notesView?.(next).then(setView);
     };
