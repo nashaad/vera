@@ -351,7 +351,7 @@ The included help agent answers questions about Vera and can open a dialog or a 
 Use `/agent help` to select it in the terminal.
 A conversation moved into a Chat tab returns after a desktop restart.
 A Help tab returns after restart once the host has confirmed the switch to the help agent.
-A `/btw` tab does not return after a desktop restart.
+A `/btw` tab returns after a desktop restart.
 If `vera.help` is disabled or fails to load, the help definition remains available but its missing tools are not offered.
 With Suggest keeping notes on in the desktop's Settings > Agents, every session the window creates tells the model to offer once to keep notes and to ask where the user keeps them, using a `notes/` folder in the working directory when they have nowhere in mind. The choice is fixed when the session is created, so turning the switch off affects new sessions only; branches keep it, subagents do not get it, and the terminal, `vera -p` and the web client never set it. Manual: `docs/agents.md`.
 Stopping a turn ends a running file search or listing call; a search that reaches its time limit reports partial results and asks for a narrower path. Manual: `docs/how-vera-works.md`.
@@ -388,11 +388,13 @@ Manual: `docs/skills.md`, `docs/rules.md`.
 Command hooks, BTW, Diff, and Context ship as included extensions. Their behavior remains in extensions. No side conversation starts on launch, and hook executables run only when configured. Context also provides `/dashboard`; disabling `vera.context` removes both commands.
 `/btw` opens a read-only side conversation that can refer to the primary conversation, and focuses it even when a file tab is selected (`docs/included-extensions.md`).
 `/btw close` closes the side conversation (`docs/included-extensions.md`).
+A btw chat lasts while it is open, and closing it moves its transcript to the Trash (`docs/included-extensions.md`).
+Vera deletes a btw chat that no window has held for 10 minutes (`docs/included-extensions.md`).
 In the terminal, `/pair` opens a peer conversation with ask permissions (`docs/included-extensions.md`).
 In the terminal, use the right pane for side conversations and local files (`docs/included-extensions.md`).
 In the terminal, choose New BTW in the sidebar picker to start an independent read-only side conversation (`docs/included-extensions.md`).
 In the terminal, Back or the hide chevron returns focus to the main conversation without closing sidebar tabs (`docs/included-extensions.md`).
-In the terminal, ending a durable BTW tab requires confirmation and keeps its transcript (`docs/included-extensions.md`).
+In the terminal, ending a BTW tab requires confirmation and moves its transcript to the Trash (`docs/included-extensions.md`).
 In the terminal, select a local text file link or source path in an assistant reply to open it read-only in the right pane (`docs/included-extensions.md`).
 In the terminal, select an image link in the transcript to open a read-only preview tab in the right pane (`docs/included-extensions.md`).
 Side chats and file tabs reopen in their saved order, a tab that cannot reopen stays available to retry, and each side chat has its own composer (`docs/included-extensions.md`).
@@ -403,7 +405,7 @@ In the terminal, Ctrl+X then W closes the selected right-pane tab (`docs/keybind
 In the terminal, Ctrl+X then R retries an unavailable right-pane tab (`docs/keybindings.md`).
 In the terminal, Ctrl+\ cycles the pane layouts (`docs/keybindings.md`).
 The desktop app offers `/btw` in a session's composer while `vera.btw` is on (`docs/desktop.md`).
-In the desktop, closing the sidekick tab or hiding the right pane ends the sidekick (`docs/desktop.md`).
+In the desktop, closing a sidekick tab asks before moving its transcript to the Trash, and hiding the right pane keeps it (`docs/desktop.md`).
 `/diff` opens workspace changes with a right file tree and scrollable patches. Git supplies tracked changes against HEAD; untracked files appear as additions. It opens the active worktree; W in the view lists the repository's other worktrees with their change counts, and `/diff <folder or branch>` opens one directly. Tab switches panes, Enter opens a file, and Escape closes. Disable it with `"vera.diff"` in `disabled_included_extensions`.
 Hooks run configured executables before or after tool calls, or at session start, resume, and after compaction with phase `session_start`. The same `hooks` list can run executables before your message reaches the model, when a reply would end the turn, when compaction starts, when a session closes, and when a subagent hands back its result, and scripts written for Claude Code hooks can use Claude event names such as `UserPromptSubmit` and `Stop` with the `claude` protocol. Session-start hooks add up to 128 KiB of context each, shown in the transcript. Session-start failures log and continue. A home-config hook that fails before a tool call blocks it; an extension hook normally lets it continue. User-config executables stay in the home’s `hooks/` directory, and the host runs them even when `vera.command-hooks` is disabled. Sessions started with `--bare` or `--prompt-only` run no hooks. With no hooks configured nothing runs. Invalid supplied configuration fails activation.
 An extension can choose to block a tool call or prompt when its hook fails.

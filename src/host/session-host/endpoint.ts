@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isSidekickTranscript } from "../../sidekick/branch.ts";
 import { offerInterruptingTurnMessage, offerTurnMessage } from "../../engine/turn-message-slot.ts";
 import { sessionScratchPath } from "../../session-scratch.ts";
 
@@ -294,7 +295,8 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
             ...(entry.parentId === undefined ? {} : { parentId: entry.parentId }),
             idle: lifecycle.entryIdleForPark(host.registry, entry),
             starting: host.registry.startingIds.has(entry.agent.id),
-            updatedAt: entryUpdatedAt(entry),
+            updatedAt: new Date(lifecycle.entryIdleSince(entry)).toISOString(),
+            sidekick: isSidekickTranscript(entry.store.messages()),
         })),
         blockHasSession: async (id) => host.handlers.blockParts.hasSession(id),
         blockTreeShard: (include, exclude) => host.handlers.blockParts.treeShard(include, exclude),

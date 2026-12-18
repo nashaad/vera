@@ -83,7 +83,7 @@ async function open(text: string, existing: ReturnType<typeof chatTabs.sidekickO
                 tab = undefined;
             }
             if (tab === undefined) {
-                await closeUnused(context.bridge, agentId);
+                await discardSidekick(context.bridge, agentId);
                 context.notify(CHAT_TABS_FULL);
                 context.restore();
                 return;
@@ -117,13 +117,14 @@ async function open(text: string, existing: ReturnType<typeof chatTabs.sidekickO
         const agentId = await branch(context);
         if (agentId === undefined) return;
         if (chatTabs.get(existing.tab) !== existing.entry) {
-            await closeUnused(context.bridge, agentId);
+            await discardSidekick(context.bridge, agentId);
             context.notify("The side chat is not available.");
             context.restore();
             return;
         }
         setPendingPrompt(agentId, { text, images: [] });
         chatTabs.retarget(existing.tab, agentId);
+        await discardSidekick(context.bridge, existing.entry.agentId);
         return;
     }
     const pane = existing.entry.pane;
@@ -147,11 +148,12 @@ async function branch(context: BtwContext): Promise<string | undefined> {
     return undefined;
 }
 
-async function closeUnused(bridge: DesktopBridge, agentId: string): Promise<void> {
+// Moves a side chat that is no longer open to the Trash.
+export async function discardSidekick(bridge: DesktopBridge, agentId: string): Promise<void> {
     try {
-        await bridge.closeSession(agentId);
+        await bridge.trashSession(agentId, true);
     } catch {
-        // An ephemeral sidekick can also be reaped by the host after it goes idle.
+        // With no host to ask, the host deletes it once it has sat idle.
     }
 }
 

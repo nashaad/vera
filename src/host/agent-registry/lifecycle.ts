@@ -1,4 +1,5 @@
 import { modelSelectionCleared } from "../model-catalog-settings.ts";
+import { isSidekickTranscript } from "../../sidekick/branch.ts";
 import { sessionScratchPath } from "../../session-scratch.ts";
 import { hostSessionId, isHostMintedSessionId, isIdSafeNickname } from "../../session-id.ts";
 import { randomUUID } from "node:crypto";
@@ -118,7 +119,12 @@ export async function closeTree(reg: AgentRegistry, id: string, reason: SessionE
         };
     }
 
-export async function parkExpiredIdle(reg: AgentRegistry, now = Date.now()): Promise<readonly ClosedMember[]> {
+// A side chat that nothing holds open is deleted through `discard`; other sessions are closed and kept.
+export async function parkExpiredIdle(
+    reg: AgentRegistry,
+    now = Date.now(),
+    discard: (id: string) => Promise<unknown> = (id) => trashSession(reg, id, {}),
+): Promise<readonly ClosedMember[]> {
         const closed: ClosedMember[] = [];
         if (reg.isClosed) return closed;
         const expiredRoots: string[] = [];
@@ -136,12 +142,20 @@ export async function parkExpiredIdle(reg: AgentRegistry, now = Date.now()): Pro
         for (const id of expiredRoots) {
             if (reg.isClosed || !reg.agents.has(id) || !treeIdleForPark(reg, id)) continue;
             try {
-                closed.push(...(await closeAgentTree(reg, id, "idle")).closed);
+                if (isSidekickTranscript(reg.agents.get(id)!.store.messages())) await discard(id);
+                else closed.push(...(await closeAgentTree(reg, id, "idle")).closed);
             } catch {
                 // A failed park must not stop the rest of the sweep.
             }
         }
         return closed;
+    }
+
+// A side chat is deleted when it expires, so its idle period also waits for the last client to let go.
+export function entryIdleSince(entry: RegisteredAgentEntry): number {
+        const updated = Date.parse(entryUpdatedAt(entry));
+        if (!isSidekickTranscript(entry.store.messages())) return updated;
+        return Math.max(updated, entry.agent.unheldSince);
     }
 
 export function entryIdleForPark(reg: AgentRegistry, entry: RegisteredAgentEntry): boolean {
@@ -162,7 +176,7 @@ function treeUpdatedAt(reg: AgentRegistry, id: string): number {
         for (const memberId of [id, ...reg.liveDescendantsOf(id)]) {
             const entry = reg.agents.get(memberId);
             if (entry === undefined) continue;
-            const updated = Date.parse(entryUpdatedAt(entry));
+            const updated = entryIdleSince(entry);
             if (!Number.isFinite(updated)) continue;
             latest = Number.isFinite(latest) ? Math.max(latest, updated) : updated;
         }

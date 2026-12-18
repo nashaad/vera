@@ -79,7 +79,9 @@ export interface GeneratedContainer {
 export const MAX_TABS = 16;
 
 export interface SavedTabSession {
-    readonly kind: "session" | "help";
+    readonly kind: "session" | "help" | "sidekick";
+    // The session a sidekick was branched from.
+    readonly primary?: string;
     readonly agentId: string;
     readonly title: string;
     readonly folder?: string;

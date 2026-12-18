@@ -23,10 +23,10 @@ test("@core the boundary the model reads is the text the extension carried befor
     expect(SIDE_CONVERSATION_BOUNDARY.endsWith("without disrupting the primary conversation.")).toBe(true);
 });
 
-test("@core a sidekick is a readonly, ephemeral branch that hides what it inherits and opens on the hidden boundary", () => {
+test("@core a sidekick is a readonly, durable branch that hides what it inherits and opens on the hidden boundary", () => {
     expect(sidekickBranchOptions()).toEqual({
         approvalMode: "readonly",
-        attachmentLifetime: "ephemeral",
+        attachmentLifetime: "durable",
         hideInheritedMessages: true,
         initialMessages: [{ role: "user", text: SIDE_CONVERSATION_BOUNDARY, hidden: true, compactionBarrier: true }],
     });

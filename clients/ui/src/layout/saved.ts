@@ -53,13 +53,16 @@ function entries(value: unknown): Array<[string, unknown]> {
 
 function savedSession(value: unknown): SavedTabSession | undefined {
     const saved = record(value);
-    if (saved === undefined || (saved.kind !== "session" && saved.kind !== "help")) return undefined;
+    if (saved === undefined || (saved.kind !== "session" && saved.kind !== "help" && saved.kind !== "sidekick")) return undefined;
+    const primary = saved.kind === "sidekick" ? idOf(saved.primary) : undefined;
+    if (saved.kind === "sidekick" && primary === undefined) return undefined;
     const agentId = idOf(saved.agentId);
     if (agentId === undefined || typeof saved.title !== "string" || saved.title.length > MAX_SESSION_TITLE_LENGTH) return undefined;
     if (saved.folder !== undefined && (typeof saved.folder !== "string" || saved.folder.length > MAX_FOLDER_LENGTH)) return undefined;
     if (typeof saved.chat !== "boolean") return undefined;
     return {
         kind: saved.kind,
+        ...(primary === undefined ? {} : { primary }),
         agentId,
         title: saved.title,
         ...(typeof saved.folder === "string" ? { folder: saved.folder } : {}),

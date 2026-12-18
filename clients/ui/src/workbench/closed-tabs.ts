@@ -24,11 +24,12 @@ export class ClosedTabs {
             pane.tabs.forEach((tab, index) => {
                 if (remaining.has(tab.id)) return;
                 const entry = chatTabs.get(tab.id);
+                // Closing a side chat deletes it, so there is nothing to reopen.
+                if (entry?.kind === "sidekick" || tab.session?.kind === "sidekick") return;
                 const chat: ChatSeed | undefined = entry === undefined ? undefined : {
                     kind: entry.kind, agentId: entry.agentId, title: entry.title, folder: entry.folder, chat: entry.chat,
                     ...(entry.helpConfirmed === true ? { helpConfirmed: true as const } : {}),
-                    ...(entry.primary === undefined ? {} : { primary: entry.primary }),
-                };
+                                    };
                 const route = currentRoute(before.router);
                 const page = pageTabs.get(tab.id) ?? (area === "center" && pane.active === tab.id && route.kind === "extension" ? route.path : undefined);
                 const browser = browserSlots.get();

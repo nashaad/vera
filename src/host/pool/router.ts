@@ -1326,7 +1326,10 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
             const latest = Math.max(...members.map((member) => Date.parse(member.updatedAt)).filter(Number.isFinite));
             if (Number.isFinite(latest) && now - latest >= LIVE_IDLE_WINDOW_MS) expired.push(entry.id);
         }
-        for (const id of expired) await this.close(id, "idle").catch(() => {});
+        for (const id of expired) {
+            const release = byId.get(id)?.sidekick === true ? this.trash(id) : this.close(id, "idle");
+            await release.catch(() => {});
+        }
     }
 
     async waitForImports(): Promise<void> {

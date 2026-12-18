@@ -459,7 +459,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
     });
     let parkIdleTimer: ReturnType<typeof setInterval> | undefined;
     let parkIdle = async (): Promise<void> => {
-        const closed = await registry.parkExpiredIdle();
+        const closed = await registry.parkExpiredIdle(Date.now(), (id) => handlers.trashSession(id, false));
         await indexClosedMembers(registry, closed, storedSessionIndex);
     };
     let storageStarted = false;

@@ -54,6 +54,8 @@ export interface SessionParkFacts {
     readonly idle: boolean;
     readonly starting: boolean;
     readonly updatedAt: string;
+    // A side chat is deleted, not parked, when nothing holds it open.
+    readonly sidekick?: boolean;
 }
 
 export interface CloseTicket {
