@@ -8,7 +8,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { loadPluginPackage } from "../../src/plugins/manifest.ts";
 import {
@@ -132,11 +132,13 @@ test("@core a plugin mcp.json maps stdio and http servers for the host", () => {
             server.transport,
         ])).toEqual([["local", "stdio"], ["remote", "http"]]);
         const local = mapping.servers[0]!.config;
-        expect(local.command).toEqual([
-            "bun",
+        const command = local.command as string[];
+        expect(command).toHaveLength(3);
+        expect(command[0]).toBe("bun");
+        expect(resolve(command[1]!)).toBe(
             realpathSync(join(directory, "server.ts")),
-            "--flag",
-        ]);
+        );
+        expect(command[2]).toBe("--flag");
         expect(local.cwd).toBe(realpathSync(join(directory, "work")));
         expect(local.env).toMatchObject({
             TOKEN: "abc",
@@ -201,10 +203,12 @@ test("@core claude and codex .mcp.json map through the same mapper", () => {
                 transport: "stdio",
                 name: "docs",
             });
-            expect(mapping.servers[0]!.config.command).toEqual([
-                "node",
+            const command = mapping.servers[0]!.config.command as string[];
+            expect(command).toHaveLength(2);
+            expect(command[0]).toBe("node");
+            expect(resolve(command[1]!)).toBe(
                 realpathSync(join(directory, "server.js")),
-            ]);
+            );
         }
     } finally {
         cleanup();
@@ -292,7 +296,17 @@ test("@core plugin MCP commands and cwd stay inside the plugin", () => {
         mkdirSync(join(directory, "..foo"));
         writeFileSync(join(directory, "..foo", "tool.sh"), "#!/bin/sh\n");
         writeFileSync(join(directory, "real-tool"), "#!/bin/sh\n");
-        symlinkSync("real-tool", join(directory, "tool"));
+        try {
+            symlinkSync("real-tool", join(directory, "tool"));
+        } catch (error) {
+            // Creating a file symlink needs elevation on Windows; a directory
+            // junction does not, and is still a symlink to lstat.
+            const code = (error as NodeJS.ErrnoException).code;
+            if (process.platform !== "win32" || (code !== "EPERM" && code !== "EACCES")) {
+                throw error;
+            }
+            symlinkSync(join(root, "outside"), join(directory, "tool"), "junction");
+        }
         const mapping = mapPackage(directory, root, true);
         const byName = reasons(mapping);
         expect(byName.escape).toContain("outside the plugin");

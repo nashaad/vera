@@ -292,16 +292,24 @@ test("TokenStore writes privately in one step and keeps other servers", () => {
     expect(store.delete("one")).toBe(false);
 });
 
-test("TokenStore quarantines a corrupt file instead of dropping every token", () => {
+test("TokenStore quarantines a corrupt file and reads its last valid copy", () => {
     const directory = tempDir();
     const store = new TokenStore(directory);
     store.write("one", storedToken);
     writeFileSync(join(directory, "tokens.json"), "{not json", "utf8");
 
-    expect(store.read("one")).toBeUndefined();
+    expect(store.read("one")?.accessToken).toBe("access-1");
     const quarantined = readdirSync(directory)
         .filter((name) => name.includes(".corrupt-"));
     expect(quarantined).toHaveLength(1);
     expect(readFileSync(join(directory, quarantined[0]!), "utf8"))
         .toBe("{not json");
+});
+
+test("TokenStore does not resurrect a deleted primary from its backup", () => {
+    const directory = tempDir();
+    const store = new TokenStore(directory);
+    store.write("one", storedToken);
+    rmSync(join(directory, "tokens.json"), { force: true });
+    expect(store.read("one")).toBeUndefined();
 });

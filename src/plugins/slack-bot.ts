@@ -1,4 +1,3 @@
-import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -6,6 +5,7 @@ import {
     veraMachineDirectoryIn,
 } from "../profile-paths.ts";
 import {
+    deletePrivateJson,
     readPrivateJson,
     withPrivateFileLock,
     writePrivateJson,
@@ -118,11 +118,7 @@ export function writeSlackBotTokens(
 
 export function clearSlackBotTokens(veraHome: string): boolean {
     const path = slackBotTokensPath(veraHome);
-    return withPrivateFileLock(path, () => {
-        if (!existsSync(path)) return false;
-        rmSync(path, { force: true });
-        return true;
-    });
+    return withPrivateFileLock(path, () => deletePrivateJson(path));
 }
 
 export function slackBotStatus(veraHome: string): SlackBotStatus {

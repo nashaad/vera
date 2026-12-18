@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
+import { isLoopbackHostname } from "../../src/net/loopback.ts";
 import { urlOpenerCommand } from "../../src/url-opener.ts";
 import { TokenStore, type StoredToken } from "./tokens.ts";
 
@@ -338,7 +339,7 @@ async function waitForCallback(
     const host = callback.hostname.startsWith("[") && callback.hostname.endsWith("]")
         ? callback.hostname.slice(1, -1)
         : callback.hostname;
-    if (callback.protocol !== "http:" || !isLoopbackHost(host)) {
+    if (callback.protocol !== "http:" || !isLoopbackHostname(host)) {
         throw new McpOAuthError("redirectUri must be an http loopback URL");
     }
     const path = callback.pathname;
@@ -467,12 +468,6 @@ export function describeFetchError(error: unknown): string {
     const cause = error.cause;
     if (cause instanceof Error) return `${error.message}: ${cause.message}`;
     return error.message;
-}
-
-function isLoopbackHost(host: string): boolean {
-    return host === "localhost"
-        || host === "::1"
-        || (host.includes(".") && host.startsWith("127."));
 }
 
 export function openInBrowser(

@@ -363,13 +363,30 @@ test("a dry run previews without creating the plugin store", () => {
     }
 });
 
+function directorySymlink(target: string, path: string): void {
+    symlinkSync(target, path, process.platform === "win32" ? "junction" : undefined);
+}
+
 test("@core a symlink in the package is refused", () => {
     const { root, home } = temporaryHome();
     try {
         const source = agentPluginSource(root);
         const outside = join(root, "outside.ts");
         writeFileSync(outside, "export default {};\n");
-        symlinkSync(outside, join(source, "linked.ts"));
+        try {
+            symlinkSync(outside, join(source, "linked.ts"));
+        } catch (error) {
+            // A file symlink needs elevation on Windows; a directory junction
+            // still exercises the package symlink refusal without it.
+            const code = (error as NodeJS.ErrnoException).code;
+            if (process.platform !== "win32" || (code !== "EPERM" && code !== "EACCES")) {
+                throw error;
+            }
+            const outsideDirectory = join(root, "outside-directory");
+            mkdirSync(outsideDirectory);
+            writeFileSync(join(outsideDirectory, "outside.ts"), "export default {};\n");
+            directorySymlink(outsideDirectory, join(source, "linked-directory"));
+        }
         expect(() => installPlugin(source, { home }))
             .toThrow("Symlinks are not supported in package sources");
         expect(listPlugins({ home }).plugins).toEqual([]);
@@ -383,7 +400,7 @@ test("a symlinked source folder is refused", () => {
     try {
         const source = agentPluginSource(root);
         const link = join(root, "source-link");
-        symlinkSync(source, link);
+        directorySymlink(source, link);
         expect(() => installPlugin(link, { home }))
             .toThrow("Plugin source is a symlink");
     } finally {
@@ -684,7 +701,7 @@ test("a symlinked plugin data directory is refused", () => {
         writeFileSync(join(outside, "state.txt"), "state");
         const dataDirectory = pluginDataDirectoryIn(veraHome, "sample-plugin");
         mkdirSync(dirname(dataDirectory), { recursive: true });
-        symlinkSync(outside, dataDirectory);
+        directorySymlink(outside, dataDirectory);
         expect(() => showPlugin("sample-plugin", { home }))
             .toThrow("Plugin data directory is a symlink");
         expect(() => removePlugin("sample-plugin", { home, purge: true }))
@@ -703,8 +720,8 @@ test("a symlinked lock file is refused", () => {
         const lockPath = `${pluginStorePaths({ home }).registry_path}.lock`;
         mkdirSync(dirname(lockPath), { recursive: true });
         const target = join(root, "lock-target");
-        writeFileSync(target, "");
-        symlinkSync(target, lockPath);
+        mkdirSync(target);
+        directorySymlink(target, lockPath);
         expect(() => installPlugin(source, { home }))
             .toThrow("Lock file is a symlink");
     } finally {

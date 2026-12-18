@@ -1,3 +1,5 @@
+import { isLoopbackHostname } from "../../src/net/loopback.ts";
+
 const SERVER_NAME_PATTERN = /^[a-z0-9_-]{1,32}$/;
 
 export interface StdioServerConfig {
@@ -132,7 +134,7 @@ function parseServer(
         if (revocation.protocol !== "http:" && revocation.protocol !== "https:") {
             throw new McpConfigError(`mcp server ${name}: revokeUrl must use http or https`);
         }
-        if (revocation.protocol === "http:" && !isLoopback(revocation.hostname)) {
+        if (revocation.protocol === "http:" && !isLoopbackHostname(revocation.hostname)) {
             throw new McpConfigError(`mcp server ${name}: revokeUrl http must be loopback`);
         }
     }
@@ -157,7 +159,7 @@ function parseServer(
         if (endpoint.protocol !== "http:" && endpoint.protocol !== "https:") {
             throw new McpConfigError(`mcp server ${name}: authorizationEndpoint must use http or https`);
         }
-        if (endpoint.protocol === "http:" && !isLoopback(endpoint.hostname)) {
+        if (endpoint.protocol === "http:" && !isLoopbackHostname(endpoint.hostname)) {
             throw new McpConfigError(`mcp server ${name}: authorizationEndpoint http must be loopback`);
         }
     }
@@ -179,7 +181,7 @@ function parseServer(
         } catch {
             throw new McpConfigError(`mcp server ${name}: redirectUri is not a valid URL`);
         }
-        if (redirect.protocol !== "http:" || !isLoopback(redirect.hostname)) {
+        if (redirect.protocol !== "http:" || !isLoopbackHostname(redirect.hostname)) {
             throw new McpConfigError(`mcp server ${name}: redirectUri must be http on a loopback host`);
         }
     }
@@ -202,13 +204,6 @@ function parseServer(
             : {}),
         ...(typeof redirectUri === "string" ? { redirectUri } : {}),
     };
-}
-
-function isLoopback(hostname: string): boolean {
-    const host = hostname.startsWith("[") && hostname.endsWith("]")
-        ? hostname.slice(1, -1)
-        : hostname;
-    return host === "localhost" || host === "::1" || /^127\./.test(host);
 }
 
 function stringRecord(

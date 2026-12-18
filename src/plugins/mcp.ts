@@ -1,8 +1,8 @@
 import { existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
-import { isIP } from "node:net";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import { parseMcpConfig } from "../../extensions/mcp/config.ts";
+import { isLoopbackHostname } from "../net/loopback.ts";
 import { AGENT_MCP_SCHEMA, PLUGIN_MCP_MAX_BYTES } from "./naming.ts";
 import {
     errorMessage,
@@ -409,7 +409,7 @@ function mapHttp(entry: PluginMcpServerSource): Record<string, unknown> {
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
         throw new Error("url must use http or https");
     }
-    if (parsed.protocol === "http:" && !isLoopback(parsed.hostname)) {
+    if (parsed.protocol === "http:" && !isLoopbackHostname(parsed.hostname)) {
         throw new Error(`http is only allowed to a loopback host: ${url}`);
     }
     const headers = source.headers;
@@ -441,7 +441,7 @@ function mapHttp(entry: PluginMcpServerSource): Record<string, unknown> {
         if (endpoint.protocol !== "http:" && endpoint.protocol !== "https:") {
             throw new Error("authorizationEndpoint must use http or https");
         }
-        if (endpoint.protocol === "http:" && !isLoopback(endpoint.hostname)) {
+        if (endpoint.protocol === "http:" && !isLoopbackHostname(endpoint.hostname)) {
             throw new Error("authorizationEndpoint http is only allowed to a loopback host");
         }
     }
@@ -466,7 +466,7 @@ function mapHttp(entry: PluginMcpServerSource): Record<string, unknown> {
         } catch {
             throw new Error(`redirectUri is not a valid URL: ${redirectUri}`);
         }
-        if (redirect.protocol !== "http:" || !isLoopback(redirect.hostname)) {
+        if (redirect.protocol !== "http:" || !isLoopbackHostname(redirect.hostname)) {
             throw new Error("redirectUri must be an http URL on a loopback host");
         }
     }
@@ -484,15 +484,6 @@ function mapHttp(entry: PluginMcpServerSource): Record<string, unknown> {
         ...(Array.isArray(userScope) ? { userScope } : {}),
         ...(typeof redirectUri === "string" ? { redirectUri } : {}),
     };
-}
-
-function isLoopback(hostname: string): boolean {
-    const host = hostname.startsWith("[") && hostname.endsWith("]")
-        ? hostname.slice(1, -1)
-        : hostname;
-    return host === "localhost"
-        || host === "::1"
-        || (isIP(host) === 4 && host.startsWith("127."));
 }
 
 function containCommand(expanded: string, roots: PathRoots): string {

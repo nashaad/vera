@@ -35,6 +35,13 @@ running turns end, then starts it again, so the Slack tools load without a
 manual restart. From the TUI, `/mcp-login slack` reconnects the host once the
 sign-in finishes.
 
+## Read and write approvals
+
+Slack's hosted server marks its read tools with `readOnlyHint`, so Vera asks for
+`mcp.slack` on reads and `mcp.slack.write` on posts and other mutations. The
+OAuth grant includes `chat:write` because the write tools and `slack-post-update`
+post as you; dropping that scope makes the plugin read-only.
+
 ## Vera bot
 
 The plugin page also has a **Vera bot** section for the bot identity. It saves

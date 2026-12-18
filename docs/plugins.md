@@ -123,12 +123,13 @@ suffix the later one with `_2`. When two servers bridge tools to the same
 name, the later tool is skipped and the host logs it. A later prompt whose
 bridged command name is already taken is skipped and logged.
 
-An OAuth token is stored with mode 0600, renewed at startup when it is close to
-expiring, and renewed again if the server answers 401, so a host left running
-keeps its tools. **Sign out** on the plugin page deletes the token and
-reconnects the host. Removing a plugin deletes the tokens it owned, unless
-another plugin or the home `vera.mcp` config still defines a server of the same
-name.
+An OAuth token is stored with mode 0600 (on Windows, a best-effort ACL grants
+only the current user), with a `.bak` copy used if the file becomes corrupt. It
+is renewed at startup when it is close to expiring, and renewed again if the
+server answers 401, so a host left running keeps its tools. **Sign out** on the
+plugin page deletes the token and reconnects the host. Removing a plugin
+deletes the tokens it owned, unless another plugin or the home `vera.mcp`
+config still defines a server of the same name.
 
 ## Install
 
