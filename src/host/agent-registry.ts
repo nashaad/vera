@@ -354,8 +354,8 @@ export class AgentRegistry {
             : undefined;
     }
 
-    async parkExpiredIdle(now = Date.now()): Promise<readonly ClosedMember[]> {
-        return registryLifecycle.parkExpiredIdle(this, now);
+    async parkExpiredIdle(now = Date.now(), discard?: (id: string) => Promise<unknown>): Promise<readonly ClosedMember[]> {
+        return registryLifecycle.parkExpiredIdle(this, now, discard);
     }
 
     async closeDescendantTree(

@@ -51,28 +51,29 @@ test("Chat routes retain the entry's optional workspace and chat flag", () => {
     expect(sessionRouteOf(workspace)).toEqual({ kind: "session", agentId: "crow-2", title: "Crow", workspace: "/nest" });
 });
 
-test("@core placement cleanup preserves center and closes only hidden right sidekicks", () => {
-    const promoted = chatTabs.add("promoted", seed("crow-promoted", "sidekick"));
-    const hidden = chatTabs.add("hidden", seed("crow-hidden", "sidekick"));
+test("@core placement cleanup drops closed tabs and deletes only the side chats among them", () => {
+    const side = chatTabs.add("side", seed("crow-side", "sidekick"));
     const help = chatTabs.add("help", seed("crow-help", "help"));
     chatTabs.addCenter("gone", seed("crow-gone"));
-    const closed: string[] = [];
-    syncChatTabs(["hidden", "help"], "promoted", false, (tab) => closed.push(tab));
-    expect(closed).toEqual(["hidden"]);
-    expect(chatTabs.get("promoted")).toBe(promoted);
-    expect(chatTabs.get("hidden")).toBeUndefined();
+    const known = new Map<string, string>();
+    const discarded: string[] = [];
+    const discard = (agentId: string): void => { discarded.push(agentId); };
+    syncChatTabs(["side", "help"], [], known, discard);
+    expect(chatTabs.get("side")).toBe(side);
     expect(chatTabs.get("help")).toBe(help);
     expect(chatTabs.get("gone")).toBeUndefined();
-    expect(hidden?.pane).not.toBe(promoted?.pane);
-    syncChatTabs(["promoted", "help"], undefined, true, () => { throw new Error("unexpected close"); });
-    expect(chatTabs.get("promoted")).toBe(promoted);
+    expect(discarded).toEqual([]);
+    syncChatTabs(["help"], [], known, discard);
+    expect(chatTabs.get("side")).toBeUndefined();
+    expect(discarded).toEqual(["crow-side"]);
 });
 
-test("cleanup does not drop a replacement installed during close", () => {
-    chatTabs.add("side", seed("crow-old", "sidekick"));
-    syncChatTabs(["side"], undefined, false, (tab) => {
-        chatTabs.drop([tab]);
-        chatTabs.add(tab, seed("crow-new", "help"));
-    });
-    expect(chatTabs.get("side")?.agentId).toBe("crow-new");
+test("@core a side chat is deleted when its entry went before the tab's close was seen", () => {
+    chatTabs.add("side", seed("crow-side", "sidekick"));
+    const known = new Map<string, string>();
+    const discarded: string[] = [];
+    syncChatTabs([], ["side"], known, (agentId) => discarded.push(agentId));
+    chatTabs.drop(["side"]);
+    syncChatTabs([], [], known, (agentId) => discarded.push(agentId));
+    expect(discarded).toEqual(["crow-side"]);
 });

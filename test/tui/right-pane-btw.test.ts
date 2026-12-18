@@ -4,13 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestRenderer } from "@opentui/core/testing";
 import { TuiHostedSidebarAgent } from "../../clients/tui/hosted-sidebar-agent.ts";
-import { confirmAndCloseBtw, updateRightPaneChatTitle } from "../../clients/tui/main/right-pane.ts";
+import { confirmAndCloseBtw, restoreRightPane, updateRightPaneChatTitle } from "../../clients/tui/main/right-pane.ts";
 import type { TuiRuntime } from "../../clients/tui/main/runtime.ts";
 import { loadTuiRightPaneLayout, restoreTuiRightPaneState, saveTuiRightPaneLayout, snapshotTuiRightPane } from "../../clients/tui/right-pane-persistence.ts";
 import { TuiRightPaneState } from "../../clients/tui/right-pane-state.ts";
 import { createTuiRightPaneTabs } from "../../clients/tui/right-pane-tabs.ts";
 import { FALLBACK_TUI_THEME } from "../../clients/tui/theme.ts";
 import { INCLUDED_SIDEBAR_CHAT } from "../../src/extensions/included-sidebar-chat.ts";
+import { AgentAttachError } from "../../src/host/attached-client.ts";
 
 const metadata = {
     owner: INCLUDED_SIDEBAR_CHAT.owner,
@@ -95,7 +96,7 @@ test("cancel is the default and confirming a nonselected tab closes only that id
         pendingExtensionSettings: new Map(), requestedModelChanges: new Map(),
         rightPane: new TuiRightPaneState(),
         hostedPanePersistence: { forgetPair() {} },
-        dependencies: { async closeSession(id: string) { requested.push(id); return { status: "closed", sessionRetained: true } as const; } },
+        dependencies: { async trashSession(id: string, force?: boolean) { requested.push(`${id} ${force}`); return { status: "trashed" } as const; } },
         sidebar: { content: {}, isShown: () => false, setTabs() {} },
         renderer: { requestRender() {} },
     } as unknown as TuiRuntime;
@@ -115,12 +116,37 @@ test("cancel is the default and confirming a nonselected tab closes only that id
         expect(requested).toEqual([]);
         expect(rt.rightPane.selectedId).toBe("chat:b");
         await confirmAndCloseBtw(rt, target, (async () => ({ outcome: "selected", rowId: "end", actionId: "select" })) as never);
-        expect(requested).toEqual(["a"]);
+        expect(requested).toEqual(["a true"]);
         expect(rt.rightPane.tabs.map((tab) => tab.id)).toEqual(["chat:b"]);
         expect(rt.rightPane.selectedId).toBe("chat:b");
         expect(rt.hostedSidebar.attachments.map((item) => item.pane.agentId)).toEqual(["b"]);
     } finally {
         for (const attachment of rt.hostedSidebar.attachments) attachment.pane.close();
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("@core restoring drops a side chat whose session was deleted", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "vera-btw-restore-"));
+    const rt = {
+        client: client("main"), clientGeneration: 0, rightPaneDirectory: directory,
+        rightPane: new TuiRightPaneState(),
+        hostedPanePersistence: { forgetPair() {}, loadLegacy: () => undefined },
+        dependencies: { async attachAgent() { throw new AgentAttachError("gone", "not_found"); } },
+        sidebar: { content: {}, isShown: () => false, setTabs() {}, setComposer() {}, clear() {}, close() {}, setDocumentFocused() {}, isFocused: () => false, setFocused() {}, open() {}, append() {} },
+        composer: { focus() {} },
+        sidebarEntryNodes: [], sidebarEntryNodeIds: [], state: {},
+        renderer: { requestRender() {} },
+    } as unknown as TuiRuntime;
+    rt.hostedSidebar = new TuiHostedSidebarAgent({ onUpdate() {}, onFailure() {} });
+    try {
+        const saved = new TuiRightPaneState();
+        saved.openChat("gone", "BTW", metadata);
+        saveTuiRightPaneLayout("main", snapshotTuiRightPane(saved), directory);
+        await restoreRightPane(rt);
+        expect(rt.rightPane.tabs).toEqual([]);
+        expect(loadTuiRightPaneLayout("main", directory)?.tabs ?? []).toEqual([]);
+    } finally {
         rmSync(directory, { recursive: true, force: true });
     }
 });

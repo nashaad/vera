@@ -13,6 +13,8 @@ import { CONTENT_AREAS, MAX_TABS, type ContentAreaId, type PaneTab } from "../la
 import type { CommandRegistry } from "../commands/registry.ts";
 import { ArcDraftWarning } from "./arc/ArcDraftWarning.tsx";
 import { discardArcDraft } from "./arc/draft-guard.ts";
+import { EndSidekickSheet } from "../chat/EndSidekickSheet.tsx";
+import { endingSidekick, hasTab, type EndingSidekick } from "../chat/ending.ts";
 import { arcWorkbenchNeedsWarning, removedDirtyArcTabs } from "./arc/guard-navigation.ts";
 import { writeStoredSessionRoute } from "./session-storage.ts";
 import { rightPaneAllowed, storedWorkbenchSession, type MoveToCenter, type MoveToSide, type PageVisit, type WorkbenchAction, type WorkbenchState } from "../workbench/state.ts";
@@ -66,6 +68,11 @@ function closesTab(action: WorkbenchAction): boolean {
         || (action.action.type === "closeTab" && action.action.automatic !== true));
 }
 
+// A tab the app closes because what it showed is gone; nobody is asked about it.
+function closedByApp(action: WorkbenchAction): boolean {
+    return action.type === "layout" && action.action.type === "closeTab" && action.action.automatic === true;
+}
+
 // An open or move into a full center drops a tab to make room; it is offered for reopen like a closed one.
 // Layout actions that hide a kind drop tabs too, and those are not.
 function replacesTab(action: WorkbenchAction): boolean {
@@ -85,6 +92,7 @@ export function RouterProvider({ commands, loaded, workbench, restoredSessionId,
     const rightAllowed = useRef(rightPaneAllowed(workbench));
     rightAllowed.current = rightPaneAllowed(workbench);
     const [pending, setPending] = useState<WorkbenchAction | undefined>();
+    const [ending, setEnding] = useState<EndingSidekick & { readonly action: WorkbenchAction }>();
     const [closedTabs] = useState(() => new ClosedTabs());
     const reopening = useRef(false);
     const reopenQueue = useRef<ContentAreaId[]>([]);
@@ -98,6 +106,19 @@ export function RouterProvider({ commands, loaded, workbench, restoredSessionId,
         if (closesTab(action) || replacesTab(action)) closedTabs.record(getWorkbench(), proposeWorkbench(action));
         dispatchWorkbench(action);
     }, [closedTabs, dispatchWorkbench, getWorkbench, proposeWorkbench]);
+    // Closing a side chat deletes it, so the action that would close one waits for an answer.
+    const applyOrAsk = useCallback((action: WorkbenchAction) => {
+        const sidekick = closedByApp(action) ? undefined : endingSidekick(getWorkbench(), proposeWorkbench(action));
+        if (sidekick === undefined) {
+            apply(action);
+            return;
+        }
+        // "The active tab" can change before the answer, so hold on to the tab itself.
+        const held: WorkbenchAction = action.type === "layout" && action.action.type === "closeActiveTab"
+            ? { type: "layout", action: { type: "closeTab", tab: sidekick.tab } }
+            : action;
+        setEnding({ ...sidekick, action: held });
+    }, [apply, getWorkbench, proposeWorkbench]);
     const request = useCallback((action: WorkbenchAction) => {
         const proposed = proposeWorkbench(action);
         const current = getWorkbench();
@@ -106,8 +127,8 @@ export function RouterProvider({ commands, loaded, workbench, restoredSessionId,
             setPending(action);
             return;
         }
-        apply(action);
-    }, [apply, getWorkbench, proposeWorkbench]);
+        applyOrAsk(action);
+    }, [applyOrAsk, getWorkbench, proposeWorkbench]);
     const navigate = useCallback((action: RouterAction) => request({ type: "router", action }), [request]);
     const guardedLayout = useCallback((action: LayoutAction) => request({ type: "layout", action }), [request]);
     const moveContent = useCallback((action: MoveToCenter | MoveToSide) => request(action), [request]);
@@ -228,7 +249,11 @@ export function RouterProvider({ commands, loaded, workbench, restoredSessionId,
             const removed = removedDirtyArcTabs(current, proposed);
             if (removed.size > 0 && !discardArcDraft(removed)) return;
             setPending(undefined);
-            apply(pending);
+            applyOrAsk(pending);
+        }} />}
+        {ending === undefined || !hasTab(workbench, ending.tab) ? null : <EndSidekickSheet title={ending.title} onCancel={() => setEnding(undefined)} onConfirm={() => {
+            setEnding(undefined);
+            apply(ending.action);
         }} />}
     </RouterContext.Provider>;
 }

@@ -523,7 +523,7 @@ Escape closes only the dialog on top.
 A confirmation opens with one of its buttons focused, so Enter answers it. That
 button confirms, except in these, where it is `Cancel` or `Keep editing`:
 quitting or closing a session with background commands, an unsaved Arc draft,
-a message edit, Free up space and Offer Full access.
+a message edit, ending a BTW chat, Free up space and Offer Full access.
 
 - Choose Agent, in the View menu, lists the agents the open session can run as,
   with the current one checked. A click or its number key switches the session
@@ -1537,7 +1537,7 @@ and it sees the conversation so far.
 - `/btw <question>` opens the sidekick, or shows the tab it already has, and
   sends the question there. Nothing is added to the main conversation.
 - `/btw` alone opens or shows the tab and sends nothing.
-- `/btw close` closes the tab.
+- `/btw close` asks to close the tab.
 - A second `/btw <question>` on a session that has a sidekick brings it up to
   date with the main conversation first, and sends in the same tab. While the
   main conversation is running, the notice says `BTW context can sync only
@@ -1550,19 +1550,19 @@ and it sees the conversation so far.
 - When the sidekick cannot be opened or brought up to date, a notice gives the
   reason and the line returns to the box.
 
-A sidekick lives only as long as its tab. Closing the tab, or hiding the right
-pane, ends the sidekick, and the next `/btw` opens a new one; this differs from the
-terminal, where `/btw close` leaves the sidekick running and the next `/btw`
-reuses it. The terminal also catches the sidekick up on every message to the main
-conversation, and the desktop does so only when `/btw` sends a question. A
-sidekick tab is titled `Btw`.
+A sidekick lasts as long as its tab, including while the right pane is hidden
+and across restarts. Closing the tab, by any route, first asks `End this BTW
+chat?`. `Cancel`, which has focus, keeps the tab and the chat; `End BTW chat`
+moves the transcript to the Trash, and the next `/btw` opens a new one. Vera also deletes a sidekick that no window has held
+for 10 minutes, and its tab is then removed. The terminal catches the sidekick up
+on every message to the main conversation, and the desktop does so only when
+`/btw` sends a question. A sidekick tab is titled `Btw`.
 
 Chat tabs have no shared count limit. If all sidekick slots are in use, `/btw`
 asks for a side chat to be closed before opening another, and returns the line to
 the composer. A conversation moved into a Chat tab returns after a restart. A Help tab returns
 once the host has confirmed the switch to the help agent; a Help tab whose switch
-has not been confirmed is not saved. A `/btw` tab is temporary and does not
-return after a restart. A tab whose chat is gone says
+has not been confirmed is not saved. A tab whose chat is gone says
 `This tab holds no chat. Open one from Help or with /btw.`
 
 `/pair` stays in the terminal. The desktop has no peer pane.

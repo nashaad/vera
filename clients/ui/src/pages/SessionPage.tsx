@@ -31,7 +31,7 @@ export function SessionPage({ route, pane = "main", contentId = route.agentId, p
 
 function SessionView({ bridge, route, pane, contentId, primary, center, visible, kind }: Required<SessionPageProps> & { readonly bridge: DesktopBridge }) {
     const rightPaneShown = useIsShown("rightPane");
-    const { missingRestoredSession } = useRouter();
+    const { missingRestoredSession, dispatchLayout } = useRouter();
     const [named, setNamed] = useState<string | undefined>();
     const confirmHelp = useCallback(() => chatTabs.confirmHelp(contentId, route.agentId), [contentId, route.agentId]);
     usePublishTabTitle(kind === "sidekick" ? route.title : named ?? route.title);
@@ -39,7 +39,9 @@ function SessionView({ bridge, route, pane, contentId, primary, center, visible,
         setNamed(state.title);
         publishActiveSession({ bridge, agentId: route.agentId, contentId, pane, ...state }, primary);
         if (primary && state.watch.failedReason === "not_found") missingRestoredSession(route.agentId);
-    }, [bridge, route.agentId, contentId, pane, primary, missingRestoredSession]);
+        // A deleted side chat has nothing to show, so its tab goes too.
+        if (kind === "sidekick" && state.watch.failedReason === "not_found") dispatchLayout({ type: "closeTab", tab: contentId, automatic: true });
+    }, [bridge, route.agentId, contentId, pane, primary, kind, missingRestoredSession, dispatchLayout]);
     useEffect(() => () => clearActiveSession(contentId), [contentId]);
 
     return (
