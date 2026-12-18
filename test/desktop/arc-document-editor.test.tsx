@@ -169,6 +169,17 @@ test("the mode switch shows Formatted pressed and toggles the editor between pre
     expect(pressedMode()).toBe("Formatted");
 });
 
+test("closing the editor and editing again opens on Formatted", async () => {
+    await act(async () => root.render(<Harness initial="Text" />));
+    await waitForEditor(container, "Task body");
+    await act(async () => { modeButton("Markdown").click(); });
+    expect(pressedMode()).toBe("Markdown");
+    await act(async () => root.render(<Harness initial="Text" editing={false} />));
+    await act(async () => root.render(<Harness initial="Text" />));
+    await waitForEditor(container, "Task body");
+    expect(pressedMode()).toBe("Formatted");
+});
+
 test("Mod-Alt-s moves the mode switch between Formatted and Markdown", async () => {
     await act(async () => root.render(<Harness initial="Plain" />));
     const view = await waitForEditor(container, "Task body");
