@@ -1,5 +1,4 @@
 import { button } from "./discovery-dom.ts";
-import { divider } from "./discovery-divider.ts";
 import type { VeraAnnexDesktopContext, VeraAnnexOpenQuery } from "../../../src/sdk/annex-page-context.ts";
 import { Discovery } from "./discovery.ts";
 import { checkReveal, NOTE_LINK_CHANNEL, NOTE_SHORTCUT_CHANNEL, NOTE_TAGS_CHANNEL, NOTE_WIDTH_CHANNEL, NotesApi, NotesApiError, type NoteLinkOpen, type NoteLinkReveal, type NoteReveal } from "./api.ts";
@@ -12,7 +11,7 @@ import { NoteTitle } from "./note-title.ts";
 import { installStyle } from "./styles.ts";
 import {
     MAX_NOTES_SESSION_CHARS, MAX_NOTE_ID_LENGTH, MAX_SESSION_TITLE_LENGTH,
-    NOTES_PLACEMENT_CHANNEL, NOTES_SELECTION_CHANNEL, NOTES_SESSION_CHANNEL,
+    NOTES_PLACEMENT_CHANNEL, NOTES_SELECTION_CHANNEL, NOTES_SESSION_CHANNEL, NOTES_SHOWN_CHANNEL,
     validNoteId, validNotesSession,
     type NotesSelectionRequest, type NotesSelectionValue,
     type NotesSessionRequest, type NotesSessionState, type NotesSessionValue,
@@ -210,6 +209,10 @@ class NotesPage {
         this.remember(this.active?.id ?? (pending?.version === this.restoreVersion ? pending.id : undefined), true);
         this.sessionChanged();
     };
+    private readonly shownAgain = (event: MessageEvent) => {
+        if (event.source !== window.parent || event.data?.channel !== NOTES_SHOWN_CHANNEL || event.data.frame !== this.frameName) return;
+        this.discovery.readSavedLayout();
+    };
     private readonly storedSelection = (event: MessageEvent) => {
         if (event.source !== window.parent || event.data?.channel !== NOTES_SELECTION_CHANNEL || event.data.frame !== this.frameName
             || event.data.kind !== "restored" || (event.data.id !== null && !validNoteId(event.data.id))) return;
@@ -299,7 +302,7 @@ class NotesPage {
         });
         strip.append(this.tabs.element, this.discovery.parts.toggle, focus);
         column.append(strip, this.editor);
-        layout.append(this.discovery.element, divider(layout, "--notes-browse-width", "Resize Discovery", 42, 22, 78), column);
+        layout.append(this.discovery.element, this.discovery.widthGrip.element, column);
         page.append(this.error, layout);
         this.root.replaceChildren(page);
     }
@@ -307,6 +310,7 @@ class NotesPage {
     start(): void {
         window.addEventListener("pagehide", this.rememberOnLeave);
         window.addEventListener("message", this.placementChanged);
+        window.addEventListener("message", this.shownAgain);
         window.addEventListener("message", this.storedSelection);
         window.addEventListener("message", this.storedSession);
         window.addEventListener("message", this.widthChanged);
@@ -416,6 +420,7 @@ class NotesPage {
         if (this.focusToggle?.getAttribute("aria-pressed") === "true") this.desktop.setFocusMode(false);
         window.removeEventListener("pagehide", this.rememberOnLeave);
         window.removeEventListener("message", this.placementChanged);
+        window.removeEventListener("message", this.shownAgain);
         window.removeEventListener("message", this.storedSelection);
         window.removeEventListener("message", this.storedSession);
         window.removeEventListener("message", this.tagsChanged);

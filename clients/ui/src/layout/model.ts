@@ -109,9 +109,18 @@ export interface ContentPaneState {
     readonly active?: string;
 }
 
+// Panes hidden for one center tab. Each flag is true when the pane was visible before and is hidden now.
+export interface RoomState {
+    readonly tab: string;
+    readonly sidebar: boolean;
+    readonly rightPane: boolean;
+}
+
 // The saved layout holds only what the person changed, plus explicit order lists.
 // Ids that are no longer registered stay in it so a re-registered view returns.
 export interface LayoutState {
+    // Temporary hiding for the center tab in `room`; never saved.
+    readonly room?: RoomState;
     readonly version: 2;
     readonly locations: Readonly<Record<LocationId, LocationState>>;
     readonly containerLocation: Readonly<Record<string, LocationId>>;

@@ -1,8 +1,10 @@
+import { DEFAULT_DISCOVERY_LAYOUT, SHARE_LIMITS, WIDTH_LIMITS } from "../discovery-layout-values.ts";
 import { sortLabels } from "../discovery-sort.ts";
 import type { NotesApi } from "./api.ts";
 import { showContextMenu, type ContextMenuItem } from "./context-menu.ts";
 import { Crumbs } from "./discovery-crumbs.ts";
-import { divider } from "./discovery-divider.ts";
+import { divider, type Divider } from "./discovery-divider.ts";
+import { DiscoveryLayoutMemory } from "./discovery-layout-memory.ts";
 import { askConfirm, askName, button, text } from "./discovery-dom.ts";
 import { FolderPage } from "./discovery-folder-page.ts";
 import { LibraryWatch } from "./library-watch.ts";
@@ -69,6 +71,11 @@ export class Discovery {
     readonly element = document.createElement("section");
     readonly newNote: HTMLButtonElement;
     readonly parts: DiscoveryParts;
+    // Sets the Discovery width in pixels, the tree-only or the tree-and-list width by view.
+    readonly widthGrip: Divider;
+    private readonly bodyGrip: Divider;
+    private readonly layoutMemory: DiscoveryLayoutMemory;
+    private shownView: string | undefined;
     private readonly heading = document.createElement("h1");
     private readonly crumbs: Crumbs;
     private readonly search: HTMLButtonElement;
@@ -96,6 +103,25 @@ export class Discovery {
         this.element.className = "notes-discovery";
         this.element.id = "notes-discovery";
         this.parts = new DiscoveryParts(layout, this.element);
+        this.layoutMemory = new DiscoveryLayoutMemory(api, error => this.actions.error(connectionError(error)));
+        this.widthGrip = divider({
+            container: layout,
+            property: "--notes-browse-width",
+            label: "Resize Discovery",
+            unit: "px",
+            initial: DEFAULT_DISCOVERY_LAYOUT.treeWidth,
+            ...WIDTH_LIMITS,
+            changed: value => this.widthChanged(value),
+        });
+        this.bodyGrip = divider({
+            container: this.body,
+            property: "--notes-nav-width",
+            label: "Resize collection tree",
+            unit: "%",
+            initial: DEFAULT_DISCOVERY_LAYOUT.treeShare,
+            ...SHARE_LIMITS,
+            changed: value => this.layoutMemory.update({ treeShare: value }),
+        });
         this.crumbs = new Crumbs(() => void this.back());
         this.newNote = button("+", () => {
             const box = this.newNote.getBoundingClientRect();
@@ -149,7 +175,6 @@ export class Discovery {
             pinMenu: pin => [{ label: "Unpin", run: () => void this.unpin(pin) }],
             rename: (row, node) => this.renameNode(row, node, () => this.treeFocus(row.id)),
             foldersChanged: () => this.actions.sessionChanged(),
-            modeChanged: folders => this.parts.setSortOnTree(folders),
             home: () => this.actions.home(),
             drop: (items, folder) => { void this.dropItems(items, folder); },
             remove: row => void this.deleteRows(this.tree.selection(row.id) ?? [row]),
@@ -161,22 +186,21 @@ export class Discovery {
                 this.tree.restoreFolders(this.restoreExpansion.expanded, this.restoreExpansion.collapsed);
                 void this.tree.render();
             }
+            this.showLayout(treeOnly);
         };
         this.parts.onChoose = view => {
+            this.layoutMemory.touch();
+            this.shownView = view;
             void this.api.setNotesView(view).catch((error: unknown) => this.actions.error(connectionError(error)));
         };
-        // The server holds the choice and its default. The app's Settings page changes it while this one is hidden.
-        const readView = (): void => void this.api.notesView().then(view => {
-            if (view !== undefined && view !== shown && !this.stopped) this.parts.setView(shown = view);
-        }, () => {});
-        let shown: string | undefined;
-        readView();
-        if (typeof IntersectionObserver === "function") {
-            new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) readView(); }).observe(this.element);
-        }
+        this.parts.onPart = (part, shown) => {
+            this.layoutMemory.update(part === "tree" ? { showTree: shown } : { showList: shown });
+        };
+        this.parts.onArrange = arrange => this.layoutMemory.update({ arrange });
+        this.readSavedLayout();
         this.watch = new LibraryWatch(api, this.element, () => this.libraryChanged());
         this.body.className = "notes-branchbody";
-        this.body.append(this.tree.element, divider(this.body, "--notes-nav-width", "Resize collection tree", 45, 18, 65), this.list.element);
+        this.body.append(this.tree.element, this.bodyGrip.element, this.list.element);
         this.element.append(head, this.body, this.list.paging);
     }
 
@@ -191,6 +215,36 @@ export class Discovery {
         this.watch.stop();
         this.tree.stop();
         this.parts.stop();
+        this.layoutMemory.stop();
+    }
+
+    // The server holds the view, the layout and their defaults. Another Notes pane or the app's Settings page can change them while this one is hidden.
+    readSavedLayout(): void {
+        const since = this.layoutMemory.version;
+        const view = this.api.notesView().catch(() => undefined);
+        const layout = this.api.discoveryLayout().catch(() => undefined);
+        void Promise.all([view, layout]).then(([savedView, savedLayout]) => {
+            if (this.stopped || this.layoutMemory.changedSince(since)) return;
+            if (savedLayout !== undefined) this.layoutMemory.adopt(savedLayout);
+            if (savedView !== undefined && savedView !== this.shownView) {
+                this.shownView = savedView;
+                this.parts.setView(savedView);
+            }
+            this.showLayout(this.element.classList.contains("tree-only"));
+        });
+    }
+
+    // Puts the saved width, tree share, parts and Layout on screen. A single tree keeps both parts shown.
+    private showLayout(treeOnly: boolean): void {
+        const saved = this.layoutMemory.current;
+        this.widthGrip.set(treeOnly ? saved.treeWidth : saved.splitWidth);
+        this.bodyGrip.set(saved.treeShare);
+        this.parts.showLayout(saved, treeOnly);
+    }
+
+    private widthChanged(value: number): void {
+        const width = Math.round(value);
+        this.layoutMemory.update(this.element.classList.contains("tree-only") ? { treeWidth: width } : { splitWidth: width });
     }
 
     private libraryChanged(): void {
@@ -547,7 +601,7 @@ export class Discovery {
             this.say("This saved search can no longer be read.");
             return;
         }
-        const options: Record<string, string> = { method: saved.method === "semantic" ? "semantic" : "keyword" };
+        const options: Record<string, string> = {};
         if (saved.sort) options.sort = saved.sort;
         this.openSearch(typeof saved.query === "string" ? saved.query : "", options);
     }

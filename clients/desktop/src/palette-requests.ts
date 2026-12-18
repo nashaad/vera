@@ -6,7 +6,6 @@ import type {
     NotesPinRequest,
     NotesPinResult,
     NotesPreviewResult,
-    NotesSearchMethod,
     NotesSearchNote,
     NotesSearchRequest,
     NotesSearchResult,
@@ -31,15 +30,8 @@ const ARTIFACTS_API = "x/vera.artifacts/artifacts/api/";
 const SORTS: ReadonlySet<string> = new Set([
     "relevance", "titleAsc", "titleDesc", "sizeAsc", "sizeDesc", "modifiedDesc", "modifiedAsc", "createdDesc", "createdAsc",
 ]);
-const INDEXING = "Indexing notes. Retry semantic search shortly.";
 
 type Fields = Record<string, unknown>;
-
-class AnnexRefusal extends Error {
-    constructor(message: string, readonly status: number) {
-        super(message);
-    }
-}
 
 function isFields(value: unknown): value is Fields {
     return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -49,10 +41,6 @@ function text(value: unknown, limit: number): string | undefined {
     return typeof value === "string" && value.length <= limit ? value : undefined;
 }
 
-function method(value: unknown): NotesSearchMethod | undefined {
-    return value === "keyword" || value === "semantic" ? value : undefined;
-}
-
 function sort(value: unknown): string | undefined {
     return typeof value === "string" && SORTS.has(value) ? value : undefined;
 }
@@ -60,24 +48,22 @@ function sort(value: unknown): string | undefined {
 export function notesSearchArgument(value: unknown): NotesSearchRequest | undefined {
     if (!isFields(value)) return undefined;
     const query = text(value.query, MAX_QUERY_CHARS);
-    const chosen = method(value.method);
     const order = sort(value.sort);
     const offset = value.offset;
-    if (query === undefined || chosen === undefined || order === undefined) return undefined;
+    if (query === undefined || order === undefined) return undefined;
     if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0 || offset > MAX_OFFSET) return undefined;
     const tag = value.tag === undefined ? undefined : text(value.tag, MAX_TEXT_CHARS);
     if (value.tag !== undefined && (tag === undefined || tag.length === 0)) return undefined;
-    return { query, offset, method: chosen, sort: order, ...(tag === undefined ? {} : { tag }) };
+    return { query, offset, sort: order, ...(tag === undefined ? {} : { tag }) };
 }
 
 export function notesPinArgument(value: unknown): NotesPinRequest | undefined {
     if (!isFields(value)) return undefined;
     const title = text(value.title, MAX_TEXT_CHARS)?.trim();
     const query = text(value.query, MAX_QUERY_CHARS);
-    const chosen = method(value.method);
     const order = value.sort === "" ? "" : sort(value.sort);
-    if (title === undefined || title.length === 0 || query === undefined || chosen === undefined || order === undefined) return undefined;
-    return { title, query, method: chosen, sort: order };
+    if (title === undefined || title.length === 0 || query === undefined || order === undefined) return undefined;
+    return { title, query, sort: order };
 }
 
 export function noteIdArgument(value: unknown): string | undefined {
@@ -108,9 +94,8 @@ async function postNotes(socketPath: string | undefined, route: string, body: Fi
 async function answer(response: Response, what: string): Promise<unknown> {
     const body: unknown = await response.json().catch(() => undefined);
     if (response.ok) return body;
-    if (response.status === 404) throw new AnnexRefusal(`${what} is not turned on.`, 404);
-    const error = isFields(body) && typeof body.error === "string" ? body.error.slice(0, 300) : `${what} answered ${response.status}.`;
-    throw new AnnexRefusal(error, response.status);
+    if (response.status === 404) throw new Error(`${what} is not turned on.`);
+    throw new Error(isFields(body) && typeof body.error === "string" ? body.error.slice(0, 300) : `${what} answered ${response.status}.`);
 }
 
 function failure(error: unknown, fallback: string): { readonly ok: false; readonly reason: string } {
@@ -124,7 +109,6 @@ export function notesSearchBody(request: NotesSearchRequest): Fields {
         offset: request.offset,
         descendants: false,
         field: "any",
-        method: request.method,
         sort: request.sort,
         paths: true,
         ...(request.tag === undefined ? {} : { include: [request.tag] }),
@@ -137,11 +121,8 @@ export async function searchNotes(socketPath: string | undefined, request: Notes
         const notes = isFields(body) ? parseNotes(body.notes) : undefined;
         if (!isFields(body) || notes === undefined) return { ok: false, reason: "Notes sent results this window could not read." };
         const next = body.nextOffset;
-        return { ok: true, notes, nextOffset: typeof next === "number" && Number.isSafeInteger(next) ? next : undefined, indexing: false };
+        return { ok: true, notes, nextOffset: typeof next === "number" && Number.isSafeInteger(next) ? next : undefined };
     } catch (error) {
-        if (error instanceof AnnexRefusal && error.status === 409 && error.message === INDEXING) {
-            return { ok: true, notes: [], nextOffset: undefined, indexing: true };
-        }
         return failure(error, "Notes did not answer the search.");
     }
 }
@@ -177,7 +158,7 @@ export async function previewNote(socketPath: string | undefined, id: string): P
 // Saved the way the Notes page saves a search, so its sidebar opens it.
 export async function pinNotesSearch(socketPath: string | undefined, request: NotesPinRequest): Promise<NotesPinResult> {
     try {
-        const saved = { folder: "", query: request.query, filters: {}, method: request.method, ...(request.sort === "" ? {} : { sort: request.sort }) };
+        const saved = { folder: "", query: request.query, filters: {}, ...(request.sort === "" ? {} : { sort: request.sort }) };
         await postNotes(socketPath, "library", {
             action: "pin", kind: "search", id: crypto.randomUUID(), title: request.title, value: JSON.stringify(saved),
         });

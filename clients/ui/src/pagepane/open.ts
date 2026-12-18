@@ -85,6 +85,13 @@ function centerTab(host: PageHost, path: string): string | undefined {
     return matchesPagePath(shown, path) ? tab.id : undefined;
 }
 
+// A page has its own kind of tab while that kind is shown; otherwise it uses the generic one.
+function pageTabKind(layout: ResolvedLayout, page: AnnexPage): string {
+    const kind = pageKindId(page.path);
+    const own = findContainer(layout, kind);
+    return own !== undefined && own.shown && own.location === "rightPane" ? kind : GENERIC_PAGE_KIND;
+}
+
 export function pageTabsFull(title: string): string {
     return `Close a tab to open ${title}.`;
 }
@@ -149,9 +156,7 @@ export function openListedPage(host: PageHost, page: AnnexPage, path: string, ca
         host.dispatch({ type: "activateTab", tab: reusable.id });
         return true;
     }
-    const ownKind = pageKindId(page.path);
-    const own = findContainer(host.layout, ownKind);
-    const kind = own !== undefined && own.shown && own.location === "rightPane" ? ownKind : GENERIC_PAGE_KIND;
+    const kind = pageTabKind(host.layout, page);
     const area = openArea(host, page, kind, preferredArea);
     if (area === undefined) return false;
     const id = newPageTabId();
@@ -196,8 +201,7 @@ export function openAnnexPath(host: PageHost, page: AnnexPage, path: string, pre
             return reusable.id;
         }
     }
-    const own = findContainer(host.layout, pageKindId(page.path));
-    if (own !== undefined && own.shown && own.location === "rightPane") {
+    if (pageTabKind(host.layout, page) !== GENERIC_PAGE_KIND) {
         const result = openPageTabTarget(host, page, path, preferredArea, forceArea);
         if (result.status === "full") showToast(pageTabsFull(page.label), "danger");
         return result.tab;
@@ -211,4 +215,30 @@ export function openAnnexPath(host: PageHost, page: AnnexPage, path: string, pre
     }
     showToast(pageTabsFull(page.label), "danger");
     return undefined;
+}
+
+// The page's tab in either pane, whatever it shows inside the page.
+export function pageTabFor(layout: ResolvedLayout, path: string): ResolvedTab | undefined {
+    const kind = pageKindId(path);
+    const tabs = [...layout.panes.center.tabs, ...layout.panes.rightPane.tabs];
+    return tabs.find((tab) => {
+        if (tab.container.id === kind) return true;
+        const shown = shownPath(tab);
+        return tab.item === undefined && shown !== undefined && pageFramePath(shown) === path;
+    });
+}
+
+// Shows a page in the center with the right pane closed; `hideSidebar` also closes the sidebar until the person leaves.
+export function openPageWithRoom(host: PageHost, page: AnnexPage, hideSidebar: boolean): void {
+    const existing = pageTabFor(host.layout, page.path);
+    const tab = existing?.id ?? newPageTabId();
+    if (existing === undefined) pageTabs.show(tab, page.path);
+    const container = pageTabKind(host.layout, page);
+    host.dispatch({
+        type: "openWithRoom",
+        container,
+        tab,
+        hideSidebar,
+        ...(container === GENERIC_PAGE_KIND ? { pagePath: page.path } : {}),
+    });
 }

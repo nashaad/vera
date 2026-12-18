@@ -1,6 +1,9 @@
 import { useLayoutEffect, useRef } from "react";
 
-import { NOTES_PAGE_PATH, NOTES_PLACEMENT_CHANNEL, type NotesPlacementMessage } from "../../../../extensions/notes/desktop-placement.ts";
+import {
+    NOTES_PAGE_PATH, NOTES_PLACEMENT_CHANNEL, NOTES_SHOWN_CHANNEL,
+    type NotesPlacementMessage, type NotesShownMessage,
+} from "../../../../extensions/notes/desktop-placement.ts";
 import { DISCOVER_PAGE_PATH } from "../../../../extensions/discover/placement.ts";
 import { DiscoverFrame } from "./DiscoverFrame.tsx";
 import type { AnnexPagesAnswer } from "../protocol/bridge.ts";
@@ -44,6 +47,14 @@ function RegularAnnexFrame({ annex, entry, title, round, path, visible, eligible
         const message: NotesPlacementMessage = { channel: NOTES_PLACEMENT_CHANNEL, frame: context.name, center };
         ref.current?.contentWindow?.postMessage(message, new URL(annex.url).origin);
     }, [annex.url, path, context.name, center]);
+    const wasVisible = useRef(visible);
+    useLayoutEffect(() => {
+        const shownAgain = visible && !wasVisible.current;
+        wasVisible.current = visible;
+        if (!shownAgain || path !== NOTES_PAGE_PATH) return;
+        const message: NotesShownMessage = { channel: NOTES_SHOWN_CHANNEL, frame: context.name };
+        ref.current?.contentWindow?.postMessage(message, new URL(annex.url).origin);
+    }, [annex.url, path, context.name, visible]);
     return (
         <iframe
             key={`${annex.url}${entry}:${round}`}

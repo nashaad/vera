@@ -22,22 +22,13 @@ export function NotesControls({ settings, onSettings, context, onContext, query 
         if (title.length === 0 || bridge === undefined) return;
         setNaming(false);
         setNote("Pinning...");
-        bridge.pinNotesSearch({ title, query: query.trim(), method: settings.method, sort: settings.sort }).then(
+        bridge.pinNotesSearch({ title, query: query.trim(), sort: settings.sort }).then(
             (result) => setNote(result.ok ? `Pinned “${title}” to Notes.` : result.reason),
             () => setNote("The search could not be pinned."),
         );
     };
     return (
         <div className="search-palette-notes-controls">
-            <button
-                type="button"
-                className="search-palette-chip"
-                aria-pressed={settings.method === "semantic"}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => onSettings({ ...settings, method: settings.method === "semantic" ? "keyword" : "semantic" })}
-            >
-                {settings.method === "semantic" ? "Semantic" : "Keyword"}
-            </button>
             <select aria-label="Sort notes" value={settings.sort} onChange={(event) => onSettings({ ...settings, sort: event.target.value })}>
                 {NOTES_SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>

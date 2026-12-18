@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { memberCondition } from "./discovery-members.ts";
-import { isDiscoverySort, noteOrder, type DiscoverySort } from "./discovery-sort.ts";
+import { isDiscoverySort, noteOrder, pinOrder, tagOrder, type DiscoverySort } from "./discovery-sort.ts";
 import { NotesRefusal } from "./store/refusal.ts";
 
 export function installLibrary(db: Database): void {
@@ -55,6 +55,32 @@ export function sortPreference(db: Database): DiscoverySort {
 // The tree keeps its title order when no sort is chosen, so a folder reads the same as before.
 function treeOrder(sort: DiscoverySort): string {
     return noteOrder[sort === "relevance" ? "titleAsc" : sort];
+}
+
+// Only `true` opts into the saved sort; a missing flag keeps the order the Notes home cards use.
+function sortRequested(input: Record<string, unknown>): boolean {
+    if (input.sorted === undefined) return false;
+    if (input.sorted !== true) throw invalid("Invalid sorted");
+    return true;
+}
+
+function listTags(db: Database, page: number, sorted: boolean) {
+    const order = sorted ? tagOrder[sortPreference(db)] : "tag ASC";
+    return db
+        .query(
+            `SELECT tag AS title,count(*) AS total FROM note_tags JOIN documents ON documents.id=doc WHERE documents.deleted_at IS NULL GROUP BY tag ORDER BY ${order} LIMIT 51 OFFSET ?`,
+        )
+        .all(page);
+}
+
+function listPins(db: Database, page: number, sorted: boolean) {
+    const order = sorted ? pinOrder[sortPreference(db)] : pinOrder.relevance;
+    return db
+        .query(
+            `SELECT p.id,coalesce(d.title,f.title,p.label) title,p.kind,p.value,coalesce(substr(d.text,1,126),substr(f.introduction,1,126),'') snippet FROM note_pins p LEFT JOIN documents d ON p.kind='note' AND d.id=p.id AND d.deleted_at IS NULL LEFT JOIN note_folders f ON p.kind='folder' AND f.id=p.id ORDER BY ${order} LIMIT 51 OFFSET ?`,
+        )
+        .all(page)
+        .map(pin => ({ ...(pin as Record<string, unknown>), snippet: pinSnippet(String((pin as { snippet: unknown }).snippet)) }));
 }
 
 const invalid = (message: string) => new NotesRefusal(message, 400);
@@ -217,11 +243,7 @@ export function libraryRequest(db: Database, input: Record<string, unknown>) {
             return {};
         }
         case "tags":
-            return db
-                .query(
-                    "SELECT tag AS title,count(*) AS total FROM note_tags JOIN documents ON documents.id=doc WHERE deleted_at IS NULL GROUP BY tag ORDER BY tag LIMIT 51 OFFSET ?",
-                )
-                .all(page);
+            return listTags(db, page, sortRequested(input));
         case "noteTags": {
             const id = activeNote(db, input);
             return db
@@ -244,12 +266,7 @@ export function libraryRequest(db: Database, input: Record<string, unknown>) {
             return {};
         }
         case "pins":
-            return db
-                .query(
-                    "SELECT p.id,coalesce(d.title,f.title,p.label) title,p.kind,p.value,coalesce(substr(d.text,1,126),substr(f.introduction,1,126),'') snippet FROM note_pins p LEFT JOIN documents d ON p.kind='note' AND d.id=p.id AND d.deleted_at IS NULL LEFT JOIN note_folders f ON p.kind='folder' AND f.id=p.id ORDER BY p.rowid LIMIT 51 OFFSET ?",
-                )
-                .all(page)
-                .map(pin => ({ ...(pin as Record<string, unknown>), snippet: pinSnippet(String((pin as { snippet: unknown }).snippet)) }));
+            return listPins(db, page, sortRequested(input));
         case "pin": {
             const id = text(input, "id"),
                 label = text(input, "title"),
