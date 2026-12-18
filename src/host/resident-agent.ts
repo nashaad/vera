@@ -182,6 +182,8 @@ export class ResidentAgent {
     private readonly engineFacts = new EngineUpdateFacts();
     private readonly requestIds = new PromptRequestIds();
     private readonly attachments = new Map<string, AttachmentUpdateQueue>();
+    // When the last client let go, or when the session was loaded if none has attached since.
+    private unheldAt = Date.now();
     private readonly attachmentListeners = new Set<
         (attached: boolean) => void
     >();
@@ -427,6 +429,7 @@ export class ResidentAgent {
                 attached = false;
                 this.attachments.delete(attachmentId);
                 this.attachmentTools.delete(attachmentId);
+                if (this.attachments.size === 0) this.unheldAt = Date.now();
                 this.notifyAttachmentChanged(this.attachments.size > 0);
                 this.abortImageAttachments(attachmentId);
                 outgoing.fail(new AgentDetachedError(), {
@@ -724,6 +727,7 @@ export class ResidentAgent {
             outgoing.fail(error, { discardBuffered });
         }
         this.attachments.clear();
+        this.unheldAt = Date.now();
         this.attachmentTools.clear();
         this.notifyAttachmentChanged(false);
         for (const ownerId of this.imageAttachmentTasks.keys()) {
@@ -1110,6 +1114,10 @@ export class ResidentAgent {
 
     interactiveOpened(): void {
         this.options.onSessionUsed?.();
+    }
+
+    get unheldSince(): number {
+        return this.unheldAt;
     }
 
     get attached(): boolean {

@@ -1,6 +1,7 @@
 import type { ArcProjectSummary, ArcTaskSummary, Task } from "../../../../../packages/arc/src/types.ts";
 import type { HostArcTaskSession } from "../../../../../src/host/arc-result-types.ts";
 import type { ArcProgress, ArcProjectCard, ArcSession, ArcTaskRow, ArcTodoRow } from "./types.ts";
+import { shortSessionId } from "../../../../../src/session-id.ts";
 
 function date(value: string): number {
     const timestamp = Date.parse(value);
@@ -70,7 +71,7 @@ export function mapArcProjectCard(project: ArcProjectSummary, progress?: ArcProg
 }
 
 export function mapArcSession(session: HostArcTaskSession): ArcSession {
-    return { id: session.sessionId, title: session.title ?? session.sessionId.slice(0, 8) };
+    return { id: session.sessionId, title: session.title ?? shortSessionId(session.sessionId) };
 }
 
 export function mapArcTaskDetail(task: Task): ArcTaskRow {

@@ -54,6 +54,8 @@ export interface SessionParkFacts {
     readonly idle: boolean;
     readonly starting: boolean;
     readonly updatedAt: string;
+    // A side chat is deleted, not parked, when nothing holds it open.
+    readonly sidekick?: boolean;
 }
 
 export interface CloseTicket {
@@ -74,8 +76,10 @@ export interface SessionEndpoint extends ExtensionSessionServices, PeerSessionSe
     residents(): Promise<readonly RoutedSession[]>;
     tree(id: string): Promise<readonly string[]>;
     find(id: string, reserved?: boolean): Promise<RoutedSession | undefined>;
+    /** An id for a session this worker is about to create; nothing is reserved. */
+    mintSessionId(): Promise<string>;
     create(options: Pick<CreateRegisteredAgentOptions,
-        "id" | "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title" | "projectRole" | "model" | "effort" | "unattended" | "limits">): Promise<RoutedSession>;
+        "id" | "hostMintedId" | "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title" | "projectRole" | "model" | "effort" | "unattended" | "limits">): Promise<RoutedSession>;
     resume(path: string, options?: SessionResumeOptions): Promise<RoutedSession>;
     release(id: string): Promise<readonly string[] | undefined>;
     list(): Promise<readonly RegisteredAgentSummary[]>;

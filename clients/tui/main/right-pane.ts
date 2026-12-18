@@ -2,6 +2,7 @@ import { MarkdownRenderable } from "@opentui/core";
 import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { requireIdentifiedTuiAgentClient } from "../agent-client.ts";
+import { AgentAttachError } from "../../../src/host/attached-client.ts";
 import { installTuiMarkdownLinkHandlers, openTuiLink } from "../markdown-links.ts";
 import { tuiKeyChordLabel } from "../keymap.ts";
 import { startTuiNamePrompt } from "../name-prompt.ts";
@@ -375,6 +376,10 @@ async function restoreRightPaneChat(rt: TuiRuntime, tab: TuiRightPaneChat): Prom
         updateRightPaneChatTitle(rt, next, next.sessionTitle);
     } catch (error) {
         if (!currentRestoredChat(rt, tab, client, generation)) return;
+        if (isDeletedSideChat(tab, error)) {
+            removeRightPaneTab(rt, tab);
+            return;
+        }
         tab.unavailable = (error instanceof Error ? error.message : String(error)).slice(0, 512);
     } finally {
         tab.restoring = false;
@@ -382,6 +387,10 @@ async function restoreRightPaneChat(rt: TuiRuntime, tab: TuiRightPaneChat): Prom
             showSelected(rt, rt.sidebar.isFocused());
         }
     }
+}
+
+function isDeletedSideChat(tab: TuiRightPaneChat, error: unknown): boolean {
+    return isIncludedSidebarChat(tab) && error instanceof AgentAttachError && error.reason === "not_found";
 }
 
 export async function restoreRightPane(rt: TuiRuntime): Promise<void> {
@@ -453,7 +462,7 @@ export async function confirmAndCloseBtw(
         if (tab.agentId === source.agentId) throw new Error("The primary conversation cannot be ended here");
         const result = await requestPicker(rt, {
             title: "End this BTW chat?",
-            subtitle: `${tab.title} · The transcript will be kept.`,
+            subtitle: `${tab.title} · The transcript will be moved to the Trash.`,
             selectedId: "cancel",
             rows: [{ id: "cancel", label: "Cancel" }, { id: "end", label: "End BTW chat" }],
             actions: [{ id: "select", label: "Select", keys: ["enter"] }],
@@ -461,11 +470,10 @@ export async function confirmAndCloseBtw(
         if (result.outcome !== "selected" || result.rowId !== "end" || !current()) return;
         const target = rt.hostedSidebar.attachments.find((item) => item.pane.agentId === tab.agentId);
         if (target !== undefined && blockQueueRecallDeparture(rt, [target.pane.client])) return;
-        if (rt.dependencies.closeSession === undefined) throw new Error("Reconnect to the host and try again");
-        const closed = await rt.dependencies.closeSession(tab.agentId);
+        if (rt.dependencies.trashSession === undefined) throw new Error("Reconnect to the host and try again");
+        const trashed = await rt.dependencies.trashSession(tab.agentId, true);
         if (!current()) return;
-        if (closed.status === "rejected" && closed.reason !== "not_found") throw new Error(`The host refused the request (${closed.reason}). Reconnect or wait for the chat to finish`);
-        if (closed.status === "closed" && !closed.sessionRetained) throw new Error("The host did not confirm the transcript was retained. Check your conversations.");
+        if (trashed.status === "rejected" && trashed.reason !== "not_found") throw new Error(`The host refused the request (${trashed.reason}). Reconnect and try again`);
         removeRightPaneTab(rt, tab);
     } catch (error) {
         if (!current()) return;

@@ -103,6 +103,7 @@ test("@core project rows fall back to a short id and keep live state", () => {
     expect(row.status).toBe("idle");
     expect(row.live).toBe(false);
     expect(shortProjectSessionId("short")).toBe("short");
+    expect(shortProjectSessionId("sable-delta-5e6dd43d8a1f4c2e")).toBe("sable-delta-5e6d");
 });
 
 test("@core project pages append without duplicating a project", () => {
@@ -112,11 +113,12 @@ test("@core project pages append without duplicating a project", () => {
     expect(mergeProjectSummaries([first], [first, second]).map((item) => item.id)).toEqual(["project-1", "project-2"]);
 });
 
-test("a project with no coordinator opens nothing", () => {
-    const { host, actions } = fakeHost();
-    expect(openProject(host, project({ sessions: [{ id: "thread-1", role: "thread" }] }), new Map())).toBe(false);
-    expect(actions).toEqual([]);
-    expect(projectViewState()).toBeUndefined();
+test("a project with no coordinator opens its Threads panel and no chat", () => {
+    const { host, state } = fakeHost();
+    expect(openProject(host, project({ sessions: [{ id: "thread-1", role: "thread" }] }), new Map())).toBe(true);
+    expect(chatTabs.snapshot().size).toBe(0);
+    expect(resolveLayout(state(), snapshot).locations.rightPane.visible).toBe(true);
+    expect(projectPanelState()).toMatchObject({ coordinatorId: "project-1", panel: "threads" });
 });
 
 test("opening a project puts only the coordinator chat in the center and shows Threads", () => {

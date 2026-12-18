@@ -47,9 +47,14 @@ focused. In the terminal, its tab is restored with the main conversation.
 
 The [desktop app](desktop.md#chat-tabs) offers `/btw` in a session's composer
 while `vera.btw` is on. It opens the same readonly sidekick, branched from the
-session the same way, in a Chat tab of the right pane. There, closing the tab
-or hiding the right pane ends the sidekick, and the sidekick is brought up to
-date only when `/btw` sends a question.
+session the same way, in a Chat tab of the right pane. The sidekick is brought up
+to date only when `/btw` sends a question.
+
+A btw chat lasts as long as it is open, including across restarts. Closing it
+moves its transcript to the Trash, and it leaves `/resume`. Vera also deletes a
+btw chat that no window has held for 10 minutes, counted from when the last
+window let go, the last transcript update or its load after a restart, whichever
+is latest. Its tab is then removed.
 
 Use `/pair` for a fresh peer conversation with ask permissions.
 `/pair <message>` sends a message as it opens. `/pair close` closes its pane,
@@ -89,14 +94,14 @@ closing tabs or losing their drafts and positions. Reopen the pane with `/btw`,
 the picker, or a file link. Ctrl+\ cycles split and single-pane layouts when a
 side conversation is open.
 
-Closing a durable BTW tab asks whether to end that particular chat. Cancel
-leaves it open; confirming ends its server session and keeps its transcript.
+Closing a BTW tab asks whether to end that particular chat. Cancel leaves it
+open; confirming ends its server session and moves its transcript to the Trash.
 File tabs close without this confirmation.
 
 Side conversations and file tabs reopen in their saved order with the main
-conversation. A tab that cannot reopen stays available to retry, including a
-temporary conversation that has expired. `/btw` creates a durable side
-conversation and opens and focuses it even when a file is selected.
+conversation. A tab that cannot reopen stays available to retry. A BTW tab whose
+chat has been deleted is removed. `/btw` opens and focuses a side conversation
+even when a file is selected.
 
 `@sidekick`, `@peer`, and `@vera` address the currently visible conversation;
 `@all` addresses both visible conversations.

@@ -70,7 +70,7 @@ try {
     await sheetTitle().waitFor({ timeout: 10_000 });
     if ((await sheetTitle().innerText()).trim() !== `Move ${name} to Trash?`) throw new Error("The confirmation does not name the chat");
     if (await page.getByText("The conversation and its saved images can be recovered from the system Trash.").count() !== 1) throw new Error("The confirmation does not say where the chat goes");
-    await page.getByRole("button", { name: "Move to Trash", exact: true }).click();
+    await page.keyboard.press("Enter");
     await page.waitForSelector(`.session-row[data-session="${first}"]`, { state: "detached", timeout: 20_000 });
     await page.waitForSelector('.toast-text:has-text("Moved to the Trash")', { timeout: 15_000 });
     await page.waitForSelector('main[data-page="home"]', { timeout: 10_000 });
@@ -88,7 +88,7 @@ try {
     await rowMenu(busy, "Delete Session…");
     await page.getByRole("button", { name: "Move to Trash", exact: true }).click();
     await page.getByText("The conversation is still working. Moving it to the Trash stops it first.").waitFor({ timeout: 15_000 });
-    await page.getByRole("button", { name: "Stop and move to Trash", exact: true }).click();
+    await page.keyboard.press("Enter");
     await page.waitForSelector(`.session-row[data-session="${busy}"]`, { state: "detached", timeout: 30_000 });
     await page.waitForSelector('main[data-page="home"]', { timeout: 10_000 });
     console.log("delete e2e: working session stopped and deleted");

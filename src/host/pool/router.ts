@@ -293,18 +293,18 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
     create(options: Pick<CreateRegisteredAgentOptions,
         "workspace" | "approvalMode" | "ephemeral" | "startupProfile" | "notesOffer" | "writeRoots" | "readRoots" | "agentName" | "title" | "projectRole" | "model" | "effort" | "unattended" | "limits">): Promise<RoutedSession> {
         return this.serial(async () => {
-            let id = randomUUID();
-            while (this.hostOpening.has(id) || this.owners.has(id)
-                || (await this.allResidents()).some((entry) => entry.session.id === id)) id = randomUUID();
             const available = this.workers.filter((worker) => worker.ready());
             if (available.length === 0) throw new UserFacingError("The session process is unavailable.");
             const loads = await Promise.all(available.map(async (worker) => (await worker.endpoint.residents()).length));
             const chosen = available[loads.indexOf(Math.min(...loads))]!;
+            let id = await chosen.endpoint.mintSessionId();
+            while (this.hostOpening.has(id) || this.owners.has(id)
+                || (await this.allResidents()).some((entry) => entry.session.id === id)) id = await chosen.endpoint.mintSessionId();
             this.owners.set(id, chosen.id);
             const opening = await this.beginRecoveryOpen(chosen.id, id,
                 options.ephemeral === true ? undefined : this.options.sessionPathForId?.(id));
             try {
-                const session = await chosen.endpoint.create({ ...options, id });
+                const session = await chosen.endpoint.create({ ...options, id, hostMintedId: true });
                 if (session.id !== id) throw new Error("Session worker returned a different id");
                 this.paths.set(id, session.sessionPath);
                 this.residents.set(id, chosen.id);
@@ -1326,7 +1326,10 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
             const latest = Math.max(...members.map((member) => Date.parse(member.updatedAt)).filter(Number.isFinite));
             if (Number.isFinite(latest) && now - latest >= LIVE_IDLE_WINDOW_MS) expired.push(entry.id);
         }
-        for (const id of expired) await this.close(id, "idle").catch(() => {});
+        for (const id of expired) {
+            const release = byId.get(id)?.sidekick === true ? this.trash(id) : this.close(id, "idle");
+            await release.catch(() => {});
+        }
     }
 
     async waitForImports(): Promise<void> {

@@ -59,9 +59,9 @@ function harness(options: Options = {}): Harness {
         sendSession: (pane: string, line: string) => {
             sent.push({ pane, line });
         },
-        closeSession: async (agentId: string) => {
-            unusedClosed.push(agentId);
-            return { ok: true };
+        trashSession: async (agentId: string, force?: boolean) => {
+            if (force === true) unusedClosed.push(agentId);
+            return { status: "trashed" };
         },
     } as unknown as DesktopBridge;
     const tabs: BtwTabs = {
@@ -301,6 +301,7 @@ describe("/btw in the desktop composer", () => {
         await runBtw("again", stale.context);
         const after = chatTabs.sidekickOf("replace")!;
         expect(stale.branches).toEqual(["replace"]);
+        expect(stale.unusedClosed).toEqual([before.entry.agentId]);
         expect(after.tab).toBe(before.tab);
         expect(after.entry.pane).toBe(before.entry.pane);
         expect(takePendingPrompt(after.entry.agentId)).toEqual({ text: "again", images: [] });

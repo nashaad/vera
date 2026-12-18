@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { shortenPath } from "../components/homePath.ts";
+import { useDefaultAction } from "../overlays/useDefaultAction.ts";
 import { MAX_PROJECT_FOLDERS, type ProjectFileEntry, type ProjectFileRoot } from "../protocol/projects.ts";
 import { relativeTime } from "../protocol/sessions.ts";
 import { Markdown } from "../session/Markdown.tsx";
@@ -62,6 +63,28 @@ export interface ContextPanelViewProps {
     readonly onLoadFilePage: (page: number) => void;
     readonly onOpenFile: (path: string) => void;
     readonly onOpenArtifact: (sessionId: string, name: string) => void;
+}
+
+function FolderRemoveConfirmation({ path, busy, onCancel, onConfirm }: {
+    readonly path: string;
+    readonly busy: boolean;
+    readonly onCancel: () => void;
+    readonly onConfirm: () => void;
+}) {
+    const dialog = useRef<HTMLDivElement>(null);
+    useDefaultAction(dialog);
+    return <div ref={dialog} className="project-folder-confirm" role="alertdialog" aria-label={`Remove ${shortenPath(path)}`}>
+        <p>Remove {shortenPath(path)} from this project? The project's permission to start threads
+            there is revoked now. Threads already running there are not stopped. New threads there will
+            need approval.</p>
+        <div className="project-folder-confirm-actions">
+            <button type="button" className="ghost-btn" disabled={busy} onClick={onCancel}>Cancel</button>
+            <button type="button" className="ghost-btn project-folder-confirm-remove" data-default-action disabled={busy}
+                onClick={onConfirm}>
+                {busy ? "Removing..." : "Remove"}
+            </button>
+        </div>
+    </div>;
 }
 
 // The Context tab with no store reads: instructions, folders, roots and the current file page
@@ -205,20 +228,8 @@ export function ContextPanelView(props: ContextPanelViewProps) {
                                     </button>
                                 </li>)}
                             </ul>}
-                {removing !== undefined ? <div className="project-folder-confirm" role="alertdialog"
-                    aria-label={`Remove ${shortenPath(removing)}`}>
-                    <p>Remove {shortenPath(removing)} from this project? The project's permission to start threads
-                        there is revoked now. Threads already running there are not stopped. New threads there will
-                        need approval.</p>
-                    <div className="project-folder-confirm-actions">
-                        <button type="button" className="ghost-btn" disabled={folders.busy}
-                            onClick={props.onCancelRemoveFolder}>Cancel</button>
-                        <button type="button" className="ghost-btn project-folder-confirm-remove" disabled={folders.busy}
-                            onClick={() => props.onConfirmRemoveFolder(removing)}>
-                            {folders.busy ? "Removing..." : "Remove"}
-                        </button>
-                    </div>
-                </div> : null}
+                {removing !== undefined ? <FolderRemoveConfirmation path={removing} busy={folders.busy}
+                    onCancel={props.onCancelRemoveFolder} onConfirm={() => props.onConfirmRemoveFolder(removing)} /> : null}
                 <div className="project-folder-controls">
                     <button type="button" className="ghost-btn" disabled={folders.busy || folders.folders.length >= MAX_PROJECT_FOLDERS}
                         title={folders.folders.length >= MAX_PROJECT_FOLDERS

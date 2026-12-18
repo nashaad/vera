@@ -232,6 +232,7 @@ export async function indexStoredSession(
             kind: header.delegation?.kind === "subagent"
                 ? "background"
                 : "interactive",
+            ...(metadata.identityName === undefined ? {} : { name: metadata.identityName }),
             status: "completed",
             live: false,
             archived: metadata.archived,

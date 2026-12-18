@@ -14,6 +14,7 @@ import { activeSession, sessionForPlacement, useActiveSession } from "../session
 import { requestProviderWizard } from "../pages/settings/requestedProvider.ts";
 import { discoverThemeKey } from "./discoverTheme.ts";
 import { addToChatStatus, addToChatTarget } from "./add-to-chat.ts";
+import { useDefaultAction } from "../overlays/useDefaultAction.ts";
 import "../styles/discover.css";
 
 interface Props {
@@ -34,6 +35,25 @@ interface PendingSwitch {
 }
 
 const PAGE_PATH = "x/vera.discover/discover/api/view";
+
+function DiscoverConfirmation({ label, provider, disabled, onConfirm, onDismiss }: {
+    readonly label: string;
+    readonly provider: string;
+    readonly disabled: boolean;
+    readonly onConfirm: () => void;
+    readonly onDismiss: () => void;
+}) {
+    const confirmation = useRef<HTMLDivElement>(null);
+    useDefaultAction(confirmation, !disabled);
+    return <div ref={confirmation} className="discover-confirm" role="dialog" aria-label="Confirm model switch">
+        <div className="discover-confirm-head"><span className="discover-kicker">From Discover</span><p>Use <strong>{label}</strong> in this chat?</p></div>
+        <p className="discover-confirm-detail">Runs through {provider}. Vera checked this model on this device. Your defaults and other chats stay as they are.</p>
+        <div className="discover-confirm-actions">
+            <button type="button" className="button button-primary" data-default-action disabled={disabled} onClick={onConfirm}>Use in this chat</button>
+            <button type="button" className="button" onClick={onDismiss}>Not now</button>
+        </div>
+    </div>;
+}
 
 export function DiscoverFrame({ annex, round, visible, suspended = false }: Props) {
     const frame = useRef<HTMLIFrameElement>(null);
@@ -275,14 +295,9 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
             )}
         </div>
         {error === undefined ? null : <p className="discover-error" role="alert">{error}</p>}
-        {confirm === undefined || confirmSlot === undefined ? null : createPortal(<div className="discover-confirm" role="dialog" aria-label="Confirm model switch">
-            <div className="discover-confirm-head"><span className="discover-kicker">From Discover</span><p>Use <strong>{confirm.entry.label}</strong> in this chat?</p></div>
-            <p className="discover-confirm-detail">Runs through {providerName(confirm.entry.provider)}. Vera checked this model on this device. Your defaults and other chats stay as they are.</p>
-            <div className="discover-confirm-actions">
-                <button type="button" className="button button-primary" disabled={busy || pending !== undefined} onClick={() => { void switchTo(confirm.entry, confirm.agentId); }}>Use in this chat</button>
-                <button type="button" className="button" onClick={() => { setConfirm(undefined); setStripExpanded(false); }}>Not now</button>
-            </div>
-        </div>, confirmSlot)}
+        {confirm === undefined || confirmSlot === undefined ? null : createPortal(<DiscoverConfirmation label={confirm.entry.label} provider={providerName(confirm.entry.provider)} disabled={busy || pending !== undefined}
+            onConfirm={() => { void switchTo(confirm.entry, confirm.agentId); }}
+            onDismiss={() => { setConfirm(undefined); setStripExpanded(false); }} />, confirmSlot)}
         {undo === undefined || undoSlot === undefined ? null : createPortal(<div className="discover-toast" role="status"><span>This chat now uses {undo.name}</span><button type="button" className="discover-text-button" disabled={old === undefined || busy || pending !== undefined || placedSession?.agentId !== undo.agentId} onClick={() => { if (old !== undefined) void switchTo(old, undo.agentId, undo); }}>Undo</button></div>, undoSlot)}
     </div>;
 }

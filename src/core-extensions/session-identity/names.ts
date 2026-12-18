@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 
+import { isHostMintedSessionId } from "../../session-id.ts";
+
 const ADJECTIVES = [
     "amber", "bold", "brisk", "calm", "civil", "clear", "crisp", "deft",
     "dusky", "eager", "fleet", "frosty", "gentle", "glad", "grand", "hardy",
@@ -45,7 +47,11 @@ export function parseAgentName(value: string): ParsedAgentName | null {
     };
 }
 
+/** A host-minted id: the nickname and 16 hex characters. It is its own key. */
 export function agentNameKey(value: string): string | null {
+    if (isHostMintedSessionId(value)) {
+        return value;
+    }
     const parsed = parseAgentName(value);
     return parsed === null ? null : `${parsed.slug}:${parsed.hex4}`;
 }
@@ -54,61 +60,23 @@ export function agentNameForFilename(name: string): string {
     return name.replaceAll(":", "-");
 }
 
-const PAIR_COUNT = ADJECTIVES.length * NOUNS.length;
+export function mintAgentNickname(random: (bytes: number) => Buffer = randomBytes): string {
+    const seed = random(2);
+    return `${ADJECTIVES[seed[0]! % ADJECTIVES.length]!}-${NOUNS[seed[1]! % NOUNS.length]!}`;
+}
 
 export function mintAgentName(
     isTaken: (key: string) => boolean,
     random: (bytes: number) => Buffer = randomBytes,
-    sessionId?: string,
 ): string {
-    const sessionHex = leadingHex4(sessionId);
-    if (sessionHex !== undefined) {
-        const named = mintWithFixedHex4(isTaken, random, sessionHex);
-        if (named !== undefined) {
-            return named;
-        }
-    }
     for (;;) {
         const seed = random(4);
-        const adjective = ADJECTIVES[seed[0]! % ADJECTIVES.length]!;
-        const noun = NOUNS[seed[1]! % NOUNS.length]!;
         const hex4 = ((seed[2]! << 8) | seed[3]!)
             .toString(16)
             .padStart(4, "0");
-        const name = `${adjective}-${noun}:${hex4}`;
+        const name = `${ADJECTIVES[seed[0]! % ADJECTIVES.length]!}-${NOUNS[seed[1]! % NOUNS.length]!}:${hex4}`;
         if (!isTaken(name)) {
             return name;
         }
     }
-}
-
-/** The session's own first four characters, lowercased, when they are hex. */
-function leadingHex4(sessionId: string | undefined): string | undefined {
-    const head = sessionId?.slice(0, 4).toLowerCase();
-    return head !== undefined && HEX4_PATTERN.test(head) ? head : undefined;
-}
-
-/**
- * Walks every adjective and noun pair under one fixed hex4, starting at the
- * pair the seed picks. Returns undefined when all of them are taken, so the
- * caller falls back to a random hex4 instead of looping forever.
- */
-function mintWithFixedHex4(
-    isTaken: (key: string) => boolean,
-    random: (bytes: number) => Buffer,
-    hex4: string,
-): string | undefined {
-    const seed = random(4);
-    const start = (seed[0]! % ADJECTIVES.length) * NOUNS.length
-        + (seed[1]! % NOUNS.length);
-    for (let step = 0; step < PAIR_COUNT; step += 1) {
-        const pair = (start + step) % PAIR_COUNT;
-        const adjective = ADJECTIVES[Math.floor(pair / NOUNS.length)]!;
-        const noun = NOUNS[pair % NOUNS.length]!;
-        const name = `${adjective}-${noun}:${hex4}`;
-        if (!isTaken(name)) {
-            return name;
-        }
-    }
-    return undefined;
 }

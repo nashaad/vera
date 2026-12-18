@@ -85,6 +85,8 @@ test("@core Arc source maps names, nullable dates and session title fallback", (
         .toEqual({ id: "abcdefgh-rest", title: " Crow " });
     expect(mapArcSession({ sessionId: "abcdefgh-rest", firstAt: timestamp, lastAt: timestamp, title: null }))
         .toEqual({ id: "abcdefgh-rest", title: "abcdefgh" });
+    expect(mapArcSession({ sessionId: "sable-delta-5e6dd43d8a1f4c2e", firstAt: timestamp, lastAt: timestamp, title: null }))
+        .toEqual({ id: "sable-delta-5e6dd43d8a1f4c2e", title: "sable-delta-5e6d" });
     expect(() => mapArcTaskRow({ ...summary, createdAt: "invalid" })).toThrow("invalid date");
 });
 

@@ -667,7 +667,7 @@ export interface TuiDependencies {
     readonly startupConfigWarning?: TuiConfigWarning;
     readonly sessionSwitchTimeoutMs?: number;
     readonly shutdownTimeoutMs?: number;
-    readonly trashSession?: (sessionId: string) => Promise<TrashSessionResult>;
+    readonly trashSession?: (sessionId: string, force?: boolean) => Promise<TrashSessionResult>;
     readonly renameSession?: (
         sessionId: string,
         name: string | null,
@@ -995,8 +995,8 @@ export async function startConfiguredTui(
             },
             reconnectHome: (options) => reconnectHost(options, true),
             onSessionEntered: rememberSession,
-            trashSession: async (sessionId) =>
-                trashSessionThroughHost(await pairedSocket(), sessionId),
+            trashSession: async (sessionId, force) =>
+                trashSessionThroughHost(await pairedSocket(), sessionId, force),
             renameSession: async (sessionId, name) =>
                 renameSessionThroughHost(await pairedSocket(), sessionId, name),
             importSession: async (path) =>

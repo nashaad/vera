@@ -30,6 +30,11 @@ test("@core a session with a blank name reads as its short id", () => {
     expect(artifactsTabLabel(`${ARTIFACTS}?session=abcdef1234`, [row("abcdef1234", "  ")])).toBe("abcdef12");
 });
 
+test("@core a host-minted id reads as its nickname and first four hex", () => {
+    const id = "sable-delta-5e6dd43d8a1f4c2e";
+    expect(artifactsTabLabel(`${ARTIFACTS}?session=${id}`, [row(id, "")])).toBe("sable-delta-5e6d");
+});
+
 test("@core a chat label prefers the published title, then the current name, then the saved title", () => {
     expect(chatTabLabel("Live", "Row", "Saved")).toBe("Live");
     expect(chatTabLabel(undefined, "Row", "Saved")).toBe("Row");

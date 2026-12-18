@@ -42,6 +42,15 @@ function session(
     };
 }
 
+test("an untitled session is labelled with its short id", () => {
+    const report = buildDashboardReport([
+        session("sable-delta-5e6dd43d8a1f4c2e", { title: undefined, live: true, status: "working" }),
+        session("0123456789abcdef", { title: undefined, live: true, status: "working" }),
+    ], { sort: "context", partial: false });
+
+    expect(report.active.map((row) => row.title).sort()).toEqual(["01234567", "sable-delta-5e6d"]);
+});
+
 test("health totals sum every loaded session's usage", () => {
     const report = buildDashboardReport([
         session("a", {}, { usage: { rows: [usageRow()] } }),

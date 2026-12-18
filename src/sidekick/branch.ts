@@ -1,10 +1,11 @@
 import type { UserMessage } from "../model/types.ts";
+import type { ModelMessage } from "../model/types.ts";
 
 // The included extension that offers the sidekick; the desktop offers /btw only while it is on.
 export const SIDEKICK_EXTENSION_ID = "vera.btw";
 export const SIDEKICK_MENTION = "sidekick";
 export const SIDEKICK_APPROVAL_MODE = "readonly";
-export const SIDEKICK_LIFETIME = "ephemeral";
+export const SIDEKICK_LIFETIME = "durable";
 
 export const SIDE_CONVERSATION_BOUNDARY = `Side conversation boundary.
 
@@ -33,6 +34,23 @@ export interface SidekickBranchOptions {
 }
 
 // How a sidekick is branched from its primary conversation, in the shape a client extension passes to `vera.agents.create`.
+// A side chat is told apart from other branches by the hidden boundary it was opened with.
+export function isSidekickTranscript(messages: readonly ModelMessage[]): boolean {
+    return messages.some((message) =>
+        message.role === "user"
+        && message.internal === true
+        && message.compactionBarrier === true
+        && message.content.some((block) => block.type === "text" && block.text === SIDE_CONVERSATION_BOUNDARY));
+}
+
+// A fork or clone of a side chat is an ordinary session, so its copy of the boundary drops the mark
+// that `isSidekickTranscript` reads.
+export function copiedToBranch(message: ModelMessage): ModelMessage {
+    if (!isSidekickTranscript([message])) return message;
+    const { compactionBarrier: _, ...copy } = message as UserMessage;
+    return copy;
+}
+
 export function sidekickBranchOptions(): SidekickBranchOptions {
     return {
         approvalMode: SIDEKICK_APPROVAL_MODE,
@@ -83,7 +101,7 @@ export type SidekickSyncOutcome =
 export type SidekickSyncDecision = "ok" | "stale" | "busy";
 
 // "stale" means the primary was rewound past the point the sidekick synced from. It can never catch up, so the
-// caller drops it and branches again; the lost side conversation is the cost of a sidekick being ephemeral.
+// caller drops it and branches again; the side conversation is lost with it.
 // "busy" means the primary is mid-turn and `ignoreBusy` was not set; the caller posts SIDEKICK_BUSY_NOTICE as a soft notice.
 export function decideSidekickSync(outcome: SidekickSyncOutcome, ignoreBusy: boolean = false): SidekickSyncDecision {
     if (outcome === "stale_cursor") return "stale";

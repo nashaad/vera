@@ -4,7 +4,7 @@ import { AttachmentStore } from "../attachments/store.ts";
 import type { ModelMessage, UserMessage } from "../model/types.ts";
 import { clearSessionMetadata } from "./session-metadata.ts";
 import { SessionStore, sessionTurnTextPart, startsSessionTurn, type SessionMessageEntry } from "./session-store.ts";
-
+import { copiedToBranch } from "../sidekick/branch.ts";
 export interface CreateSessionBranchOptions {
     readonly source: SessionStore;
     readonly destinationPath: string;
@@ -274,9 +274,10 @@ export async function createSessionBranch(
             for await (const entry of options.source.walkMessageBranch(headId)) {
                 await copySessionMessageAttachments(options.source, destination, [entry.message], copied);
                 if (entry.id === promptEntry?.id) break;
+                const message = copiedToBranch(entry.message);
                 await destination.appendMessage(options.hideInheritedMessages === true
-                    ? { ...entry.message, internal: true } as ModelMessage
-                    : entry.message);
+                    ? { ...message, internal: true } as ModelMessage
+                    : message);
             }
         }
         return {

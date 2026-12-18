@@ -244,8 +244,25 @@ remains available for retry on host restart.
 | `vera.sessions.ask(request)` | `sessions.ask` | Asks an open session's own model a side question. |
 | `vera.sessions.send(sessionId, text)` | `sessions.send` | Puts a message in an open session's inbox. |
 | `vera.sessions.show(sessionId, target)` | `sessions.show` | Asks the windows and terminals attached to a session to open one of Vera's own screens. |
+| `vera.sessions.registerIdentity(provider)` | `sessions.identity` | Names sessions. One provider is active; a second is disabled. See [Session identity](#session-identity). |
 | `vera.agents.investigate(request)` | `agents.investigate` | Runs the explorer agent read-only under an open session and returns its answer. |
 | `vera.requests.call(extensionId, name, payload?, signal?)` | `requests.call` | Calls a registered host handler in an extension. |
+
+### Session identity
+
+`vera.sessions.registerIdentity(provider)` decides how sessions are named and
+addressed. The provider has three functions:
+
+- `nickname()` returns the start of an id the host creates, such as
+  `sable-delta`: lowercase words joined by hyphens, 40 characters at most. The
+  host adds a hyphen and 16 random hex characters (`sable-delta-5e6dd43d8a1f4c2e`)
+  and the result is both the session's id and its name. If `nickname` is
+  missing or returns anything else, the host uses a UUID as the id and names the
+  session with `mint`.
+- `mint({ taken })` returns `{ name, key }` for a session whose id the caller
+  supplied. `key` is what addresses the session and is never reused;
+  `taken(key)` says whether one is already reserved.
+- `keyOf(value)` returns the key for a value shaped like a name, or `null`.
 
 Host services that use sessions work once the host has started its sessions.
 Called earlier, or after the host has shut extensions down, they reject.

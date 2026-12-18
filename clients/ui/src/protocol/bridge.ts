@@ -462,7 +462,7 @@ export interface DesktopBridge {
     branchSession(agentId: string, boundaryId: string): Promise<BranchSessionResult>;
     // Starts a new session holding a copy of the whole conversation. The result's prompt is empty.
     cloneSession(agentId: string): Promise<BranchSessionResult>;
-    // Opens the readonly sidekick the terminal's /btw opens: a hidden-boundary branch of the whole conversation that lasts only while attached.
+    // Opens the readonly sidekick the terminal's /btw opens: a hidden-boundary branch of the whole conversation that is deleted once nothing holds it open.
     openSidekick(primaryAgentId: string): Promise<OpenSidekickResult>;
     // Catches a sidekick up with its primary's finished turns.
     syncSidekick(sidekickAgentId: string): Promise<SyncSidekickResult>;

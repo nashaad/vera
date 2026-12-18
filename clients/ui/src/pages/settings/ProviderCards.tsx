@@ -5,6 +5,7 @@ import { MoreIcon } from "../../components/Icons.tsx";
 import type { DesktopBridge, ProviderStatus } from "../../protocol/bridge.ts";
 import { ProviderLogo } from "../../models/provider-icons.tsx";
 import { REFRESH_RUNNING_NOTICE, beginCatalogRefresh, clearCatalogRefresh, endCatalogRefresh, modelsRefreshedNotice, providerRefreshOwner, refreshedModelCount, registerCatalogReload, reloadCatalogPages, sameCatalogRefreshOwner, useCatalogRefresh } from "../../models/catalog-refresh.ts";
+import { useDefaultAction } from "../../overlays/useDefaultAction.ts";
 import { ContextMenu } from "../../workbench/ContextMenu.tsx";
 import { availableProviderLabel, connectedProviderLabel, customProviderHost } from "./provider-labels.ts";
 import { useSettingRow } from "./RowHighlight.tsx";
@@ -139,10 +140,12 @@ interface ProviderForgetConfirmationProps {
 }
 
 export function ProviderForgetConfirmation({ name, busy, onForget, onCancel }: ProviderForgetConfirmationProps) {
+    const confirmation = useRef<HTMLDivElement>(null);
+    useDefaultAction(confirmation, !busy);
     return (
-        <div className="provider-card-confirm">
+        <div ref={confirmation} className="provider-card-confirm">
             <span>Forget {name}? Vera removes its saved connection and what it learned about its models.</span>
-            <button type="button" className="button" disabled={busy} onClick={onForget}>Forget</button>
+            <button type="button" className="button" data-default-action disabled={busy} onClick={onForget}>Forget</button>
             <button type="button" className="button" onClick={onCancel}>Cancel</button>
         </div>
     );

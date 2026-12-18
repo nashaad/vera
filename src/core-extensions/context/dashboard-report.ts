@@ -2,6 +2,7 @@ import type {
     VeraClientSession,
     VeraClientSessionUsageRow,
 } from "../../sdk/extensions.ts";
+import { shortSessionId } from "../../session-id.ts";
 
 /**
  * The dashboard's information model.
@@ -443,5 +444,5 @@ function isActive(session: VeraClientSession): boolean {
 }
 
 function sessionTitle(session: VeraClientSession): string {
-    return session.title ?? session.id.slice(0, 8);
+    return session.title ?? shortSessionId(session.id);
 }
