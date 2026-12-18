@@ -5,6 +5,7 @@ import type { RegisteredTool } from "./types.ts";
 import type { HookToolCall } from "../sdk/hooks.ts";
 import { skillFileRefusal } from "../skills/file-check.ts";
 import { SKILL_FILENAME } from "../skills/package.ts";
+import { secretFileRefusal } from "./home-secrets.ts";
 
 export const READ_MAX_LINES = 1000;
 
@@ -45,6 +46,10 @@ export const readTool: RegisteredTool = {
         const requestedLimit = optionalInteger(input, "limit", 1);
         const limit = Math.min(requestedLimit ?? READ_MAX_LINES, READ_MAX_LINES);
         const safePath = await resolveReadPath(context.workspace, path);
+        const secretRefusal = secretFileRefusal(safePath, path);
+        if (secretRefusal !== undefined) {
+            return { kind: "output", output: secretRefusal, isError: true };
+        }
         if (basename(safePath) === SKILL_FILENAME) {
             const check = {
                 repoRoot: context.workspace,
@@ -190,6 +195,10 @@ export const writeTool: RegisteredTool = {
         return context.enqueueFileMutation(async () => {
             const target = await resolveWriteTarget(context.workspace, path);
             const safePath = target.path;
+            const secretRefusal = secretFileRefusal(safePath, path);
+            if (secretRefusal !== undefined) {
+                return { kind: "output", output: secretRefusal, isError: true };
+            }
             const previousFile = Bun.file(safePath);
             const existedBefore = await previousFile.exists();
             let previousContent = "";

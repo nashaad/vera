@@ -78,7 +78,9 @@ uses the installed annex or its page.
 
 A new instance has no stored provider credentials and copies none from
 `~/.vera`. Its first launch writes the instance's `machine/env` from the shell
-that runs `bun run dev:tui`, including every exported `*_API_KEY`. The factory
+that runs `bun run dev:tui`. That file holds only `PATH`, `LANG`, the variables
+that `{env:NAME}` references in the instance's config name, and the key
+variable of each provider the config selects or declares. The factory
 configuration uses OpenRouter, so an exported `OPENROUTER_API_KEY` is enough to
 start a conversation.
 
@@ -152,6 +154,63 @@ that are missing or empty in its inherited environment. If the shell lookup fail
 uses its inherited environment. An existing `machine/env` is not changed by this
 lookup. After creation the file is never rewritten. Edit it and restart the
 host to change what the host sees.
+
+## Secrets in tool results
+
+Vera replaces the values in the selected home's `machine/env` and its
+`auth.json` with `[redacted NAME]` in the output of every tool. This applies in
+every permission mode, including full access.
+
+- In `machine/env`, a value is secret when its variable name ends in one of
+  these words: `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PASSPHRASE`,
+  `CREDENTIAL`, `CREDENTIALS`, `PAT`, `COOKIE` or `DSN`, or ends in `APIKEY`.
+  `NAME` in the replacement is the variable name. `OPENROUTER_API_KEY` and
+  `AXIOM_TOKEN` qualify. `PATH` and `LANG` do not.
+- In `auth.json`, a string is secret when its field name contains `token`,
+  `secret`, `password`, `key`, `access`, `refresh` or `cookie`. Expiry,
+  timestamp, `id`, `type`, `url` and `endpoint` fields are not. Strings that
+  hold a JSON document are read too. `NAME` is the field path without the
+  `credentials` and `tokens` segments, such as `provider.access`.
+- A value shorter than 8 characters is never redacted.
+- The host's own environment value for a secret `machine/env` name is also
+  redacted.
+
+Redaction runs on each tool result before the result limit cuts it or saves it
+to disk, and it covers output from hooks and from background processes. Some
+output is cut earlier: long bash and skill script output, a long `grep` line, a
+long web page and the tail of a watched command. At those cuts Vera also removes
+a leftover start or end of a secret value that is at least 4 characters long.
+The same applies to the last output of a command that is still running or was
+stopped.
+
+The file tools refuse to read, write or edit `machine/env` and `auth.json`, in
+every permission mode. `grep` refuses when one is named as the path. A directory
+search leaves out the files of the selected home, of `~/.vera` and of folders
+whose name starts with `.vera`. It searches every other `machine/env`, including
+a project's own and one in a Vera home kept under another name. The refusal for `auth.json` says to run
+`vera login` to change credentials. The refusal for `machine/env` shows a shell
+command that appends a line. `read`, `write` and `edit` also refuse these files
+in another folder whose name starts with `.vera`, or that holds `runtime/` or
+`machine/auth.json`.
+
+Bash keeps the environment it would otherwise have. Vera does not remove
+secret variables from a command's environment and does not refuse a command
+that reads these files. Only the output is redacted.
+
+Redaction does not cover:
+
+- a value that a command changes before printing, such as encoded, split,
+  reversed or cut to part of its text;
+- a leftover of fewer than 4 characters at a cut, or a part of a value left in
+  the middle of output, for example when other output lands between two halves;
+- output that an extension tool cuts itself before returning it;
+- images;
+- values from other Vera homes that appear in bash output;
+- text typed or pasted into a conversation by you or by the model;
+- session logs written before this change, which are not rewritten.
+
+A value that is later changed or removed from the file stays redacted until
+the host restarts, so the old value is still replaced in output.
 
 ## Trial an update from a worktree
 

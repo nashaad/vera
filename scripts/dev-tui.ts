@@ -55,6 +55,7 @@ import { inProcessWorkerSocket } from "../src/host/pool/in-process.ts";
 import { forceStopPool, ForcePoolStartupInProgressError } from "../src/host/pool/force-stop-pool.ts";
 import { HostStartupInProgressError } from "../src/host/startup-claim.ts";
 import { hostLaunchEnvironment } from "../src/host/host-environment.ts";
+import { seedTrialHostEnvironmentFile } from "../src/host/trial-environment.ts";
 import { defaultFactoryHomePath } from "./synthesize-factory-home.ts";
 import { clientLaunchHome, shouldRestoreAfterClientSignal, stopRecordedClient, trackClient, type DevClientProcessInfo } from "./dev-tui-client.ts";
 import { restoreTerminalNow } from "../clients/tui/terminal-restore.ts";
@@ -400,6 +401,7 @@ export async function runDevTui(
     }
     const spawn = dependencies.spawnTui ?? spawnWorktreeTui;
     const env = candidateLaunchEnv(destinationHome, worktreeRoot, buildId);
+    seedTrialHostEnvironmentFile(destinationHome, env);
     if (request.pool) {
         env.VERA_DEV_INSTANCE = `${basename(worktreeRoot)} dev`;
         await (dependencies.startPoolHost ?? startPoolHost)(destinationHome, env, request.noDiscovery === true);
