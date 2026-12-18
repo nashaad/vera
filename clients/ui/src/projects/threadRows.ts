@@ -3,6 +3,7 @@ import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts"
 import type { SessionRow, SessionStatus } from "../protocol/sessions.ts";
 import type { WorkDetails } from "../state/useWorkDetails.ts";
 import type { ThreadGroupId } from "./thread-group-id.ts";
+import { shortSessionId } from "../../../../src/session-id.ts";
 
 export type { ThreadGroupId };
 
@@ -41,7 +42,7 @@ export const THREAD_GROUPS: readonly { readonly id: ThreadGroupId; readonly titl
 ];
 
 export function shortProjectSessionId(id: string): string {
-    return id.length <= 8 ? id : id.slice(0, 8);
+    return shortSessionId(id);
 }
 
 // A row read by id through get_work_rows, for a session older than the loaded session page.

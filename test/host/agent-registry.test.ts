@@ -41,6 +41,7 @@ import {
 import {
     agentNameKey,
     mintAgentName,
+    mintAgentNickname,
     parseAgentName,
 } from "../../src/core-extensions/session-identity/names.ts";
 import type { SessionIdentityProvider } from "../../src/sdk/extensions.ts";
@@ -627,6 +628,30 @@ test("agent_roster reports an empty workspace as empty", async () => {
 
         expect(JSON.parse(await toolResultText(callerSession) ?? "{}"))
             .toEqual({ self_participant_id: "caller", participants: [] });
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("agent_roster lists a host-minted peer by its id, which is also its name", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-roster-minted-"));
+    const registry = createRegistry(() => agentRosterScript(), nicknamedIdentityProvider());
+    const callerSession = join(root, "caller.jsonl");
+
+    try {
+        const caller = await registry.create({ workspace: root, sessionPath: callerSession });
+        const peer = await registry.create({ workspace: root, sessionPath: join(root, "peer.jsonl") });
+        const peerAttachment = peer.attach();
+
+        await runPrompt(caller.attach(), "who else is here");
+
+        const roster = JSON.parse(await toolResultText(callerSession) ?? "{}");
+        expect(roster.self_participant_id).toBe(caller.id);
+        expect(roster.participants).toHaveLength(1);
+        expect(roster.participants[0]).toMatchObject({ participant_id: peer.id, name: peer.id });
+        expect(registry.agentIdForArcSession(peer.id)).toBe(peer.id);
+        peerAttachment.detach();
     } finally {
         await registry.close();
         await rm(root, { recursive: true, force: true });
@@ -5128,10 +5153,14 @@ function createRegistry(
     });
 }
 
+function nicknamedIdentityProvider(): SessionIdentityProvider {
+    return { ...slugIdentityProvider(), nickname: () => mintAgentNickname() };
+}
+
 function slugIdentityProvider(): SessionIdentityProvider {
     return {
-        mint({ taken, sessionId }) {
-            const name = mintAgentName(taken, undefined, sessionId);
+        mint({ taken }) {
+            const name = mintAgentName(taken);
             return {
                 name,
                 key: agentNameKey(name)!,
@@ -5991,20 +6020,92 @@ test("every session gets a stable identity name the host can resolve", async () 
     }
 });
 
-test("a created agent's name ends with the first four characters of its id", async () => {
-    const root = await mkdtemp(join(tmpdir(), "vera-agent-name-tail-"));
+test("a host-minted id is the nickname plus 16 hex and is the session's name", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-minted-id-"));
+    const registry = createRegistry(() => readMarkerScript(), nicknamedIdentityProvider());
+
+    try {
+        const agent = await registry.create({
+            workspace: root,
+            sessionPath: join(root, "minted.jsonl"),
+        });
+        expect(agent.id).toMatch(/^[a-z]+-[a-z]+-[0-9a-f]{16}$/);
+        expect(registry.arcNameOf(agent.id)).toBe(agent.id);
+        expect(registry.agentIdForArcSession(agent.id)).toBe(agent.id);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("host-minted ids are different for each session", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-minted-ids-"));
+    const registry = createRegistry(() => readMarkerScript(), nicknamedIdentityProvider());
+
+    try {
+        const first = await registry.create({ workspace: root, sessionPath: join(root, "a.jsonl") });
+        const second = await registry.create({ workspace: root, sessionPath: join(root, "b.jsonl") });
+        expect(first.id).not.toBe(second.id);
+        expect(registry.hostMintedIds.size).toBe(0);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a nickname that is not id-safe makes the host mint a UUID id and name it with mint", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-unsafe-nickname-"));
     const registry = createRegistry(
         () => readMarkerScript(),
-        slugIdentityProvider(),
+        { ...slugIdentityProvider(), nickname: () => "bad:nick name" },
     );
+
+    try {
+        const agent = await registry.create({ workspace: root, sessionPath: join(root, "unsafe.jsonl") });
+        expect(agent.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-/);
+        expect(registry.arcNameOf(agent.id)).toMatch(/^[a-z]+-[a-z]+:[0-9a-f]{4}$/);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a caller-supplied id is kept and gets a handle", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-supplied-id-"));
+    const registry = createRegistry(() => readMarkerScript(), nicknamedIdentityProvider());
 
     try {
         const agent = await registry.create({
             id: "fdb3c815-0000-4000-8000-000000000000",
             workspace: root,
-            sessionPath: join(root, "tail.jsonl"),
+            sessionPath: join(root, "supplied.jsonl"),
         });
-        expect(registry.arcNameOf(agent.id)).toMatch(/:fdb3$/);
+        expect(agent.id).toBe("fdb3c815-0000-4000-8000-000000000000");
+        expect(registry.arcNameOf(agent.id)).toMatch(/^[a-z]+-[a-z]+:[0-9a-f]{4}$/);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a branch of a host-minted session gets its own id and name", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-branch-minted-"));
+    const registry = createRegistry(() => readMarkerScript(), nicknamedIdentityProvider());
+
+    try {
+        const source = await registry.create({ workspace: root, sessionPath: join(root, "source.jsonl") });
+        await runPrompt(source.attach(), "first prompt");
+        const branch = await registry.branch({
+            sourceId: source.id,
+            position: "at",
+            sessionPath: join(root, "branch.jsonl"),
+        });
+        expect(branch?.agent.id).toMatch(/^[a-z]+-[a-z]+-[0-9a-f]{16}$/);
+        expect(branch?.agent.id).not.toBe(source.id);
+        expect(registry.arcNameOf(branch!.agent.id)).toBe(branch!.agent.id);
+        expect(registry.arcNameOf(source.id)).toBe(source.id);
+        const stored = await SessionStore.open(join(root, "branch.jsonl"));
+        expect(stored.identity()?.name).toBe(branch!.agent.id);
     } finally {
         await registry.close();
         await rm(root, { recursive: true, force: true });

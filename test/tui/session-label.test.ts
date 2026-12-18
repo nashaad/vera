@@ -23,4 +23,10 @@ describe("sessionLabel", () => {
     test("treats an empty handle as missing", () => {
         expect(sessionLabel({ handle: "", id: "fdb3aaaa-1111" })).toBe("fdb3aaaa");
     });
+
+    test("shows a host-minted id as its nickname and first four hex", () => {
+        const id = "sable-delta-5e6dd43d8a1f4c2e";
+        expect(sessionLabel({ handle: id, id })).toBe("sable-delta-5e6d");
+        expect(sessionLabel({ id })).toBe("sable-delta-5e6d");
+    });
 });

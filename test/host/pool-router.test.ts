@@ -11,6 +11,9 @@ import type { RegisteredAgentSummary } from "../../src/host/agent-registry.ts";
 import { withSessionReservation, type RestoringSessions } from "../../src/host/session-host/storage.ts";
 import { CRASH_CUT_MESSAGE, SessionStore, openSessionForRecovery, readSessionTurnState } from "../../src/store/session-store.ts";
 import { sessionShardIndex } from "../../src/host/shard.ts";
+import { AgentRegistry } from "../../src/host/agent-registry.ts";
+import { agentNameKey, mintAgentName, mintAgentNickname } from "../../src/core-extensions/session-identity/names.ts";
+import { FauxAdapter } from "../support/faux-adapter.ts";
 
 function deferred() {
     let resolve!: () => void;
@@ -49,6 +52,7 @@ function endpoint(sessions: Map<string, RoutedSession>): SessionEndpoint {
         residents: async () => [...sessions.values()],
         tree: async (id) => sessions.has(id) ? [id] : [],
         find: async (id) => sessions.get(id),
+        mintSessionId: async () => crypto.randomUUID(),
         create: async () => { throw new Error("unused"); },
         resume: async () => { throw new Error("unused"); },
         release: async () => [],
@@ -1420,4 +1424,75 @@ test("project context requests route each session to its owner", async () => {
         "host:page:coordinator:null:Project",
         "host:apply:coordinator",
     ]);
+});
+
+function registryWorker(root: string, mints: string[] = []): { endpoint: SessionEndpoint; registry: AgentRegistry } {
+    const registry = new AgentRegistry({
+        createAdapter: () => new FauxAdapter([]),
+        model: "faux/test",
+        approvalMode: "auto",
+        sessionPathForId: (id) => join(root, `${id}.jsonl`),
+        sessionIdentity: {
+            mint: ({ taken }) => {
+                const name = mintAgentName(taken);
+                return { name, key: agentNameKey(name)! };
+            },
+            nickname: () => mintAgentNickname(),
+            keyOf: agentNameKey,
+        },
+    });
+    const worker = endpoint(new Map());
+    worker.mintSessionId = async () => mints.shift() ?? registry.mintSessionId();
+    worker.residents = async () => [];
+    worker.create = async (options) => {
+        const agent = await registry.create(options);
+        return { id: agent.id, workspace: options.workspace ?? root, sessionPath: join(root, `${agent.id}.jsonl`) };
+    };
+    return { endpoint: worker, registry };
+}
+
+test("a routed create gets a host-minted id that is also the session name", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-routed-id-"));
+    const { endpoint: worker, registry } = registryWorker(root);
+    const router = new HostRouter({ host: endpoint(new Map()), worker, hostSocket: "/host.sock", workerSocket: "/w0.sock", buildId: "test" });
+    try {
+        const session = await router.create({ workspace: root });
+        expect(session.id).toMatch(/^[a-z]+-[a-z]+-[0-9a-f]{16}$/);
+        expect(registry.arcNameOf(session.id)).toBe(session.id);
+        expect(registry.hostMintedIds.size).toBe(0);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("an id the router rejects leaves no reservation and the next minted id is used", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-routed-id-"));
+    const taken = "sable-delta-0123456789abcdef";
+    const hostSessions = new Map<string, RoutedSession>([[taken, { id: taken, workspace: root, sessionPath: join(root, "x.jsonl") }]]);
+    const { endpoint: worker, registry } = registryWorker(root, [taken]);
+    const router = new HostRouter({ host: endpoint(hostSessions), worker, hostSocket: "/host.sock", workerSocket: "/w0.sock", buildId: "test" });
+    try {
+        const first = await router.create({ workspace: root });
+        expect(first.id).not.toBe(taken);
+        expect(registry.hostMintedIds.size).toBe(0);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a create that fails leaves no reservation in the worker", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-routed-id-"));
+    const { endpoint: worker, registry } = registryWorker(root);
+    const router = new HostRouter({ host: endpoint(new Map()), worker, hostSocket: "/host.sock", workerSocket: "/w0.sock", buildId: "test" });
+    try {
+        const failure = await router.create({ workspace: join(root, "missing") }).then(() => undefined, (error: unknown) => error);
+        expect(failure).toBeInstanceOf(Error);
+        expect(registry.hostMintedIds.size).toBe(0);
+        expect(registry.startingIds.size).toBe(0);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
 });

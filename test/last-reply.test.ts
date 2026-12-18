@@ -119,6 +119,20 @@ test("last reply resolves a saved UUID with no running host", async () => {
     }
 });
 
+test("last reply resolves a saved host-minted id with no running host", async () => {
+    const id = `sable-delta-${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    const path = defaultSessionPath(id);
+    await mkdir(dirname(path), { recursive: true });
+    try {
+        const store = await SessionStore.create(path, { sessionId: id, cwd: tmpdir() });
+        await store.appendMessage(assistant("offline minted"));
+        const result = await captureCli(["export", id, "--last-reply"]);
+        expect(result).toEqual({ code: 0, stdout: "offline minted", stderr: "" });
+    } finally {
+        await rm(path, { force: true });
+    }
+});
+
 test("@core last reply by path writes exact stdout in a real CLI process", async () => {
     await withSession(async ({ path, root, store }) => {
         const reply = "First line\nLast line without a newline";

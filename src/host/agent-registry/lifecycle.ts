@@ -1,5 +1,6 @@
 import { modelSelectionCleared } from "../model-catalog-settings.ts";
 import { sessionScratchPath } from "../../session-scratch.ts";
+import { hostSessionId, isHostMintedSessionId, isIdSafeNickname } from "../../session-id.ts";
 import { randomUUID } from "node:crypto";
 import { link, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -259,11 +260,12 @@ export function liveDescendantsOf(reg: AgentRegistry, id: string): readonly stri
     }
 
 export async function createWithKind(reg: AgentRegistry, options: CreateRegisteredAgentOptions, kind: RegisteredAgentKind, inherited?: InheritedAgentSettings, clientPromptRefusal?: string): Promise<ResidentAgent> {
-        const id = options.id ?? randomUUID();
+        const id = options.id ?? mintSessionId(reg);
         if (inherited?.parentId !== undefined) {
             requireNotTrashing(reg, inherited.parentId);
         }
         reg.reserveId(id);
+        markHostMinted(reg, id, options);
         let createdPath: string | undefined;
         let createdStore: SessionStore | undefined;
         let createdFolder: string | undefined;
@@ -386,6 +388,7 @@ export async function createWithKind(reg: AgentRegistry, options: CreateRegister
             throw error;
         } finally {
             reg.startingIds.delete(id);
+            reg.hostMintedIds.delete(id);
         }
     }
 
@@ -461,7 +464,7 @@ export async function branch(reg: AgentRegistry, options: BranchRegisteredAgentO
             }
             return undefined;
         }
-        const id = options.id ?? randomUUID();
+        const id = options.id ?? mintSessionId(reg);
         let createdPath: string | undefined;
         let stagingPath: string | undefined;
         let copiedFolder: string | undefined;
@@ -472,6 +475,7 @@ export async function branch(reg: AgentRegistry, options: BranchRegisteredAgentO
         try {
             reg.reserveId(id);
             reserved = true;
+            markHostMinted(reg, id, options);
             const destinationPath = options.sessionPath
                 ?? (ephemeralDirectory === undefined
                     ? undefined
@@ -581,6 +585,7 @@ export async function branch(reg: AgentRegistry, options: BranchRegisteredAgentO
             if (reserved) {
                 reg.startingIds.delete(id);
             }
+            reg.hostMintedIds.delete(id);
         }
     }
 
@@ -960,6 +965,46 @@ export function agentIdForArcSession(reg: AgentRegistry, value: string): string 
         return reg.find(value)?.id;
     }
 
+/**
+ * An id for a session the host creates: the provider's nickname and 16 random
+ * hex characters. Nothing is reserved; the session names itself with the id
+ * when it starts (see `markHostMinted`). Without a usable nickname the id is a
+ * UUID and `mint` names the session when it starts.
+ */
+export function mintSessionId(reg: AgentRegistry): string {
+        const provider = reg.options.sessionIdentity;
+        if (provider?.nickname === undefined) {
+            return randomUUID();
+        }
+        for (let attempt = 0; attempt < 1_024; attempt += 1) {
+            const nickname = provider.nickname();
+            if (typeof nickname !== "string" || !isIdSafeNickname(nickname)) {
+                return randomUUID();
+            }
+            const id = hostSessionId(nickname);
+            const key = provider.keyOf?.(id) ?? id;
+            const inUse = reg.identityKeyTaken(key)
+                || reg.agents.has(id)
+                || reg.startingIds.has(id);
+            if (!inUse) {
+                return id;
+            }
+        }
+        return randomUUID();
+    }
+
+/** True when the host chose this session's id: the caller gave none, or the host passed one it minted. */
+export function hasHostMintedId(options: { readonly id?: string; readonly hostMintedId?: boolean }): boolean {
+        return options.id === undefined || options.hostMintedId === true;
+    }
+
+/** Marks an id the host minted, so `bindSessionIdentity` names the session with it. */
+function markHostMinted(reg: AgentRegistry, id: string, options: { readonly id?: string; readonly hostMintedId?: boolean }): void {
+        if (hasHostMintedId(options)) {
+            reg.hostMintedIds.add(id);
+        }
+    }
+
 export function identityKeyTaken(reg: AgentRegistry, key: string): boolean {
         if (
             reg.identityKeyOwners.has(key)
@@ -992,7 +1037,19 @@ export async function bindSessionIdentity(reg: AgentRegistry, store: SessionStor
         if (store.agentFailure() !== undefined) {
             return undefined;
         }
+        const id = store.header.id;
         const provider = reg.options.sessionIdentity;
+        // A flagged id of the wrong shape (the provider gave no nickname) falls through to `mint`.
+        if (provider !== undefined && reg.hostMintedIds.has(id) && isHostMintedSessionId(id)) {
+            const identity = { name: id, key: provider.keyOf?.(id) ?? id };
+            if (!await reg.claimSessionIdentityKey(id, identity.key)) {
+                throw new Error(
+                    `Session identity ${identity.name} is already owned by another session`,
+                );
+            }
+            await store.appendIdentity(identity);
+            return materializeSessionIdentity(identity.name, identity.key);
+        }
         if (provider === undefined) {
             return undefined;
         }
@@ -1000,7 +1057,6 @@ export async function bindSessionIdentity(reg: AgentRegistry, store: SessionStor
         for (let attempt = 0; attempt < 1_024; attempt += 1) {
             minted = provider.mint({
                 taken: (key) => reg.identityKeyTaken(key),
-                sessionId: store.header.id,
             });
             if (!isSessionIdentity(minted)) {
                 throw new Error(

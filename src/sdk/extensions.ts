@@ -126,12 +126,19 @@ export interface SessionIdentity {
 export interface SessionIdentityMintRequest {
     /** True when the key is already reserved and must not be returned. */
     readonly taken: (key: string) => boolean;
-    /** The session being named. The default provider ends the handle with its first four characters. */
-    readonly sessionId: string;
 }
 
 export interface SessionIdentityProvider {
+    /** Names a session whose id the caller supplied. */
     mint(request: SessionIdentityMintRequest): SessionIdentity;
+    /**
+     * Prefix of an id the host mints, such as `sable-delta`. The host appends
+     * a hyphen and 16 random hex characters, and the id becomes the session's
+     * name. Lowercase words joined by hyphens, 40 characters at most; anything
+     * else makes the host mint a UUID id and call `mint` instead. Without
+     * this, host-minted ids are UUIDs.
+     */
+    nickname?(): string;
     /** Addressing key for a name-shaped value, or `null` when it is not one. */
     keyOf?(value: string): string | null;
 }

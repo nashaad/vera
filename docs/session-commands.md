@@ -231,10 +231,15 @@ close, every `vera session` command for that id exits 4.
 A closed session is not reopened: every command that takes `<agent-id>`
 exits 4 for it. Open it again with `vera` first.
 
-Wherever a command takes `<agent-id>`, the session's handle (the AGENT
-column of `vera ls`, such as `quiet-reef:7e3d`, which ends with the first four
-characters of the id), a unique start of its id or its title works too, tried
-in that order. Titles are compared by their first 80 characters, as lists show
+Wherever a command takes `<agent-id>`, the exact id, the session's handle (the
+AGENT column of `vera ls`), a unique start of its id or its title works too,
+tried in that order. A session Vera creates has an id such as
+`sable-delta-5e6dd43d8a1f4c2e`: a nickname and 16 hex characters, and that id is
+also its handle, so `sable-delta-5e6d` or just `sable-delta` finds it when
+nothing else starts the same way. A session you gave an id yourself keeps that
+id and gets a handle such as `quiet-reef:7e3d`, and sessions from earlier
+versions keep their UUID ids and handles. `/rename` changes only the title.
+Titles are compared by their first 80 characters, as lists show
 them. `vera session` and `vera close` look only at live sessions; `vera export`
 and `vera block` also find closed ones, which keep their handle, so a title
 reused after a close can match more than one there. A title that more than one session shares, as after a

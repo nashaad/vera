@@ -29,3 +29,40 @@ test("@core a closed session keeps its handle, so the handle still finds it", as
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("@core a host-minted id is the file name, the header id and the listed name", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-stored-minted-"));
+    try {
+        const id = "sable-delta-5e6dd43d8a1f4c2e";
+        const path = join(root, `${id}.jsonl`);
+        const store = await SessionStore.create(path, { sessionId: id, cwd: root });
+        await store.appendIdentity({ name: id, key: id });
+
+        const reopened = await SessionStore.open(path);
+        expect(reopened.header.id).toBe(id);
+        const rows = new Map<string, RegisteredAgentSummary>();
+        await indexStoredSession(path, rows);
+        expect(rows.get(id)).toMatchObject({ id, name: id, live: false });
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("@core the short form of a host-minted id resolves, and an old handle still does", async () => {
+    const minted = summary("sable-delta-5e6dd43d8a1f4c2e", "sable-delta-5e6dd43d8a1f4c2e");
+    const old = summary("9a1c0000-0000-4000-8000-000000000000", "quiet-brook:9a1c");
+    const agents = [minted, old];
+    const resolvedMinted = { status: "resolved" as const, id: minted.id, label: minted.id };
+
+    expect(resolveAgentIdentifier("sable-delta-5e6dd43d8a1f4c2e", agents)).toEqual(resolvedMinted);
+    expect(resolveAgentIdentifier("sable-delta-5e6d", agents)).toEqual(resolvedMinted);
+    expect(resolveAgentIdentifier("sable-delta", agents)).toEqual(resolvedMinted);
+    expect(resolveAgentIdentifier("quiet-brook:9a1c", agents))
+        .toEqual({ status: "resolved", id: old.id, label: "quiet-brook:9a1c" });
+    expect(resolveAgentIdentifier("9a1c", agents))
+        .toEqual({ status: "resolved", id: old.id, label: "quiet-brook:9a1c" });
+});
+
+function summary(id: string, name: string): RegisteredAgentSummary {
+    return { id, name, live: false } as RegisteredAgentSummary;
+}

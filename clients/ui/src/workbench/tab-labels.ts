@@ -6,6 +6,7 @@ import { CORE_CONTAINERS } from "../registry/core.ts";
 import { ARTIFACTS_PAGE } from "../overlays/search-open.ts";
 import { pageFramePath } from "../pagepane/resolve-request.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
+import { shortSessionId } from "../../../../src/session-id.ts";
 
 export interface ArtifactsPlace {
     readonly session?: string;
@@ -31,7 +32,7 @@ export function artifactsPlace(place: string | undefined): ArtifactsPlace | unde
 // The session's name as the sidebar shows it, or its short id when no row names it.
 export function sessionTabTitle(id: string, rows: readonly SessionRow[]): string {
     const row = rows.find((candidate) => candidate.id === id);
-    return nonBlank(row?.name) ?? id.slice(0, 8);
+    return nonBlank(row?.name) ?? shortSessionId(id);
 }
 
 // The label of an Artifacts tab: the artifact it shows, else its session's title. Undefined when the place names
