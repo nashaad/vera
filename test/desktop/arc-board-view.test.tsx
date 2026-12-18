@@ -309,9 +309,13 @@ describe("Arc board view", () => {
             saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
             Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
         }
-        Object.defineProperty(window.HTMLElement.prototype, "clientWidth", { configurable: true, get() { return 100; } });
+        // Every Window shares these prototypes, so a stub left here reaches later test files.
+        const elementPrototype = window.HTMLElement.prototype;
+        const savedElement = new Map(["clientWidth", "getBoundingClientRect", "scrollIntoView"]
+            .map((key) => [key, Object.getOwnPropertyDescriptor(elementPrototype, key)] as const));
+        Object.defineProperty(elementPrototype, "clientWidth", { configurable: true, get() { return 100; } });
         const rect = (left: number, right: number) => ({ x: left, y: 0, left, right, top: 0, bottom: 100, width: right - left, height: 100, toJSON: () => ({}) });
-        window.HTMLElement.prototype.getBoundingClientRect = function () {
+        elementPrototype.getBoundingClientRect = function () {
             const element = this as unknown as HTMLElement;
             if (element.classList.contains("arc-board")) return rect(0, 100);
             if (element.classList.contains("arc-group")) {
@@ -321,7 +325,7 @@ describe("Arc board view", () => {
             }
             return rect(0, 100);
         };
-        window.HTMLElement.prototype.scrollIntoView = function () {
+        elementPrototype.scrollIntoView = function () {
             const group = (this as unknown as HTMLElement).closest(".arc-group")!;
             const board = group.parentElement!;
             const target = Array.from(board.children).indexOf(group) * 100;
@@ -402,6 +406,10 @@ describe("Arc board view", () => {
             for (const [key, descriptor] of saved) {
                 if (descriptor) Object.defineProperty(globalThis, key, descriptor);
                 else Reflect.deleteProperty(globalThis, key);
+            }
+            for (const [key, descriptor] of savedElement) {
+                if (descriptor) Object.defineProperty(elementPrototype, key, descriptor);
+                else Reflect.deleteProperty(elementPrototype, key);
             }
         }
     });
