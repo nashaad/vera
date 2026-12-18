@@ -64,6 +64,11 @@ In readonly, ask, and auto, the file tools refuse to read a file named `.env`,
 `*.pem`, or `id_rsa`. A shell command such as `cat .env` is not caught by this
 rule. Stopping a process this conversation started is always allowed.
 
+In every mode, including full access, the file tools (`read`, `write`, `edit`
+and `grep`) refuse the selected Vera home's `machine/env` and `auth.json`, and
+tool output has their secret values replaced with `[redacted NAME]`. See
+[Secrets in tool results](runtime-and-worktrees.md#secrets-in-tool-results).
+
 Shift+Tab switches the current conversation only. `/permissions <mode>`
 switches it and also makes that mode your default. For a one-shot run, pass
 `--permission-mode <mode>` to `vera -p`. With no default set, the mode is

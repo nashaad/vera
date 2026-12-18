@@ -1,3 +1,5 @@
+import { redactCutEnd, redactCutStart } from "./home-secrets.ts";
+
 
 export const BASH_CAPTURE_LIMIT_BYTES = 1024 * 1024;
 
@@ -73,8 +75,8 @@ export async function captureBounded(
     const retainedBytes = Buffer.byteLength(headText, "utf8")
         + Buffer.byteLength(tailText, "utf8");
     return {
-        text: `${headText}\n${captureMarker(label, totalBytes, retainedBytes)}\n`
-            + tailText,
+        text: `${redactCutEnd(headText)}\n${captureMarker(label, totalBytes, retainedBytes)}\n`
+            + redactCutStart(tailText),
         totalBytes,
         retainedBytes,
         truncated: true,

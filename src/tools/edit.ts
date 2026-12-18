@@ -1,4 +1,5 @@
 import { resolveReadPath } from "./files.ts";
+import { secretFileRefusal } from "./home-secrets.ts";
 import type { ToolRuntime } from "./runtime.ts";
 import type { RegisteredTool, ToolExecutionResult } from "./types.ts";
 
@@ -58,6 +59,10 @@ async function editFileInWorkspace(
 ): Promise<ToolExecutionResult> {
     return runtime.enqueueFileMutation(async () => {
         const path = await resolveReadPath(runtime.workspace, requestedPath);
+        const refusal = secretFileRefusal(path, requestedPath);
+        if (refusal !== undefined) {
+            return { kind: "output", output: refusal, isError: true };
+        }
         const originalContent = await Bun.file(path).text();
         runtime.assertFreshFileSnapshot(path, originalContent, requestedPath);
         await runtime.stashPreimage(path, originalContent);

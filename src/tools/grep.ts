@@ -1,5 +1,6 @@
 import type { RegisteredTool, ToolOutput } from "./types.ts";
 import { resolveReadPath } from "./files.ts";
+import { redactCutEnd, secretFileRefusal, secretSearchGlobs } from "./home-secrets.ts";
 import { waitForReadPath } from "./read-path-wait.ts";
 import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import { findRipgrep } from "./ripgrep-binary.ts";
@@ -78,6 +79,8 @@ export const grepTool: RegisteredTool = {
         }
         if (resolved.kind === "timeout") return searchTimeout();
         const targetPath = resolved.path;
+        const refusal = secretFileRefusal(targetPath, requestedPath);
+        if (refusal !== undefined) return { kind: "output", output: refusal, isError: true };
         const remainingForSkips = SEARCH_TIMEOUT_MS - (performance.now() - startedAt);
         if (remainingForSkips <= 0) return searchTimeout();
         const toolOptions = context.toolOptions;
@@ -126,16 +129,20 @@ export const grepTool: RegisteredTool = {
             args.push("--line-number");
             pushContextArgs(args, input);
         }
+        const excludeFlag = process.platform === "darwin" || process.platform === "win32" ? "--iglob" : "--glob";
         for (const path of skips.paths) {
-            args.push(process.platform === "darwin" || process.platform === "win32" ? "--iglob" : "--glob", ripgrepExclusion(targetPath, path));
+            args.push(excludeFlag, ripgrepExclusion(targetPath, path));
         }
+        // After the caller's glob: the later glob wins.
+        const secretGlobs = secretSearchGlobs(targetPath);
+        for (const glob of secretGlobs.globs) args.push(excludeFlag, glob);
         args.push("--", pattern, targetPath);
 
         signal.throwIfAborted();
         const remaining = SEARCH_TIMEOUT_MS - (performance.now() - startedAt);
         const result = remaining <= 0
             ? searchTimeout()
-            : await runRipgrep(args, maxResults, offset, signal, remaining, skips.paths.length === 0 ? undefined : targetPath);
+            : await runRipgrep(args, maxResults, offset, signal, remaining, skips.paths.length > 0 || secretGlobs.anchored ? targetPath : undefined);
         return { ...result, output: withSkippedFoldersNotice(result.output, skips, toolOptions.searchSkipFoldersInvalid === true) };
     },
 };
@@ -338,7 +345,7 @@ class SearchLines {
     private readonly buffer = new LineBuffer((line, long) => {
         this.total += 1;
         if (this.lines.length < this.wanted && this.retainedBytes < MAX_TOTAL_BYTES) {
-            const bounded = long ? `${line} [vera] line truncated` : line;
+            const bounded = long ? `${redactCutEnd(line)} [vera] line truncated` : line;
             this.lines.push(bounded);
             this.retainedBytes += Buffer.byteLength(bounded, "utf8") + 1;
             if (long) this.longLines += 1;
@@ -368,7 +375,7 @@ class ErrorLines {
         if (this.lines.length < MAX_ERROR_LINES && this.retainedBytes < MAX_ERROR_BYTES) {
             const remaining = MAX_ERROR_BYTES - this.retainedBytes;
             const bounded = truncateBytes(line, remaining);
-            this.lines.push(long || bounded !== line ? `${bounded} [truncated]` : bounded);
+            this.lines.push(long || bounded !== line ? `${redactCutEnd(bounded)} [truncated]` : bounded);
             this.retainedBytes += Buffer.byteLength(bounded, "utf8") + 1;
         }
     });
@@ -411,7 +418,7 @@ class ErrorDetails {
     text(): string {
         const totalLines = this.completedLines + (this.hasPartialLine ? 1 : 0);
         const omitted = omittedLines(Math.max(0, totalLines - MAX_ERROR_DETAIL_LINES));
-        const retained = this.retained.trim();
+        const retained = this.byteTruncated ? redactCutEnd(this.retained.trim()) : this.retained.trim();
         let note = [omitted, this.byteTruncated ? "(error text truncated at 8 KiB)" : ""]
             .filter(Boolean).join("\n");
         if (note.length === 0) return retained;
@@ -420,7 +427,7 @@ class ErrorDetails {
         }
         const limit = MAX_ERROR_BYTES - Buffer.byteLength(note, "utf8") - 1;
         const bounded = Buffer.byteLength(retained, "utf8") > limit
-            ? truncateBytes(retained, limit).trimEnd()
+            ? redactCutEnd(truncateBytes(retained, limit)).trimEnd()
             : retained;
         return [bounded, note].filter(Boolean).join("\n");
     }
