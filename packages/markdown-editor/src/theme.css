@@ -652,3 +652,116 @@ body .md-editor .cm-content,body article.reading{font-size:1rem;line-height:1.6;
 
 
 .notes-cell-input::selection,.md-editor .cm-content .cm-line::selection,.md-editor .cm-content .cm-line *::selection{background-color:var(--color-selection)!important;color:var(--color-base-content)}
+
+/* Insert menu: the "+" on an empty line and the menu it opens. */
+.md-editor .md-insert-plus {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  z-index: 1;
+}
+.md-editor .md-insert-plus[hidden] { display: none; }
+.md-editor .md-insert-plus::before,
+.md-editor .md-insert-plus::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 10px;
+  height: 1.5px;
+  background: currentColor;
+}
+.md-editor .md-insert-plus::after { width: 1.5px; height: 10px; }
+.md-editor .md-insert-plus:hover { background: var(--color-base-300); color: var(--color-base-content); }
+
+/* Insert menu. A host themes it by setting these on the editor wrapper. */
+.md-editor {
+  --insert-menu-bg: var(--color-base-200);
+  --insert-menu-border: var(--color-base-300);
+  --insert-menu-text: var(--color-base-content);
+  --insert-menu-muted: var(--color-muted);
+  --insert-menu-picked: var(--color-base-300);
+}
+.md-editor .md-insert-menu {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
+  width: 214px;
+  padding: 6px;
+  border: 1px solid var(--insert-menu-border);
+  border-radius: 10px;
+  background: var(--insert-menu-bg);
+  color: var(--insert-menu-text);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.33);
+  font: 14px system-ui, sans-serif;
+}
+.md-editor .md-insert-list {
+  position: relative;
+  max-height: 220px;
+  overflow: auto;
+  padding: 4px;
+}
+/* Without group tabs there is no way to jump down, so the whole list shows. */
+.md-editor .md-insert-menu:not(:has(nav)) .md-insert-list { max-height: calc(100vh - 32px); }
+.md-editor .md-insert-menu nav {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-bottom: 1px solid var(--insert-menu-border);
+}
+.md-editor .md-insert-tab {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--insert-menu-text);
+  font: 500 13px system-ui, sans-serif;
+  cursor: pointer;
+}
+.md-editor .md-insert-tab:hover { background: var(--insert-menu-picked); }
+.md-editor .md-insert-menu h4 {
+  margin: 10px 6px 4px;
+  font: 500 11px system-ui, sans-serif;
+  text-transform: uppercase;
+  color: var(--insert-menu-muted);
+}
+.md-editor .md-insert-row {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.md-editor .md-insert-row.picked { background: var(--insert-menu-picked); }
+.md-editor .md-insert-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+  padding: 4px;
+}
+.md-editor .md-insert-cell {
+  aspect-ratio: 1;
+  border: 1px solid color-mix(in srgb, var(--insert-menu-text) 22%, transparent);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.md-editor .md-insert-cell.on {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 30%, transparent);
+}
+.md-editor .md-insert-grid-label {
+  padding: 4px 6px 2px;
+  font-size: 13px;
+  color: var(--insert-menu-muted);
+}

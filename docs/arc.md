@@ -191,6 +191,8 @@ description is full."; the next edit clears the message. The field stays read on
 while a save is in progress. Outside edit mode, the description shows as formatted
 text, and clicking it starts editing.
 
+While you edit, a + button appears beside the empty line that holds the cursor. It opens an insert menu of headings, lists, a checklist, a table, a link and a code block, and choosing an item replaces the empty line, with a blank line between it and any text above or below it. Table opens a grid of up to 8 columns by 8 rows; choosing a size inserts a Markdown table with a header row and that many rows below it, and the caret goes to the first header cell. Typing while the menu is open closes it. The + button is not shown when the field is read only.
+
 ### Images
 
 Paste an image into a task, project, or epic description, or drop an image file on

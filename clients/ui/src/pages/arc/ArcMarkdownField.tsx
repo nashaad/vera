@@ -1,3 +1,4 @@
+import { arcInsertItems, insertMenu } from "@corvines/markdown-editor";
 import { MarkdownEditor } from "@corvines/markdown-editor/react";
 import { Compartment, type Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin, placeholder as placeholderText } from "@codemirror/view";
@@ -46,6 +47,7 @@ export default function ArcMarkdownField(props: ArcMarkdownFieldProps) {
         }),
         EditorView.contentAttributes.of({ "aria-label": props.inputLabel }),
         placeholderText(props.placeholder),
+        insertMenu({ items: arcInsertItems }),
         maxLengthFilter(() => latest.current.maxLength, () => latest.current.onFull()),
         imageFileHandlers(() => latest.current.onImages),
         images.of(props.sourceMode ? [] : arcImagePreview(imageLoader.current)),
