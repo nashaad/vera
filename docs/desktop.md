@@ -520,6 +520,11 @@ confirmation, such as the quit warning, and the Connect a provider dialog open
 on top instead. While one is up the palette and other sheets do not open, and
 Escape closes only the dialog on top.
 
+A confirmation opens with one of its buttons focused, so Enter answers it. That
+button confirms, except in these, where it is `Cancel` or `Keep editing`:
+quitting or closing a session with background commands, an unsaved Arc draft,
+a message edit, Free up space and Offer Full access.
+
 - Choose Agent, in the View menu, lists the agents the open session can run as,
   with the current one checked. A click or its number key switches the session
   to that agent. On New Chat it lists the agents a new session in the picked
@@ -828,7 +833,7 @@ Nine views ship with the app:
   - Close Session stops the session, and is offered only while the host runs it.
     Closing the open session returns to New Chat; closing another leaves the page
     as it is. If the session has background commands, a confirmation counts
-    them and offers `Stop and close` or `Cancel`.
+    them and offers `Stop and close` or `Cancel`, with `Cancel` focused.
   - Delete Session… is offered on every session: in a sidebar row's menu, in a
     project panel thread row's menu, and in the open chat's session menu,
     which is how a project coordinator is deleted because it has no thread

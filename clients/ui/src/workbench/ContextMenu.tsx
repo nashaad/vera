@@ -73,6 +73,8 @@ export function ContextMenu({ entries, x, y, anchorTop, align = "start", onRun, 
         const previous = document.activeElement;
         menu.focus();
         return () => {
+            const focusMovedOn = document.activeElement !== menu && document.activeElement !== document.body;
+            if (focusMovedOn) return;
             if (previous instanceof HTMLElement) previous.focus();
         };
     }, [x, y, anchorTop, align]);

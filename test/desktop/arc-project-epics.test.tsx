@@ -304,6 +304,7 @@ test("project epics page requests, progress and mutations", async () => {
         expect(form.classList.contains("arc-epic-form")).toBe(true);
         await click("Complete");
         const dialog = row.querySelector('[role="alertdialog"]')!;
+        expect(window.document.activeElement?.textContent).toBe("Confirm");
         expect(row.querySelector("form")).toBe(form);
         await act(async () => { (dialog.querySelector(".ghost-btn") as HTMLButtonElement).click(); });
         expect(window.document.activeElement?.textContent).toBe("Complete");
@@ -698,7 +699,7 @@ test("focused epic controls recover only for verified external archives", async 
             expect(pageObservers.size).toBe(0);
             await act(async () => { opener.click(); });
             await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-            expect(window.document.activeElement === opener).toBe(true);
+            expect(window.document.activeElement === (action === "Rename" ? opener : button("Confirm"))).toBe(true);
             expect(pageObservers.size).toBe(1);
             await render(false);
             await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });

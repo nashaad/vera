@@ -63,7 +63,9 @@ try {
     const title = page.getByText("Delete Crow chart?", { exact: true });
     await title.waitFor({ timeout: 10_000 });
     console.log("project delete e2e: the sheet names the project");
-    await page.getByRole("button", { name: "Delete Project", exact: true }).click();
+    const focusedIn = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80));
+    console.log(`project delete e2e: focus after the sheet opens is ${focusedIn}`);
+    await page.keyboard.press("Enter");
 
     await page.waitForSelector(`.project-row[data-project="${projectId}"]`, { state: "detached", timeout: LONG_TIMEOUT });
     await page.waitForSelector('.toast-text:has-text("Project deleted")', { timeout: LONG_TIMEOUT });
