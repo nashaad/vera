@@ -85,6 +85,30 @@ test("Escape with unsaved changes asks first and discard closes", async () => {
     }
 });
 
+test("the unsaved changes prompt focuses Save and close, and Keep editing returns to the editor", async () => {
+    const mounted = await mount();
+    const { host, window } = mounted;
+    try {
+        const content = host.querySelector<HTMLElement>(".cm-content")!;
+        await act(async () => {
+            content.textContent = "{\"a\": 1}";
+            content.dispatchEvent(new window.InputEvent("input", { bubbles: true, data: "x" }));
+            await settle();
+        });
+        await act(async () => {
+            window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            await settle();
+        });
+        expect(window.document.activeElement?.textContent).toBe("Save and close");
+        const keep = [...host.querySelectorAll("button")].find((button) => button.textContent === "Keep editing")!;
+        await act(async () => { keep.click(); await settle(); });
+        expect(host.querySelector("[data-overlay='config-file-discard']")).toBeNull();
+        expect(host.querySelector(".config-file-editor")?.contains(window.document.activeElement)).toBe(true);
+    } finally {
+        await mounted.unmount();
+    }
+});
+
 test("the examples panel lists every example and Copy puts its snippet on the clipboard", async () => {
     const written: string[] = [];
     const mounted = await mount();

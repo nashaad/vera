@@ -102,6 +102,11 @@ export function ConfigFileSheet({ onClose }: ConfigFileSheetProps) {
         return false;
     }
 
+    function keepEditing(): void {
+        setConfirming(false);
+        editor.current?.focus();
+    }
+
     // Reload discards the draft. It is only offered after a stale save or on explicit request.
     async function reload(): Promise<void> {
         if (bridge === undefined) return;
@@ -197,17 +202,18 @@ export function ConfigFileSheet({ onClose }: ConfigFileSheetProps) {
                     name="config-file-discard"
                     Icon={FileIcon}
                     title="Unsaved changes"
-                    onClose={() => setConfirming(false)}
+                    onClose={keepEditing}
                     foot={
                         <div className="config-file-foot">
-                            <button type="button" className="button" onClick={() => setConfirming(false)}>Keep editing</button>
+                            <button type="button" className="button" onClick={keepEditing}>Keep editing</button>
                             <button type="button" className="button request-danger" onClick={onClose}>Discard</button>
                             <button
                                 type="button"
                                 className="button"
+                                data-default-action
                                 onClick={() => void save().then((ok) => {
                                     if (ok) onClose();
-                                    else setConfirming(false);
+                                    else keepEditing();
                                 })}
                             >
                                 Save and close

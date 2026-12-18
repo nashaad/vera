@@ -239,6 +239,7 @@ test("@core context folder section lists paths, reveals them and confirms remova
             mounted.container.querySelector<HTMLButtonElement>(".project-folder-remove")!.click();
         });
         const dialog = mounted.container.querySelector('[role="alertdialog"]');
+        expect(mounted.window.document.activeElement).toBe(mounted.container.querySelector(".project-folder-confirm-remove"));
         expect(dialog?.textContent).toContain("is revoked now");
         expect(dialog?.textContent).toContain("are not stopped");
         expect(dialog?.textContent).toContain("need approval");

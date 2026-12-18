@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { PROJECT_CHAT_FORWARDED_SOURCE } from "../../../../src/model/forwarded-source.ts";
+import { useDefaultAction } from "../overlays/useDefaultAction.ts";
 import { BranchIcon, InfoIcon, PencilIcon, RewindArrowIcon } from "../components/Icons.tsx";
 import { BUSY_ACTION_REASON, editEnterAction, IMAGE_REWIND_REASON, messageBoundaryId } from "./message-action-rules.ts";
 import { exactWhen, formatWhen } from "./message-time.ts";
@@ -115,6 +116,7 @@ function EditConfirmDialog({ state, busy, controls }: EditConfirmDialogProps) {
 export function MessageActionDialog({ actions, busy }: { readonly actions: MessageActions; readonly busy: boolean }) {
     const { state, controls } = actions;
     const editConfirming = state?.kind === "edit" && state.stage === "confirming";
+    const dialog = useRef<HTMLDivElement>(null);
     const visible = editConfirming || (state?.kind === "rewind" && (state.stage === "confirming" || state.stage === "applying"));
     useEffect(() => {
         if (!visible) return undefined;
@@ -127,19 +129,20 @@ export function MessageActionDialog({ actions, busy }: { readonly actions: Messa
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, [visible, editConfirming, controls]);
+    useDefaultAction(dialog, visible && !editConfirming && state?.plan !== undefined);
     if (!visible || state === undefined) return null;
     if (editConfirming) return <EditConfirmDialog state={state} busy={busy} controls={controls} />;
     const waiting = state.stage === "applying";
     return (
         <div className="sheet-scrim" onClick={(event) => { if (event.target === event.currentTarget) controls.cancel(); }}>
-            <div className="sheet session-sheet" role="dialog" aria-modal="true" aria-label="Rewind to this message?">
+            <div ref={dialog} className="sheet session-sheet" role="dialog" aria-modal="true" aria-label="Rewind to this message?">
                 <div className="sheet-head"><span className="session-sheet-title">Rewind to this message?</span></div>
                 <div className="sheet-body session-sheet-body">
                     {state.plan === undefined ? null : <p className="session-sheet-text">Keeps {state.plan.keptMessageCount} {state.plan.keptMessageCount === 1 ? "message" : "messages"} and sets aside {state.plan.setAsideMessageCount} {state.plan.setAsideMessageCount === 1 ? "message" : "messages"}. The selected prompt is added to the composer; any existing draft stays. Files are not rolled back.</p>}
                     {state.error === undefined ? null : <p className="session-notice session-notice-error" role="alert">{state.error}</p>}
                     <div className="session-sheet-foot-row">
                         <button type="button" className="session-button" disabled={waiting} onClick={controls.cancel}>Cancel</button>
-                        <button type="button" className="session-button session-button-danger" disabled={waiting || busy || state.plan === undefined} onClick={controls.confirm}>{waiting ? "Working…" : "Rewind"}</button>
+                        <button type="button" className="session-button session-button-danger" data-default-action disabled={waiting || busy || state.plan === undefined} onClick={controls.confirm}>{waiting ? "Working…" : "Rewind"}</button>
                     </div>
                 </div>
             </div>

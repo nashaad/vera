@@ -38,7 +38,7 @@ test("@core close confirmation names the conversation and exposes cancel and pri
     }));
     expect(html).toContain("Close Crow&#x27;s nest?");
     expect(html).toContain("2 background commands are running in this conversation. Closing stops them.");
-    expect(html).toContain(">Cancel</button>");
+    expect(html).toContain("autofocus=\"\">Cancel</button>");
     expect(html).toContain("class=\"button-primary session-sheet-action\">Stop and close</button>");
 
     let cancelled = 0;

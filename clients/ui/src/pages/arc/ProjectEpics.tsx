@@ -11,6 +11,7 @@ import { useArcDesktop } from "./ArcDesktop.tsx";
 import { ArcPageController } from "./page-controller.ts";
 import { sameArcError, sameArcPage, useArcList, useArcPageVisibility } from "./live-controls.tsx";
 import { windowArcRequestBudget } from "./request-budget.ts";
+import { useDefaultAction } from "../../overlays/useDefaultAction.ts";
 
 export interface ProjectEpicsSource {
     listEpics(options: EpicListOptions, signal?: AbortSignal): Promise<Page<ArcEpicSummary>>;
@@ -25,6 +26,27 @@ export interface ProjectEpicsSource {
 interface EpicConfirmation {
     epic: ArcEpicSummary;
     action: "complete" | "archive" | "reopen" | "unarchive";
+}
+
+interface EpicConfirmationDialogProps {
+    desktop: boolean;
+    confirmation: EpicConfirmation;
+    disabled: boolean;
+    onConfirm: () => void;
+    onCancel: () => void;
+}
+
+function EpicConfirmationDialog({ desktop, confirmation, disabled, onConfirm, onCancel }: EpicConfirmationDialogProps) {
+    const dialog = useRef<HTMLDivElement>(null);
+    useDefaultAction(dialog);
+    const action = confirmation.action[0]!.toUpperCase() + confirmation.action.slice(1);
+    return <div ref={dialog} className={desktop ? "arc-epic-confirmation" : undefined} role="alertdialog" aria-label={`${action} ${confirmation.epic.name}`}>
+        <p>{action} {confirmation.epic.name}?</p>
+        <div className="arc-create-actions">
+            <button type="button" className="solid-btn" data-default-action disabled={disabled} onClick={onConfirm}>Confirm</button>
+            <button type="button" className="ghost-btn" disabled={disabled} onClick={onCancel}>Cancel</button>
+        </div>
+    </div>;
 }
 
 interface ProjectEpicsProps {
@@ -374,13 +396,10 @@ function VisibleProjectEpics({ project, projectName, source, visibility }: Proje
                         onClick={() => setSummaryKey(summaryKey === epic.key ? null : epic.key)}>Summary</button> : null}
                     {desktop && summaryKey === epic.key ? <EpicDescription epic={epic} source={source} refresh={() => controller.refreshNow()} /> : null}
                     {editing === epic.key ? form() : null}
-                    {confirmation?.epic.key === epic.key ? <div className={desktop ? "arc-epic-confirmation" : undefined} role="alertdialog" aria-label={`${confirmation.action[0]!.toUpperCase() + confirmation.action.slice(1)} ${confirmation.epic.name}`}>
-                        <p>{confirmation.action[0]!.toUpperCase() + confirmation.action.slice(1)} {confirmation.epic.name}?</p>
-                        <div className="arc-create-actions">
-                            <button type="button" className="solid-btn" disabled={busy || unknown} onClick={() => void mutate(() => confirmation.action === "archive" ? source.archiveEpic(confirmation.epic.key) : confirmation.action === "unarchive" ? source.unarchiveEpic(confirmation.epic.key) : source.updateEpic(confirmation.epic.key, { status: confirmation.action === "reopen" ? "in_progress" : "completed" }), confirmation)}>Confirm</button>
-                            <button type="button" className="ghost-btn" disabled={busy || unknown} onClick={cancelConfirmation}>Cancel</button>
-                        </div>
-                    </div> : null}
+                    {confirmation?.epic.key === epic.key ? <EpicConfirmationDialog
+                        desktop={desktop} confirmation={confirmation} disabled={busy || unknown}
+                        onConfirm={() => void mutate(() => confirmation.action === "archive" ? source.archiveEpic(confirmation.epic.key) : confirmation.action === "unarchive" ? source.unarchiveEpic(confirmation.epic.key) : source.updateEpic(confirmation.epic.key, { status: confirmation.action === "reopen" ? "in_progress" : "completed" }), confirmation)}
+                        onCancel={cancelConfirmation} /> : null}
                 </div>;
             })}
             {page && (state.backCount > 0 || page.nextCursor !== null) ? <div ref={pagingControls} className="arc-board-pagination">

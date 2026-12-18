@@ -32,7 +32,7 @@ export function CloseBackgroundCommandsSheet({
             prompt
             foot={(
                 <>
-                    <button type="button" className="session-button" onClick={onCancel}>Cancel</button>
+                    <button type="button" className="session-button" autoFocus onClick={onCancel}>Cancel</button>
                     <button type="button" className="button-primary session-sheet-action" onClick={onConfirm}>Stop and close</button>
                 </>
             )}
