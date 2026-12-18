@@ -620,3 +620,183 @@ test("@core bash -c with a literal offers the inner command's grant", () => {
     expectAsks("bash -c 'make test'", bash("bash"));
     expectAsks("bash -c 'git push --force'");
 });
+
+const GIT_GRANTS: readonly PermissionPredicate[] = [
+    { operation: "git.commit" },
+    { operation: "git.push" },
+    { operation: "git.fetch" },
+    { operation: "git.pull" },
+    { operation: "git.clone" },
+    { operation: "git.ls_remote" },
+    { tool: "bash", executable: "git", verb: "unknown" },
+];
+
+test("@core bash gets the read tool's answer for secret files", () => {
+    for (const command of [
+        "cat .env",
+        "cat ~/.ssh/id_rsa",
+        "cp ~/.ssh/id_rsa leak.txt",
+        "head -n 2 server.pem",
+        "grep KEY .env",
+        "cat < .env",
+        "bash -c 'cat .env'",
+        "cd src && cat .env",
+    ]) {
+        for (const mode of MODES) {
+            expect({ command, mode, behavior: decide(mode, command).behavior })
+                .toEqual({ command, mode, behavior: "deny" });
+        }
+    }
+});
+
+test("@core secret-file names that are not secrets stay readable", () => {
+    for (const command of [
+        "cat .env.example",
+        "cat ~/.ssh/id_rsa.pub",
+        "cp .env.example .env",
+        "ls .env",
+        "echo .env",
+    ]) {
+        expect({ command, behavior: decide("ask", command).behavior })
+            .not.toEqual({ command, behavior: "deny" });
+    }
+    expect(decide("ask", "cat .env.example").behavior).toBe("allow");
+});
+
+test("@core a commit that skips hooks asks and no grant covers it", () => {
+    for (const command of [
+        "git commit --no-verify -m x",
+        "git commit -n -m x",
+        "git commit -nm x",
+        "git commit -m x -n",
+        "git commit --no-ver -m x",
+        "git push --no-verify",
+    ]) {
+        expect({ command, ask: decide("ask", command).behavior })
+            .toEqual({ command, ask: "ask" });
+        for (const when of GIT_GRANTS) {
+            expectNotCovered(command, when);
+        }
+    }
+});
+
+test("@core git options that run a program ask and no grant covers them", () => {
+    for (const command of [
+        "git -c core.hooksPath=/tmp/h commit -m x",
+        "git -c alias.x='!sh p.sh' x",
+        "git -c core.sshCommand=./p fetch",
+        "git --config-env=core.sshCommand=X fetch",
+        "git --exec-path=/tmp status",
+        "git fetch --upload-pack=./p",
+        "git fetch --upload-pack ./p origin",
+        "git pull --upload-pack=./p",
+        "git push --receive-pack=./p",
+        "git push --exec=./p",
+        "git push --rec=./p",
+        "git ls-remote --upload-pack=./p",
+        "git clone --upload-pack=./p x",
+        "git clone -u ./p x",
+        "git clone -c core.fsmonitor=./p x",
+        "git clone --template=/tmp/t x",
+        "git clone 'ext::sh -c id'",
+        "git fetch 'ext::sh -c id'",
+        "git push 'ext::sh -c id' main",
+        "GIT_EDITOR=./p.sh git commit -m x",
+        "GIT_EXTERNAL_DIFF=./p.sh git diff",
+        "GIT_SSH_COMMAND=./p git fetch",
+        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=./p git status",
+        "git -C /outside/repo status",
+        "git -C /outside/repo commit -m x",
+        "git -C /outside/repo push",
+        "git -C ../other fetch",
+        "git --git-dir=/outside/.git commit -m x",
+        "git --work-tree=/outside status",
+        "cd /outside/repo && git commit -m x",
+    ]) {
+        expect({ command, ask: decide("ask", command).behavior })
+            .toEqual({ command, ask: "ask" });
+        for (const when of GIT_GRANTS) {
+            expectNotCovered(command, when);
+        }
+        expectNoProposal(command);
+    }
+});
+
+test("@core ordinary git forms stay routine or grantable", () => {
+    for (const command of [
+        "git commit -m x",
+        "git commit -am 'fix n'",
+        "git commit -m\"new feature\"",
+        "git commit --amend --no-edit",
+        "git status",
+        "git -C . status",
+        "git -C src log -1",
+        "git --git-dir=.git status",
+        "git diff HEAD~1",
+    ]) {
+        expect({ command, behavior: decide("ask", command).behavior })
+            .toEqual({ command, behavior: "allow" });
+    }
+    // Network commands ask until granted, and the grant still covers them.
+    for (const [command, when] of [
+        ["git push -u origin main", { operation: "git.push" }],
+        ["git fetch --prune", { operation: "git.fetch" }],
+        ["git clone https://github.com/a/b", { operation: "git.clone" }],
+    ] as const) {
+        expect({ command, behavior: decide("ask", command).behavior })
+            .toEqual({ command, behavior: "ask" });
+        expect({ command, behavior: decide("ask", command, when).behavior })
+            .toEqual({ command, behavior: "allow" });
+    }
+});
+
+test("@core a variable that the shell evaluates is not a plain read", () => {
+    for (const command of [
+        "echo ${X@P}",
+        "echo \"${X@E}\"",
+        "echo ${!X}",
+        "echo ${!X:-d}",
+        "echo ${X[@]@P}",
+        "cat <<EOF\n${X@P}\nEOF",
+    ]) {
+        expect({ command, ask: decide("ask", command).behavior })
+            .toEqual({ command, ask: "ask" });
+        expect({ command, auto: decide("auto", command).behavior })
+            .toEqual({ command, auto: "review" });
+        expectNoProposal(command);
+    }
+    for (const command of [
+        "echo ${X}",
+        "echo ${X@Q}",
+        "echo '${X@P}'",
+        "echo ${!P*}",
+        "for k in ${!arr[@]}; do echo $k; done",
+    ]) {
+        expect({ command, ask: decide("ask", command).behavior })
+            .toEqual({ command, ask: "allow" });
+    }
+});
+
+test("@core an unquoted glob that can expand to a find flag is not a read", () => {
+    for (const command of [
+        "find . -name *",
+        "find . -iname *",
+        "find . -path *",
+        "find . -name -*",
+        "find . -name ?exec",
+        "find . -name [-]delete",
+        "fd -e * .",
+    ]) {
+        expect({ command, ask: decide("ask", command).behavior })
+            .toEqual({ command, ask: "ask" });
+        expectNoProposal(command);
+    }
+    for (const command of [
+        "find . -name '*.log'",
+        "find . -name *.log",
+        "find . -path src/*",
+    ]) {
+        expect({ command, ask: decide("ask", command).behavior })
+            .toEqual({ command, ask: "allow" });
+    }
+});

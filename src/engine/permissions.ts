@@ -53,6 +53,7 @@ import {
     isPermissionPredicate,
     isToolScopedGrantOperation,
     permissionGrantProposals,
+    pathBasenameMatchesGlob,
     permissionPredicateMatches,
     type PermissionGrant,
     type PermissionGrantProposal,
@@ -1343,6 +1344,12 @@ function extractBashActions(
     for (const statement of script.statements) {
         walk.visit(statement);
     }
+    if (script.evaluatesVariables) {
+        // Whatever the variable holds is run or looked up as written.
+        walk.actions.push(
+            notReusable({ tool: "bash", verb: "unknown", executable: "shell_expansion" }),
+        );
+    }
 
     const nested = [
         ...script.substitutions,
@@ -1692,6 +1699,15 @@ function actionsForSimpleCommand(
         && NESTED_SHELLS.has(executable)
         && shellScript(args).payload !== undefined;
     return [
+        ...secretReadActions(
+            command,
+            executableIndex,
+            executable,
+            workspace,
+            workingDirectory,
+            homeDirectory,
+            targetPath,
+        ),
         ...(hidden
             ? [notReusable({ tool: "bash", verb: "unknown", executable })]
             : judgedByPayload
@@ -1706,6 +1722,67 @@ function actionsForSimpleCommand(
         ...pathQualified,
         ...redirects,
     ];
+}
+
+// Programs that print or copy the contents of the files they are given.
+const FILE_READING_PROGRAMS = new Set([
+    "cat", "tac", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg",
+    "sed", "awk", "gawk", "cut", "sort", "uniq", "nl", "paste", "tr", "strings",
+    "xxd", "od", "hexdump", "base64", "diff", "cmp", "comm", "bat", "jq", "yq",
+    "cp", "mv",
+]);
+
+// The read tool refuses secret files, so a command that reads one gets a read
+// action with the path, which the same deny rules match. Only names the rules
+// match are listed, so other reads keep their pathless action. A path built by
+// the shell is not seen.
+function secretReadActions(
+    command: BashCommand,
+    executableIndex: number,
+    executable: string,
+    workspace: string,
+    workingDirectory: string | undefined,
+    homeDirectory: string,
+    targetPath: ShellTargetPath,
+): readonly PermissionAction[] {
+    const operands = command.words
+        .slice(executableIndex + 1)
+        .filter((word) => !(word.startsWith("-") && word.length > 1));
+    // cp and mv write their last operand unless -t names the directory.
+    const copies = executable === "cp" || executable === "mv";
+    const namesDirectory = command.words.some((word) =>
+        word === "-t" || word.startsWith("--target-directory")
+    );
+    const read = FILE_READING_PROGRAMS.has(executable)
+        ? copies && !namesDirectory ? operands.slice(0, -1) : operands
+        : [];
+    const inputs = command.redirects.flatMap(({ operator, target }) =>
+        operator === "<" && target !== undefined ? [target] : []
+    );
+    return [...read, ...inputs].flatMap((target) => {
+        // The name is checked as written first: resolving a path records it
+        // as a target the host looks up, which other operands must not be.
+        if (!namesSecretFile(target)) {
+            return [];
+        }
+        const requested = requestedShellTarget(target, workingDirectory, homeDirectory);
+        const path = requested === undefined
+            ? target
+            : targetPath(requested) ?? requested;
+        return [{
+            tool: "bash",
+            verb: "read" as const,
+            path,
+            executable,
+            ...pathPlacement(path, workspace),
+        }];
+    });
+}
+
+function namesSecretFile(path: string): boolean {
+    return SECRET_FILE_HYGIENE_DENY_GLOBS.some((glob) =>
+        pathBasenameMatchesGlob(glob, path)
+    );
 }
 
 function notReusable(action: PermissionAction): PermissionAction {
@@ -1788,6 +1865,51 @@ const VALUE_PREDICATES = new Set([
 
 const FLAG_HIDING_PROGRAMS = new Set(["find", "gfind", "fd", "fdfind"]);
 
+const FIND_FLAGS_THAT_RUN = [
+    "-exec", "-execdir", "-ok", "-okdir", "-delete",
+    "-fls", "-fprint", "-fprint0", "-fprintf",
+];
+const FD_FLAGS_THAT_RUN = ["-x", "-X", "--exec", "--exec-batch"];
+
+function flagNamesThatRun(executable: string): readonly string[] {
+    return executable.replaceAll("\\", "").toLowerCase().includes("fd")
+        ? FD_FLAGS_THAT_RUN
+        : FIND_FLAGS_THAT_RUN;
+}
+
+// True when an unquoted glob can expand to one of the names. A word the
+// function cannot read as a plain glob counts as a match.
+function globCanMatch(source: string, names: readonly string[]): boolean {
+    if (/['"\\$`{]/.test(source)) {
+        return true;
+    }
+    let pattern = "";
+    for (let index = 0; index < source.length; index += 1) {
+        const char = source[index]!;
+        if (char === "*") {
+            pattern += ".*";
+        } else if (char === "?") {
+            pattern += ".";
+        } else if (char === "[") {
+            const end = source.indexOf("]", index + 2);
+            if (end === -1) {
+                return true;
+            }
+            const body = source.slice(index + 1, end).replace(/^!/, "^");
+            pattern += `[${body.replaceAll("\\", "\\\\")}]`;
+            index = end;
+        } else {
+            pattern += escapeRegExpText(char);
+        }
+    }
+    const matcher = new RegExp(`^${pattern}$`);
+    return names.some((name) => matcher.test(name));
+}
+
+function escapeRegExpText(text: string): string {
+    return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 // True when an argument of find or fd may be a flag that the words do not show.
 function hidesFlag(executable: string, args: readonly BashWord[]): boolean {
     if (!FLAG_HIDING_PROGRAMS.has(executable.replaceAll("\\", "").toLowerCase())) {
@@ -1800,8 +1922,13 @@ function hidesFlag(executable: string, args: readonly BashWord[]): boolean {
         }
         const flagLike = prefix.startsWith("-");
         if (globs || expands) {
-            return !VALUE_PREDICATES.has(args[index - 1]?.value ?? "")
-                && (flagLike || prefix === "");
+            if (!VALUE_PREDICATES.has(args[index - 1]?.value ?? "")) {
+                return flagLike || prefix === "";
+            }
+            // A value takes one word, so the words a glob expands to after
+            // the first are read as flags when one of them is a flag's name.
+            return globs && !expands
+                && globCanMatch(source, flagNamesThatRun(executable));
         }
         const quoted = /^'[^']*'$|^"[^"\\]*"$/.test(source);
         return flagLike && !quoted && source !== prefix;
@@ -1920,7 +2047,14 @@ function programActions(
         return [{ tool: "bash", verb: "unknown" }];
     }
     if (executable === "git") {
-        return gitActions(command, executableIndex);
+        return gitActions(
+            command,
+            executableIndex,
+            workspace,
+            workingDirectory,
+            homeDirectory,
+            targetPath,
+        );
     }
     if (executable === "rm") {
         const removed = rmActions(
@@ -2060,6 +2194,10 @@ function redirectActions(
 function gitActions(
     command: BashCommand,
     executableIndex: number,
+    workspace: string,
+    workingDirectory: string | undefined,
+    homeDirectory: string,
+    targetPath: ShellTargetPath,
 ): readonly PermissionAction[] {
     const { words, hasNonLiteralWords } = command;
     const unread = notReusable({ tool: "bash", verb: "unknown", executable: "git" });
@@ -2071,7 +2209,22 @@ function gitActions(
     }
     const subcommandIndex = gitSubcommandIndex(words, executableIndex + 1);
     const subcommand = args[at]?.value ?? "";
-    const computed = hidesArgument(args.slice(at + 1));
+    // A grant or routine allow never covers git running a program of someone
+    // else's choosing, or running in a repository outside the workspace.
+    const startsProgram = gitStartsProgram(
+        subcommand,
+        args.slice(0, at),
+        args.slice(at + 1),
+        workingDirectory,
+        (target, directory) => insideWorkspace(
+            target,
+            directory,
+            workspace,
+            homeDirectory,
+            targetPath,
+        ),
+    );
+    const computed = hidesArgument(args.slice(at + 1)) || startsProgram;
     if (subcommand === "commit") {
         const commit: PermissionAction = {
             tool: "bash",
@@ -2098,18 +2251,128 @@ function gitActions(
     const readOnlyClassifier = Object.hasOwn(GIT_READ_SUBCOMMANDS, subcommand)
         ? GIT_READ_SUBCOMMANDS[subcommand]
         : undefined;
-    const globalOptions = words.slice(executableIndex + 1, subcommandIndex);
     if (
         readOnlyClassifier !== undefined
         && !hasNonLiteralWords
-        && !globalOptions.some((word) =>
-            GIT_UNSAFE_GLOBAL_OPTIONS.some((flag) => matchesFlag(word, flag))
-        )
+        && !startsProgram
         && readOnlyClassifier(words.slice(subcommandIndex + 1))
     ) {
         return [{ tool: "bash", verb: "read", executable: "git" }];
     }
-    return [{ tool: "bash", verb: "unknown", executable: "git" }];
+    return startsProgram
+        ? [unread]
+        : [{ tool: "bash", verb: "unknown", executable: "git" }];
+}
+
+// Long options, by subcommand, that name a program for git to run or skip the
+// repository's hooks. Git accepts any unambiguous start of a long option, so
+// a start of one of these counts too.
+const GIT_PROGRAM_LONG_OPTIONS: Readonly<Record<string, readonly string[]>> = {
+    commit: ["no-verify"],
+    push: ["no-verify", "receive-pack", "exec"],
+    pull: ["no-verify", "upload-pack"],
+    fetch: ["upload-pack"],
+    "ls-remote": ["upload-pack", "exec"],
+    clone: ["upload-pack", "template", "config"],
+};
+
+// Short options that take the rest of their cluster as a value.
+const GIT_COMMIT_VALUE_OPTIONS = "mFCctuS";
+
+// True when `cluster`, such as `-nm`, holds the short option before a value.
+function clusterHasOption(cluster: string, options: string, valueOptions: string): boolean {
+    for (const letter of cluster.slice(1)) {
+        if (options.includes(letter)) return true;
+        if (valueOptions.includes(letter)) return false;
+    }
+    return false;
+}
+
+// True when the command makes git start a program the command line names,
+// skip hooks, or work in a repository whose config the workspace does not own.
+function gitStartsProgram(
+    subcommand: string,
+    globalOptions: readonly BashWord[],
+    options: readonly BashWord[],
+    workingDirectory: string | undefined,
+    insideWorkspace: (target: string, directory: string | undefined) => boolean,
+): boolean {
+    let directory = workingDirectory;
+    for (const [index, { value }] of globalOptions.entries()) {
+        if (value === undefined) {
+            return true;
+        }
+        if (GIT_UNSAFE_GLOBAL_OPTIONS.some((flag) => matchesFlag(value, flag))) {
+            return true;
+        }
+        const named = /^--(?:git-dir|work-tree)(?:=(.*))?$/.exec(value);
+        if (value === "-C" || named !== null) {
+            const target = value === "-C" || named?.[1] === undefined
+                ? globalOptions[index + 1]?.value
+                : named[1];
+            if (target === undefined || !insideWorkspace(target, directory)) {
+                return true;
+            }
+            if (value === "-C") {
+                directory = isAbsolute(target) || directory === undefined
+                    ? target
+                    : resolve(directory, target);
+            }
+        }
+    }
+    if (directory === undefined || !insideWorkspace(".", directory)) {
+        return true;
+    }
+    const longOptions = GIT_PROGRAM_LONG_OPTIONS[subcommand] ?? [];
+    const transport = subcommand === "remote" || NETWORK_GIT_OPERATIONS.has(subcommand);
+    for (const { value } of options) {
+        if (value === undefined) {
+            continue;
+        }
+        if (value === "--") {
+            break;
+        }
+        if (value.startsWith("--")) {
+            const name = value.slice(2).split("=")[0]!;
+            if (name.length > 0 && longOptions.some((option) => option.startsWith(name))) {
+                return true;
+            }
+        } else if (value.startsWith("-") && value.length > 1) {
+            if (
+                subcommand === "commit"
+                && clusterHasOption(value, "n", GIT_COMMIT_VALUE_OPTIONS)
+            ) {
+                return true;
+            }
+            // `-u` is the upload program and `-c` a config entry; the rest of a cluster is a value.
+            if (subcommand === "clone" && clusterHasOption(value, "uc", "bojl")) {
+                return true;
+            }
+        } else if (transport && /^[A-Za-z][\w+.-]*::/.test(value)) {
+            // `ext::sh -c ...` and other remote helpers run what follows.
+            return true;
+        }
+    }
+    return false;
+}
+
+function insideWorkspace(
+    target: string,
+    workingDirectory: string | undefined,
+    workspace: string,
+    homeDirectory: string,
+    targetPath: ShellTargetPath,
+): boolean {
+    const place = shellPathAction(
+        "write",
+        target,
+        "git",
+        workspace,
+        workingDirectory,
+        homeDirectory,
+        targetPath,
+    );
+    return place.scope === "workspace" && place.otherWorktree !== true;
 }
 
 // The place in `args` of the subcommand; undefined when the shell may put

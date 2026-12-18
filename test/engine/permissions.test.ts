@@ -2207,7 +2207,7 @@ test("provably read-only git subcommands are routine reads", () => {
             "git rev-parse --show-toplevel",
             "git ls-files src",
             "git blame README.md",
-            "git -C ../other log -1",
+            "git -C src log -1",
             "git --no-pager log -5",
         ]
     ) {
@@ -2215,6 +2215,21 @@ test("provably read-only git subcommands are routine reads", () => {
             { tool: "bash", verb: "read", executable: "git" },
         ]);
         expect(decide("auto", bash(command)).behavior).toBe("allow");
+    }
+});
+
+test("git run in another repository is not a routine read", () => {
+    for (const command of [
+        "git -C ../other log -1",
+        "git -C /outside/repo status",
+        "git --git-dir=/outside/.git status",
+        "git --work-tree=/outside status",
+        "cd /outside/repo && git status",
+    ]) {
+        expect({ command, ask: decide("ask", bash(command)).behavior })
+            .toEqual({ command, ask: "ask" });
+        expect({ command, auto: decide("auto", bash(command)).behavior })
+            .toEqual({ command, auto: "review" });
     }
 });
 

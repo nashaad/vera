@@ -61,8 +61,13 @@ symlink is judged by what it points to. A target Vera cannot follow, such as a
 symlink loop, goes to review in auto and asks in ask.
 
 In readonly, ask, and auto, the file tools refuse to read a file named `.env`,
-`*.pem`, or `id_rsa`. A shell command such as `cat .env` is not caught by this
-rule. Stopping a process this conversation started is always allowed.
+`*.pem`, or `id_rsa`. A shell command that reads one by name gets the same
+refusal: `cat .env`, `cp ~/.ssh/id_rsa leak.txt` (the source, not the
+destination) and `cat < .env`, also inside `bash -c`. The check sees a name
+written in the command. A name built from a variable, a glob such as `cat .e*`
+or a recursive search such as `grep -r key .` is not seen; the sandbox's read
+fence covers those. Stopping a process this conversation started is always
+allowed.
 
 Shift+Tab switches the current conversation only. `/permissions <mode>`
 switches it and also makes that mode your default. For a one-shot run, pass
@@ -324,12 +329,31 @@ answer covers them:
   or `zsh -c` offers the reusable approval of the command inside it, such as
   `make` for `bash -c 'make test'`, and never one for the shell.
 - A `find` or `fd` argument that could turn into a flag, such as `\-exec`,
-  `"$A"` or `*`. A quoted variable after `-name` and similar is fine.
+  `"$A"` or `*`. A quoted variable after `-name` and similar is fine. So is an
+  unquoted glob after `-name`, `-path` and similar when no flag name such as
+  `-exec` or `-delete` can match it, as in `find . -name *.log`. `find . -name *`
+  is not, because a file named `-delete` in the folder would become a flag.
+- A variable the shell evaluates: `${X@P}`, `${X@E}` and `${!X}`. The first two
+  run or expand what the variable holds, and the last reads the variable it
+  names. `${X}`, `${X@Q}` and the name lists `${!P*}` and `${!A[@]}` are plain
+  reads.
 - A `bash`, `sh` or `zsh` script or option taken from a variable or a
   substitution, such as `bash -c "$CMD"`.
 
 The same holds for these:
 
+- A `git` command that skips hooks or starts a program the command line names:
+  `git commit --no-verify` and `-n`, `git push --no-verify`, any `git -c`,
+  `--config-env` or `--exec-path`, `--upload-pack`, `--receive-pack` and
+  `--exec` on `fetch`, `pull`, `push` and `ls-remote`, `-u`, `-c`, `--template`
+  and `--config` on `clone`, and a remote written `ext::...` or `fd::...`. Git
+  accepts a shortened long option, so a start such as `--receive` counts. A
+  saved `git.push`, `git.fetch`, `git.pull`, `git.clone` or `git.commit`
+  permission covers none of these.
+- A `git` command run in another repository: `git -C`, `--git-dir` or
+  `--work-tree` naming a place outside the workspace, or a `cd` there first. It
+  is not a routine read or commit, because that repository's config can name
+  programs git runs, even for `git status`.
 - A `git` subcommand the shell may change, such as `git {push,--force} commit`,
   or a `git commit` or `git push` argument that could become a flag, such as
   `$FLAGS` or `"$BRANCH"`. A quoted message after `-m` is fine.

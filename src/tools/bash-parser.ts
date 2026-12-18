@@ -92,6 +92,9 @@ export interface ParsedBashScript {
     readonly statements: readonly BashStatement[];
     readonly commands: readonly BashCommand[];
     readonly substitutions: readonly string[];
+    // A `${X@P}`, `${X@E}` or `${!X}` appears somewhere: the shell reads the
+    // variable's contents as a prompt string, escape string or variable name.
+    readonly evaluatesVariables: boolean;
 }
 
 const REDIRECT_OPERATORS = new Set<string>([
@@ -147,7 +150,14 @@ export function parseBashScript(source: string): ParsedBashScript {
     const tree = resolvedParser.parse(source);
     const root = tree?.rootNode;
     if (root === undefined || root === null) {
-        return { statements: [], commands: [], substitutions: [], assignments: [], declares: false };
+        return {
+            statements: [],
+            commands: [],
+            substitutions: [],
+            assignments: [],
+            declares: false,
+            evaluatesVariables: false,
+        };
     }
 
     const statements = convertSequence(root);
@@ -157,7 +167,13 @@ export function parseBashScript(source: string): ParsedBashScript {
     }
     const substitutions = collectSubstitutions(root);
 
-    return { statements, commands, substitutions, ...collectShellState(root) };
+    return {
+        statements,
+        commands,
+        substitutions,
+        evaluatesVariables: findEvaluatingExpansion(root),
+        ...collectShellState(root),
+    };
 }
 
 function namedChildrenOf(node: SyntaxNode): SyntaxNode[] {
@@ -512,6 +528,21 @@ function collectSubstitutions(root: SyntaxNode): string[] {
         }
     });
     return substitutions;
+}
+
+// `@P` expands the value as a prompt string, which runs a command
+// substitution inside it. `@E` expands escapes such as `$'...'`. `${!X}` reads
+// the variable that X names. `${!P*}`, `${!P@}` and `${!A[@]}` only list names.
+const EVALUATING_EXPANSION = /^\$\{(?:![A-Za-z_]\w*(?![\w*@]|\[\s*[@*]\s*\])|[^}]*@[PE]\})/;
+
+function findEvaluatingExpansion(root: SyntaxNode): boolean {
+    let found = false;
+    walk(root, (node) => {
+        if (node.type === "expansion" && EVALUATING_EXPANSION.test(node.text)) {
+            found = true;
+        }
+    });
+    return found;
 }
 
 function collectShellState(
