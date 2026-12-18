@@ -116,6 +116,7 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
                 : await host.handlers.findAgent(id);
             return agent === undefined || agent.closed ? undefined : describe(agent.id);
         },
+        mintSessionId: async () => host.registry.mintSessionId(),
         async create(options) {
             const agent = await host.registry.create(options);
             return describe(agent.id);

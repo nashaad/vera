@@ -78,7 +78,7 @@ socketAndLoopbackTest("@core parked peer wakes through a separate worker process
         for (const id of [recipient.id, ask.id, blocked.id]) {
             const summary = parkedSummaries.find((row) => row.id === id)!;
             expect(summary).toMatchObject({ status: "completed", live: false });
-            expect(summary.name).toBeUndefined();
+            expect(summary.name).toBe(`${id}:1234`);
             expect(roster.participants.filter((row: { participant_id: string }) => row.participant_id === id))
                 .toMatchObject([{ participant_id: id, name: `${id}:1234`, status: "parked", live: false }]);
         }

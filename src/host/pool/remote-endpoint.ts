@@ -15,7 +15,7 @@ const METHODS = {
     closeSubagent: true, notifyParent: true, deliverCompletion: true,
     completionFailure: true, childApproval: true, chargeParent: true, settleChildToolApproval: true, parentClosing: true,
     canonicalPath: true, inspect: true, residentAt: true, resident: true, residents: true,
-    tree: true, find: true, create: true, resume: true, release: true, list: true, indexedWorkspace: true, workRows: true, backgroundCommands: true,
+    tree: true, find: true, mintSessionId: true, create: true, resume: true, release: true, list: true, indexedWorkspace: true, workRows: true, backgroundCommands: true,
     rememberStored: true, forgetStored: true, rename: true, setArchived: true, move: true, trash: true,
     reserveTrash: true, quiesceClose: true, waitClose: true, finishCloseMember: true,
     forgetClose: true, canClose: true, recordClosedMembers: true, moveTrashArtifact: true,

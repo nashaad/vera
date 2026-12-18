@@ -217,7 +217,7 @@ export class AgentRegistry {
     async create(
         options: CreateRegisteredAgentOptions,
     ): Promise<ResidentAgent> {
-        const id = options.id ?? randomUUID();
+        const id = options.id ?? registryLifecycle.mintSessionId(this);
         const path = options.ephemeral === true
             ? undefined
             : options.sessionPath ?? this.options.sessionPathForId?.(id) ?? defaultSessionPath(id);
@@ -225,7 +225,7 @@ export class AgentRegistry {
         const ownsFolder = path !== undefined
             && options.workspace === undefined
             && !(await pathExists(chatFolderPath(path)));
-        const agent = await registryLifecycle.create(this, { ...options, id });
+        const agent = await registryLifecycle.create(this, { ...options, id, hostMintedId: registryLifecycle.hasHostMintedId(options) });
         try {
             if (options.agentName !== undefined) {
                 const selected = await this.applySelectedAgent(agent.id, options.agentName, { allowHidden: true });
@@ -388,15 +388,15 @@ export class AgentRegistry {
         }
         const guard = this.openGuard;
         if (guard === undefined) return registryLifecycle.createWithKind(this, options, kind, inherited, clientPromptRefusal);
-        const id = options.id ?? randomUUID();
+        const id = options.id ?? registryLifecycle.mintSessionId(this);
         const path = options.sessionPath ?? (options.ephemeral === true ? undefined : this.options.sessionPathForId?.(id) ?? defaultSessionPath(id));
-        await guard.beginCreate(id, path, inherited?.parentId);
         try {
+            await guard.beginCreate(id, path, inherited?.parentId);
             if (inherited?.parentId !== undefined) {
                 const blocked = this.blockRefusalFor(inherited.parentId);
                 if (blocked !== undefined) throw new UserFacingError(blocked);
             }
-            return await registryLifecycle.createWithKind(this, { ...options, id }, kind, inherited, clientPromptRefusal);
+            return await registryLifecycle.createWithKind(this, { ...options, id, hostMintedId: registryLifecycle.hasHostMintedId(options) }, kind, inherited, clientPromptRefusal);
         } finally {
             guard.end(id);
         }
@@ -420,11 +420,11 @@ export class AgentRegistry {
     ): Promise<BranchedRegisteredAgent | undefined> {
         const guard = this.openGuard;
         if (guard === undefined) return registryLifecycle.branch(this, options);
-        const id = options.id ?? randomUUID();
+        const id = options.id ?? registryLifecycle.mintSessionId(this);
         const path = options.sessionPath ?? (options.ephemeral === true ? undefined : this.options.sessionPathForId?.(id) ?? defaultSessionPath(id));
-        await guard.beginCreate(id, path);
         try {
-            return await registryLifecycle.branch(this, { ...options, id });
+            await guard.beginCreate(id, path);
+            return await registryLifecycle.branch(this, { ...options, id, hostMintedId: registryLifecycle.hasHostMintedId(options) });
         } finally {
             guard.end(id);
         }
@@ -493,6 +493,12 @@ export class AgentRegistry {
 
     readonly identityKeyOwners = new Map<string, string>();
     readonly unavailableIdentityKeys = new Set<string>();
+    /** Host-minted ids whose session is being created; each names its session when it binds. */
+    readonly hostMintedIds = new Set<string>();
+
+    mintSessionId(): string {
+        return registryLifecycle.mintSessionId(this);
+    }
 
     identityKeyTaken(key: string): boolean {
         return registryLifecycle.identityKeyTaken(this, key);

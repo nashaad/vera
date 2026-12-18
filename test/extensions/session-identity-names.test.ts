@@ -4,6 +4,7 @@ import {
     agentNameForFilename,
     agentNameKey,
     mintAgentName,
+    mintAgentNickname,
     parseAgentName,
 } from "../../src/core-extensions/session-identity/names.ts";
 
@@ -71,28 +72,24 @@ describe("agent name minting", () => {
         expect(parseAgentName(second)).not.toBeNull();
     });
 
-    test("a session id supplies the handle's hex4", () => {
-        const name = mintAgentName(() => false, undefined, "fdb3c815-0000-4000-8000-000000000000");
-        expect(name.endsWith(":fdb3")).toBe(true);
+    test("a nickname is two words and carries no hex", () => {
+        expect(mintAgentNickname()).toMatch(/^[a-z]+-[a-z]+$/);
+    });
+});
+
+describe("host-minted ids as names", () => {
+    test("a nickname plus 16 hex is its own key", () => {
+        const id = "sable-delta-5e6dd43d8a1f4c2e";
+        expect(agentNameKey(id)).toBe(id);
     });
 
-    test("an uppercase session id is lowercased into the hex4", () => {
-        const name = mintAgentName(() => false, undefined, "FDB3C815-0000-4000-8000-000000000000");
-        expect(name.endsWith(":fdb3")).toBe(true);
+    test("the nickname alone and a short hex are not names", () => {
+        expect(agentNameKey("sable-delta")).toBeNull();
+        expect(agentNameKey("sable-delta-5e6d")).toBeNull();
     });
 
-    test("a session id that is not hex keeps the random hex4", () => {
-        const name = mintAgentName(() => false, fixedThenRandom(), "agent-1");
-        expect(parseAgentName(name)).not.toBeNull();
-        expect(name).toBe(mintAgentName(() => false, fixedThenRandom()));
-    });
-
-    test("when every pair with the session hex is taken, minting still returns", () => {
-        const sessionHex = "fdb3";
-        const isTaken = (key: string) => key.endsWith(`:${sessionHex}`);
-        const name = mintAgentName(isTaken, undefined, "fdb3c815-0000-4000-8000-000000000000");
-        expect(name.endsWith(`:${sessionHex}`)).toBe(false);
-        expect(parseAgentName(name)).not.toBeNull();
+    test("an old handle still has its own key", () => {
+        expect(agentNameKey("sable-delta:5e6d")).toBe("sable-delta:5e6d");
     });
 });
 

@@ -3,6 +3,7 @@ import { createContext, useContext } from "react";
 import { relativeTime, type SessionRow } from "../protocol/sessions.ts";
 import type { CutShortState } from "../state/useCutShort.ts";
 import type { Route } from "./routes.ts";
+import { shortSessionId } from "../../../../src/session-id.ts";
 
 export const CutShortContext = createContext<CutShortState | undefined>(undefined);
 
@@ -22,7 +23,7 @@ export function CutShortGroup({ attached, rows, navigate }: {
         {failed ? <p role="alert">Could not dismiss the cut-short list. Try again.</p> : null}
         <div className="cut-short-list">
             {records.map((record) => {
-                const title = rows.find((row) => row.id === record.session_id)?.name ?? record.session_id.slice(0, 8);
+                const title = rows.find((row) => row.id === record.session_id)?.name ?? shortSessionId(record.session_id);
                 return <button type="button" className="cut-short-row" key={record.session_id}
                     onClick={() => navigate({ kind: "session", agentId: record.session_id, title })}>
                     <span>{title}</span><span>{relativeTime(Date.parse(record.at), Date.now())}</span>

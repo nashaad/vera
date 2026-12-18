@@ -103,6 +103,7 @@ test("@core project rows fall back to a short id and keep live state", () => {
     expect(row.status).toBe("idle");
     expect(row.live).toBe(false);
     expect(shortProjectSessionId("short")).toBe("short");
+    expect(shortProjectSessionId("sable-delta-5e6dd43d8a1f4c2e")).toBe("sable-delta-5e6d");
 });
 
 test("@core project pages append without duplicating a project", () => {

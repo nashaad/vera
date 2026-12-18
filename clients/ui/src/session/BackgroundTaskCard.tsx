@@ -10,6 +10,7 @@ import { useViewEnvironment } from "../views/env.tsx";
 import { backgroundTaskKind } from "./backgroundTaskKind.ts";
 import { elapsedText } from "./LiveStatus.tsx";
 import { useNow, type BackgroundTaskSend } from "./useBackgroundTasks.ts";
+import { shortSessionId } from "../../../../src/session-id.ts";
 
 type TaskState = "running" | "completed" | "stopped" | "failed" | "unknown" | "finished";
 
@@ -102,7 +103,7 @@ function TaskDetail({ task, output, error, onLeave }: TaskDetailProps) {
         if (element !== null && following.current && task.finishedAt === undefined) element.scrollTop = element.scrollHeight;
     }, [text, task.finishedAt]);
     const session = connection.sessionRows?.find((row) => row.id === task.sessionId);
-    const name = session?.name ?? task.sessionName ?? task.sessionId.slice(0, 8);
+    const name = session?.name ?? task.sessionName ?? shortSessionId(task.sessionId);
     const chat = session?.chat ?? task.chat ?? false;
     const workspace = session?.workspace ?? task.workspace;
     const copy = async (): Promise<void> => {
