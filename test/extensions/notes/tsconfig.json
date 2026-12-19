@@ -16,6 +16,7 @@
         "offline-retry-real-buffer.test.ts",
         "editor-page-url.test.ts",
         "page-upload-warnings.test.ts",
+        "reference-place.test.ts",
         "menu.test.ts",
         "menu-bounds.test.ts",
         "page-ux.test.ts",

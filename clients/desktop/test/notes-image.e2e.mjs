@@ -106,15 +106,24 @@ function keepClipboard(path) {
     return () => run("restore");
 }
 
-// Drags a file from disk onto the element, as a drag from Finder does.
-async function dropFile(page, target, path) {
-    const box = await target.boundingBox();
+// Drags a file from disk to a point of the window, as a drag from Finder does.
+async function dropFileAt(page, x, y, path) {
     const session = await page.context().newCDPSession(page);
     const data = { items: [], files: [path], dragOperationsMask: 1 };
-    for (const type of ["dragEnter", "dragOver", "drop"]) {
-        await session.send("Input.dispatchDragEvent", { type, x: box.x + box.width / 2, y: box.y + box.height / 2, data });
-    }
+    for (const type of ["dragEnter", "dragOver", "drop"]) await session.send("Input.dispatchDragEvent", { type, x, y, data });
     await session.detach();
+}
+
+async function dropFile(page, target, path) {
+    const box = await target.boundingBox();
+    await dropFileAt(page, box.x + box.width / 2, box.y + box.height / 2, path);
+}
+
+// Links the store has let go of; a stored image that shows "image not found" has one.
+function unlinkedLinks(home) {
+    const dir = join(home, "extension-data", "vera.notes");
+    const database = readdirSync(dir).find(name => name.endsWith(".db") || name.endsWith(".sqlite"));
+    return Number(execFileSync("sqlite3", [join(dir, database), "SELECT count(*) FROM links WHERE unlinked_at IS NOT NULL"], { encoding: "utf8" }).trim());
 }
 
 // Builds a large PNG: a smooth gradient with mild noise. The PNG exceeds 1 MiB, and a photo-like image
@@ -236,6 +245,92 @@ try {
         await image.screenshot({ path: join(artifacts, "rendered.png") });
         writeFileSync(join(artifacts, "dimensions.txt"), `stored ${storedSize} bytes; rendered ${dims.w}x${dims.h}\n`);
     }
+    // Drops on inline code and inside a fenced code block keep the reference as an image, still linked after the autosave.
+    const session = reopened;
+    await session.notes.locator('.notes-tree-item[data-key=""]').first().click({ button: "right" });
+    await session.notes.getByRole("menuitem", { name: "New note", exact: true }).click();
+    await session.editor.waitFor({ timeout: 30_000 });
+    await session.notes.locator(".notes-title").fill("Code drops");
+    await session.notes.locator(".notes-title").press("Enter");
+    await (await treeRow(session.notes, "Code drops")).waitFor({ timeout: 30_000 });
+    await session.editor.click();
+    const codeFrame = session.notes.frameLocator("iframe.notes-tab-editor:visible");
+    const codeFrameBox = () => session.notes.locator("iframe.notes-tab-editor:visible").boundingBox();
+    const imageCount = async () => ((await session.editor.evaluate(el => el.cmTile.root.view.state.doc.toString())).match(/!\[\]\(pasted-/g) ?? []).length;
+    await session.editor.evaluate(el => {
+        const state = el.cmTile.root.view.state;
+        el.cmTile.root.view.dispatch({ changes: { from: state.doc.length, insert: "Use `npm install` here\n\n```js\nconst a = 1;\nconst b = 2;\n```\n" } });
+    });
+    const dropOnText = async (needle) => {
+        const before = await imageCount();
+        const frameBox = await codeFrameBox();
+        const point = await session.editor.evaluate((el, needle) => {
+            const state = el.cmTile.root.view;
+            const rect = state.coordsAtPos(state.state.doc.toString().indexOf(needle));
+            return { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+        }, needle);
+        await dropFileAt(session.page, frameBox.x + point.x, frameBox.y + point.y, dropped);
+        await waitFor(async () => (await imageCount()) === before + 1, `image reference after a drop on ${needle}`, 15_000);
+        await waitFor(async () => {
+            const state = await codeFrame.locator(".cm-md-image img").evaluateAll(images => images.map(el => el.complete && el.naturalWidth > 0));
+            return state.length === before + 1 && state.every(Boolean) && (await codeFrame.locator(".cm-md-image-broken").count()) === 0;
+        }, `every image drawn after a drop on ${needle}`, 15_000).catch(async (error) => {
+            const widgets = await codeFrame.locator(".cm-md-image").evaluateAll(nodes => nodes.map(node => node.outerHTML.slice(0, 300)));
+            throw new Error(`${error.message}; widgets ${JSON.stringify(widgets)}`);
+        });
+    };
+    await dropOnText("install");
+    const afterCode = await session.editor.evaluate(el => el.cmTile.root.view.state.doc.toString());
+    assert.ok(afterCode.includes("Use `npm install`!["), "the inline code stays whole with the image after it");
+    await dropOnText("const b");
+    assert.ok((await session.editor.evaluate(el => el.cmTile.root.view.state.doc.toString())).includes("```\n\n![]("), "the image goes below the code block");
+    // Past the autosave delay, so any link the save let go of is recorded.
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    assert.equal(unlinkedLinks(trial.home), 0, `no image link may be unlinked: ${linkRows(trial.home)}`);
+
+    // Drops on the empty space under a short note land in the editor, after its text.
+    await session.notes.locator('.notes-tree-item[data-key=""]').first().click({ button: "right" });
+    await session.notes.getByRole("menuitem", { name: "New note", exact: true }).click();
+    await session.editor.waitFor({ timeout: 30_000 });
+    await session.notes.locator(".notes-title").fill("Blank space");
+    await session.notes.locator(".notes-title").press("Enter");
+    await (await treeRow(session.notes, "Blank space")).waitFor({ timeout: 30_000 });
+    await session.editor.click();
+    await session.editor.evaluate(el => {
+        const view = el.cmTile.root.view;
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "Short" } });
+    });
+    const blankDocument = () => session.editor.evaluate(el => el.cmTile.root.view.state.doc.toString());
+    const dropAtFrameFraction = async (fraction) => {
+        const frameBox = await codeFrameBox();
+        const x = await session.editor.evaluate(el => {
+            const rect = el.cmTile.root.view.coordsAtPos(0);
+            return (rect.left + rect.right) / 2;
+        });
+        await dropFileAt(session.page, frameBox.x + x, frameBox.y + frameBox.height * fraction, dropped);
+    };
+    const referencesUntil = (count) => waitFor(async () => {
+        const text = await blankDocument();
+        return (text.match(/!\[\]\(pasted-/g) ?? []).length === count ? text : undefined;
+    }, `${count} image reference(s) in Blank space`, 15_000);
+    const imagesDrawn = (count) => waitFor(async () => {
+        const state = await codeFrame.locator(".cm-md-image img").evaluateAll(images => images.map(el => el.complete && el.naturalWidth > 0));
+        return state.length === count && state.every(Boolean) && (await codeFrame.locator(".cm-md-image-broken").count()) === 0;
+    }, `${count} image(s) drawn in Blank space`, 15_000);
+
+    await dropAtFrameFraction(0.6);
+    const oneReference = await referencesUntil(1);
+    assert.match(oneReference.trim(), /^Short!\[\]\(pasted-\S+\)$/, `the first image must follow Short directly: ${JSON.stringify(oneReference)}`);
+    await imagesDrawn(1);
+
+    await dropAtFrameFraction(0.95);
+    const twoReferences = await referencesUntil(2);
+    assert.equal(twoReferences.trim().split("\n").length, 1, `both references must share one line: ${JSON.stringify(twoReferences)}`);
+    await imagesDrawn(2);
+
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    assert.equal(unlinkedLinks(trial.home), 0, `no image link may be unlinked after Blank space drops: ${linkRows(trial.home)}`);
+
 } finally {
     restoreClipboard();
     await closeApp(app);

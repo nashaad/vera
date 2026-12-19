@@ -2,6 +2,7 @@ export { mountMarkdownEditor, type MarkdownEditorHandle, type MarkdownEditorOpti
 export type { AssetHost, DroppedFile } from "./assets";
 export { notesFlavor } from "./flavor";
 export { imagePreview } from "./images";
+export { isLiteralText, placeAfterSpan, placeBesideBlock } from "./image-place";
 export { imageResolver, renderNote, renderNoteFragment } from "./note-render";
 export { emphasisKeys, formatSelection, hasFormattingText } from "./inline-format";
 export { navigation } from "./navigation";

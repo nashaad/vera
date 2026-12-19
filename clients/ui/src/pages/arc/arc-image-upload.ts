@@ -54,21 +54,41 @@ export interface InsertedReference {
     readonly caret: number;
 }
 
+// The offset after the word that holds `at`. An offset between spaces, or at either end of the text, is returned as it is.
+export function wordEnd(value: string, at: number): number {
+    const insideWord = at > 0 && at < value.length && /\S/.test(value[at - 1]!) && /\S/.test(value[at]!);
+    if (!insideWord) return at;
+    let end = at;
+    while (end < value.length && /\S/.test(value[end]!)) end++;
+    return end;
+}
+
 // Puts the references on their own lines after the cursor. A cursor inside a word moves to the end of that word,
-// so text typed around an upload stays whole.
-export function insertReferences(value: string, start: number, end: number, references: readonly string[]): InsertedReference {
+// so text typed around an upload stays whole. With blankLineBefore, the text before them ends in a blank line.
+export function insertReferences(
+    value: string,
+    start: number,
+    end: number,
+    references: readonly string[],
+    blankLineBefore = false,
+): InsertedReference {
     let from = Math.min(Math.max(0, start), value.length);
     let to = Math.min(Math.max(end, from), value.length);
-    if (from === to && from > 0 && from < value.length && /\S/.test(value[from - 1]!) && /\S/.test(value[from]!)) {
-        while (to < value.length && /\S/.test(value[to]!)) to++;
-        from = to;
-    }
+    if (from === to) from = to = wordEnd(value, from);
     const before = value.slice(0, from);
     const after = value.slice(to);
     const block = references.join("\n");
-    const lead = before === "" || before.endsWith("\n") ? "" : "\n";
+    const lead = leadingBreaks(before, blankLineBefore);
     const trail = after.startsWith("\n") ? "" : "\n";
     return { text: before + lead + block + trail + after, caret: from + lead.length + block.length };
+}
+
+// Newlines needed before a block so it starts on its own line, and after a blank line when asked.
+function leadingBreaks(before: string, blankLineBefore: boolean): string {
+    if (before === "") return "";
+    const wanted = blankLineBefore ? 2 : 1;
+    const present = before.length - before.replace(/\n+$/, "").length;
+    return present >= wanted ? "" : "\n".repeat(wanted - present);
 }
 
 export interface Range {

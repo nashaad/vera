@@ -8,6 +8,7 @@ import type { Task, TaskInput, TaskStatus } from "../../../../../packages/arc/sr
 import { EpicPicker } from "./EpicPicker.tsx";
 import { useArcSources } from "./sources.tsx";
 import { ArcDocument } from "./ArcDocument.tsx";
+import type { PickedImages } from "./arc-image-upload.ts";
 import { ArcCreateActions } from "./ArcCreateActions.tsx";
 import { AgentPicker } from "./AgentPicker.tsx";
 import { ArcChoice } from "./ArcChoice.tsx";
@@ -39,6 +40,7 @@ export interface ArcTaskCreateViewProps {
     readonly formTitle?: string;
     readonly footer?: ReactNode;
     readonly recordFields?: TaskRecordFieldsProps;
+    readonly droppedImages?: PickedImages;
     readonly inheritedProject?: boolean;
     readonly priority: number;
     readonly project: ArcProjectPickerChoice | null;
@@ -101,7 +103,7 @@ export function ArcTaskCreateView(props: ArcTaskCreateViewProps) {
             />
         </label>
         {props.onAssigneeChange ? <ArcDocument label="Description" inputLabel="Task body" value={props.body}
-            editing autoFocus={props.focusBody} disabled={busy} maxLength={256 * 1024} onChange={props.onBodyChange} /> : <label>
+            editing autoFocus={props.focusBody} disabled={busy} maxLength={256 * 1024} droppedImages={props.droppedImages} onChange={props.onBodyChange} /> : <label>
             Body
             <textarea
                 aria-label="Task body"

@@ -1,5 +1,5 @@
 import { ArcRecordContext } from "./ArcRecordSheet.tsx";
-import { Suspense, lazy, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Suspense, lazy, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { Markdown } from "../../session/Markdown.tsx";
 import { ArcImageLoaderContext } from "../../session/arc-image.tsx";
 import { imageFailureMessage, insertReferences, insertionRange, pickImageFiles, pickedNotice, uploadArcImage, type PickedImages } from "./arc-image-upload.ts";
@@ -18,9 +18,15 @@ interface ArcDocumentProps {
     maxLength?: number;
     inputRef?: RefObject<ArcFieldHandle | null>;
     autoFocus?: boolean;
-    onEdit?: () => void;
+    onEdit?: (dropped?: PickedImages) => void;
+    droppedImages?: PickedImages;
     onChange: (value: string) => void;
     children?: ReactNode;
+}
+
+// Only a drag that carries files is an image drop; text and link drags keep the browser's default.
+function carriesFiles(event: DragEvent<HTMLElement>): boolean {
+    return event.dataTransfer?.types.includes("Files") ?? false;
 }
 
 // Gives Markdown under it the image loader for this Arc source, so stored images render outside the editor too.
@@ -30,7 +36,7 @@ export function ArcImageScope({ children }: { children: ReactNode }) {
     return <ArcImageLoaderContext.Provider value={loadImage}>{children}</ArcImageLoaderContext.Provider>;
 }
 
-export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLength, inputRef, autoFocus, onEdit, onChange, children }: ArcDocumentProps) {
+export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLength, inputRef, autoFocus, onEdit, droppedImages, onChange, children }: ArcDocumentProps) {
     const record = useContext(ArcRecordContext);
     const arc = useArcSources().arc;
     const loadImage = useMemo(() => arc ? (name: string) => arc.getImage(name) : null, [arc]);
@@ -43,11 +49,32 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
     }, [editing]);
     const valueRef = useRef(value);
     valueRef.current = value;
+    // A layout effect, because the field reports ready from its own effect, before parent passive effects run.
     const mounted = useRef(false);
-    useEffect(() => {
+    useLayoutEffect(() => {
         mounted.current = true;
         return () => { mounted.current = false; };
     }, []);
+    // Images dropped on the read view wait here until the editor opens. A plain edit clears them.
+    const waitingImages = useRef<PickedImages | undefined>(droppedImages);
+    function startEditing(dropped?: PickedImages) {
+        waitingImages.current = dropped;
+        onEdit?.(dropped);
+    }
+    function dropImagesOnReadView(event: DragEvent<HTMLDivElement>) {
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        if (!onEdit) return;
+        const picked = pickImageFiles(Array.from(event.dataTransfer.files));
+        if (picked.images.length === 0) {
+            setFieldNotice(pickedNotice(picked));
+            return;
+        }
+        startEditing(picked);
+    }
+    function acceptImageDragOver(event: DragEvent<HTMLDivElement>) {
+        if (carriesFiles(event)) event.preventDefault();
+    }
     async function insertImages(picked: PickedImages, start: number, end: number) {
         if (!arc) { setFieldNotice("Images need Arc to be ready."); return; }
         const captured = { value: valueRef.current, range: { start, end } };
@@ -73,7 +100,10 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
             }
             const current = valueRef.current;
             const at = insertionRange(captured, current, input.current?.selection());
-            const inserted = insertReferences(current, at.start, at.end, references);
+            const place = input.current?.referencePlace(at.start, at.end);
+            const inserted = place
+                ? insertReferences(current, place.start, place.end, references, place.blankLineBefore)
+                : insertReferences(current, at.start, at.end, references);
             if (maxLength !== undefined && inserted.text.length > maxLength) { setFieldNotice("The description is full."); return; }
             // The editor can close while the upload runs; the draft still gets the reference.
             if (input.current) input.current.setText(inserted.text, inserted.caret);
@@ -84,6 +114,14 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
         } finally {
             if (mounted.current) setAdding(false);
         }
+    }
+    // Called once the editor is mounted, so the reference goes through its view. Images go after the text it opens with.
+    function insertWaitingImages() {
+        if (!waitingImages.current) return;
+        const images = waitingImages.current;
+        waitingImages.current = undefined;
+        const end = valueRef.current.length;
+        void insertImages(images, end, end);
     }
     const [localExpanded, setExpanded] = useState(false);
     const dialog = useRef<HTMLDialogElement>(null);
@@ -110,7 +148,7 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
     }
     const contents = <ArcImageLoaderContext.Provider value={loadImage}>
         <div className="arc-body-heading"><h2>{label}</h2>
-            {!editing && onEdit && <button ref={editButton} type="button" className="ghost-btn arc-edit-description" onClick={onEdit}>Edit description</button>}
+            {!editing && onEdit && <button ref={editButton} type="button" className="ghost-btn arc-edit-description" onClick={() => startEditing()}>Edit description</button>}
             {!record && <button ref={expand} type="button" className="ghost-btn" aria-label={localExpanded ? "Restore editor size" : "Expand to fill"}
                 onClick={() => localExpanded ? closeExpanded() : setExpanded(true)}>{localExpanded ? "Restore" : "Expand"}</button>}
         </div>
@@ -118,12 +156,13 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
             {editing ? <Suspense fallback={<div className="arc-md-loading" role="status">Loading editor</div>}>
                 <ArcMarkdownField handleRef={input} value={value} inputLabel={inputLabel} disabled={disabled} maxLength={maxLength}
                     autoFocus={autoFocus} sourceMode={sourceMode} onSourceModeChange={setSourceMode} loadImage={loadImage} onImages={insertImages}
+                    onReady={insertWaitingImages}
                     onChange={(text) => { setFieldNotice(undefined); onChange(text); }}
                     onFull={() => setFieldNotice("The description is full.")}
                     placeholder={label === "Summary" ? "Outline the outcome, scope, and milestones" : "Describe the work and what done looks like"} />
             </Suspense> : <div className="arc-document-read arc-read-tables" onClick={(event) => {
-            if (onEdit && !(event.target as HTMLElement).closest("a,button") && !window.getSelection()?.toString()) onEdit();
-        }}>
+            if (onEdit && !(event.target as HTMLElement).closest("a,button") && !window.getSelection()?.toString()) startEditing();
+        }} onDragOver={acceptImageDragOver} onDrop={dropImagesOnReadView}>
             {value ? <Markdown text={value} document /> : <p className="arc-meta">No description yet.</p>}
         </div>}
         {adding && <p className="arc-meta">Adding image</p>}

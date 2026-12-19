@@ -8,8 +8,10 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { RangeSetBuilder, StateField, type EditorState } from "@codemirror/state";
+import { syntaxTree } from "@codemirror/language";
 import type { AssetHost } from "./assets";
 import { keptSource, previewStale } from "./keep-source";
+import { isLiteralText } from "./image-place";
 
 const IMAGE_RE = /!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 
@@ -46,6 +48,8 @@ class ImageWidget extends WidgetType {
 
   constructor(
     readonly src: string,
+    // The address as written in the markdown, which stays the same when the saved version changes.
+    readonly ref: string,
     readonly parts: Parts,
     // Where the alt text sits in the document, so the option buttons can
     // rewrite it. Rebuilt on every change, so it never goes stale.
@@ -84,19 +88,12 @@ class ImageWidget extends WidgetType {
 
   toDOM(view: EditorView) {
     const wrap = document.createElement("div");
-    wrap.className = "cm-md-image";
-    if (this.named) wrap.classList.add(`cm-md-image-${this.named}`);
-    wrap.classList.add(`cm-md-align-${this.parts.align || "center"}`);
     const img = document.createElement("img");
-    img.src = this.src;
-    img.alt = this.parts.alt;
-    if (this.width || this.height) {
-      // An explicit size wins over the CSS cap, in both directions.
-      img.style.maxHeight = "none";
-      img.style.maxWidth = "none";
-    }
-    if (this.width) img.style.width = `${this.width}px`;
-    if (this.height) img.style.height = `${this.height}px`;
+    // Listeners go on once, when the picture is created; later updates reuse it.
+    img.addEventListener("load", () => {
+      wrap.classList.remove("cm-md-image-broken");
+      view.requestMeasure();
+    });
     // A broken ref should read as broken, not as a blank gap.
     img.addEventListener("error", () => wrap.classList.add("cm-md-image-broken"));
     // The frame shrinks to the picture, so the toolbar and the grip sit
@@ -104,11 +101,48 @@ class ImageWidget extends WidgetType {
     const frame = document.createElement("div");
     frame.className = "cm-md-image-frame";
     frame.appendChild(img);
-    frame.appendChild(this.handle(view, img));
-    // The bar takes its own row above the picture, so it never covers the source line.
-    wrap.appendChild(this.bar(view));
     wrap.appendChild(frame);
+    this.fill(wrap, img, view);
     return wrap;
+  }
+
+  // The same picture element is kept when only its address or options change,
+  // so a new save version does not collapse it while it reloads.
+  override updateDOM(dom: HTMLElement, view: EditorView, from: ImageWidget) {
+    if (from.ref !== this.ref) return false;
+    const img = dom.querySelector("img");
+    if (!img) return false;
+    this.fill(dom, img, view);
+    return true;
+  }
+
+  // Brings a picture up to date with this widget. toDOM and updateDOM both end here.
+  fill(wrap: HTMLElement, img: HTMLImageElement, view: EditorView) {
+    const broken = wrap.classList.contains("cm-md-image-broken");
+    const changed = img.getAttribute("src") !== this.src;
+    wrap.className = "cm-md-image";
+    if (this.named) wrap.classList.add(`cm-md-image-${this.named}`);
+    wrap.classList.add(`cm-md-align-${this.parts.align || "center"}`);
+    if (broken && !changed) wrap.classList.add("cm-md-image-broken");
+    if (changed) img.src = this.src;
+    img.alt = this.parts.alt;
+    img.style.maxHeight = "";
+    img.style.maxWidth = "";
+    img.style.width = "";
+    img.style.height = "";
+    if (this.width || this.height) {
+      // An explicit size wins over the CSS cap, in both directions.
+      img.style.maxHeight = "none";
+      img.style.maxWidth = "none";
+    }
+    if (this.width) img.style.width = `${this.width}px`;
+    if (this.height) img.style.height = `${this.height}px`;
+    // The buttons and the grip hold this widget's positions, so they are made again.
+    wrap.querySelector(".cm-md-image-bar")?.remove();
+    wrap.querySelector(".cm-md-image-grip")?.remove();
+    // The bar takes its own row above the picture, so it never covers the source line.
+    wrap.prepend(this.bar(view));
+    wrap.querySelector(".cm-md-image-frame")?.appendChild(this.handle(view, img));
   }
 
   bar(view: EditorView) {
@@ -212,28 +246,23 @@ function build(state: EditorState, host: AssetHost): DecorationSet {
 
   for (let n = 1; n <= doc.lines; n += 1) {
     const line = doc.line(n);
-    IMAGE_RE.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = IMAGE_RE.exec(line.text)) !== null) {
+    const pictures: ImageWidget[] = [];
+    for (const match of line.text.matchAll(IMAGE_RE)) {
       const ref = match[1] ?? "";
       const altRaw = match[0].slice(2, match[0].indexOf("]"));
-      const altFrom = line.from + match.index + 2;
-      const parts = parseAlt(altRaw);
+      const matchFrom = line.from + match.index;
+      const matchTo = matchFrom + match[0].length;
+      const altFrom = matchFrom + 2;
       const src = host.resolve ? host.resolve(ref) : ref;
+      // Inside code the reference is text, not an image, so it gets no picture.
+      if (isLiteralText(state, matchFrom, matchTo)) continue;
       if (!src || keptSource(state, line.from, line.to)) continue;
-      if (!active.has(n)) {
-        builder.add(line.from + match.index, line.from + match.index + match[0].length, HIDE);
-      }
-      builder.add(
-        line.to,
-        line.to,
-        Decoration.widget({
-          widget: new ImageWidget(src, parts, altFrom, altFrom + altRaw.length),
-          block: true,
-          side: 1,
-        }),
-      );
-      break;
+      if (!active.has(n)) builder.add(matchFrom, matchTo, HIDE);
+      pictures.push(new ImageWidget(src, ref, parseAlt(altRaw), altFrom, altFrom + altRaw.length));
+    }
+    // The builder takes ranges in document order, so the pictures follow every hidden reference of the line.
+    for (const widget of pictures) {
+      builder.add(line.to, line.to, Decoration.widget({ widget, block: true, side: 1 }));
     }
   }
 
@@ -245,8 +274,9 @@ function build(state: EditorState, host: AssetHost): DecorationSet {
 export function imagePreview(host: AssetHost) {
   const field = StateField.define<DecorationSet>({
     create: (state) => build(state, host),
+    // A tree that arrives after the first build changes which matches are code, so it rebuilds too.
     update: (value, tr) =>
-      previewStale(tr) ? build(tr.state, host) : value,
+      previewStale(tr) || syntaxTree(tr.startState) !== syntaxTree(tr.state) ? build(tr.state, host) : value,
     provide: (f) => EditorView.decorations.from(f),
   });
   return [field];

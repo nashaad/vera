@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { ArcRecordContext, ArcRecordHeader } from "../ArcRecordSheet.tsx";
 import { ArcDocument } from "../ArcDocument.tsx";
+import type { PickedImages } from "../arc-image-upload.ts";
 import { TaskRecordEditor } from "./TaskRecordEditor.tsx";
 import { MoreIcon } from "../../../components/Icons.tsx";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -56,6 +57,16 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
     const record = useContext(ArcRecordContext);
     const headerTarget = useContext(ArcRecordHeader);
     const [editingRecord, setEditingRecord] = useState<"task" | "description" | null>(null);
+    // Images dropped on the description read view, handed to the editor that opens for them.
+    const [droppedImages, setDroppedImages] = useState<PickedImages>();
+    function editTask() {
+        setDroppedImages(undefined);
+        setEditingRecord("task");
+    }
+    function editDescription(dropped?: PickedImages) {
+        setDroppedImages(dropped);
+        setEditingRecord("description");
+    }
     const page = useRef<HTMLElement>(null);
     const editTrigger = useRef<HTMLButtonElement>(null);
     const focusAfterEdit = useRef<"heading" | "edit" | null>(null);
@@ -131,7 +142,7 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                         {task.epic != null && task.epicName ? <><ScopedTaskLink scope={{ project: task.project, projectName: task.projectName, epic: task.epic, epicName: task.epicName }}>{task.epicName}</ScopedTaskLink> / {" "}</> : null}
                     </> : null}{record ? <code>{task?.shortId ?? shortId}</code> : task?.shortId ?? shortId}</div>
                     <div className="arc-task-header-actions">
-                        {record && !editingRecord && currentTask && !currentTask.archivedAt && <button ref={editTrigger} type="button" className="ghost-btn" onClick={() => setEditingRecord("task")}>Edit task</button>}
+                        {record && !editingRecord && currentTask && !currentTask.archivedAt && <button ref={editTrigger} type="button" className="ghost-btn" onClick={editTask}>Edit task</button>}
                         {desktop && currentTask ? <QueueTaskAction taskId={currentTask.id} /> : null}
                         {desktop ? <div className="arc-task-menu">
                             <ArcCommandMenu
@@ -214,7 +225,8 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                     <button type="button" className={desktop ? "ghost-btn" : undefined} onClick={() => void current.actions.load()}>Retry task</button>
                 ) : null}
                 {editingRecord && current && currentTask && <TaskRecordEditor key={currentTask.id} task={currentTask} actions={current.actions}
-                    description={editingRecord === "description"} finish={(saved) => { focusAfterEdit.current = saved ? "heading" : "edit"; setEditingRecord(null); }} />}
+                    description={editingRecord === "description"} droppedImages={droppedImages}
+                    finish={(saved) => { focusAfterEdit.current = saved ? "heading" : "edit"; setDroppedImages(undefined); setEditingRecord(null); }} />}
                 {!editingRecord && rendered && task ? (
                     <div className="arc-detail arc-reader-layout" data-activity={record && tab === "activity" || undefined} hidden={!currentTask}>
                         <TaskFields
@@ -228,7 +240,7 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                         {task.archivedAt ? <p role="status">This task is archived.</p> : null}
                         <section role="tabpanel" aria-label="Task" hidden={tab !== "task"}>
                             {record ? <ArcDocument label="Description" inputLabel="Task body" editing={false} value={task.body}
-                                onEdit={task.archivedAt ? undefined : () => setEditingRecord("description")} onChange={() => {}} /> : <TaskBodyEditor
+                                onEdit={task.archivedAt ? undefined : editDescription} onChange={() => {}} /> : <TaskBodyEditor
                                 taskId={task.id}
                                 body={task.body}
                                 bodyVersion={task.bodyVersion}
