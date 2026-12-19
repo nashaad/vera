@@ -64,8 +64,9 @@ In readonly, ask, and auto, the file tools refuse to read a file named `.env`,
 `*.pem`, or `id_rsa`. A shell command that reads one by name gets the same
 refusal: `cat .env`, `cp ~/.ssh/id_rsa leak.txt` (the source, not the
 destination) and `cat < .env`, also inside `bash -c`. The check sees a name
-written in the command. A name built from a variable, a glob such as `cat .e*`
-or a recursive search such as `grep -r key .` is not seen; the sandbox's read
+written in the command. The pattern of `grep`, `rg`, `sed`, `awk` and `jq` is
+not a file, so `rg .env docs` is not refused. A name built from a variable, a
+glob such as `cat .e*` or a recursive search such as `grep -r key .` is not seen; the sandbox's read
 fence covers those. Stopping a process this conversation started is always
 allowed.
 

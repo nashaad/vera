@@ -1727,10 +1727,101 @@ function actionsForSimpleCommand(
 // Programs that print or copy the contents of the files they are given.
 const FILE_READING_PROGRAMS = new Set([
     "cat", "tac", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg",
-    "sed", "awk", "gawk", "cut", "sort", "uniq", "nl", "paste", "tr", "strings",
+    "sed", "awk", "gawk", "cut", "sort", "uniq", "nl", "paste", "strings",
     "xxd", "od", "hexdump", "base64", "diff", "cmp", "comm", "bat", "jq", "yq",
     "cp", "mv",
 ]);
+
+interface PatternFirstOptions {
+    // Short letters and long names whose value is the next word.
+    readonly short: string;
+    readonly long: readonly string[];
+    // Options that supply the pattern or program, so every operand is a file.
+    readonly source: string;
+    readonly sourceLong: readonly string[];
+    // Long options followed by two value words.
+    readonly pairs?: readonly string[];
+}
+
+// The first operand of these programs is a pattern or program text, not a file.
+const PATTERN_FIRST_PROGRAMS: Readonly<Record<string, PatternFirstOptions>> = (() => {
+    const grep: PatternFirstOptions = {
+        short: "ABCefmdD",
+        long: ["after-context", "before-context", "context", "regexp", "file", "max-count",
+            "directories", "devices", "include", "exclude", "exclude-from", "exclude-dir",
+            "label", "binary-files"],
+        source: "ef",
+        sourceLong: ["regexp", "file"],
+    };
+    const rg: PatternFirstOptions = {
+        short: "ABCefgmtTjMEdr",
+        long: ["after-context", "before-context", "context", "regexp", "file", "glob", "iglob",
+            "max-count", "type", "type-not", "threads", "max-columns", "encoding", "max-depth",
+            "replace", "type-add", "ignore-file", "sort", "sortr", "pre", "pre-glob", "colors",
+            "context-separator", "path-separator", "max-filesize"],
+        source: "ef",
+        sourceLong: ["regexp", "file"],
+    };
+    const sed: PatternFirstOptions = {
+        short: "efl",
+        long: ["expression", "file", "line-length"],
+        source: "ef",
+        sourceLong: ["expression", "file"],
+    };
+    const awk: PatternFirstOptions = {
+        short: "fvFe",
+        long: ["file", "assign", "field-separator", "source"],
+        source: "fe",
+        sourceLong: ["file", "source"],
+    };
+    const jq: PatternFirstOptions = {
+        short: "fL",
+        long: ["from-file", "indent"],
+        source: "f",
+        sourceLong: ["from-file"],
+        pairs: ["arg", "argjson", "slurpfile", "rawfile"],
+    };
+    return { grep, egrep: grep, fgrep: grep, rg, sed, awk, gawk: awk, jq, yq: jq };
+})();
+
+// The operands of a pattern-first program that can be files. A value word is
+// not an operand, and the first operand is the pattern unless an option gave
+// it. An option not listed is read as a flag without a value.
+function fileOperands(executable: string, words: readonly string[]): readonly string[] {
+    const options = PATTERN_FIRST_PROGRAMS[executable];
+    if (options === undefined) {
+        return words.filter((word) => !(word.startsWith("-") && word.length > 1));
+    }
+    const operands: string[] = [];
+    let patternFromOption = false;
+    let skip = 0;
+    let afterDashes = false;
+    for (const word of words) {
+        if (skip > 0) {
+            skip--;
+        } else if (afterDashes || !word.startsWith("-") || word.length === 1) {
+            operands.push(word);
+        } else if (word === "--") {
+            afterDashes = true;
+        } else if (word.startsWith("--")) {
+            const [name = "", ...attached] = word.slice(2).split("=");
+            patternFromOption ||= options.sourceLong.includes(name);
+            if (attached.length === 0) {
+                skip = options.pairs?.includes(name) ? 2 : options.long.includes(name) ? 1 : 0;
+            }
+        } else {
+            const letters = word.slice(1);
+            for (const [at, letter] of [...letters].entries()) {
+                if (options.short.includes(letter)) {
+                    patternFromOption ||= options.source.includes(letter);
+                    skip = at === letters.length - 1 ? 1 : 0;
+                    break;
+                }
+            }
+        }
+    }
+    return patternFromOption ? operands : operands.slice(1);
+}
 
 // The read tool refuses secret files, so a command that reads one gets a read
 // action with the path, which the same deny rules match. Only names the rules
@@ -1745,9 +1836,7 @@ function secretReadActions(
     homeDirectory: string,
     targetPath: ShellTargetPath,
 ): readonly PermissionAction[] {
-    const operands = command.words
-        .slice(executableIndex + 1)
-        .filter((word) => !(word.startsWith("-") && word.length > 1));
+    const operands = fileOperands(executable, command.words.slice(executableIndex + 1));
     // cp and mv write their last operand unless -t names the directory.
     const copies = executable === "cp" || executable === "mv";
     const namesDirectory = command.words.some((word) =>

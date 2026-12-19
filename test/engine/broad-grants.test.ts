@@ -641,10 +641,27 @@ test("@core bash gets the read tool's answer for secret files", () => {
         "cat < .env",
         "bash -c 'cat .env'",
         "cd src && cat .env",
+        "grep key .env",
+        "grep -e key .env",
     ]) {
         for (const mode of MODES) {
             expect({ command, mode, behavior: decide(mode, command).behavior })
                 .toEqual({ command, mode, behavior: "deny" });
+        }
+    }
+});
+
+test("@core a search pattern that names a secret file is not a read of it", () => {
+    for (const command of [
+        "rg .env docs",
+        "grep -rn '.env' src",
+        "grep -n id_rsa README.md",
+        "jq .env package.json",
+        "grep -A 3 .env README.md",
+    ]) {
+        for (const mode of ["ask", "auto"] as const) {
+            expect({ command, mode, denied: decide(mode, command).behavior === "deny" })
+                .toEqual({ command, mode, denied: false });
         }
     }
 });
