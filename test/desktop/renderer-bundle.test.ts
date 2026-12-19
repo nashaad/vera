@@ -73,7 +73,7 @@ test("@core the page applies the stored theme from a blocking script before the 
     expect(html).toContain("style-src 'self' 'unsafe-inline'");
     expect(html).toContain("worker-src 'self'");
     expect(html).toContain("require-trusted-types-for 'script'");
-    expect(html).toContain("trusted-types default");
+    expect(html).toContain("trusted-types default dompurify");
     expect(html).not.toMatch(/script-src[^;]*'unsafe-inline'/);
     const out = await mkdtemp(join(tmpdir(), "vera-theme-boot-"));
     try {

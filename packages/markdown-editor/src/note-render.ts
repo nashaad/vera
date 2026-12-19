@@ -1,17 +1,15 @@
 import {Facet} from "@codemirror/state";
-import {renderNote as render} from "./render.js";
+import {renderNoteFragment as render} from "./render.js";
 export const imageResolver=Facet.define<(ref:string)=>string,(ref:string)=>string>({combine:values=>values[0]??(ref=>ref)});
-export function renderNote(text:string,resolve:(ref:string)=>string=ref=>ref){
-    const html=render(text);
-    const template=document.createElement("template");
-    template.innerHTML=html;
-    for(const warning of Array.from(template.content.querySelectorAll(".warning"))){
+export function renderNoteFragment(text:string,resolve:(ref:string)=>string=ref=>ref):DocumentFragment{
+    const fragment=render(text);
+    for(const warning of Array.from(fragment.querySelectorAll(".warning"))){
         const title=document.createElement("strong");
         title.className="warning-label";
         title.textContent="Warning";
         warning.prepend(title);
     }
-    for(const quote of Array.from(template.content.querySelectorAll("blockquote"))){
+    for(const quote of Array.from(fragment.querySelectorAll("blockquote"))){
         const first=quote.firstElementChild;
         if(first?.tagName!=="P")continue;
         const node=first.firstChild;
@@ -37,7 +35,7 @@ export function renderNote(text:string,resolve:(ref:string)=>string=ref=>ref){
             quote.replaceWith(details);
         }else quote.prepend(label);
     }
-    const walker=document.createTreeWalker(template.content,NodeFilter.SHOW_TEXT);
+    const walker=document.createTreeWalker(fragment,NodeFilter.SHOW_TEXT);
     const nodes:Text[]=[];
     while(walker.nextNode())nodes.push(walker.currentNode as Text);
     for(const node of nodes){
@@ -51,6 +49,11 @@ export function renderNote(text:string,resolve:(ref:string)=>string=ref=>ref){
         }));
     }
 
-    for(const img of Array.from(template.content.querySelectorAll("img[src]")))img.setAttribute("src",resolve(img.getAttribute("src")??""));
-    return template.innerHTML;
+    for(const img of Array.from(fragment.querySelectorAll("img[src]")))img.setAttribute("src",resolve(img.getAttribute("src")??""));
+    return fragment;
+}
+export function renderNote(text:string,resolve:(ref:string)=>string=ref=>ref){
+    const container=document.createElement("div");
+    container.append(renderNoteFragment(text,resolve));
+    return container.innerHTML;
 }

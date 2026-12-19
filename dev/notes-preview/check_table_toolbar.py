@@ -46,8 +46,9 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
         page.locator(".notes-table table").wait_for()
         assert bar.count() == 0
         open_cell("c")
-        assert [b.text_content() for b in bar.get_by_role("button").all()] == labels
-        bar_box, table_box = bar.bounding_box(), page.locator(".notes-table").bounding_box()
+        assert [b.get_attribute("aria-label") or b.text_content() for b in bar.get_by_role("button").all()] == labels
+        assert [b.get_attribute("title") for b in bar.get_by_role("button").all() if b.get_attribute("aria-label")] == labels[4:7]
+        bar_box, table_box = bar.bounding_box(), page.locator(".notes-table table").bounding_box()
         assert bar_box["y"] + bar_box["height"] <= table_box["y"], (bar_box, table_box)
 
         press("Add row")

@@ -1,6 +1,6 @@
 import {closeCellEditorOnReadOnly,editTableCell} from "./table-cell-editor";
 import {tablePreviewEnd} from "./table-range";
-import {imageResolver,renderNote} from './note-render';
+import {imageResolver,renderNoteFragment} from './note-render';
 import {keptSource,previewStale} from './keep-source';
 import type {GutterMarker} from '@codemirror/view';
 export interface TableCellMarker {
@@ -13,19 +13,35 @@ import type {SyntaxNode} from '@lezer/common';
 import {Facet, StateField, RangeSetBuilder, type EditorState} from '@codemirror/state';
 import {Decoration,WidgetType,EditorView} from '@codemirror/view';
 class Grid extends WidgetType {
- constructor(readonly from:number,readonly source:string,readonly rows:{text:string,pos:number,markers:GutterMarker[]}[][]){super()}
- toDOM(view:EditorView){
-  const wrap=document.createElement('div');wrap.className='notes-table';wrap.dataset.from=String(this.from);wrap.dataset.to=String(this.from+this.source.length);wrap.innerHTML=renderNote(this.source,view.state.facet(imageResolver));
-  const table=wrap.querySelector('table');
-  if(!table)return wrap;
-  Array.from(table.rows).forEach((row,i)=>Array.from(row.cells).forEach((cell,j)=>{
-    const item=this.rows[i]?.[j];if(!item)return;
-    for(const marker of item.markers){const dot=marker.toDOM!(view) as HTMLElement;dot.classList.add('cell-marker');cell.append(dot)}
-    cell.addEventListener("edit-cell",()=>editTableCell(view,cell,item.pos,item.text));
-    cell.onmousedown=e=>{if((e.target as Element).closest('a,.cell-marker'))return;e.preventDefault();editTableCell(view,cell,item.pos,item.text)};
-  }));
-  return wrap
- }
+    constructor(readonly from:number,readonly source:string,readonly rows:{text:string,pos:number,markers:GutterMarker[]}[][]){super()}
+    toDOM(view:EditorView){
+        const wrap=document.createElement('div');
+        wrap.className='notes-table';
+        wrap.dataset.from=String(this.from);
+        wrap.dataset.to=String(this.from+this.source.length);
+        wrap.append(renderNoteFragment(this.source,view.state.facet(imageResolver)));
+        const table=wrap.querySelector('table');
+        if(!table)return wrap;
+        Array.from(table.rows).forEach((row,rowIndex)=>{
+            Array.from(row.cells).forEach((cell,cellIndex)=>{
+                const item=this.rows[rowIndex]?.[cellIndex];
+                if(!item)return;
+                for(const marker of item.markers){
+                    const dot=marker.toDOM!(view) as HTMLElement;
+                    dot.classList.add('cell-marker');
+                    cell.append(dot);
+                }
+                const edit=()=>editTableCell(view,cell,item.pos,item.text);
+                cell.addEventListener('edit-cell',edit);
+                cell.onmousedown=event=>{
+                    if((event.target as Element).closest('a,.cell-marker'))return;
+                    event.preventDefault();
+                    edit();
+                };
+            });
+        });
+        return wrap;
+    }
 }
 function grids(state:EditorState){const ranges=new RangeSetBuilder<Decoration>();
  const pending=state.facet(tableReview).flatMap(markers=>markers(state));

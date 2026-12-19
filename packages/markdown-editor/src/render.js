@@ -31,10 +31,12 @@ md.inline.ruler.before('link','wiki',(state,silent)=>{
 });
 // DOMPurify imported before a window exists is an unbound factory without sanitize.
 let purify,purifyWindow;
-export const renderNote=text=>{
+function sanitizer(){
  if(purifyWindow!==window){purify=DOMPurify.isSupported?DOMPurify:DOMPurify(window);purifyWindow=window}
- return purify.sanitize(md.render(text));
-};
+ return purify;
+}
+export const renderNote=text=>sanitizer().sanitize(md.render(text));
+export const renderNoteFragment=text=>sanitizer().sanitize(md.render(text),{RETURN_DOM_FRAGMENT:true});
 const renderQuote=md.renderer.rules.blockquote_open;
 md.core.ruler.after('inline','columns',state=>{
  const ts=state.tokens;
