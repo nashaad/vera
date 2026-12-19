@@ -19,6 +19,7 @@ const DESCRIPTION = [
 ].join(" ");
 
 export const listTool: RegisteredTool = {
+    placement: "vm",
     permissionInputs: [{ field: "path", kind: "path", verb: "read" }],
     definition: {
         name: "list",
@@ -56,8 +57,8 @@ export const listTool: RegisteredTool = {
         if (globValue !== undefined) {
             assertGlobStaysInside(globValue);
         }
-        const maxResults = parseMaxResults(input.max_results);
-        const offset = parseOffset(input.offset);
+        const maxResults = parseListMaxResults(input.max_results);
+        const offset = parseListOffset(input.offset);
         const pattern = `${recursive ? "**/" : ""}${globValue ?? "*"}`;
         const descends = listPatternDescends(pattern);
         const toolOptions = descends ? context.toolOptions : {};
@@ -148,7 +149,7 @@ export function isUnderDirectory(entry: string, directory: string): boolean {
     return entry.startsWith(prefix);
 }
 
-function assertGlobStaysInside(glob: string): void {
+export function assertGlobStaysInside(glob: string): void {
     if (isAbsolute(glob)) {
         throw new Error(
             "list tool glob cannot be an absolute path: it is matched "
@@ -164,7 +165,7 @@ function assertGlobStaysInside(glob: string): void {
     }
 }
 
-function formatEntries(
+export function formatEntries(
     paths: readonly string[],
     maxResults: number,
     offset: number,
@@ -184,7 +185,7 @@ function formatEntries(
         + `${paths.length}; pass offset=${end} for more)`;
 }
 
-function parseMaxResults(value: unknown): number {
+export function parseListMaxResults(value: unknown): number {
     if (value === undefined) {
         return DEFAULT_MAX_RESULTS;
     }
@@ -194,7 +195,7 @@ function parseMaxResults(value: unknown): number {
     return Math.min(value, MAX_RESULTS_CAP);
 }
 
-function parseOffset(value: unknown): number {
+export function parseListOffset(value: unknown): number {
     if (value === undefined) {
         return 0;
     }

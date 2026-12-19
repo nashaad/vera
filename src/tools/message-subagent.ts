@@ -1,6 +1,7 @@
 import type { RegisteredTool } from "./types.ts";
 
 export const messageSubagentTool: RegisteredTool = {
+    placement: "internal",
     parallel: true,
     effectType: "message_subagent",
     permissionOperation: "agent.message",

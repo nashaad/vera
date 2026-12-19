@@ -6,6 +6,7 @@ import {
     type SandboxCommandIdentity,
 } from "./process-runtime.ts";
 import type { CommandSandbox } from "../sandbox/types.ts";
+import type { AirlockToolContext } from "../airlock/tools.ts";
 
 export type PreimageRecorder = (
     path: string,
@@ -51,6 +52,9 @@ export class ToolRuntime {
     readRoots: readonly string[] | undefined;
     // Set by a host that owns skill settings; unset, the read tool checks locally.
     checkSkillFile: CheckSkillFile | undefined;
+    // Set while the session runs in Airlock: tools then run in the VM, and
+    // tools that would run on the host are refused.
+    airlock: AirlockToolContext | undefined;
     private readonly fileSnapshots = new Map<string, string>();
     private readonly preimageRecorder: PreimageRecorder | undefined;
     private readonly ownedProcessRegistry: ManagedProcessRegistry | undefined;
@@ -94,6 +98,7 @@ export class ToolRuntime {
         this.readApprovalMode = undefined;
         this.readRoots = undefined;
         this.checkSkillFile = undefined;
+        this.airlock = undefined;
     }
 
     get toolOptions(): Readonly<Record<string, unknown>> {
