@@ -119,4 +119,3 @@ func goArchFor(limaArch string) string {
 	}
 	return "amd64"
 }
-

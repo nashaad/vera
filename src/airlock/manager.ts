@@ -200,8 +200,11 @@ class AirlockInstance {
     private async readReplies(child: Subprocess<"pipe", "pipe", "inherit">, onEvent: (reply: ServeReply) => void): Promise<void> {
         const decoder = new TextDecoder();
         let buffered = "";
-        for await (const chunk of child.stdout) {
-            buffered += decoder.decode(chunk, { stream: true });
+        const reader = child.stdout.getReader();
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffered += decoder.decode(value, { stream: true });
             let newline: number;
             while ((newline = buffered.indexOf("\n")) !== -1) {
                 const line = buffered.slice(0, newline);

@@ -17,6 +17,17 @@ import (
 	"time"
 )
 
+// macOS limits a socket path to 104 bytes, which t.TempDir can exceed.
+func shortSocketPath(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "airlock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return filepath.Join(dir, "p.sock")
+}
+
 type fakeResolver map[string][]string
 
 func (f fakeResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr, error) {
@@ -72,7 +83,7 @@ func startProxy(t *testing.T, allowed []string, resolver fakeResolver) (func() n
 	p.Resolver = resolver
 	var events []ProxyEvent
 	p.OnEvent = func(ev ProxyEvent) { events = append(events, ev) }
-	sock := filepath.Join(t.TempDir(), "p.sock")
+	sock := shortSocketPath(t)
 	l, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +143,7 @@ func TestProxyForwardsAllowedHTTPAndConnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Resolver = fakeResolver{"up.test": {"127.0.0.1"}}
-	sock := filepath.Join(t.TempDir(), "p.sock")
+	sock := shortSocketPath(t)
 	l, _ := net.Listen("unix", sock)
 	defer l.Close()
 	go p.Serve(l)
@@ -235,7 +246,10 @@ func TestConfigRefusesHomeAndRoot(t *testing.T) {
 }
 
 func TestLimaSetMountsOnlyWhatIsNamed(t *testing.T) {
-	ws := t.TempDir()
+	ws, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := Config{Workspace: ws, VMType: "vz", StateDir: t.TempDir()}
 	if err := c.Normalize(); err != nil {
 		t.Fatal(err)

@@ -324,7 +324,7 @@ async function guestFetch(
     for (const [key, values] of Object.entries(JSON.parse(tail.slice(space + 1)) as Record<string, string[]>)) {
         for (const value of values) responseHeaders.append(key, value);
     }
-    const body = [101, 204, 205, 304].includes(status) ? null : result.stdout;
+    const body = [101, 204, 205, 304].includes(status) ? null : new Uint8Array(result.stdout);
     return new Response(body, { status, headers: responseHeaders });
 }
 
