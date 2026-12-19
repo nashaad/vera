@@ -2,6 +2,7 @@ import type { ManagedProcessSnapshot } from "./process-runtime.ts";
 import type { RegisteredTool, ToolOutput } from "./types.ts";
 
 export const processTool: RegisteredTool = {
+    placement: "vm",
     definition: {
         name: "process",
         description: "Read or terminate a shell process returned by Bash.",

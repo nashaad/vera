@@ -337,6 +337,12 @@ export async function executeToolHandler(
         const previous = runtime.currentToolCallId;
         if (serial) runtime.currentToolCallId = toolCall.id;
         try {
+            const airlock = runtime.airlock ?? await airlockFromOptions(runtime);
+            if (airlock !== undefined) {
+                const { routeAirlockTool } = await import("../airlock/tools.ts");
+                const routed = await routeAirlockTool(tool, toolCall.input, runtime, airlock, signal);
+                if (routed !== undefined) return withNote(routed);
+            }
             return withNote(await tool.execute(toolCall.input, runtime, signal));
         } finally {
             if (serial && runtime.currentToolCallId === toolCall.id) runtime.currentToolCallId = previous;
@@ -409,6 +415,19 @@ function appendNote(output: ToolOutput, note: string): ToolOutput {
         ? `${output.output}${note}`
         : `${output.output}\n${note}`;
     return { ...output, output: text };
+}
+
+// Airlock is on when config says so; the setting is read live per call.
+async function airlockFromOptions(
+    runtime: ToolRuntime,
+): Promise<import("../airlock/tools.ts").AirlockToolContext | undefined> {
+    const options = runtime.toolOptions;
+    if (options.airlock === undefined) return undefined;
+    const { airlockConfigFromToolOptions } = await import("../config/airlock.ts");
+    const config = airlockConfigFromToolOptions(options);
+    if (config === undefined) return undefined;
+    const { airlockToolContext } = await import("../airlock/manager.ts");
+    return airlockToolContext(runtime.workspace, config);
 }
 
 // Runs only after a failure, so a tool call that succeeds costs no extra stat.

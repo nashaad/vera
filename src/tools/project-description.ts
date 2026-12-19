@@ -1,6 +1,7 @@
 import type { RegisteredTool } from "./types.ts";
 
 export const readDescriptionTool: RegisteredTool = {
+    placement: "internal",
     effectType: "read_description",
     permissionOperation: "extension.storage.read",
     agents: ["coordinator"],
@@ -19,6 +20,7 @@ export const readDescriptionTool: RegisteredTool = {
 };
 
 export const writeDescriptionTool: RegisteredTool = {
+    placement: "internal",
     effectType: "write_description",
     permissionOperation: "extension.storage.write",
     agents: ["coordinator"],
