@@ -2,16 +2,18 @@ import { arcInsertItems, insertMenu } from "@corvines/markdown-editor";
 import { MarkdownEditor } from "@corvines/markdown-editor/react";
 import { Compartment, type Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin, placeholder as placeholderText } from "@codemirror/view";
-import { useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 
 import type { ArcImageLoader } from "../../session/arc-image.tsx";
 import { arcFormats, formatEdit, type ArcFormat } from "./arc-format.ts";
-import { imageFileHandlers, maxLengthFilter, type InsertImages } from "./arc-editor-input.ts";
+import { imageFileHandlers, maxLengthFilter, referencePlace as placeReference, type InsertImages, type ReferencePlace } from "./arc-editor-input.ts";
 import { arcImagePreview, type ArcImageLoaderSlot } from "./arc-image-widget.ts";
 
 export interface ArcFieldHandle {
     focus: () => void;
     selection: () => { start: number; end: number } | undefined;
+    // Where a reference for this range goes, or undefined when no editor is mounted.
+    referencePlace: (start: number, end: number) => ReferencePlace | undefined;
     // Replaces the text with the smallest edit, so undo and the widgets outside it stay put.
     setText: (text: string, caret: number) => void;
 }
@@ -30,12 +32,17 @@ interface ArcMarkdownFieldProps {
     onImages: InsertImages;
     onFull: () => void;
     handleRef?: Ref<ArcFieldHandle>;
+    onReady?: () => void;
 }
 
 export default function ArcMarkdownField(props: ArcMarkdownFieldProps) {
     const view = useRef<EditorView | null>(null);
     const latest = useRef(props);
     latest.current = props;
+    // Child effects run first, so the editor view exists when this runs.
+    useEffect(() => {
+        latest.current.onReady?.();
+    }, []);
     const imageLoader = useRef<ArcImageLoaderSlot>({ current: props.loadImage });
     imageLoader.current.current = props.loadImage;
     const sourceMode = props.sourceMode;
@@ -63,6 +70,10 @@ export default function ArcMarkdownField(props: ArcMarkdownFieldProps) {
             selection: () => {
                 const range = view.current?.state.selection.main;
                 return range && { start: range.from, end: range.to };
+            },
+            referencePlace: (start, end) => {
+                const editor = view.current;
+                return editor ? placeReference(editor.state, start, end) : undefined;
             },
             setText: (text, caret) => {
                 const editor = view.current;

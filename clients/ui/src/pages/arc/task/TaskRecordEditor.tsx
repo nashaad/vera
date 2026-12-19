@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { Task, TaskInput } from "../../../../../../packages/arc/src/types.ts";
 import { ArcTaskCreateView, taskDueTimestamp, type RecordFields } from "../NewTaskForm.tsx";
+import type { PickedImages } from "../arc-image-upload.ts";
 import { prepareArcTaskCreate } from "../create-validation.ts";
 import { notifyArcDraft, registerArcDraft } from "../draft-guard.ts";
 import { useArcSources } from "../sources.tsx";
 import { usePaneTab } from "../../../workbench/tab-context.tsx";
 import { taskErrorMessage, type TaskActions } from "./task-actions.ts";
 
-export function TaskRecordEditor({ task, actions, finish, description }: { task: Task; actions: TaskActions; finish: (saved?: boolean) => void; description: boolean }) {
+export function TaskRecordEditor({ task, actions, finish, description, droppedImages }: { task: Task; actions: TaskActions; finish: (saved?: boolean) => void; description: boolean; droppedImages?: PickedImages }) {
     const { arc } = useArcSources();
     const tab = usePaneTab();
     const [base] = useState(task);
@@ -54,7 +55,7 @@ export function TaskRecordEditor({ task, actions, finish, description }: { task:
         if (event.key === "Escape" && !event.defaultPrevented && !active.current && !(event.target as HTMLElement).closest("dialog")) {
             event.preventDefault(); event.stopPropagation(); finish();
         }
-    }}><ArcTaskCreateView hideHeading focusBody={description} formTitle="Edit task" source={arc.taskCreate} title={draft.title} body={draft.body}
+    }}><ArcTaskCreateView hideHeading focusBody={description} droppedImages={droppedImages} formTitle="Edit task" source={arc.taskCreate} title={draft.title} body={draft.body}
         state={{ phase: busy ? "sending" : "idle", message: error || null }} project={draft.project == null ? null : { key: draft.project, name: draft.projectName ?? "" }}
         inheritedProject={draft.parent !== null} priority={draft.priority} topic={draft.topic} assignee={draft.assignee}
         onTitleChange={(title) => change({ title })} onBodyChange={(body) => change({ body })}

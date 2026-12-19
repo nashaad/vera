@@ -1,5 +1,7 @@
-import { RangeSetBuilder, StateField, type EditorState, type Extension } from "@codemirror/state";
+import { RangeSetBuilder, StateField, type EditorState, type Extension, type Transaction } from "@codemirror/state";
+import { syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
+import { isLiteralText } from "@corvines/markdown-editor";
 
 import { loadBitmap, type ArcImageLoader } from "../../session/arc-image.tsx";
 
@@ -82,7 +84,11 @@ function build(state: EditorState, slot: ArcImageLoaderSlot): DecorationSet {
         if (text.includes("](arc-image:")) {
             const widgets: Decoration[] = [];
             for (const match of text.matchAll(STORED_IMAGE)) {
-                if (!cursorLines.has(number)) builder.add(from + match.index, from + match.index + match[0].length, hidden);
+                const start = from + match.index;
+                const end = start + match[0].length;
+                // Inside code the reference is text, so it is shown as written.
+                if (isLiteralText(state, start, end)) continue;
+                if (!cursorLines.has(number)) builder.add(start, end, hidden);
                 widgets.push(Decoration.widget({ widget: new StoredImageWidget(match[2]!, match[1]!, slot), block: true, side: 1 }));
             }
             for (const widget of widgets) builder.add(from + text.length, from + text.length, widget);
@@ -92,11 +98,16 @@ function build(state: EditorState, slot: ArcImageLoaderSlot): DecorationSet {
     return builder.finish();
 }
 
+// A background parse replaces the tree without a change to the text, so the previews follow the new tree.
+function needsRebuild(transaction: Transaction): boolean {
+    return transaction.docChanged || transaction.selection !== undefined || syntaxTree(transaction.startState) !== syntaxTree(transaction.state);
+}
+
 // Block widgets have to come from a state field.
 export function arcImagePreview(slot: ArcImageLoaderSlot): Extension {
     return StateField.define<DecorationSet>({
         create: (state) => build(state, slot),
-        update: (value, transaction) => transaction.docChanged || transaction.selection ? build(transaction.state, slot) : value,
+        update: (value, transaction) => needsRebuild(transaction) ? build(transaction.state, slot) : value,
         provide: (field) => EditorView.decorations.from(field),
     });
 }

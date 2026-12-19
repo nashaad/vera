@@ -2,6 +2,8 @@
 // hands them to the host and inserts whatever markdown comes back.
 
 import { EditorView, ViewPlugin, type PluginValue } from "@codemirror/view";
+import type { EditorState } from "@codemirror/state";
+import { imagePlaceNear, isLiteralText } from "./image-place";
 
 export type DroppedFile = {
   name: string;
@@ -21,14 +23,39 @@ async function read(file: File): Promise<DroppedFile> {
   return { name: file.name, type: file.type, bytes: await file.arrayBuffer() };
 }
 
+// Where the markdown goes: replaces the selection, or sits beside it when
+// the text is code. `before` and `after` keep the image apart from its neighbours.
+interface Slot {
+  from: number;
+  to: number;
+  before: string;
+  after: string;
+}
+
+function slotFor(state: EditorState): Slot {
+  const { from, to } = state.selection.main;
+  if (from === to) return slotAt(state, from);
+  if (isLiteralText(state, from, to)) return slotAt(state, to);
+  return { from, to, before: "", after: "" };
+}
+
+// Inserts at `at` unless an image there would be lost, then beside the span that holds it.
+function slotAt(state: EditorState, at: number): Slot {
+  const place = imagePlaceNear(state, at);
+  if (!place) return { from: at, to: at, before: "", after: "" };
+  return { from: place.at, to: place.at, before: place.before, after: place.after };
+}
+
 async function insert(view: EditorView, host: AssetHost, files: File[]) {
   for (const file of files) {
     const markdown = await host.store(await read(file));
     if (!markdown) continue;
-    const at = view.state.selection.main;
+    // Read after the await: the selection may have moved while the file was stored.
+    const slot = slotFor(view.state);
+    const text = slot.before + markdown + slot.after;
     view.dispatch({
-      changes: { from: at.from, to: at.to, insert: markdown },
-      selection: { anchor: at.from + markdown.length },
+      changes: { from: slot.from, to: slot.to, insert: text },
+      selection: { anchor: slot.from + slot.before.length + markdown.length },
     });
   }
   view.focus();

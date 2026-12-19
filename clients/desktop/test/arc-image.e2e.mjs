@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { closeApp, startTrial } from "./trial.mjs";
 
@@ -39,6 +39,21 @@ async function pasteDescription(app, field, label) {
     assert.ok(match, `${label} must hold an arc-image reference`);
     return match[1];
 }
+
+// Drags a file from disk to a point of the window, as a drag from Finder does.
+async function dropFileAt(page, path, x, y) {
+    const session = await page.context().newCDPSession(page);
+    const data = { items: [], files: [path], dragOperationsMask: 1 };
+    for (const type of ["dragEnter", "dragOver", "drop"]) await session.send("Input.dispatchDragEvent", { type, x, y, data });
+    await session.detach();
+}
+
+const setEditorText = (field, text) => field.evaluate((el, text) => {
+    const view = el.cmTile.root.view;
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+}, text);
+
+const drawnImages = (scope) => scope.locator("canvas.arc-image:not([hidden])").evaluateAll(list => list.filter(el => el.width > 0).length);
 
 // Every item and type on the macOS pasteboard, so the person running the test keeps their clipboard.
 const PASTEBOARD_SCRIPT = `
@@ -96,6 +111,51 @@ try {
 
     await form.getByRole("button", { name: "Create task", exact: true }).click();
     await form.waitFor({ state: "detached", timeout: 15_000 });
+
+    // Dropped files: on the empty space under a short body, on a word inside inline code, and on an open task's read view.
+    const dropped = join(trial.trialRoot, "dropped.png");
+    writeFileSync(dropped, Buffer.from(PNG_1X1, "base64"));
+    await page.locator('button[data-page="arcTasks"]').click();
+    await page.getByRole("button", { name: "New task", exact: true }).first().click();
+    const dropForm = page.locator('form[aria-label="New task"]');
+    await dropForm.getByLabel("Task title").fill("Dropped image task");
+    const dropBody = dropForm.getByLabel("Task body");
+    await dropBody.click();
+    await page.keyboard.type("Short body");
+    const surface = await dropForm.locator(".arc-md-surface").boundingBox();
+    await dropFileAt(page, dropped, surface.x + surface.width / 2, surface.y + surface.height - 6);
+    await waitFor(async () => (await editorText(dropBody)).match(REFERENCE), "image reference after a drop under the text", 15_000);
+    assert.equal(((await editorText(dropBody)).match(/arc-image:/g) ?? []).length, 1, "one drop adds one reference");
+    const droppedName = (await editorText(dropBody)).match(REFERENCE)[1];
+    assert.ok(existsSync(join(trial.home, "runtime", "arc-images", droppedName)), "dropped image file missing");
+    await waitFor(async () => (await drawnImages(dropForm)) === 1, "dropped image drawn", 15_000);
+
+    await setEditorText(dropBody, "Use `npm install` here");
+    const inCode = await dropBody.evaluate(el => {
+        const rect = el.cmTile.root.view.coordsAtPos("Use `npm ".length);
+        return { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+    });
+    await dropFileAt(page, dropped, inCode.x, inCode.y);
+    await waitFor(async () => (await editorText(dropBody)).includes("(arc-image:"), "image reference after a drop on inline code", 15_000);
+    const codeText = await editorText(dropBody);
+    assert.ok(codeText.startsWith("Use `npm install`"), `the code span must stay whole, got ${JSON.stringify(codeText)}`);
+    await waitFor(async () => (await drawnImages(dropForm)) === 1, "image drawn after a drop on inline code", 15_000);
+    await setEditorText(dropBody, "Plain description words");
+    await dropForm.getByRole("button", { name: "Create task", exact: true }).click();
+    await dropForm.waitFor({ state: "detached", timeout: 15_000 });
+
+    // The created task opens in its own tab; its description is not being edited.
+    const readView = page.locator(".arc-document-read:visible");
+    await readView.waitFor({ timeout: 15_000 });
+    const readBox = await readView.boundingBox();
+    await dropFileAt(page, dropped, readBox.x + 40, readBox.y + 12);
+    const openBody = page.locator('[aria-label="Task body"]:visible');
+    await openBody.waitFor({ timeout: 15_000 });
+    await waitFor(async () => (await editorText(openBody)).includes("(arc-image:"), "image reference after a drop on the read view", 15_000);
+    assert.match(await editorText(openBody), /^Plain description words\n!\[\]\(arc-image:/, "the image goes at the end of the description");
+    await page.getByRole("button", { name: /^Save/ }).first().click();
+    await readView.waitFor({ timeout: 15_000 });
+    await waitFor(async () => (await readView.locator("canvas").evaluateAll(list => list.filter(el => el.width > 0).length)) === 1, "saved description shows the dropped image", 15_000);
 
     // Project and epic descriptions share the same paste path as tasks.
     await page.locator('[data-page="arcProjects"]').click();

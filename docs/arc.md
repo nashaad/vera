@@ -195,8 +195,10 @@ While you edit, a + button appears beside the empty line that holds the cursor. 
 
 ### Images
 
-Paste an image into a task, project, or epic description, or drop an image file on
-the field. The desktop resizes it to at most 2000 pixels on its longest side, stores
+Paste an image into a task, project, or epic description, or drop an image file anywhere
+on the field, including the empty space under the text. Where clicking a description
+starts editing, dropping an image on it does too, and adds the image at the end; save as
+usual. The desktop resizes it to at most 2000 pixels on its longest side, stores
 it in the `arc-images` folder beside `arc.db` in the Vera home, and inserts
 `![](arc-image:NAME)` at the cursor, where NAME is the SHA-256 hash of the stored
 bytes with its extension. Accepted types are PNG, JPEG, WebP and GIF; SVG is refused.
@@ -206,6 +208,12 @@ reference is removed, then deleted. Re-inserting the image before then keeps it.
 current text of a task body, project brief or epic brief counts; History may still show
 an image whose file has been deleted. The editor shows a stored image at the width of the
 field. The image's `![](arc-image:NAME)` text appears while the cursor is on its line.
+The editor shows no picture for a reference written inside code.
+
+A reference goes on its own line. A cursor inside a word moves to the end of the word.
+An image pasted or dropped inside inline code or a link goes after it. Inside a code block
+or HTML block it goes below the block, or above a code block that was never closed.
+An image dropped on a table goes below the table.
 
 `vera arc task show` and the `get_task` tool list each image the body references
 under `images`, with the absolute path of its file.

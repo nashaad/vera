@@ -25,7 +25,7 @@ beforeEach(async () => {
     window = new Window({ url: "https://example.test" });
     const globals = {
         ...editorGlobals(window), window, document: window.document, navigator: window.navigator, HTMLElement: window.HTMLElement,
-        Node: window.Node, Event: window.Event, MouseEvent: window.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true,
+        Node: window.Node, Event: window.Event, MouseEvent: window.MouseEvent, FileReader: window.FileReader, IS_REACT_ACT_ENVIRONMENT: true,
     };
     for (const [key, value] of Object.entries(globals)) {
         previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -292,4 +292,64 @@ test("choosing Table with a grid size inserts the table and Escape closes the me
     expect(container.querySelector(".md-insert-menu")).not.toBeNull();
     pressKey("Escape");
     expect(container.querySelector(".md-insert-menu")).toBeNull();
+});
+
+async function settle() {
+    for (let wait = 0; wait < 50 && container.textContent?.includes("Adding image"); wait++) {
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+    }
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+}
+
+// happy-dom has no layout, so the drop position is fixed to the offset the test asks for.
+async function drop(view: Awaited<ReturnType<typeof waitForEditor>>, files: File[], target: HTMLElement, at: number) {
+    view.posAtCoords = () => at;
+    const event = new window.Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { files, types: ["Files"], getData: () => "" } });
+    await act(async () => { target.dispatchEvent(event as unknown as Event); });
+    await settle();
+    return event;
+}
+
+test("an image dropped on the editor element below the text is stored and inserted", async () => {
+    await act(async () => root.render(<Harness initial="Intro" />));
+    const view = await waitForEditor(container, "Task body");
+    const event = await drop(view, [gif("d")], view.dom, 5);
+    expect(event.defaultPrevented).toBe(true);
+    expect(stored).toBe(1);
+    expect(shownValue()).toBe(`Intro\n${reference(1)}\n`);
+});
+
+test("a file dropped while read only is prevented and stores nothing", async () => {
+    await act(async () => root.render(<Harness initial="Intro" disabled />));
+    const view = await waitForEditor(container, "Task body");
+    const event = await drop(view, [gif("r")], view.contentDOM, 5);
+    expect(event.defaultPrevented).toBe(true);
+    expect(stored).toBe(0);
+    expect(shownValue()).toBe("Intro");
+});
+
+test("a dropped text file is not inserted as its contents", async () => {
+    await act(async () => root.render(<Harness initial="" />));
+    const view = await waitForEditor(container, "Task body");
+    const text = new window.File(["hello from a text file"], "notes.txt", { type: "text/plain" }) as unknown as File;
+    await drop(view, [text], view.contentDOM, 0);
+    expect(stored).toBe(0);
+    expect(shownValue()).toBe("");
+    expect(view.state.doc.toString()).toBe("");
+});
+
+test("a paste with the cursor inside inline code leaves the code whole", async () => {
+    await act(async () => root.render(<Harness initial="Use `code` now" />));
+    const view = await waitForEditor(container, "Task body");
+    view.dispatch({ selection: { anchor: 7 } });
+    await paste(view, [gif("c")]);
+    expect(shownValue()).toBe(`Use \`code\`\n${reference(1)}\n now`);
+});
+
+test("a reference inside a fenced code block gets no preview", async () => {
+    await act(async () => root.render(<Harness initial={"```\n" + reference(3) + "\n```"} />));
+    const view = await waitForEditor(container, "Task body");
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(container.querySelector(".cm-arc-image")).toBeNull();
 });

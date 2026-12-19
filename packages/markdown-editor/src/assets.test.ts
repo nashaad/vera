@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { EditorState } from "@codemirror/state";
+import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { assetDropHandler, type DroppedFile } from "./assets";
 import { prepareImage, ImageRefusal } from "./image-prepare";
+import { notesFlavor } from "./flavor";
 
 const window = new Window({ url: "https://example.test/" });
 const previous = new Map<string, PropertyDescriptor | undefined>();
@@ -30,14 +32,27 @@ afterAll(async () => {
     await window.happyDOM.close();
 });
 
-function mount(doc: string, cursor: number, store: (file: DroppedFile) => Promise<string | null>) {
+function mount(
+    doc: string,
+    cursor: number,
+    store: (file: DroppedFile) => Promise<string | null>,
+    extra: Extension[] = [],
+) {
     const parent = window.document.createElement("div") as unknown as HTMLElement;
     (window.document.body as unknown as HTMLElement).append(parent);
     const view = new EditorView({
         parent,
-        state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [assetDropHandler({ store })] }),
+        state: EditorState.create({
+            doc,
+            selection: { anchor: cursor },
+            extensions: [assetDropHandler({ store }), ...extra],
+        }),
     });
     return view;
+}
+
+function markdownExtras(): Extension[] {
+    return [markdown({ base: markdownLanguage, extensions: notesFlavor })];
 }
 
 function pasteFiles(view: EditorView, files: File[]): void {
@@ -86,6 +101,43 @@ test("prepareImage refuses SVG, unknown types, empty files and oversize files", 
     await expect(prepareImage(big)).rejects.toThrow("Images over 100 MB cannot be inserted.");
     const gif = new Blob([Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(500 * 1024)])]);
     await expect(prepareImage(gif)).rejects.toThrow("GIF images must be 500 KB or smaller.");
+});
+
+test("a pasted image with the cursor in inline code lands after the code span", async () => {
+    const view = mount("see `code` end", 6, async () => "![](p.webp)", markdownExtras());
+    pasteFiles(view, [new window.File(["x"], "x.png", { type: "image/png" }) as unknown as File]);
+    await settle();
+    expect(view.state.doc.toString()).toBe("see `code`![](p.webp) end");
+    view.destroy();
+});
+
+test("a pasted image with the cursor in a closed fence lands below the fence", async () => {
+    const view = mount("```\nlet x\n```\nafter", 6, async () => "![](p.webp)", markdownExtras());
+    pasteFiles(view, [new window.File(["x"], "x.png", { type: "image/png" }) as unknown as File]);
+    await settle();
+    expect(view.state.doc.toString()).toBe("```\nlet x\n```\n\n![](p.webp)\nafter");
+    view.destroy();
+});
+
+test("a selection inside inline code is kept and the image goes after the span", async () => {
+    const view = mount("a `code` b", 0, async () => "![](p.webp)", markdownExtras());
+    view.dispatch({ selection: { anchor: 3, head: 5 } });
+    pasteFiles(view, [new window.File(["x"], "x.png", { type: "image/png" }) as unknown as File]);
+    await settle();
+    expect(view.state.doc.toString()).toBe("a `code`![](p.webp) b");
+    view.destroy();
+});
+
+test("two files pasted inside inline code both land after the span, in order", async () => {
+    let calls = 0;
+    const view = mount("a `code` b", 4, async () => (++calls === 1 ? "![](one.webp)" : "![](two.webp)"), markdownExtras());
+    const first = new window.File(["a"], "a.png", { type: "image/png" }) as unknown as File;
+    const second = new window.File(["b"], "b.png", { type: "image/png" }) as unknown as File;
+    pasteFiles(view, [first, second]);
+    await settle();
+    expect(view.state.doc.toString()).toBe("a `code`![](one.webp)![](two.webp) b");
+    expect(view.state.selection.main.head).toBe("a `code`![](one.webp)![](two.webp)".length);
+    view.destroy();
 });
 
 test("prepareImage keeps a small GIF byte for byte", async () => {

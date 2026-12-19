@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { arcImageText } from "../../clients/ui/src/pages/arc/arc-image-text.ts";
-import { MAX_IMAGES_PER_INSERT, insertReferences, insertionRange, pickImageFiles, pickedNotice } from "../../clients/ui/src/pages/arc/arc-image-upload.ts";
+import { MAX_IMAGES_PER_INSERT, insertReferences, insertionRange, pickImageFiles, pickedNotice, wordEnd } from "../../clients/ui/src/pages/arc/arc-image-upload.ts";
 
 const REF = "![](arc-image:" + "f".repeat(64) + ".webp)";
 const OTHER = "![](arc-image:" + "e".repeat(64) + ".webp)";
@@ -53,4 +53,19 @@ test("list, comment and event text shows each stored image as a word", () => {
     expect(arcImageText(REF)).toBe("Image");
     expect(arcImageText("Plan " + REF + " done")).toBe("Plan Image done");
     expect(arcImageText("No images")).toBe("No images");
+});
+
+test("blankLineBefore leaves a blank line between the text and the references", () => {
+    expect(insertReferences("Para", 4, 4, [REF], true).text).toBe("Para\n\n" + REF + "\n");
+    expect(insertReferences("Para\n", 5, 5, [REF], true).text).toBe("Para\n\n" + REF + "\n");
+    expect(insertReferences("Para\n\nNext", 6, 6, [REF], true).text).toBe("Para\n\n" + REF + "\nNext");
+    expect(insertReferences("", 0, 0, [REF], true).text).toBe(REF + "\n");
+});
+
+test("wordEnd moves an offset inside a word to the word's end and leaves other offsets alone", () => {
+    expect(wordEnd("charlie", 3)).toBe(7);
+    expect(wordEnd("charlie", 7)).toBe(7);
+    expect(wordEnd("a b", 1)).toBe(1);
+    expect(wordEnd("a b", 2)).toBe(2);
+    expect(wordEnd("abc", 0)).toBe(0);
 });
