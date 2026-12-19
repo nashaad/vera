@@ -328,7 +328,19 @@ try {
     assert.equal(twoReferences.trim().split("\n").length, 1, `both references must share one line: ${JSON.stringify(twoReferences)}`);
     await imagesDrawn(2);
 
+    // A file that is not an image is refused with a message, and its contents stay out of the note.
+    const textFile = join(trial.trialRoot, "dropped.txt");
+    writeFileSync(textFile, "contents of a text file");
+    const frameAt = await codeFrameBox();
+    const onText = await session.editor.evaluate(el => {
+        const rect = el.cmTile.root.view.coordsAtPos(2);
+        return { x: rect.left, y: (rect.top + rect.bottom) / 2 };
+    });
+    await dropFileAt(session.page, frameAt.x + onText.x, frameAt.y + onText.y, textFile);
+    await codeFrame.locator('[role="status"]', { hasText: "Use a PNG, JPEG, GIF or WebP image." }).waitFor({ timeout: 15_000 });
+
     await new Promise(resolve => setTimeout(resolve, 3000));
+    assert.equal(await blankDocument(), twoReferences, "a dropped text file must not change the note");
     assert.equal(unlinkedLinks(trial.home), 0, `no image link may be unlinked after Blank space drops: ${linkRows(trial.home)}`);
 
 } finally {
