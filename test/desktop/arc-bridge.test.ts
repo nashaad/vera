@@ -101,6 +101,7 @@ test("@core arc bridge rejects malformed arguments and replies", () => {
         expect(isArcArgument({ name, params: {} })).toBe(false);
     }
     expect(isArcArgument({ name: "list_ready", params: { options: { limit: 2 } } })).toBe(true);
+    expect(isArcArgument({ name: "list_task_details", params: { options: { state: "open", limit: 2 } } })).toBe(true);
     expect(isArcArgument({ name: "invented", params: {} })).toBe(false);
     expect(isArcArgument({ name: "status", params: [] })).toBe(false);
     expect(isArcArgument({ name: "status", params: { data: "x".repeat(64 * 1024 * 1024 + 1) } })).toBe(false);

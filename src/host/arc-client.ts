@@ -1,7 +1,7 @@
-import { isComment, isEpic, isEpicProgress, isEvent, isTaskSummary, isVersion, isVersionSummary, taskFields } from "../../packages/arc/src/value-validation.ts";
+import { isComment, isEpic, isEpicProgress, isEvent, isTaskDetail, isTaskSummary, isVersion, isVersionSummary, taskFields } from "../../packages/arc/src/value-validation.ts";
 import type {
-    ArcEpicSummary, ArcExportResult, ArcProjectSummary, ArcTaskSummary, Epic, EpicInput, EpicListOptions, EpicRef, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
-    CursorPageOptions, QueueDirection, QueueListOptions, QueuePlacement, Task, TaskInput, TaskListOptions, TodoInput,
+    ArcEpicSummary, ArcExportResult, ArcProjectSummary, ArcTaskDetail, ArcTaskSummary, Epic, EpicInput, EpicListOptions, EpicRef, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
+    CursorPageOptions, QueueDirection, QueueListOptions, QueuePlacement, Task, TaskDetailListOptions, TaskInput, TaskListOptions, TodoInput,
 } from "../../packages/arc/src/types.ts";
 import type {
     ArcOperationErrorCode, ArcOperationName, ArcOperationParams, ArcTaskUpdateOptions,
@@ -44,6 +44,7 @@ export interface ArcHostClient {
     listTasks(options?: TaskListOptions): Promise<Page<ArcTaskSummary>>;
     listReady(options?: CursorPageOptions): Promise<Page<ArcTaskSummary>>;
     listQueue(options?: QueueListOptions): Promise<Page<ArcTaskSummary>>;
+    listTaskDetails(options: TaskDetailListOptions): Promise<Page<ArcTaskDetail>>;
     isQueued(ref: string): Promise<boolean>;
     enqueueTask(ref: string): Promise<void>;
     dequeueTask(ref: string): Promise<void>;
@@ -175,6 +176,7 @@ export function createArcHostClient(socketPath: string, options: ArcClientOption
         listTasks: (options = {}) => request("list_tasks", { options }),
         listReady: (options = {}) => request("list_ready", { options }),
         listQueue: (options = {}) => request("list_queue", { options }),
+        listTaskDetails: (options) => request("list_task_details", { options }),
         isQueued: (ref) => request("is_queued", { ref }),
         enqueueTask: async (ref) => { await request("enqueue_task", { ref }); },
         dequeueTask: async (ref) => { await request("dequeue_task", { ref }); },
@@ -277,6 +279,7 @@ function isImageData(value: unknown): value is ArcImageData {
     return item !== undefined && isString(item.name) && isString(item.mime) && isString(item.dataUrl);
 }
 function isTaskPage(value: unknown): value is Page<ArcTaskSummary> { return isPage(value, isTaskSummary); }
+function isTaskDetailPage(value: unknown): value is Page<ArcTaskDetail> { return isPage(value, isTaskDetail); }
 function isProjectPage(value: unknown): value is Page<ArcProjectSummary> { return isPage(value, isProjectSummary); }
 function isImportResult(value: unknown): value is ImportResult {
     const result = record(value);
@@ -348,6 +351,7 @@ function pageOf(valid: (value: unknown) => boolean): Validator<unknown> {
 const validators: Record<ArcHostOperationName, (value: unknown) => boolean> = {
     list_tasks: isTaskPage,
     list_queue: isTaskPage,
+    list_task_details: isTaskDetailPage,
     is_queued: (value) => typeof value === "boolean",
     enqueue_task: isNull,
     dequeue_task: isNull,

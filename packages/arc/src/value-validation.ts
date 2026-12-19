@@ -1,4 +1,4 @@
-import type { ArcTaskSummary, Epic, EpicProgress } from "./types.ts";
+import type { ArcTaskDetail, ArcTaskSummary, Epic, EpicProgress, TaskPrerequisite, TaskStatus } from "./types.ts";
 
 function record(value: unknown): Record<string, unknown> | undefined {
     return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -40,6 +40,20 @@ export function isEpicProgress(value: unknown): value is EpicProgress[] {
             && Number.isSafeInteger(item.blocked) && (item.blocked as number) >= 0 && (item.blocked as number) <= (item.open as number)
             && item.percentDone === ((item.total as number) === 0 ? 0 : Math.round((item.done as number) * 100 / (item.total as number)));
     });
+}
+
+const TASK_STATUSES: readonly string[] = ["draft", "needs_breakdown", "ready", "in_progress", "blocked", "review", "done", "failed"] satisfies TaskStatus[];
+
+export function isPrerequisite(value: unknown): value is TaskPrerequisite {
+    const item = record(value);
+    return item !== undefined && isString(item.id) && TASK_STATUSES.includes(String(item.status)) && typeof item.archived === "boolean";
+}
+
+export function isTaskDetail(value: unknown): value is ArcTaskDetail {
+    const item = taskFields(value);
+    return item !== undefined && isString(item.body) && isString(item.statusChangedAt)
+        && (item.queuePosition === null || Number.isSafeInteger(item.queuePosition))
+        && Array.isArray(item.waitsOn) && item.waitsOn.every(isPrerequisite);
 }
 
 export function isTaskSummary(value: unknown): value is ArcTaskSummary {

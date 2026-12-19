@@ -10,7 +10,7 @@ import { recordArcImageUpload } from "./image-refs.ts";
 export { arcListOptionTypes } from "./operation-validation.ts";
 export type { ArcListOptionType } from "./operation-validation.ts";
 import type {
-    ArcExportResult, ArcProjectSummary, ArcStore, ArcTaskSummary, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
+    ArcExportResult, ArcProjectSummary, ArcStore, ArcTaskDetail, ArcTaskSummary, TaskDetailListOptions, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
     ArcEpicSummary, ArcEvent, BodyVersion, BodyVersionSummary, Comment, CommentInput, CommentListOptions, CursorPageOptions,
     Epic, EpicInput, EpicListOptions, EpicProgress, EpicRef,
     EventListOptions, PageOptions, ProjectGroupBy, ProjectProgress, SavedFilter, SavedFilterInput, Task, TaskGroupBy, TaskGroupPage,
@@ -51,6 +51,7 @@ export interface ArcTaskUpdateOptions {
 export interface ArcOperationParams {
     list_tasks: { options?: TaskListOptions };
     list_queue: { options?: QueueListOptions };
+    list_task_details: { options?: TaskDetailListOptions };
     is_queued: { ref: string };
     enqueue_task: { ref: string };
     dequeue_task: { ref: string };
@@ -112,6 +113,7 @@ export interface ArcOperationParams {
 export interface ArcOperationResults {
     list_tasks: Page<ArcTaskSummary>;
     list_queue: Page<ArcTaskSummary>;
+    list_task_details: Page<ArcTaskDetail>;
     is_queued: boolean;
     enqueue_task: null;
     dequeue_task: null;
@@ -211,6 +213,8 @@ export function runArcOperation(ports: ArcOperationPorts, name: string, params: 
                 return store.listTasks((p.options ?? {}) as TaskListOptions);
             case "list_queue":
                 return store.listQueue((p.options ?? {}) as QueueListOptions);
+            case "list_task_details":
+                return store.listTaskDetails((p.options ?? {}) as TaskDetailListOptions);
             case "is_queued":
                 return store.isQueued(r);
             case "enqueue_task":

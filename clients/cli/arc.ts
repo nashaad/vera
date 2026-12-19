@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { parseDue } from "../../packages/arc/src/due.ts";
 import { ArcStoreError } from "../../packages/arc/src/errors.ts";
+import { runArcHealth } from "./arc-health.ts";
 import { runArcWait } from "./arc-wait.ts";
 import { runArcExtended } from "./arc-extended.ts";
 import { bounded, checkExtraPositionals, checkTodoFilters, parseFlags } from "./arc-flags.ts";
@@ -79,6 +80,13 @@ export async function runArcCli(args: readonly string[], createClient: (onStoreR
                 const recreated = recreatedAt ? `Store recreated at: ${plainField(recreatedAt)}\n` : "";
                 output.write(`${store}${recreated}`);
             }
+            return 0;
+        }
+        if (noun === "health") {
+            const parsed = parseFlags(args.slice(1), []);
+            checkExtraPositionals(parsed, 0);
+            if (parsed.positional.length !== 0) throw new Error("invalid command");
+            await runArcHealth(await factory(), new Date(), parsed.json, output);
             return 0;
         }
         if (noun === "queue") {

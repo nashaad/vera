@@ -52,6 +52,7 @@ export const CLI_COMMANDS: readonly CliCommandHelp[] = [
     { usage: "vera arc task publish|start|review|done|fail REF", docs: "arc.md", description: "Transition a task" },
     { usage: "vera arc task release|block|unblock|breakdown REF", docs: "arc.md", description: "Transition a task" },
     { usage: "vera arc task ready|sessions|comment|dependency|dependent|history ...", docs: "arc.md", description: "List ready tasks, sessions and task entries" },
+    { usage: "vera arc health [--json]", docs: "arc.md", description: "Report warnings and links in the recorded tasks" },
     { usage: "vera arc queue list [--project NAME] [--limit N] [--cursor CURSOR]", docs: "arc.md", description: "List queued tasks" },
     { usage: "vera arc queue add|remove REF", docs: "arc.md", description: "Add or remove a queued task" },
     { usage: "vera arc queue move REF up|down [--project NAME]", docs: "arc.md", description: "Move a queued task" },

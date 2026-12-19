@@ -360,6 +360,21 @@ adjacent tasks in the named project. `queue list` accepts `--limit`, `--cursor`
 and `--json`, and returns one page. If a queue change reports an unknown
 outcome, list the queue and check it before retrying.
 
+## Health command
+
+`vera arc health` reads every open task and every task finished in the last 90 days, then prints a plain report. It makes no model call and writes nothing. Pass `--json` to print one object with `assessedAt` and `facts`; `facts` holds the counts, findings, chains, impact, possible links, project totals, title-only tasks and open prerequisites outside the report that the text report is built from.
+
+The text report has these parts, in this order. A part with nothing to show is omitted.
+
+- A line of open tasks by priority, with tasks that have no priority counted apart, and a line of in-progress, blocked and queued tasks.
+- Warnings, one line for each finding: a prerequisite that holds up two or more P1 tasks, a less urgent prerequisite of P1 or P2 tasks, a task waiting on a prerequisite that failed or is archived, a queued task whose prerequisite is queued later or not queued, and a cycle of links. A prerequisite that is in progress or in review needs no place in the queue.
+- Waiting on work outside this report, for tasks whose open prerequisite is a todo or a task in another place. Those prerequisites are not part of the warnings.
+- Dependencies, the longest recorded chain that leads to each final task, when it has three or more open tasks, written in work order.
+- Possible dependencies, not recorded, where the text of a task names another open task.
+- Projects, with open tasks and tasks finished in the last 30 days, and tasks closed in bulk: ten or more finished within one minute.
+
+Each list shows at most 20 lines, and each line names at most 20 tasks; both then say how many more were left out. When the recorded links have no warnings, the report says `No warnings in the recorded links.` An empty store prints `No open tasks.`
+
 ## Task work
 
 Use `task publish`, `breakdown`, `start`, `review`, `done`, `fail`, `release`, `block` and

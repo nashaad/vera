@@ -9,6 +9,7 @@ test("@core Arc uses host-only envelopes, not attached stdio commands", () => {
         { type: "arc_status", request_id: "status" },
         { type: "arc_list_tasks", request_id: "list", options: { limit: 50 } },
         { type: "arc_list_ready", request_id: "ready", options: { limit: 50, cursor: null } },
+        { type: "arc_list_task_details", request_id: "details", options: { state: "finished", since: "2026-01-01T00:00:00.000Z", limit: 50 } },
         { type: "arc_create_task", request_id: "create", input: { title: "Crow" } },
         { type: "arc_update_project", request_id: "update", ref: "123", patch: { brief: "Sea" } },
         { type: "arc_record_session", request_id: "session", ref: "mbp-1", session_id: "session-1" },

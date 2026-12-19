@@ -37,6 +37,26 @@ export interface Task {
 
 export type ArcTaskSummary = Omit<Task, "body">;
 
+export interface TaskPrerequisite {
+    id: string;
+    status: TaskStatus;
+    archived: boolean;
+}
+
+export interface ArcTaskDetail extends ArcTaskSummary {
+    body: string;
+    statusChangedAt: string;
+    queuePosition: number | null;
+    waitsOn: TaskPrerequisite[];
+}
+
+export type TaskDetailState = "open" | "finished";
+
+export interface TaskDetailListOptions extends CursorPageOptions {
+    state: TaskDetailState;
+    since?: string;
+}
+
 export interface Project {
     key: number;
     place: string;
@@ -327,6 +347,7 @@ export interface ArcStore {
     archiveTask(ref: string, options?: WriteOptions): Task;
     listTasks(options?: TaskListOptions): Page<ArcTaskSummary>;
     listQueue(options?: QueueListOptions): Page<ArcTaskSummary>;
+    listTaskDetails(options: TaskDetailListOptions): Page<ArcTaskDetail>;
     isQueued(ref: string): boolean;
     enqueueTask(ref: string): void;
     dequeueTask(ref: string): void;

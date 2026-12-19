@@ -17,6 +17,7 @@ import * as queue from "./queue.ts";
 import * as savedFilters from "./saved-filters.ts";
 import { maintainImagesAtOpen } from "./image-refs.ts";
 import { migrate, validIncarnation, verifyArcIdentity } from "./schema.ts";
+import * as taskDetails from "./task-details.ts";
 import * as tasks from "./tasks.ts";
 import * as transitions from "./transitions.ts";
 import type { ArcStore } from "./types.ts";
@@ -35,6 +36,11 @@ export { arcOperationNames } from "./operation-names.ts";
 export type * from "./types.ts";
 export { importArcDatabase } from "./import.ts";
 export { readArcStoreIdentity } from "./identity.ts";
+export { assessFacts } from "./health/facts.ts";
+export type { HealthFacts } from "./health/facts.ts";
+export { gatherHealthInput } from "./health/gather.ts";
+export type { HealthTaskSource } from "./health/gather.ts";
+export type { HealthFinding, HealthInput } from "./health/types.ts";
 
 export interface OpenArcStoreOptions {
     path: string;
@@ -92,6 +98,7 @@ function openStore(options: OpenArcStoreOptions, expectedIncarnation?: string): 
         archiveTask(ref, options) { return tasks.archiveTask(context, ref, undefined, options); },
         listTasks(options = {}) { return tasks.listTasks(context, { ...options, kind: options.kind === undefined ? "task" : options.kind }); },
         listQueue(options) { return queue.listQueue(context, options); },
+        listTaskDetails(options) { return taskDetails.listTaskDetails(context, options); },
         isQueued(ref) { return queue.isQueued(context, ref); },
         enqueueTask(ref) { queue.enqueueTask(context, ref); },
         dequeueTask(ref) { queue.dequeueTask(context, ref); },

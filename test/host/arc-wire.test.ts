@@ -87,6 +87,10 @@ test("@core resident Arc socket correlates operations and exposes capability", a
         expect(desktopReady.ok).toBe(true);
         if (desktopReady.ok) expect(desktopReady.result.items[0]?.id).toBe(readyOne.id);
         expect(await callArc(socketPath, "list_ready", { options: { limit: "bad" } })).toMatchObject({ ok: false, code: "invalid_request" });
+        const details = await callArc(socketPath, "list_task_details", { options: { state: "open", limit: 1 } });
+        expect(details.ok).toBe(true);
+        if (details.ok) expect(details.result.items[0]).toHaveProperty("waitsOn");
+        expect(await callArc(socketPath, "list_task_details", { options: { state: 5 } })).toMatchObject({ ok: false, code: "invalid_request" });
         expect(await call("arc_list_ready", { options: { limit: "bad" } }, "bad-ready")).toMatchObject({ type: "arc_failed", request_id: "bad-ready", code: "invalid_request" });
         expect((await client.updateTask(task.shortId, { title: "Chart the route" })).title).toBe("Chart the route");
         expect(await client.resolveTaskRef(task.shortId)).toBe(task.id);

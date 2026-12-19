@@ -110,6 +110,7 @@ const eventListFields = {
 export const arcListOptionTypes = {
     list_tasks: taskListFields,
     list_queue: { ...cursorPageFields, project: "nullableRef" },
+    list_task_details: { ...cursorPageFields, state: "string", since: "string" },
     list_todos: taskListFields,
     list_projects: projectListFields,
     list_epics: epicListFields,
