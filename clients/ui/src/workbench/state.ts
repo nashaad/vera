@@ -6,6 +6,7 @@ import { pageTabs } from "../pagepane/store.ts";
 import { CONTENT_AREAS, defaultLayout, MAX_TABS, type ContentAreaId, type LayoutState, type PaneTab, type RegistrySnapshot } from "../layout/model.ts";
 import { addedTab, withoutProjectCenter } from "../layout/center-tabs.ts";
 import { settleRoom } from "../layout/room.ts";
+import { isPreviewTab, settlePreview } from "../layout/preview.ts";
 import { reduceLayout, type LayoutAction } from "../layout/reducer.ts";
 import { resolveLayout } from "../layout/resolve.ts";
 import { nextTabId } from "../layout/tabs.ts";
@@ -114,14 +115,14 @@ function matchingTab(layout: LayoutState, route: Route, registry: RegistrySnapsh
     if (route.kind === "extension" && route.tab !== undefined) {
         for (const area of CONTENT_AREAS) {
             const tab = layout.panes[area].tabs.find((candidate) => candidate.id === route.tab);
-            if (tab === undefined || tab.item !== undefined) continue;
+            if (tab === undefined || tab.item !== undefined || isPreviewTab(layout, tab.id)) continue;
             const shown = tabRoute(tab, registry, entries);
             if (shown?.kind === "extension" && pageFramePath(shown.path) === pageFramePath(route.path)) return { area, tab };
         }
     }
     for (const area of CONTENT_AREAS) {
         for (const tab of layout.panes[area].tabs) {
-            if (tab.item !== undefined) continue;
+            if (tab.item !== undefined || isPreviewTab(layout, tab.id)) continue;
             const shown = tabRoute(tab, registry, entries);
             if (shown !== undefined && (sameRoute(shown, route) || (shown.kind === "extension" && route.kind === "extension"
                 && route.path === pageFramePath(route.path) && pageFramePath(shown.path) === route.path))) return { area, tab };
@@ -243,7 +244,7 @@ export function reduceWorkbench(
     entries: SessionTabEntries = NO_SESSION_TABS,
 ): WorkbenchState {
     const next = reduceWorkbenchChange(state, action, registry, entries);
-    const layout = settleRoom(next.layout);
+    const layout = settleRoom(settlePreview(next.layout));
     return layout === next.layout ? next : { ...next, layout };
 }
 
@@ -312,14 +313,19 @@ function reduceWorkbenchChange(
                 if (action.index !== undefined) layout = reduceLayout(layout, { type: "moveTab", tab: action.id, index: action.index }, registry);
                 layout = reduceLayout(layout, { type: "activateTab", tab: action.id }, registry);
             } else {
+                // A preview never trades places with another tab, and a project's full center still takes it.
+                const preview = isPreviewTab(layout, action.id);
                 const destination = activeTab(layout, action.area);
-                const exchange = action.index === undefined && destination !== undefined
+                const exchange = !preview && action.index === undefined && destination !== undefined
                     && (action.area !== "rightPane" || layout.locations.rightPane.visible)
+                    && !isPreviewTab(layout, destination.id)
                     && isMovableContent(destination.container) ? destination.id : undefined;
-                layout = reduceLayout(layout, { type: "moveTabToPane", tab: action.id, area: action.area, exchange, index: action.index }, registry);
+                layout = reduceLayout(layout, { type: "moveTabToPane", tab: action.id, area: action.area, exchange, index: action.index }, preview ? withoutProjectCenter(registry) : registry);
             }
             if (layout === state.layout) return state;
-            return { ...syncCenter(state, layout, registry, entries, from === action.area ? "navigate" : "replace"), focus: { tab: action.id } };
+            // A preview moved to the center is a navigation, so Back returns to the page before it.
+            const navigates = from === action.area || isPreviewTab(state.layout, action.id);
+            return { ...syncCenter(state, layout, registry, entries, navigates ? "navigate" : "replace"), focus: { tab: action.id } };
         }
         const route = itemRoute(action.itemType, action.id);
         if (route === undefined || (route.kind === "settings" && action.area === "rightPane")) return state;
@@ -377,12 +383,15 @@ function reduceWorkbenchChange(
     if (!state.layout.panes[action.from].tabs.some((tab) => tab.id === action.tab)) return state;
     const area = action.from === "center" ? "rightPane" : "center";
     const destination = activeTab(state.layout, area);
-    const exchange = destination !== undefined && (area !== "rightPane" || state.layout.locations.rightPane.visible)
+    // A preview never trades places with another tab, and a project's full center still takes it.
+    const preview = isPreviewTab(state.layout, action.tab);
+    const exchange = !preview && destination !== undefined && (area !== "rightPane" || state.layout.locations.rightPane.visible)
+        && !isPreviewTab(state.layout, destination.id)
         && isMovableContent(destination.container) ? destination.id : undefined;
     if (action.from === "center" && action.shown?.tab !== (state.layout.locations.rightPane.visible ? destination?.id : undefined)) return state;
-    const layout = reduceLayout(state.layout, { type: "moveTabToPane", tab: action.tab, area, exchange }, registry);
+    const layout = reduceLayout(state.layout, { type: "moveTabToPane", tab: action.tab, area, exchange }, preview ? withoutProjectCenter(registry) : registry);
     if (layout === state.layout) return state;
-    let next = syncCenter(state, layout, registry, entries, "replace");
+    let next = syncCenter(state, layout, registry, entries, preview ? "navigate" : "replace");
     if (action.from === "rightPane" && action.route !== undefined && activeTab(layout, "center")?.id === action.tab) {
         next = { ...next, router: reduceRouter(state.router, { type: "replace", route: action.route }) };
     }

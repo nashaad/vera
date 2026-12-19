@@ -1,4 +1,5 @@
 import { centerLimit } from "./center-tabs.ts";
+import { countedTabs } from "./content.ts";
 import type { CenterTabsPolicy, ContentAreaId, LayoutState, LocationId, PaneItem, RegistrySnapshot, SavedTabSession } from "./model.ts";
 import { CONTENT_AREAS, LOCATIONS, MAX_TABS } from "./model.ts";
 import { SETTINGS_PANE_KIND, type PaneRoute } from "../pages/pane-route.ts";
@@ -64,6 +65,7 @@ export interface ResolvedLayout {
     readonly containers: readonly ResolvedContainer[];
     readonly panes: Readonly<Record<ContentAreaId, ResolvedContentPane>>;
     readonly pageAreas: Readonly<Record<string, ContentAreaId>>;
+    // The tabs in each pane that count toward its limit, without a preview.
     readonly paneTotals: Readonly<Record<ContentAreaId, number>>;
     // Every right-pane tab, including tabs whose containers are not shown.
     readonly tabTotal: number;
@@ -178,7 +180,7 @@ export function resolveLayout(state: LayoutState, registry: RegistrySnapshot): R
                 ...(tab.item === undefined ? {} : { item: tab.item }), ...(tab.session === undefined ? {} : { session: tab.session }) }];
         });
         panes[area] = { tabs, activeTab: tabs.find((tab) => tab.id === saved.active) ?? tabs[0] };
-        paneTotals[area] = saved.tabs.length;
+        paneTotals[area] = countedTabs(state, area);
     }
 
     const locations = {} as Record<LocationId, ResolvedLocation>;
@@ -203,7 +205,7 @@ export function resolveLayout(state: LayoutState, registry: RegistrySnapshot): R
             active: location === "rightPane" ? activeTab?.container : here.find((container) => container.id === saved.active) ?? here[0],
         };
     }
-    return { arcGroupCollapsed: state.arcGroupCollapsed, locations, containers: [...resolved.values()], panes, pageAreas: state.pageAreas, paneTotals, tabTotal: paneTotals.rightPane, recentTabs: state.recentTabs,
+    return { arcGroupCollapsed: state.arcGroupCollapsed, locations, containers: [...resolved.values()], panes, pageAreas: state.pageAreas, paneTotals, tabTotal: state.panes.rightPane.tabs.length, recentTabs: state.recentTabs,
         centerTabs: registry.centerTabs, centerLimit: centerLimit(registry.centerTabs) };
 }
 

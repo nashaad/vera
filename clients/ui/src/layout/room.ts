@@ -1,5 +1,6 @@
 import { withoutProjectCenter } from "./center-tabs.ts";
 import { moveContentTab } from "./content.ts";
+import { endPreview } from "./preview.ts";
 import type { LayoutState, RegistrySnapshot, RoomState } from "./model.ts";
 import type { LayoutAction } from "./reducer.ts";
 
@@ -66,7 +67,8 @@ function showInCenter(state: LayoutState, registry: RegistrySnapshot, open: Room
 // Shows a tab in the center with the right pane closed. The sidebar closes too when `hideSidebar` is set
 // and it was open. It starts from what the panes were before any hiding, so a second open hides them again.
 export function openWithRoom(state: LayoutState, registry: RegistrySnapshot, open: RoomOpen, reduce: Reduce): LayoutState {
-    const base = withoutRoom(state);
+    // A preview ends first, so a pane that only the preview opened is not recorded as visible.
+    const base = withoutRoom(endPreview(state));
     const before = { sidebar: base.locations.sidebar.visible, rightPane: base.locations.rightPane.visible };
     const placed = showInCenter(base, registry, open, reduce);
     if (placed === undefined) return state;
