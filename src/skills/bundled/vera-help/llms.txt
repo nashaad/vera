@@ -320,6 +320,7 @@ Shell commands can run inside a sandbox that limits what they may write and whic
 A command the sandbox blocks keeps its own output and exit code and ends with the lines it blocked.
 With the sandbox on, a home rule that asks about or denies reads outside the workspace also fences shell commands: they may read only the workspace, the read roots and a short list of system folders, and any other read fails with `Operation not permitted` instead of asking. With the sandbox off or in full access shell reads are not fenced. Manual: `docs/sandbox.md`.
 A folder that has neither `.git` nor `.vera` cannot gain either from a sandboxed command; create them from your terminal or in a full access session.
+Shell commands that read `.env`, `*.pem` or `id_rsa` by name are refused the way the read tool refuses them. A `git` command that skips hooks, names a program for git to run or works in a repository outside the workspace always asks, and a saved git permission does not cover it, as does a shell command that evaluates a variable with `${X@P}`, `${X@E}` or `${!X}`. Manual: `docs/permission-rules.md`.
 A custom mode rule can name a website by its host, such as github.com or every subdomain of it.
 An unanswered tool approval expires after 60 seconds and the call is refused; headless runs refuse it immediately. Manual: `docs/permission-rules.md`.
 An approval can allow an action once, switch from ask to Approve for me, or deny the call.

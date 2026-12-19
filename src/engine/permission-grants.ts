@@ -200,7 +200,7 @@ export function permissionPredicateMatches(
             || predicate.executable === action.executable);
 }
 
-function pathBasenameMatchesGlob(glob: string, path: string | undefined): boolean {
+export function pathBasenameMatchesGlob(glob: string, path: string | undefined): boolean {
     if (path === undefined) {
         return false;
     }
