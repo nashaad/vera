@@ -1,10 +1,11 @@
 import {followDesktopTheme,inDesktopNotesPane} from "./desktop-theme";
-import {colEditor,emphasisKeys,escapeWikiTitle,formatSelection,hasFormattingText,headings,ImageRefusal,imageResolver,mouseSelection,navigation,notePreview,notesFlavor,parseLinkTarget,prepareImage,renderNote,tableGrid,tableReview,wikiExists,type DroppedFile} from "@corvines/markdown-editor";
+import {colEditor,emphasisKeys,insertMenu,escapeWikiTitle,formatSelection,hasFormattingText,headings,ImageRefusal,imageResolver,mouseSelection,navigation,notePreview,notesFlavor,parseLinkTarget,prepareImage,renderNote,tableGrid,tableReview,wikiExists,type DroppedFile} from "@corvines/markdown-editor";
 import {MarkdownEditor, type MarkdownEditorHandle} from "@corvines/markdown-editor/react";
 import {Compartment,Prec} from '@codemirror/state';
 import {applyTheme} from "../../clients/ui/src/theme/apply";
 import {BUILTIN_THEME_REGISTRY} from "../../clients/ui/src/theme/registry";
 import {markers,addGutter} from './markers';
+import {notesInsertItems} from './insert-items';
 import {adoptsIncoming, applyIncoming, historyBoundary, hunks, incomingTransaction, inspectDraft, preview, rebaseDraft, type Edit} from './incoming';
 import {checkReveal,NOTE_LINK_CHANNEL,NOTE_SHORTCUT_CHANNEL,NotesApi,NotesApiError,type NoteReveal} from '../../extensions/notes/browser/api';
 import {TagsPanel} from './tags';
@@ -17,7 +18,6 @@ import {AutosaveScheduler} from './autosave';
 import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {EditorView} from '@codemirror/view';
-const commands=[['Heading 1','# '],['Heading 2','## '],['Heading 3','### '],['Bullet list','- '],['Numbered list','1. '],['Checklist','- [ ] '],['Columns','> [!col]\n>> [!col-md]\n>> Left column\n>\n>> [!col-md]\n>> Right column'],['Table','| Column A | Column B |\n| -------- | -------- |\n|          |          |'],['Divider','---'],['Image','![]()'],['Quote','> '],['Code block','```\n\n```']];
 const noteId = inDesktopNotesPane() ? new URL(location.href).searchParams.get('note') : null;
 const frame = inDesktopNotesPane() ? window.frameElement as DraftFrame : undefined;
 const local = frame?.draftNote;
@@ -37,31 +37,10 @@ function connectDraft() {
     tab = new TabDocument(api, local.id);
     baseText = local.text;
 }
-let insertAt: number | null=null;
-let draft=initial,timer,view,items=[],active=0,dismiss='';
+let draft=initial,timer,view;
 const box=document.querySelector('#popup');
 function replace(text,from,to,pos=from+text.length){view.dispatch({changes:{from,to,insert:text},selection:{anchor:pos}});view.focus();refresh()}
 const REVISION_KINDS:Record<string,string>={create:"Created",save:"Saved",merge:"Merged",patch:"Edited",restore:"Restored"};
-document.addEventListener("insert-block-menu",(event)=>{
-    insertAt=event.detail;
-    active=0;
-    requestAnimationFrame(refresh);
-});
-document.addEventListener("pointerdown", event=>{
-    if(insertAt!==null && !box.contains(event.target) && !event.target.closest(".insert-only")){
-        insertAt=null;refresh();
-    }
-},true);
-function choose(i){
- if(insertAt!==null){
-    const line=view.state.doc.lineAt(insertAt);
-    const value=items[i][1];
-    const prefix=line.length?"\n":"";
-    insertAt=null;
-    replace(prefix+value,line.to,line.to,line.to+prefix.length+(value.startsWith('```')?4:value.startsWith('| Column A')?value.lastIndexOf('\n')+3:value.length));
-    return;
- }
- const line=view.state.doc.lineAt(view.state.selection.main.head);const value=items[i][1];replace(value,line.from,line.to,line.from+(value.startsWith('```')?4:value.startsWith('| Column A')?value.lastIndexOf('\n')+3:value.length))}
 let selectingText=false;
 let dismissedRange;
 let lastPointer;
@@ -96,46 +75,32 @@ function finishSelection(){if(selectingText){selectingText=false;document.docume
 document.addEventListener("pointerup",finishSelection,true);
 document.addEventListener("pointercancel",finishSelection,true);
 window.addEventListener("blur",finishSelection);
+function toolbarButton(name,onClick){
+    const button=document.createElement('button');
+    button.textContent=name;
+    button.onmousedown=e=>e.preventDefault();
+    button.onclick=onClick;
+    box.append(button);
+}
+// Shows the Bold, Italic and Link toolbar over a selection.
 function refresh(){
- if(selectingText)return;
- if(!view)return;const s=view.state.selection.main,line=view.state.doc.lineAt(insertAt??s.head),p=view.coordsAtPos(insertAt??s.head);box.replaceChildren();box.classList.remove('format-selection');items=[];if(!p||!view.hasFocus)return;
- box.style.left=Math.max(8,Math.min(innerWidth-180,p.left))+'px';box.style.top=Math.min(innerHeight-260,p.bottom+4)+'px';
- function button(name,fn){const b=document.createElement('button');b.textContent=name;b.onmousedown=e=>e.preventDefault();b.onclick=fn;box.append(b);return b}
- if(insertAt===null&&!s.empty){
-    if(!hasFormattingText(view.state.sliceDoc(s.from,s.to)) || dismissedRange?.eq(s))return;
+    if(selectingText||!view)return;
+    const selection=view.state.selection.main,caret=view.coordsAtPos(selection.head);
+    box.replaceChildren();
+    box.classList.remove('format-selection');
+    if(!caret||!view.hasFocus||selection.empty)return;
+    if(!hasFormattingText(view.state.sliceDoc(selection.from,selection.to)) || dismissedRange?.eq(selection))return;
     dismissedRange=undefined;
     box.classList.add("format-selection");
-    for(const [name,l,r] of [['Bold','**','**'],['Italic','*','*'],['Link','[','](url)']])button(name,()=>name==="Link"?replace(l+view.state.sliceDoc(s.from,s.to)+r,s.from,s.to):formatSelection(view,l));
-    const first=view.coordsAtPos(s.from), last=view.coordsAtPos(s.to);
+    for(const [name,left,right] of [['Bold','**','**'],['Italic','*','*'],['Link','[','](url)']]){
+        toolbarButton(name,()=>name==="Link"?replace(left+view.state.sliceDoc(selection.from,selection.to)+right,selection.from,selection.to):formatSelection(view,left));
+    }
+    const first=view.coordsAtPos(selection.from), last=view.coordsAtPos(selection.to);
     if(!first||!last)return;
     const above=first.top-box.offsetHeight-20;
     box.style.top=Math.max(8,above>=8?above:Math.min(innerHeight-box.offsetHeight-8,last.bottom+20))+'px';
-    box.style.left=Math.max(8,Math.min(innerWidth-box.offsetWidth-8,p.left))+'px';
-    return;
- }
- if(insertAt===null&&!line.text)return;
- if(insertAt===null&&(!/^\/[^/\s]*$/.test(line.text)||s.head!==line.to||dismiss===line.from+line.text))return;
- items=commands.filter(([name])=>name.toLowerCase().includes((insertAt===null?line.text.slice(1):'').toLowerCase()));active=Math.min(active,items.length-1);if(active<0)active=0;
- const groups=[['Text',['Heading 1','Heading 2','Heading 3','Quote','Divider']],['List',['Bullet list','Numbered list','Checklist']],['Advanced',['Image','Code block','Table','Columns']]];
- const nav=document.createElement('nav'),list=document.createElement('div');list.className='command-list';box.append(nav,list);
- const ordered=[];
- for(const [title,names] of groups){
-    const matches=names.map(name=>items.find(item=>item[0]===name)).filter(Boolean);
-    if(!matches.length)continue;
-    const heading=document.createElement('h4');heading.textContent=title;list.append(heading);
-    const tab=button(title,()=>{list.scrollTop=heading.offsetTop-list.offsetTop});nav.append(tab);
-    for(const item of matches){
-        const i=ordered.length;ordered.push(item);
-        const row=button(item[0],()=>choose(i));row.className=i===active?'picked':'option';list.append(row);
-    }
- }
- items=ordered;
- box.style.left=Math.max(6,Math.min(innerWidth-230,p.left))+'px';
- box.style.top=p.bottom+280<innerHeight?p.bottom+4+'px':Math.max(4,p.top-278)+'px';
- if(active>0)list.querySelector('.picked')?.scrollIntoView({block:'nearest'});
-
+    box.style.left=Math.max(8,Math.min(innerWidth-box.offsetWidth-8,caret.left))+'px';
 }
-document.addEventListener('keydown',e=>{if(!items.length)return;if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return;e.preventDefault();e.stopPropagation();if(e.key==='Enter')return choose(active);if(e.key==='Escape'){insertAt=null;const l=view.state.doc.lineAt(view.state.selection.main.head);dismiss=l.from+l.text}else active=(active+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;refresh()},true);
 const gridMode=new Compartment();
 const inlineMode=new Compartment();
 let announce=(text:string)=>{};
@@ -274,7 +239,7 @@ const followLink=async(target:string,options:{newTab:boolean})=>{
  if(link.status==='deleted'){say('That block was deleted.');return}
  openNote(link.id,checkReveal(link.block_id,parsed.heading),options.newTab);
 };
-const extensions=[historyBoundary,wikiExists.of(async target=>{const link=await api.resolveLink(target).catch(()=>null);return !link||link.status!=='missing'}),Prec.highest(emphasisKeys),navigation,Prec.highest(mouseSelection),addGutter,imageResolver.of(imageURL),inlineMode.of([]),gridMode.of([notePreview,tableGrid,colEditor]),EditorView.updateListener.of(u=>{view=u.view;if(u.docChanged){insertAt=null;dismiss='';active=0}requestAnimationFrame(refresh)})];
+const extensions=[historyBoundary,wikiExists.of(async target=>{const link=await api.resolveLink(target).catch(()=>null);return !link||link.status!=='missing'}),Prec.highest(emphasisKeys),navigation,Prec.highest(mouseSelection),addGutter,insertMenu({items:notesInsertItems,plus:false,slash:true,groupTabs:true}),imageResolver.of(imageURL),inlineMode.of([]),gridMode.of([notePreview,tableGrid,colEditor]),EditorView.updateListener.of(u=>{view=u.view;requestAnimationFrame(refresh)})];
 async function post(path,data){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error);return result}
 document.addEventListener("click",e=>{
  const link=(e.target as Element).closest<HTMLAnchorElement>("a[data-note-heading],a[href^='/follow?title=']");

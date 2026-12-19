@@ -169,6 +169,17 @@ test("the mode switch shows Formatted pressed and toggles the editor between pre
     expect(pressedMode()).toBe("Formatted");
 });
 
+test("closing the editor and editing again opens on Formatted", async () => {
+    await act(async () => root.render(<Harness initial="Text" />));
+    await waitForEditor(container, "Task body");
+    await act(async () => { modeButton("Markdown").click(); });
+    expect(pressedMode()).toBe("Markdown");
+    await act(async () => root.render(<Harness initial="Text" editing={false} />));
+    await act(async () => root.render(<Harness initial="Text" />));
+    await waitForEditor(container, "Task body");
+    expect(pressedMode()).toBe("Formatted");
+});
+
 test("Mod-Alt-s moves the mode switch between Formatted and Markdown", async () => {
     await act(async () => root.render(<Harness initial="Plain" />));
     const view = await waitForEditor(container, "Task body");
@@ -235,4 +246,50 @@ test("unmounting the editor destroys its view", async () => {
     await act(async () => root.render(<Harness initial="x" editing={false} />));
     expect(content.isConnected).toBe(false);
     expect(container.querySelector(".cm-editor")).toBeNull();
+});
+
+function pressKey(key: string) {
+    act(() => { window.document.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }) as unknown as Event); });
+}
+
+async function openInsertMenu() {
+    await act(async () => { container.querySelector<HTMLButtonElement>(".md-insert-plus")!.click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+}
+
+// The test DOM has no real focus, so focus is stubbed on the view.
+async function focusEditor(view: Awaited<ReturnType<typeof waitForEditor>>) {
+    Object.defineProperty(view, "hasFocus", { configurable: true, get: () => true });
+    await act(async () => view.dispatch({}));
+}
+
+test("the plus shows on an empty line while the editor has focus, and not on a line with text", async () => {
+    await act(async () => root.render(<Harness initial="" />));
+    const view = await waitForEditor(container, "Task body");
+    expect(container.querySelector<HTMLButtonElement>(".md-insert-plus")!.hidden).toBe(true);
+    await focusEditor(view);
+    expect(container.querySelector<HTMLButtonElement>(".md-insert-plus")!.hidden).toBe(false);
+    await setEditorText(view, "Text");
+    expect(container.querySelector<HTMLButtonElement>(".md-insert-plus")!.hidden).toBe(true);
+});
+
+test("there is no plus while the field is read only", async () => {
+    await act(async () => root.render(<Harness initial="" disabled />));
+    await waitForEditor(container, "Task body");
+    expect(container.querySelector<HTMLButtonElement>(".md-insert-plus")!.hidden).toBe(true);
+});
+
+test("choosing Table with a grid size inserts the table and Escape closes the menu", async () => {
+    await act(async () => root.render(<Harness initial="" />));
+    const view = await waitForEditor(container, "Task body");
+    await openInsertMenu();
+    for (let step = 0; step < 6; step++) pressKey("ArrowDown");
+    pressKey("Enter");
+    pressKey("ArrowRight");
+    pressKey("Enter");
+    expect(shownValue()).toBe("| Column 1 | Column 2 |\n| -------- | -------- |\n|          |          |");
+    await setEditorText(view, "");
+    await openInsertMenu();
+    expect(container.querySelector(".md-insert-menu")).not.toBeNull();
+    pressKey("Escape");
+    expect(container.querySelector(".md-insert-menu")).toBeNull();
 });

@@ -87,7 +87,7 @@ with tempfile.TemporaryDirectory() as folder:
             assert page.locator(".block-rail,[aria-label='Drag block']").count()==0
             plus=page.get_by_role("button",name="Insert block")
             plus.click()
-            page.get_by_role("button",name="Heading 1",exact=True).wait_for()
+            page.get_by_role("menuitem",name="Heading 1",exact=True).wait_for()
             browser.close()
     finally:
         server.terminate()

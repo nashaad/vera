@@ -36,8 +36,11 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
     const loadImage = useMemo(() => arc ? (name: string) => arc.getImage(name) : null, [arc]);
     const [fieldNotice, setFieldNotice] = useState<string>();
     const [adding, setAdding] = useState(false);
-    // Expand and Restore remount the field, so its mode lives here.
+    // Expand and Restore remount the field, so its mode lives here. Each edit opens on Formatted.
     const [sourceMode, setSourceMode] = useState(false);
+    useEffect(() => {
+        if (!editing) setSourceMode(false);
+    }, [editing]);
     const valueRef = useRef(value);
     valueRef.current = value;
     const mounted = useRef(false);

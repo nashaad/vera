@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory() as folder:
             assert current["y"]>previous["y"] and current["x"]==previous["x"]
 
             page.get_by_role("button",name="Insert block").click()
-            page.get_by_role("button",name="Columns",exact=True).click()
+            page.get_by_role("menuitem",name="Columns",exact=True).click()
             page.keyboard.press("Control+Home")
             page.locator(".cm-line").filter(has_text="Something else entirely").click()
             assert page.locator(".cm-content .notes-column").count()==2

@@ -1,4 +1,5 @@
 import {syntaxTree} from "@codemirror/language";
+import {openInsertMenu} from "@corvines/markdown-editor";
 import { RangeSet, StateField } from "@codemirror/state";
 import { EditorView, GutterMarker, gutter, ViewPlugin } from "@codemirror/view";
 import { edits, hunks, inspectDraft, preview, type Edit } from "./incoming";
@@ -122,10 +123,9 @@ export const addGutter = ViewPlugin.fromClass(class {
         this.button.onmousedown=e=>e.preventDefault();
         this.button.onclick=()=>{
             if(view.state.readOnly)return;
-            view.dom.dispatchEvent(new CustomEvent("insert-block-menu", {
-                bubbles:true,detail:blockAt(view,this.hovered??view.state.selection.main.head).to
-            }));
+            const block=blockAt(view,this.hovered??view.state.selection.main.head);
             view.focus();
+            openInsertMenu(view,block.to,{below:true});
         };
         view.dom.append(this.button);
         view.dom.addEventListener("pointermove",this.follow,{passive:true});
