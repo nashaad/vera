@@ -2,11 +2,11 @@ import {selectWidgetWord} from "./widget-selection";
 import {syntaxTree} from '@codemirror/language';
 import {StateField,RangeSetBuilder,type EditorState} from '@codemirror/state';
 import {Decoration,WidgetType,EditorView} from '@codemirror/view';
-import {imageResolver,renderNote} from './note-render';
+import {imageResolver,renderNoteFragment} from './note-render';
 import {keptSource,previewStale} from './keep-source';
 class Columns extends WidgetType{
  constructor(readonly source:string,readonly start:number){super()}
- toDOM(view:EditorView){const d=document.createElement('div');d.className='reading';d.innerHTML=renderNote(this.source,view.state.facet(imageResolver));for(const [index,img] of Array.from(d.querySelectorAll('img')).entries()){
+ toDOM(view:EditorView){const d=document.createElement('div');d.className='reading';d.append(renderNoteFragment(this.source,view.state.facet(imageResolver)));for(const [index,img] of Array.from(d.querySelectorAll('img')).entries()){
  const match=Array.from(this.source.matchAll(/!\[([^\]\n]*)\]\([^)]+\)/g))[index];if(!match)continue;
  const label=match[1]??'';const tokens=label.split('|');const size=tokens.find(t=>/^\d+$/.test(t));if(size)img.style.width=size+'px';
  const frame=document.createElement('span');frame.className='column-image';img.replaceWith(frame);frame.append(img);

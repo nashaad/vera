@@ -61,11 +61,11 @@ export function CatalogEditor({ source, item, project, projectName, place, close
     }
     return <ArcRecordSheet compact={kind === "project"} context={projectName} title={title} close={() => { if (!active.current) close(); }}>
         <form className="arc-create-form arc-catalog-editor" aria-label={title} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-            <div className={kind === "project" ? "arc-project-form" : "arc-record-grid"}><div className="arc-form-document">
+            <div className="arc-record-grid"><div className="arc-form-document">
             <label>Name<input placeholder={kind === "project" ? "Project name" : "Epic name"} autoFocus required maxLength={500} value={name} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
             <ArcDocument label="Summary" inputLabel={kind === "project" ? "Project summary" : "Epic summary"} editing value={brief} onChange={setBrief} disabled={busy} />
             </div><aside className="arc-form-properties" aria-label={kind + " properties"}>
-                {kind === "epic" && <h3>Properties</h3>}
+                <h3>Properties</h3>
             {kind === "epic" ? <RecordStatusPicker value={status}
                 statuses={["planned", "in_progress", "completed"] as const} disabled={busy} change={(next) => setStatus(next as ProjectStatus)} /> : <label>Status<select value={status} disabled={busy} onChange={(event) => setStatus(event.target.value as ProjectStatus)}>
                     <option value="planned">Planned</option><option value="in_progress">In progress</option><option value="completed">Done</option>

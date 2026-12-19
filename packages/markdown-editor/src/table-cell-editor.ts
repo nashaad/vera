@@ -28,24 +28,51 @@ export function editTableCell(view: EditorView, cell: HTMLTableCellElement, star
         textAlign: style.textAlign, padding: style.padding, border: "0",
         outline: "1px solid var(--line)"
     });
+    // The input lives outside the editor, so the colours the host sets on the editor are copied onto it.
+    const hostStyle = getComputedStyle(view.dom);
+    for (const name of ["--paper", "--ink", "--line"]) {
+        const value = hostStyle.getPropertyValue(name);
+        if (value) input.style.setProperty(name, value);
+    }
     input.value = initial;
-    document.body.append(input);
+    // Inside a modal layer the input must live in that layer, or the layer covers it.
+    (wrapper.closest("dialog,[popover],.overlay-sheet") ?? document.body).append(input);
     let previous = initial;
     let firstEdit = true;
     let toolbar: TableToolbar | undefined;
     // A table preview re-renders after every edit, so the cell under the input can move or resize.
-    const targetRect = () => {
+    const targetCell = () => {
         const table = view.contentDOM.querySelector<HTMLTableElement>(`.notes-table[data-from="${tableStart}"] table`);
-        return table?.rows[row]?.cells[column]?.getBoundingClientRect() ?? null;
+        return table?.rows[row]?.cells[column] ?? null;
+    };
+    // The rendered text of the edited cell is hidden so only the input's text shows.
+    const hideCell = () => {
+        const next = targetCell();
+        next?.classList.add("notes-cell-editing");
+        const nextWrapper = next?.closest<HTMLElement>(".notes-table");
+        if (nextWrapper && nextWrapper !== currentWrapper) { currentWrapper = nextWrapper; toolbar?.reposition(nextWrapper); }
+    };
+    let currentWrapper = wrapper;
+    // An input centers its text; the cells keep theirs at the top, so the lower padding takes the rest of the height.
+    const alignText = (height: number) => {
+        const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5;
+        const top = parseFloat(style.paddingTop);
+        input.style.paddingBottom = Math.max(0, height - top - lineHeight) + "px";
     };
     const place = () => view.requestMeasure({
         key: place,
-        read: targetRect,
+        // A measure queued by the last keystroke can run after close; it must not hide the cell again.
+        read: () => {
+            if (!input.isConnected) return null;
+            hideCell();
+            return targetCell()?.getBoundingClientRect() ?? null;
+        },
         write: next => {
             if (!next || !input.isConnected) return;
             Object.assign(input.style, {
                 top: next.top + "px", left: next.left + "px", height: next.height + "px", width: next.width + "px",
             });
+            alignText(next.height);
         },
     });
     // Text longer than the input scrolls the input itself; only the page moving closes the editor.
@@ -55,6 +82,7 @@ export function editTableCell(view: EditorView, cell: HTMLTableCellElement, star
         input.onblur = null;
         input.remove();
         toolbar?.remove();
+        for (const hidden of view.contentDOM.querySelectorAll(".notes-cell-editing")) hidden.classList.remove("notes-cell-editing");
         window.removeEventListener("resize", close);
         window.removeEventListener("scroll", onScroll, true);
     };
@@ -132,5 +160,7 @@ export function editTableCell(view: EditorView, cell: HTMLTableCellElement, star
     window.addEventListener("scroll", onScroll, true);
     openEditors.set(view, close);
     toolbar = openTableToolbar(view, wrapper, { row, column }, close);
+    cell.classList.add("notes-cell-editing");
+    place();
     input.focus({preventScroll:true});
 }

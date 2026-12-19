@@ -271,11 +271,14 @@ function placeBeside(view: EditorView, position: number, popup: HTMLElement, onH
     view.requestMeasure({
         key: popup,
         read: (view) => ({
-            anchor: view.coordsAtPos(position),
+            // A measure queued before the menu closed or the document was replaced runs after it; the old position may be gone.
+            anchor: popup.isConnected && position <= view.state.doc.length ? view.coordsAtPos(position) : null,
+            gone: !popup.isConnected,
             height: popup.offsetHeight,
             scroller: view.scrollDOM.getBoundingClientRect(),
         }),
-        write: ({ anchor, height, scroller }) => {
+        write: ({ anchor, gone, height, scroller }) => {
+            if (gone) return;
             const viewport = view.dom.ownerDocument.defaultView;
             const windowHeight = viewport?.innerHeight ?? Infinity;
             const visibleTop = Math.max(0, scroller.top);

@@ -30,7 +30,7 @@ export function ArcRecordSheet({ title, close, children, context, compact = fals
             first.focus();
         }
     }, []);
-    return <OverlaySheet Icon={compact || title === "Task" ? undefined : title.endsWith("epic") ? LayersIcon : ListIcon} title={title} name="arc-record" wide={!compact} className={compact ? "arc-record-sheet arc-compact-sheet" : expanded ? "arc-record-sheet is-expanded" : "arc-record-sheet"}
+    return <OverlaySheet Icon={compact || title === "Task" ? undefined : title.endsWith("epic") ? LayersIcon : ListIcon} title={title} name="arc-record" wide className={compact ? "arc-record-sheet arc-compact-sheet" : expanded ? "arc-record-sheet is-expanded" : "arc-record-sheet"}
         onClose={close} onEscape={() => { if (!document.querySelector("dialog[open]")) close(); }}
         head={<>{title === "Task" && <div className="arc-record-header-slot" ref={setHeader} />}{context && <span className="arc-meta">{context}</span>}{!compact && <button type="button" className="ghost-btn arc-sheet-expand" aria-label={expanded ? "Restore record size" : "Expand record"} onClick={() => setExpanded(!expanded)}>
             {expanded ? <RestoreIcon /> : <ExpandIcon />}<span>{expanded ? "Restore" : "Expand"}</span>

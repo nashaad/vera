@@ -408,12 +408,23 @@
   font: inherit;
   font-size: 11px;
   line-height: 1.4;
-  padding: 2px 7px;
+  padding: 2px 4px;
   border: none;
   border-radius: 4px;
   background: none;
   color: color-mix(in srgb, var(--color-base-content) 65%, transparent);
   cursor: pointer;
+}
+
+.md-editor .cm-md-table-bar button.cm-md-table-bar-icon {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 5px;
+}
+
+.md-editor .cm-md-table-bar button svg {
+  width: 14px;
+  height: 14px;
 }
 
 .md-editor .cm-md-image-bar button:hover {
@@ -454,12 +465,15 @@
   z-index: 5;
   display: flex;
   flex-wrap: nowrap;
-  gap: 2px;
-  padding: 3px;
+  white-space: nowrap;
+  overflow-x: auto;
+  gap: 0;
+  padding: 3px 3px 0;
+  height: 28px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--color-base-100) 88%, transparent);
   border: 1px solid var(--color-base-300);
-  white-space: nowrap;
+  box-sizing: border-box;
 }
 
 .md-editor .cm-md-table-bar button {
@@ -765,3 +779,20 @@ body .md-editor .cm-content,body article.reading{font-size:1rem;line-height:1.6;
   font-size: 13px;
   color: var(--insert-menu-muted);
 }
+
+/* A column is never narrower than its longest word; only links break inside a word. */
+.notes-table :is(th,td){overflow-wrap:normal;word-break:normal}
+.notes-table a{overflow-wrap:anywhere}
+
+/* The cell being edited shows only the input's text. */
+.notes-table .notes-cell-editing,.notes-table .notes-cell-editing *{color:transparent!important;text-decoration-color:transparent!important;background:transparent!important}
+.notes-table .notes-cell-editing img{visibility:hidden}
+
+.notes-table code{font-family:"Berkeley Mono","JetBrains Mono",ui-monospace,monospace;font-size:.9em}
+
+/* Room above every table for the toolbar, so opening a cell moves nothing. */
+.notes-table{padding-top:38px}
+
+.md-editor .cm-md-table-bar::-webkit-scrollbar{height:6px}
+.md-editor .cm-md-table-bar::-webkit-scrollbar-thumb{background:var(--color-base-300);border-radius:3px}
+.md-editor .cm-md-table-bar::-webkit-scrollbar-corner{background:transparent}

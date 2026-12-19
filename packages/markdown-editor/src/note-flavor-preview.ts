@@ -1,5 +1,5 @@
 import {selectWidgetWord} from "./widget-selection";
-import {imageResolver,renderNote} from './note-render';
+import {imageResolver,renderNoteFragment} from './note-render';
 import {keptSource,previewStale} from './keep-source';
 import {Decoration,EditorView,WidgetType} from "@codemirror/view";
 import {StateField,type EditorState,type Range} from "@codemirror/state";
@@ -19,7 +19,7 @@ class FoldableCallout extends WidgetType {
     toDOM(view:EditorView){
         const wrapper=document.createElement("div");
         wrapper.className="reading";
-        wrapper.innerHTML=renderNote(this.source,view.state.facet(imageResolver));
+        wrapper.append(renderNoteFragment(this.source,view.state.facet(imageResolver)));
         wrapper.ondblclick=e=>{
             if((e.target as Element).closest("summary,a"))return;
             selectWidgetWord(wrapper,view,this.start,this.source,e);

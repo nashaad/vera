@@ -1,5 +1,6 @@
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
-import { Facet, type Extension } from "@codemirror/state";
+import { Facet, type EditorState, type Extension } from "@codemirror/state";
+import { ensureSyntaxTree } from "@codemirror/language";
 import type { InsertItem } from "./insert-items";
 import type { MenuSettings, ShownMenu } from "./insert-menu-popup";
 
@@ -40,8 +41,8 @@ class InsertMenuPlugin {
     private open: ShownMenu | null = null;
     private openedBySlash = false;
     private opening = 0;
-    // Line (start and text) whose "/" menu was closed with Escape.
-    private dismissedLine: string | null = null;
+    // Start of the line whose "/" menu was closed with Escape.
+    private dismissedLineStart: number | null = null;
 
     constructor(private view: EditorView) {
         if (view.state.facet(menuConfig).plus) this.plus = this.createPlus();
@@ -69,7 +70,7 @@ class InsertMenuPlugin {
         // A click outside the editor's frame never reaches the menu's outside-click check, but it does take the focus.
         const lostFocus = update.focusChanged && !this.view.hasFocus;
         if (lostFocus && this.open && !this.openedBySlash) this.closeOpenMenu();
-        if (update.docChanged || update.selectionSet || update.focusChanged) this.followSlashLine();
+        if (update.docChanged || update.selectionSet || update.focusChanged) this.followSlashLine(update.docChanged);
     }
 
     destroy() {
@@ -98,8 +99,9 @@ class InsertMenuPlugin {
         return ++this.opening;
     }
 
-    // The "/" menu follows the line: it opens on a match, filters as the text changes and closes when the line stops matching.
-    private followSlashLine() {
+    // The "/" menu follows the line: it opens when typing makes the line match, filters as the text changes and closes when the line stops matching.
+    // Moving the caret onto a "/..." line never opens it.
+    private followSlashLine(typed: boolean) {
         if (!this.view.state.facet(menuConfig).slash) return;
         const query = this.slashQuery();
         if (query === null) {
@@ -108,7 +110,7 @@ class InsertMenuPlugin {
         }
         if (this.open && !this.openedBySlash) return;
         if (!this.open) {
-            void this.openSlashMenu();
+            if (typed) void this.openSlashMenu();
             return;
         }
         if (!this.open.filter(query)) this.closeOpenMenu();
@@ -128,7 +130,7 @@ class InsertMenuPlugin {
         const mode = { below: false, slash: true, query };
         const shown = showInsertMenu(this.view, this.view.state.selection.main.head, config, mode, (escaped) => {
             this.open = null;
-            if (escaped) this.dismissedLine = this.lineKey();
+            if (escaped) this.dismissedLineStart = this.currentLine().from;
         });
         if (!shown.filter(query)) return shown.close();
         this.open = shown;
@@ -139,17 +141,22 @@ class InsertMenuPlugin {
     private slashQuery(): string | null {
         const state = this.view.state;
         const caret = state.selection.main;
-        const line = state.doc.lineAt(caret.head);
-        const key = this.lineKey();
-        if (this.dismissedLine !== key) this.dismissedLine = null;
+        const line = this.currentLine();
+        this.forgetDismissalAwayFrom(line);
+        const dismissed = this.dismissedLineStart === line.from;
         const matches = caret.empty && caret.head === line.to && SLASH_LINE.test(line.text);
-        if (!matches || !this.view.hasFocus || state.readOnly || this.dismissedLine === key) return null;
+        if (!matches || !this.view.hasFocus || state.readOnly || dismissed || inCodeBlock(state, line.from)) return null;
         return line.text.slice(1);
     }
 
-    private lineKey() {
-        const line = this.view.state.doc.lineAt(this.view.state.selection.main.head);
-        return `${line.from}:${line.text}`;
+    // An Escape holds while the caret stays on a line that starts with "/".
+    private forgetDismissalAwayFrom(line: { from: number; text: string }) {
+        if (this.dismissedLineStart === null) return;
+        if (this.dismissedLineStart !== line.from || !line.text.startsWith("/")) this.dismissedLineStart = null;
+    }
+
+    private currentLine() {
+        return this.view.state.doc.lineAt(this.view.state.selection.main.head);
     }
 
     private showPlusOnEmptyLine() {
@@ -177,6 +184,15 @@ class InsertMenuPlugin {
             },
         });
     }
+}
+
+// True when the position is inside a fenced or indented code block, where "/" is literal text.
+function inCodeBlock(state: EditorState, position: number) {
+    const tree = ensureSyntaxTree(state, position + 1, 50);
+    for (let node = tree?.resolveInner(position, 1) ?? null; node; node = node.parent) {
+        if (node.name === "FencedCode" || node.name === "CodeBlock") return true;
+    }
+    return false;
 }
 
 const plugin = ViewPlugin.fromClass(InsertMenuPlugin);

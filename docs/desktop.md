@@ -408,7 +408,7 @@ The tab follows the desktop theme. In the right pane, Add to context offers the 
 the whole draft. The host starts the local Notes process on first use and
 stops it on exit.
 
-The + button beside a hovered block, or typing `/` at the start of an empty line, opens an insert menu of headings, a quote, a divider, lists, an image, a link, a code block, a table and columns. Text typed after `/` filters the menu, and it closes when nothing matches. Table opens a grid of up to 8 columns by 8 rows and inserts a Markdown table of the chosen size. A blank line separates the inserted item from any text above or below it.
+The + button beside a hovered block, or typing `/` at the start of an empty line outside a code block, opens an insert menu of headings, a quote, a divider, lists, an image, a link, a code block, a table and columns. Text typed after `/` filters the menu, and it closes when nothing matches. Escape closes it and leaves the `/`; the menu stays closed while you keep typing on that line. Table opens a grid of up to 8 columns by 8 rows and inserts a Markdown table of the chosen size. A blank line separates the inserted item from any text above or below it.
 
 Notes save automatically by default. To turn this off, open the note's ··· menu
 and switch off Save automatically. Open Notes editors share this setting. The

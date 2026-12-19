@@ -293,3 +293,37 @@ test("choosing Table with a grid size inserts the table and Escape closes the me
     pressKey("Escape");
     expect(container.querySelector(".md-insert-menu")).toBeNull();
 });
+
+async function typeSlashText(view: Awaited<ReturnType<typeof waitForEditor>>, text: string) {
+    await focusEditor(view);
+    await act(async () => {
+        const end = view.state.doc.length;
+        view.dispatch({ changes: { from: end, insert: text }, selection: { anchor: end + text.length } });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+}
+
+test("a slash at the start of an empty line opens the insert menu", async () => {
+    await act(async () => root.render(<Harness initial="" />));
+    const view = await waitForEditor(container, "Task body");
+    await typeSlashText(view, "/");
+    expect(container.ownerDocument.querySelector(".md-insert-menu")).not.toBeNull();
+});
+
+test("a slash after other text on the line does not open the insert menu", async () => {
+    await act(async () => root.render(<Harness initial="" />));
+    const view = await waitForEditor(container, "Task body");
+    await typeSlashText(view, "and/or");
+    expect(container.ownerDocument.querySelector(".md-insert-menu")).toBeNull();
+});
+
+test("Escape closes the slash menu and leaves the slash in the value", async () => {
+    await act(async () => root.render(<Harness initial="" />));
+    const view = await waitForEditor(container, "Task body");
+    await typeSlashText(view, "/");
+    pressKey("Escape");
+    expect(container.ownerDocument.querySelector(".md-insert-menu")).toBeNull();
+    await typeSlashText(view, "home");
+    expect(container.ownerDocument.querySelector(".md-insert-menu")).toBeNull();
+    expect(shownValue()).toBe("/home");
+});

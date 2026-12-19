@@ -121,7 +121,7 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
                     onChange={(text) => { setFieldNotice(undefined); onChange(text); }}
                     onFull={() => setFieldNotice("The description is full.")}
                     placeholder={label === "Summary" ? "Outline the outcome, scope, and milestones" : "Describe the work and what done looks like"} />
-            </Suspense> : <div className="arc-document-read" onClick={(event) => {
+            </Suspense> : <div className="arc-document-read arc-read-tables" onClick={(event) => {
             if (onEdit && !(event.target as HTMLElement).closest("a,button") && !window.getSelection()?.toString()) onEdit();
         }}>
             {value ? <Markdown text={value} document /> : <p className="arc-meta">No description yet.</p>}

@@ -1,4 +1,4 @@
-import { arcInsertItems, insertMenu } from "@corvines/markdown-editor";
+import { arcInsertItems, insertMenu, tableGrid } from "@corvines/markdown-editor";
 import { MarkdownEditor } from "@corvines/markdown-editor/react";
 import { Compartment, type Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin, placeholder as placeholderText } from "@codemirror/view";
@@ -39,7 +39,8 @@ export default function ArcMarkdownField(props: ArcMarkdownFieldProps) {
     const imageLoader = useRef<ArcImageLoaderSlot>({ current: props.loadImage });
     imageLoader.current.current = props.loadImage;
     const sourceMode = props.sourceMode;
-    const [images] = useState(() => new Compartment());
+    const [previews] = useState(() => new Compartment());
+    const formattedPreviews = () => [arcImagePreview(imageLoader.current), tableGrid];
     const [extensions] = useState<Extension[]>(() => [
         ViewPlugin.define((editor) => {
             view.current = editor;
@@ -47,15 +48,15 @@ export default function ArcMarkdownField(props: ArcMarkdownFieldProps) {
         }),
         EditorView.contentAttributes.of({ "aria-label": props.inputLabel }),
         placeholderText(props.placeholder),
-        insertMenu({ items: arcInsertItems }),
+        insertMenu({ items: arcInsertItems, slash: true }),
         maxLengthFilter(() => latest.current.maxLength, () => latest.current.onFull()),
         imageFileHandlers(() => latest.current.onImages),
-        images.of(props.sourceMode ? [] : arcImagePreview(imageLoader.current)),
+        previews.of(props.sourceMode ? [] : formattedPreviews()),
     ]);
-    // Source mode shows the markdown of every line, so the image previews go with the other previews.
+    // Source mode shows the markdown of every line, so the image and table previews go with the other previews.
     function changeSourceMode(next: boolean) {
         props.onSourceModeChange(next);
-        view.current?.dispatch({ effects: images.reconfigure(next ? [] : arcImagePreview(imageLoader.current)) });
+        view.current?.dispatch({ effects: previews.reconfigure(next ? [] : formattedPreviews()) });
     }
     useLayoutEffect(() => {
         const handle: ArcFieldHandle = {

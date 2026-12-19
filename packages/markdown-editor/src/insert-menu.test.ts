@@ -308,17 +308,65 @@ test("side arrows keep moving the caret in a slash menu", async () => {
     editor.destroy();
 });
 
-test("Escape dismisses the slash menu until the line text changes", async () => {
+test("Escape closes the slash menu and typing on that line keeps it closed", async () => {
     const { view, editor } = await mountSlash("");
-    typeAtEnd(view, "/h");
+    typeAtEnd(view, "/");
     await settle();
     press("Escape");
     expect(menu()).toBeNull();
+    typeAtEnd(view, "h");
+    await settle();
+    typeAtEnd(view, "ome");
+    await settle();
+    expect(menu()).toBeNull();
+    expect(editor.getValue()).toBe("/home");
+    editor.destroy();
+});
+
+test("clicking back to the end of a slash line does not open the menu", async () => {
+    const { view, editor } = await mountSlash("/h\nnext");
     view.dispatch({ selection: { anchor: 0 } });
+    await settle();
     view.dispatch({ selection: { anchor: 2 } });
     await settle();
     expect(menu()).toBeNull();
-    typeAtEnd(view, "e");
+    view.dispatch({ changes: { from: 2, insert: "e" }, selection: { anchor: 3 } });
+    await settle();
+    expect(menu()).not.toBeNull();
+    editor.destroy();
+});
+
+test("Enter after Escape inserts no item", async () => {
+    const { view, editor } = await mountSlash("");
+    typeAtEnd(view, "/");
+    await settle();
+    press("Escape");
+    press("Enter");
+    expect(editor.getValue()).toBe("/");
+    editor.destroy();
+});
+
+test("deleting the slash after Escape lets a new slash open the menu", async () => {
+    const { view, editor } = await mountSlash("");
+    typeAtEnd(view, "/");
+    await settle();
+    press("Escape");
+    view.dispatch({ changes: { from: 0, to: 1 } });
+    await settle();
+    typeAtEnd(view, "/");
+    await settle();
+    expect(menu()).not.toBeNull();
+    editor.destroy();
+});
+
+test("a slash on another empty line opens the menu after Escape on this one", async () => {
+    const { view, editor } = await mountSlash("");
+    typeAtEnd(view, "/");
+    await settle();
+    press("Escape");
+    view.dispatch({ changes: { from: 1, insert: "\n" }, selection: { anchor: 2 } });
+    await settle();
+    typeAtEnd(view, "/");
     await settle();
     expect(menu()).not.toBeNull();
     editor.destroy();
@@ -464,5 +512,55 @@ test("typing a slash opens the menu in Markdown source mode too", async () => {
 test("the plus is inside the scroller, so it scrolls with the text", async () => {
     const { view, editor } = await mount("");
     expect(plus(view).parentElement).toBe(view.scrollDOM);
+    editor.destroy();
+});
+
+test("replacing the document while a menu is open throws nothing", async () => {
+    const errors: unknown[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => void errors.push(args);
+    try {
+        for (const replacement of ["", "x", "a much longer document\nwith two lines\n\n\n"]) {
+            for (const via of ["plus", "grid", "slash", "slashgrid"]) {
+                const { view, editor } = await mountSlash(via.startsWith("slash") ? "a\n" : "text\n\nmore text here");
+                if (via === "slash" || via === "slashgrid") {
+                    typeAtEnd(view, "/table");
+                    await settle();
+                    if (via === "slashgrid") press("Enter");
+                } else {
+                    view.dispatch({ selection: { anchor: 5 } });
+                    await openMenu(view);
+                    if (via === "grid") (window.document.querySelectorAll(".md-insert-row")[6] as unknown as HTMLElement).click();
+                }
+                await settle();
+                expect([via, menu() !== null]).toEqual([via, true]);
+                press("ArrowDown");
+                editor.setValue(replacement);
+                await settle();
+                view.dispatch({ changes: { from: 0, insert: "q" } });
+                view.requestMeasure();
+                window.dispatchEvent(new window.Event("resize"));
+                await settle();
+                expect(errors).toEqual([]);
+                editor.destroy();
+            }
+        }
+    } finally {
+        console.error = originalError;
+    }
+});
+
+test("a slash inside a fenced or indented code block does not open the menu", async () => {
+    for (const value of ["```\ncode\n", "```\ncode\n\n"]) {
+        const { view, editor } = await mountSlash(value);
+        typeAtEnd(view, "/");
+        await settle();
+        expect([value, menu() !== null]).toEqual([value, false]);
+        editor.destroy();
+    }
+    const { view, editor } = await mountSlash("```\ncode\n```\n");
+    typeAtEnd(view, "/");
+    await settle();
+    expect(menu()).not.toBeNull();
     editor.destroy();
 });

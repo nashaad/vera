@@ -2,7 +2,7 @@ export { mountMarkdownEditor, type MarkdownEditorHandle, type MarkdownEditorOpti
 export type { AssetHost, DroppedFile } from "./assets";
 export { notesFlavor } from "./flavor";
 export { imagePreview } from "./images";
-export { imageResolver, renderNote } from "./note-render";
+export { imageResolver, renderNote, renderNoteFragment } from "./note-render";
 export { emphasisKeys, formatSelection, hasFormattingText } from "./inline-format";
 export { navigation } from "./navigation";
 export { mouseSelection } from "./mouse-selection";

@@ -607,13 +607,6 @@ dialog.arc-document-expanded {
 .arc-workspace:has(.arc-filter-menu[open]) .arc-storage-filter { display: none; }
 
 
-.overlay-sheet.arc-compact-sheet { width: min(calc(var(--vera-space) * 122.5), 94%); height: auto; }
-.arc-compact-sheet .arc-create-form { display: block; }
-.arc-project-form, .arc-project-form label { display: grid; gap: var(--vera-space); }
-.arc-project-form { gap: calc(var(--vera-space) * 3); }
-.arc-project-form .arc-form-properties { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.arc-project-form textarea { min-height: calc(var(--vera-space) * 13); resize: vertical; }
-.arc-compact-sheet .arc-create-actions { justify-content: flex-end; margin-top: calc(var(--vera-space) * 4); }
 
 .arc-record-content .arc-detail.arc-reader-layout { max-width: none; margin: 0; grid-template-columns: minmax(0, 2.36fr) minmax(calc(var(--vera-space) * 44), 1fr); align-items: start; }
 .arc-record-content .arc-reader-layout .arc-chips { margin: 0; }
@@ -861,13 +854,6 @@ dialog.arc-document-expanded {
     background: var(--vera-surface); padding: calc(var(--vera-space) * 2.75) calc(var(--vera-space) * 4.5);
 }
 .arc-record-content .arc-create-actions .solid-btn { order: 1; }
-.arc-compact-sheet .arc-record-content .arc-create-form { display: block; padding: 0; }
-.arc-project-form { padding: calc(var(--vera-space) * 3.75) calc(var(--vera-space) * 4); gap: calc(var(--vera-space) * 2.75); }
-.arc-project-form .arc-form-document, .arc-project-form .arc-form-properties { align-items: start; gap: calc(var(--vera-space) * 2.75); }
-.arc-project-form .arc-form-document { align-items: stretch; }
-.arc-project-form .arc-form-properties label { width: 100%; }
-.arc-project-form :is(input,select) { height: calc(var(--vera-space) * 7.5); min-height: 0; }
-.arc-record-content .arc-project-form textarea { min-height: calc(var(--vera-space) * 15); }
 @media (max-width: 36lh) {
     .overlay-sheet.arc-record-sheet[data-wide="true"]:has(.arc-create-form) {
         width: calc(100% - var(--vera-space) * 4.5); height: calc(100% - var(--vera-space) * 6);
@@ -928,7 +914,6 @@ dialog.arc-document-expanded {
 .arc-epic-parent { display: flex; align-items: center; gap: var(--vera-space); color: var(--vera-text); }
 .arc-epic-parent svg { width: var(--vera-font-size); height: var(--vera-font-size); }
 .arc-record-content .arc-create-actions { min-height: calc(var(--vera-space) * 13.75); }
-.arc-record-content .arc-project-form input { min-height: 0; height: calc(var(--vera-space) * 7.5); }
 .arc-record-content .arc-record-grid { scrollbar-width: none; }
 .arc-md-toolbar { background: var(--vera-surface-panel); }
 
@@ -1187,3 +1172,15 @@ button.arc-todo-title { cursor: text; }
 
 .arc-image { display: block; max-width: 100%; height: auto; }
 .arc-image[hidden] { display: none; }
+
+/* Arc read view tables match the Notes table at rest. Chat messages keep the .assistant-text table style. */
+.arc-read-tables .markdown-table-scroll { margin: 0 0 calc(var(--vera-space) * 3); }
+.arc-read-tables table { width: 100%; min-width: 0; max-width: 100%; border-collapse: separate; border-spacing: 0; font-family: inherit; }
+.arc-read-tables :is(th, td) {
+    box-sizing: border-box; padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 4) calc(var(--vera-space) * 2) 0;
+    border: 0; border-bottom: thin solid var(--vera-border); background: transparent;
+    text-align: start; vertical-align: top; line-height: 1.5; overflow-wrap: normal; word-break: normal;
+}
+.arc-read-tables th { font-size: inherit; font-weight: 600; }
+.arc-read-tables td a { overflow-wrap: anywhere; }
+.arc-read-tables :is(th, td) code { padding: 0; background: none; color: inherit; border-radius: 0; font-size: 90%; }
