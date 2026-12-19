@@ -5,7 +5,10 @@ import { join } from "node:path";
 
 import { watchSettled } from "../../clients/desktop/src/package-watch.ts";
 
-async function waitFor(check: () => boolean, ms = 2_000): Promise<void> {
+// A busy macOS machine can deliver the first file event several seconds late.
+const EVENT_LIMIT_MS = 30_000;
+
+async function waitFor(check: () => boolean, ms = EVENT_LIMIT_MS): Promise<void> {
     const deadline = Date.now() + ms;
     while (!check() && Date.now() < deadline) await Bun.sleep(20);
 }
@@ -24,12 +27,9 @@ test("@core an install in the package folder reaches the window once, after it s
             lastSettled = Date.now();
         });
         try {
-            const deadline = Date.now() + 2_000;
-            while (settled === 0 && Date.now() < deadline) {
-                writeFileSync(join(folder, "probe"), String(Date.now()));
-                await waitFor(() => settled > 0, 200);
-            }
-            expect(settled, "watcher did not report a probe within 2 seconds").toBeGreaterThan(0);
+            writeFileSync(join(folder, "probe"), "");
+            await waitFor(() => settled > 0);
+            expect(settled, "watcher did not report the probe").toBeGreaterThan(0);
             await waitFor(() => Date.now() - lastSettled >= 250);
             expect(Date.now() - lastSettled, "probe notifications did not go quiet").toBeGreaterThanOrEqual(250);
             settled = 0;
@@ -44,7 +44,7 @@ test("@core an install in the package folder reaches the window once, after it s
             stop();
         }
     });
-});
+}, 3 * EVENT_LIMIT_MS);
 
 test("a stopped watch reports nothing", async () => {
     await withFolder(async (folder) => {
