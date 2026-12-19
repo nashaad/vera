@@ -16,7 +16,7 @@ beforeAll(() => {
         Element: window.Element, HTMLElement: window.HTMLElement, MutationObserver: window.MutationObserver,
         getComputedStyle: window.getComputedStyle.bind(window), getSelection: window.getSelection.bind(window),
         requestAnimationFrame: window.requestAnimationFrame.bind(window),
-        cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
+        cancelAnimationFrame: window.cancelAnimationFrame.bind(window), FileReader: window.FileReader,
     };
     for (const [key, value] of Object.entries(globals)) {
         previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -58,6 +58,14 @@ function markdownExtras(): Extension[] {
 function pasteFiles(view: EditorView, files: File[]): void {
     const event = new window.Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", { value: { files } });
+    view.contentDOM.dispatchEvent(event as unknown as Event);
+}
+
+function dropFiles(view: EditorView, files: File[]): void {
+    const event = new window.Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { files, types: ["Files"] } });
+    Object.defineProperty(event, "clientX", { value: 0 });
+    Object.defineProperty(event, "clientY", { value: 0 });
     view.contentDOM.dispatchEvent(event as unknown as Event);
 }
 
@@ -145,4 +153,20 @@ test("prepareImage keeps a small GIF byte for byte", async () => {
     const prepared = await prepareImage(new Blob([bytes]));
     expect(prepared.mime).toBe("image/gif");
     expect(new Uint8Array(await prepared.blob.arrayBuffer())).toEqual(new Uint8Array(bytes));
+});
+
+test("a dropped file the host declines leaves the document unchanged", async () => {
+    const offered: string[] = [];
+    const view = mount("End", 0, async (file) => {
+        offered.push(file.name);
+        return null;
+    });
+    view.posAtCoords = () => 0;
+    const text = new window.File(["hello"], "notes.txt", { type: "text/plain" }) as unknown as File;
+    const svg = new window.File(["<svg></svg>"], "icon.svg", { type: "image/svg+xml" }) as unknown as File;
+    dropFiles(view, [text, svg]);
+    await settle();
+    expect(offered).toEqual(["notes.txt", "icon.svg"]);
+    expect(view.state.doc.toString()).toBe("End");
+    view.destroy();
 });

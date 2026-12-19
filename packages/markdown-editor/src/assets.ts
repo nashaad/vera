@@ -65,7 +65,8 @@ export function assetDropHandler(host: AssetHost) {
   // Listeners go on view.dom, not the content element. domEventHandlers
   // binds to the content, which is only as tall as the text: a file
   // dropped in the empty space under a short post lands on the scroller
-  // and would otherwise be ignored.
+  // and would otherwise be ignored. They run in the capture phase because
+  // the content's own drop handler types a dropped file's text into the note.
   const dropTarget = ViewPlugin.define((view): PluginValue => {
     const onDrop = (event: DragEvent) => {
       const files = Array.from(event.dataTransfer?.files ?? []);
@@ -80,12 +81,12 @@ export function assetDropHandler(host: AssetHost) {
     const onDragOver = (event: DragEvent) => {
       if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
     };
-    view.dom.addEventListener("drop", onDrop);
-    view.dom.addEventListener("dragover", onDragOver);
+    view.dom.addEventListener("drop", onDrop, true);
+    view.dom.addEventListener("dragover", onDragOver, true);
     return {
       destroy() {
-        view.dom.removeEventListener("drop", onDrop);
-        view.dom.removeEventListener("dragover", onDragOver);
+        view.dom.removeEventListener("drop", onDrop, true);
+        view.dom.removeEventListener("dragover", onDragOver, true);
       },
     };
   });
