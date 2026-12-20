@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync, type FSWatcher } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -18,7 +19,32 @@ function withFolder(run: (folder: string) => Promise<void>): Promise<void> {
     return run(folder).finally(() => rmSync(folder, { recursive: true, force: true }));
 }
 
-test("@core an install in the package folder reaches the window once, after it settles", async () => {
+test("@core a burst of changes is reported once, after it goes quiet", async () => {
+    let change = (): void => {};
+    let closed = false;
+    let settled = 0;
+    const stop = watchSettled("packages", 50, () => {
+        settled += 1;
+    }, (_directory, changed) => {
+        change = changed;
+        return Object.assign(new EventEmitter(), { close: () => { closed = true; } }) as unknown as FSWatcher;
+    });
+    for (const reported of [1, 2]) {
+        for (let write = 0; write < 3; write += 1) change();
+        expect(settled).toBe(reported - 1);
+        await waitFor(() => settled >= reported);
+        await Bun.sleep(150);
+        expect(settled).toBe(reported);
+    }
+    change();
+    stop();
+    await Bun.sleep(150);
+    expect(settled).toBe(2);
+    expect(closed).toBe(true);
+});
+
+// Not core: macOS can hold file events back for longer than any sensible limit while the disk is busy.
+test("an install in the package folder reaches the window once, after it settles", async () => {
     await withFolder(async (folder) => {
         let settled = 0;
         let lastSettled = 0;
