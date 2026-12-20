@@ -365,11 +365,13 @@ the entries of parts that are off. On other platforms the modifier is Ctrl.
 ## Notes
 
 Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
+From the sidebar, Notes always opens in the middle with the right pane closed, and moves there if it was in the right pane. With no note open, the app sidebar closes too; with a note open, it stays. Leaving Notes brings back the panes it closed. A pane you open while in Notes stays open, and choosing Notes again closes it. Quitting in Notes does not leave them closed the next time Vera opens.
+
 In the tree, drag a note or a folder onto a folder to move it there; dropping on a note moves it to that note's folder. Option-click adds a note to a selection and Shift-click selects a range; dragging any selected note moves them all, and Escape clears the selection. Undo appears after the move. The Notes home has a New note button. Delete in a note or folder menu, or the Delete key, removes it after you confirm (the whole selection when several are picked), and leaves a Markdown copy in the Notes `.trash` folder in your Vera home. Images are not copied. New note opens a blank editor. Notes saves it when you first enter a title or text. Leaving it untouched adds nothing to Recent, the tree, search or Back.
 
-Discovery switches between Folders, Tags and Pinned with the segments above the tree; Left and Right arrows move between them. Tags are kept in the Vera home and are not written into the note's Markdown. A note's row menu and the open note's ··· menu each have Tags…, which lists the note's tags with a Remove button on each and a field where Enter adds a tag. A tag is 1 to 120 characters after trimming, and it does not depend on case, so Chart and chart are one tag. A note holds up to 32 tags, and a deleted note takes none. The Tags segment lists each tag with the number of notes that carry it, and choosing one searches those notes. It refreshes after a tag changes. When no note is open, the editor column shows the Notes home, and Recent at the top of the tree brings it back to the current tab and stays highlighted while it shows. The home lists Pinned items as cards with the opening text of the note, and the ten most recently modified notes with their folder and when they changed. Click a card or row to open it, and the card's Unpin button to remove the pin. A folder has an editable introduction. Include subfolders lists descendant notes. Notes view, in Settings > Notes or under Notes settings… in the ⋯ View menu, chooses between Tree with notes, the default, and Tree and list. The choice is kept in the Vera home. Tree with notes replaces both with one tree of folders and notes: a folder opens in place at any depth, a note opens in the editor, and the notes list is not shown. Clicking a folder also makes it the current folder, so the heading and + follow it. To open a folder's page there, choose Open folder page from its right-click menu. Search scope defaults to All folders. Choose This folder to limit a search to its branch.
-Choose Keyword for field-specific matching or Semantic for local corpus similarity. Filters restrict tags, modified dates and note byte size before the result page is selected. Pin a note or a search to reopen it from Pinned.
-The Sort notes setting persists in the profile. A pinned search recalls its own sort for that search. Relevance orders search results only and is not in the Sort menu; ordinary browsing uses the sort you choose. The same sort orders the notes in the folder tree; folders stay in name order. Sort is shown wherever it orders notes: in the notes list, and in the single tree while Folders is selected.
+Discovery switches between Folders, Tags and Pinned with the segments above the tree; Left and Right arrows move between them. Tags are kept in the Vera home and are not written into the note's Markdown. A note's row menu and the open note's ··· menu each have Tags…, which lists the note's tags with a Remove button on each and a field where Enter adds a tag. A tag is 1 to 120 characters after trimming, and it does not depend on case, so Chart and chart are one tag. A note holds up to 32 tags, and a deleted note takes none. The Tags segment lists each tag with the number of notes that carry it, and choosing one searches those notes. It refreshes after a tag changes. When no note is open, the editor column shows the Notes home, and Recent at the top of the tree brings it back to the current tab and stays highlighted while it shows. The home lists Pinned items as cards with the opening text of the note, and the ten most recently modified notes with their folder and when they changed. Click a card or row to open it, and the card's Unpin button to remove the pin. A folder has an editable introduction. Include subfolders lists descendant notes. View, the first row of the ⋯ menu above the tree, chooses between Tree with notes, the default, and Tree and list. Notes view in Settings > Notes is the same choice, and it is kept in the Vera home. Drag the edge between Discovery and the editor to set its width; each view keeps its own. Notes also remembers how Tree and list divides its space, which of the two it shows, and the Layout choice. Tree with notes replaces both with one tree of folders and notes: a folder opens in place at any depth, a note opens in the editor, and the notes list is not shown. Clicking a folder also makes it the current folder, so the heading and + follow it. To open a folder's page there, choose Open folder page from its right-click menu. Search scope defaults to All folders. Choose This folder to limit a search to its branch.
+Filters restrict tags, modified dates and note byte size before the result page is selected. Pin a note or a search to reopen it from Pinned.
+The Sort notes setting persists in the profile. A pinned search recalls its own sort for that search. Relevance orders search results only and is not in the Sort menu; ordinary browsing uses the sort you choose. Sort is in the ⋯ menu in both views, and it orders whichever of Folders, Tags and Pinned is selected. In Folders it orders the notes, and folders stay in name order. In Tags, the size choices go by the number of notes with the tag, and the date choices by the tag's newest note. In Pinned, the size and date choices put pinned notes first, then folders and searches by name. The Pinned cards on the Notes home stay in the order you pinned them.
 Search notes by title or text; each search term matches the start of a word,
 and every term must match. Letters with accents match without them, `ß` is its
 own letter, and punctuation is ignored. A search can have up to 1,000 characters
@@ -396,14 +398,17 @@ restart. Notes tabs and the folders left open survive a desktop restart. A
 right-pane Notes tab keeps its own selection while open; a new right-pane tab
 starts empty.
 
-Each note opens in Live preview. From its ··· menu, choose Edit as Markdown
-to edit the same draft as source, or Live preview to switch back. Reading view
-renders the draft. Resume editing returns to the editor. Full width in the same
+Each note opens formatted. The Formatted | Markdown switch beside its ···
+menu edits the same draft as Markdown source and back, and Mod-Alt-s does the
+same. Reading view, in the ··· menu, renders the draft; choosing either side of
+the switch leaves it. Resume editing returns to the editor. Full width in the same
 menu widens the note column to the pane, with 48 px side padding; the narrow
 column is the default. The choice applies to every note and survives a restart.
 The tab follows the desktop theme. In the right pane, Add to context offers the selected text or
 the whole draft. The host starts the local Notes process on first use and
 stops it on exit.
+
+The + button beside a hovered block, or typing `/` at the start of an empty line, opens an insert menu of headings, a quote, a divider, lists, an image, a link, a code block, a table and columns. Text typed after `/` filters the menu, and it closes when nothing matches. Table opens a grid of up to 8 columns by 8 rows and inserts a Markdown table of the chosen size. A blank line separates the inserted item from any text above or below it.
 
 Notes save automatically by default. To turn this off, open the note's ··· menu
 and switch off Save automatically. Open Notes editors share this setting. The
@@ -518,6 +523,11 @@ tasks replaces the one that is open, and anything typed in it is dropped. A
 confirmation, such as the quit warning, and the Connect a provider dialog open
 on top instead. While one is up the palette and other sheets do not open, and
 Escape closes only the dialog on top.
+
+A confirmation opens with one of its buttons focused, so Enter answers it. That
+button confirms, except in these, where it is `Cancel` or `Keep editing`:
+quitting or closing a session with background commands, an unsaved Arc draft,
+a message edit, ending a BTW chat, Free up space and Offer Full access.
 
 - Choose Agent, in the View menu, lists the agents the open session can run as,
   with the current one checked. A click or its number key switches the session
@@ -668,10 +678,19 @@ Nine views ship with the app:
   stored folders stay as they were. A project without
   a chosen icon shows a generated glyph from its
   project id, as a subagent does. Hovering a project row reveals its `…`
-  button; its menu holds Change icon…, which opens the same picker as a session
-  row, and the chosen emoji or glyph color is kept in
-  `machine/desktop/session-tags.json` under the project id. Project icons are
-  local to the desktop and are not part of the project record.
+  button; its menu holds Rename…, Change icon… and Delete Project…. Change
+  icon… opens the same picker as a session row, and the chosen emoji or glyph
+  color is kept in `machine/desktop/session-tags.json` under the project id.
+  Project icons are local to the desktop and are not part of the project
+  record. Delete Project… opens a sheet that names the project and says how
+  many of its sessions move to the system Trash, with Cancel and Delete
+  Project. Deleting removes the project from the Projects group, moves each of
+  its sessions to the system Trash (a working session is stopped first),
+  closes the project view and every tab showing those sessions, and says
+  `Project deleted`. The project's record, description and plan are kept in
+  the Projects `.trash` folder in your Vera home. Folders you added to the
+  project are not changed. A session that cannot be moved stays in the sidebar
+  as an ordinary session, and the toast says how many could not be moved.
 
   Its first 50 projects load with their session IDs and roles, and
   `Show more` adds 50 at a time up to 200 projects. Projects past the 200 most
@@ -718,8 +737,9 @@ Nine views ship with the app:
   already showing that session is focused instead of duplicated. A Chat tab
   already open in the center stays where it sits and is not brought to the
   front, while one in the right pane is. A project with no coordinator opens
-  nothing. An open project view shows a title or description the coordinator
-  changes without reloading. A thread's opening message from
+  its Threads and Context panel over Home, with no chat in the center. An
+  open project view shows a title or description the coordinator changes
+  without reloading. A thread's opening message from
   its coordinator is a card headed `Brief from coordinator` that holds the
   brief text and a `Project description` chip; the chip opens the project's
   `description.md` with the system's default application. Long words in a
@@ -817,7 +837,20 @@ Nine views ship with the app:
   - Close Session stops the session, and is offered only while the host runs it.
     Closing the open session returns to New Chat; closing another leaves the page
     as it is. If the session has background commands, a confirmation counts
-    them and offers `Stop and close` or `Cancel`.
+    them and offers `Stop and close` or `Cancel`, with `Cancel` focused.
+  - Delete Session… is offered on every session: in a sidebar row's menu, in a
+    project panel thread row's menu, and in the open chat's session menu,
+    which is how a project coordinator is deleted because it has no thread
+    row. A sheet names the chat and says its conversation and saved images
+    move to the system Trash, with Cancel and Move to Trash. A chat that is
+    still working asks again and offers `Stop and move to Trash`; an open chat
+    needs no second step. A successful delete closes the session's tab or
+    pane, returns to New Chat when it was the open conversation, removes its
+    row and says `Moved to the Trash`. A session that belongs to a project is
+    also removed from that project's thread list, which keeps the project and
+    its other sessions. A project whose coordinator is gone still opens from its
+    project row, with its Threads and Context panel and its remaining threads.
+    Recovery is from the system Trash.
 - Review, Changes and Plan, each in its own container that opens as right pane
   tabs, follow the open session. Files follows the open session or the folder
   picked on New Chat; see Session tools. Each can be shown or hidden in
@@ -1519,7 +1552,7 @@ and it sees the conversation so far.
 - `/btw <question>` opens the sidekick, or shows the tab it already has, and
   sends the question there. Nothing is added to the main conversation.
 - `/btw` alone opens or shows the tab and sends nothing.
-- `/btw close` closes the tab.
+- `/btw close` asks to close the tab.
 - A second `/btw <question>` on a session that has a sidekick brings it up to
   date with the main conversation first, and sends in the same tab. While the
   main conversation is running, the notice says `BTW context can sync only
@@ -1532,19 +1565,19 @@ and it sees the conversation so far.
 - When the sidekick cannot be opened or brought up to date, a notice gives the
   reason and the line returns to the box.
 
-A sidekick lives only as long as its tab. Closing the tab, or hiding the right
-pane, ends the sidekick, and the next `/btw` opens a new one; this differs from the
-terminal, where `/btw close` leaves the sidekick running and the next `/btw`
-reuses it. The terminal also catches the sidekick up on every message to the main
-conversation, and the desktop does so only when `/btw` sends a question. A
-sidekick tab is titled `Btw`.
+A sidekick lasts as long as its tab, including while the right pane is hidden
+and across restarts. Closing the tab, by any route, first asks `End this BTW
+chat?`. `Cancel`, which has focus, keeps the tab and the chat; `End BTW chat`
+moves the transcript to the Trash, and the next `/btw` opens a new one. Vera also deletes a sidekick that no window has held
+for 10 minutes, and its tab is then removed. The terminal catches the sidekick up
+on every message to the main conversation, and the desktop does so only when
+`/btw` sends a question. A sidekick tab is titled `Btw`.
 
 Chat tabs have no shared count limit. If all sidekick slots are in use, `/btw`
 asks for a side chat to be closed before opening another, and returns the line to
 the composer. A conversation moved into a Chat tab returns after a restart. A Help tab returns
 once the host has confirmed the switch to the help agent; a Help tab whose switch
-has not been confirmed is not saved. A `/btw` tab is temporary and does not
-return after a restart. A tab whose chat is gone says
+has not been confirmed is not saved. A tab whose chat is gone says
 `This tab holds no chat. Open one from Help or with /btw.`
 
 `/pair` stays in the terminal. The desktop has no peer pane.
@@ -3112,6 +3145,13 @@ The archive test archives a session from its row menu, opens Archived, and
 unarchives it back into its group. It checks a pin is restored, an archived
 session still opens from Go to Session, and archiving during a streamed turn
 leaves the conversation shown and lets the turn finish. It stops its trial host.
+
+The delete test deletes a chat from its row menu. The sheet names the chat and
+says it moves to the system Trash; the open chat is deleted from that one
+confirmation, and the row, the conversation page and the toast follow. It
+starts a second chat with a held stream, deletes it while its row shows
+working, and checks the sheet offers Stop and move to Trash and the row leaves
+the list. It stops its trial host.
 
 The tools test runs a local provider that writes a scratch checklist, writes a
 file and edits it. It checks the turn's edits roll up into one card, opens the

@@ -58,6 +58,7 @@ import {
     type ToolResultSpill,
     type ToolResultTruncation,
 } from "./tool-result-limit.ts";
+import { loadSecrets, redactPresentation, redactSecrets } from "./home-secrets.ts";
 
 const ordinaryTools: readonly RegisteredTool[] = [
     bashTool,
@@ -238,11 +239,13 @@ export interface BoundToolResult {
 
 export async function boundToolResult(
     toolCall: ToolCallContent,
-    output: ToolOutput,
+    unredacted: ToolOutput,
     spill?: ToolResultSpill,
     ceilingBytes?: number,
     maxRenderedBytes?: number,
 ): Promise<BoundToolResult> {
+    // Before any cut or spill, so neither can carry part of a value.
+    const output = redactOutput(unredacted);
     const originalBytes = Buffer.byteLength(output.output, "utf8");
     const limited = await limitToolResult(output.output, {
         toolName: toolCall.name,
@@ -274,6 +277,16 @@ export async function boundToolResult(
     return limited.truncation === undefined
         ? { result }
         : { result, truncation: limited.truncation };
+}
+
+function redactOutput(output: ToolOutput): ToolOutput {
+    return {
+        ...output,
+        output: redactSecrets(output.output),
+        ...(output.presentation === undefined
+            ? {}
+            : { presentation: redactPresentation(output.presentation) }),
+    };
 }
 
 export async function executeToolHandler(
@@ -316,6 +329,8 @@ export async function executeToolHandler(
 
     try {
         signal.throwIfAborted();
+        // A command may remove or replace a value that it also prints.
+        loadSecrets();
         // A tool that may not run in parallel owns the runtime for its call, so
         // the command it starts can be logged with this call's id.
         const serial = tool.parallel !== true;

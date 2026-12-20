@@ -179,14 +179,19 @@ desktop does not automatically create another session.
 
 ### Description editor
 
-On the desktop, the description of a task, project or epic is edited in the same live
-preview Markdown editor as Notes: headings, lists, checklists, code and links show
-formatted as you type, and Mod-Alt-s switches the field to plain Markdown source and
-back. The Heading, Bold, Italic, Bullet list, Checklist, Code and Link buttons above
-the field format the selection or the current lines. Typing or pasting past the
-length limit changes nothing and shows "The description is full."; the next edit
-clears the message. The field stays read only while a save is in progress. Outside
-edit mode, the description shows as formatted text, and clicking it starts editing.
+On the desktop, a task's description and a project's or epic's Summary are edited in
+the same live preview Markdown editor as Notes: headings, lists, checklists, code and
+links show formatted as you type. The Formatted | Markdown switch at the right end of
+the toolbar shows the field as Markdown source and back, and Mod-Alt-s does the same.
+The field opens on Formatted. A field with an Expand control keeps the chosen side
+when you expand it to fill the window or restore it. The Heading, Bold, Italic, Bullet
+list, Checklist, Code and Link buttons above the field format the selection or the
+current lines. Typing or pasting past the length limit changes nothing and shows "The
+description is full."; the next edit clears the message. The field stays read only
+while a save is in progress. Outside edit mode, the description shows as formatted
+text, and clicking it starts editing.
+
+While you edit, a + button appears beside the empty line that holds the cursor. It opens an insert menu of headings, lists, a checklist, a table, a link and a code block, and choosing an item replaces the empty line, with a blank line between it and any text above or below it. Table opens a grid of up to 8 columns by 8 rows; choosing a size inserts a Markdown table with a header row and that many rows below it, and the caret goes to the first header cell. Typing while the menu is open closes it. The + button is not shown when the field is read only.
 
 ### Images
 

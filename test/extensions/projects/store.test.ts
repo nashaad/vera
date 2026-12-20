@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { COORDINATOR_AGENT, THREAD_AGENT } from "../../../extensions/projects/agents.ts";
 import { reopenOnTurnStart } from "../../../extensions/projects/extension.ts";
 import { openProjects, type ProjectsRuntime } from "../../../extensions/projects/runtime.ts";
+import { MAX_PROJECTS } from "../../../extensions/projects/limits.ts";
 import { ProjectStore } from "../../../extensions/projects/store.ts";
 import type { ProjectsRequestName } from "../../../extensions/projects/request-names.ts";
 import { ProjectRefusal } from "../../../extensions/projects/store/refusal.ts";
@@ -67,6 +68,11 @@ function existingFolder(h: Harness, name: string): string {
     const folder = join(h.dir, name);
     mkdirSync(folder, { recursive: true });
     return realpathSync(folder);
+}
+
+interface DeleteResult {
+    readonly deleted: true;
+    readonly sessions: readonly string[];
 }
 
 function failure(run: () => unknown): ProjectRefusal {
@@ -1590,6 +1596,19 @@ test("@core projects: removing a thread or a project removes its index entries",
     expect(resolvedIndex(h)).toContain(`thread-keep ${kept}`);
 });
 
+test("@core projects: removing a coordinator keeps its other sessions and the project", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "coordinator-1", "coordinator");
+    addSession(h, id, "thread-1");
+    addSession(h, id, "thread-2");
+    request(h, "remove-session", { project_id: id, session_id: "coordinator-1" });
+    expect(request<ProjectRecord>(h, "get", { id }).sessions.map((session) => session.id))
+        .toEqual(["thread-1", "thread-2"]);
+    expect(request<{ projects: ProjectSummary[] }>(h, "list", {}).projects.map((project) => project.id))
+        .toContain(id);
+});
+
 test("@core projects: the record decoder refuses malformed thread report fields", () => {
     const h = harness();
     const id = create(h, "Crow project");
@@ -2186,4 +2205,111 @@ test("@core projects: unknown and malformed ids are refused before disk access",
     expect(failure(() => request(h, "create", { title: "" })).status).toBe(400);
     expect(failure(() => request(h, "create", { title: "x".repeat(201) })).status).toBe(400);
     expect(failure(() => request(h, "create", { title: "ok", ask: "x".repeat(2_049) })).status).toBe(413);
+});
+
+test("@core projects: delete moves the project and returns every session id in record order", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "coordinator-1", "coordinator");
+    addSession(h, id, "thread-1");
+    const description = request<ProjectDescription>(h, "get-description", { project_id: id });
+    request(h, "set-description", { project_id: id, text: "Crow notes", base_version: description.version });
+
+    expect(request<DeleteResult>(h, "delete", { id })).toEqual({ deleted: true, sessions: ["coordinator-1", "thread-1"] });
+    expect(existsSync(join(h.root, id))).toBe(false);
+    expect(existsSync(join(h.dir, "profile", ".trash", id, "project.json"))).toBe(true);
+    expect(request<{ projects: ProjectSummary[] }>(h, "list", {}).projects.map((project) => project.id)).not.toContain(id);
+    expect(failure(() => request(h, "get", { id })).status).toBe(404);
+    expect(failure(() => request(h, "delete", { id })).status).toBe(404);
+});
+
+test("@core projects: a deleted project no longer owns its sessions", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "coordinator-1", "coordinator");
+    addSession(h, id, "thread-1");
+    expect(request<{ project: { id: string } | null }>(h, "for-session", { session_id: "thread-1" }).project?.id).toBe(id);
+
+    request(h, "delete", { id });
+    expect(request<SessionPlan>(h, "for-session", { session_id: "thread-1" })).toEqual({ project: null });
+    expect(request(h, "owned-sessions", { session_ids: ["thread-1"] })).not.toEqual(expect.objectContaining({ projects: [expect.objectContaining({ id })] }));
+});
+
+test("@core projects: a fresh store does not list a deleted project", () => {
+    const h = harness();
+    const kept = create(h, "Kept project");
+    const removed = create(h, "Removed project");
+    request(h, "delete", { id: removed });
+
+    const reopened = new ProjectStore(join(h.dir, "profile"), { now: () => h.clock.now });
+    expect(reopened.list({}).projects.map((project) => project.id)).toEqual([kept]);
+    expect(reopened.forSession("thread-missing").project).toBeNull();
+    reopened.dispose();
+});
+
+test("@core projects: a store already holding the project sees it deleted by another store", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    const other = new ProjectStore(join(h.dir, "profile"), { now: () => h.clock.now });
+    expect(other.forSession("thread-1").project?.id).toBe(id);
+    expect(other.list({}).projects.map((project) => project.id)).toContain(id);
+
+    request(h, "delete", { id });
+    expect(other.forSession("thread-1").project).toBeNull();
+    expect(other.list({}).projects.map((project) => project.id)).not.toContain(id);
+    expect(failure(() => other.get(id)).status).toBe(404);
+    other.dispose();
+});
+
+test("@core projects: delete lands at a suffixed trash name when the trash folder already holds the id", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    const collision = join(h.dir, "profile", ".trash", id);
+    mkdirSync(collision, { recursive: true });
+    writeFileSync(join(collision, "marker.txt"), "earlier delete");
+
+    h.clock.now += 1_000;
+    request(h, "delete", { id });
+    expect(existsSync(join(collision, "marker.txt"))).toBe(true);
+    expect(existsSync(join(h.dir, "profile", ".trash", `${id}-${h.clock.now}`, "project.json"))).toBe(true);
+});
+
+test("@core projects: delete of an unreadable record moves the folder and reports no sessions", () => {
+    const h = harness();
+    const id = create(h, "Crow project");
+    addSession(h, id, "thread-1");
+    writeFileSync(join(h.root, id, "project.json"), "{ not json");
+
+    expect(request<DeleteResult>(h, "delete", { id })).toEqual({ deleted: true, sessions: [] });
+    expect(existsSync(join(h.dir, "profile", ".trash", id, "project.json"))).toBe(true);
+});
+
+test("@core projects: delete refuses a malformed id and a project that never existed", () => {
+    const h = harness();
+    expect(failure(() => request(h, "delete", { id: "bad" })).status).toBe(400);
+    expect(failure(() => request(h, "delete", { id: "proj_00000000000000000000000000" })).status).toBe(404);
+});
+
+test("projects: delete and list timing at the project cap", () => {
+    const h = harness();
+    const ids: string[] = [];
+    for (let index = 0; index < MAX_PROJECTS; index += 1) {
+        h.clock.now += 1;
+        ids.push(create(h, `Project ${index}`));
+    }
+    expect(failure(() => create(h, "One past the cap")).status).toBe(409);
+
+    const listStart = performance.now();
+    request(h, "list", {});
+    const listMs = performance.now() - listStart;
+
+    const deleteStart = performance.now();
+    request(h, "delete", { id: ids[MAX_PROJECTS / 2]! });
+    const deleteMs = performance.now() - deleteStart;
+
+    console.log(`projects at ${MAX_PROJECTS} (cap): delete ${deleteMs.toFixed(2)} ms, list ${listMs.toFixed(2)} ms`);
+    expect(deleteMs).toBeLessThan(50);
+    expect(listMs).toBeLessThan(50);
+    expect(request<{ total: number }>(h, "list", {}).total).toBe(MAX_PROJECTS - 1);
 });

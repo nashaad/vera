@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -224,6 +225,7 @@ function harness(coordinatorId = "coordinator-1", rootOverride?: string) {
 
     const registry = {
         agents,
+        mintSessionId: () => randomUUID(),
         options: {
             projectRequest,
             onProjectSessionAdded: (projectId: string, sessionId: string, title: string) => {

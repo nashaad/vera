@@ -1,4 +1,3 @@
-import { installVectorIndex,indexVectorBatch } from "./discovery-vectors.ts";
 import { folderPath, installLibrary, libraryRequest } from "./discovery-library.ts";
 import { discoveryQuery } from "./discovery-query.ts";
 import { Database } from "bun:sqlite";
@@ -14,6 +13,7 @@ import { addMarker, blockAt, blocks, blockText, mapBlock, restoreText } from "./
 import { liftIds } from "./core/ids.ts";
 import { newBlockId } from "./store/block-id.ts";
 import { indexNotesBatch } from "./store/indexing.ts";
+import { dropWordIndex } from "./store/word-index.ts";
 import { trashItem, type TrashKind } from "./trash.ts";
 import { countLinkingNotes, countTitles, indexSource, indexTitle, linkingSources, listBrokenLinks, pruneDeletedIds, refreshTitle, resolveTitle, retitleLinks, suggestTitles, titleCandidates, titleKey } from "./store/refs.ts";
 import { IMAGE_RETENTION_MS, noteBytes } from "./limits.ts";
@@ -103,9 +103,8 @@ export class NotesStore {
                     firstBatch = false;
                 }
                 const more = indexNotesBatch(this.database);
-                const vectorsPending=indexVectorBatch(this.database);
                 retryDelay = 1000;
-                if (more || vectorsPending) {
+                if (more) {
                     this.indexTimer = setTimeout(index, 0);
                     this.indexTimer.unref();
                 }
@@ -135,7 +134,7 @@ export class NotesStore {
             database.exec("PRAGMA foreign_keys = ON");
             migrateNotes(database);
             installLibrary(database);
-            installVectorIndex(database);
+            dropWordIndex(database);
             return new NotesStore(database);
         } catch (error) {
             database.close();

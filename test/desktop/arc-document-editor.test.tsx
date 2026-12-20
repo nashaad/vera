@@ -151,6 +151,75 @@ test("format buttons wrap the selection or prefix its lines", async () => {
     expect(shownValue()).toBe("## - [ ] **one** two\n- [ ] three");
 });
 
+const modeButton = (name: string) => [...container.querySelectorAll<HTMLButtonElement>(".arc-md-mode button")].find((button) => button.textContent === name)!;
+const pressedMode = () => container.querySelector<HTMLButtonElement>('.arc-md-mode button[aria-pressed="true"]')?.textContent;
+
+test("the mode switch shows Formatted pressed and toggles the editor between preview and source", async () => {
+    await act(async () => root.render(<Harness initial={`Top\n${reference(7)}\nEnd`} />));
+    const view = await waitForEditor(container, "Task body");
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(container.querySelector('[role="group"][aria-label="Editor mode"]')).not.toBeNull();
+    expect(pressedMode()).toBe("Formatted");
+    expect(container.querySelector(".cm-arc-image")).not.toBeNull();
+    await act(async () => { modeButton("Markdown").click(); });
+    expect(pressedMode()).toBe("Markdown");
+    expect(container.querySelector(".cm-arc-image")).toBeNull();
+    expect(view.contentDOM.textContent).toContain("arc-image:");
+    await act(async () => { modeButton("Formatted").click(); });
+    expect(pressedMode()).toBe("Formatted");
+});
+
+test("closing the editor and editing again opens on Formatted", async () => {
+    await act(async () => root.render(<Harness initial="Text" />));
+    await waitForEditor(container, "Task body");
+    await act(async () => { modeButton("Markdown").click(); });
+    expect(pressedMode()).toBe("Markdown");
+    await act(async () => root.render(<Harness initial="Text" editing={false} />));
+    await act(async () => root.render(<Harness initial="Text" />));
+    await waitForEditor(container, "Task body");
+    expect(pressedMode()).toBe("Formatted");
+});
+
+test("Mod-Alt-s moves the mode switch between Formatted and Markdown", async () => {
+    await act(async () => root.render(<Harness initial="Plain" />));
+    const view = await waitForEditor(container, "Task body");
+    const toggle = async () => {
+        // Mod is Cmd on macOS and Ctrl elsewhere, so the event carries the modifier the platform binds.
+        const mod = process.platform === "darwin" ? { metaKey: true } : { ctrlKey: true };
+        const key = new window.KeyboardEvent("keydown", { key: "s", code: "KeyS", altKey: true, ...mod, bubbles: true, cancelable: true });
+        await act(async () => { view.contentDOM.dispatchEvent(key as unknown as Event); });
+    };
+    await toggle();
+    expect(pressedMode()).toBe("Markdown");
+    await toggle();
+    expect(pressedMode()).toBe("Formatted");
+});
+
+test("the chosen mode stays through Expand and Restore", async () => {
+    await act(async () => root.render(<Harness initial={`Top\n${reference(7)}\nEnd`} />));
+    await waitForEditor(container, "Task body");
+    await act(async () => { modeButton("Markdown").click(); });
+    const sizeButton = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    await act(async () => { sizeButton("Expand to fill").click(); });
+    let view = await waitForEditor(container, "Task body");
+    expect(container.querySelector("dialog.arc-document-expanded")).not.toBeNull();
+    expect(pressedMode()).toBe("Markdown");
+    expect(container.querySelector(".cm-arc-image")).toBeNull();
+    expect(view.contentDOM.textContent).toContain("arc-image:");
+    await act(async () => { sizeButton("Restore editor size").click(); });
+    view = await waitForEditor(container, "Task body");
+    expect(container.querySelector("dialog.arc-document-expanded")).toBeNull();
+    expect(pressedMode()).toBe("Markdown");
+    expect(view.contentDOM.textContent).toContain("arc-image:");
+});
+
+test("the field has no Markdown footer under the editor", async () => {
+    await act(async () => root.render(<Harness initial="Plain" />));
+    await waitForEditor(container, "Task body");
+    expect(container.querySelector(".arc-md-foot")).toBeNull();
+    expect(container.querySelector(".arc-md-surface + div")).toBeNull();
+});
+
 test("a stored image reference is hidden behind its preview until the cursor is on the line", async () => {
     await act(async () => root.render(<Harness initial={`Top\n${reference(7)}\nEnd`} />));
     const view = await waitForEditor(container, "Task body");
@@ -177,4 +246,50 @@ test("unmounting the editor destroys its view", async () => {
     await act(async () => root.render(<Harness initial="x" editing={false} />));
     expect(content.isConnected).toBe(false);
     expect(container.querySelector(".cm-editor")).toBeNull();
+});
+
+function pressKey(key: string) {
+    act(() => { window.document.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }) as unknown as Event); });
+}
+
+async function openInsertMenu() {
+    await act(async () => { container.querySelector<HTMLButtonElement>(".md-insert-plus")!.click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+}
+
+// The test DOM has no real focus, so focus is stubbed on the view.
+async function focusEditor(view: Awaited<ReturnType<typeof waitForEditor>>) {
+    Object.defineProperty(view, "hasFocus", { configurable: true, get: () => true });
+    await act(async () => view.dispatch({}));
+}
+
+test("the plus shows on an empty line while the editor has focus, and not on a line with text", async () => {
+    await act(async () => root.render(<Harness initial="" />));
+    const view = await waitForEditor(container, "Task body");
+    expect(container.querySelector<HTMLButtonElement>(".md-insert-plus")!.hidden).toBe(true);
+    await focusEditor(view);
+    expect(container.querySelector<HTMLButtonElement>(".md-insert-plus")!.hidden).toBe(false);
+    await setEditorText(view, "Text");
+    expect(container.querySelector<HTMLButtonElement>(".md-insert-plus")!.hidden).toBe(true);
+});
+
+test("there is no plus while the field is read only", async () => {
+    await act(async () => root.render(<Harness initial="" disabled />));
+    await waitForEditor(container, "Task body");
+    expect(container.querySelector<HTMLButtonElement>(".md-insert-plus")!.hidden).toBe(true);
+});
+
+test("choosing Table with a grid size inserts the table and Escape closes the menu", async () => {
+    await act(async () => root.render(<Harness initial="" />));
+    const view = await waitForEditor(container, "Task body");
+    await openInsertMenu();
+    for (let step = 0; step < 6; step++) pressKey("ArrowDown");
+    pressKey("Enter");
+    pressKey("ArrowRight");
+    pressKey("Enter");
+    expect(shownValue()).toBe("| Column 1 | Column 2 |\n| -------- | -------- |\n|          |          |");
+    await setEditorText(view, "");
+    await openInsertMenu();
+    expect(container.querySelector(".md-insert-menu")).not.toBeNull();
+    pressKey("Escape");
+    expect(container.querySelector(".md-insert-menu")).toBeNull();
 });

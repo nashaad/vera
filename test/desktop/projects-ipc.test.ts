@@ -102,7 +102,15 @@ async function hostSocket(respond: (request: Record<string, unknown>, socket: So
     };
 }
 
-test("@core project requests accept list, get, create, update, add-folder, remove-folder, owned-sessions, descriptions, list-files, read, resolve and a small plain body", () => {
+test("@core project delete admits exactly a project id", () => {
+    expect(isProjectRequest("delete", { id: "proj_01" })).toBe(true);
+    expect(isProjectRequest("delete", {})).toBe(false);
+    expect(isProjectRequest("delete", { id: "../projects" })).toBe(false);
+    expect(isProjectRequest("delete", { id: "proj_01", sessions: true })).toBe(false);
+    expect(isProjectRequest("delete", { id: 7 })).toBe(false);
+});
+
+test("@core project requests accept list, get, create, update, delete, add-folder, remove-folder, owned-sessions, descriptions, list-files, read, resolve and a small plain body", () => {
     expect(isProjectRequest("owned-sessions", { session_ids: ["a"], within: 200 })).toBe(true);
     expect(isProjectRequest("get-description", { project_id: "project-1" })).toBe(true);
     expect(isProjectRequest("set-description", { project_id: "project-1", text: "x".repeat(65 * 1024), base_version: "v" })).toBe(true);
@@ -111,6 +119,7 @@ test("@core project requests accept list, get, create, update, add-folder, remov
     expect(isProjectRequest("owned-sessions", [])).toBe(false);
     expect(isProjectRequest("list", { limit: 50, sessions: true })).toBe(true);
     expect(isProjectRequest("get", { id: "project-1" })).toBe(true);
+    expect(isProjectRequest("delete", { id: "project-1" })).toBe(true);
     expect(isProjectRequest("create", { title: "Crow chart", ask: "Plot the route", folders: ["/tmp/crow"] })).toBe(true);
     expect(isProjectRequest("add-folder", { project_id: "project-1", folder: "/tmp/crow" })).toBe(true);
     expect(isProjectRequest("remove-folder", { project_id: "project-1", folder: "/tmp/crow" })).toBe(true);
@@ -124,7 +133,6 @@ test("@core project requests accept list, get, create, update, add-folder, remov
     expect(isProjectRequest("mark-thread-read", { project_id: "p", session_id: "t" })).toBe(true);
     expect(isProjectRequest("set-thread-resolved", { project_id: "p", session_id: "t", resolved: true })).toBe(true);
     expect(isProjectRequest("report-thread", { project_id: "p", session_id: "t" })).toBe(false);
-    expect(isProjectRequest("delete", { id: "project-1" })).toBe(false);
     expect(isProjectRequest("list", [])).toBe(false);
     expect(isProjectRequest("list", { query: "x".repeat(70 * 1024) })).toBe(false);
 });

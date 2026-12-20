@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 
+import { isHostMintedSessionId } from "../../session-id.ts";
+
 const ADJECTIVES = [
     "amber", "bold", "brisk", "calm", "civil", "clear", "crisp", "deft",
     "dusky", "eager", "fleet", "frosty", "gentle", "glad", "grand", "hardy",
@@ -45,7 +47,11 @@ export function parseAgentName(value: string): ParsedAgentName | null {
     };
 }
 
+/** A host-minted id: the nickname and 16 hex characters. It is its own key. */
 export function agentNameKey(value: string): string | null {
+    if (isHostMintedSessionId(value)) {
+        return value;
+    }
     const parsed = parseAgentName(value);
     return parsed === null ? null : `${parsed.slug}:${parsed.hex4}`;
 }
@@ -54,18 +60,21 @@ export function agentNameForFilename(name: string): string {
     return name.replaceAll(":", "-");
 }
 
+export function mintAgentNickname(random: (bytes: number) => Buffer = randomBytes): string {
+    const seed = random(2);
+    return `${ADJECTIVES[seed[0]! % ADJECTIVES.length]!}-${NOUNS[seed[1]! % NOUNS.length]!}`;
+}
+
 export function mintAgentName(
     isTaken: (key: string) => boolean,
     random: (bytes: number) => Buffer = randomBytes,
 ): string {
     for (;;) {
         const seed = random(4);
-        const adjective = ADJECTIVES[seed[0]! % ADJECTIVES.length]!;
-        const noun = NOUNS[seed[1]! % NOUNS.length]!;
         const hex4 = ((seed[2]! << 8) | seed[3]!)
             .toString(16)
             .padStart(4, "0");
-        const name = `${adjective}-${noun}:${hex4}`;
+        const name = `${ADJECTIVES[seed[0]! % ADJECTIVES.length]!}-${NOUNS[seed[1]! % NOUNS.length]!}:${hex4}`;
         if (!isTaken(name)) {
             return name;
         }

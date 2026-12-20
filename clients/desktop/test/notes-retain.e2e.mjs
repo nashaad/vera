@@ -109,8 +109,7 @@ try {
         return editorFrame !== undefined;
     });
     if (selected.source) {
-        await editorFrame.getByRole("button", { name: "Note menu" }).click();
-        await editorFrame.getByRole("button", { name: "Edit as Markdown" }).click();
+        await editorFrame.getByRole("button", { name: "Markdown", exact: true }).click();
     }
     const editor = editorFrame.locator('.cm-content[contenteditable="true"]');
     await editor.getByText(initial).waitFor({ timeout: 30_000 });

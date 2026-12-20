@@ -2,10 +2,9 @@ import { existsSync } from "node:fs";
 
 import type { ListedAgentsPage } from "../../src/host/agent-list-client.ts";
 import { readLastAssistantReply } from "../../src/session-export.ts";
+import { isFullSessionId } from "../../src/session-id.ts";
 import { defaultSessionPath } from "../../src/store/session-store.ts";
 import { resolveAgentIdentifier } from "./agent-id.ts";
-
-const SESSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class LastReplyExportError extends Error {}
 
@@ -42,8 +41,8 @@ async function resolveSessionPath(
     if (existsSync(selector)) return { path: selector, unusedLiveSession: false };
     const listing = await listSessions();
     const unavailable = listing.unavailableWorkers ?? [];
-    const isUuid = SESSION_UUID.test(selector);
-    if (!isUuid && unavailable.length > 0) {
+    const isFullId = isFullSessionId(selector);
+    if (!isFullId && unavailable.length > 0) {
         throw new LastReplyExportError(
             `Cannot resolve session name ${selector}: session listing is incomplete. Use a UUID or path.`,
         );
@@ -61,7 +60,7 @@ async function resolveSessionPath(
             unusedLiveSession: session.live && session.has_user_content === false,
         };
     }
-    if (isUuid) {
+    if (isFullId) {
         const path = defaultSessionPath(selector);
         if (unavailable.length === 0 || existsSync(path)) {
             return { path, unusedLiveSession: false };
@@ -73,5 +72,5 @@ async function resolveSessionPath(
     const looksLikePath = selector.includes("/") || selector.startsWith(".") || selector.endsWith(".jsonl");
     throw new LastReplyExportError(looksLikePath
         ? `Session not found: ${selector}`
-        : `Session not found: ${selector}. Names need a running host; use a UUID or path.`);
+        : `Session not found: ${selector}. Handles and titles need a running host; use a UUID or path.`);
 }

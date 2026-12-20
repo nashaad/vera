@@ -4,6 +4,7 @@ import {
     agentNameForFilename,
     agentNameKey,
     mintAgentName,
+    mintAgentNickname,
     parseAgentName,
 } from "../../src/core-extensions/session-identity/names.ts";
 
@@ -69,6 +70,26 @@ describe("agent name minting", () => {
         );
         expect(second).not.toBe(first);
         expect(parseAgentName(second)).not.toBeNull();
+    });
+
+    test("a nickname is two words and carries no hex", () => {
+        expect(mintAgentNickname()).toMatch(/^[a-z]+-[a-z]+$/);
+    });
+});
+
+describe("host-minted ids as names", () => {
+    test("a nickname plus 16 hex is its own key", () => {
+        const id = "sable-delta-5e6dd43d8a1f4c2e";
+        expect(agentNameKey(id)).toBe(id);
+    });
+
+    test("the nickname alone and a short hex are not names", () => {
+        expect(agentNameKey("sable-delta")).toBeNull();
+        expect(agentNameKey("sable-delta-5e6d")).toBeNull();
+    });
+
+    test("an old handle still has its own key", () => {
+        expect(agentNameKey("sable-delta:5e6d")).toBe("sable-delta:5e6d");
     });
 });
 

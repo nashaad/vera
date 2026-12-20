@@ -393,6 +393,23 @@ test("host protocol parses identity requests and encodes responses", () => {
         target_agent_id: "saved",
     });
     expect(parseHostRequest(JSON.stringify({
+        type: "trash_session",
+        target_agent_id: "saved",
+        force: true,
+    }))).toEqual({
+        type: "trash_session",
+        target_agent_id: "saved",
+        force: true,
+    });
+    expect(parseHostRequest(JSON.stringify({
+        type: "trash_session",
+        target_agent_id: "saved",
+        force: "yes",
+    }))).toEqual({
+        type: "trash_session",
+        target_agent_id: "saved",
+    });
+    expect(parseHostRequest(JSON.stringify({
         type: "close_agent",
         target_agent_id: "runaway",
     }))).toEqual({

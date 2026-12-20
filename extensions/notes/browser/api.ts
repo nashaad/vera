@@ -1,3 +1,4 @@
+import type { DiscoveryLayout } from "../discovery-layout-values.ts";
 import type { Backlink, BacklinkCursor, BacklinkPage, BrokenLinkCursor, BrokenLinkPage, ConflictChoice, DiscoveryNote, NoteConflict, NoteConflictUpdate, NoteCreateResult, NoteCursor, NoteLiveChanges, NoteRevision, NoteSummary, NoteTextChange, ResolveConflictResult, ResolvedLink, SaveNoteResult, TitleSuggestion } from "../types.ts";
 // The note editor frame posts this channel to the Notes page when Full width changes.
 export const NOTE_WIDTH_CHANNEL = "vera-notes-width-v1";
@@ -155,6 +156,18 @@ export class NotesApi {
     async setNoteWidthFull(fullWidth: boolean): Promise<void> {
         const response = await fetch(`${this.prefix}note-width`, { method: "POST", body: JSON.stringify({ fullWidth }) });
         if (!response.ok) throw new Error("could not save the note width");
+    }
+
+    async discoveryLayout(): Promise<DiscoveryLayout> {
+        const response = await fetch(`${this.prefix}discovery-layout`);
+        if (!response.ok) throw new Error("could not read the Discovery layout");
+        return await response.json() as DiscoveryLayout;
+    }
+
+    // keepalive lets a save started on pagehide finish after the page has gone.
+    async setDiscoveryLayout(layout: DiscoveryLayout, keepalive = false): Promise<void> {
+        const response = await fetch(`${this.prefix}discovery-layout`, { method: "POST", body: JSON.stringify(layout), keepalive });
+        if (!response.ok) throw new Error("could not save the Discovery layout");
     }
 
     create(title = "Untitled note", text = ""): Promise<NoteCreateResult> {

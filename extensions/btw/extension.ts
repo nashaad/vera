@@ -2,12 +2,12 @@ import {
     decideSidekickSync,
     SIDEKICK_APPROVAL_MODE,
     SIDEKICK_BUSY_NOTICE,
+    SIDEKICK_LIFETIME,
     SIDEKICK_MENTION,
     sidekickBranchOptions,
 } from "../../src/sidekick/branch.ts";
 
 const SIDEKICK = SIDEKICK_MENTION;
-const SIDEKICK_LIFETIME = "durable";
 const PEER = "peer";
 
 /** These commands are policy; Vera owns hosted agents, attachment, and rendering. */

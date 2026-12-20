@@ -5,6 +5,10 @@ import type { SavedFilter } from "../../../../packages/arc/src/types.ts";
 import { NAVIGATION_COMMANDS } from "../commands/navigation-commands.ts";
 import { BellIcon, BlocksIcon, ChevronRightIcon, ComposeIcon, FolderIcon, ListIcon, PageIcon, SearchIcon, SquareIcon, type IconProps } from "../components/Icons.tsx";
 import { extensionPages } from "../pagepane/kinds.ts";
+import type { AnnexPage } from "../protocol/bridge.ts";
+import { openPageWithRoom, pageTabFor } from "../pagepane/open.ts";
+import { isNoteOpen } from "./notes-open.ts";
+import { NOTES_PAGE_PATH } from "../../../../extensions/notes/desktop-placement.ts";
 import { DISCOVER_PAGE_PATH } from "../../../../extensions/discover/placement.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
@@ -40,7 +44,8 @@ const ENTRIES: readonly NavEntry[] = [
 
 // The pages of the main area; they stay above the sidebar's view containers wherever those move.
 export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?: ArcSavedFilterSource } = {}) {
-    const { run, layout, dispatch } = useWorkbench();
+    const workbench = useWorkbench();
+    const { run, layout, dispatch } = workbench;
     const { route, navigate } = useRouter();
     const { annex, open } = usePageLinks();
     const { connection } = useViewEnvironment();
@@ -65,6 +70,16 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
     useEffect(() => {
         if (!layout.arcGroupCollapsed && pendingFilterFocus !== null) setPendingFilterFocus(null);
     }, [layout.arcGroupCollapsed, pendingFilterFocus]);
+
+    // Notes takes the main area for itself, and the whole window when no note is open.
+    function openPage(page: AnnexPage): void {
+        if (page.path === NOTES_PAGE_PATH) {
+            const noteOpen = isNoteOpen(pageTabFor(layout, page.path), window);
+            openPageWithRoom(workbench, page, !noteOpen);
+        } else {
+            open({ page, path: page.path });
+        }
+    }
 
     return (
         <nav className="sidebar-nav" aria-label="Pages">
@@ -96,7 +111,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                         data-extension-page={page.path}
                         data-active={active}
                         aria-current={active ? "page" : undefined}
-                        onClick={() => open({ page, path: page.path })}
+                        onClick={() => openPage(page)}
                     >
                         <PageIcon className="nav-icon" />
                         <span className="nav-title">{page.label}</span>

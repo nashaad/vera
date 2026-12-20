@@ -893,9 +893,10 @@ export async function runCli(
         && typeof args[1] === "string"
         && args[1].length > 0
     ) {
+        const agents = await (dependencies.listAgents ?? listLiveAgents)();
         const target = resolveAgentIdentifier(
             args[1],
-            await (dependencies.listAgents ?? listLiveAgents)(),
+            agents.filter((agent) => agent.live),
         );
         if (target.status === "ambiguous") {
             errorOutput.write(

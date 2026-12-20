@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import type { MenuEntry } from "../commands/menus.ts";
 import { OVERLAY_COMMANDS } from "../commands/overlay-ids.ts";
 import { SESSION_COMMANDS } from "../commands/session-commands.ts";
+import { SESSION_ROW_COMMANDS } from "../commands/session-window-commands.ts";
 import { MoreIcon } from "../components/Icons.tsx";
 import { useRouter } from "../pages/router.tsx";
 import { useSurface } from "../state/useSurfaces.ts";
@@ -27,6 +28,29 @@ const SESSION_MENU: readonly MenuEntry[] = [
 ];
 
 // The title bar's tools for the open session: running subagents, context use, the overview and the session menu.
+// The coordinator has no thread row, so the open chat's menu is where its delete lives.
+export function sessionTitleMenu(
+    agentId: string,
+    title: string,
+    workspace: string,
+    chat: boolean,
+    diagnostics: boolean,
+): readonly MenuEntry[] {
+    const entries: readonly MenuEntry[] = [
+        ...SESSION_MENU,
+        { kind: "separator" },
+        {
+            kind: "item",
+            label: "Delete Session…",
+            command: SESSION_ROW_COMMANDS.delete,
+            args: { agentId, title, workspace, chat },
+        },
+    ];
+    return diagnostics
+        ? entries
+        : entries.filter((entry) => entry.kind !== "item" || entry.command !== OVERLAY_COMMANDS.diagnostics.id);
+}
+
 export function SessionTitleTools() {
     const session = useActiveSession();
     const sheet = useSessionSheet();
@@ -36,9 +60,7 @@ export function SessionTitleTools() {
     const placed = sessionForVisiblePlacement(router.route, session, layout.locations.rightPane);
     const diagnostics = useSurface("diagnostics") && placed !== undefined;
     if (session === undefined) return null;
-    const menu = diagnostics
-        ? SESSION_MENU
-        : SESSION_MENU.filter((entry) => entry.kind !== "item" || entry.command !== OVERLAY_COMMANDS.diagnostics.id);
+    const menu = sessionTitleMenu(session.agentId, session.title, session.folder ?? "", session.chat, diagnostics);
     const more = (event: MouseEvent<HTMLButtonElement>): void => {
         const box = event.currentTarget.getBoundingClientRect();
         openMenu(menu, { x: box.left, y: box.bottom });

@@ -4,7 +4,8 @@ import { GENERIC_PAGE_KIND, SINGLE_TAB_PAGES, pageKindId, pagePathOfKind } from 
 import { pageFramePath } from "../pagepane/resolve-request.ts";
 import { pageTabs } from "../pagepane/store.ts";
 import { CONTENT_AREAS, defaultLayout, MAX_TABS, type ContentAreaId, type LayoutState, type PaneTab, type RegistrySnapshot } from "../layout/model.ts";
-import { addedTab } from "../layout/center-tabs.ts";
+import { addedTab, withoutProjectCenter } from "../layout/center-tabs.ts";
+import { settleRoom } from "../layout/room.ts";
 import { reduceLayout, type LayoutAction } from "../layout/reducer.ts";
 import { resolveLayout } from "../layout/resolve.ts";
 import { nextTabId } from "../layout/tabs.ts";
@@ -81,11 +82,6 @@ function routeLeavesProject(route: Route): boolean {
     if (route.kind !== "session") return false;
     const view = projectViewState();
     return view !== undefined && projectSessionRole(view, route.agentId) === undefined;
-}
-
-function withoutProjectCenter(registry: RegistrySnapshot): RegistrySnapshot {
-    if (registry.centerTabs === undefined) return registry;
-    return { ...registry, centerTabs: { ...registry.centerTabs, inProject: false } };
 }
 
 function activeTab(layout: LayoutState, area: ContentAreaId): PaneTab | undefined {
@@ -239,23 +235,35 @@ function visitPage(state: WorkbenchState, action: PageVisit): WorkbenchState {
     return { ...state, router };
 }
 
+// Every change goes through here, so a temporary room is settled after each one.
 export function reduceWorkbench(
     state: WorkbenchState,
     action: WorkbenchAction,
     registry: RegistrySnapshot,
     entries: SessionTabEntries = NO_SESSION_TABS,
 ): WorkbenchState {
+    const next = reduceWorkbenchChange(state, action, registry, entries);
+    const layout = settleRoom(next.layout);
+    return layout === next.layout ? next : { ...next, layout };
+}
+
+function reduceWorkbenchChange(
+    state: WorkbenchState,
+    action: WorkbenchAction,
+    registry: RegistrySnapshot,
+    entries: SessionTabEntries,
+): WorkbenchState {
     if (action.type === "layout") {
         const layout = reduceLayout(state.layout, action.action, registry);
+        const focusTab = action.action.type === "activateTab" || action.action.type === "openWithRoom" ? action.action.tab : undefined;
         if (layout === state.layout) {
-            if (action.action.type !== "activateTab") return state;
-            const tab = action.action.tab;
+            if (focusTab === undefined) return state;
             const visible = resolveLayout(layout, registry).panes;
-            if (!CONTENT_AREAS.some((area) => visible[area].activeTab?.id === tab)) return state;
-            return { ...state, focus: { tab } };
+            if (!CONTENT_AREAS.some((area) => visible[area].activeTab?.id === focusTab)) return state;
+            return { ...state, focus: { tab: focusTab } };
         }
         const next = syncCenter(state, layout, registry, entries);
-        if (action.action.type === "activateTab") return { ...next, focus: { tab: action.action.tab } };
+        if (focusTab !== undefined) return { ...next, focus: { tab: focusTab } };
         if (action.action.type === "restoreTab") return { ...next, focus: { tab: action.action.tab.id, ...(action.action.tab.item === undefined ? {} : { item: true as const }) } };
         if (action.action.type === "cycleTab" && layout.recentTabs[0] !== undefined) return { ...next, focus: { tab: layout.recentTabs[0] } };
         return next;

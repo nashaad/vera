@@ -406,6 +406,8 @@
     position: fixed;
     z-index: 30;
     min-width: calc(var(--vera-space) * 50);
+    max-height: calc(100dvh - var(--vera-space) * 4);
+    overflow-y: auto;
     padding: calc(var(--vera-space) * 1.5);
     background: var(--vera-surface-menu);
     border: thin solid var(--vera-border);

@@ -28,6 +28,7 @@ import {
 } from "../src/live-process.ts";
 import { sweepStaleTmuxSockets } from "./tmux-socket-doctor.ts";
 import { inspectWindowsProcesses, renderWindowsProcessDoctor, type WindowsProcessDoctorReport } from "./windows-process-doctor.ts";
+import { shortSessionId } from "../src/session-id.ts";
 
 const DEFAULT_SAMPLE_INTERVAL_MS = 750;
 const DEFAULT_HIGH_CPU_PERCENT = 50;
@@ -843,7 +844,7 @@ function sessionLabel(process: DiagnosedVeraProcess): string {
     if (title !== undefined && title.length > 0) {
         return title.length > 48 ? `${title.slice(0, 47)}…` : title;
     }
-    if (process.sessionId !== undefined) return process.sessionId.slice(0, 8);
+    if (process.sessionId !== undefined) return shortSessionId(process.sessionId);
     return "untitled";
 }
 

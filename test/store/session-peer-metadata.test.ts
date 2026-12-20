@@ -22,7 +22,7 @@ test("@core stored peer metadata keeps summaries unchanged and reads approval on
         await indexStoredSession(path, indexed);
         const row = indexed.get("crow")!;
         expect(row).toMatchObject({ status: "completed", live: false });
-        expect(row.name).toBeUndefined();
+        expect(row.name).toBe("quiet-crow:1234");
         expect(storedPeerFacts(row)).toEqual({ name: "quiet-crow:1234", failed: false });
         expect(await sessionPeerMetadata(row, path)).toMatchObject({ name: "quiet-crow:1234", approvalMode: "ask", failed: false });
         expect(await readFile(path)).toEqual(before);
@@ -33,7 +33,7 @@ test("@core stored peer metadata keeps summaries unchanged and reads approval on
         expect((await readSessionPeerMetadata(path)).failed).toBe(true);
         await indexStoredSession(path, indexed);
         expect(indexed.get("crow")?.status).toBe("completed");
-        expect(indexed.get("crow")?.name).toBeUndefined();
+        expect(indexed.get("crow")?.name).toBe("quiet-crow:1234");
         expect(storedPeerFacts(indexed.get("crow")!)).toEqual({ name: "quiet-crow:1234", failed: true });
     } finally {
         await rm(root, { recursive: true, force: true });
@@ -123,7 +123,7 @@ test("@core old stored sessions retain their prior listing without a peer metada
         const indexed = new Map<string, RegisteredAgentSummary>();
         await indexStoredSession(path, indexed);
         expect(indexed.get("old")).toMatchObject({ id: "old", status: "completed", live: false });
-        expect(indexed.get("old")?.name).toBeUndefined();
+        expect(indexed.get("old")?.name).toBe("old-crow:1234");
         expect(storedPeerFacts(indexed.get("old")!)).toBeUndefined();
     } finally {
         await rm(root, { recursive: true, force: true });

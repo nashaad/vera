@@ -201,9 +201,15 @@ try {
     await side().locator(`text=${SECOND}`).waitFor({ timeout: 15_000 });
     if ((await main.innerText()).includes(SECOND)) throw new Error("The second question shows in the main transcript.");
 
-    // /btw close closes the tab.
+    // /btw close asks before closing the tab. Cancel keeps it.
+    const ending = page.locator('[data-overlay="end-sidekick"]');
     await input.fill("/btw close");
     await input.press("Enter");
+    await ending.getByRole("button", { name: "Cancel" }).click();
+    if ((await chatTabs().count()) !== 1) throw new Error("Cancel closed the sidekick tab.");
+    await input.fill("/btw close");
+    await input.press("Enter");
+    await ending.getByRole("button", { name: "End BTW chat" }).click();
     await until("the Chat tab to close", async () => (await chatTabs().count()) === 0);
 
     // /btw alone opens a new sidekick without sending anything.
@@ -215,6 +221,7 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 500));
     if (requests.filter((entry) => entry.side).length !== sent) throw new Error("/btw alone sent a request.");
     await page.locator(`${pane} .switcher-close`).first().click();
+    await ending.getByRole("button", { name: "End BTW chat" }).click();
     await until("the sidekick tab to close", async () => (await chatTabs().count()) === 0);
 
     counted = await processes();

@@ -22,7 +22,7 @@ export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
     }
     for (const name of [
         "read", "image", "image-upload",
-        "editors", "editor-default", "view-preference", "note-width", "library", "discover", "list", "head", "changes", "save", "create", "rename", "delete", "trash",
+        "editors", "editor-default", "view-preference", "note-width", "discovery-layout", "library", "discover", "list", "head", "changes", "save", "create", "rename", "delete", "trash",
         "history", "revision", "restore", "conflicts", "resolve", "resolve-link", "backlinks",
         "editor", "suggest-titles", "broken-links", "block-id", "restore-block", "bundle",
     ]) {

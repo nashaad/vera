@@ -510,6 +510,8 @@ export type CloseDescendantTreeResult =
 
 export interface CreateRegisteredAgentOptions {
     readonly id?: string;
+    /** Set only by the host for an id it minted with `mintSessionId`; the session is then named by that id. */
+    readonly hostMintedId?: boolean;
     /** The projects role for a session the host starts on a project's behalf. */
     readonly projectRole?: SessionProjectRole;
     /** Selects this agent before the first prompt, for sessions the host starts itself. */
@@ -551,6 +553,7 @@ export interface BranchRegisteredAgentOptions {
     readonly position: "before" | "at";
     readonly entryId?: string;
     readonly id?: string;
+    readonly hostMintedId?: boolean;
     readonly sessionPath?: string;
     readonly eventLogPath?: string;
     readonly ephemeral?: boolean;

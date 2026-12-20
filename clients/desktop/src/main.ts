@@ -10,6 +10,7 @@ import { requestExtensionThroughHost } from "../../../src/host/extension-request
 import { AgentStartError, createAgentThroughHost } from "../../../src/host/agent-start-client.ts";
 import { moveSessionThroughHost } from "../../../src/host/session-move-client.ts";
 import { setSessionArchivedThroughHost } from "../../../src/host/session-archive-client.ts";
+import { trashSessionThroughHost, type TrashSessionResult } from "../../../src/host/session-trash-client.ts";
 import { dismissRestartRecordThroughHost, listRestartRecordsThroughHost } from "../../../src/host/restart-records-client.ts";
 import { checkFile, prepareFiles } from "../../../src/attachments/files.ts";
 import { FILE_COUNT_LIMIT } from "../../../src/attachments/file-limits.ts";
@@ -733,6 +734,11 @@ ipcMain.handle(CHANNELS.sessionArchive, async (event, agentId: unknown, archived
     } catch {
         return { ok: false, reason: "The session could not be updated." };
     }
+});
+ipcMain.handle(CHANNELS.sessionTrash, async (event, agentId: unknown, force: unknown): Promise<TrashSessionResult> => {
+    const target = idArgument(agentId);
+    if (!fromWindow(event) || target === undefined || hostSocketPath === undefined) return { status: "rejected", reason: "failed" };
+    return trashSessionThroughHost(hostSocketPath, target, force === true);
 });
 ipcMain.handle(CHANNELS.sessionMove, async (event, agentId: unknown): Promise<MoveSessionOutcome> => {
     const target = idArgument(agentId);

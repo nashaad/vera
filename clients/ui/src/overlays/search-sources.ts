@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { ArcProjectSummary, ArcTaskSummary } from "../../../../packages/arc/src/types.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
-import type { ArtifactListing, NotesSearchMethod, NotesSearchNote, ScheduleListing } from "../protocol/palette-sources.ts";
+import type { ArtifactListing, NotesSearchNote, ScheduleListing } from "../protocol/palette-sources.ts";
 
 const DEBOUNCE_MS = 200;
 const TASK_LIMIT = 20;
@@ -115,14 +115,12 @@ export const NOTES_SORTS: readonly (readonly [string, string])[] = [
 ];
 
 export interface NotesSettings {
-    readonly method: NotesSearchMethod;
     // "" is Best match: relevance with words typed, newest first without.
     readonly sort: string;
     readonly tag: string | undefined;
 }
 
 export interface NotesFound extends Listed<NotesSearchNote> {
-    readonly indexing: boolean;
     readonly more: (() => void) | undefined;
 }
 
@@ -130,7 +128,6 @@ interface NotesAnswer {
     readonly key: string;
     readonly notes: readonly NotesSearchNote[];
     readonly nextOffset: number | undefined;
-    readonly indexing: boolean;
     readonly failure: string | undefined;
 }
 
@@ -138,7 +135,7 @@ interface NotesAnswer {
 export function useNotesSearch(typed: string, settings: NotesSettings, enabled: boolean): NotesFound {
     const query = useDebounced(typed.trim());
     const sort = settings.sort !== "" ? settings.sort : query.length > 0 ? "relevance" : "modifiedDesc";
-    const key = JSON.stringify([query, settings.method, sort, settings.tag ?? ""]);
+    const key = JSON.stringify([query, sort, settings.tag ?? ""]);
     const [answer, setAnswer] = useState<NotesAnswer>();
     const [offset, setOffset] = useState(0);
     const serial = useRef(0);
@@ -148,22 +145,22 @@ export function useNotesSearch(typed: string, settings: NotesSettings, enabled: 
         if (!enabled) return;
         const bridge = bridgeOf();
         if (bridge === undefined) {
-            setAnswer({ key, notes: [], nextOffset: undefined, indexing: false, failure: "This window has no host bridge." });
+            setAnswer({ key, notes: [], nextOffset: undefined, failure: "This window has no host bridge." });
             return;
         }
-        const request = { query, offset, method: settings.method, sort, ...(settings.tag === undefined ? {} : { tag: settings.tag }) };
+        const request = { query, offset, sort, ...(settings.tag === undefined ? {} : { tag: settings.tag }) };
         bridge.searchNotes(request).then((result) => {
             if (serial.current !== id) return;
             setAnswer((previous) => {
-                if (!result.ok) return { key, notes: offset === 0 ? [] : previous?.notes ?? [], nextOffset: undefined, indexing: false, failure: result.reason };
+                if (!result.ok) return { key, notes: offset === 0 ? [] : previous?.notes ?? [], nextOffset: undefined, failure: result.reason };
                 const before = offset > 0 && previous?.key === key ? previous.notes : [];
-                return { key, notes: [...before, ...result.notes], nextOffset: result.nextOffset, indexing: result.indexing, failure: undefined };
+                return { key, notes: [...before, ...result.notes], nextOffset: result.nextOffset, failure: undefined };
             });
         }, () => {
-            if (serial.current === id) setAnswer({ key, notes: [], nextOffset: undefined, indexing: false, failure: "Notes did not answer the search." });
+            if (serial.current === id) setAnswer({ key, notes: [], nextOffset: undefined, failure: "Notes did not answer the search." });
         });
-    }, [key, offset, enabled, query, settings.method, settings.tag, sort]);
-    if (!enabled) return { ...NOTHING, indexing: false, more: undefined };
+    }, [key, offset, enabled, query, settings.tag, sort]);
+    if (!enabled) return { ...NOTHING, more: undefined };
     const current = answer?.key === key ? answer : undefined;
     const pending = current === undefined || typed.trim() !== query;
     const next = current?.nextOffset;
@@ -171,7 +168,6 @@ export function useNotesSearch(typed: string, settings: NotesSettings, enabled: 
         items: current?.notes ?? [],
         pending,
         failure: current?.failure,
-        indexing: current?.indexing ?? false,
         more: next === undefined || pending ? undefined : () => setOffset(next),
     };
 }

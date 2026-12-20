@@ -1,5 +1,5 @@
 import type { VeraExtensionApi } from "../../sdk/extensions.ts";
-import { agentNameKey, mintAgentName } from "./names.ts";
+import { agentNameKey, mintAgentName, mintAgentNickname } from "./names.ts";
 
 export function activate(vera: VeraExtensionApi): void {
     vera.sessions.registerIdentity({
@@ -10,6 +10,7 @@ export function activate(vera: VeraExtensionApi): void {
                 key: agentNameKey(name)!,
             };
         },
+        nickname: () => mintAgentNickname(),
         keyOf: agentNameKey,
     });
 }

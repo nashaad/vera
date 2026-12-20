@@ -185,7 +185,7 @@ test("@core old layouts and saved sidekicks drop only unrestorable Chat tabs on 
     expect(restored.locations.sidebar).toEqual(before.locations.sidebar);
 });
 
-test("@core only confirmed Help sessions persist, never sidekicks or a missing Chat entry", () => {
+test("@core confirmed Help sessions and sidekicks persist, never a missing Chat entry", () => {
     const { file, path } = store();
     const original = layout([
         { id: "help", container: "core.chat" },
@@ -196,14 +196,16 @@ test("@core only confirmed Help sessions persist, never sidekicks or a missing C
     chatTabs.add("help", { kind: "help", agentId: "crow-help", title: "Help", folder: undefined, chat: true });
     chatTabs.add("btw", { kind: "sidekick", agentId: "crow-btw", title: "BTW", folder: undefined, chat: true, primary: "crow-session" });
     expect(file.save(forSave(original, transient, chatTabs.snapshot()))).toBe(true);
-    expect(new LayoutStore(path).load()!.panes.rightPane.tabs.map((tab) => tab.id)).toEqual(["files"]);
+    expect(new LayoutStore(path).load()!.panes.rightPane.tabs.map((tab) => tab.id)).toEqual(["btw", "files"]);
     chatTabs.confirmHelp("help", "not-the-help-session");
     expect(chatTabs.get("help")?.helpConfirmed).toBeUndefined();
     chatTabs.confirmHelp("help", "crow-help");
     expect(file.save(forSave(original, transient, chatTabs.snapshot()))).toBe(true);
     chatTabs.reset();
     const restored = restoreChatTabs(new LayoutStore(path).load()!);
-    expect(restored.panes.rightPane.tabs.map((tab) => tab.id)).toEqual(["help", "files"]);
+    expect(restored.panes.rightPane.tabs.map((tab) => tab.id)).toEqual(["help", "btw", "files"]);
+    expect(chatTabs.get("btw")).toMatchObject({ kind: "sidekick", agentId: "crow-btw", primary: "crow-session" });
+    expect(chatTabs.get("btw")?.pane).toBeDefined();
     expect(chatTabs.get("help")).toEqual({
         kind: "help", agentId: "crow-help", title: "Help", folder: undefined, chat: true,
         helpConfirmed: true,

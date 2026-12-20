@@ -126,6 +126,7 @@ import {
 } from "./turn-message-slot.ts";
 import { formatScratchTodo, readScratchTodo } from "./scratch-state.ts";
 import { createToolResultSpill } from "./tool-result-spill.ts";
+import { redactSecrets } from "../tools/home-secrets.ts";
 import { dropMessagesBehindLiveContext } from "./live-context.ts";
 import {
     toolResultCeilingBytes,
@@ -3784,7 +3785,9 @@ function hookResultMessage(
         role: "tool_result",
         toolCallId: toolCall.id,
         toolName: toolCall.name,
-        content: result.content,
+        // A hook may have put new text here.
+        content: result.content.map((block) =>
+            block.type === "text" ? { ...block, text: redactSecrets(block.text) } : block),
         isError: result.isError,
         ...(exitCode === undefined ? {} : { exitCode }),
         ...(processId === undefined ? {} : { processId }),

@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 
 import { sessionPageOptions, sessionRows, type SessionRow } from "../../protocol/sessions.ts";
+import { isFullSessionId, shortSessionId } from "../../../../../src/session-id.ts";
 import { ViewEnvContext } from "../../views/env.tsx";
 import { ArcPicker } from "./ArcPicker.tsx";
 
@@ -8,11 +9,12 @@ const emptyRows: readonly SessionRow[] = [];
 
 export function agentLabel(id: string, rows: readonly SessionRow[]): string {
     const session = rows.find((row) => row.id === id);
-    if (!session && !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id)) return id;
-    let length = 8;
+    if (!session && !isFullSessionId(id)) return id;
+    const short = shortSessionId(id);
+    let length = short.length;
     while (length < id.length && rows.some((row) => row.id !== id && row.id.startsWith(id.slice(0, length)))) length++;
     const prefix = id.slice(0, length);
-    return session && session.name !== id.slice(0, 8) ? `${session.name} · ${prefix}` : prefix;
+    return session && session.name !== short && session.name !== id ? `${session.name} · ${prefix}` : prefix;
 }
 
 export function AssignedAgent({ id, compact }: { id: string; compact?: boolean }) {

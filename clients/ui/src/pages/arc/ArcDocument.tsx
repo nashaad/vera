@@ -36,6 +36,11 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
     const loadImage = useMemo(() => arc ? (name: string) => arc.getImage(name) : null, [arc]);
     const [fieldNotice, setFieldNotice] = useState<string>();
     const [adding, setAdding] = useState(false);
+    // Expand and Restore remount the field, so its mode lives here. Each edit opens on Formatted.
+    const [sourceMode, setSourceMode] = useState(false);
+    useEffect(() => {
+        if (!editing) setSourceMode(false);
+    }, [editing]);
     const valueRef = useRef(value);
     valueRef.current = value;
     const mounted = useRef(false);
@@ -112,7 +117,7 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
         <div className={editing ? "arc-md-editor" : undefined}>
             {editing ? <Suspense fallback={<div className="arc-md-loading" role="status">Loading editor</div>}>
                 <ArcMarkdownField handleRef={input} value={value} inputLabel={inputLabel} disabled={disabled} maxLength={maxLength}
-                    autoFocus={autoFocus} loadImage={loadImage} onImages={insertImages}
+                    autoFocus={autoFocus} sourceMode={sourceMode} onSourceModeChange={setSourceMode} loadImage={loadImage} onImages={insertImages}
                     onChange={(text) => { setFieldNotice(undefined); onChange(text); }}
                     onFull={() => setFieldNotice("The description is full.")}
                     placeholder={label === "Summary" ? "Outline the outcome, scope, and milestones" : "Describe the work and what done looks like"} />

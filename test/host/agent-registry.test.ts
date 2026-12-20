@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { TITLE_PROMPT } from "../../src/host/titles/title-text.ts";
 import { resolveReasoningSelection } from "../../src/model/reasoning-effort.ts";
 import { realpathSync } from "node:fs";
 import type {
@@ -40,6 +41,7 @@ import {
 import {
     agentNameKey,
     mintAgentName,
+    mintAgentNickname,
     parseAgentName,
 } from "../../src/core-extensions/session-identity/names.ts";
 import type { SessionIdentityProvider } from "../../src/sdk/extensions.ts";
@@ -274,7 +276,7 @@ test("bare startup survives resume and excludes extension context", async () => 
     const createRegistry = () => new AgentRegistry({
         createAdapter: () => ({
             stream(request) {
-                requests.push(request);
+                if (request.systemPrompt !== TITLE_PROMPT) requests.push(request);
                 return new FauxAdapter([textResponse("done")]).stream(request);
             },
         }),
@@ -357,6 +359,7 @@ test("a created agent persists its per-session permission mode", async () => {
             sessionPath,
             approvalMode: "readonly",
         });
+        await registry.agents.get("readonly")!.store.materialize();
 
         expect((await SessionStore.open(sessionPath)).approvalMode())
             .toBe("readonly");
@@ -631,6 +634,30 @@ test("agent_roster reports an empty workspace as empty", async () => {
     }
 });
 
+test("agent_roster lists a host-minted peer by its id, which is also its name", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-roster-minted-"));
+    const registry = createRegistry(() => agentRosterScript(), nicknamedIdentityProvider());
+    const callerSession = join(root, "caller.jsonl");
+
+    try {
+        const caller = await registry.create({ workspace: root, sessionPath: callerSession });
+        const peer = await registry.create({ workspace: root, sessionPath: join(root, "peer.jsonl") });
+        const peerAttachment = peer.attach();
+
+        await runPrompt(caller.attach(), "who else is here");
+
+        const roster = JSON.parse(await toolResultText(callerSession) ?? "{}");
+        expect(roster.self_participant_id).toBe(caller.id);
+        expect(roster.participants).toHaveLength(1);
+        expect(roster.participants[0]).toMatchObject({ participant_id: peer.id, name: peer.id });
+        expect(registry.agentIdForArcSession(peer.id)).toBe(peer.id);
+        peerAttachment.detach();
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("compact agent_roster includes idle resident peers", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-agent-roster-inactive-"));
     const registry = createRegistry(() => agentRosterScript());
@@ -841,11 +868,13 @@ test("closing a tree is idempotent and leaves unrelated agents alone", async () 
             workspace: root,
             sessionPath: join(root, "target.jsonl"),
         });
+        await registry.agents.get("target")!.store.materialize();
         await registry.create({
             id: "bystander",
             workspace: root,
             sessionPath: join(root, "bystander.jsonl"),
         });
+        await registry.agents.get("bystander")!.store.materialize();
 
         expect(await registry.closeAgentTree("target")).toEqual({
             status: "closed",
@@ -2056,7 +2085,7 @@ test("a branch synchronizes completed source turns before its next request", asy
     const registry = new AgentRegistry({
         createAdapter: () => ({
             stream(request) {
-                requests.push(request);
+                if (request.systemPrompt !== TITLE_PROMPT) requests.push(request);
                 return new FauxAdapter([
                     textResponse(`answer ${requests.length}`),
                 ]).stream(request);
@@ -2235,7 +2264,7 @@ test("a resident agent applies new model settings at the next turn", async () =>
     });
     const adapter: ModelAdapter = {
         stream(request) {
-            requests.push(request);
+            if (request.systemPrompt !== TITLE_PROMPT) requests.push(request);
             signalRequestStarted();
             return faux.stream(request);
         },
@@ -2469,16 +2498,19 @@ test("session model changes update global defaults but not other or resumed sess
             workspace: root,
             sessionPath: firstPath,
         });
+        await registry.agents.get(first.id)!.store.materialize();
         const second = await registry.create({
             id: "defaults-second",
             workspace: root,
             sessionPath: secondPath,
         });
+        await registry.agents.get(second.id)!.store.materialize();
         const legacy = await registry.create({
             id: "defaults-legacy",
             workspace: root,
             sessionPath: legacyPath,
         });
+        await registry.agents.get(legacy.id)!.store.materialize();
         expect(await registry.updateModelSettings(legacy.id, {
             provider: "openrouter",
             model: "first-model",
@@ -2509,6 +2541,7 @@ test("session model changes update global defaults but not other or resumed sess
             workspace: root,
             sessionPath: join(root, "future.jsonl"),
         });
+        await registry.agents.get(future.id)!.store.materialize();
         expect(await readAgentSettings(future, "future")).toMatchObject({
             provider: "openrouter",
             model: "z-ai/glm-5.2",
@@ -2622,7 +2655,7 @@ test("configured settings the provider cannot honour put no effort on the wire",
     const registry = new AgentRegistry({
         createAdapter: () => ({
             stream(request) {
-                requests.push(request);
+                if (request.systemPrompt !== TITLE_PROMPT) requests.push(request);
                 return faux.stream(request);
             },
         }),
@@ -2778,6 +2811,7 @@ test("a resumed agent restores its latest durable model settings", async () => {
             sessionPath,
             eventLogPath: join(root, "first-events.jsonl"),
         });
+        await firstRegistry.agents.get(original.id)!.store.materialize();
         const attachment = original.attach();
         expect((await attachment.receive()).type).toBe("history");
         attachment.send({
@@ -2804,7 +2838,7 @@ test("a resumed agent restores its latest durable model settings", async () => {
     const resumedRegistry = new AgentRegistry({
         createAdapter: () => ({
             stream(request) {
-                requests.push(request);
+                if (request.systemPrompt !== TITLE_PROMPT) requests.push(request);
                 return faux.stream(request);
             },
         }),
@@ -2861,6 +2895,7 @@ test("a resumed agent restores its own provider, not the current global default"
             sessionPath,
             eventLogPath: join(root, "first-events.jsonl"),
         });
+        await firstRegistry.agents.get(original.id)!.store.materialize();
         const attachment = original.attach();
         expect((await attachment.receive()).type).toBe("history");
         attachment.send({
@@ -2887,7 +2922,7 @@ test("a resumed agent restores its own provider, not the current global default"
     const resumedRegistry = new AgentRegistry({
         createAdapter: () => ({
             stream(request) {
-                requests.push(request);
+                if (request.systemPrompt !== TITLE_PROMPT) requests.push(request);
                 return faux.stream(request);
             },
         }),
@@ -2946,6 +2981,7 @@ test("a resumed session with a stale credential fails on its first turn", async 
             workspace: root,
             sessionPath,
         });
+        await firstRegistry.agents.get(original.id)!.store.materialize();
         const attachment = original.attach();
         expect((await attachment.receive()).type).toBe("history");
         attachment.send({
@@ -3079,6 +3115,7 @@ test("a failed settings append leaves the live selection unchanged", async () =>
             sessionPath,
             eventLogPath: join(root, "events.jsonl"),
         });
+        await registry.agents.get(agent.id)!.store.materialize();
         const attachment = agent.attach();
         expect((await attachment.receive()).type).toBe("history");
 
@@ -3130,6 +3167,7 @@ test("a failed permissions append leaves the live mode unchanged", async () => {
             sessionPath,
             eventLogPath: join(root, "events.jsonl"),
         });
+        await registry.agents.get(agent.id)!.store.materialize();
         const attachment = agent.attach();
         expect((await attachment.receive()).type).toBe("history");
 
@@ -3240,7 +3278,7 @@ test("a resumed registry marks an interrupted delivery without retrying it", asy
     const registry = new AgentRegistry({
         createAdapter: () => ({
             stream(request) {
-                requests += 1;
+                if (request.systemPrompt !== TITLE_PROMPT) requests += 1;
                 return adapter.stream(request);
             },
         }),
@@ -3254,7 +3292,13 @@ test("a resumed registry marks an interrupted delivery without retrying it", asy
         expect(await attachment.receive()).toMatchObject({
             type: "history",
             entries: expect.arrayContaining([
-                { kind: "harness", id: "harness:0", text: "Vera crashed before this turn finished.", tone: "soft" },
+                {
+                    kind: "harness",
+                    id: "harness:0",
+                    text: "Vera crashed before this turn finished.",
+                    tone: "soft",
+                    stopCause: "host_stopped_unexpectedly",
+                },
             ]),
         });
         expect((await SessionStore.open(sessionPath)).hasUnansweredDeliveryTurn())
@@ -3637,10 +3681,11 @@ test("missing subagent policy coalesces, configures, then confirms once", async 
 test("cancelling missing subagent configuration starts no child", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-subagent-config-cancel-"));
     let adapterCount = 0;
+    const streamed = new Set<FauxAdapter>();
     const registry = new AgentRegistry({
         createAdapter() {
             adapterCount += 1;
-            return new FauxAdapter(adapterCount === 1
+            return streamsModel(streamed, new FauxAdapter(adapterCount === 1
                 ? [
                     {
                         role: "assistant",
@@ -3660,7 +3705,7 @@ test("cancelling missing subagent configuration starts no child", async () => {
                     },
                     textResponse("Cancellation observed."),
                 ]
-                : [textResponse("must not run")]);
+                : [textResponse("must not run")]));
         },
         provider: "faux",
         model: "test",
@@ -3696,7 +3741,7 @@ test("cancelling missing subagent configuration starts no child", async () => {
             }
         }
         expect(await finishTurnText(attachment)).toBe("Cancellation observed.");
-        expect(adapterCount).toBe(1);
+        expect(streamed.size).toBe(1);
         expect(registry.list()).toHaveLength(1);
         expect(await toolResultText(join(root, "parent.jsonl")))
             .toContain("no child started");
@@ -3955,6 +4000,7 @@ test("configuration survives detach and confirmation may cancel every launch", a
     const root = await mkdtemp(join(tmpdir(), "vera-subagent-config-reconnect-"));
     let policy: SubagentPoolPolicy = {};
     let adapterCount = 0;
+    const streamed = new Set<FauxAdapter>();
     const pool: readonly PooledModel[] = [{
         provider: "faux",
         model: "worker",
@@ -3966,7 +4012,7 @@ test("configuration survives detach and confirmation may cancel every launch", a
     const registry = new AgentRegistry({
         createAdapter() {
             adapterCount += 1;
-            return new FauxAdapter(adapterCount === 1
+            return streamsModel(streamed, new FauxAdapter(adapterCount === 1
                 ? [
                     {
                         role: "assistant",
@@ -3989,7 +4035,7 @@ test("configuration survives detach and confirmation may cancel every launch", a
                     },
                     textResponse("Cancellation observed."),
                 ]
-                : [textResponse("must not run")]);
+                : [textResponse("must not run")]));
         },
         provider: "faux",
         model: "test",
@@ -4048,14 +4094,14 @@ test("configuration survives detach and confirmation may cancel every launch", a
                 confirmationId = update.requestId;
             }
         }
-        expect(adapterCount).toBe(1);
+        expect(streamed.size).toBe(1);
         reconnected.send({
             type: "ui_response",
             requestId: confirmationId,
             response: { type: "user_question", outcome: "cancelled" },
         });
         expect(await finishTurnText(reconnected)).toBe("Cancellation observed.");
-        expect(adapterCount).toBe(1);
+        expect(streamed.size).toBe(1);
         expect(registry.list()).toHaveLength(1);
         expect(await toolResultText(join(root, "parent.jsonl")))
             .toContain("no child started");
@@ -4125,10 +4171,11 @@ test("closing the host resolves a pending configuration workflow", async () => {
 test("missing subagent configuration can be marked unavailable without starting a child", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-subagent-config-print-"));
     let adapters = 0;
+    const streamed = new Set<FauxAdapter>();
     const registry = new AgentRegistry({
         createAdapter() {
             adapters += 1;
-            return new FauxAdapter(adapters === 1
+            return streamsModel(streamed, new FauxAdapter(adapters === 1
                 ? [
                     {
                         role: "assistant",
@@ -4148,7 +4195,7 @@ test("missing subagent configuration can be marked unavailable without starting 
                     },
                     textResponse("No child was started."),
                 ]
-                : [textResponse("must not run")]);
+                : [textResponse("must not run")]));
         },
         provider: "faux",
         model: "test",
@@ -4184,7 +4231,7 @@ test("missing subagent configuration can be marked unavailable without starting 
             if (update.type === "turn_finished") break;
         }
         attachment.detach();
-        expect(adapters).toBe(1);
+        expect(streamed.size).toBe(1);
         expect(registry.find("print-subagent")).toBeDefined();
     } finally {
         await registry.close();
@@ -4195,10 +4242,11 @@ test("missing subagent configuration can be marked unavailable without starting 
 test("an existing subagent policy refuses an out-of-policy model without UI", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-subagent-policy-refusal-"));
     let adapters = 0;
+    const streamed = new Set<FauxAdapter>();
     const registry = new AgentRegistry({
         createAdapter() {
             adapters += 1;
-            return new FauxAdapter([
+            return streamsModel(streamed, new FauxAdapter([
                 {
                     role: "assistant",
                     content: [{
@@ -4219,7 +4267,7 @@ test("an existing subagent policy refuses an out-of-policy model without UI", as
                     stopReason: "tool_use",
                 },
                 textResponse("Refusal observed."),
-            ]);
+            ]));
         },
         provider: "faux",
         model: "test",
@@ -4246,7 +4294,7 @@ test("an existing subagent policy refuses an out-of-policy model without UI", as
         const attachment = agent.attach();
         await runPrompt(attachment, "start forbidden task");
         attachment.detach();
-        expect(adapters).toBe(1);
+        expect(streamed.size).toBe(1);
         const toolResult = (await SessionStore.open(join(root, "policy-run.jsonl")))
             .messages().find((message) => message.role === "tool_result");
         expect(toolResult?.role === "tool_result"
@@ -4887,6 +4935,7 @@ test("a failure-record write error still reaches live attachments", async () => 
             sessionPath,
             eventLogPath: join(root, "events.jsonl"),
         });
+        await registry.agents.get(agent.id)!.store.materialize();
         const attachment = agent.attach();
         expect((await attachment.receive()).type).toBe("history");
 
@@ -5076,6 +5125,15 @@ test("the registry reports every roster change to its listeners", async () => {
     }
 });
 
+function streamsModel(used: Set<FauxAdapter>, adapter: FauxAdapter): FauxAdapter {
+    const stream = adapter.stream.bind(adapter);
+    adapter.stream = (request) => {
+        if (request.systemPrompt !== TITLE_PROMPT) used.add(adapter);
+        return stream(request);
+    };
+    return adapter;
+}
+
 function createRegistry(
     script: () => AssistantMessage[],
     sessionIdentity?: SessionIdentityProvider,
@@ -5093,6 +5151,10 @@ function createRegistry(
             ? {}
             : { reserveSessionIdentity: reserveIdentity }),
     });
+}
+
+function nicknamedIdentityProvider(): SessionIdentityProvider {
+    return { ...slugIdentityProvider(), nickname: () => mintAgentNickname() };
 }
 
 function slugIdentityProvider(): SessionIdentityProvider {
@@ -5505,6 +5567,7 @@ test("a stored effort a model's discovered levels refuse is not served", async (
             workspace: root,
             sessionPath: join(root, "granite.jsonl"),
         });
+        await liveRegistry.agents.get(agent.id)!.store.materialize();
         // No snapshot yet: the optimistic fallback keeps the stored dial.
         expect(await readSettings(agent, "before")).toMatchObject({
             reasoningEffort: "max",
@@ -5957,6 +6020,98 @@ test("every session gets a stable identity name the host can resolve", async () 
     }
 });
 
+test("a host-minted id is the nickname plus 16 hex and is the session's name", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-minted-id-"));
+    const registry = createRegistry(() => readMarkerScript(), nicknamedIdentityProvider());
+
+    try {
+        const agent = await registry.create({
+            workspace: root,
+            sessionPath: join(root, "minted.jsonl"),
+        });
+        expect(agent.id).toMatch(/^[a-z]+-[a-z]+-[0-9a-f]{16}$/);
+        expect(registry.arcNameOf(agent.id)).toBe(agent.id);
+        expect(registry.agentIdForArcSession(agent.id)).toBe(agent.id);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("host-minted ids are different for each session", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-minted-ids-"));
+    const registry = createRegistry(() => readMarkerScript(), nicknamedIdentityProvider());
+
+    try {
+        const first = await registry.create({ workspace: root, sessionPath: join(root, "a.jsonl") });
+        const second = await registry.create({ workspace: root, sessionPath: join(root, "b.jsonl") });
+        expect(first.id).not.toBe(second.id);
+        expect(registry.hostMintedIds.size).toBe(0);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a nickname that is not id-safe makes the host mint a UUID id and name it with mint", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-unsafe-nickname-"));
+    const registry = createRegistry(
+        () => readMarkerScript(),
+        { ...slugIdentityProvider(), nickname: () => "bad:nick name" },
+    );
+
+    try {
+        const agent = await registry.create({ workspace: root, sessionPath: join(root, "unsafe.jsonl") });
+        expect(agent.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-/);
+        expect(registry.arcNameOf(agent.id)).toMatch(/^[a-z]+-[a-z]+:[0-9a-f]{4}$/);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a caller-supplied id is kept and gets a handle", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-supplied-id-"));
+    const registry = createRegistry(() => readMarkerScript(), nicknamedIdentityProvider());
+
+    try {
+        const agent = await registry.create({
+            id: "fdb3c815-0000-4000-8000-000000000000",
+            workspace: root,
+            sessionPath: join(root, "supplied.jsonl"),
+        });
+        expect(agent.id).toBe("fdb3c815-0000-4000-8000-000000000000");
+        expect(registry.arcNameOf(agent.id)).toMatch(/^[a-z]+-[a-z]+:[0-9a-f]{4}$/);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("a branch of a host-minted session gets its own id and name", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-agent-branch-minted-"));
+    const registry = createRegistry(() => readMarkerScript(), nicknamedIdentityProvider());
+
+    try {
+        const source = await registry.create({ workspace: root, sessionPath: join(root, "source.jsonl") });
+        await runPrompt(source.attach(), "first prompt");
+        const branch = await registry.branch({
+            sourceId: source.id,
+            position: "at",
+            sessionPath: join(root, "branch.jsonl"),
+        });
+        expect(branch?.agent.id).toMatch(/^[a-z]+-[a-z]+-[0-9a-f]{16}$/);
+        expect(branch?.agent.id).not.toBe(source.id);
+        expect(registry.arcNameOf(branch!.agent.id)).toBe(branch!.agent.id);
+        expect(registry.arcNameOf(source.id)).toBe(source.id);
+        const stored = await SessionStore.open(join(root, "branch.jsonl"));
+        expect(stored.identity()?.name).toBe(branch!.agent.id);
+    } finally {
+        await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 test("a session's shells carry its minted name in both identity variables", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-agent-shell-env-"));
     const registry = createRegistry(() => [
@@ -6018,6 +6173,7 @@ test("a minted identity persists across resume and tells the model internally", 
             workspace: root,
             sessionPath,
         });
+        await firstRegistry.agents.get(agent.id)!.store.materialize();
         name = firstRegistry.arcNameOf(agent.id)!;
         const store = await SessionStore.open(sessionPath);
         expect(store.identity()?.name).toBe(name);
@@ -6483,6 +6639,7 @@ test("an agent with no allowed mode is refused and nothing changes", async () =>
             workspace: root,
             sessionPath: join(root, "agent.jsonl"),
         });
+        await registry.agents.get(agent.id)!.store.materialize();
         const attachment = agent.attach();
         expect((await attachment.receive()).type).toBe("history");
         attachment.send({ type: "select_agent", requestId: "sealed-1", name: "sealed" });
@@ -6522,6 +6679,7 @@ test("a failed mode write while selecting an agent leaves the selection and mode
             workspace: root,
             sessionPath: join(root, "agent.jsonl"),
         });
+        await registry.agents.get(agent.id)!.store.materialize();
         const modeWrite = spyOn(SessionStore.prototype, "appendApprovalMode")
             .mockRejectedValueOnce(new Error("disk full"));
         await expect(registry.selectAgentFor(agent.id, "plan")).rejects.toThrow("disk full");
@@ -6551,6 +6709,7 @@ test("a failed agent write after the mode write keeps the narrower mode in memor
 
     try {
         const agent = await registry.create({ workspace: root, sessionPath });
+        await registry.agents.get(agent.id)!.store.materialize();
         const attachment = agent.attach();
         expect((await attachment.receive()).type).toBe("history");
         const pushed = spyOn(registry, "pushWorkerState");

@@ -9,6 +9,14 @@ export interface NotesPlacementMessage {
     readonly center: boolean;
 }
 
+export const NOTES_SHOWN_CHANNEL = "vera-notes-shown-v1";
+
+// The app posts this each time a hidden Notes page is on screen again.
+export interface NotesShownMessage {
+    readonly channel: typeof NOTES_SHOWN_CHANNEL;
+    readonly frame: string;
+}
+
 export interface NotesSelectionRequest {
     readonly channel: typeof NOTES_SELECTION_CHANNEL;
     readonly frame: string;

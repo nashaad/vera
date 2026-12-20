@@ -15,11 +15,11 @@ import { searchOptionsOf } from "../../clients/ui/src/overlays/search-start.ts";
 import { listenForPageShow, pageListening, requestPageShow } from "../../clients/ui/src/views/page-show.ts";
 import type { ArcProjectSummary } from "../../packages/arc/src/types.ts";
 
-test("@core the notes search argument keeps known methods and sorts and refuses the rest", () => {
-    const base = { query: "plan", offset: 0, method: "keyword", sort: "relevance" } as const;
+test("@core the notes search argument keeps known sorts, drops an old method, and refuses the rest", () => {
+    const base = { query: "plan", offset: 0, sort: "relevance" } as const;
     expect(notesSearchArgument(base)).toEqual(base);
     expect(notesSearchArgument({ ...base, tag: "vera" })).toEqual({ ...base, tag: "vera" } as typeof base & { tag: string });
-    expect(notesSearchArgument({ ...base, method: "fuzzy" })).toBeUndefined();
+    expect(notesSearchArgument({ ...base, method: "semantic" })).toEqual(base);
     expect(notesSearchArgument({ ...base, sort: "" })).toBeUndefined();
     expect(notesSearchArgument({ ...base, sort: "toString" })).toBeUndefined();
     expect(notesSearchArgument({ ...base, offset: -1 })).toBeUndefined();
@@ -30,10 +30,10 @@ test("@core the notes search argument keeps known methods and sorts and refuses 
 });
 
 test("@core a pin needs a name, and Best match pins with no sort", () => {
-    expect(notesPinArgument({ title: "  Plans ", query: "plan", method: "semantic", sort: "" }))
-        .toEqual({ title: "Plans", query: "plan", method: "semantic", sort: "" });
-    expect(notesPinArgument({ title: "  ", query: "plan", method: "keyword", sort: "" })).toBeUndefined();
-    expect(notesPinArgument({ title: "P", query: "plan", method: "keyword", sort: "bogus" })).toBeUndefined();
+    expect(notesPinArgument({ title: "  Plans ", query: "plan", sort: "" }))
+        .toEqual({ title: "Plans", query: "plan", sort: "" });
+    expect(notesPinArgument({ title: "  ", query: "plan", sort: "" })).toBeUndefined();
+    expect(notesPinArgument({ title: "P", query: "plan", sort: "bogus" })).toBeUndefined();
     expect(noteIdArgument("n1")).toBe("n1");
     expect(noteIdArgument("")).toBeUndefined();
     expect(noteIdArgument("x".repeat(129))).toBeUndefined();
@@ -104,9 +104,9 @@ test("@core the All tab takes a few of each shown source, in tab order", () => {
 
 test("@core options from a page are kept only as a small record of short strings", () => {
     expect(searchOptionsOf(undefined)).toEqual({});
-    expect(searchOptionsOf({ method: "semantic", tag: "vera" })).toEqual({ method: "semantic", tag: "vera" });
-    expect(searchOptionsOf({ method: 1 })).toBeUndefined();
-    expect(searchOptionsOf(["semantic"])).toBeUndefined();
+    expect(searchOptionsOf({ sort: "titleAsc", tag: "vera" })).toEqual({ sort: "titleAsc", tag: "vera" });
+    expect(searchOptionsOf({ sort: 1 })).toBeUndefined();
+    expect(searchOptionsOf(["titleAsc"])).toBeUndefined();
     expect(searchOptionsOf({ tag: "x".repeat(201) })).toBeUndefined();
     expect(searchOptionsOf(Object.fromEntries(Array.from({ length: 9 }, (_, at) => [`k${at}`, "v"])))).toBeUndefined();
 });
@@ -131,7 +131,7 @@ test("@core a show request waits for its page to listen, and goes straight to on
 });
 
 test("a tag search sends the tag as a top level include filter", () => {
-    const base = { query: "", offset: 0, method: "keyword", sort: "relevance" } as const;
+    const base = { query: "", offset: 0, sort: "relevance" } as const;
     expect(notesSearchBody({ ...base, tag: "vera" })).toMatchObject({ include: ["vera"] });
     expect(notesSearchBody({ ...base, tag: "vera" })).not.toHaveProperty("filters");
     expect(notesSearchBody(base)).not.toHaveProperty("include");

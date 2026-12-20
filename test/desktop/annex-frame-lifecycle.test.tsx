@@ -113,6 +113,25 @@ test("an entry changed while hidden gets a theme when shown", async () => {
     }
 });
 
+test("Notes is told each time it is shown again, however briefly it was hidden", async () => {
+    const f = await fixture();
+    try {
+        const frame = await f.render("/x/vera.notes/notes");
+        const shown: unknown[] = [];
+        frame.contentWindow!.postMessage = (message: { readonly channel?: string }) => {
+            if (message.channel === "vera-notes-shown-v1") shown.push(message);
+        };
+        await f.render("/x/vera.notes/notes", true);
+        expect(shown).toEqual([]);
+        await f.render("/x/vera.notes/notes", false);
+        expect(shown).toEqual([]);
+        await f.render("/x/vera.notes/notes", true);
+        expect(shown).toEqual([{ channel: "vera-notes-shown-v1", frame: frame.name }]);
+    } finally {
+        await f.cleanup();
+    }
+});
+
 test("a reload replaces the frame and keeps the fallback", async () => {
     const f = await fixture();
     try {

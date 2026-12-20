@@ -29,7 +29,6 @@ export interface TreeHost {
     pinMenu(pin: Pin): readonly ContextMenuItem[];
     rename(row: Row, node: HTMLElement): void;
     foldersChanged(): void;
-    modeChanged(folders: boolean): void;
     // from is the parent an item was dragged out of, when it has a tree row.
     drop(items: readonly Dropped[], folder: string): void;
     remove(row: Row): void;
@@ -61,7 +60,6 @@ export class Tree {
     readonly element = document.createElement("nav");
     private readonly mode = new Segmented<TreeMode>("Navigation view", [["folders", "Folders"], ["tags", "Tags"], ["pins", "Pinned"]], () => {
         this.offset = 0;
-        this.owner.modeChanged(this.mode.value === "folders");
         void this.render();
     });
     private readonly items = document.createElement("div");
@@ -319,7 +317,7 @@ export class Tree {
     }
 
     private async tags(fragment: DocumentFragment): Promise<void> {
-        const tags = await this.api.library<TagCount[]>("tags", { offset: this.offset });
+        const tags = await this.api.library<TagCount[]>("tags", { offset: this.offset, sorted: true });
         const active = this.owner.view().tags;
         for (const tag of tags.slice(0, PAGE_SIZE)) {
             const entry = button(`#${tag.title} (${tag.total})`, () => this.owner.tag(tag.title));
@@ -331,7 +329,7 @@ export class Tree {
     }
 
     private async pins(fragment: DocumentFragment): Promise<void> {
-        const pins = await this.api.library<Pin[]>("pins", { offset: this.offset });
+        const pins = await this.api.library<Pin[]>("pins", { offset: this.offset, sorted: true });
         for (const pin of pins.slice(0, PAGE_SIZE)) {
             const entry = button(pin.title, () => this.owner.pin(pin));
             entry.dataset.key = pin.id;

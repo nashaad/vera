@@ -14,6 +14,12 @@ export interface Placement {
     readonly displace?: string;
 }
 
+// The same registry with the center under its normal limit, for opens that must land in the center.
+export function withoutProjectCenter(registry: RegistrySnapshot): RegistrySnapshot {
+    if (registry.centerTabs === undefined) return registry;
+    return { ...registry, centerTabs: { ...registry.centerTabs, inProject: false } };
+}
+
 export function centerTabsPolicy(config: CenterTabsConfig, inProject: boolean): CenterTabsPolicy {
     return { max: config.max, projectMax: config.projectMax, inProject };
 }

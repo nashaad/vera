@@ -84,6 +84,17 @@ test("@core last reply resolves a displayed name through the ls listing", async 
     });
 });
 
+test("last reply resolves a session title through the ls listing", async () => {
+    await withSession(async ({ id, path, root, store }) => {
+        await store.appendMessage(assistant("titled reply"));
+        const titled = { ...agent(id, path, "quiet-reef:7e3d", root), title: "Release notes" };
+        const result = await captureCli(["export", "Release notes", "--last-reply"], async () => ({
+            agents: [titled],
+        }));
+        expect(result).toEqual({ code: 0, stdout: "titled reply", stderr: "" });
+    });
+});
+
 test("last reply resolves a registered UUID to its listed path", async () => {
     await withSession(async ({ id, path, root, store }) => {
         await store.appendMessage(assistant("registered UUID"));
@@ -103,6 +114,20 @@ test("last reply resolves a saved UUID with no running host", async () => {
         await store.appendMessage(assistant("offline UUID"));
         const result = await captureCli(["export", id, "--last-reply"]);
         expect(result).toEqual({ code: 0, stdout: "offline UUID", stderr: "" });
+    } finally {
+        await rm(path, { force: true });
+    }
+});
+
+test("last reply resolves a saved host-minted id with no running host", async () => {
+    const id = `sable-delta-${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    const path = defaultSessionPath(id);
+    await mkdir(dirname(path), { recursive: true });
+    try {
+        const store = await SessionStore.create(path, { sessionId: id, cwd: tmpdir() });
+        await store.appendMessage(assistant("offline minted"));
+        const result = await captureCli(["export", id, "--last-reply"]);
+        expect(result).toEqual({ code: 0, stdout: "offline minted", stderr: "" });
     } finally {
         await rm(path, { force: true });
     }

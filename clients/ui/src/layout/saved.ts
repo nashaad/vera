@@ -17,6 +17,7 @@ import {
     type SavedTabSession,
 } from "./model.ts";
 import { dropTabs, highestTabNumber } from "./tabs.ts";
+import { withoutRoom } from "./room.ts";
 import { parsePageAreas } from "./page-areas.ts";
 
 // Caps keep a damaged or hostile file from growing the layout without bound.
@@ -53,13 +54,16 @@ function entries(value: unknown): Array<[string, unknown]> {
 
 function savedSession(value: unknown): SavedTabSession | undefined {
     const saved = record(value);
-    if (saved === undefined || (saved.kind !== "session" && saved.kind !== "help")) return undefined;
+    if (saved === undefined || (saved.kind !== "session" && saved.kind !== "help" && saved.kind !== "sidekick")) return undefined;
+    const primary = saved.kind === "sidekick" ? idOf(saved.primary) : undefined;
+    if (saved.kind === "sidekick" && primary === undefined) return undefined;
     const agentId = idOf(saved.agentId);
     if (agentId === undefined || typeof saved.title !== "string" || saved.title.length > MAX_SESSION_TITLE_LENGTH) return undefined;
     if (saved.folder !== undefined && (typeof saved.folder !== "string" || saved.folder.length > MAX_FOLDER_LENGTH)) return undefined;
     if (typeof saved.chat !== "boolean") return undefined;
     return {
         kind: saved.kind,
+        ...(primary === undefined ? {} : { primary }),
         agentId,
         title: saved.title,
         ...(typeof saved.folder === "string" ? { folder: saved.folder } : {}),
@@ -131,10 +135,11 @@ function parseTabs(source: Record<string, unknown>, savedActive: string | undefi
 // What is written to disk: tabs of kinds that do not survive a restart are left out, and the pane's
 // active tab moves to a neighbour when it was one of them.
 export function forSave(
-    state: LayoutState,
+    unsaved: LayoutState,
     transient: (container: string) => boolean,
     entries: ReadonlyMap<string, ChatEntry> = new Map(),
 ): LayoutState {
+    const state = withoutRoom(unsaved);
     const sessions = new Map<string, SavedTabSession>();
     for (const tab of CONTENT_AREAS.flatMap((area) => state.panes[area].tabs)) {
         if (tab.container !== CORE_CONTAINERS.chat) continue;

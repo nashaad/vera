@@ -2,7 +2,7 @@ const FOLDER_ICON = `url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fww
 
 export const discoveryStyles = `
     .page:has(.notes-page) { max-width: none; padding: 0; }
-    .notes-page .notes-layout { display: grid; grid-template-columns: minmax(0, var(--notes-browse-width, 42%)) 5px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0; min-height: 0; }
+    .notes-page .notes-layout { display: grid; grid-template-columns: minmax(0, min(var(--notes-browse-width, 264px), 78%)) 5px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0; min-height: 0; }
     .notes-layout.reading-only { grid-template-columns: minmax(0, 1fr); }
     .notes-layout.reading-only > .notes-discovery, .notes-layout.reading-only > .notes-divider { display: none; }
     .notes-divider { cursor: col-resize; touch-action: none; background: transparent; }
@@ -62,11 +62,6 @@ export const discoveryStyles = `
     .notes-page .discovery-heading .notes-search-open { display: flex; align-items: center; justify-content: center; padding: 0; }
     .notes-search-open svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
     .discovery-parts > div > [hidden] { display: none; }
-    .notes-page .discovery-parts-settings { display: block; width: 100%; min-height: 30px; border: 0; background: transparent; text-align: left; padding: var(--vera-space) calc(var(--vera-space) * 2.25); border-radius: var(--vera-radius-sm); color: var(--vera-text); cursor: pointer; }
-    .notes-page .discovery-parts-settings:hover { background: color-mix(in srgb, var(--vera-text) 8%, transparent); }
-    .notes-settings h2 { margin: 0 0 calc(var(--vera-space) * 3); font-size: calc(var(--vera-font-size) * 16 / 13); }
-    .notes-settings footer { margin-top: calc(var(--vera-space) * 4); }
-    .notes-settings select { margin-inline-start: calc(var(--vera-space) * 3); background: var(--vera-surface-raised); color: var(--vera-text); border: 0; border-radius: var(--vera-radius-sm); padding: var(--vera-space); }
     .discovery-parts hr { margin: var(--vera-space) 0; border: 0; border-top: 1px solid var(--vera-border); }
     .discovery-parts .discovery-parts-sort { cursor: default; gap: calc(var(--vera-space) * 2); }
     .discovery-parts .discovery-parts-sort::after { display: none; }

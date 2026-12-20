@@ -5,7 +5,8 @@ import { shortProjectSessionId, projectCoordinator, type ProjectRowLookup } from
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
 import {
-    clearProjectThread, clearProjectView, projectViewState, rememberProjectThreads, selectProjectPanel,
+    clearProjectThread, clearProjectView, projectViewState, rememberProjectThreads, selectCoordinatorlessProject,
+    selectProjectPanel,
     selectProjectThread, selectProjectView, unseenProjectThreads, type ProjectView,
 } from "./selection.ts";
 import { knownProjects } from "./store.ts";
@@ -82,11 +83,45 @@ function openProjectLayout(
     return coordinator;
 }
 
-// A project without a coordinator has nothing to open.
+// A project with no coordinator has no chat to show, but its panel still belongs to the project.
+// It anchors on the project id, which no session uses, so no chat is treated as its coordinator.
+function openCoordinatorlessProject(
+    host: ProjectOpenHost, project: ProjectSummary, known: readonly ProjectSummary[], readAll: boolean,
+): string {
+    closeForeignProjectChats(host, project, known);
+    selectCoordinatorlessProject(project);
+    if (readAll) markProjectSeen(project, Date.now());
+    clearProjectThread();
+    host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
+    selectProjectPanel(project.id, "threads");
+    return project.id;
+}
+
 export function openProject(
     host: ProjectOpenHost, project: ProjectSummary, rows: ProjectRowLookup, known: readonly ProjectSummary[] = knownProjects(),
 ): boolean {
-    return openProjectLayout(host, project, rows, true, known) !== undefined;
+    if (openProjectLayout(host, project, rows, true, known) !== undefined) return true;
+    openCoordinatorlessProject(host, project, known, true);
+    return true;
+}
+
+export interface ProjectRowOpenHost extends ProjectOpenHost {
+    readonly navigate: (route: Route) => void;
+}
+
+// A project row moves the page to the project: its coordinator's chat, or Home when it has no coordinator.
+// Home has to take the center before the panel opens; a Home route opened while a chat is in the center lands
+// in the right pane, which leaves the session route in place and clears the panel.
+export function openProjectRow(host: ProjectRowOpenHost, project: ProjectSummary, rows: ProjectRowLookup): void {
+    const coordinator = projectCoordinator(project);
+    if (coordinator === undefined) {
+        for (const tab of [...host.layout.panes.center.tabs]) host.dispatch({ type: "closeTab", tab: tab.id });
+        host.navigate({ kind: "home" });
+        openProject(host, project, rows);
+        return;
+    }
+    openProject(host, project, rows);
+    host.navigate({ kind: "session", agentId: coordinator.id, title: project.title });
 }
 
 // A thread opens its chat beside the coordinator; the center never leaves the coordinator.
@@ -95,13 +130,16 @@ export function openProjectThread(
     known: readonly ProjectSummary[] = knownProjects(), threadTitles?: ReadonlyMap<string, string>,
 ): void {
     const coordinator = openProjectLayout(host, project, rows, false, known);
-    if (coordinator === undefined) return;
-    showProjectThread(host, project, coordinator, thread, rows, threadTitles);
+    if (coordinator === undefined) {
+        showProjectThread(host, project, openCoordinatorlessProject(host, project, known, false), thread, rows, threadTitles);
+        return;
+    }
+    showProjectThread(host, project, coordinator.id, thread, rows, threadTitles);
 }
 
 // Adds a thread's chat to the right pane and follows it, leaving the rest of the open project's layout alone.
 function showProjectThread(
-    host: ProjectOpenHost, project: ProjectSummary, coordinator: ProjectSessionRef, thread: ProjectSessionRef,
+    host: ProjectOpenHost, project: ProjectSummary, anchorId: string, thread: ProjectSessionRef,
     rows: ProjectRowLookup, threadTitles?: ReadonlyMap<string, string>,
 ): void {
     markThreadSeen(thread.id, Date.now());
@@ -112,7 +150,7 @@ function showProjectThread(
     const tab = match === undefined ? openChatTab(host, seed, "rightPane") : match.tab;
     if (match !== undefined && match.area === "center") host.dispatch({ type: "moveTabToPane", tab: match.tab, area: "rightPane" });
     if (tab !== undefined) host.dispatch({ type: "activateTab", tab });
-    selectProjectThread(coordinator.id, thread.id, title);
+    selectProjectThread(anchorId, thread.id, title);
 }
 
 // A session opened outside a project leaves it: a chat sitting in the right pane takes the center, and the
@@ -170,7 +208,7 @@ export function syncProjectForRoute(input: ProjectRouteSync): ProjectRouteResult
                 // without touching other tabs or the panel, and the baseline takes it so the next refresh skips it.
                 const started = unseenProjectThreads(view, project);
                 host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
-                for (const thread of started) showProjectThread(host, project, coordinator, thread, rows, threadTitles);
+                for (const thread of started) showProjectThread(host, project, coordinator.id, thread, rows, threadTitles);
                 if (started.length > 0) rememberProjectThreads(project);
             }
             return { kind: "coordinator", project };

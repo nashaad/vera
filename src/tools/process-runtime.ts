@@ -6,6 +6,7 @@ import { resolveWindowsBash } from "../windows-shell.ts";
 import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import { readWindowsProcessTableAsync, windowsFiletimeToEpochMs, type WindowsProcessEntry } from "../windows-process-table.ts";
 import { captureMarker } from "./bounded-capture.ts";
+import { redactCutEnd, redactCutStart, redactSecrets } from "./home-secrets.ts";
 import { MAX_LIVE_PROCESSES_PER_OWNER } from "./process-limits.ts";
 export { MAX_LIVE_PROCESSES_PER_OWNER } from "./process-limits.ts";
 import type {
@@ -759,7 +760,7 @@ export class ManagedProcessRegistry {
             pid: record.subprocess.pid,
             status: finishedAt === undefined ? "running" : "exited",
             elapsedMs: (finishedAt ?? this.clock()) - record.startedAt,
-            output: record.output.text() || "(no output)",
+            output: record.output.text(finishedAt === undefined || record.stopped === true) || "(no output)",
             ...(finishedAt === undefined || record.exitCode === undefined
                 ? {}
                 : { exitCode: record.exitCode }),
@@ -1020,7 +1021,7 @@ export class ManagedProcessRegistry {
                     ...record.observation!,
                     elapsedMs,
                     ...(record.exitCode === undefined ? {} : { exitCode: record.exitCode }),
-                    outputTail: output.text,
+                    outputTail: redactObservation(output, record.stopped === true),
                     outputTruncated: output.truncated,
                 }),
                 () => {
@@ -1149,13 +1150,17 @@ class ProcessOutputBuffer {
         }
     }
 
-    text(): string {
+    // `unfinished` output may stop partway through a write.
+    text(unfinished: boolean): string {
         if (this.totalBytes === 0) return "";
+        const endCut = unfinished ? redactCutEnd : undefined;
         if (this.totalBytes <= PROCESS_OUTPUT_HEAD_BYTES + PROCESS_OUTPUT_TAIL_BYTES) {
-            return renderOutput([...this.head, ...this.tail]);
+            return renderOutput([...this.head, ...this.tail], endCut);
         }
-        const head = renderOutput(this.head);
-        const tail = renderOutput(this.tail);
+        const head = renderOutput(this.head, redactCutEnd);
+        const tail = renderOutput(this.tail, unfinished
+            ? (text) => redactCutEnd(redactCutStart(text))
+            : redactCutStart);
         const retained = this.headBytes + this.tailBytes;
         return [
             head,
@@ -1289,7 +1294,19 @@ function capture(
     };
 }
 
-function renderOutput(chunks: readonly OutputChunk[]): string {
+function redactObservation(
+    output: { readonly text: string; readonly truncated: boolean },
+    stopped: boolean,
+): string {
+    const text = output.truncated ? redactCutStart(output.text) : redactSecrets(output.text);
+    return stopped ? redactCutEnd(text) : text;
+}
+
+// `redactEdges` runs on each channel, since each one is cut separately.
+function renderOutput(
+    chunks: readonly OutputChunk[],
+    redactEdges: (text: string) => string = redactSecrets,
+): string {
     const stdout = decode(concat(
         chunks.filter((chunk) => chunk.channel === "stdout")
             .map((chunk) => chunk.bytes),
@@ -1298,7 +1315,7 @@ function renderOutput(chunks: readonly OutputChunk[]): string {
         chunks.filter((chunk) => chunk.channel === "stderr")
             .map((chunk) => chunk.bytes),
     ));
-    return [stdout, stderr].filter((text) => text.length > 0).join("\n");
+    return [stdout, stderr].filter((text) => text.length > 0).map(redactEdges).join("\n");
 }
 
 function concat(chunks: readonly Uint8Array[]): Uint8Array {

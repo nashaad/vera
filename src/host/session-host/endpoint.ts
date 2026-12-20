@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isSidekickTranscript } from "../../sidekick/branch.ts";
 import { offerInterruptingTurnMessage, offerTurnMessage } from "../../engine/turn-message-slot.ts";
 import { sessionScratchPath } from "../../session-scratch.ts";
 
@@ -116,6 +117,7 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
                 : await host.handlers.findAgent(id);
             return agent === undefined || agent.closed ? undefined : describe(agent.id);
         },
+        mintSessionId: async () => host.registry.mintSessionId(),
         async create(options) {
             const agent = await host.registry.create(options);
             return describe(agent.id);
@@ -167,10 +169,10 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
         move: (id, request, reserved) => reserved
             ? host.handlers.moveSessionReserved(id, request)
             : host.handlers.moveSession(id, request),
-        trash: (id, reserved) => reserved
-            ? host.handlers.trashSessionReserved(id)
-            : host.handlers.trashSession(id),
-        reserveTrash: async (ids, rootId, registeredIds, reservedIds) => lifecycle.reserveDistributedTrash(host.registry, ids, rootId, registeredIds, reservedIds),
+        trash: (id, reserved, force) => reserved
+            ? host.handlers.trashSessionReserved(id, force)
+            : host.handlers.trashSession(id, force),
+        reserveTrash: async (ids, rootId, registeredIds, reservedIds, force) => lifecycle.reserveDistributedTrash(host.registry, ids, rootId, registeredIds, reservedIds, force),
         async quiesceClose(ids) {
             return ids.flatMap((id) => {
                 const entry = host.registry.agents.get(id);
@@ -293,7 +295,8 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
             ...(entry.parentId === undefined ? {} : { parentId: entry.parentId }),
             idle: lifecycle.entryIdleForPark(host.registry, entry),
             starting: host.registry.startingIds.has(entry.agent.id),
-            updatedAt: entryUpdatedAt(entry),
+            updatedAt: new Date(lifecycle.entryIdleSince(entry)).toISOString(),
+            sidekick: isSidekickTranscript(entry.store.messages()),
         })),
         blockHasSession: async (id) => host.handlers.blockParts.hasSession(id),
         blockTreeShard: (include, exclude) => host.handlers.blockParts.treeShard(include, exclude),

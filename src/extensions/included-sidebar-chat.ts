@@ -1,4 +1,4 @@
-import { SIDEKICK_EXTENSION_ID, SIDEKICK_MENTION, sidekickHostBranchOptions } from "../sidekick/branch.ts";
+import { SIDEKICK_EXTENSION_ID, SIDEKICK_LIFETIME, SIDEKICK_MENTION, sidekickHostBranchOptions } from "../sidekick/branch.ts";
 
 export const INCLUDED_SIDEBAR_CHAT = {
     owner: SIDEKICK_EXTENSION_ID,
@@ -6,7 +6,7 @@ export const INCLUDED_SIDEBAR_CHAT = {
     command: "btw",
     modeLabel: "btw",
     emptyTitle: "BTW",
-    attachmentLifetime: "durable",
+    attachmentLifetime: SIDEKICK_LIFETIME,
 } as const;
 
 export interface IncludedSidebarChatMetadata {
@@ -24,5 +24,5 @@ export function isIncludedSidebarChat(metadata: IncludedSidebarChatMetadata): bo
 }
 
 export function includedSidebarBranchOptions() {
-    return { ...sidekickHostBranchOptions(), lifetime: INCLUDED_SIDEBAR_CHAT.attachmentLifetime };
+    return sidekickHostBranchOptions();
 }

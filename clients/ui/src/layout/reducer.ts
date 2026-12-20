@@ -13,6 +13,7 @@ import {
 import { findContainer, findView, recentVisibleTab, resolveLayout, type ResolvedLayout } from "./resolve.ts";
 import { centerPlacement, trimToCenterLimit, type Placement } from "./center-tabs.ts";
 import { canOpenContent, moveContentTab } from "./content.ts";
+import { openWithRoom } from "./room.ts";
 import { dropTabs, nextTabId } from "./tabs.ts";
 import { pageAreaKey } from "./page-areas.ts";
 import { CORE_CONTAINERS, CORE_VIEWS } from "../registry/core.ts";
@@ -31,6 +32,8 @@ export type LayoutAction =
     // Always opens a new tab, even when the container already has one. `tab` names it when the caller must know the id.
     // `background` adds the tab behind the shown one and leaves a hidden pane hidden; a pane showing no tab shows it.
     | { readonly type: "openTab"; readonly container: string; readonly tab?: string; readonly background?: boolean; readonly area?: ContentAreaId; readonly pagePath?: string }
+    // Shows a center tab with the right pane closed; see room.ts. `tab` is opened in the center when it is new.
+    | { readonly type: "openWithRoom"; readonly container: string; readonly tab: string; readonly hideSidebar: boolean; readonly pagePath?: string }
     | { readonly type: "activateTab"; readonly tab: string }
     | { readonly type: "cycleTab"; readonly direction: -1 | 1; readonly area?: ContentAreaId }
     | { readonly type: "restoreTab"; readonly area: ContentAreaId; readonly tab: PaneTab; readonly index: number }
@@ -74,6 +77,8 @@ export function reduceLayout(
             return reveal(state, resolveLayout(state, registry), action.container, registry);
         case "openTab":
             return openTab(state, registry, action.container, action.tab, action.background === true, action.area ?? "rightPane", action.pagePath);
+        case "openWithRoom":
+            return openWithRoom(state, registry, action, reduceLayout);
         case "activateTab":
             return activateTab(state, registry, action.tab);
         case "cycleTab": {

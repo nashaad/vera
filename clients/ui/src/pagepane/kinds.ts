@@ -1,4 +1,5 @@
 import { ANNEX_BUILT_IN_PAGES } from "../../../../src/annex/built-in-pages.ts";
+import { NOTES_PAGE_PATH } from "../../../../extensions/notes/desktop-placement.ts";
 import type { AnnexPage } from "../protocol/bridge.ts";
 import type { PaneKind } from "../registry/core.ts";
 
@@ -8,7 +9,7 @@ export const PAGE_TAB_LIMIT = 3;
 export const PAGE_KIND_LIMIT = 8;
 
 // Pages that keep one tab; what they open goes inside it.
-export const SINGLE_TAB_PAGES: readonly string[] = ["/x/vera.notes/notes"];
+export const SINGLE_TAB_PAGES: readonly string[] = [NOTES_PAGE_PATH];
 
 const PAGE_KIND_PREFIX = "page:";
 export const GENERIC_PAGE_KIND = "page.generic";

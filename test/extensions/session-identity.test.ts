@@ -45,6 +45,7 @@ test("the included namer uses the public sessions.identity seam", async () => {
     expect(identity.key).toBe(agentNameKey(identity.name)!);
     expect(Object.keys(identity).sort()).toEqual(["key", "name"]);
     expect(provider!.keyOf?.(`${identity.name}:UAT-tester`)).toBe(identity.key);
+    expect(provider!.nickname?.()).toMatch(/^[a-z]+-[a-z]+$/);
     await registry.close();
 });
 

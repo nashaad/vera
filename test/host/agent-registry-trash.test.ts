@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -18,12 +18,15 @@ import {
     trashSessionArtifacts,
     type SessionArtifacts,
 } from "../../src/host/session-trash.ts";
+import { sidekickHostBranchOptions } from "../../src/sidekick/branch.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
 
 interface TrashHarness {
     readonly root: string;
     readonly registry: AgentRegistry;
+    // A second registry over the same folder, as after a host restart.
+    readonly restart: () => AgentRegistry;
     readonly moved: SessionArtifacts[];
     readonly ended: SessionEndHookPayload[];
     readonly reported: ClosedMember[];
@@ -55,7 +58,7 @@ async function withRegistry(
     const ended: SessionEndHookPayload[] = [];
     const reported: ClosedMember[] = [];
     let agentNumber = 0;
-    const registry = new AgentRegistry({
+    const createRegistry = () => new AgentRegistry({
         createAdapter: () => {
             agentNumber += 1;
             return createAdapter(agentNumber);
@@ -82,10 +85,17 @@ async function withRegistry(
             moved.push(artifacts);
         },
     });
+    const registry = createRegistry();
+    const opened = [registry];
+    const restart = () => {
+        const next = createRegistry();
+        opened.push(next);
+        return next;
+    };
     try {
-        await run({ root, registry, moved, ended, reported });
+        await run({ root, registry, restart, moved, ended, reported });
     } finally {
-        await registry.close();
+        for (const each of opened) await each.close();
         await rm(root, { recursive: true, force: true });
     }
 }
@@ -298,6 +308,24 @@ test("trash refuses while a child is still working and moves nothing", async () 
         expect(harness.moved).toEqual([]);
         expect(harness.registry.list().map((agent) => agent.id).sort())
             .toEqual(["parent", childId].sort());
+    });
+});
+
+test("a forced trash stops a working child and keeps the child's file", async () => {
+    await withRegistry(asyncChildAdapters(300), async (harness) => {
+        const childId = await startParentWithAsyncChild(harness);
+        expect(harness.registry.list().find((agent) => agent.id === childId))
+            .toMatchObject({ status: "working" });
+
+        expect(await harness.registry.trashSession("parent", { force: true }))
+            .toBe("trashed");
+
+        expect(existsSync(join(harness.root, "parent.jsonl"))).toBe(false);
+        expect(existsSync(join(harness.root, `${childId}.jsonl`))).toBe(true);
+        expect(harness.ended.map((payload) => payload.sessionId).sort())
+            .toEqual(["parent", childId].sort());
+        expect(harness.ended.every((payload) => payload.reason === "deleted"))
+            .toBe(true);
     });
 });
 
@@ -1345,4 +1373,78 @@ test("reaping an entry that is no longer the registered one leaves the registere
             expect(harness.registry.find("parent")).toBeDefined();
         },
     );
+});
+
+test("@core the idle sweep deletes a side chat's session file and keeps an ordinary one", async () => {
+    await withRegistry(() => new FauxAdapter(replies(1)), async (harness) => {
+        await openParent(harness);
+        const sidePath = join(harness.root, "side.jsonl");
+        await harness.registry.branch({
+            sourceId: "parent",
+            position: "at",
+            id: "side",
+            sessionPath: sidePath,
+            initialMessages: sidekickHostBranchOptions().initialMessages,
+        });
+        expect(existsSync(sidePath)).toBe(true);
+
+        await harness.registry.parkExpiredIdle(Date.now() + 11 * 60_000);
+
+        expect(existsSync(sidePath)).toBe(false);
+        expect(harness.moved.map((artifacts) => artifacts.sessionPath)).toEqual([sidePath]);
+        expect(harness.registry.find("parent")).toBeUndefined();
+    });
+});
+
+test("@core a side chat's idle period starts when its last client lets go or it is loaded", async () => {
+    await withRegistry(() => new FauxAdapter(replies(1)), async (harness) => {
+        await openParent(harness);
+        const sidePath = join(harness.root, "side.jsonl");
+        const side = await harness.registry.branch({
+            sourceId: "parent",
+            position: "at",
+            id: "side",
+            sessionPath: sidePath,
+            initialMessages: sidekickHostBranchOptions().initialMessages,
+        });
+        const written = Date.now();
+        try {
+            setSystemTime(written + 60 * 60_000);
+            await side!.agent.attach().detach();
+            await harness.registry.parkExpiredIdle(Date.now() + 9 * 60_000);
+            expect(existsSync(sidePath)).toBe(true);
+
+            await harness.registry.close();
+            setSystemTime(written + 120 * 60_000);
+            const reloaded = harness.restart();
+            await reloaded.resume({ sessionPath: sidePath });
+            await reloaded.parkExpiredIdle(Date.now() + 9 * 60_000);
+            expect(existsSync(sidePath)).toBe(true);
+
+            await reloaded.parkExpiredIdle(Date.now() + 11 * 60_000);
+            expect(existsSync(sidePath)).toBe(false);
+        } finally {
+            setSystemTime();
+        }
+    });
+});
+
+test("@core a fork or clone of a side chat is kept by the idle sweep", async () => {
+    await withRegistry(() => new FauxAdapter(replies(1)), async (harness) => {
+        await openParent(harness);
+        await harness.registry.branch({
+            sourceId: "parent",
+            position: "at",
+            id: "side",
+            sessionPath: join(harness.root, "side.jsonl"),
+            initialMessages: sidekickHostBranchOptions().initialMessages,
+        });
+        const clonePath = join(harness.root, "clone.jsonl");
+        await harness.registry.branch({ sourceId: "side", position: "at", id: "clone", sessionPath: clonePath });
+
+        await harness.registry.parkExpiredIdle(Date.now() + 11 * 60_000);
+
+        expect(existsSync(join(harness.root, "side.jsonl"))).toBe(false);
+        expect(existsSync(clonePath)).toBe(true);
+    });
 });

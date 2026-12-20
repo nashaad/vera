@@ -10,6 +10,7 @@ import {
 } from "undici/index.js";
 
 import { htmlToMarkdown } from "./html-to-markdown.ts";
+import { redactCutEnd } from "./home-secrets.ts";
 
 const MAX_REDIRECTS = 5;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
@@ -503,7 +504,7 @@ function formatReadablePage(
     const readable = extracted?.markdown ?? body.trim();
     const truncated = readable.length > MAX_OUTPUT_CHARACTERS;
     const output = truncated
-        ? readable.slice(0, MAX_OUTPUT_CHARACTERS)
+        ? redactCutEnd(readable.slice(0, MAX_OUTPUT_CHARACTERS))
         : readable;
     return [
         `URL: ${url}`,
