@@ -36,6 +36,7 @@ const BUNDLED_FILES = [
     "clients/host/session-worker.js",
     "src/host/session-import-child.js",
     "src/model/model-details-worker.js",
+    "extensions/voice/transcribe-worker.js",
     "src/host/worker/adapter.js",
     "src/host/worker/entry.js",
     "src/host/worker-supervisor.js",

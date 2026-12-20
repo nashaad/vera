@@ -152,6 +152,10 @@ export const CHANNELS = {
     browserFindClose: "vera:browser-find-close",
     update: "vera:update",
     updateState: "vera:update-state",
+    voiceModels: "vera:voice-models",
+    voiceModelInstall: "vera:voice-model-install",
+    voiceModelInstallProgress: "vera:voice-model-install-progress",
+    voiceTranscribe: "vera:voice-transcribe",
     composerDraft: "vera:composer-draft",
     event: "vera:event",
 } as const;

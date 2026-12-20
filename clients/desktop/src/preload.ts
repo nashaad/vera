@@ -77,6 +77,12 @@ import type {
     SearchProvidersResult,
     SearchProviderVerifyResult,
 } from "../../ui/src/protocol/search-providers.ts";
+import type {
+    VoiceInstallProgress,
+    VoiceModelInstallResult,
+    VoiceModelsResult,
+    VoiceTranscribeResult,
+} from "../../ui/src/protocol/voice.ts";
 import type { FileLineChange, GitTask, GitTaskReply } from "../../shared/git-wire.ts";
 import type { ImportedThemeSummary } from "../../ui/src/theme/imported.ts";
 import type { CatalogListResult, CatalogPreviewResult } from "../../ui/src/protocol/extension-catalog.ts";
@@ -341,6 +347,21 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.searchProvidersChange, action)) as SearchProvidersResult,
     verifySearchProvider: async (id: string) =>
         (await ipcRenderer.invoke(CHANNELS.searchProviderVerify, id)) as SearchProviderVerifyResult,
+    voiceModels: async () => (await ipcRenderer.invoke(CHANNELS.voiceModels)) as VoiceModelsResult,
+    installVoiceModel: async (modelId: string, onProgress?: (progress: VoiceInstallProgress) => void) => {
+        const token = onProgress === undefined ? undefined : crypto.randomUUID();
+        const handler = (_event: unknown, id: string, progress: VoiceInstallProgress): void => {
+            if (id === token) onProgress?.(progress);
+        };
+        if (token !== undefined) ipcRenderer.on(CHANNELS.voiceModelInstallProgress, handler);
+        try {
+            return (await ipcRenderer.invoke(CHANNELS.voiceModelInstall, modelId, token)) as VoiceModelInstallResult;
+        } finally {
+            if (token !== undefined) ipcRenderer.off(CHANNELS.voiceModelInstallProgress, handler);
+        }
+    },
+    transcribeVoice: async (audio: Uint8Array, keyterms?: readonly string[]) =>
+        (await ipcRenderer.invoke(CHANNELS.voiceTranscribe, audio, keyterms)) as VoiceTranscribeResult,
     readServedPages: async () => (await ipcRenderer.invoke(CHANNELS.servedPages)) as ServedPagesResult,
     readLibraryItems: async (request: LibraryItemsRequest) =>
         (await ipcRenderer.invoke(CHANNELS.libraryItems, request)) as LibraryItemsResult,

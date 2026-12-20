@@ -222,6 +222,7 @@ test("core and shipped extensions load from their own folders", () => {
         "vera.mcp",
         "vera.notes",
         "vera.projects",
+        "vera.voice",
     ]);
     expect(core.filter((id) => shipped.includes(id))).toEqual([]);
 });

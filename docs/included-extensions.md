@@ -36,7 +36,7 @@ core       vera.arc, vera.command-hooks, vera.context, vera.customize,
            vera.help, vera.monitor, vera.reasoning-cycle,
            vera.session-identity, vera.view-image, vera.web-search
 included   vera.artifacts, vera.btw, vera.budget, vera.cache, vera.diff,
-           vera.feedback, vera.mcp, vera.notes, vera.projects
+           vera.feedback, vera.mcp, vera.notes, vera.projects, vera.voice
 ```
 
 ## BTW and Pair
@@ -112,6 +112,13 @@ even when a file is selected.
 The included `vera.projects` extension stores project records and serves them
 through host requests. It is on unless `vera.projects` is listed in
 `disabled_included_extensions` in Home config. See [Project records](projects.md).
+
+## Dictation
+
+The included `vera.voice` extension records dictation, downloads the local voice
+model on first use and transcribes through a short-lived worker. The desktop
+shows its microphone button in the composer bar; the terminal uses Ctrl+G. See
+[Dictation](desktop.md#dictation).
 
 ## Inspect changes and context
 

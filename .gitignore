@@ -166,3 +166,5 @@ python/vera/_bun/
 go/bin/
 
 /extensions/notes/editor.html
+
+/extensions/voice/bin/
