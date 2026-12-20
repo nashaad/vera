@@ -11,6 +11,7 @@ import {
     type RequestStopWaitWrapUpOutcome,
 } from "../../src/host/stop-wait-wrap-up-client.ts";
 import { hostRequester } from "../../src/host/requester.ts";
+import { installVoiceModelThroughHost, transcribeVoiceThroughHost, voiceModelsThroughHost } from "../../src/host/voice-client.ts";
 import { forgetProviderThroughHost } from "../../src/host/provider-forget-client.ts";
 import { setProviderEnabledThroughHost, type ProviderEnabledOutcome } from "../../src/host/provider-set-enabled-client.ts";
 import { operateModelsThroughHost } from "../../src/host/model-operation-client.ts";
@@ -416,7 +417,7 @@ export const RESUME_VIEWED_PALETTE_ENTRY: TuiPaletteEntry = {
 };
 
 export const READY_HINT = "ready";
-export const IDLE_KEYS_HINT = `${tuiKeyHint("open_palette")} · ${keysCardHint()}`;
+export const IDLE_KEYS_HINT = `${tuiKeyHint("open_palette")} · ${tuiKeyHint("dictate")} · ${keysCardHint()}`;
 
 export function tuiDevInstancePrefix(): string {
     const marker = process.env.VERA_DEV_INSTANCE?.trim();
@@ -656,6 +657,17 @@ export interface TuiDependencies {
     readonly searchSessions?: (
         query: SessionSearchQuery,
     ) => Promise<SessionSearchResults>;
+    readonly voiceModels?: () => Promise<
+        | { readonly ok: true; readonly models: readonly { readonly id: string; readonly installed: boolean }[] }
+        | { readonly ok: false; readonly reason: string }
+    >;
+    readonly installVoiceModel?: (modelId: string) => Promise<
+        { readonly ok: true } | { readonly ok: false; readonly reason: string }
+    >;
+    readonly transcribeVoice?: (audio: Uint8Array) => Promise<
+        | { readonly ok: true; readonly text: string }
+        | { readonly ok: false; readonly reason: string }
+    >;
     readonly reconnectSession?: (
         agentId: string,
         options?: TuiReconnectOptions,
@@ -989,6 +1001,35 @@ export async function startConfiguredTui(
             // Search through the host; a client-resolved path can miss the attached profile.
             searchSessions: async (query) =>
                 searchSessionsThroughHost(await pairedSocket(), query),
+            voiceModels: async () => {
+                try {
+                    const models = await voiceModelsThroughHost(await pairedSocket());
+                    return { ok: true as const, models: models.map((model) => ({ id: model.id, installed: model.installed })) };
+                } catch {
+                    return { ok: false as const, reason: "Could not read the voice models." };
+                }
+            },
+            installVoiceModel: async (modelId) => {
+                try {
+                    const result = await installVoiceModelThroughHost(await pairedSocket(), modelId);
+                    return result.ok ? { ok: true as const } : { ok: false as const, reason: result.reason };
+                } catch {
+                    return { ok: false as const, reason: "download_failed" };
+                }
+            },
+            transcribeVoice: async (audio) => {
+                try {
+                    const socket = await pairedSocket();
+                    const models = await voiceModelsThroughHost(socket);
+                    const modelId = models.find((model) => model.installed)?.id ?? models[0]?.id ?? "";
+                    const result = await transcribeVoiceThroughHost(socket, { modelId, audio });
+                    return result.ok
+                        ? { ok: true as const, text: result.text }
+                        : { ok: false as const, reason: result.reason };
+                } catch {
+                    return { ok: false as const, reason: "transcription_failed" };
+                }
+            },
             reconnectSession: async (currentAgentId, options) => {
                 await reconnectHost(options, false, currentAgentId);
                 return attach(currentAgentId);

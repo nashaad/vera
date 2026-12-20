@@ -154,6 +154,9 @@ import type { SessionShowHub } from "./session-show.ts";
 import type { ProjectSessionHub } from "./project-sessions.ts";
 import type { ProjectChangeHub } from "./project-changes.ts";
 import { InteractiveAttachmentCoordinator, type AttachmentCoordinator } from "./attachment-coordinator.ts";
+import { installVoiceModel, VoiceModelInstallError } from "../transcription/model-install.ts";
+import { voiceModelStatuses } from "../transcription/models.ts";
+import { transcribeVoiceAudio } from "../transcription/transcribe.ts";
 
 // Both directions share one ceiling: a client that may send a frame this large must not meet a server that silently drops it at a smaller one.
 const MAX_REQUEST_BYTES = MAX_FRAME_BYTES;
@@ -275,6 +278,9 @@ function isHostOnlyRequest(request: HostRequest): boolean {
         case "rename_session":
         case "set_session_archived":
         case "move_session":
+        case "voice_models":
+        case "voice_model_install":
+        case "voice_transcribe":
             return true;
         default:
             return false;
@@ -793,6 +799,7 @@ async function startListener(
             options.arcOwner,
             options.readSessionTitles,
             options.readSessionWorkspace,
+            selectedVeraHome(options.home),
         );
     });
     let ownedSocketStat: Stats | undefined;
@@ -1146,6 +1153,7 @@ function receiveConnection(
     arcOwner: HostArcOwner | undefined,
     readSessionTitles: import("./session-titles.ts").SessionTitleLookup | undefined,
     readSessionWorkspace: import("./session-workspaces.ts").SessionWorkspaceLookup | undefined,
+    selectedHome: string,
 ): void {
     const decoder = new TextDecoder("utf-8", { fatal: true });
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2959,6 +2967,57 @@ function receiveConnection(
                 finished = true;
                 await send({ type: "context_report_failed", reason: "unavailable" }).then(() => socket.end(), () => socket.destroy());
             }
+            return;
+        }
+        if (request?.type === "voice_models") {
+            clearDeadline();
+            finished = true;
+            void send({
+                type: "voice_models_result",
+                request_id: request.request_id,
+                models: voiceModelStatuses(selectedHome),
+            }).then(() => socket.end(), () => socket.destroy());
+            return;
+        }
+        if (request?.type === "voice_model_install") {
+            clearDeadline();
+            finished = true;
+            const operationClosed = operationOpened();
+            const controller = new AbortController();
+            socket.once("close", () => controller.abort());
+            void installVoiceModel({ home: selectedHome, modelId: request.model_id, signal: controller.signal })
+                .then(
+                    (model) => send({ type: "voice_model_install_result", request_id: request.request_id, ok: true, model }),
+                    (error: unknown) => send({
+                        type: "voice_model_install_result",
+                        request_id: request.request_id,
+                        ok: false,
+                        reason: error instanceof VoiceModelInstallError ? error.reason : "download_failed",
+                    }),
+                )
+                .then(() => socket.end(), () => socket.destroy())
+                .finally(operationClosed);
+            return;
+        }
+        if (request?.type === "voice_transcribe") {
+            clearDeadline();
+            finished = true;
+            const operationClosed = operationOpened();
+            const controller = new AbortController();
+            socket.once("close", () => controller.abort());
+            const audio = Buffer.from(request.audio_base64, "base64");
+            void transcribeVoiceAudio({
+                home: selectedHome,
+                modelId: request.model_id,
+                audio,
+                ...(request.keyterms === undefined ? {} : { keyterms: request.keyterms }),
+                signal: controller.signal,
+            }).then(
+                (outcome) => send(outcome.ok
+                    ? { type: "voice_transcribe_result", request_id: request.request_id, ok: true, text: outcome.text }
+                    : { type: "voice_transcribe_result", request_id: request.request_id, ok: false, reason: outcome.reason }),
+                () => send({ type: "voice_transcribe_result", request_id: request.request_id, ok: false, reason: "transcription_failed" }),
+            ).then(() => socket.end(), () => socket.destroy()).finally(operationClosed);
             return;
         }
         if (request?.type !== "attach") {

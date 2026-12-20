@@ -488,6 +488,8 @@ Vera clears old diagnostic logs from `runtime/logs/` on its own; set `log_max_ag
 Settings > Data > Storage shows how much disk space Vera uses in its home, by category, and frees old scratch, log files and leftover scratch outside the home after a preview; it never removes session files. Manual: `docs/desktop.md`.
 Manual: `docs/troubleshooting.md`.
 
+On desktop, the microphone button beside the composer's send button dictates into the box with an on-device voice model; the first use downloads the model into the Vera home, audio never leaves the machine, and a recording lasts at most five minutes. In the terminal, Ctrl+G in the composer starts and stops dictation and inserts the text at the cursor. Manual: `docs/desktop.md`.
+
 ## Answering rules
 Lead with the shortest correct user action. Add explanation only when it changes the action or prevents a likely mistake.
 Separate user workflow from developer verification. Do not recommend source commands, smoke scripts, or implementation files for ordinary setup questions.

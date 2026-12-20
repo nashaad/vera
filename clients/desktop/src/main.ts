@@ -41,6 +41,8 @@ import { MAX_FILE_EDIT_BYTES } from "../../ui/src/protocol/bridge.ts";
 import { DEFAULT_SIDEBAR_SETTINGS } from "../../ui/src/protocol/sidebarSettings.ts";
 import type { MoveSessionOutcome } from "../../ui/src/protocol/sessionMove.ts";
 import type { ExtensionCommandResult } from "../../ui/src/protocol/extension-commands.ts";
+import type { VoiceTranscribeResult } from "../../ui/src/protocol/voice.ts";
+import { installVoiceModelRequest, readVoiceModels, transcribeVoiceInDesktop } from "./voice-requests.ts";
 import { BROWSER_STATE_CHANGED } from "../../ui/src/browser/native-types.ts";
 import { hiddenCommandsFor, parseHiddenIds } from "../../ui/src/state/surfaces.ts";
 import { FILES_SAVE_COMMAND } from "../../ui/src/commands/keys.ts";
@@ -1080,6 +1082,20 @@ ipcMain.handle(CHANNELS.modelsRead, (event, workspace: unknown, sessionId: unkno
     fromWindow(event)
         ? readModels(hostSocketPath, workspaceArgument(workspace), sessionIdArgument(sessionId))
         : undefined);
+ipcMain.handle(CHANNELS.voiceModels, (event) =>
+    fromWindow(event) ? readVoiceModels(hostSocketPath) : { ok: false, reason: "The host is not running." });
+ipcMain.handle(CHANNELS.voiceModelInstall, (event, modelId: unknown) => {
+    if (!fromWindow(event) || typeof modelId !== "string" || modelId.length === 0 || modelId.length > 128) {
+        return { ok: false, reason: "unknown_model" };
+    }
+    return installVoiceModelRequest(hostSocketPath, modelId);
+});
+ipcMain.handle(CHANNELS.voiceTranscribe, (event, audio: unknown, keyterms: unknown): Promise<VoiceTranscribeResult> => {
+    if (!fromWindow(event) || !(audio instanceof Uint8Array)) {
+        return Promise.resolve({ ok: false, reason: "invalid_audio" });
+    }
+    return transcribeVoiceInDesktop(hostSocketPath, audio, keyterms);
+});
 ipcMain.handle(CHANNELS.catalogRefresh, (event, provider: unknown, workspace: unknown) => {
     const id = providerArgument(provider);
     if (!fromWindow(event) || id === undefined) return { ok: false, reason: "That is not a provider Vera knows." };
@@ -1495,6 +1511,15 @@ app.whenReady().then(() => {
     });
     session.defaultSession.webRequest.onCompleted(details => { quitRequests.finish(details.id); });
     session.defaultSession.webRequest.onErrorOccurred(details => { quitRequests.finish(details.id); });
+    // Voice dictation records in this window only; every other permission request is refused.
+    session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+        const mediaTypes = permission === "media" && typeof details === "object" && details !== null
+            && "mediaTypes" in details && Array.isArray(details.mediaTypes) ? details.mediaTypes : [];
+        callback(permission === "media" && mediaTypes.includes("audio")
+            && window !== undefined && !window.isDestroyed() && contents === window.webContents);
+    });
+    session.defaultSession.setPermissionCheckHandler((contents, permission) =>
+        permission === "media" && window !== undefined && !window.isDestroyed() && contents === window.webContents);
     protocol.handle(LOCAL_PREVIEW_SCHEME, (request) => localPreviews.serve(request));
     startExtensions();
     themeService.load();

@@ -107,6 +107,21 @@ export function assertProfileLayout(home?: string): void {
 export const EXTENSION_DATA_DIRECTORY = "extension-data";
 export const PLUGINS_DIRECTORY = "plugins";
 export const PLUGIN_REGISTRY_FILENAME = "plugins.json";
+export const MODELS_DIRECTORY = "models";
+
+// Downloaded local model weights. Profile state: `rm -rf ~/.vera` removes them.
+export function veraModelsDirectoryIn(veraHome: string): string {
+    return join(veraHome, MODELS_DIRECTORY);
+}
+
+export function voiceModelsDirectoryIn(veraHome: string): string {
+    return join(veraModelsDirectoryIn(veraHome), "voice");
+}
+
+export function voiceModelDirectoryIn(veraHome: string, modelId: string): string {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(modelId)) throw new Error(`Invalid voice model id: ${modelId}`);
+    return join(voiceModelsDirectoryIn(veraHome), modelId);
+}
 
 // The folder an extension writes profile state to, the same one the host hands it as `vera.storage.profile`.
 export function extensionDataDirectoryIn(veraHome: string, id: string): string {
@@ -154,6 +169,7 @@ export const HOME_OWNED_ROOT_ENTRIES = [
     "extensions",
     "extensions.json",
     PLUGINS_DIRECTORY,
+    MODELS_DIRECTORY,
     "skills",
     "hooks",
     "memory",
