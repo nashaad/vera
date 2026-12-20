@@ -103,7 +103,7 @@ for (const scenario of scenarios) {
             const originalKill = process.kill.bind(process);
             const groups = [];
             process.kill = (pid, signal) => {
-                if (pid < 0) { groups.push(pid); throw Object.assign(new Error('blocked'), { code: 'EPERM' }); }
+                if (pid < 0 && signal !== 0) { groups.push(pid); throw Object.assign(new Error('blocked'), { code: 'EPERM' }); }
                 return originalKill(pid, signal);
             };
             ${scenario.code(root, pidPath)}
