@@ -56,7 +56,7 @@ export function projectFacts(input: HealthInput): HealthProject[] {
 }
 
 // Every task in a run of ten or more finishes that took at most one minute.
-function bulkCloses(finished: HealthFinished[]): Set<HealthFinished> {
+export function bulkCloses(finished: HealthFinished[]): Set<HealthFinished> {
     const byTime = finished
         .map(task => ({ task, ms: Date.parse(task.finishedAt) }))
         .sort((a, b) => a.ms - b.ms);
