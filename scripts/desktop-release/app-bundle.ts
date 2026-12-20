@@ -39,6 +39,7 @@ export async function assembleApp(options: AppBundleOptions): Promise<void> {
     setPlist(mainPlist, "CFBundleIdentifier", APP_BUNDLE_ID);
     setPlist(mainPlist, "CFBundleShortVersionString", options.version);
     setPlist(mainPlist, "CFBundleVersion", options.version);
+    setPlist(mainPlist, "NSMicrophoneUsageDescription", "Vera uses the microphone when you dictate into the composer.");
     run("plutil", ["-remove", "ElectronAsarIntegrity", mainPlist]);
     rmSync(join(resources, ELECTRON_ICON), { force: true });
     await writeAppIcon(options.iconSource, join(resources, `${ICON_NAME}.icns`));

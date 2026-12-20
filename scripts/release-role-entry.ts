@@ -42,6 +42,9 @@ switch (role) {
     case "model-details":
         await (await import("../src/model/model-details-worker.ts")).runModelDetailsWorker();
         break;
+    case "transcribe":
+        await (await import("../src/transcription/transcribe-worker.ts")).runTranscribeWorker();
+        break;
     case "notes":
         await (await import("../extensions/notes/process-server.ts")).runNotesServer();
         break;

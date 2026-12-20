@@ -58,6 +58,18 @@ import {
     type StorageMeasuredResponse,
     type StorageRequest,
 } from "./storage-protocol.ts";
+import {
+    isVoiceModelId,
+    MAX_VOICE_AUDIO_BASE64_CHARS,
+    MAX_VOICE_KEYTERMS,
+    MAX_VOICE_KEYTERM_CHARS,
+    type VoiceModelInstallRequest,
+    type VoiceModelInstallResponse,
+    type VoiceModelsRequest,
+    type VoiceModelsResponse,
+    type VoiceTranscribeRequest,
+    type VoiceTranscribeResponse,
+} from "../transcription/protocol.ts";
 
 export type {
     StorageArea,
@@ -1376,6 +1388,9 @@ export type HostRequest =
     | CheckpointStoresRequest
     | LocateAgentRequest
     | StorageRequest
+    | VoiceModelsRequest
+    | VoiceModelInstallRequest
+    | VoiceTranscribeRequest
     | AttachRequest;
 /** The host checks the turn's final text against the schema; the engine never sees it. */
 export interface HostPromptCommand extends PromptCommand {
@@ -1488,6 +1503,9 @@ export type HostResponse =
     | StorageCleanupPreviewedResponse
     | StorageCleanedResponse
     | StorageFailedResponse
+    | VoiceModelsResponse
+    | VoiceModelInstallResponse
+    | VoiceTranscribeResponse
     | ProtocolErrorResponse;
 
 const SESSION_FACT_NAMES: readonly SessionFactName[] = [
@@ -1578,6 +1596,31 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
         return parseArcRequest(value) ?? INVALID_ARC_ENVELOPE;
     }
     if (value?.type === "get_context_report") return parseContextReportRequest(value);
+    if (value?.type === "voice_models" && validProviderRequestId(value.request_id)
+        && Object.keys(value).every((key) => key === "type" || key === "request_id")) {
+        return { type: "voice_models", request_id: value.request_id };
+    }
+    if (value?.type === "voice_model_install" && validProviderRequestId(value.request_id)
+        && typeof value.model_id === "string" && isVoiceModelId(value.model_id)
+        && Object.keys(value).every((key) => key === "type" || key === "request_id" || key === "model_id")) {
+        return { type: "voice_model_install", request_id: value.request_id, model_id: value.model_id };
+    }
+    if (value?.type === "voice_transcribe" && validProviderRequestId(value.request_id)
+        && typeof value.model_id === "string" && isVoiceModelId(value.model_id)
+        && typeof value.audio_base64 === "string" && value.audio_base64.length > 0
+        && value.audio_base64.length <= MAX_VOICE_AUDIO_BASE64_CHARS
+        && (value.keyterms === undefined || (Array.isArray(value.keyterms)
+            && value.keyterms.length <= MAX_VOICE_KEYTERMS
+            && value.keyterms.every((term: unknown) => typeof term === "string" && term.length > 0 && term.length <= MAX_VOICE_KEYTERM_CHARS)))
+        && Object.keys(value).every((key) => key === "type" || key === "request_id" || key === "model_id" || key === "audio_base64" || key === "keyterms")) {
+        return {
+            type: "voice_transcribe",
+            request_id: value.request_id,
+            model_id: value.model_id,
+            audio_base64: value.audio_base64,
+            ...(Array.isArray(value.keyterms) ? { keyterms: value.keyterms as readonly string[] } : {}),
+        };
+    }
     if (value?.type === "message_sessions") {
         if (Object.keys(value).some((key) => !["type", "request_id", "session_ids", "text", "origin"].includes(key))
             || !validProviderRequestId(value.request_id)

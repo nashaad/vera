@@ -11,6 +11,7 @@ import { MessageAllSummary } from "../session/MessageAllSummary.tsx";
 import { useViewEnvironment } from "../views/env.tsx";
 import type { NewChatComposerProps } from "./Composer.tsx";
 import { ComposerBox } from "./ComposerBox.tsx";
+import { DictationButton } from "./DictationButton.tsx";
 import { useNoteInsert } from "./useNoteInsert.ts";
 import { ContextChips } from "./ContextChips.tsx";
 import { pathsOfFiles } from "./files.ts";
@@ -349,6 +350,7 @@ export function NewChatComposer({ bridge, folder: startFolder, active = true, ca
                     </>
                 )}
                 barEnd={<ModelPills controls={models} originRoute={draftRoute ?? { kind: "home" }} />}
+                dictation={<DictationButton inputRef={input} text={text} onText={setText} onNotice={setNotice} disabled={busy} />}
             />
         </div>
     );

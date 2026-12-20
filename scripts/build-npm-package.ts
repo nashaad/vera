@@ -17,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { buildSidecarGuard } from "./build-sidecar-guard.ts";
+import { buildAudioHelper } from "./build-audio-helper.ts";
 
 const PACKAGE_NAME = "@nashaad/vera";
 const REPOSITORY_URL = "git+https://github.com/nashaad/vera.git";
@@ -173,6 +174,7 @@ try {
     for (const platform of ["darwin", "linux"]) {
         for (const arch of ["arm64", "x64"]) {
             buildSidecarGuard(sourceRoot, stage, platform, arch);
+            buildAudioHelper(sourceRoot, stage, platform, arch);
         }
     }
 

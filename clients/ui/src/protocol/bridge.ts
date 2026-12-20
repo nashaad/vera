@@ -48,6 +48,11 @@ import type {
     SearchProvidersResult,
     SearchProviderVerifyResult,
 } from "./search-providers.ts";
+import type {
+    VoiceModelInstallResult,
+    VoiceModelsResult,
+    VoiceTranscribeResult,
+} from "./voice.ts";
 
 export type {
     SearchProviderAction,
@@ -654,6 +659,10 @@ export interface DesktopBridge {
     changeSearchProviders(action: SearchProviderAction): Promise<SearchProvidersResult>;
     // Runs one small real search through the host, which can incur service charges. Answers how many results came back.
     verifySearchProvider(id: string): Promise<SearchProviderVerifyResult>;
+    // Local voice dictation, transcribed on this machine. Absent outside the desktop app.
+    voiceModels?(): Promise<VoiceModelsResult>;
+    installVoiceModel?(modelId: string): Promise<VoiceModelInstallResult>;
+    transcribeVoice?(audio: Uint8Array, keyterms?: readonly string[]): Promise<VoiceTranscribeResult>;
     getWindowShown(): boolean | undefined;
     onEvent(listener: (event: DesktopEvent) => void): () => void;
 }

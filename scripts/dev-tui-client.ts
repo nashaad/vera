@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { clientLaunchHome } from "../src/host/launch-environment.ts";
+import { readWindowsProcessTable, windowsFiletimeToEpochMs } from "../src/windows-process-table.ts";
 export { clientLaunchHome };
 
 import { processIsAlive } from "../src/host/process-identity.ts";
@@ -58,6 +59,11 @@ export function removeClientRecord(home: string, record?: DevClientRecord): void
 }
 
 export function clientStartTime(pid: number): string | undefined {
+    if (process.platform === "win32") {
+        const entry = readWindowsProcessTable()?.find((row) => row.pid === pid);
+        const createdAt = windowsFiletimeToEpochMs(entry?.createdAt);
+        return createdAt === undefined ? undefined : `win32:${createdAt}`;
+    }
     const result = spawnSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8" });
     if (result.status !== 0 || typeof result.stdout !== "string") return undefined;
     return result.stdout.trim().replace(/\s+/g, " ") || undefined;
