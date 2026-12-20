@@ -20,6 +20,7 @@ export interface ProcessGroupMember {
     readonly pid: number;
     readonly group: number;
     readonly state: string;
+    /** NaN when the listing has no readable start time for this process. */
     readonly startedAt: number;
 }
 
@@ -32,9 +33,24 @@ export type ProcessGroupSignalResult =
     | "sent";
 export type ProcessSignalResult = Exclude<ProcessIdentityState, "same"> | "not_delivered" | "sent";
 
+const PROCESS_COLUMNS = "pid=,pgid=,stat=,etime=";
+
+/** Every process on the machine, or undefined when the listing fails or a row names no process or group. */
 export function readProcessGroupSnapshot(): readonly ProcessGroupMember[] | undefined {
+    return readProcessRows(["-axo", PROCESS_COLUMNS]);
+}
+
+/** A full listing that fails or leaves the group out settles nothing, so the leader is then looked up alone. */
+function readGroupMembers(leader: number): readonly ProcessGroupMember[] | undefined {
+    const everyone = readProcessGroupSnapshot();
+    if (everyone?.some((member) => member.group === leader)) return everyone;
+    const leaderOnly = readProcessRows(["-p", String(leader), "-o", PROCESS_COLUMNS]);
+    return leaderOnly?.length ? leaderOnly : everyone;
+}
+
+function readProcessRows(args: readonly string[]): ProcessGroupMember[] | undefined {
     try {
-        const output = execFileSync("ps", ["-axo", "pid=,pgid=,stat=,etime="], {
+        const output = execFileSync("ps", args, {
             encoding: "utf8",
             stdio: ["ignore", "pipe", "ignore"],
             ...backgroundWindowsSpawnOptions(),
@@ -47,9 +63,8 @@ export function readProcessGroupSnapshot(): readonly ProcessGroupMember[] | unde
             if (match === null) return undefined;
             const pid = Number(match[1]);
             const group = Number(match[2]);
-            const elapsed = parseElapsedTime(match[4]!);
-            if (!Number.isSafeInteger(pid) || pid < 1 || !Number.isSafeInteger(group)
-                || group < 0 || elapsed === undefined) return undefined;
+            const elapsed = parseElapsedTime(match[4]!) ?? Number.NaN;
+            if (!Number.isSafeInteger(pid) || pid < 1 || !Number.isSafeInteger(group) || group < 0) return undefined;
             members.push({ pid, group, state: match[3]!, startedAt: now - elapsed });
         }
         return members;
@@ -85,7 +100,7 @@ export function signalVerifiedProcessGroup(
     if (before === "replaced" || before === "unverified") return before;
     let members: readonly ProcessGroupMember[] | undefined;
     try {
-        members = (reads.readProcessGroupSnapshot ?? readProcessGroupSnapshot)(record.pid);
+        members = (reads.readProcessGroupSnapshot ?? readGroupMembers)(record.pid);
     } catch {
         return "group_unverified";
     }
