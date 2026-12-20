@@ -49,6 +49,10 @@ test("@core every shared Arc operation has a host wire envelope", () => {
         else if (name === "record_session") params = { ref: "one-1", session_id: "session" };
         else if (name === "import") params = { source_path: "/source.db" };
         else if (name === "set_place") params = { place: "one" };
+        else if (name === "get_health") params = {};
+        else if (name === "save_health_report") params = { report: {} };
+        else if (name === "set_health_mark") params = { input: {} };
+        else if (name === "clear_health_mark") params = { kind: "warning", key: "one" };
         else params = { ref: "one-1" };
         const request = { type: `arc_${name}` as const, request_id: name, ...params };
         expect(parseHostRequest(JSON.stringify(request))).toEqual(request);

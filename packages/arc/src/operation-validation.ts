@@ -157,7 +157,7 @@ function object(value: unknown, rules: Record<string, Rule>, required: string[] 
 
 function envelope(value: unknown, keys: string[], required = keys): Record<string, unknown> {
     const rules = Object.fromEntries(keys.map(key => [key, "string" as Rule]));
-    for (const key of ["input", "patch", "options", "refs"]) {
+    for (const key of ["input", "patch", "options", "refs", "report"]) {
         delete rules[key];
     }
     if (keys.includes("ref")) rules.ref = "ref";
@@ -310,6 +310,14 @@ export function parseParams(name: ArcOperationName, params: unknown): Record<str
         p = envelope(params, ["destination_path"]);
     } else if (name === "set_place") {
         p = envelope(params, ["place"]);
+    } else if (name === "get_health") {
+        p = envelope(params, []);
+    } else if (name === "save_health_report") {
+        p = envelope(params, ["report"]);
+    } else if (name === "set_health_mark") {
+        p = envelope(params, ["input"]);
+    } else if (name === "clear_health_mark") {
+        p = envelope(params, ["kind", "key"]);
     } else if (name === "put_image") {
         p = envelope(params, ["data"]);
         if (typeof p.data !== "string") invalid("Image data must be base64");
@@ -357,6 +365,8 @@ export function parseParams(name: ArcOperationName, params: unknown): Record<str
     }
     if (name === "create_saved_filter" || name === "update_saved_filter") {
         validateSavedFilter(p.input, filter => validateListOptions("list_tasks", filter));
+    } else if (name === "get_health" || name === "save_health_report" || name === "set_health_mark" || name === "clear_health_mark") {
+        return p;
     } else if (name === "add_comment") {
         const input = object(p.input, { body: "string", kind: "string", commentKind: "string" }, ["body"]);
         if (input.kind !== undefined && input.kind !== "comment" && input.kind !== "close") invalid("Invalid comment entry kind");

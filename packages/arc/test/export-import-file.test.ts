@@ -261,7 +261,7 @@ test("@core adding an export maps a legacy alias parent in a saved filter, even 
 
 function asSchema10(file: string): void {
     const lines = readFileSync(file, "utf8").split("\n").map(line => {
-        if (line.startsWith('{"arcExport"')) return line.replace('"schema":11', '"schema":10');
+        if (line.startsWith('{"arcExport"')) return line.replace(/"schema":\d+/, '"schema":10');
         if (line.startsWith('["projects"')) return line.replace('"name":"General"', '"name":"Personal"');
         return line;
     });

@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import * as aggregates from "./aggregates.ts";
 import * as comments from "./comments.ts";
 import * as dependencies from "./dependencies.ts";
+import * as healthStore from "./health-store.ts";
 import * as events from "./events.ts";
 import * as epics from "./epics.ts";
 import { exportArcFile } from "./export.ts";
@@ -126,6 +127,10 @@ function openStore(options: OpenArcStoreOptions, expectedIncarnation?: string): 
         updateSavedFilter(id, input) { return savedFilters.updateSavedFilter(context, id, input); },
         listSavedFilters(options) { return savedFilters.listSavedFilters(context, options); },
         deleteSavedFilter(id) { savedFilters.deleteSavedFilter(context, id); },
+        getHealth() { return healthStore.getHealth(context); },
+        saveHealthReport(report) { healthStore.saveHealthReport(context, report); },
+        setHealthMark(input) { return healthStore.setHealthMark(context, input); },
+        clearHealthMark(kind, key) { healthStore.clearHealthMark(context, kind, key); },
         createTodo(input, options) { return tasks.createTask(context, input, "todo", options); },
         getTodo(ref) { const task = tasks.getTask(context, ref); return task?.kind === "todo" ? task : null; },
         updateTodo(ref, patch, options) { return tasks.updateTask(context, ref, patch, "todo", options); },

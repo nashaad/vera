@@ -1,4 +1,5 @@
-import { isComment, isEpic, isEpicProgress, isEvent, isTaskDetail, isTaskSummary, isVersion, isVersionSummary, taskFields } from "../../packages/arc/src/value-validation.ts";
+import { isComment, isEpic, isEpicProgress, isEvent, isHealthMark, isSavedHealth, isTaskDetail, isTaskSummary, isVersion, isVersionSummary, taskFields } from "../../packages/arc/src/value-validation.ts";
+import type { HealthMark, HealthMarkInput, HealthReport, SavedHealth } from "../../packages/arc/src/health/report-types.ts";
 import type {
     ArcEpicSummary, ArcExportResult, ArcProjectSummary, ArcTaskDetail, ArcTaskSummary, Epic, EpicInput, EpicListOptions, EpicRef, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
     CursorPageOptions, QueueDirection, QueueListOptions, QueuePlacement, Task, TaskDetailListOptions, TaskInput, TaskListOptions, TodoInput,
@@ -100,6 +101,10 @@ export interface ArcHostClient {
     setPlace(place: string): Promise<void>;
     putImage(base64: string): Promise<ArcImageStored>;
     getImage(name: string): Promise<ArcImageData | null>;
+    getHealth(): Promise<SavedHealth>;
+    saveHealthReport(report: HealthReport): Promise<void>;
+    setHealthMark(input: HealthMarkInput): Promise<HealthMark>;
+    clearHealthMark(kind: HealthMark["kind"], key: string): Promise<void>;
 }
 
 export interface ArcRequestOptions {
@@ -232,6 +237,10 @@ export function createArcHostClient(socketPath: string, options: ArcClientOption
         setPlace: async (place) => { await request("set_place", { place }); },
         putImage: (data) => request("put_image", { data }),
         getImage: (name) => request("get_image", { name }),
+        getHealth: () => request("get_health", {}),
+        saveHealthReport: async (report) => { await request("save_health_report", { report }); },
+        setHealthMark: (input) => request("set_health_mark", { input }),
+        clearHealthMark: async (kind, key) => { await request("clear_health_mark", { kind, key }); },
     };
 }
 
@@ -412,4 +421,8 @@ const validators: Record<ArcHostOperationName, (value: unknown) => boolean> = {
     set_place: isNull,
     put_image: isImageStored,
     get_image: (value): value is unknown => value === null || isImageData(value),
+    get_health: isSavedHealth,
+    save_health_report: isNull,
+    set_health_mark: isHealthMark,
+    clear_health_mark: isNull,
 };

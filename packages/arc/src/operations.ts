@@ -2,6 +2,7 @@ import { ArcStoreError } from "./errors.ts";
 import { arcUnavailableError } from "./sqlite-errors.ts";
 import type { ArcStoreErrorCode } from "./errors.ts";
 import { arcOperationNames } from "./operation-names.ts";
+import type { HealthMark, HealthMarkInput, HealthReport, SavedHealth } from "./health/report-types.ts";
 import { parseParams } from "./operation-validation.ts";
 import { contextOf } from "./internal.ts";
 import { decodeArcImageBase64, getArcImage, putArcImage } from "./images.ts";
@@ -108,6 +109,10 @@ export interface ArcOperationParams {
     status: Record<string, never>;
     set_place: { place: string };
     put_image: { data: string };
+    get_health: Record<string, never>;
+    save_health_report: { report: HealthReport };
+    set_health_mark: { input: HealthMarkInput };
+    clear_health_mark: { kind: HealthMark["kind"]; key: string };
     get_image: { name: string };
 }
 export interface ArcOperationResults {
@@ -170,6 +175,10 @@ export interface ArcOperationResults {
     status: ArcOperationStatus;
     set_place: null;
     put_image: ArcImageStored;
+    get_health: SavedHealth;
+    save_health_report: null;
+    set_health_mark: HealthMark;
+    clear_health_mark: null;
     get_image: ArcImageData | null;
 }
 export type ArcOperationName = typeof arcOperationNames[number];
@@ -331,6 +340,16 @@ export function runArcOperation(ports: ArcOperationPorts, name: string, params: 
                 if (new Set(progress.map(item => item.epic)).size !== progress.length) invalid("Duplicate epic reference");
                 return progress;
             }
+            case "get_health":
+                return store.getHealth();
+            case "save_health_report":
+                store.saveHealthReport(p.report as HealthReport);
+                return null;
+            case "set_health_mark":
+                return store.setHealthMark(p.input as HealthMarkInput);
+            case "clear_health_mark":
+                store.clearHealthMark(p.kind as HealthMark["kind"], p.key as string);
+                return null;
             case "put_image":
                 return storeImage(ports, decodeArcImageBase64(p.data as string));
             case "get_image":

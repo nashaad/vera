@@ -4,7 +4,7 @@ import { DEFAULT_PROJECT_NAME } from "./default-project.ts";
 import { ArcStoreError } from "./errors.ts";
 import { rebuildImageRefs } from "./image-refs.ts";
 
-export const VERSION = 11;
+export const VERSION = 12;
 
 const MIGRATION_1 = `
 CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK (id = 1), account TEXT NOT NULL, place TEXT NOT NULL);
@@ -229,6 +229,22 @@ CREATE TABLE image_refs (owner TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (o
 CREATE INDEX image_refs_name ON image_refs(name);
 `;
 
+const MIGRATION_12 = `
+CREATE TABLE health_report (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    report_json TEXT NOT NULL,
+    saved_at TEXT NOT NULL
+);
+CREATE TABLE health_marks (
+    kind TEXT NOT NULL CHECK (kind IN ('warning', 'task')),
+    key TEXT NOT NULL,
+    until TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (kind, key)
+) WITHOUT ROWID;
+CREATE INDEX health_marks_until ON health_marks(until) WHERE until IS NOT NULL;
+`;
+
 function migrateEpics(db: Database, place: string): void {
     db.exec(`
         CREATE TABLE epics (
@@ -374,6 +390,10 @@ export function migrate(db: Database, account: string, place: string, expectedIn
         if (version < 11) {
             renameDefaultProject(db, place);
             db.exec("PRAGMA user_version = 11");
+        }
+        if (version < 12) {
+            db.exec(MIGRATION_12);
+            db.exec("PRAGMA user_version = 12");
         }
         return incarnation;
         }).immediate();

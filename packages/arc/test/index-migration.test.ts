@@ -46,7 +46,7 @@ test("@core version 7 disk store upgrades its list indexes without changing reco
     const file = storePath();
     let db = new Database(file);
     db.exec(readFileSync(new URL("./schema-v1.sql", import.meta.url), "utf8"));
-    db.exec("INSERT INTO meta (id, account, place) VALUES (1, 'crow', 'ship'); INSERT INTO counters VALUES ('ship', 0); DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 1");
+    db.exec("INSERT INTO meta (id, account, place) VALUES (1, 'crow', 'ship'); INSERT INTO counters VALUES ('ship', 0); DROP TABLE IF EXISTS health_marks; DROP TABLE IF EXISTS health_report; DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 1");
     db.close();
     let store = openArcStore({ path: file, ...identity });
     const project = store.createProject({ name: "Voyage" });
@@ -68,7 +68,7 @@ test("@core version 7 disk store upgrades its list indexes without changing reco
         CREATE INDEX projects_created ON projects(created_at, number);
         DROP INDEX tasks_created;
         DROP TRIGGER task_queue_project_update; DROP TABLE task_queue;
-        DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 7`);
+        DROP TABLE IF EXISTS health_marks; DROP TABLE IF EXISTS health_report; DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 7`);
     const before = snapshot(db);
     const oldIndexes = indexes(db);
     expect(db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'tasks_created'").get()).toBeNull();
@@ -81,7 +81,7 @@ test("@core version 7 disk store upgrades its list indexes without changing reco
     store = openArcStore({ path: file, ...identity });
     store.close();
     db = new Database(file, { readonly: true });
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 12 });
     expect(normalizeBuiltInProject(snapshot(db))).toEqual(normalizeBuiltInProject(before));
     expect(indexes(db)).toEqual([
         { name: "comments_kind_task", sql: "CREATE INDEX comments_kind_task ON comments(comment_kind, task_id) WHERE kind = 'comment'" },
@@ -108,7 +108,7 @@ test("@core version 7 disk store upgrades its list indexes without changing reco
     db = new Database(file, { readonly: true });
     expect(normalizeBuiltInProject(snapshot(db))).toEqual(normalizeBuiltInProject(before));
     expect(indexes(db)).toEqual(upgradedIndexes);
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 12 });
     db.close();
 });
 

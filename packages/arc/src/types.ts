@@ -1,3 +1,4 @@
+import type { HealthMark, HealthMarkInput, HealthReport, SavedHealth } from "./health/report-types.ts";
 import type { ArcIdempotencyOptions, ArcIdempotentOperationResult } from "./idempotent-operation.ts";
 
 export type TaskKind = "task" | "todo";
@@ -371,6 +372,10 @@ export interface ArcStore {
     updateSavedFilter(id: number, input: SavedFilterInput): SavedFilter;
     listSavedFilters(options?: CursorPageOptions): Page<SavedFilter>;
     deleteSavedFilter(id: number): void;
+    getHealth(): SavedHealth;
+    saveHealthReport(report: HealthReport): void;
+    setHealthMark(input: HealthMarkInput): HealthMark;
+    clearHealthMark(kind: HealthMark["kind"], key: string): void;
     createTodo(input: TodoInput, options?: WriteOptions): Task;
     getTodo(ref: string): Task | null;
     updateTodo(ref: string, patch: Partial<TodoInput>, options?: TaskUpdateOptions): Task;

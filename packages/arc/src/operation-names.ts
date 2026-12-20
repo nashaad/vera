@@ -10,4 +10,5 @@ export const arcOperationNames = [
     "create_saved_filter", "get_saved_filter", "update_saved_filter", "list_saved_filters", "delete_saved_filter",
     "count_tasks", "count_todos", "count_projects", "project_progress",
     "put_image", "get_image",
+    "get_health", "save_health_report", "set_health_mark", "clear_health_mark",
 ] as const;
