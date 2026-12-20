@@ -10,6 +10,15 @@ import { createJsonPipe } from "../../../src/host/worker/pipe.ts";
 import { emptyUsage } from "../../../src/model/types.ts";
 import { SessionStore } from "../../../src/store/session-store.ts";
 
+/** The shell creates the file before it writes the number, so wait for the whole line. */
+async function readWrittenPid(path: string): Promise<number> {
+    while (true) {
+        const text = existsSync(path) ? readFileSync(path, "utf8") : "";
+        if (text.endsWith("\n")) return Number(text);
+        await Bun.sleep(10);
+    }
+}
+
 const [home, mode] = process.argv.slice(2) as [string, string];
 const toolPidPath = join(home, "tool.pid");
 const toolChildPidPath = join(home, "tool-child.pid");
@@ -200,10 +209,9 @@ if (mode !== "before") {
     }
     if (tool) {
         server.sendCommand({ type: "prompt", content: "Hold the command open" });
-        while (!existsSync(toolPidPath) || !existsSync(toolChildPidPath)) await Bun.sleep(10);
         process.stdout.write(`${JSON.stringify({
-            tool: Number(readFileSync(toolPidPath, "utf8")),
-            toolChild: Number(readFileSync(toolChildPidPath, "utf8")),
+            tool: await readWrittenPid(toolPidPath),
+            toolChild: await readWrittenPid(toolChildPidPath),
         })}\n`);
         if (mode !== "foreground") await finished;
     }
