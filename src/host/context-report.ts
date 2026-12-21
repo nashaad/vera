@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
     CATEGORY_ORDER, INVENTORY_PARTS, pageContext, summarizeContext, summarizeInventory,
-    type ContextCategorySummary, type ContextInventory, type ContextInventorySummary,
+    type ContextCategorySummary, type ContextInventory, type ContextInventoryPart, type ContextInventorySummary,
     type ContextPageCursor, type ContextPageItem, type ContextPagePart,
 } from "../core-extensions/context/context-data.ts";
 import type { ContextMeasurement } from "../engine/context-measurement.ts";
@@ -43,6 +43,11 @@ export function parseContextReportRequest(value: Record<string, unknown>): Conte
     return { type: value.type, agent_id: value.agent_id, part: value.part as ContextPagePart, snapshot: value.snapshot, ...(cursor === undefined ? {} : { cursor }) };
 }
 
+function inventoryList(inventory: ContextInventory | undefined, part: ContextInventoryPart): readonly unknown[] | undefined {
+    if (part === "tool-inventory") return inventory?.tools;
+    return part === "extension-tool-inventory" ? inventory?.extensionTools : inventory?.customAgents;
+}
+
 export async function contextReport(request: ContextReportRequest, source: ContextReportSource | undefined): Promise<ContextReportResponse> {
     if (source === undefined) return { type: "context_report_failed", reason: "unavailable" };
     const id = createHash("sha256").update(request.agent_id).digest("hex").slice(0, 16);
@@ -63,14 +68,15 @@ export async function contextReport(request: ContextReportRequest, source: Conte
     }
     if (snapshot !== request.snapshot) return { type: "context_report_failed", reason: "stale" };
     let inventory: ContextInventory | undefined;
-    if (request.part === "extension-tool-inventory" || request.part === "custom-agent-inventory") {
+    if ((INVENTORY_PARTS as readonly string[]).includes(request.part)) {
         try {
             inventory = await source.inventory?.();
         } catch {
             inventory = undefined;
         }
-        const list = request.part === "extension-tool-inventory" ? inventory?.extensionTools : inventory?.customAgents;
-        if (list === undefined) return { type: "context_report_failed", reason: "unavailable" };
+        if (inventoryList(inventory, request.part as ContextInventoryPart) === undefined) {
+            return { type: "context_report_failed", reason: "unavailable" };
+        }
     }
     const result: ContextReportResponse = { type: "context_report", part: request.part, snapshot, ...pageContext(source.measurement, request.part, request.cursor, inventory) };
     return Buffer.byteLength(JSON.stringify(result), "utf8") <= 32768 ? result : { type: "context_report_failed", reason: "unavailable" };

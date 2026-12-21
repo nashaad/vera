@@ -38,9 +38,10 @@ import { admittedEffortIds, availableModelsWithLevels, knownReasoningEfforts, ty
 import { projectTranscript } from "../engine/protocol.ts";
 import type { AgentInboxEffect, AgentSendEffect, AppliedToolEffectOutput, ApplyCommittedToolEffect, ApplyToolEffect, CloseSubagentEffect, MessageSubagentEffect, NotifyParentEffect, RegisteredTool, SpawnAsyncSubagentEffect, ToolEffect, ToolEffectContext, ToolOutput } from "../tools/types.ts";
 import { toolOpenToAgent } from "../tools/agent-scope.ts";
-import { mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
+import { agentToolList, mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
+import { toolInventory } from "./agent-registry/tool-inventory.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
-import { SessionStore, defaultSessionPath, type SessionDeliveryEntry, type SessionSettingOrigin } from "../store/session-store.ts";
+import { SessionStore, defaultSessionPath, sessionIsSubagent, type SessionDeliveryEntry, type SessionSettingOrigin } from "../store/session-store.ts";
 import type { SessionProjectRole } from "../store/session-metadata.ts";
 import { findCatalogAgent, loadAgentCatalog, type AgentCatalog } from "../agents/catalog.ts";
 import { type AgentDefinition } from "../agents/definition.ts";
@@ -1218,6 +1219,9 @@ export class AgentRegistry {
             ) ?? [...(this.options.extensionTools ?? [])]
             : [];
         const turnPolicy = this.options.readConfiguredTurnPolicy?.();
+        const sessionPermissionRules = turnPolicy?.permissionRules ?? this.options.permissionRules;
+        const enabledToolEffects = this.toolEffectsFor(kind);
+        const userCanAnswer = kind === "interactive";
         const unavailableForSession = mergeUnavailableTools(
             inheritedUnavailableTools === undefined
                 ? undefined
@@ -1225,7 +1229,7 @@ export class AgentRegistry {
             unavailableTools(
                 extensionTools,
                 turnPolicy?.enabledTools,
-                turnPolicy?.permissionRules ?? this.options.permissionRules,
+                sessionPermissionRules,
             ),
         ) ?? new Set<string>();
         const trustNotices = this.options.trustNotices;
@@ -1295,20 +1299,36 @@ export class AgentRegistry {
         };
         agent.setContextInventorySource(async () => {
             const selected = entry.selectedAgent;
-            let customAgents;
+            let agents: readonly AgentDefinition[] | undefined;
             if (agentAllowsTool(selected, "subagent")) {
                 try {
-                    customAgents = [...(await loadAgents())]
-                        .sort((left, right) => left.name.localeCompare(right.name))
-                        .map((definition) => ({
-                            name: definition.name,
-                            ...(definition.description === undefined ? {} : { description: definition.description }),
-                        }));
+                    agents = await loadAgents();
                 } catch {
-                    customAgents = undefined;
+                    agents = undefined;
                 }
             }
+            const customAgents = agents === undefined ? undefined : [...agents]
+                .sort((left, right) => left.name.localeCompare(right.name))
+                .map((definition) => ({
+                    name: definition.name,
+                    ...(definition.description === undefined ? {} : { description: definition.description }),
+                }));
+            const tools = startupProfile === "prompt_only" ? undefined : toolInventory({
+                extensionTools,
+                extensionToolOwners: this.options.extensionToolOwners,
+                agents: agents ?? [],
+                conditions: {
+                    enabledEffects: new Set(enabledToolEffects),
+                    userCanAnswer,
+                    invocation: sessionIsSubagent(store.header) ? "subagent" : "top_level",
+                    agentName: selected?.name,
+                    agentTools: agentToolList(selected),
+                    unavailable: unavailableForSession,
+                    ...(sessionPermissionRules === undefined ? {} : { permissionRules: sessionPermissionRules }),
+                },
+            });
             return {
+                ...(tools === undefined ? {} : { tools }),
                 extensionTools: extensionTools
                     .filter((tool) => agentAllowsTool(selected, tool.definition.name) && toolOpenToAgent(tool, selected?.name) && !unavailableForSession.has(tool.definition.name))
                     .map((tool) => ({
@@ -1604,8 +1624,8 @@ export class AgentRegistry {
                 unavailableTools: [...unavailableForSession],
                 toolEnv: entry.identity?.env ?? {},
                 instructionRoot,
-                enabledToolEffects: this.toolEffectsFor(kind),
-                enableUserInteraction: kind === "interactive",
+                enabledToolEffects,
+                enableUserInteraction: userCanAnswer,
                 offerTools: startupProfile !== "prompt_only",
                 loadOptionalContext: startupProfile === "default",
         };

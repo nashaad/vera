@@ -19,6 +19,7 @@ const BACKUP_SUFFIX = ".bak";
 type MemoryScope = "user" | "project";
 
 export const memoryWriteTool: RegisteredTool = {
+    group: "files_shell",
     placement: "internal",
     permissionOperation: "memory.write",
     definition: {

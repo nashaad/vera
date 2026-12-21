@@ -1,6 +1,7 @@
 import type { RegisteredTool } from "./types.ts";
 
 export const agentRosterTool: RegisteredTool = {
+    group: "peers",
     placement: "internal",
     parallel: true,
     effectType: "agent_roster",

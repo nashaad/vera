@@ -39,6 +39,7 @@ const DESCRIPTION = [
 ].join(" ");
 
 export const grepTool: RegisteredTool = {
+    group: "files_shell",
     placement: "vm",
     permissionInputs: [{ field: "path", kind: "path", verb: "read" }],
     definition: {
