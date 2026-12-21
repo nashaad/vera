@@ -133,15 +133,15 @@ test("@core a current host build with no usable package gets the installer messa
 test("@core a package that needs a newer shell API is refused and nothing is held", () => {
     const { prefix, launcher } = install();
     place(prefix, "0.1.0");
-    place(prefix, "0.2.0", { shell_api: 2 });
+    place(prefix, "0.2.0", { shell_api: 3 });
     expect(unavailable(resolveShellBoot({ launcher }))).toBe(shellTooOldMessage(BUILD));
     expect(existsSync(desktopPackageReferencesDirectory(prefix))).toBe(false);
 
-    const accepted = resolveShellBoot({ launcher, shellApi: 2 });
+    const accepted = resolveShellBoot({ launcher, shellApi: 3 });
     if (accepted.kind !== "package") throw new Error(unavailable(accepted));
     accepted.release();
     expect(accepted.package.desktopVersion).toBe("0.2.0");
-    expect(accepted.package.shellApi).toBe(2);
+    expect(accepted.package.shellApi).toBe(3);
 });
 
 test("a package whose manifest has no shell_api loads in a shell with API 1", () => {

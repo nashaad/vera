@@ -155,6 +155,34 @@ export async function previewNote(socketPath: string | undefined, id: string): P
     }
 }
 
+export type NoteTitleResult = { readonly ok: true; readonly title: string } | { readonly ok: false; readonly reason: string };
+
+// Unlike previewNote, a missing note and Notes being off get different reasons. Only the title leaves here.
+export async function noteTitle(socketPath: string | undefined, id: string): Promise<NoteTitleResult> {
+    try {
+        const base = await annexOrigin(socketPath);
+        const response = await fetch(new URL(`${NOTES_API}read`, base), {
+            method: "POST",
+            headers: { "content-type": "application/json", origin: new URL(base).origin },
+            body: JSON.stringify({ id }),
+            signal: AbortSignal.timeout(ANNEX_TIMEOUT_MS),
+        });
+        if (response.status === 404) return { ok: false, reason: await notFoundReason(response) };
+        const body = await answer(response, "Notes");
+        const title = isFields(body) && typeof body.title === "string" ? body.title.slice(0, MAX_TEXT_CHARS) : "";
+        return { ok: true, title };
+    } catch {
+        // Transport errors name the socket path, so the reason is fixed text.
+        return { ok: false, reason: "Notes did not answer." };
+    }
+}
+
+// Notes answers a missing note in JSON. With Notes off, the page server answers in plain text.
+async function notFoundReason(response: Response): Promise<string> {
+    const body: unknown = await response.json().catch(() => undefined);
+    return isFields(body) ? "There is no note with that id." : "Notes is not turned on.";
+}
+
 // Saved the way the Notes page saves a search, so its sidebar opens it.
 export async function pinNotesSearch(socketPath: string | undefined, request: NotesPinRequest): Promise<NotesPinResult> {
     try {

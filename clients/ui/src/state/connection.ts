@@ -131,6 +131,8 @@ function reduceEvent(state: UiState, event: DesktopEvent): UiState {
         case "browser_find_count":
         case "browser_loaded":
         case "reopen_session":
+        case "open_item":
+        case "open_item_failed":
         case "update_state":
             return state;
     }

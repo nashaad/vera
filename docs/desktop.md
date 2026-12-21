@@ -2293,8 +2293,11 @@ through the shell into that package. The new window reopens the conversation the
 old one showed, with its composer draft. The host keeps running.
 
 A package names the shell API it needs in `desktop-package.json` as
-`shell_api`, and a package without one needs API 1. This shell offers API 1 and
-refuses a package that needs a higher one.
+`shell_api`, and a package without one needs API 1. This shell offers API 2 and
+refuses a package that needs a higher one. API 2 adds `vera://` links: the app
+registers the `vera` scheme, and a link that arrives while the app is starting
+is held and given to the package once it loads. An app shell older than API 2
+does not receive links, and the update replaces it with this one.
 
 When there is no usable package for the current host build, the shell opens one
 plain window instead of the app, and the window says one of these:
@@ -2313,6 +2316,10 @@ A release carries `vera-desktop-darwin-<arch>.tar.gz` for the package and
 file. From a checkout, `bun run desktop:release --release <host tarball>` builds
 both for the machine's architecture into `dist/desktop-release`, and `--out`
 picks another folder. The shell is signed ad hoc and is not notarized.
+
+`vera open` and `vera://` links bring the window forward on a task, note or
+chat. An item that is already open in a tab is shown in that tab. See
+[Open an item](open.md).
 
 ## Updates
 

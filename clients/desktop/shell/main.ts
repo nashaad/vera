@@ -3,7 +3,15 @@ import { pathToFileURL } from "node:url";
 
 import { clearDesktopShell, publishDesktopShell } from "../../../src/release/desktop-shell.ts";
 import { packageFailedMessage, resolveShellBoot, SHELL_API } from "./bootstrap.ts";
+import { createLinkHold } from "./held-link.ts";
 import { noticePage } from "./notice.ts";
+
+// Must be the first listener: macOS can send a link while the app is still starting.
+const links = createLinkHold();
+app.on("open-url", (event, link) => {
+    event.preventDefault();
+    links.receive(link);
+});
 
 // The desktop code is the package for the host build `current` names. The shell only finds it, holds it and loads its entry.
 function showNotice(message: string): void {
@@ -33,6 +41,7 @@ if (boot.kind === "unavailable") {
         hostBuildId: boot.package.hostBuildId,
         desktopVersion: boot.package.desktopVersion,
         release: boot.release,
+        receiveLinks: links.takeOver,
     });
     try {
         await import(pathToFileURL(boot.package.entryPath).href);

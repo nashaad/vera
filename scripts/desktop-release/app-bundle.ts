@@ -9,6 +9,13 @@ export const APP_BUNDLE_ID = "dev.vera.desktop";
 
 const ELECTRON_NAME = "Electron";
 const ICON_NAME = "Vera";
+const URL_SCHEME = "vera";
+// Lets macOS hand vera:// links to the app. Helper apps do not get it.
+const URL_TYPES = [{
+    CFBundleURLName: APP_BUNDLE_ID,
+    CFBundleURLSchemes: [URL_SCHEME],
+    CFBundleTypeRole: "Viewer",
+}];
 const ELECTRON_ICON = "electron.icns";
 
 export interface AppBundleOptions {
@@ -37,6 +44,7 @@ export async function assembleApp(options: AppBundleOptions): Promise<void> {
     setPlist(mainPlist, "CFBundleDisplayName", APP_NAME);
     setPlist(mainPlist, "CFBundleExecutable", APP_NAME);
     setPlist(mainPlist, "CFBundleIdentifier", APP_BUNDLE_ID);
+    setPlistJson(mainPlist, "CFBundleURLTypes", URL_TYPES);
     setPlist(mainPlist, "CFBundleShortVersionString", options.version);
     setPlist(mainPlist, "CFBundleVersion", options.version);
     run("plutil", ["-remove", "ElectronAsarIntegrity", mainPlist]);
@@ -84,4 +92,8 @@ function renameHelpers(frameworks: string): void {
 
 function setPlist(plist: string, key: string, value: string): void {
     run("plutil", ["-replace", key, "-string", value, plist]);
+}
+
+function setPlistJson(plist: string, key: string, value: unknown): void {
+    run("plutil", ["-replace", key, "-json", JSON.stringify(value), plist]);
 }

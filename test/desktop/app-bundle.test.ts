@@ -51,6 +51,9 @@ test.skipIf(process.platform !== "darwin")("assembleApp renames the executable a
     expect(extract(main, "CFBundleShortVersionString")).toBe("0.1.0");
     expect(run("plutil", ["-p", main])).not.toContain("ElectronAsarIntegrity");
     expect(extract(main, "CFBundleIconFile")).toBe("Vera.icns");
+    expect(extract(main, "CFBundleURLTypes.0.CFBundleURLName")).toBe(APP_BUNDLE_ID);
+    expect(extract(main, "CFBundleURLTypes.0.CFBundleURLSchemes.0")).toBe("vera");
+    expect(extract(main, "CFBundleURLTypes.0.CFBundleTypeRole")).toBe("Viewer");
     expect(existsSync(join(contents, "Resources", "electron.icns"))).toBe(false);
     const icon = readFileSync(join(contents, "Resources", "Vera.icns"));
     expect(icon.subarray(0, 4).toString("latin1")).toBe("icns");
@@ -68,6 +71,7 @@ test.skipIf(process.platform !== "darwin")("assembleApp renames the executable a
         expect(extract(join(helper, "Info.plist"), "CFBundleExecutable")).toBe(name);
         expect(extract(join(helper, "Info.plist"), "CFBundleIdentifier")).toBe(`${APP_BUNDLE_ID}.helper${id}`);
         expect(existsSync(join(contents, "Frameworks", `${oldName}.app`))).toBe(false);
+        expect(run("plutil", ["-p", join(helper, "Info.plist")])).not.toContain("CFBundleURLTypes");
     }
 
     expect(existsSync(join(contents, "Resources", "default_app.asar"))).toBe(false);

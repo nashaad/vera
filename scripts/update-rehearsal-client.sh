@@ -480,25 +480,25 @@ desktop_shell_swap_phase() {
     write_faux_config
     start_host
     old_pid=$(pid_of_host)
-    [ "$(shell_api_of)" = 1 ] || fail "the installed app is not shell API 1"
+    [ "$(shell_api_of)" = 2 ] || fail "the installed app is not shell API 2"
     detach_stdio
     update_done "the update that needs a newer shell"
     [ "$(field "$work/last" changed)" = true ] || fail "the update that needs a newer shell did not switch"
     grep -q '"phase":"switching"' "$work/update.out" || fail "no switching line before the app was replaced"
     new_build=$(current_build)
     [ "$new_build" != "$old_build" ] || fail "build did not change"
-    [ "$(shell_api_of)" = 2 ] || fail "the app was not replaced by the newer shell"
+    [ "$(shell_api_of)" = 3 ] || fail "the app was not replaced by the newer shell"
     check_app
     check_package "$new_build" "$newer"
     check_package "$old_build" "$older"
     no_app_leftovers "after the swap"
     [ "$(cksum <"$record")" = "$record_sum" ] || fail "the update rewrote installed.json"
     whole_pair "after the shell swap"
-    ok "update replaced Vera.app with shell API 2 and moved host and package to $new_build, $newer; the $older package stays"
+    ok "update replaced Vera.app with shell API 3 and moved host and package to $new_build, $newer; the $older package stays"
     # The desktop starts a rollback with `vera rollback`; the shell is never rolled back.
     "$vera" rollback >"$work/rollback.log" 2>&1 || { cat "$work/rollback.log"; fail "rollback failed"; }
     [ "$(current_build)" = "$old_build" ] || fail "rollback did not return to $old_build"
-    [ "$(shell_api_of)" = 2 ] || fail "rollback replaced the app"
+    [ "$(shell_api_of)" = 3 ] || fail "rollback replaced the app"
     check_app
     check_package "$old_build" "$older"
     [ "$(cksum <"$record")" = "$record_sum" ] || fail "rollback rewrote installed.json"
@@ -526,11 +526,11 @@ desktop_shell_held_phase() {
     [ "$(field "$work/last" result)" = held ] && [ "$(field "$work/last" changed)" = false ] || { cat "$work/update.out"; fail "read-only folder: the update was not held"; }
     grep -q "is not writable" "$work/update.out" || { cat "$work/update.out"; fail "read-only folder: the held message is missing"; }
     [ "$(current_build)" = "$old_build" ] || fail "read-only folder: current moved"
-    [ "$(shell_api_of)" = 1 ] || fail "read-only folder: the app changed"
+    [ "$(shell_api_of)" = 2 ] || fail "read-only folder: the app changed"
     whole_pair "with a read-only Applications folder"
     ok "read-only Applications folder: held, nothing changed, app untouched"
     update_done "the update once the folder is writable"
-    [ "$(shell_api_of)" = 2 ] && [ "$(current_build)" != "$old_build" ] || fail "the update did not complete once the folder was writable"
+    [ "$(shell_api_of)" = 3 ] && [ "$(current_build)" != "$old_build" ] || fail "the update did not complete once the folder was writable"
     check_app
     no_app_leftovers "after the held updates"
     whole_pair "after the update"

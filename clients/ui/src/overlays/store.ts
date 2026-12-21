@@ -115,6 +115,12 @@ export function closeOverlay(): void {
     set(undefined);
 }
 
+// Makes way for an item opened from outside the window. A sheet that can hold unsaved text stays over it.
+export function closeOverlayForItem(): void {
+    if (configFile || open === "feedback" || promptShown()) return;
+    closeOverlay();
+}
+
 export function openedOverlay(): Overlay | undefined {
     return open;
 }

@@ -1,7 +1,7 @@
 {
     "extends": "../../tsconfig.json",
     "compilerOptions": {
-        "lib": ["ESNext", "DOM", "DOM.Iterable"]
+        "lib": ["ESNext", "DOM", "DOM.Iterable", "DOM.AsyncIterable"]
     },
     "include": ["./**/*.ts", "../../catalog/**/*.ts", "../../extensions/vscode-theme-import/**/*.ts"],
     "exclude": []

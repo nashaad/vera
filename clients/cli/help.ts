@@ -14,6 +14,7 @@ export const CLI_COMMANDS: readonly CliCommandHelp[] = [
     { usage: "vera -p \"prompt\" [flags]", docs: "programmatic-use.md", description: "Run one bounded turn and print the final reply" },
     { usage: "vera ls [--all]", description: "List this workspace's agents, or every one" },
     { usage: "vera cut-short [--json]", docs: "sessions.md", description: "List recently cut-short sessions" },
+    { usage: "vera open <task, note or chat id | vera:// link>", docs: "open.md", description: "Open a task, note or chat in the desktop app" },
     { usage: "vera attach <agent-id>", description: "Attach to a live agent" },
     { usage: "vera resume <session-id|path>", docs: "sessions.md", description: "Resume a durable session" },
     { usage: "vera export <session-path> [--format markdown|json] | vera export <name|UUID|path> --last-reply", docs: "programmatic-use.md", description: "Export a conversation or last reply" },

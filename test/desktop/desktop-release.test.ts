@@ -116,7 +116,7 @@ test.skipIf(process.platform !== "darwin")("@core the desktop release is a packa
         entry: "main.js",
         shell_api: SHELL_API,
     });
-    expect(parseDesktopPackageManifest(readFileSync(join(packageFiles, "desktop-package.json"), "utf8")).shell_api).toBe(1);
+    expect(parseDesktopPackageManifest(readFileSync(join(packageFiles, "desktop-package.json"), "utf8")).shell_api).toBe(SHELL_API);
     expect(JSON.parse(readFileSync(join(packageFiles, "package.json"), "utf8"))).toEqual({ type: "module" });
     const prefix = join(root, "prefix");
     const installed = await installDesktopPackage({
@@ -138,7 +138,7 @@ test.skipIf(process.platform !== "darwin")("@core the desktop release is a packa
     const plist = join(app, "Contents", "Info.plist");
     expect(run("plutil", ["-extract", "CFBundleIdentifier", "raw", plist]).trim()).toBe(APP_BUNDLE_ID);
     expect(APP_BUNDLE_ID).toBe("dev.vera.desktop");
-    expect(JSON.parse(readFileSync(join(app, "Contents", "Resources", SHELL_MARKER_NAME), "utf8"))).toEqual({ shell_api: 1 });
+    expect(JSON.parse(readFileSync(join(app, "Contents", "Resources", SHELL_MARKER_NAME), "utf8"))).toEqual({ shell_api: SHELL_API });
     expect(SHELL_MARKER_NAME).toBe("vera-shell.json");
     run("codesign", ["--verify", "--deep", "--strict", app]);
     expect(existsSync(join(app, "Contents", "Resources", "app", "dist", "main.js"))).toBe(true);
