@@ -3,13 +3,13 @@ import { sameToolGroup, type ContextToolItem } from "../../core-extensions/conte
 import { estimateToolTokens } from "../../engine/context-measurement.ts";
 import type { ModelTool } from "../../model/types.ts";
 import { toolOffReason, type ToolOfferConditions, type ToolOffReason } from "../../tools/availability.ts";
-import { builtInTools } from "../../tools/execute.ts";
+import { offerableTools } from "../../tools/execute.ts";
+import { mcpServerOf } from "../../tools/tool-loading.ts";
 import { withSubagentCatalog } from "../../tools/subagent-catalog.ts";
 import type { CoreToolGroup, RegisteredTool } from "../../tools/types.ts";
 
 export interface ToolInventoryInput {
     readonly extensionTools: readonly RegisteredTool[];
-    readonly extensionToolOwners: ReadonlyMap<string, string> | undefined;
     /** Listed in the subagent tool's schema, so they count toward its size. */
     readonly agents: readonly AgentDefinition[];
     readonly conditions: ToolOfferConditions;
@@ -31,7 +31,7 @@ const CORE_GROUP_NAMES: Readonly<Record<CoreToolGroup, string>> = {
  * together: the largest offered groups first, groups that are fully off last.
  */
 export function toolInventory(input: ToolInventoryInput): readonly ContextToolItem[] {
-    const tools = [...builtInTools(), ...input.extensionTools];
+    const tools = offerableTools(input.extensionTools);
     const schemas = withSubagentCatalog(tools.map((tool) => tool.definition), input.agents);
     const items = tools.map((tool, index) => toolItem(tool, schemas[index]!, input));
     return inGroupOrder(items);
@@ -43,7 +43,7 @@ function toolItem(tool: RegisteredTool, schema: ModelTool, input: ToolInventoryI
     return {
         name: tool.definition.name,
         estimatedTokens: estimateToolTokens(schema),
-        ...toolGroup(tool, input.extensionToolOwners),
+        ...toolGroup(tool),
         state: reason === undefined ? "always" : "off",
         ...(reason === undefined ? {} : { reason }),
         ...(agents === undefined ? {} : { agents }),
@@ -60,13 +60,13 @@ function decidingAgents(
     return undefined;
 }
 
-function toolGroup(tool: RegisteredTool, owners: ReadonlyMap<string, string> | undefined): ToolGroup {
+function toolGroup(tool: RegisteredTool): ToolGroup {
     if (tool.group !== undefined) {
         return { group: tool.group, groupName: CORE_GROUP_NAMES[tool.group], groupKind: "core" };
     }
     const name = tool.definition.name;
-    const extension = owners?.get(name) ?? name;
-    const server = extension === "vera.mcp" ? mcpServer(tool) : undefined;
+    const extension = tool.extensionId ?? name;
+    const server = extension === "vera.mcp" ? mcpServerOf(tool) : undefined;
     if (server !== undefined) return { group: server, groupName: server, groupKind: "mcp" };
     return { group: extension, groupName: extensionName(extension), groupKind: "extension" };
 }
@@ -82,14 +82,6 @@ function extensionName(id: string): string {
     if (known !== undefined) return known;
     const words = id.slice(id.indexOf(".") + 1).replaceAll("-", " ");
     return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-// The resource reader serves every server, so it stays with the extension.
-function mcpServer(tool: RegisteredTool): string | undefined {
-    if (tool.definition.name === "mcp_resource") return undefined;
-    return tool.permissionOperation?.startsWith("mcp.") === true
-        ? tool.permissionOperation.slice("mcp.".length)
-        : undefined;
 }
 
 function inGroupOrder(items: readonly ContextToolItem[]): readonly ContextToolItem[] {

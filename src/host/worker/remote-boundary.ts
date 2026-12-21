@@ -161,6 +161,9 @@ export function createRemoteHostBoundary(
             ...(registered.commandInput === undefined
                 ? {}
                 : { commandInput: registered.commandInput }),
+            ...(registered.extensionId === undefined
+                ? {}
+                : { extensionId: registered.extensionId }),
             ...(registered.permissionOperation === undefined
                 ? {}
                 : { permissionOperation: registered.permissionOperation }),

@@ -47,14 +47,42 @@ limit in [Desktop](desktop.md).
 
 ### Tool availability
 
-Some tools ship off. To switch one on, add its name to `enabled_tools` in
-Home config, for example `"enabled_tools": ["note_find", "note_create"]`. The
-Notes tool `note_read` is on by default, so an agent can read a note dragged
-into chat. The other three Notes tools, `note_find`, `note_create` and
-`note_patch`, ship off. To turn `note_read` off, add a whole-tool deny to
+Tool availability is set with `tool_loading` in Home config. It sets a group
+or a single tool to `always` or `off`:
+
+```json
+{
+    "tool_loading": {
+        "groups": { "web": "off", "vera.arc": "always" },
+        "tools": { "web_fetch": "always" }
+    }
+}
+```
+
+Group keys are the core groups (`files_shell`, `web`, `subagents`, `peers`,
+`models`, `ask_user`), extension ids such as `vera.arc`, and MCP servers written
+as `mcp:<server>`, for example `"mcp:linear": "off"`. A server named `web` is
+keyed `mcp:web`, so it is not affected by the `web` group.
+Only changes from defaults belong in the file. A tool's own entry wins over its
+group's. A group set to `always` does not switch on a tool that ships off; only
+an entry for that tool does. A permission deny rule always wins, and the
+agent's tool list still applies after the setting. The setting decides only
+what is offered: it never changes permissions, approvals or modes, and an off
+tool cannot be called. `on_demand` is refused until on-demand loading exists.
+A bad value or shape is refused on save, and a damaged entry in a hand-edited
+file is dropped at startup with a config warning. A key that matches no
+installed tool or group is kept and does nothing.
+
+`enabled_tools` is replaced by `tool_loading`. An existing `enabled_tools` list
+still works: each name reads as an `always` entry for that tool, unless
+`tool_loading` sets the tool. The file is not rewritten.
+
+Some tools ship off: the Notes tools `note_find`, `note_create` and
+`note_patch`. The Notes tool `note_read` is on by default, so an agent can read
+a note dragged into chat. To turn `note_read` off, add a whole-tool deny to
 `permission_rules`: `{ "when": { "tool": "note_read" }, "then": "deny" }`.
 A project config, skill or agent definition cannot switch one on.
-A new session reads the list when it starts; an open session keeps the tools
+A new session reads the setting when it starts; an open session keeps the tools
 it started with. A `permission_rules` deny that names only a tool removes that
 tool from new sessions, and blocks its calls immediately in open ones;
 removing that rule takes effect for new sessions. See

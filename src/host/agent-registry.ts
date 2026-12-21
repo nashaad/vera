@@ -1,4 +1,5 @@
 import { ToolHooks } from "../engine/hooks.ts";
+import { offerableTools } from "../tools/execute.ts";
 import { clearCutHaltWhenIdle } from "./cut-release.ts";
 import { modelSelectionCleared } from "./model-catalog-settings.ts";
 import { randomUUID } from "node:crypto";
@@ -1227,8 +1228,8 @@ export class AgentRegistry {
                 ? undefined
                 : new Set(inheritedUnavailableTools),
             unavailableTools(
-                extensionTools,
-                turnPolicy?.enabledTools,
+                offerableTools(extensionTools),
+                turnPolicy?.toolLoading,
                 sessionPermissionRules,
             ),
         ) ?? new Set<string>();
@@ -1315,7 +1316,6 @@ export class AgentRegistry {
                 }));
             const tools = startupProfile === "prompt_only" ? undefined : toolInventory({
                 extensionTools,
-                extensionToolOwners: this.options.extensionToolOwners,
                 agents: agents ?? [],
                 conditions: {
                     enabledEffects: new Set(enabledToolEffects),
@@ -1325,6 +1325,7 @@ export class AgentRegistry {
                     agentTools: agentToolList(selected),
                     unavailable: unavailableForSession,
                     ...(sessionPermissionRules === undefined ? {} : { permissionRules: sessionPermissionRules }),
+                    ...(turnPolicy?.toolLoading === undefined ? {} : { toolLoading: turnPolicy.toolLoading }),
                 },
             });
             return {
@@ -1398,9 +1399,9 @@ export class AgentRegistry {
                     ?? registry.options.readConfiguredTurnPolicy?.()
                         .promptContributionOrder;
             },
-            get enabledTools() {
+            get toolLoading() {
                 return registry.options.readConfiguredTurnPolicy?.()
-                    .enabledTools;
+                    .toolLoading;
             },
             extensionTools,
             ...(startupProfile !== "default"

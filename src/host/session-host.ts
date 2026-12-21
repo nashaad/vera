@@ -230,10 +230,11 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
                 : join(eventLogDirectory, `${agentId}.jsonl`)
         : undefined;
     const storedSessionIndex = new Map<string, RegisteredAgentSummary>();
-    const extensionEntries = options.remoteExtensions === undefined
+    const extensionEntries = (options.remoteExtensions === undefined
         ? extensions.toolsByExtension()
         : orderByExtension(options.remoteExtensions.catalog.extensionOrder,
-            [...extensions.toolsByExtension(), ...options.remoteExtensions.tools], (entry) => entry.extensionId);
+            [...extensions.toolsByExtension(), ...options.remoteExtensions.tools], (entry) => entry.extensionId))
+        .map((entry) => ({ ...entry, tool: { ...entry.tool, extensionId: entry.extensionId } }));
     const extensionTools = [...extensionEntries.map((entry) => entry.tool), skillScriptTool];
     const arcTools = new Set(extensionEntries.filter((entry) => entry.extensionId === "vera.arc").map((entry) => entry.tool));
     const sandbox = new SandboxManager({
@@ -380,7 +381,6 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         },
         permissionPreferences,
         extensionTools,
-        extensionToolOwners: new Map(extensionEntries.map((entry) => [entry.tool.definition.name, entry.extensionId])),
         extensionToolsForSession: (sessionId, isActive) =>
             bindArcSessionTools(extensionTools, arcTools, sessionId, isActive),
         projectRequest: async (name, payload, signal) => {

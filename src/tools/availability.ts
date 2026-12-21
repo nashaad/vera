@@ -1,10 +1,12 @@
 import type { PermissionRule } from "../engine/permissions.ts";
 import { toolOpenToAgent } from "./agent-scope.ts";
 import type { ToolRuntime } from "./runtime.ts";
+import { explicitToolLoading, NO_TOOL_LOADING, toolLoadingGroup, turnedOffByLoading, type ToolLoadingEntries } from "./tool-loading.ts";
 import type { RegisteredTool, ToolEffect } from "./types.ts";
 
 export const TOOL_OFF_REASONS = [
     "denied_by_rule",
+    "turned_off",
     "ships_off",
     "effect_not_enabled",
     "no_responder",
@@ -28,6 +30,8 @@ export interface ToolOfferConditions {
     readonly unavailable: ReadonlySet<string> | undefined;
     /** Tells a denied tool apart from one that ships off. */
     readonly permissionRules?: readonly PermissionRule[];
+    /** The Home config's `tool_loading` entries (and `enabled_tools`), when any. */
+    readonly toolLoading?: ToolLoadingEntries;
 }
 
 /** Why the model is not offered this tool, or undefined when it is. */
@@ -50,7 +54,7 @@ export function sessionOffReason(
     conditions: ToolOfferConditions,
 ): ToolOffReason | undefined {
     if (conditions.unavailable?.has(tool.definition.name) === true) {
-        return unavailableReason(tool, conditions.permissionRules);
+        return unavailableReason(tool, conditions);
     }
     if (tool.effectType !== undefined && !conditions.enabledEffects.has(tool.effectType)) {
         return "effect_not_enabled";
@@ -66,14 +70,18 @@ export function inAgentToolList(name: string, agentTools: readonly string[] | un
     return agentTools === undefined || agentTools.includes(name);
 }
 
-// Only a deny rule or shipping off puts a tool in the unavailable set.
-function unavailableReason(
-    tool: RegisteredTool,
-    permissionRules: readonly PermissionRule[] | undefined,
-): ToolOffReason {
-    const denied = (permissionRules ?? []).some((rule) => wholeToolDenial(rule) === tool.definition.name);
-    if (!denied && tool.enabledByDefault === false) return "ships_off";
+// A deny rule wins over the setting, and the setting over shipping off.
+function unavailableReason(tool: RegisteredTool, conditions: ToolOfferConditions): ToolOffReason {
+    if (deniedByRule(tool, conditions.permissionRules)) return "denied_by_rule";
+    const group = toolLoadingGroup(tool);
+    const loading = conditions.toolLoading ?? NO_TOOL_LOADING;
+    if (explicitToolLoading(tool, group, loading) === "off") return "turned_off";
+    if (tool.enabledByDefault === false) return "ships_off";
     return "denied_by_rule";
+}
+
+function deniedByRule(tool: RegisteredTool, permissionRules: readonly PermissionRule[] | undefined): boolean {
+    return (permissionRules ?? []).some((rule) => wholeToolDenial(rule) === tool.definition.name);
 }
 
 export function toolRequirementsMet(tool: RegisteredTool, agentTools?: readonly string[]): boolean {
@@ -91,21 +99,22 @@ export function agentToolList(
 }
 
 /**
- * Tools a session never offers: those that ship off and the user has not
- * enabled, and those a whole-tool deny rule removes. Read once when the
- * session starts, because the offered list is part of the stable prompt prefix.
+ * Tools a session never offers: those the tool_loading setting turns off (or
+ * that ship off and nothing switches on), and those a whole-tool deny rule
+ * removes. `sessionTools` is every tool the session could offer, built-in and
+ * extension alike. Read once when the session starts, because the offered
+ * list is part of the stable prompt prefix.
  */
 export function unavailableTools(
-    extensionTools: readonly RegisteredTool[],
-    enabledTools: readonly string[] | undefined,
+    sessionTools: readonly RegisteredTool[],
+    toolLoading: ToolLoadingEntries | undefined,
     permissionRules: readonly PermissionRule[] | undefined,
 ): ReadonlySet<string> {
-    const enabled = new Set(enabledTools ?? []);
+    const entries = toolLoading ?? NO_TOOL_LOADING;
     const unavailable = new Set<string>();
-    for (const tool of extensionTools) {
-        const name = tool.definition.name;
-        if (tool.enabledByDefault === false && !enabled.has(name)) {
-            unavailable.add(name);
+    for (const tool of sessionTools) {
+        if (turnedOffByLoading(tool, toolLoadingGroup(tool), entries)) {
+            unavailable.add(tool.definition.name);
         }
     }
     for (const rule of permissionRules ?? []) {
