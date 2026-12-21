@@ -127,6 +127,14 @@ export const arcListOptionTypes = {
     count_projects: projectListFields,
 } as const satisfies Record<string, Record<string, ArcListOptionType>>;
 
+export const ASK_HEALTH_EVIDENCE_MAX_BYTES = 1024 * 1024;
+
+export function parseAskHealthEvidence(value: unknown): string {
+    if (typeof value !== "string" || value.trim().length === 0) invalid("Evidence must be text");
+    if (new TextEncoder().encode(value).byteLength > ASK_HEALTH_EVIDENCE_MAX_BYTES) invalid("Evidence is larger than 1 MiB");
+    return value;
+}
+
 function invalid(message = "Invalid request"): never {
     throw new ArcStoreError("invalid_request", message);
 }
@@ -318,6 +326,9 @@ export function parseParams(name: ArcOperationName, params: unknown): Record<str
         p = envelope(params, ["input"]);
     } else if (name === "clear_health_mark") {
         p = envelope(params, ["kind", "key"]);
+    } else if (name === "ask_health") {
+        p = envelope(params, ["evidence"]);
+        parseAskHealthEvidence(p.evidence);
     } else if (name === "put_image") {
         p = envelope(params, ["data"]);
         if (typeof p.data !== "string") invalid("Image data must be base64");
@@ -365,7 +376,7 @@ export function parseParams(name: ArcOperationName, params: unknown): Record<str
     }
     if (name === "create_saved_filter" || name === "update_saved_filter") {
         validateSavedFilter(p.input, filter => validateListOptions("list_tasks", filter));
-    } else if (name === "get_health" || name === "save_health_report" || name === "set_health_mark" || name === "clear_health_mark") {
+    } else if (name === "get_health" || name === "save_health_report" || name === "set_health_mark" || name === "clear_health_mark" || name === "ask_health") {
         return p;
     } else if (name === "add_comment") {
         const input = object(p.input, { body: "string", kind: "string", commentKind: "string" }, ["body"]);

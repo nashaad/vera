@@ -2,6 +2,8 @@ import { resolve } from "node:path";
 import { parseDue } from "../../packages/arc/src/due.ts";
 import { ArcStoreError } from "../../packages/arc/src/errors.ts";
 import { runArcHealth } from "./arc-health.ts";
+import { HEALTH_SUBCOMMANDS, runArcHealthCommand } from "./arc-health-commands.ts";
+import type { NoteRead } from "../../src/annex/read-note.ts";
 import { runArcWait } from "./arc-wait.ts";
 import { runArcExtended } from "./arc-extended.ts";
 import { bounded, checkExtraPositionals, checkTodoFilters, parseFlags } from "./arc-flags.ts";
@@ -55,7 +57,9 @@ export function print(output: Output, value: unknown, json: boolean, detail = fa
     } else output.write(`${plainField(JSON.stringify(value))}\n`);
 }
 
-export async function runArcCli(args: readonly string[], createClient: (onStoreRecreated?: () => void) => Promise<ArcHostClient>, output: Output, errorOutput: Output): Promise<number> {
+const noNotes = async (): Promise<NoteRead> => ({ ok: false, reason: "Notes did not answer." });
+
+export async function runArcCli(args: readonly string[], createClient: (onStoreRecreated?: () => void) => Promise<ArcHostClient>, output: Output, errorOutput: Output, readNote: (id: string) => Promise<NoteRead> = noNotes): Promise<number> {
     let warned = false;
     const factory = () => createClient(() => {
         if (warned) return;
@@ -81,6 +85,9 @@ export async function runArcCli(args: readonly string[], createClient: (onStoreR
                 output.write(`${store}${recreated}`);
             }
             return 0;
+        }
+        if (noun === "health" && HEALTH_SUBCOMMANDS.has(args[1] ?? "")) {
+            return await runArcHealthCommand(args[1]!, args.slice(2), { createClient: factory, readNote, output, errorOutput });
         }
         if (noun === "health") {
             const parsed = parseFlags(args.slice(1), []);

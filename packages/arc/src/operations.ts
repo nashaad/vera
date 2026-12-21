@@ -2,7 +2,7 @@ import { ArcStoreError } from "./errors.ts";
 import { arcUnavailableError } from "./sqlite-errors.ts";
 import type { ArcStoreErrorCode } from "./errors.ts";
 import { arcOperationNames } from "./operation-names.ts";
-import type { HealthMark, HealthMarkInput, HealthReport, SavedHealth } from "./health/report-types.ts";
+import type { HealthAnswer, HealthMark, HealthMarkInput, HealthReport, SavedHealth } from "./health/report-types.ts";
 import { parseParams } from "./operation-validation.ts";
 import { contextOf } from "./internal.ts";
 import { decodeArcImageBase64, getArcImage, putArcImage } from "./images.ts";
@@ -113,6 +113,7 @@ export interface ArcOperationParams {
     save_health_report: { report: HealthReport };
     set_health_mark: { input: HealthMarkInput };
     clear_health_mark: { kind: HealthMark["kind"]; key: string };
+    ask_health: { evidence: string };
     get_image: { name: string };
 }
 export interface ArcOperationResults {
@@ -179,6 +180,7 @@ export interface ArcOperationResults {
     save_health_report: null;
     set_health_mark: HealthMark;
     clear_health_mark: null;
+    ask_health: HealthAnswer;
     get_image: ArcImageData | null;
 }
 export type ArcOperationName = typeof arcOperationNames[number];
@@ -211,6 +213,7 @@ export function runArcOperation(ports: ArcOperationPorts, name: string, params: 
         if (name === "status") {
             return ports.store() ? { state: "ready", ...ports.identity() } : { state: "unavailable", reason: "Arc store is unavailable" };
         }
+        if (name === "ask_health") throw new ArcOperationException("unavailable", "An assessment needs the running host.");
         if (name === "set_place" && !ports.setPlace) return invalid("set_place is not supported here");
         if (name === "import" && !ports.importSource) return invalid("import is not supported here");
         const store = ports.store();

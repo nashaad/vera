@@ -151,6 +151,7 @@ import { renderCliHelp, renderCliUsage, renderCommandHelp, renderHelpRedirect } 
 import { runRulesCli } from "./rules.ts";
 import { runScheduleCli } from "./schedule.ts";
 import { runArcCli } from "./arc.ts";
+import type { NoteRead } from "../../src/annex/read-note.ts";
 import {
     runSessionCommand,
     sessionCommandDependencies,
@@ -316,6 +317,7 @@ export interface CliDependencies {
     readonly listAgents?: () => Promise<readonly RegisteredAgentSummary[]>;
     readonly listAgentPage?: () => Promise<ListedAgentsPage>;
     readonly arcClient?: (onStoreRecreated?: () => void) => Promise<ArcHostClient>;
+    readonly arcReadNote?: (id: string) => Promise<NoteRead>;
     readonly scheduleOperation?: (
         operation: ScheduleOperation,
     ) => Promise<Record<string, unknown>>;
@@ -1162,7 +1164,13 @@ export async function runCli(
     }
 
     if (args[0] === "arc") {
-        return runArcCli(args.slice(1), dependencies.arcClient ?? ((onStoreRecreated) => arcClientOnResidentHost(onStoreRecreated, hostLaunch)), output, errorOutput);
+        return runArcCli(
+            args.slice(1),
+            dependencies.arcClient ?? ((onStoreRecreated) => arcClientOnResidentHost(onStoreRecreated, hostLaunch)),
+            output,
+            errorOutput,
+            dependencies.arcReadNote ?? ((id) => readNoteOnResidentHost(id, hostLaunch)),
+        );
     }
 
     if (args[0] === "schedule") {
@@ -1554,6 +1562,13 @@ async function arcClientOnResidentHost(onStoreRecreated: (() => void) | undefine
         onStoreRecreated,
         initialCapabilities: verified?.identity === undefined ? undefined : verified.identity.capabilities ?? null,
     });
+}
+
+async function readNoteOnResidentHost(id: string, launch: CliHostLaunch): Promise<NoteRead> {
+    const { findOrStartResidentHost } = await import("../host/launch.ts");
+    const { readNote } = await import("../../src/annex/read-note.ts");
+    const host = await findOrStartResidentHost(launch);
+    return readNote(host.socket_path, id);
 }
 
 async function scheduleOperationOnResidentHost(

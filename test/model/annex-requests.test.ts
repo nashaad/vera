@@ -4,7 +4,8 @@ import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { annexAddress, annexBase, parseExtensionPages, readAnnexPages } from "../../clients/desktop/src/annex-requests.ts";
+import { annexAddress, parseExtensionPages, readAnnexPages } from "../../clients/desktop/src/annex-requests.ts";
+import { annexBase } from "../../src/annex/host-client.ts";
 import { ANNEX_BUILT_IN_PAGES } from "../../src/annex/built-in-pages.ts";
 import { socketAndLoopbackTest } from "../support/socket-probe.ts";
 

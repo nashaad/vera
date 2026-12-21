@@ -375,6 +375,12 @@ The text report has these parts, in this order. A part with nothing to show is o
 
 Each list shows at most 20 lines, and each line names at most 20 tasks; both then say how many more were left out. When the recorded links have no warnings, the report says `No warnings in the recorded links.` An empty store prints `No open tasks.`
 
+`vera arc health assess [--notes ID,ID...] [--json]` sends the text of the open tasks and the chosen notes to the default model in one call. Text past the size limit is shortened or left out, and the report counts what was. It writes only the report it saves; it never changes a task. Proposed priorities and possible dependencies are shown as proposals and are never applied. `--notes` takes up to 20 note ids, separated by commas; each note is read before the call, and a note that cannot be read stops the assessment before the model is called. Only one assessment runs at a time. While the call runs, the command writes `Assessing with PROVIDER/MODEL. This can take a few minutes.` to the error stream. If the call fails, or its answer cannot be read, the last saved report stays in place and the command prints the reason. An install with no default model prints `No default model is set. Choose one in Settings, then assess again.`, and a store with no open tasks prints `There are no open tasks to assess.`
+
+`vera arc health report [--json]` prints the last saved report, with the time it was made, the model that answered and its status. When Arc has recorded events after the tasks were read, it adds `Arc has changed since this assessment.` With no saved report it prints `No assessment yet. Run "vera arc health assess" to make one.` `--json` prints `{ report, marks }`, with `report` null when there is none.
+
+Warnings in a saved report can be snoozed. `vera arc health snooze KEY [--until DATE]` hides the warning with that key until the date, read like an Arc due date, or until it is restored when no date is given. It prints `Snoozed until DATE.` or `Snoozed until you restore it.` `vera arc health restore KEY` shows the warning again and prints `Restored.` The store checks the key; a snooze does not need the key to appear in the last report. Snoozed warnings are left out of the text, and the report prints the count as `N snoozed.`
+
 ## Task work
 
 Use `task publish`, `breakdown`, `start`, `review`, `done`, `fail`, `release`, `block` and

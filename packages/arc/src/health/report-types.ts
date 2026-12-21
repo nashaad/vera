@@ -1,4 +1,5 @@
 import type { HealthCounts } from "./facts.ts";
+import type { HealthTaskSource } from "./gather.ts";
 import type { HealthChain, HealthFinding, HealthOutside } from "./types.ts";
 
 export interface HealthNote {
@@ -139,4 +140,31 @@ export interface HealthMarkInput {
 export interface SavedHealth {
     report: HealthReport | null;
     marks: HealthMark[];
+}
+
+// The default model, which answers an assessment.
+export interface HealthAssessor {
+    provider: string;
+    model: string;
+    // In tokens. Null when the model's size is not known.
+    contextWindow: number | null;
+}
+
+export interface HostSavedHealth extends SavedHealth {
+    // Null when no default model is set.
+    assessor: HealthAssessor | null;
+}
+
+export interface HealthAnswer {
+    answer: string;
+    provider: string;
+    model: string;
+}
+
+// What an assessment needs from the host. The host client has all of it.
+export interface HealthAssessmentSource extends HealthTaskSource {
+    getHealth(): Promise<HostSavedHealth>;
+    getEventTail(): Promise<{ sequence: number }>;
+    askHealth(evidence: string): Promise<HealthAnswer>;
+    saveHealthReport(report: HealthReport): Promise<void>;
 }

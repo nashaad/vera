@@ -1,5 +1,5 @@
 import { isComment, isEpic, isEpicProgress, isEvent, isHealthMark, isSavedHealth, isTaskDetail, isTaskSummary, isVersion, isVersionSummary, taskFields } from "../../packages/arc/src/value-validation.ts";
-import type { HealthMark, HealthMarkInput, HealthReport, SavedHealth } from "../../packages/arc/src/health/report-types.ts";
+import type { HealthAnswer, HealthAssessor, HealthMark, HealthMarkInput, HealthReport, HostSavedHealth } from "../../packages/arc/src/health/report-types.ts";
 import type {
     ArcEpicSummary, ArcExportResult, ArcProjectSummary, ArcTaskDetail, ArcTaskSummary, Epic, EpicInput, EpicListOptions, EpicRef, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
     CursorPageOptions, QueueDirection, QueueListOptions, QueuePlacement, Task, TaskDetailListOptions, TaskInput, TaskListOptions, TodoInput,
@@ -16,6 +16,8 @@ import { connectHost } from "./connection.ts";
 import { requestArcHostCapabilities } from "./arc-capability-probe.ts";
 
 export type ArcHostOperationName = ArcOperationName;
+// An assessment waits for a model, which may take longer than the host's default silence limit.
+export const ASSESSMENT_SILENCE_MS = 11 * 60 * 1_000;
 export type ArcHostOperationResults = HostArcOperationResults;
 export type ArcHostErrorCode = ArcOperationErrorCode | "result_too_large";
 
@@ -101,7 +103,8 @@ export interface ArcHostClient {
     setPlace(place: string): Promise<void>;
     putImage(base64: string): Promise<ArcImageStored>;
     getImage(name: string): Promise<ArcImageData | null>;
-    getHealth(): Promise<SavedHealth>;
+    getHealth(): Promise<HostSavedHealth>;
+    askHealth(evidence: string, requestOptions?: ArcRequestOptions): Promise<HealthAnswer>;
     saveHealthReport(report: HealthReport): Promise<void>;
     setHealthMark(input: HealthMarkInput): Promise<HealthMark>;
     clearHealthMark(kind: HealthMark["kind"], key: string): Promise<void>;
@@ -148,7 +151,7 @@ export async function requestArcOperation<N extends ArcHostOperationName>(
         const operation = `arc_${name}`;
         await connection.send({ ...params, type: operation, request_id: requestId });
         const fileOperation = name === "import" || name === "export";
-        const silenceMs = fileOperation ? options.importTimeoutMs : options.responseTimeoutMs ?? 10_000;
+        const silenceMs = name === "ask_health" ? ASSESSMENT_SILENCE_MS : fileOperation ? options.importTimeoutMs : options.responseTimeoutMs ?? 10_000;
         const received = silenceMs === undefined
             ? connection.receive()
             : connection.receiveWithin(silenceMs, "Host arc response deadline exceeded");
@@ -238,10 +241,25 @@ export function createArcHostClient(socketPath: string, options: ArcClientOption
         putImage: (data) => request("put_image", { data }),
         getImage: (name) => request("get_image", { name }),
         getHealth: () => request("get_health", {}),
+        askHealth: (evidence, requestOptions) => request("ask_health", { evidence }, requestOptions),
         saveHealthReport: async (report) => { await request("save_health_report", { report }); },
         setHealthMark: (input) => request("set_health_mark", { input }),
         clearHealthMark: async (kind, key) => { await request("clear_health_mark", { kind, key }); },
     };
+}
+
+function isHostSavedHealth(value: unknown): value is HostSavedHealth {
+    const item = record(value);
+    return isSavedHealth(value) && item !== undefined && (item.assessor === null || isHealthAssessor(item.assessor));
+}
+function isHealthAssessor(value: unknown): value is HealthAssessor {
+    const item = record(value);
+    return item !== undefined && isString(item.provider) && isString(item.model)
+        && (item.contextWindow === null || (Number.isSafeInteger(item.contextWindow) && (item.contextWindow as number) > 0));
+}
+function isHealthAnswer(value: unknown): value is HealthAnswer {
+    const item = record(value);
+    return item !== undefined && isString(item.answer) && isString(item.provider) && isString(item.model);
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -421,7 +439,8 @@ const validators: Record<ArcHostOperationName, (value: unknown) => boolean> = {
     set_place: isNull,
     put_image: isImageStored,
     get_image: (value): value is unknown => value === null || isImageData(value),
-    get_health: isSavedHealth,
+    get_health: isHostSavedHealth,
+    ask_health: isHealthAnswer,
     save_health_report: isNull,
     set_health_mark: isHealthMark,
     clear_health_mark: isNull,

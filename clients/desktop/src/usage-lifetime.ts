@@ -1,7 +1,6 @@
-import { readAnnexUrlThroughHost } from "../../../src/annex/host-client.ts";
+import { annexBase, readAnnexUrlThroughHost } from "../../../src/annex/host-client.ts";
 import { isUsageSessionId } from "../../../src/annex/usage-ids.ts";
 import type { UsageLifetime, UsageLifetimeResult } from "../../ui/src/protocol/bridge.ts";
-import { annexBase } from "./annex-requests.ts";
 
 const TIMEOUT_MS = 5_000;
 const NO_CALLS: UsageLifetime = { inputTokens: 0, outputTokens: 0, calls: 0, compactions: 0 };

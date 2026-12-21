@@ -1,4 +1,4 @@
-import { readAnnexUrlThroughHost } from "../../../src/annex/host-client.ts";
+import { annexBase, readAnnexUrlThroughHost } from "../../../src/annex/host-client.ts";
 import { runScheduleOperationThroughHost } from "../../../src/host/schedule-client.ts";
 import type {
     ArtifactListing,
@@ -12,7 +12,6 @@ import type {
     ScheduleListing,
     ScheduleListResult,
 } from "../../ui/src/protocol/palette-sources.ts";
-import { annexBase } from "./annex-requests.ts";
 
 const HOST_TIMEOUT_MS = 5_000;
 const ANNEX_TIMEOUT_MS = 10_000;
