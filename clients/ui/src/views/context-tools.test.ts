@@ -36,6 +36,7 @@ describe("tool group sections", () => {
 describe("reason wording", () => {
     test("names each reason in one plain line", () => {
         expect(reasonLabel("denied_by_rule")).toBe("Blocked by a permission rule");
+        expect(reasonLabel("turned_off")).toBe("Turned off in settings");
         expect(reasonLabel("ships_off")).toBe("Off by default");
         expect(reasonLabel("effect_not_enabled")).toBe("Not available in this session");
         expect(reasonLabel("no_responder")).toBe("Nobody can answer in this session");
@@ -63,6 +64,10 @@ describe("partly off rows", () => {
             { reason: "denied_by_rule", count: 2 },
         ] });
         expect(partlyOffNote(browser)).toBe("2 other Browser tools are blocked by a permission rule");
+    });
+    test("names tools turned off in settings", () => {
+        const web = group({ key: "web", name: "Web", off: [{ reason: "turned_off", count: 1 }] });
+        expect(partlyOffNote(web)).toBe("1 other Web tool is turned off in settings");
     });
     test("shows no row note when only other reasons apply", () => {
         expect(partlyOffNote(group({ key: "web", name: "Web", off: [{ reason: "top_level_only", count: 2 }] }))).toBeUndefined();
