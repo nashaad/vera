@@ -539,6 +539,19 @@ export function submitPrompt(rt: TuiRuntime,
         openImportPicker(rt, "folder");
         return;
     }
+    if (commandAction?.type === "show_reset") {
+        rt.composer.rememberSubmittedText(prompt);
+        rt.composer.clearComposer();
+        renderCommandSuggestions(rt);
+        // The reset is shell in the installed launcher. It is not run from inside this session, because it stops the host this session talks to.
+        rt.state = appendTuiNotice(
+            rt.state,
+            "Reset moves your chats, settings and logins aside to <home>.reset-<date> and starts Vera fresh on a working build. Nothing is deleted. "
+                + "To reset, quit this session, then run 'vera reset' in a terminal. It asks first; 'vera reset --yes' skips the question.",
+        );
+        renderState(rt);
+        return;
+    }
     if (commandAction?.type === "run_update") {
         rt.composer.rememberSubmittedText(prompt);
         rt.composer.clearComposer();

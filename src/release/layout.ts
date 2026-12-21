@@ -47,6 +47,13 @@ export function runningInstallPrefix(execPath = process.execPath): string | unde
     return existsSync(releaseManifestPath(root)) ? prefixOfReleaseRoot(root) : undefined;
 }
 
+// The release folder this process runs from, when it is an installed release.
+export function thisInstalledReleaseRoot(execPath = process.execPath): string | undefined {
+    if (process.env.VERA_DEV_INSTANCE !== undefined) return undefined;
+    const root = safeRealpath(dirname(execPath)) ?? dirname(execPath);
+    return existsSync(releaseManifestPath(root)) ? root : undefined;
+}
+
 export function veraShareRoot(prefix = defaultInstallPrefix()): string {
     return join(prefix, "share", "vera");
 }
@@ -101,8 +108,23 @@ export function currentSymlinkPath(prefix = defaultInstallPrefix()): string {
     return join(veraShareRoot(prefix), "current");
 }
 
+// The rollback pin and the known-good link are one pointer now: the build the last update replaced.
+// The old name stays for callers that have not been renamed yet; it names the same link.
 export function rollbackSymlinkPath(prefix = defaultInstallPrefix()): string {
-    return join(veraShareRoot(prefix), "rollback");
+    return join(veraShareRoot(prefix), "known-good");
+}
+
+// The first build this install ever activated. Nothing replaces it, and a launcher falls back to it last.
+export function factorySymlinkPath(prefix = defaultInstallPrefix()): string {
+    return join(veraShareRoot(prefix), "factory");
+}
+
+export function factoryReleaseBuildId(
+    prefix = defaultInstallPrefix(),
+    platform: NodeJS.Platform = process.platform,
+): string | undefined {
+    if (platform === "win32") return readWindowsReleaseLinkBuildId(factorySymlinkPath(prefix), prefix);
+    return readReleaseLinkBuildId(factorySymlinkPath(prefix));
 }
 
 export function currentReleaseBuildId(

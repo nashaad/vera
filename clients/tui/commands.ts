@@ -199,6 +199,10 @@ export interface ShowDoctorTuiCommandAction {
     readonly type: "show_doctor";
 }
 
+export interface ShowResetTuiCommandAction {
+    readonly type: "show_reset";
+}
+
 export interface OpenUsageTuiCommandAction {
     readonly type: "open_usage";
 }
@@ -285,6 +289,7 @@ export type TuiCommandAction =
     | ManageExtensionsTuiCommandAction
     | ManagePluginsTuiCommandAction
     | ShowDoctorTuiCommandAction
+    | ShowResetTuiCommandAction
     | OpenUsageTuiCommandAction
     | RunUpdateTuiCommandAction
     | WriteFailureReportTuiCommandAction
@@ -356,6 +361,7 @@ export function tuiCommandScope(action: TuiCommandAction): TuiCommandScope {
         case "manage_extensions":
         case "manage_plugins":
         case "show_doctor":
+        case "show_reset":
         case "open_usage":
         case "run_update":
         case "write_failure_report":
@@ -420,6 +426,7 @@ export interface TuiCommandDefinition {
         | ShowDiagnosticsTuiCommandAction
         | ShowExtensionsTuiCommandAction
         | ShowDoctorTuiCommandAction
+        | ShowResetTuiCommandAction
         | OpenUsageTuiCommandAction
         | RunUpdateTuiCommandAction
         | WriteFailureReportTuiCommandAction
@@ -617,6 +624,12 @@ const DOCTOR_COMMAND = {
     usage: "/doctor",
 } as const satisfies TuiCommandCatalogEntry;
 
+const RESET_COMMAND = {
+    name: "factory-reset",
+    description: "Reset Vera to a working build, moving your data aside",
+    usage: "/factory-reset",
+} as const satisfies TuiCommandCatalogEntry;
+
 const USAGE_COMMAND = {
     name: "usage",
     description: "Open this machine's usage page in the browser",
@@ -671,6 +684,7 @@ export const BUILTIN_COMMANDS = [
     EXTENSION_COMMAND,
     PLUGIN_COMMAND,
     DOCTOR_COMMAND,
+    RESET_COMMAND,
     USAGE_COMMAND,
     UPDATE_COMMAND,
     FAILURE_REPORT_COMMAND,
@@ -1765,6 +1779,18 @@ export function createConfiguredBuiltinTuiCommandRegistry(
             group: "Session",
             slashName: "doctor",
             action: { type: "show_doctor" },
+        },
+    });
+    registry.registerCommand({
+        ...RESET_COMMAND,
+        action: { type: "show_reset" },
+        palette: {
+            name: "factory-reset",
+            label: "Reset Vera",
+            description: "move your data aside and restart on a working build",
+            group: "Session",
+            slashName: "factory-reset",
+            action: { type: "show_reset" },
         },
     });
     registry.registerCommand({

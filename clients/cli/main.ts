@@ -91,7 +91,15 @@ import {
 import {
     dispatchToHostRelease,
 } from "../../src/release/dispatch.ts";
-import { defaultInstallPrefix, runningInstallPrefix } from "../../src/release/layout.ts";
+import {
+    defaultInstallPrefix,
+    launcherPath,
+    RELEASE_CLI_NAME,
+    runningInstallPrefix,
+    thisInstalledReleaseRoot,
+} from "../../src/release/layout.ts";
+import { selfCheckRelease } from "../../src/release/smoke.ts";
+import { spawnSync as spawnSyncForReset } from "node:child_process";
 import {
     rollbackLocalInstall,
     type FinishedInterruptedSwitch,
@@ -102,6 +110,7 @@ import {
     runUpdate,
     type UpdateOptions,
 } from "../../src/release/update.ts";
+import { applyStagedOnStartForThisInstall } from "../../src/release/apply-on-start.ts";
 import { runUpdateCheckJson, runUpdateJson } from "../../src/release/update-json.ts";
 import {
     HomeMigrationError,
@@ -109,7 +118,7 @@ import {
 } from "../../src/home-migration.ts";
 import { homeLayoutMigration, rollbackHomeLayout } from "../../src/migration/index.ts";
 import { thisProcessVersion } from "../../src/release/stamp.ts";
-import { RELAUNCH_RESTORE_ARG } from "../../src/release/relaunch.ts";
+import { launcherKeyFromEnv, RELAUNCH_EXIT_CODE, RELAUNCH_RESTORE_ARG } from "../../src/release/relaunch.ts";
 import {
     exportSession,
     type SessionExportFormat,
@@ -531,6 +540,34 @@ export async function runCli(
         }
     }
 
+    if (args[0] === "reset") {
+        if (process.platform === "win32") {
+            errorOutput.write(
+                "vera reset is not available on Windows yet. To get a working build, run install.ps1 again: it installs"
+                    + " the newest release and keeps your chats and settings.\n",
+            );
+            return 1;
+        }
+        // The reset itself is shell, in the launcher, so it still works when this build cannot start. The TUI and the
+        // desktop reach it through this command, which hands off to the launcher the user installed.
+        // The install this build runs from, so a VERA_INSTALL_PREFIX install resets itself and not ~/.local.
+        const shim = launcherPath(runningInstallPrefix() ?? defaultInstallPrefix());
+        // The launcher handles reset itself. If it sent reset back here, a launcher without reset would loop forever.
+        if (process.env.VERA_RESET_HANDOFF === "1") {
+            errorOutput.write(`vera reset: the launcher at ${shim} cannot reset. Reinstall Vera with install.sh.\n`);
+            return 1;
+        }
+        const result = spawnSyncForReset(shim, ["reset", ...args.slice(1)], {
+            env: { ...process.env, VERA_RESET_HANDOFF: "1" },
+            stdio: "inherit",
+        });
+        if (result.error !== undefined) {
+            errorOutput.write(`vera reset: could not run the launcher at ${shim}: ${result.error.message}\n`);
+            return 1;
+        }
+        return result.status ?? 1;
+    }
+
     if (args[0] === "rollback") {
         return runRollbackCommand(args.slice(1), output, errorOutput, dependencies);
     }
@@ -541,6 +578,23 @@ export async function runCli(
 
     if (args[0] === "migrate-home") {
         return runMigrateHomeCommand(args.slice(1), output, errorOutput, dependencies);
+    }
+
+    // The check every new build passes before it is made current: `vera update`, `vera reset` and install.sh run it.
+    // It runs before the dispatch to a live host's build, since it checks this build. It starts this build's host in a throwaway home and stops it again; the user's home is never touched.
+    if (args[0] === "self-check" && args.length === 1) {
+        const releaseRoot = thisInstalledReleaseRoot();
+        if (releaseRoot === undefined) {
+            errorOutput.write("vera self-check runs only from an installed release.\n");
+            return 1;
+        }
+        const problem = await selfCheckRelease(join(releaseRoot, RELEASE_CLI_NAME));
+        if (problem !== undefined) {
+            errorOutput.write(`${problem}\n`);
+            return 1;
+        }
+        output.write("ok\n");
+        return 0;
     }
 
     if (args[0] === "-p") {
@@ -608,6 +662,14 @@ export async function runCli(
         ...(dispatchedHost === undefined ? {} : { dispatchedHost }),
         ...(dependencies.hostLockfile === undefined ? {} : { hostLockfile: dependencies.hostLockfile }),
     };
+
+    // A staged update applies before a host starts, only when updates.apply_on_start is on.
+    if (await applyStagedOnStartForThisInstall((line) => errorOutput.write(`${line}\n`))) {
+        // This process is the old build. Its launcher starts the new current build with the same arguments.
+        if (launcherKeyFromEnv() !== undefined) return RELAUNCH_EXIT_CODE;
+        errorOutput.write("Run vera again to start the new build.\n");
+        return 0;
+    }
 
     if (args.length === 0) {
         await runTui(rootFlag === undefined
@@ -2605,7 +2667,10 @@ export function cliRequiresMigratedHome(args: readonly string[]): boolean {
     const first = args[0] === "--yes" || args[0] === "-y" ? args[1] : args[0];
     // Stdio applies its --home before checking the layout of the home it names.
     if (first === "stdio") return false;
+    // reset and self-check never read the user's home through this build, so a home this build cannot read does not stop them.
     return first !== "migrate-home"
+        && first !== "reset"
+        && first !== "self-check"
         && first !== "help"
         && first !== "--version"
         && first !== "-v";

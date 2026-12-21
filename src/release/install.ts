@@ -1,6 +1,9 @@
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { activateRelease, recoverCurrentJunction } from "./activate.ts";
 import { reconcileColdHost } from "./cold-host-reconcile.ts";
 import { exitAt } from "./exit-at.ts";
+import { smokeCheckRelease } from "./smoke.ts";
 import { currentReleaseBuildId, launcherPath } from "./layout.ts";
 import type { ReleaseManifest } from "./manifest.ts";
 import {
@@ -41,6 +44,12 @@ export interface InstallReleaseOptions {
     readonly hotHandOff?: boolean;
     readonly stopHost?: (options: StopWhenIdleOptions) => Promise<StopWhenIdleOutcome | undefined>;
     readonly isAlive?: (pid: number) => boolean;
+    // How long a host that has stopped answering gets to be gone before the update counts it as still running.
+    readonly hostExitWaitMs?: number;
+    // The check that a release starts, run before current moves. Returns the problem, or undefined when it starts.
+    readonly selfCheck?: (releaseRoot: string, signal?: AbortSignal) => Promise<string | undefined>;
+    // Set when the caller already ran checkBeforeSwitch on this release, as `vera update` does before it touches the app.
+    readonly checked?: boolean;
 }
 
 export interface ActivatedInstall {
@@ -66,6 +75,38 @@ export function updateStopsHost(live: HostLockRecord | undefined, buildId: strin
 const startHostForInstall: StartHost = (releaseRoot, recorder) =>
     defaultEnsureHost(releaseRoot, { operation: "install", recorder });
 
+// Written in a release whose check failed. apply-on-start skips such a build.
+export const FAILED_CHECK_FILE = "failed-check";
+
+// Proves the release starts before any link names it. The release runs from its own folder, so the check never
+// touches current, the running host or the user's home. A build that fails is marked and refused; nothing changes.
+// A build that is already current passed this check when it was installed, so a rerun after a crash skips it.
+export async function checkBeforeSwitch(
+    releaseRoot: string,
+    buildId: string,
+    fromBuildId: string | null,
+    selfCheck: (releaseRoot: string, signal?: AbortSignal) => Promise<string | undefined> = smokeCheckRelease,
+    signal?: AbortSignal,
+): Promise<void> {
+    if (fromBuildId === buildId) return;
+    const problem = await selfCheck(releaseRoot, signal);
+    signal?.throwIfAborted();
+    if (problem === undefined) {
+        rmSync(join(releaseRoot, FAILED_CHECK_FILE), { force: true });
+        exitAt("install:checked");
+        return;
+    }
+    // Marked so a start never applies this build again on its own. `vera update` still retries it.
+    try {
+        writeFileSync(join(releaseRoot, FAILED_CHECK_FILE), `${problem}\n`);
+    } catch {
+        // A marker that cannot be written only means the start retries the build.
+    }
+    throw new Error(fromBuildId === null
+        ? `Vera ${buildId} did not start (${problem}). Nothing was installed.`
+        : `Vera ${buildId} did not start (${problem}). The current build is unchanged; nothing else changed.`);
+}
+
 // With no live host, or the same build already running, current moves now.
 // Otherwise the running host moves current when it is idle.
 export async function installRelease(
@@ -87,6 +128,7 @@ export async function installRelease(
             assertPrefixMayManageHost(prefix, "install");
             await stopLeftoverPoolWorkers(veraHomeDirectory());
         }
+        if (options.checked !== true) await checkBeforeSwitch(packed.releaseRoot, buildId, fromBuildId, options.selfCheck);
         activateRelease(packed.releaseRoot, prefix);
         exitAt("install:activated");
         await reconcileColdHost(prefix, readLiveHost, options.stopHost ?? stopResidentHostWhenIdle);
@@ -102,6 +144,8 @@ export async function installRelease(
     if (platform === "win32") return installWindowsLive(options, live, packed, fromBuildId, report, readLiveHost);
     const insideSession = targetPidIsAncestor(live.pid) === true;
     if (!isHotUpdate(live, options.hotHandOff)) {
+        // Checked before the running host is asked to stop, so a build that cannot start never interrupts it.
+        if (options.checked !== true) await checkBeforeSwitch(packed.releaseRoot, buildId, fromBuildId, options.selfCheck);
         const stopped = await stopForColdUpdate(live, options, report);
         if (stopped !== undefined) return stopped;
         exitAt("install:host-stopped");
@@ -120,6 +164,8 @@ export async function installRelease(
             fromBuildId,
         };
     }
+    // The hand-off moves current before the new host starts, so the build is checked first here too.
+    if (options.checked !== true) await checkBeforeSwitch(packed.releaseRoot, buildId, fromBuildId, options.selfCheck);
     const handOff = options.handOff ?? handOffUpdate;
     return handOff({ buildId, insideSession, prefix, report, readLiveHost, update: true, requester: cliHostRequester("install") });
 }
@@ -158,6 +204,18 @@ async function installWindowsLive(
 }
 
 // Waits for running turns, then stops the host. Returns an outcome only when current must not move.
+// A host that crashed or was killed during the wrap-up can outlive its stop answer by a moment until its parent reaps it.
+const HOST_EXIT_WAIT_MS = 5_000;
+
+async function stillRunning(pid: number, isAlive: (pid: number) => boolean, waitMs: number): Promise<boolean> {
+    const until = Date.now() + waitMs;
+    while (isAlive(pid)) {
+        if (Date.now() >= until) return true;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return false;
+}
+
 async function stopForColdUpdate(
     live: HostLockRecord,
     options: InstallReleaseOptions,
@@ -175,7 +233,7 @@ async function stopForColdUpdate(
             for (const target of waiting) report(`Waiting on ${target.name ?? target.session_id} (${target.status})`);
         },
     });
-    if ((options.isAlive ?? processIsAlive)(live.pid)) {
+    if (await stillRunning(live.pid, options.isAlive ?? processIsAlive, options.hostExitWaitMs ?? HOST_EXIT_WAIT_MS)) {
         const reason = outcome === undefined ? "it did not answer" : `the stop ended with ${outcome.endedBy}`;
         return {
             kind: "not_moved",

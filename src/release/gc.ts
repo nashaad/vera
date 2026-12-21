@@ -11,6 +11,7 @@ import {
     currentReleaseBuildId,
     currentSymlinkPath,
     releasesDirectory,
+    factorySymlinkPath,
     rollbackSymlinkPath,
     rollbackReleaseBuildId,
     windowsReleaseLinkBuildId,
@@ -105,6 +106,7 @@ function sweepReleases(prefix: string, options: GcOptions): readonly string[] {
     const kept = new Set(entries.slice(0, 3).map((entry) => entry.name));
     kept.add(linkTarget(currentSymlinkPath(prefix), root) ?? "");
     kept.add(linkTarget(rollbackSymlinkPath(prefix), root) ?? "");
+    kept.add(linkTarget(factorySymlinkPath(prefix), root) ?? "");
     const removed: string[] = [];
     if ((options.platform ?? process.platform) === "win32") {
         kept.add(currentReleaseBuildId(prefix, "win32") ?? "");
