@@ -123,7 +123,7 @@ async function openWorkerHost(home: string) {
         createServices: () => ({ models: {}, inboxDelivery: delivery }),
         turnsHeld: () => false,
         inboxActorForSession: () => null,
-        annexUrl: () => undefined,
+        pageServerUrl: () => undefined,
         forgetRestartRecords: () => {},
         recentScheduleRuns: () => [],
         onWorkChanged: () => () => {},

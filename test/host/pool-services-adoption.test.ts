@@ -23,7 +23,7 @@ const SERVER = fileURLToPath(new URL("../extensions/fixtures/mcp-reconnect-serve
 interface PoolInfo {
     readonly pid: number;
     readonly workers: readonly number[];
-    readonly annexPid?: number;
+    readonly pageServerPid?: number;
     readonly socket: string;
 }
 
@@ -98,7 +98,7 @@ socketAndLoopbackTest("an adopted worker uses the new host's MCP server, credent
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
         expect(servers()).toHaveLength(1);
-        for (const pid of [...info.workers, ...servers(), ...(info.annexPid === undefined ? [] : [info.annexPid])]) remember(pid);
+        for (const pid of [...info.workers, ...servers(), ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) remember(pid);
         const session = await createAgentThroughHost(info.socket, home);
         client = await attachAgent({ socketPath: session.location!.socket_path, agentId: session.id });
         expect((await client.receive()).type).toBe("history");
@@ -136,7 +136,7 @@ socketAndLoopbackTest("an adopted worker uses the new host's MCP server, credent
         expect(requests).toBe(2);
     } finally {
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
         await child.exited;
@@ -149,7 +149,7 @@ socketAndLoopbackTest("an adopted worker uses the new host's MCP server, credent
             }
             await waitFor(() => !alive(pid), `process ${pid} exit`);
         }
-        if (annexPid !== undefined) await waitFor(() => !alive(annexPid), "replacement annex exit");
+        if (pageServerPid !== undefined) await waitFor(() => !alive(pageServerPid), "replacement page server exit");
         stub.stop(true);
         brokerSpy.mockRestore();
         writerSpy.mockRestore();

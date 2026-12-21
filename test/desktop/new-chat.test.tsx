@@ -12,7 +12,7 @@ import { pageKindId, pageKinds } from "../../clients/ui/src/pagepane/kinds.ts";
 import { NOTES_PAGE } from "../../clients/ui/src/overlays/search-open.ts";
 import { HomePage } from "../../clients/ui/src/pages/HomePage.tsx";
 import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
-import type { AnnexPage, AnnexPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts";
+import type { ServedPage, ServedPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { listenForPageShow, type PageShowQuery } from "../../clients/ui/src/views/page-show.ts";
 import { ContentPane } from "../../clients/ui/src/workbench/ContentPane.tsx";
@@ -24,8 +24,8 @@ const registry: RegistrySnapshot = {
     containers: [{ id: kind, title: "Notes", icon: "page", location: "rightPane", maxTabs: 3 }],
     views: [{ id: kind, title: "Notes", container: kind }],
 };
-const notesPage: AnnexPage = { path: NOTES_PAGE, label: "Notes", pane: true, preferredArea: "center" };
-const annex = (pages: readonly AnnexPage[]): AnnexPagesAnswer => ({ ok: true, url: "http://127.0.0.1:8090/", pages });
+const notesPage: ServedPage = { path: NOTES_PAGE, label: "Notes", pane: true, preferredArea: "center" };
+const pageServer = (pages: readonly ServedPage[]): ServedPagesAnswer => ({ ok: true, url: "http://127.0.0.1:8090/", pages });
 
 interface Fixture {
     readonly root: HTMLElement;
@@ -44,7 +44,7 @@ async function withAct(run: () => Promise<void>): Promise<void> {
     }
 }
 
-async function homeFixture(run: (f: Fixture) => Promise<void>, pages: readonly AnnexPage[] = [notesPage]): Promise<void> {
+async function homeFixture(run: (f: Fixture) => Promise<void>, pages: readonly ServedPage[] = [notesPage]): Promise<void> {
     const restore = installDOM();
     await withAct(async () => {
         const element = document.createElement("div");
@@ -61,7 +61,7 @@ async function homeFixture(run: (f: Fixture) => Promise<void>, pages: readonly A
                 hidden: new Set(), openMenu: () => {}, centerPage: undefined,
             };
             return <WorkbenchContext.Provider value={api}>
-                <PageLinksProvider annex={annex(pages)}><HomePage platform="darwin" /></PageLinksProvider>
+                <PageLinksProvider pageServer={pageServer(pages)}><HomePage platform="darwin" /></PageLinksProvider>
             </WorkbenchContext.Provider>;
         }
         const { createRoot } = await import("react-dom/client");
@@ -122,7 +122,7 @@ async function paneFixture(run: (f: { readonly root: HTMLElement }) => Promise<v
                     workbench={controller.workbench} restoredSessionId={controller.restoredSessionId}
                     dispatchWorkbench={controller.dispatchWorkbench} getWorkbench={controller.getWorkbench} proposeWorkbench={controller.proposeWorkbench}>
                     <ViewEnvContext.Provider value={environment}><DragProvider>
-                        <PageLinksProvider annex={annex([notesPage])}><Contents /></PageLinksProvider>
+                        <PageLinksProvider pageServer={pageServer([notesPage])}><Contents /></PageLinksProvider>
                     </DragProvider></ViewEnvContext.Provider>
                 </RouterProvider>
             </WorkbenchContext.Provider>;

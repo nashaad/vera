@@ -9,16 +9,16 @@ import { pageKinds } from "../../clients/ui/src/pagepane/kinds.ts";
 import { PageLinksProvider } from "../../clients/ui/src/pagepane/PageLinks.tsx";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
-import type { AnnexPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts";
+import type { ServedPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts";
 import { CORE_CONTAINERS } from "../../clients/ui/src/registry/core.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { WorkbenchContext } from "../../clients/ui/src/workbench/context.tsx";
 import { SidebarNav } from "../../clients/ui/src/workbench/SidebarNav.tsx";
 
-const annex: AnnexPagesAnswer = { ok: true, url: "http://127.0.0.1:8372/", pages: [
+const pageServer: ServedPagesAnswer = { ok: true, url: "http://127.0.0.1:8372/", pages: [
     { extensionId: "vera.crow", pageId: "board", label: "Board", path: "/x/vera.crow/board", pane: true, preferredArea: "rightPane" },
 ] };
-const kinds = pageKinds(annex.pages);
+const kinds = pageKinds(pageServer.pages);
 const unavailable = new Set<string>();
 const hidden = new Set<string>();
 
@@ -30,7 +30,7 @@ function Shell({ capture }: { readonly capture: (controller: LayoutController) =
     return <RouterProvider commands={commands} loaded={loaded} workbench={workbench} restoredSessionId={restoredSessionId}
         dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
         <WorkbenchContext.Provider value={{ layout, dispatch, run, hidden, openMenu: () => {} }}>
-            <PageLinksProvider annex={annex}>
+            <PageLinksProvider pageServer={pageServer}>
                 <ViewEnvContext.Provider value={{ connection: { phase: "starting" } } as ViewEnvironment}>
                     <SidebarNav />
                 </ViewEnvContext.Provider>

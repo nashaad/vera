@@ -76,7 +76,7 @@ test("@core Windows reset clears absent host and worker pipes despite live PIDs"
     expect(probed.filter((path) => path === workerSocket).length).toBeGreaterThanOrEqual(3);
 });
 
-test("@core Windows reset refuses present silent worker pipes and keeps annex behavior", async () => {
+test("@core Windows reset refuses present silent worker pipes and keeps page server behavior", async () => {
     const { home, system } = setup(undefined, true);
     const workerSocket = windowsPipeName(home, "w0");
     const workers = join(veraRuntimeDirectoryIn(home), "workers");
@@ -84,7 +84,7 @@ test("@core Windows reset refuses present silent worker pipes and keeps annex be
     writeFileSync(join(workers, "w0.json"), JSON.stringify({ id: "w0", pid: 12346, started_at: started, socket_path: workerSocket }));
     const live = liveProcessDirectoryIn(home);
     mkdirSync(live, { recursive: true });
-    writeFileSync(join(live, "12347.json"), JSON.stringify({ pid: 12347, kind: "annex", started_at: started }));
+    writeFileSync(join(live, "12347.json"), JSON.stringify({ pid: 12347, kind: "page_server", started_at: started }));
     const occupied = await discoverResetProcesses(system, { home, platform: "win32", pipeOccupied: async () => true });
     expect(occupied.unproven.map((entry) => entry.pid)).toEqual([12346, 12347]);
     const absent = await discoverResetProcesses(system, { home, platform: "win32", pipeOccupied: async () => false });

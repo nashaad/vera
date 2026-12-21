@@ -51,10 +51,10 @@ socketTest("rename reaches sessions on both owners", async () => {
         }
     } finally {
         client?.close();
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -89,10 +89,10 @@ socketTest("trashing a stored session does not block unrelated sessions", async 
         expect(await trashing).toEqual({ status: "trashed" });
     } finally {
         release.resolve();
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -139,10 +139,10 @@ socketTest("trash closes a cross-owner child that registers during the move", as
         startChild.resolve();
         finishMove.resolve();
         host.registry.start = originalStart;
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -180,10 +180,10 @@ socketTest("close includes a cross-owner child that registers while it waits", a
         expect(rows.find((row) => row.id === childId)?.live).toBe(false);
     } finally {
         release.resolve();
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -239,10 +239,10 @@ socketTest("native peers find and message each other across owners", async () =>
         expect(search.truncated).toBe(false);
     } finally {
         client?.close();
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -276,10 +276,10 @@ for (const moved of ["source", "branch"] as const) {
         } finally {
             sourceClient?.close();
             branchClient?.close();
-            const annexPid = host.annexPid;
+            const pageServerPid = host.pageServerPid;
             try {
                 await host.close();
-                if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+                if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
             } finally {
                 await rm(home, { recursive: true, force: true });
             }
@@ -313,10 +313,10 @@ for (const parentOwner of ["host", "worker"] as const) {
             expect(JSON.stringify(results[0])).toContain("Async subagent");
         } finally {
             client?.close();
-            const annexPid = host.annexPid;
+            const pageServerPid = host.pageServerPid;
             try {
                 await host.close();
-                if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+                if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
             } finally {
                 await rm(home, { recursive: true, force: true });
             }
@@ -363,10 +363,10 @@ for (const parentOwner of ["host", "worker"] as const) {
             expect(parked.find((row) => row.id === childId)?.live).toBe(false);
         } finally {
             client?.close();
-            const annexPid = host.annexPid;
+            const pageServerPid = host.pageServerPid;
             try {
                 await host.close();
-                if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+                if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
             } finally {
                 await rm(home, { recursive: true, force: true });
             }
@@ -406,10 +406,10 @@ for (const parentOwner of ["host", "worker"] as const) {
             })).isError).toBe(false);
             expect(await admission.reserveSubagentStart(parent.id, 1)).toBe(false);
         } finally {
-            const annexPid = host.annexPid;
+            const pageServerPid = host.pageServerPid;
             try {
                 await host.close();
-                if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+                if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
             } finally {
                 await rm(home, { recursive: true, force: true });
             }
@@ -493,10 +493,10 @@ for (const parentOwner of ["host", "worker"] as const) {
             expect(await readFile(childPath, "utf8")).toContain(childId);
         } finally {
             releaseMove.resolve();
-            const annexPid = host.annexPid;
+            const pageServerPid = host.pageServerPid;
             try {
                 await host.close();
-                if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+                if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
             } finally {
                 await rm(home, { recursive: true, force: true });
             }
@@ -578,10 +578,10 @@ for (const parentOwner of ["host", "worker"] as const) {
             expect(afterClose.find((row) => row.id === parent.id)?.live).toBe(false);
             expect(afterClose.find((row) => row.id === nextChild)?.live).toBe(false);
         } finally {
-            const annexPid = host.annexPid;
+            const pageServerPid = host.pageServerPid;
             try {
                 await host.close();
-                if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+                if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
             } finally {
                 await rm(home, { recursive: true, force: true });
             }
@@ -639,10 +639,10 @@ for (const parentOwner of ["host", "worker"] as const) {
             expect(notification.content).toBe("Finished.");
         } finally {
             client?.close();
-            const annexPid = host.annexPid;
+            const pageServerPid = host.pageServerPid;
             try {
                 await host.close();
-                if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+                if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
             } finally {
                 await rm(home, { recursive: true, force: true });
                 await rm(outside, { force: true });
@@ -681,10 +681,10 @@ for (const parentOwner of ["host", "worker"] as const) {
         } finally {
             parentClient?.close();
             childClient?.close();
-            const annexPid = host.annexPid;
+            const pageServerPid = host.pageServerPid;
             try {
                 await host.close();
-                if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+                if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
             } finally {
                 await rm(home, { recursive: true, force: true });
             }
@@ -715,10 +715,10 @@ socketTest("locate and attach restore unowned sessions on the worker", async () 
         expect(host.registry.agents.has("attach")).toBe(false);
     } finally {
         client?.close();
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -757,10 +757,10 @@ socketTest("an embedded custom-path session restores on the worker after close",
         expect((await listAgentsThroughHost(host.server.socketPath)).some((row) => row.id === session.id)).toBe(false);
     } finally {
         client?.close();
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -824,10 +824,10 @@ socketTest("embedded opens cannot overlap a worker's session", async () => {
         await pendingLocation?.catch(() => undefined);
         locateConnection?.close();
         SessionStore.open = original;
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -853,10 +853,10 @@ socketTest("import deduplication follows the resident session owner", async () =
         await resumeAgentThroughHost(host.server.socketPath, first.sessionPath);
         expect(await importSessionThroughHost(host.server.socketPath, source)).toEqual({ ...first, existing: true });
     } finally {
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -884,10 +884,10 @@ socketTest("search preserves single-host order and truncation across owners", as
         expect(expected.truncated).toBe(true);
         expect(await searchSessionsThroughHost(host.server.socketPath, { query: "crow" })).toEqual(expected);
     } finally {
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -917,10 +917,10 @@ socketTest("schedule and inbox wakes reach both owners", async () => {
         }
     } finally {
         for (const client of clients) client.close();
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -962,10 +962,10 @@ socketTest("stop waiting and cut reach active sessions on both owners", async ()
         }
     } finally {
         for (const client of clients) client.close();
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -1000,10 +1000,10 @@ socketTest("checkpoint waits for both owners' session writes", async () => {
     } finally {
         release.resolve();
         SessionStore.prototype.exclusively = original;
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -1030,10 +1030,10 @@ socketTest("the notes offer reaches a session a worker owns, and only when the r
         expect((await header(offered.id)).notesOffer).toBe(true);
         expect("notesOffer" in await header(plain.id)).toBe(false);
     } finally {
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }

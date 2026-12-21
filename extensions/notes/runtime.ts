@@ -339,7 +339,7 @@ function saveAuthor(context: NotesRequestContext | undefined): string {
         && context.caller.startsWith("agent:")) {
         return context.caller;
     }
-    if ((origin?.kind === "host-extension" || origin?.kind === "annex-page-server")
+    if ((origin?.kind === "host-extension" || origin?.kind === "page-module")
         && typeof context?.caller === "string" && isExtensionId(context.caller)) {
         return `editor:${context.caller}`;
     }

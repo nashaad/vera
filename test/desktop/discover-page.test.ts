@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import type { VeraAnnexPageApi, VeraAnnexRouteHandler } from "../../src/sdk/annex-pages.ts";
+import type { VeraPageApi, VeraPageRouteHandler } from "../../src/sdk/pages.ts";
 import { activatePage } from "../../extensions/discover/page-server.ts";
 
 async function servePage() {
-    const routes = new Map<string, VeraAnnexRouteHandler>();
-    activatePage({ route: (path: string, handler: VeraAnnexRouteHandler) => { routes.set(path, handler); } } as VeraAnnexPageApi);
+    const routes = new Map<string, VeraPageRouteHandler>();
+    activatePage({ route: (path: string, handler: VeraPageRouteHandler) => { routes.set(path, handler); } } as VeraPageApi);
     const route = routes.get("view");
     expect(route).toBeDefined();
     const url = new URL("http://localhost/x/vera.discover/discover/api/view");

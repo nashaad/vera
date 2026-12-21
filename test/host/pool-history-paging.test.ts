@@ -76,11 +76,11 @@ socketTest("a pooled session serves every history page through its worker", asyn
     } finally {
         restoreRouting?.();
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         try {
             await host?.close();
             for (const pid of workerPids) expect(() => process.kill(pid, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }

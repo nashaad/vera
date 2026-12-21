@@ -20,7 +20,7 @@ test("@core only the desktop window asks for the notes offer", () => {
         "clients/stdio",
         "clients/host",
         "clients/shared",
-        "clients/annex",
+        "clients/page-server",
         "src/sdk",
     ]) {
         expect(mentions(directory)).toEqual([]);

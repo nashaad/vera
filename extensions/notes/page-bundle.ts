@@ -8,7 +8,7 @@ interface BundleFile {
 }
 
 function removeAbandonedBundles(root: string, name: string): void {
-    const prefix = `annex-${name}-`;
+    const prefix = `page-server-${name}-`;
     try {
         for (const entry of readdirSync(root, { withFileTypes: true })) {
             if (!entry.isDirectory() || !entry.name.startsWith(prefix)) continue;
@@ -47,7 +47,7 @@ export function createPageBundle(name: string, entrypoint: string, storage: () =
         const root = join(storage(), "bundle-cache");
         mkdirSync(root, { recursive: true, mode: 0o700 });
         removeAbandonedBundles(root, name);
-        directory = mkdtempSync(join(root, `annex-${name}-${process.pid}-`));
+        directory = mkdtempSync(join(root, `page-server-${name}-${process.pid}-`));
         process.once("exit", removeDirectory);
         try {
             const result = await Bun.build({

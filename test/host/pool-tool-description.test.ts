@@ -110,10 +110,10 @@ socketAndLoopbackTest("@core a host Browser description change reaches running a
         expect(browserDescription(withTools(requests).at(-1))).toEndWith(PANE_SENTENCE);
     } finally {
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
-        const started = [...workerPids, ...(annexPid === undefined ? [] : [annexPid])];
+        const started = [...workerPids, ...(pageServerPid === undefined ? [] : [pageServerPid])];
         expect(started.filter(running)).toEqual([]);
         await rm(home, { recursive: true, force: true });
     }
@@ -178,7 +178,7 @@ socketAndLoopbackTest("@core a description change during worker startup reaches 
             .toEqual({ enabled: false, offBehavior: "ask", defaultBrowser: "pane" });
         release.resolve();
         host = await starting;
-        if (host.annexPid !== undefined) pids.add(host.annexPid);
+        if (host.pageServerPid !== undefined) pids.add(host.pageServerPid);
         const sessions = [
             await createAgentThroughHost(host.server.socketPath, home),
             await createAgentThroughHost(host.server.socketPath, home),
@@ -195,7 +195,7 @@ socketAndLoopbackTest("@core a description change during worker startup reaches 
         probe.mockRestore();
         if (host === undefined && starting !== undefined) {
             try { host = await starting; } catch {}
-            if (host?.annexPid !== undefined) pids.add(host.annexPid);
+            if (host?.pageServerPid !== undefined) pids.add(host.pageServerPid);
         }
         await host?.close();
         stub.stop(true);

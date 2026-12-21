@@ -140,13 +140,13 @@ test("a verify failure leaves the previous release active", async () => {
                 };
             },
             verify: () => {
-                throw new Error("annex digest mismatch");
+                throw new Error("page server digest mismatch");
             },
             drainHost: async () => "absent",
             startHost: async () => {
                 throw new Error("startHost must not run");
             },
-        })).rejects.toThrow(/annex digest mismatch/);
+        })).rejects.toThrow(/page server digest mismatch/);
         expect(packed).toBe(true);
         expect(currentReleaseBuildId(prefix)).toBe("vera-old");
         expect(existsSync(upgradeJournalPath(prefix))).toBe(false);

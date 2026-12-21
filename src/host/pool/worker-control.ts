@@ -262,8 +262,8 @@ export async function startControlledWorker(
             host.registry.notifyModelCatalogChanged();
             return;
         }
-        if (method === "worker.annexChanged") {
-            runtime.setAnnexUrl(typeof args[0] === "string" ? args[0] : undefined);
+        if (method === "worker.pageServerChanged") {
+            runtime.setPageServerUrl(typeof args[0] === "string" ? args[0] : undefined);
             return;
         }
         if (method === "worker.setToolDescription") {

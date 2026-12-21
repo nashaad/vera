@@ -135,7 +135,7 @@ socketTest("create routes to the worker, two clients attach, and the host merges
     });
     const hostSocket = host.server.socketPath;
     const workerSocket = inProcessWorkerSocket(home);
-    const annexPid = host.annexPid;
+    const pageServerPid = host.pageServerPid;
     let first: AttachedAgentClient | undefined;
     let second: AttachedAgentClient | undefined;
     let throughHost: AttachedAgentClient | undefined;
@@ -197,7 +197,7 @@ socketTest("create routes to the worker, two clients attach, and the host merges
         await host.close();
         try {
             expect(existsSync(workerSocket)).toBe(false);
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }

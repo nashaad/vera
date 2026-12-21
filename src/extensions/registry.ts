@@ -240,7 +240,7 @@ export interface ExtensionRegistry {
         payload: JsonValue,
         signal: AbortSignal,
     ): Promise<JsonValue>;
-    callAnnexRequest(
+    callPageServerRequest(
         callerExtensionId: string,
         targetExtensionId: string,
         name: string,
@@ -711,8 +711,8 @@ export async function startExtensionRegistry(
         callRequest(callerExtensionId, targetExtensionId, name, payload, signal) {
             return callExtensionRequest(callerExtensionId, targetExtensionId, name, payload, signal, "host-extension");
         },
-        callAnnexRequest(callerExtensionId, targetExtensionId, name, payload, signal) {
-            return callExtensionRequest(callerExtensionId, targetExtensionId, name, payload, signal, "annex-page-server");
+        callPageServerRequest(callerExtensionId, targetExtensionId, name, payload, signal) {
+            return callExtensionRequest(callerExtensionId, targetExtensionId, name, payload, signal, "page-module");
         },
         async formatProcessOutcome(extensionId, outcome, signal) {
             if (closing !== undefined) throw new Error("Extension registry is closing");
@@ -759,7 +759,7 @@ export async function startExtensionRegistry(
         name: string,
         payload: JsonValue,
         signal: AbortSignal,
-        kind: "host-extension" | "annex-page-server",
+        kind: "host-extension" | "page-module",
     ): Promise<JsonValue> {
         if (closing !== undefined) throw new Error("Extension registry is closing");
         const caller = owners.get(callerExtensionId);
@@ -917,21 +917,19 @@ async function activateExtension(
             : {}),
         config: structuredClone(config),
         storage: extensionStorage(loaded.manifest.id, storageRoots),
-        annex: Object.freeze({
-            pageUrl(pageId: string): string | undefined {
-                const declared = loaded.manifest.contributes.pages.some(
-                    (page) => page.id === pageId,
+        pageUrl(pageId: string): string | undefined {
+            const declared = loaded.manifest.contributes.pages.some(
+                (page) => page.id === pageId,
+            );
+            if (!declared) {
+                throw new Error(
+                    `Extension ${loaded.manifest.id} does not declare page ${pageId}`,
                 );
-                if (!declared) {
-                    throw new Error(
-                        `Extension ${loaded.manifest.id} does not declare page ${pageId}`,
-                    );
-                }
-                const base = host.annexUrl();
-                if (base === undefined) return undefined;
-                return annexPageUrl(base, loaded.manifest.id, pageId);
-            },
-        }),
+            }
+            const base = host.pageServerUrl();
+            if (base === undefined) return undefined;
+            return servedPageUrl(base, loaded.manifest.id, pageId);
+        },
         commands: Object.freeze({
             register(spec: VeraExtensionCommandSpec): void {
                 if (phase !== "activating") {
@@ -1844,7 +1842,7 @@ function parseToolPresentation(
         && Buffer.byteLength(value.text) <= MAX_EXTENSION_PRESENTATION_BYTES
     ) {
         if (value.link === undefined) return { kind: "tool_notice", text: value.text, ...(value.action === undefined ? {} : { action: value.action }) };
-        // A link names one of the extension's own pages by id; the notice leaves with the page's annex path.
+        // A link names one of the extension's own pages by id; the notice leaves with the page's page server path.
         const link = value.link;
         if (!hasExactKeys(link as unknown as Readonly<Record<string, unknown>>, link.query === undefined ? ["title", "page"] : ["title", "page", "query"])) return undefined;
         if (!pageIds.includes(link.page)) return undefined;
@@ -2354,7 +2352,7 @@ function parseExtensionAgent(spec: VeraExtensionAgentSpec): AgentDefinition {
     return spec.hidden === true ? { ...parsed, hidden: true } : parsed;
 }
 
-function annexPageUrl(base: string, extensionId: string, pageId: string): string {
+function servedPageUrl(base: string, extensionId: string, pageId: string): string {
     const root = base.endsWith("/") ? base : `${base}/`;
     return `${root}x/${encodeURIComponent(extensionId)}/${pageId}`;
 }

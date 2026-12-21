@@ -1,8 +1,8 @@
-import type { VeraAnnexDesktopContext } from "../../src/sdk/annex-page-context.ts";
+import type { VeraPageDesktopContext } from "../../src/sdk/page-context.ts";
 
 interface Context {
     readonly api: string;
-    readonly desktop: VeraAnnexDesktopContext;
+    readonly desktop: VeraPageDesktopContext;
 }
 
 interface NotesBundle {

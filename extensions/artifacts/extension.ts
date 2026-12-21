@@ -33,16 +33,16 @@ const NAME_PROPERTY = {
 export function activate(vera: VeraExtensionApi): void {
     const root = (): string => vera.storage.profile;
     const link = (artifact: ArtifactRef): string => {
-        const url = vera.annex.pageUrl("artifacts");
+        const url = vera.pageUrl("artifacts");
         return url === undefined
-            ? "The artifacts page is unavailable because the annex is not running."
+            ? "The Artifacts page is not available right now."
             : `Artifact page: ${url}?session=${encodeURIComponent(artifact.sessionId)}&artifact=${artifact.name}`;
     };
 
     // The notice shows in the transcript even when tool details are collapsed; the window draws a card from its link.
     const notice = (artifact: ArtifactRef, markdown: string): NonNullable<VeraExtensionToolResult["presentation"]> => {
         const text = link(artifact);
-        if (vera.annex.pageUrl("artifacts") === undefined) return { kind: "tool_notice", text };
+        if (vera.pageUrl("artifacts") === undefined) return { kind: "tool_notice", text };
         return {
             kind: "tool_notice",
             text,
@@ -54,7 +54,7 @@ export function activate(vera: VeraExtensionApi): void {
         };
     };
 
-    // The page server asks for this when the user ticks Send to Vera.
+    // The page's server module asks for this when the user ticks Send to Vera.
     vera.requests.handle("send-comment", async (payload: JsonValue): Promise<JsonValue> => {
         const { session, artifact, id } = (payload ?? {}) as Record<string, unknown>;
         if (!isSessionId(session) || !isArtifactName(artifact) || !isCommentId(id)) {

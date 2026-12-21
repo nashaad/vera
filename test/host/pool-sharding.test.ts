@@ -153,13 +153,13 @@ socketAndLoopbackTest("three workers scan thirty sessions, own each once, and se
         }
     } finally {
         release.resolve();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         probe.restore();
         try {
             for (const pid of probe.pids) expect(() => process.kill(pid, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
             for (let index = 0; index < 3; index += 1) expect(existsSync(join(home, "runtime", "workers", `w${index}.json`))).toBe(false);
         } finally {
             await rm(home, { recursive: true, force: true });
@@ -222,13 +222,13 @@ socketAndLoopbackTest("creates balance resident sessions, concurrent resumes con
         }
     } finally {
         for (const client of clients) client.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         probe.restore();
         try {
             for (const pid of probe.pids) expect(() => process.kill(pid, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -285,13 +285,13 @@ socketAndLoopbackTest("control loss stops the child before its replacement recla
             try { process.kill(pausedPid, "SIGCONT"); }
             catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
         }
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         probe.restore();
         try {
             for (const pid of probe.pids) expect(() => process.kill(pid, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -333,13 +333,13 @@ socketAndLoopbackTest("a resume fails while its unindexed hash owner is still st
     } finally {
         release.resolve();
         host ??= await starting?.catch(() => undefined);
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         probe.restore();
         try {
             for (const pid of probe.pids) expect(() => process.kill(pid, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -405,14 +405,14 @@ socketAndLoopbackTest("a lost create reply must not leave one session open on tw
             try { process.kill(paused.pid, "SIGCONT"); }
             catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
         }
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         requestSpy.mockRestore();
         stub.stop(true);
         probe.restore();
         try {
             for (const pid of probe.pids) expect(() => process.kill(pid, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -425,11 +425,11 @@ socketAndLoopbackTest("imports keep their assigned owner and deduplicate after t
     const source = join(home, "source.jsonl");
     const stub = stubProvider();
     const probe = probePool();
-    const annexPids: number[] = [];
+    const pageServerPids: number[] = [];
     let host: ResidentHost | undefined;
     try {
         host = await startResidentHost(poolOptions(home, stub.port));
-        if (host.annexPid !== undefined) annexPids.push(host.annexPid);
+        if (host.pageServerPid !== undefined) pageServerPids.push(host.pageServerPid);
         let imported: Awaited<ReturnType<typeof importSessionThroughHost>> | undefined;
         for (let attempt = 0; attempt < 100; attempt += 1) {
             await writeFile(source, [
@@ -447,7 +447,7 @@ socketAndLoopbackTest("imports keep their assigned owner and deduplicate after t
         expect(await importSessionThroughHost(host.server.socketPath, source)).toEqual({ ...imported, existing: true });
         await host.close();
         host = await startResidentHost(poolOptions(home, stub.port));
-        if (host.annexPid !== undefined) annexPids.push(host.annexPid);
+        if (host.pageServerPid !== undefined) pageServerPids.push(host.pageServerPid);
         expect((await resumeAgentThroughHost(host.server.socketPath, imported.sessionPath)).location?.worker_id)
             .toBe(`w${sessionShardIndex(imported.sessionId, 3)}`);
         expect(await importSessionThroughHost(host.server.socketPath, source)).toEqual({ ...imported, existing: true });
@@ -460,7 +460,7 @@ socketAndLoopbackTest("imports keep their assigned owner and deduplicate after t
         stub.stop(true);
         probe.restore();
         try {
-            for (const pid of [...probe.pids, ...annexPids]) expect(() => process.kill(pid, 0)).toThrow();
+            for (const pid of [...probe.pids, ...pageServerPids]) expect(() => process.kill(pid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -528,7 +528,7 @@ socketAndLoopbackTest("a branch being published cannot be resumed on its hash ow
         release.resolve();
         await branch?.catch(() => {});
         await resume?.catch(() => {});
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         routingSpy.mockRestore();
         resumeSpy.mockRestore();
@@ -536,7 +536,7 @@ socketAndLoopbackTest("a branch being published cannot be resumed on its hash ow
         probe.restore();
         try {
             for (const pid of probe.pids) expect(() => process.kill(pid, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }

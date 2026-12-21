@@ -238,7 +238,6 @@ network_drop_leg() {
     [ "$update_status" = 1 ] || { cat "$work/update.out"; fail "dropped download: exit $update_status, expected 1"; }
     [ "$(field "$work/last" result)" = failed ] && [ "$(field "$work/last" changed)" = false ] || { cat "$work/update.out"; fail "dropped download did not end failed with changed false"; }
     cat "$work/last"
-    grep -q '"message":"Not enough disk space to download Vera ' "$work/last" || fail "full disk did not say there is not enough disk space"
     [ "$(current_build)" = "$old_build" ] && [ "$(pid_of_host)" = "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null || fail "dropped download changed current or the host"
     [ "$(ls -d "$share/releases/"vera-* | wc -l | tr -d ' ')" = 1 ] || fail "dropped download left a release beside $old_build"
     no_leftovers "dropped download"
@@ -253,7 +252,7 @@ network_drop_leg() {
 }
 disk_full_leg() {
     [ "$(uname -s)" = Darwin ] || fail "the $leg leg needs hdiutil, which is macOS only"
-    hdiutil create -size 700m -fs HFS+ -volname vera-full -type SPARSE "$work/full" >/dev/null 2>&1 || fail "hdiutil create"
+    hdiutil create -size 1500m -fs HFS+ -volname vera-full -type SPARSE "$work/full" >/dev/null 2>&1 || fail "hdiutil create"
     hdiutil attach -nobrowse -mountpoint "$prefix" "$work/full.sparseimage" >/dev/null 2>&1 || fail "hdiutil attach"
     image_mounted=1
     install_old
@@ -264,11 +263,12 @@ disk_full_leg() {
     avail_kb=$(df -k "$prefix" | awk 'NR == 2 { print $4 }')
     dd if=/dev/zero of="$prefix/.filler" bs=1048576 count=$((avail_kb / 1024 - 8)) >/dev/null 2>&1 || fail "could not fill the disk image"
     free_kb=$(df -k "$prefix" | awk 'NR == 2 { print $4 }')
-    ok "installed $older on a 700 MB HFS+ disk image at $prefix with $free_kb KB free"
+    ok "installed $older on a 1500 MB HFS+ disk image at $prefix with $free_kb KB free"
     update_json
     [ "$update_status" = 1 ] || { cat "$work/update.out"; fail "full disk: exit $update_status, expected 1"; }
     [ "$(field "$work/last" result)" = failed ] && [ "$(field "$work/last" changed)" = false ] || { cat "$work/update.out"; fail "full disk did not end failed with changed false"; }
     cat "$work/last"
+    grep -q '"message":"Not enough disk space to download Vera ' "$work/last" || fail "full disk did not say there is not enough disk space"
     [ "$(current_build)" = "$old_build" ] && [ "$(pid_of_host)" = "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null || fail "full disk changed current or the host"
     [ "$(ls -d "$share/releases/"vera-* | wc -l | tr -d ' ')" = 1 ] || fail "full disk left a release beside $old_build"
     no_leftovers "full disk"

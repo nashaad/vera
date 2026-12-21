@@ -79,7 +79,7 @@ test("a worker receives an MCP result larger than one control frame", async () =
         expect(events().filter((line) => line.startsWith("large "))).toHaveLength(1);
     } finally {
         client?.close();
-        if (host?.annexPid !== undefined) pids.add(host.annexPid);
+        if (host?.pageServerPid !== undefined) pids.add(host.pageServerPid);
         await host?.close();
         stub.stop(true);
         const running = (pid: number): boolean => {

@@ -1,4 +1,4 @@
-import { isAnnexFrameUrl } from "./annex-frame.ts";
+import { isPageServerFrameUrl } from "./page-server-frame.ts";
 import type { QuitFrame } from "./quit-barrier.ts";
 
 interface DesktopFrame {
@@ -51,25 +51,25 @@ const NOTIFY_QUIT = `
 
 const RESTORE_PAGE = `window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))`;
 
-export function extensionFrameId(frame: DesktopFrame, annexUrl: string | undefined): string | undefined {
-    if (annexUrl === undefined) return undefined;
+export function extensionFrameId(frame: DesktopFrame, pageServerUrl: string | undefined): string | undefined {
+    if (pageServerUrl === undefined) return undefined;
     try {
         if (frame.detached) return undefined;
         const path = new URL(frame.url).pathname;
-        if (!path.startsWith("/x/") || !isAnnexFrameUrl(frame.url, annexUrl, path)) return undefined;
+        if (!path.startsWith("/x/") || !isPageServerFrameUrl(frame.url, pageServerUrl, path)) return undefined;
         return `${frame.processId}:${frame.routingId}`;
     } catch {
         return undefined;
     }
 }
 
-export function requestFrameOwner(frame: DesktopFrame | null | undefined, annexUrl: string | undefined): string | null | undefined {
+export function requestFrameOwner(frame: DesktopFrame | null | undefined, pageServerUrl: string | undefined): string | null | undefined {
     if (frame == null) return undefined;
     try {
         let current: DesktopFrame | null = frame;
         while (current !== null) {
             if (current.detached) return undefined;
-            const owner = extensionFrameId(current, annexUrl);
+            const owner = extensionFrameId(current, pageServerUrl);
             if (owner !== undefined) return owner;
             current = current.parent;
         }
@@ -79,12 +79,12 @@ export function requestFrameOwner(frame: DesktopFrame | null | undefined, annexU
     }
 }
 
-export function quitFrames(contents: DesktopContents, annexUrl: string | undefined): readonly QuitFrame[] {
+export function quitFrames(contents: DesktopContents, pageServerUrl: string | undefined): readonly QuitFrame[] {
     if (contents.isDestroyed()) return [];
     const frames: QuitFrame[] = [];
     try {
         for (const frame of contents.mainFrame.framesInSubtree) {
-            const id = extensionFrameId(frame, annexUrl);
+            const id = extensionFrameId(frame, pageServerUrl);
             if (id === undefined) continue;
             frames.push({ id, notify: async () => { await frame.executeJavaScript(NOTIFY_QUIT); } });
         }
@@ -94,11 +94,11 @@ export function quitFrames(contents: DesktopContents, annexUrl: string | undefin
     return frames;
 }
 
-export function restoreQuitFrames(contents: DesktopContents, annexUrl: string | undefined): void {
+export function restoreQuitFrames(contents: DesktopContents, pageServerUrl: string | undefined): void {
     if (contents.isDestroyed()) return;
     try {
         for (const frame of contents.mainFrame.framesInSubtree) {
-            if (extensionFrameId(frame, annexUrl) === undefined) continue;
+            if (extensionFrameId(frame, pageServerUrl) === undefined) continue;
             void frame.executeJavaScript(RESTORE_PAGE).catch(() => {});
         }
     } catch {

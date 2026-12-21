@@ -8,7 +8,7 @@ import { buildWithDiagnostics } from "../src/release/build-diagnostics.ts";
 import { releaseBuildId } from "../src/release/build-id.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
-const WEB_SOURCE_DIR = join(REPO_ROOT, "clients", "annex");
+const WEB_SOURCE_DIR = join(REPO_ROOT, "clients", "page-server");
 const SOURCE_FILES = [
     "index.html",
     "main.tsx",
@@ -23,8 +23,8 @@ const SOURCE_FILES = [
     "sessions-table.ts",
     "styles.css",
 ] as const;
-// Files outside clients/annex that the page bundles, relative to the repository root.
-const SHARED_FILES = ["src/annex/built-in-pages.ts", "src/sdk/annex-page-open.ts", "clients/shared/theme-tokens.ts"] as const;
+// Files outside clients/page-server that the page bundles, relative to the repository root.
+const SHARED_FILES = ["src/page-server/built-in-pages.ts", "src/sdk/page-open.ts", "clients/shared/theme-tokens.ts"] as const;
 const OUTPUT_FILES = ["index.html", "main.js", "styles.css"] as const;
 const BUILD_ID_FILE = "build-id";
 

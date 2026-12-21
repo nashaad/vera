@@ -57,8 +57,8 @@ try {
     await trial.waitForHost();
     await settle(1_000);
     const base = await sample(app, "launch-fresh");
-    const annex = await page.evaluate(async () => await window.veraDesktop.readAnnexPages());
-    console.log(`annex pages: ${JSON.stringify(annex).slice(0, 300)}`);
+    const pageServer = await page.evaluate(async () => await window.veraDesktop.readServedPages());
+    console.log(`page server pages: ${JSON.stringify(pageServer).slice(0, 300)}`);
     const url = `http://127.0.0.1:${pages.address().port}/panel.html`;
     console.log(`Panel over ${url}`);
 

@@ -1,8 +1,8 @@
 import { parseDue } from "../../packages/arc/src/due.ts";
 import { runAssessment, type HealthReport, type SavedHealth } from "../../packages/arc/src/index.ts";
 import type { ArcHostClient } from "../../src/host/arc-client.ts";
-import { NOTE_LIMIT } from "../../src/annex/note-limit.ts";
-import { readNotes, type NoteRead } from "../../src/annex/read-note.ts";
+import { NOTE_LIMIT } from "../../src/page-server/note-limit.ts";
+import { readNotes, type NoteRead } from "../../src/page-server/read-note.ts";
 import { localTime, renderSavedReport } from "./arc-health-report.ts";
 import { checkExtraPositionals, parseFlags } from "./arc-flags.ts";
 import { plainField } from "./arc-format.ts";

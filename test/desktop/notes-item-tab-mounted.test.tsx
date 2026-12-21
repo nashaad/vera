@@ -20,7 +20,7 @@ const registry: RegistrySnapshot = {
     containers: [{ id: kind, title: "Notes", icon: "page", location: "rightPane", maxTabs: 3 }],
     views: [{ id: kind, title: "Notes", container: kind }],
 };
-const annex = { ok: true as const, url: "http://127.0.0.1:8090/", pages: [
+const pageServer = { ok: true as const, url: "http://127.0.0.1:8090/", pages: [
     { path, label: "Notes", extensionId: "vera.notes", pageId: "notes" },
 ] };
 
@@ -35,7 +35,7 @@ async function fixture(run: (options: { router: () => Router; container: HTMLEle
     const previousAct = Object.getOwnPropertyDescriptor(globalThis, "IS_REACT_ACT_ENVIRONMENT");
     Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, writable: true, value: true });
     Object.defineProperty(window, "veraDesktop", { configurable: true, value: {
-        verifyAnnexFrame: async () => ({ identity: "notes", generation: 1, documentGeneration: 1 }),
+        verifyPageServerFrame: async () => ({ identity: "notes", generation: 1, documentGeneration: 1 }),
     } });
     const container = document.createElement("div");
     const center = document.createElement("div");
@@ -53,7 +53,7 @@ async function fixture(run: (options: { router: () => Router; container: HTMLEle
     function Content() {
         router = useRouter();
         const api = { layout: resolveLayout(router.workbench.layout, registry), dispatch: router.dispatchLayout, run: () => {}, hidden: new Set(), openMenu: () => {} } as WorkbenchApi;
-        return <WorkbenchContext.Provider value={api}><PageLinksProvider annex={annex}><DragProvider>
+        return <WorkbenchContext.Provider value={api}><PageLinksProvider pageServer={pageServer}><DragProvider>
             <LiveContent root={container} center={center} rightPane={right} rightVisible platform="darwin" />
         </DragProvider></PageLinksProvider></WorkbenchContext.Provider>;
     }

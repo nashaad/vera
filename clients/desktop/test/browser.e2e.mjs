@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 
 import { configureFauxHome, until } from "./faux-home.mjs";
-import { MODIFIER, press, startTrial, waitForAnnexPages } from "./trial.mjs";
+import { MODIFIER, press, startTrial, waitForServedPages } from "./trial.mjs";
 
 const provider = createServer((request, response) => {
     request.resume();
@@ -11,19 +11,19 @@ const provider = createServer((request, response) => {
 
 const site = createServer((request, response) => {
     if (request.url === "/redirect") {
-        response.writeHead(302, { location: `http://localhost:${annexPort}/usage?from=redirect` });
+        response.writeHead(302, { location: `http://localhost:${pageServerPort}/usage?from=redirect` });
         response.end();
         return;
     }
     if (request.url === "/embed") {
         response.writeHead(200, { "content-type": "text/html" });
-        response.end(`<iframe src="http://[::1]:${annexPort}/runs"></iframe>`);
+        response.end(`<iframe src="http://[::1]:${pageServerPort}/runs"></iframe>`);
         return;
     }
     response.writeHead(200, { "content-type": "text/html" });
-    response.end(`<title>Allowed website</title><a href="/redirect">redirect</a><a id="annex-link" href="http://localhost:${annexPort}/usage">annex</a><button id="annex-popup" onclick="window.open('http://localhost:${annexPort}/runs')">popup</button>`);
+    response.end(`<title>Allowed website</title><a href="/redirect">redirect</a><a id="page-server-link" href="http://localhost:${pageServerPort}/usage">page server</a><button id="page-server-popup" onclick="window.open('http://localhost:${pageServerPort}/runs')">popup</button>`);
 });
-let annexPort;
+let pageServerPort;
 
 const trial = startTrial();
 let failed = false;
@@ -65,31 +65,31 @@ try {
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: 45_000 });
     await trial.waitForHost();
     let discovered;
-    await until("annex available for the trial", async () => {
-        discovered = await page.evaluate(() => window.veraDesktop.readAnnexPages());
+    await until("page server available for the trial", async () => {
+        discovered = await page.evaluate(() => window.veraDesktop.readServedPages());
         return discovered.ok;
     });
     await app.evaluate(({ ipcMain }) => {
-        const handler = ipcMain._invokeHandlers.get("vera:annex-pages");
-        if (handler === undefined) throw new Error("The annex page handler is not registered.");
+        const handler = ipcMain._invokeHandlers.get("vera:served-pages");
+        if (handler === undefined) throw new Error("The page server page handler is not registered.");
         const waiting = [];
         let released = false;
-        ipcMain.removeHandler("vera:annex-pages");
-        ipcMain.handle("vera:annex-pages", async (event) => {
+        ipcMain.removeHandler("vera:served-pages");
+        ipcMain.handle("vera:served-pages", async (event) => {
             const answer = await handler(event);
             if (released) return answer;
             return new Promise((resolve) => waiting.push(() => resolve(answer)));
         });
-        globalThis.pendingAnnexReads = () => waiting.length;
-        globalThis.holdAnnexReads = () => { released = false; };
-        globalThis.releaseAnnexReads = () => {
+        globalThis.pendingPageServerReads = () => waiting.length;
+        globalThis.holdPageServerReads = () => { released = false; };
+        globalThis.releasePageServerReads = () => {
             released = true;
             for (const resolve of waiting.splice(0)) resolve();
         };
     });
     await page.reload();
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: 45_000 });
-    await until("annex read held", async () => await app.evaluate(() => globalThis.pendingAnnexReads() > 0));
+    await until("page server read held", async () => await app.evaluate(() => globalThis.pendingPageServerReads() > 0));
 
     const pane = page.locator('[data-location="rightPane"]');
     const earlyUsageUrl = new URL("/usage?attempt=early", discovered.url).href;
@@ -107,27 +107,27 @@ try {
     await page.waitForTimeout(250);
     const earlyState = await page.evaluate(() => window.veraDesktop.browser("state"));
     if (earlyState.tabs.length !== 0) throw new Error("An unknown-origin loopback address created a native Browser tab.");
-    await app.evaluate(() => globalThis.releaseAnnexReads());
-    await waitForAnnexPages(page, app);
-    if ((await page.evaluate(() => window.veraDesktop.browser("state"))).tabs.length !== 0) throw new Error("An early loopback address opened after the annex was read.");
-    if (await page.locator('.live-content-layer [data-placement="rightPane"] iframe:visible').count() !== 0) throw new Error("An early annex address opened without being retried.");
+    await app.evaluate(() => globalThis.releasePageServerReads());
+    await waitForServedPages(page, app);
+    if ((await page.evaluate(() => window.veraDesktop.browser("state"))).tabs.length !== 0) throw new Error("An early loopback address opened after the page server was read.");
+    if (await page.locator('.live-content-layer [data-placement="rightPane"] iframe:visible').count() !== 0) throw new Error("An early page server address opened without being retried.");
     await openNative(earlyUsageUrl, page, app);
     await page.locator('.live-content-layer [data-placement="rightPane"] iframe[title="Usage"]:visible').waitFor({ timeout: 15_000 });
     const retriedUrl = await page.locator('.live-content-layer [data-placement="rightPane"] iframe[title="Usage"]:visible').getAttribute("src");
-    if (!retriedUrl?.includes("attempt=early")) throw new Error(`The retried annex address loaded ${retriedUrl}.`);
+    if (!retriedUrl?.includes("attempt=early")) throw new Error(`The retried page server address loaded ${retriedUrl}.`);
 
-    await app.evaluate(() => globalThis.holdAnnexReads());
+    await app.evaluate(() => globalThis.holdPageServerReads());
     await page.evaluate(() => window.veraDesktop.reconnect());
-    await until("annex read held after reconnect", async () => await app.evaluate(() => globalThis.pendingAnnexReads() > 0));
+    await until("page server read held after reconnect", async () => await app.evaluate(() => globalThis.pendingPageServerReads() > 0));
     await openPalette(page, app, "Artifacts");
-    await until("old annex command removed after reconnect", async () => await page.locator('[data-command="page.extension.%2Fx%2Fvera.artifacts%2Fartifacts"]').count() === 0);
+    await until("old page server command removed after reconnect", async () => await page.locator('[data-command="page.extension.%2Fx%2Fvera.artifacts%2Fartifacts"]').count() === 0);
     await page.keyboard.press("Escape");
     await openNative(earlyUsageUrl, page, app);
     await openNative(siteUrl, page, app);
-    if ((await page.evaluate(() => window.veraDesktop.browser("state"))).tabs.length !== 0) throw new Error("A loopback address opened while the annex was being rediscovered.");
-    if (await page.locator('.live-content-layer [data-placement="rightPane"] iframe[title="Usage"]:visible').count() !== 0) throw new Error("The stale annex page opened during reconnect.");
-    await app.evaluate(() => globalThis.releaseAnnexReads());
-    await waitForAnnexPages(page, app);
+    if ((await page.evaluate(() => window.veraDesktop.browser("state"))).tabs.length !== 0) throw new Error("A loopback address opened while the page server was being rediscovered.");
+    if (await page.locator('.live-content-layer [data-placement="rightPane"] iframe[title="Usage"]:visible').count() !== 0) throw new Error("The stale page server page opened during reconnect.");
+    await app.evaluate(() => globalThis.releasePageServerReads());
+    await waitForServedPages(page, app);
     if ((await page.evaluate(() => window.veraDesktop.browser("state"))).tabs.length !== 0) throw new Error("A reconnect address opened without being retried.");
     await openNative(earlyUsageUrl, page, app);
     await page.locator('.live-content-layer [data-placement="rightPane"] iframe[title="Usage"]:visible').waitFor({ timeout: 15_000 });
@@ -152,12 +152,12 @@ try {
     const usageUrl = await usageFrame.getAttribute("src");
     if (usageUrl === null) throw new Error("The Usage page has no frame URL.");
     const usage = new URL(usageUrl);
-    annexPort = Number(usage.port);
+    pageServerPort = Number(usage.port);
 
     await openPage("Workflow runs", "/runs");
     await openPage("Artifacts", "/x/vera.artifacts/artifacts");
 
-    const directUrl = `http://127.0.0.1:${annexPort}/usage?session=fixture&artifact=example`;
+    const directUrl = `http://127.0.0.1:${pageServerPort}/usage?session=fixture&artifact=example`;
     const browserPane = await openNative(directUrl, page, app);
     await until("typed Vera URL returned to the app page", async () => await page.locator('.live-content-layer [data-placement="rightPane"] iframe:visible').count() === 1);
     const appPageUrl = await page.locator('.live-content-layer [data-placement="rightPane"] iframe:visible').getAttribute("src");
@@ -168,24 +168,24 @@ try {
     const childUrls = async () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children
         .map((child) => child.webContents?.getURL()).filter(Boolean));
     await app.evaluate(({ session }) => {
-        globalThis.blockedAnnexRequests = [];
+        globalThis.blockedPageServerRequests = [];
         globalThis.completedBrowserRequests = [];
         const requests = session.fromPartition("vera-browser").webRequest;
         requests.onErrorOccurred((details) => {
-            if (details.error.includes("BLOCKED")) globalThis.blockedAnnexRequests.push(details.url);
+            if (details.error.includes("BLOCKED")) globalThis.blockedPageServerRequests.push(details.url);
         });
         requests.onCompleted((details) => globalThis.completedBrowserRequests.push(details.url));
     });
-    const wasBlocked = (path) => app.evaluate((_electron, value) => globalThis.blockedAnnexRequests.some((url) => url.includes(value)), path);
+    const wasBlocked = (path) => app.evaluate((_electron, value) => globalThis.blockedPageServerRequests.some((url) => url.includes(value)), path);
     const wasCompleted = (path) => app.evaluate((_electron, value) => globalThis.completedBrowserRequests.some((url) => url.includes(value)), path);
     for (const url of [
-        `http://127.0.0.1:${annexPort}/usage`,
-        `http://localhost:${annexPort}/runs`,
-        `http://[::1]:${annexPort}/usage`,
+        `http://127.0.0.1:${pageServerPort}/usage`,
+        `http://localhost:${pageServerPort}/runs`,
+        `http://[::1]:${pageServerPort}/usage`,
     ]) {
         await openNative(url, page, app);
         await page.waitForTimeout(400);
-        if ((await childUrls()).some((candidate) => candidate.includes(new URL(url).host))) throw new Error(`The native Browser loaded an annex alias: ${url}`);
+        if ((await childUrls()).some((candidate) => candidate.includes(new URL(url).host))) throw new Error(`The native Browser loaded a page server alias: ${url}`);
     }
     await openNative(siteUrl, page, app);
     let siteId;
@@ -195,35 +195,35 @@ try {
     });
     const nativeText = (expression) => app.evaluate(({ webContents }, args) => webContents.fromId(args.id)?.executeJavaScript(args.expression), { id: siteId, expression });
     await until("website document loaded", async () => await nativeText("document.title") === "Allowed website");
-    await nativeText("document.querySelector('#annex-link').click()");
+    await nativeText("document.querySelector('#page-server-link').click()");
     await until("link request blocked", () => wasBlocked("/usage"));
-    if (await wasCompleted("/usage")) throw new Error("A website link completed an annex request.");
+    if (await wasCompleted("/usage")) throw new Error("A website link completed a page server request.");
 
     await openNative(siteUrl, page, app);
     await until("website restored for redirect coverage", async () => app.evaluate(({ BrowserWindow }, port) => BrowserWindow.getAllWindows()[0].contentView.children.some((child) => child.webContents?.getURL().includes(`:${port}/`)), site.address().port), 5_000);
     siteId = await app.evaluate(({ BrowserWindow }, port) => BrowserWindow.getAllWindows()[0].contentView.children.find((child) => child.webContents?.getURL().includes(`:${port}/`))?.webContents.id, site.address().port);
     await nativeText("location.href = '/redirect'");
     await until("redirect request blocked", () => wasBlocked("/usage?from=redirect"));
-    if (await wasCompleted("/usage?from=redirect")) throw new Error("A redirected annex request completed.");
+    if (await wasCompleted("/usage?from=redirect")) throw new Error("A redirected page server request completed.");
 
     await openNative(siteUrl, page, app);
     await until("website restored for popup coverage", async () => app.evaluate(({ BrowserWindow }, port) => BrowserWindow.getAllWindows()[0].contentView.children.some((child) => child.webContents?.getURL().includes(`:${port}/`)), site.address().port));
     siteId = await app.evaluate(({ BrowserWindow }, port) => BrowserWindow.getAllWindows()[0].contentView.children.find((child) => child.webContents?.getURL().includes(`:${port}/`))?.webContents.id, site.address().port);
-    await nativeText("document.querySelector('#annex-popup').click()");
+    await nativeText("document.querySelector('#page-server-popup').click()");
     await until("popup request blocked", () => wasBlocked("/runs"));
     await until("popup tab reconciled", async () => await pane.locator('[role="tab"][data-container="core.browser"]').count() === 2);
-    if (await wasCompleted("/runs")) throw new Error("A popup completed an annex request.");
+    if (await wasCompleted("/runs")) throw new Error("A popup completed a page server request.");
 
     await openNative(siteUrl, page, app);
     await until("website restored for embedded coverage", async () => app.evaluate(({ BrowserWindow }, port) => BrowserWindow.getAllWindows()[0].contentView.children.some((child) => child.webContents?.getURL().includes(`:${port}/`)), site.address().port));
     siteId = await app.evaluate(({ BrowserWindow }, port) => BrowserWindow.getAllWindows()[0].contentView.children.find((child) => child.webContents?.getURL().includes(`:${port}/`))?.webContents.id, site.address().port);
-    await app.evaluate(() => { globalThis.blockedAnnexRequests = []; });
+    await app.evaluate(() => { globalThis.blockedPageServerRequests = []; });
     await nativeText("location.href = '/embed'");
     await until("embedded site document", async () => await nativeText("document.querySelector('iframe') !== null").catch(() => false));
     await until("embedded request blocked", () => wasBlocked("/runs"));
-    if (await wasCompleted("/runs")) throw new Error("An embedded annex request completed.");
+    if (await wasCompleted("/runs")) throw new Error("An embedded page server request completed.");
     const history = await page.evaluate(() => JSON.parse(localStorage.getItem("vera.desktop.browser-history") ?? "[]"));
-    if (history.some((entry) => new URL(entry.url).port === String(annexPort))) throw new Error("A blocked annex request entered Browser history.");
+    if (history.some((entry) => new URL(entry.url).port === String(pageServerPort))) throw new Error("A blocked page server request entered Browser history.");
 
     const palette = await openPalette(page, app, "Usage");
     for (const label of ["Usage", "Workflow runs", "Artifacts"]) {

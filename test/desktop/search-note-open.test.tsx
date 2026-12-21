@@ -20,7 +20,7 @@ const registry: RegistrySnapshot = {
     containers: [{ id: kind, title: "Notes", icon: "page", location: "rightPane", maxTabs: 3 }],
     views: [{ id: kind, title: "Notes", container: kind }],
 };
-const annex = { ok: true as const, url: "http://127.0.0.1:8090/", pages: [{ path, label: "Notes", pane: true }] };
+const pageServer = { ok: true as const, url: "http://127.0.0.1:8090/", pages: [{ path, label: "Notes", pane: true }] };
 
 type SearchOpen = ReturnType<typeof useSearchOpen>;
 
@@ -45,7 +45,7 @@ async function fixture(run: (api: { open: SearchOpen; router: () => Router; refu
             layout: resolveLayout(router.workbench.layout, registry), dispatch: router.dispatchLayout,
             run: () => {}, hidden: new Set(), openMenu: () => {}, centerPage: path,
         };
-        return <WorkbenchContext.Provider value={api}><PageLinksProvider annex={annex}><Capture /></PageLinksProvider></WorkbenchContext.Provider>;
+        return <WorkbenchContext.Provider value={api}><PageLinksProvider pageServer={pageServer}><Capture /></PageLinksProvider></WorkbenchContext.Provider>;
     }
     function Capture() {
         open = useSearchOpen();

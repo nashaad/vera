@@ -51,7 +51,7 @@ socketAndLoopbackTest("a killed worker reconnects once, records its failed turn,
                 providers: { stub: { protocol: "openai-chat", base_url: `http://127.0.0.1:${stub.port}/v1`, credential: "none" } },
             },
         });
-        if (host.annexPid !== undefined) pids.add(host.annexPid);
+        if (host.pageServerPid !== undefined) pids.add(host.pageServerPid);
         const socket = host.server.socketPath;
         const first = await createAgentThroughHost(socket, home);
         const second = await createAgentThroughHost(socket, home);

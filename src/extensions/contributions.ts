@@ -36,7 +36,7 @@ export interface SidecarContribution {
     readonly restart: boolean;
 }
 
-/** A page the annex serves. `server` and `browser` are relative module paths. `pane` gives the page its own pane in a window. */
+/** A page the page server serves. `server` and `browser` are relative module paths. `pane` gives the page its own pane in a window. */
 export interface PageContribution {
     readonly id: string;
     readonly label: string;

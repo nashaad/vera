@@ -7,12 +7,12 @@ import { NotesApi, NotesApiError, NotesRequestError } from "../../../extensions/
 import { activatePage } from "../../../extensions/notes/page-server.ts";
 import { openNotes } from "../../../extensions/notes/runtime.ts";
 import { NotesRefusal } from "../../../extensions/notes/store/refusal.ts";
-import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 import { fakeNotesHost } from "./notes-process-fake.ts";
 
 test("@core Notes routes classify real store refusals across the page boundary", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-refusal-"));
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     const signal = AbortSignal.timeout(30_000);
     let stopRuntime: (() => void) | undefined;
     let stopHost: (() => void) | undefined;
@@ -34,7 +34,7 @@ test("@core Notes routes classify real store refusals across the page boundary",
         stopHost = () => host.dispose();
         stopPage = activatePage({
             storage: { profile: root, machine: root },
-            route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+            route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler),
             host,
         } as never);
         await check("head", { id: 42 }, 400, "invalid id");
@@ -63,7 +63,7 @@ test("@core Notes routes classify real store refusals across the page boundary",
         expect(failedBody.status).toBe(500);
         expect(await failedBody.json()).toEqual({ error: "body stream failed" });
 
-        const external = { signal, origin: { kind: "annex-page-server" } as const, caller: "acme.editor" };
+        const external = { signal, origin: { kind: "page-module" } as const, caller: "acme.editor" };
         try {
             await runtime.handle("rename", { id: "absent", title: "Lost" }, external);
             throw new Error("expected missing note");

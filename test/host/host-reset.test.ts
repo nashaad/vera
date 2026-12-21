@@ -16,17 +16,18 @@ import {
     type ResetSystem,
 } from "../../src/host/reset.ts";
 import { clientLaunchHome, readLaunchVeraHome, type LaunchVeraHome } from "../../src/host/launch-environment.ts";
+import { liveProcessDirectoryIn } from "../../src/live-process.ts";
 import type { HostIdentity, HostStopResult } from "../../src/host/protocol.ts";
 
 const START = "2026-11-01T10:00:00.000Z";
 const START_MS = Date.parse(START);
 const NOW = new Date("2026-11-10T12:00:00.000Z");
 const HOST_PID = 4001;
-const ANNEX_PID = 6001;
+const PAGE_SERVER_PID = 6001;
 const WORKER_PIDS = [5001, 5002, 5003, 5004, 5005, 5006, 5007, 5008, 5009];
 const HOST_COMMAND = "host --vera-role=host";
 const WORKER_COMMAND = "session-worker --vera-role=session-worker";
-const ANNEX_COMMAND = "vera-annex --vera-role=annex --home";
+const PAGE_SERVER_COMMAND = "vera-page-server --vera-role=page-server --home";
 
 interface FakeProcess {
     readonly command: string;
@@ -173,12 +174,12 @@ function socketPathIn(home: string): string {
     return join(home, "runtime", "host.sock");
 }
 
-// The daily-home shape: a host answering on its socket, workers launched with this home, and an annex.
+// The daily-home shape: a host answering on its socket, workers launched with this home, and a page server.
 function addDailyStack(system: FakeResetSystem, home: string, workerPids: readonly number[] = WORKER_PIDS): void {
     system.add(HOST_PID, HOST_COMMAND, { launch: { state: "unset", userHome: dirname(home) } });
     system.hostAnswer = { socketPath: socketPathIn(home), identity: hostIdentity(HOST_PID), answering: true };
     for (const pid of workerPids) system.add(pid, WORKER_COMMAND, { launch: { state: "set", home } });
-    system.add(ANNEX_PID, `${ANNEX_COMMAND} ${home}`, { launch: { state: "unset", userHome: dirname(home) } });
+    system.add(PAGE_SERVER_PID, `${PAGE_SERVER_COMMAND} ${home}`, { launch: { state: "unset", userHome: dirname(home) } });
 }
 
 async function writeWorkerRecords(home: string, pids: readonly number[]): Promise<void> {
@@ -286,7 +287,7 @@ test("@core host reset stops a stuck daily home when the graceful stop never set
 
     expect(code).toBe(0);
     expect(transcript.out.join("")).toContain("The host did not stop within 0 s. Falling back to SIGTERM and SIGKILL.");
-    const allPids = [HOST_PID, ANNEX_PID, ...WORKER_PIDS].sort((a, b) => a - b);
+    const allPids = [HOST_PID, PAGE_SERVER_PID, ...WORKER_PIDS].sort((a, b) => a - b);
     expect(system.signals.map((entry) => entry.pid).sort((a, b) => a - b)).toEqual(allPids);
     expect(system.signals.every((entry) => entry.signal === "SIGTERM")).toBe(true);
     expect(await backupDirs(home)).toHaveLength(1);
@@ -465,7 +466,7 @@ test("a reused pid is not signalled when its start time changes after discovery"
     const { home } = await setupRoots();
     const system = new FakeResetSystem();
     system.add(HOST_PID, HOST_COMMAND, { launch: { state: "unset", userHome: dirname(home) } });
-    system.add(ANNEX_PID, `${ANNEX_COMMAND} ${home}`, { launch: { state: "unset", userHome: dirname(home) } });
+    system.add(PAGE_SERVER_PID, `${PAGE_SERVER_COMMAND} ${home}`, { launch: { state: "unset", userHome: dirname(home) } });
     const transcript = newTranscript();
 
     const code = await runHostReset(
@@ -479,7 +480,7 @@ test("a reused pid is not signalled when its start time changes after discovery"
     );
 
     expect(code).toBe(0);
-    expect(system.signalLog()).toEqual([`${ANNEX_PID} SIGTERM`]);
+    expect(system.signalLog()).toEqual([`${PAGE_SERVER_PID} SIGTERM`]);
     expect(transcript.out.join("")).not.toContain(`Stopped host PID ${HOST_PID}`);
 });
 
@@ -533,7 +534,7 @@ test("a host that accepts the graceful stop and exits receives no SIGTERM", asyn
 
     expect(code).toBe(0);
     expect(system.signals.some((entry) => entry.pid === HOST_PID)).toBe(false);
-    expect(system.signalLog()).toEqual(expect.arrayContaining(["5001 SIGTERM", `${ANNEX_PID} SIGTERM`]));
+    expect(system.signalLog()).toEqual(expect.arrayContaining(["5001 SIGTERM", `${PAGE_SERVER_PID} SIGTERM`]));
     expect(transcript.out.join("")).toContain(`Stopped host PID ${HOST_PID}.`);
 });
 
@@ -788,4 +789,26 @@ test("@core reset discovers a recorded source wrapper only in its launch home", 
     expect(await runHostReset({ home, assumeYes: true }, makeDeps(system, transcript))).toBe(0);
     expect(system.signalLog()).toEqual(["8101 SIGTERM"]);
     expect(system.isAlive(8102)).toBe(true);
+});
+
+test("an old annex process and a live annex record are reported as the page server", async () => {
+    const { home } = await setupRoots();
+    const system = new FakeResetSystem();
+    const command = `vera-annex --vera-role=annex --home ${home}`;
+    system.add(6201, command, { launch: { state: "set", home } });
+    expect(veraRoleOf(command)).toBe("page_server");
+    const liveDirectory = liveProcessDirectoryIn(home);
+    await mkdir(liveDirectory, { recursive: true });
+    await writeFile(join(liveDirectory, "6202.json"), JSON.stringify({
+        schema_version: 1,
+        pid: 6202,
+        kind: "annex",
+        started_at: START,
+        runtime_dir: join(home, "runtime"),
+    }));
+    const discovery = await discoverResetProcesses(system, { home });
+    expect(discovery.candidates.map((candidate) => [candidate.pid, candidate.role])).toEqual([[6201, "page_server"]]);
+    expect(discovery.records).toEqual([
+        expect.objectContaining({ pid: 6202, source: "page server record" }),
+    ]);
 });

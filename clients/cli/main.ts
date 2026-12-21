@@ -155,7 +155,7 @@ import { renderCliHelp, renderCliUsage, renderCommandHelp, renderHelpRedirect } 
 import { runRulesCli } from "./rules.ts";
 import { runScheduleCli } from "./schedule.ts";
 import { runArcCli } from "./arc.ts";
-import type { NoteRead } from "../../src/annex/read-note.ts";
+import type { NoteRead } from "../../src/page-server/read-note.ts";
 import {
     runSessionCommand,
     sessionCommandDependencies,
@@ -1582,7 +1582,7 @@ async function arcClientOnResidentHost(onStoreRecreated: (() => void) | undefine
 
 async function readNoteOnResidentHost(id: string, launch: CliHostLaunch): Promise<NoteRead> {
     const { findOrStartResidentHost } = await import("../host/launch.ts");
-    const { readNote } = await import("../../src/annex/read-note.ts");
+    const { readNote } = await import("../../src/page-server/read-note.ts");
     const host = await findOrStartResidentHost(launch);
     return readNote(host.socket_path, id);
 }
@@ -2650,7 +2650,7 @@ if (import.meta.main) {
 interface BootCliDependencies {
     readonly input?: NodeJS.ReadableStream;
     readonly findOrStartHost?: typeof import("../host/launch.ts").findOrStartResidentHost;
-    readonly readAnnexUrl?: typeof import("../../src/annex/host-client.ts").readAnnexUrlThroughHost;
+    readonly readPageServerUrl?: typeof import("../../src/page-server/host-client.ts").readPageServerUrlThroughHost;
 }
 
 // Runs the startup check and starts the host. A GUI runs 'vera boot --json' first and draws the box from its lines.
@@ -2693,12 +2693,12 @@ export async function runBoot(
                 : { full: true, render: (checks) => { output.write(renderBootBox(checks)); } },
         });
         if (json) {
-            // A GUI outside the Linux side of WSL cannot open the socket, but can reach the annex over localhost.
-            const readAnnexUrl = dependencies.readAnnexUrl ?? (await import("../../src/annex/host-client.ts")).readAnnexUrlThroughHost;
-            const annex = await readAnnexUrl(host.socket_path).catch(() => undefined);
+            // A GUI outside the Linux side of WSL cannot open the socket, but can reach the page server over localhost.
+            const readPageServerUrl = dependencies.readPageServerUrl ?? (await import("../../src/page-server/host-client.ts")).readPageServerUrlThroughHost;
+            const pageServer = await readPageServerUrl(host.socket_path).catch(() => undefined);
             line({
                 type: "ready", pid: host.pid, socket_path: host.socket_path, build_id: host.build_id ?? null,
-                annex_url: annex !== undefined && "url" in annex ? annex.url : null,
+                page_server_url: pageServer !== undefined && "url" in pageServer ? pageServer.url : null,
             });
         }
         return 0;

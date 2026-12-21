@@ -116,13 +116,13 @@ async function checkScheduleReconnect(processWorker: boolean, readInbox: boolean
             : { offset: 0, unread: 1, requests: 2, secondTurn: true });
     } finally {
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.close();
         try {
             if (workerPid !== undefined) expect(() => process.kill(workerPid!, 0)).toThrow();
             for (const pid of workerPids) expect(() => process.kill(pid, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }

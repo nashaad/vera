@@ -41,11 +41,11 @@ if (build.status !== 0) {
     process.exit(build.status ?? 1);
 }
 
-// The browser script needs the annex page; a built one is left as it is.
+// The browser script needs the built page files; ones already there are left as they are.
 if (!existsSync(join(root, "dist", "release", "annex", "index.html"))) {
     const pack = spawnSync("bun", ["run", "pack:web"], { cwd: root, stdio: "inherit" });
     if (pack.status !== 0) {
-        console.error("Annex build failed; no e2e script was run.");
+        console.error("Page files build failed; no e2e script was run.");
         process.exit(pack.status ?? 1);
     }
 }

@@ -28,7 +28,8 @@ and keeps it; it never uses 8372, even when 8372 is saved for it. Chrome and
 Firefox also reach the page at `http://vera.localhost:<port>/`; Safari needs
 `127.0.0.1` or `localhost`. If something else holds a home's port when the
 host starts, the helper uses a free port until the next host start, then asks
-for its own port again. The port is saved in `runtime/annex.json` in the Vera
+for its own port again. The port is saved in `runtime/page-server.json` in the
+Vera
 home; to change it, edit that file while the host is stopped.
 
 ## Check subscription limits
@@ -145,8 +146,9 @@ when the window includes any estimate.
 
 ## If the page does not open
 
-If the local helper, called the annex, is unavailable, `/usage` reports that
-and asks you to restart the host. It does not start a replacement helper.
+If the local web server that serves `/usage` is unavailable, `/usage` reports
+that
+and asks you to restart the host. It does not start a replacement server.
 
 If the TUI itself says disconnected, use the
 [host recovery instructions](troubleshooting.md#the-client-lost-its-host).

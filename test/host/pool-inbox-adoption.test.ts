@@ -18,7 +18,7 @@ import { startScheduleWakeProvider } from "../support/schedule-wake-provider.ts"
 interface PoolInfo {
     readonly pid: number;
     readonly workers: readonly number[];
-    readonly annexPid?: number;
+    readonly pageServerPid?: number;
     readonly socket: string;
 }
 
@@ -47,7 +47,7 @@ socketTest("an entry due while the host is gone wakes the adopted session once",
         await waitFor(() => existsSync(join(home, "ready.json")) || child.exitCode !== null, "pool startup");
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) {
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) {
             const startedAt = processStartedAt(pid);
             const command = processCommandLine(pid);
             if (startedAt === undefined || command === undefined) throw new Error(`Could not inspect process ${pid}`);
@@ -85,7 +85,7 @@ socketTest("an entry due while the host is gone wakes the adopted session once",
         expect(stub.requests).toBe(2);
     } finally {
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
         await child.exited;
@@ -98,7 +98,7 @@ socketTest("an entry due while the host is gone wakes the adopted session once",
             }
             await waitFor(() => !alive(pid), `process ${pid} exit`);
         }
-        if (annexPid !== undefined) await waitFor(() => !alive(annexPid), "replacement annex exit");
+        if (pageServerPid !== undefined) await waitFor(() => !alive(pageServerPid), "replacement page server exit");
         stub.close();
         await stderr;
         await rm(home, { recursive: true, force: true });

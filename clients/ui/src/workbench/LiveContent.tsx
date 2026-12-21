@@ -338,7 +338,7 @@ function SessionContent({ tab, primary, center, visible }: { readonly tab: PaneT
 }
 
 function PageContent({ tab, center, visible }: { readonly tab: PaneTab; readonly center: boolean; readonly visible: boolean }) {
-    const { annex } = usePageLinks();
+    const { pageServer } = usePageLinks();
     const workbench = useRouter().workbench;
     const route = currentRoute(workbench.router);
     const stored = usePageTabPath(tab.id);
@@ -346,7 +346,7 @@ function PageContent({ tab, center, visible }: { readonly tab: PaneTab; readonly
     const initial = center && workbench.layout.panes.center.active === tab.id && route.kind === "extension" ? route.path : undefined;
     const kindPath = pagePathOfKind(tab.container);
     const shown = stored ?? initial ?? kindPath;
-    const page = shown === undefined ? undefined : pageAt(shown, annex?.pages ?? []);
+    const page = shown === undefined ? undefined : pageAt(shown, pageServer?.pages ?? []);
     const path = kindPath ?? page?.path ?? shown?.replace(/[?#].*$/, "");
     const generic = tab.container === GENERIC_PAGE_KIND;
     const title = shown === undefined ? undefined : page?.label ?? (generic ? shown : undefined);
@@ -366,7 +366,7 @@ function PageContent({ tab, center, visible }: { readonly tab: PaneTab; readonly
     useEffect(() => {
         if (!visible || path === undefined || tab.item === undefined) return;
         const target = itemRoute(tab.item.type, tab.item.id);
-        if (target?.kind !== "annexItem" || target.path !== path) return;
+        if (target?.kind !== "pageServerItem" || target.path !== path) return;
         return keepPageShowing(path, target.query, tab.id);
     }, [visible, path, tab.id, tab.item?.type, tab.item?.id]);
     useEffect(() => {

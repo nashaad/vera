@@ -50,7 +50,7 @@
     "packages/code-editor",
     "test/dom.ts",
     "test/desktop",
-    "test/annex/syntax-palette.test.ts",
+    "test/page-server/syntax-palette.test.ts",
     "test/extensions/notes/syntax-colors.test.ts",
     "test/extensions/notes/highlighting-store.test.ts",
     "test/extensions/notes/conflict-boundary-store.test.ts",

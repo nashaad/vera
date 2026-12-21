@@ -85,7 +85,7 @@ test.each(["async_subagent", "subagent"] as const)("@core %s uses its host-known
             remoteExtensions: remoteExtensions(peer, workerCatalog),
             timed: async (_phase, run) => await run(),
             createServices: () => ({ models: {}, inboxDelivery: delivery }),
-            turnsHeld: () => false, inboxActorForSession: () => null, annexUrl: () => undefined,
+            turnsHeld: () => false, inboxActorForSession: () => null, pageServerUrl: () => undefined,
             forgetRestartRecords: () => {}, recentScheduleRuns: () => [], onWorkChanged: () => () => {},
         });
         worker.startStorage();

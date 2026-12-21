@@ -7,7 +7,7 @@ import { createHomeClient } from "../../../clients/tui/home-client.ts";
 import type { TuiDependencies } from "../../../clients/tui/main.ts";
 import { sessionPickerLists } from "../../../clients/tui/settings-picker.ts";
 import { saveTuiRecentSessionId } from "../../../clients/tui/theme-preference.ts";
-import { readAnnexUrlThroughHost } from "../../../src/annex/host-client.ts";
+import { readPageServerUrlThroughHost } from "../../../src/page-server/host-client.ts";
 import { loadVeraConfig } from "../../../src/config.ts";
 import { closeAgentThroughHost } from "../../../src/host/agent-close-client.ts";
 import {
@@ -166,16 +166,16 @@ export function createLockedJourney(options: LockedJourneyOptions): LockedJourne
 
 async function closeHost(host: ResidentHost | undefined): Promise<void> {
     if (host === undefined) return;
-    const annexPid = host.annexPid;
+    const pageServerPid = host.pageServerPid;
     await host.close();
-    if (annexPid === undefined) return;
+    if (pageServerPid === undefined) return;
     try {
-        process.kill(annexPid, 0);
+        process.kill(pageServerPid, 0);
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ESRCH") return;
         throw error;
     }
-    throw new Error(`Annex process ${annexPid} is still running`);
+    throw new Error(`Page server process ${pageServerPid} is still running`);
 }
 
 function hideProviderKeys(): ReadonlyMap<string, string> {
@@ -244,7 +244,7 @@ async function tuiDependencies(
             hostPid: identity.pid,
             hostStartedAt: identity.started_at,
         },
-        openUsagePage: () => readAnnexUrlThroughHost(socketPath),
+        openUsagePage: () => readPageServerUrlThroughHost(socketPath),
     };
 }
 

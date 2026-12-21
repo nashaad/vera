@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { configuredProviders } from "../../src/providers/registry.ts";
 import type { SubscriptionLimits } from "../../src/providers/subscription-limits.ts";
 import {
-    readAnnexSubscriptionLimits,
+    readPageServerSubscriptionLimits,
     SubscriptionLimitsPoller,
     subscriptionLimitsText,
 } from "../../clients/tui/subscription-limits.ts";
@@ -102,7 +102,7 @@ test("a reset triggers refresh and hides the expired window while it is pending"
     }
 });
 
-test("the annex reader validates numeric facts and hides unavailable responses", async () => {
+test("the page server reader validates numeric facts and hides unavailable responses", async () => {
     const facts = limits();
     let payload: unknown = { limits: facts };
     let status = 200;
@@ -112,19 +112,19 @@ test("the annex reader validates numeric facts and hides unavailable responses",
     } });
     try {
         const url = async () => ({ url: server.url.href });
-        expect(await readAnnexSubscriptionLimits(url, new AbortController().signal)).toEqual(facts);
+        expect(await readPageServerSubscriptionLimits(url, new AbortController().signal)).toEqual(facts);
         payload = { limits: [{ provider, fetchedAt: 1, windows: [
             { windowMinutes: 300, usedPercent: 101, resetsAt: 10 },
         ] }, { provider, fetchedAt: "invalid", windows: [] }] };
-        expect(await readAnnexSubscriptionLimits(url, new AbortController().signal)).toEqual([
+        expect(await readPageServerSubscriptionLimits(url, new AbortController().signal)).toEqual([
             { provider, fetchedAt: 1, windows: [] },
         ]);
         status = 503;
-        expect(await readAnnexSubscriptionLimits(url, new AbortController().signal)).toEqual([]);
-        expect(await readAnnexSubscriptionLimits(async () => ({ unavailable: "offline" }), new AbortController().signal)).toEqual([]);
+        expect(await readPageServerSubscriptionLimits(url, new AbortController().signal)).toEqual([]);
+        expect(await readPageServerSubscriptionLimits(async () => ({ unavailable: "offline" }), new AbortController().signal)).toEqual([]);
         const abort = new AbortController();
         abort.abort();
-        expect(await readAnnexSubscriptionLimits(url, abort.signal)).toEqual([]);
+        expect(await readPageServerSubscriptionLimits(url, abort.signal)).toEqual([]);
     } finally {
         server.stop(true);
     }

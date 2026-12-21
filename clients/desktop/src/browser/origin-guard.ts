@@ -1,6 +1,6 @@
 import { isLoopbackHost } from "../../../ui/src/browser/loopback.ts";
 
-export const BLOCKED_ANNEX_OPEN_ERROR = "Vera pages cannot be opened in the Browser pane.";
+export const BLOCKED_PAGE_SERVER_OPEN_ERROR = "Vera pages cannot be opened in the Browser pane.";
 
 function parsedNetworkUrl(value: string): URL | undefined {
     try {
@@ -12,11 +12,11 @@ function parsedNetworkUrl(value: string): URL | undefined {
 }
 
 export class BrowserOriginGuard {
-    private annex: URL | undefined;
+    private pageServer: URL | undefined;
 
-    setAnnexUrl(value: string | undefined): void {
+    setPageServerUrl(value: string | undefined): void {
         const parsed = value === undefined ? undefined : parsedNetworkUrl(value);
-        this.annex = parsed !== undefined && (parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHost(parsed.hostname)
+        this.pageServer = parsed !== undefined && (parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHost(parsed.hostname)
             ? parsed
             : undefined;
     }
@@ -24,8 +24,8 @@ export class BrowserOriginGuard {
     blocks(value: string): boolean {
         const url = parsedNetworkUrl(value);
         if (url === undefined || !isLoopbackHost(url.hostname)) return false;
-        if (this.annex === undefined) return true;
+        if (this.pageServer === undefined) return true;
         const protocol = url.protocol === "ws:" ? "http:" : url.protocol === "wss:" ? "https:" : url.protocol;
-        return protocol === this.annex.protocol && url.port === this.annex.port;
+        return protocol === this.pageServer.protocol && url.port === this.pageServer.port;
     }
 }

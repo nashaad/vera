@@ -141,10 +141,10 @@ test("budget middleware, turn hooks and titles run once on each owning worker", 
         expect(requests.filter((request) => request.includes(TITLE_PROMPT))).toHaveLength(2);
     } finally {
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
-        const started = [...workers, ...(annexPid === undefined ? [] : [annexPid])];
+        const started = [...workers, ...(pageServerPid === undefined ? [] : [pageServerPid])];
         console.log(JSON.stringify({ stopped: started.filter((pid) => !running(pid)), stillLive: started.filter(running) }));
         expect(started.filter(running)).toEqual([]);
         await rm(home, { recursive: true, force: true });

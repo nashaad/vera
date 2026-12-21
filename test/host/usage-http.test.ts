@@ -12,13 +12,13 @@ import { join, resolve } from "node:path";
 import type { HostLogEntry } from "../../src/host/host-log.ts";
 
 import { packWebAssets } from "../../scripts/pack-web.ts";
-import { packedAnnexRoot } from "../../src/release/layout.ts";
-import { startAnnexServer } from "../../src/annex/server.ts";
+import { packedPageServerRoot } from "../../src/release/layout.ts";
+import { startPageServer } from "../../src/page-server/server.ts";
 import {
     foldUsageReport,
     type UsageReport,
-} from "../../src/annex/usage-report.ts";
-import { readAnnexUrlThroughHost } from "../../src/annex/host-client.ts";
+} from "../../src/page-server/usage-report.ts";
+import { readPageServerUrlThroughHost } from "../../src/page-server/host-client.ts";
 import { startResidentHost } from "../../src/host/runtime.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
 import { writeProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
@@ -102,7 +102,7 @@ test("GET /api/usage?window=7d returns a folded report on loopback", async () =>
         }],
     }, { cacheDir });
     await writeSession(sessionDirectory);
-    const server = await startAnnexServer({
+    const server = await startPageServer({
         sessionDirectory,
         catalogCacheDir: cacheDir,
         webRoot: await packedWebDir(),
@@ -168,7 +168,7 @@ test("GET /api/usage?window=7d returns a folded report on loopback", async () =>
 test("GET /api/usage/lifetime reads exact counters for one session", async () => {
     const sessionDirectory = tempDir("vera-usage-lifetime-http-");
     await writeSession(sessionDirectory);
-    const server = await startAnnexServer({ sessionDirectory });
+    const server = await startPageServer({ sessionDirectory });
     servers.push(server);
 
     const lifetime = await fetch(`${server.url}api/usage/lifetime?session=live`);
@@ -201,15 +201,15 @@ test("GET /api/usage/lifetime reads exact counters for one session", async () =>
 
 test("missing packed assets fail with an explicit path", async () => {
     const sessionDirectory = tempDir("vera-usage-http-missing-");
-    await expect(startAnnexServer({
+    await expect(startPageServer({
         sessionDirectory,
         webRoot: tempDir("vera-usage-http-empty-"),
-    })).rejects.toThrow(/Packed annex asset missing: .*index\.html/);
+    })).rejects.toThrow(/Packed page server asset missing: .*index\.html/);
 });
 
-test("usage server defaults to the packed release annex root", async () => {
-    await packWebAssets(packedAnnexRoot(), { force: true });
-    const server = await startAnnexServer({
+test("usage server defaults to the packed release page server root", async () => {
+    await packWebAssets(packedPageServerRoot(), { force: true });
+    const server = await startPageServer({
         sessionDirectory: tempDir("vera-usage-http-default-"),
     });
     servers.push(server);
@@ -218,7 +218,7 @@ test("usage server defaults to the packed release annex root", async () => {
     expect(await page.text()).toContain("<title>Vera</title>");
 });
 
-test("resident host answers annex_url with a loopback base URL", async () => {
+test("resident host answers page_server_url with a loopback base URL", async () => {
     const root = tempDir("vera-usage-runtime-");
     const host = await startResidentHost({
         config: {
@@ -235,17 +235,17 @@ test("resident host answers annex_url with a loopback base URL", async () => {
         webRoot: await packedWebDir(),
     });
     try {
-        const result = await readAnnexUrlThroughHost(host.server.socketPath);
+        const result = await readPageServerUrlThroughHost(host.server.socketPath);
         if (!("url" in result) || typeof result.url !== "string") {
-            throw new Error(`expected annex url, got ${JSON.stringify(result)}`);
+            throw new Error(`expected page server url, got ${JSON.stringify(result)}`);
         }
         expect(result.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
         expect(result.url.endsWith("/usage")).toBe(false);
         const page = await fetch(new URL("usage", result.url).href);
         expect(page.status).toBe(200);
         expect(await page.text()).toContain("<title>Vera</title>");
-        expect(host.health.annex).toBe("ok");
-        expect(host.annexPid).toBeGreaterThan(0);
+        expect(host.health.page_server).toBe("ok");
+        expect(host.pageServerPid).toBeGreaterThan(0);
     } finally {
         await host.close();
     }
@@ -255,16 +255,16 @@ test("unreadable packed assets fail with an explicit path", async () => {
     const webRoot = await packedWebDir();
     chmodSync(join(webRoot, "index.html"), 0);
     try {
-        await expect(startAnnexServer({
+        await expect(startPageServer({
             sessionDirectory: tempDir("vera-usage-http-unreadable-"),
             webRoot,
-        })).rejects.toThrow(/Packed annex asset (missing|unreadable): .*index\.html/);
+        })).rejects.toThrow(/Packed page server asset (missing|unreadable): .*index\.html/);
     } finally {
         chmodSync(join(webRoot, "index.html"), 0o600);
     }
 });
 
-test("missing packed assets report annex: failed in host health", async () => {
+test("missing packed assets report page server: failed in host health", async () => {
     const root = tempDir("vera-usage-health-");
     const entries: HostLogEntry[] = [];
     const host = await startResidentHost({
@@ -283,35 +283,35 @@ test("missing packed assets report annex: failed in host health", async () => {
         startupLog: (entry) => entries.push(entry),
     });
     try {
-        expect(host.health.annex).toBe("failed");
-        expect(host.health.annexReason).toMatch(/Packed annex asset missing:/);
-        const failed = entries.find((entry) => entry.type === "annex_failed");
+        expect(host.health.page_server).toBe("failed");
+        expect(host.health.pageServerReason).toMatch(/Packed page server asset missing:/);
+        const failed = entries.find((entry) => entry.type === "page_server_failed");
         expect(failed).toMatchObject({
-            type: "annex_failed",
-            health: "annex: failed",
+            type: "page_server_failed",
+            health: "page server: failed",
         });
-        expect(String(failed?.message)).toMatch(/Packed annex asset missing:/);
-        const result = await readAnnexUrlThroughHost(host.server.socketPath);
+        expect(String(failed?.message)).toMatch(/Packed page server asset missing:/);
+        const result = await readPageServerUrlThroughHost(host.server.socketPath);
         if (!("unavailable" in result) || typeof result.unavailable !== "string") {
-            throw new Error(`expected annex unavailable, got ${JSON.stringify(result)}`);
+            throw new Error(`expected page server unavailable, got ${JSON.stringify(result)}`);
         }
-        expect(result.unavailable).toMatch(/Packed annex asset missing:/);
-        expect(result.unavailable).toContain("Restart the host to bring the annex back");
+        expect(result.unavailable).toMatch(/Packed page server asset missing:/);
+        expect(result.unavailable).toContain("Restart the host to open Usage and other pages again.");
     } finally {
         await host.close();
     }
 });
 
-test("packed host serves usage with clients/annex and react hidden", async () => {
+test("packed host serves usage with clients/page-server and react hidden", async () => {
     const webRoot = await packedWebDir();
     const hostRoot = tempDir("vera-usage-hidden-");
     const repoRoot = resolve(import.meta.dir, "../..");
-    const sourceWeb = join(repoRoot, "clients", "annex");
+    const sourceWeb = join(repoRoot, "clients", "page-server");
     const react = join(repoRoot, "node_modules", "react");
     const hiddenWeb = `${sourceWeb}.hidden-${process.pid}`;
     const hiddenReact = `${react}.hidden-${process.pid}`;
     if (!existsSync(sourceWeb)) {
-        throw new Error(`clients/annex is missing at ${sourceWeb}`);
+        throw new Error(`clients/page-server is missing at ${sourceWeb}`);
     }
     if (!existsSync(react)) {
         throw new Error(

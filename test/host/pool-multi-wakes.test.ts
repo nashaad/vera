@@ -143,12 +143,12 @@ async function releaseScan(path: string): Promise<void> {
 }
 
 async function closePool(host: ResidentHost | undefined, probe: PoolProbe, home: string): Promise<void> {
-    const annexPid = host?.annexPid;
+    const pageServerPid = host?.pageServerPid;
     await host?.close();
     probe.restore();
     try {
         for (const pid of probe.allPids) expect(() => process.kill(pid, 0)).toThrow();
-        if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+        if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
     } finally {
         await rm(home, { recursive: true, force: true });
     }

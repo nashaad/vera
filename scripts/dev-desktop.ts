@@ -87,10 +87,10 @@ if (!skipBuild) {
         stdio: "inherit",
     });
     if (built.status !== 0) process.exit(built.status ?? 1);
-    // Without the packed annex page the host reports annex: failed and no extension page opens.
+    // Without the packed page server page the host reports page server: failed and no extension page opens.
     const packed = spawnSync(process.execPath, ["run", "pack:web"], { cwd: root, stdio: "inherit" });
     if (packed.status !== 0) {
-        console.error("The annex page did not build: bun run pack:web");
+        console.error("The page files did not build: bun run pack:web");
         process.exit(packed.status ?? 1);
     }
     const editor = join(root, "dev", "notes-preview");

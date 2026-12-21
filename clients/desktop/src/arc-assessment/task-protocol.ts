@@ -1,4 +1,4 @@
-import { NOTE_LIMIT } from "../../../../src/annex/note-limit.ts";
+import { NOTE_LIMIT } from "../../../../src/page-server/note-limit.ts";
 import type { ArcAssessResult } from "../../../ui/src/protocol/bridge.ts";
 
 // The main process imports only this file from this folder; the rest reads notes and calls the host in the task process.

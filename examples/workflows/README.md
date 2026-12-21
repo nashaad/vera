@@ -81,7 +81,7 @@ their recorded replies, and the answer "make it funny" was read from the run.
 The call that was cut off has no usage recorded, so any charge OpenRouter made
 for it is not in the total.
 
-The same run appears on `/runs` in the annex, and its calls count toward the
+The same run appears on the `/runs` page, and its calls count toward the
 totals on `/usage`.
 
 `--offline` replaces the model with canned replies and needs no key.

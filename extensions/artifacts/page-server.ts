@@ -2,7 +2,7 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 
 import { CONTEXT_ITEM_SIZE_LIMIT } from "../../src/attachments/file-limits.ts";
-import type { VeraAnnexPageApi, VeraMarkdownBlock } from "../../src/sdk/annex-pages.ts";
+import type { VeraPageApi, VeraMarkdownBlock } from "../../src/sdk/pages.ts";
 import {
     ARTIFACT_LIST_LIMIT,
     ARTIFACT_PAGE_SIZE,
@@ -30,7 +30,7 @@ export interface PlacedComment extends ArtifactComment {
     readonly blockIndex: number;
 }
 
-export function activatePage(page: VeraAnnexPageApi): void {
+export function activatePage(page: VeraPageApi): void {
     const root = (): string => page.storage.profile;
     const viewer = viewerName();
     const tabCache = new SessionArtifactTabCache();
@@ -125,7 +125,7 @@ export function activatePage(page: VeraAnnexPageApi): void {
 export type SendResult = "queued" | "not_found" | "failed";
 
 // The comment is saved either way; only the inbox copy can fail.
-async function sendComment(page: VeraAnnexPageApi, ref: ArtifactRef, id: string): Promise<SendResult> {
+async function sendComment(page: VeraPageApi, ref: ArtifactRef, id: string): Promise<SendResult> {
     try {
         const outcome = await page.host.request("send-comment", { session: ref.sessionId, artifact: ref.name, id });
         return outcome === "queued" || outcome === "not_found" ? outcome : "failed";

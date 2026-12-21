@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { requestHistory } from "../browser/history-request.ts";
 import { BROWSER_CONTAINER } from "../browser/open.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
-import { openAnnexPath } from "../pagepane/open.ts";
+import { openPageServerPath } from "../pagepane/open.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { revealContainer } from "../workbench/reveal.ts";
@@ -12,10 +12,10 @@ import { canOpenBrowser, openBrowser, registerOpenBrowser } from "./open-browser
 import { pageCommandsPages, registerPageCommands } from "./page-commands.ts";
 import type { CommandRegistry } from "./registry.ts";
 
-// Registers the available annex pages as commands.
+// Registers the pages this window can open as commands.
 export function PageCommands({ commands }: { readonly commands: CommandRegistry }) {
     const workbench = useWorkbench();
-    const { annex } = usePageLinks();
+    const { pageServer } = usePageLinks();
     const flags = useDesktopFlags();
     const latest = useRef(workbench);
     latest.current = workbench;
@@ -39,7 +39,7 @@ export function PageCommands({ commands }: { readonly commands: CommandRegistry 
     }, [commands]);
 
     useEffect(() => registerPageCommands(commands, {
-        open: (page, path) => openAnnexPath(latest.current, page, path),
-    }, pageCommandsPages(annex?.pages ?? [], flags.discover === "on")), [annex, commands, flags.discover]);
+        open: (page, path) => openPageServerPath(latest.current, page, path),
+    }, pageCommandsPages(pageServer?.pages ?? [], flags.discover === "on")), [pageServer, commands, flags.discover]);
     return null;
 }

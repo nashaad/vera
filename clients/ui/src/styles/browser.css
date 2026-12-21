@@ -180,7 +180,7 @@
     border: 0;
 }
 
-.browser-frame[data-annex-theme-pending] {
+.browser-frame[data-page-server-theme-pending] {
     visibility: hidden;
 }
 

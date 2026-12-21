@@ -17,7 +17,7 @@ import { CRASH_CUT_MESSAGE, SessionStore } from "../../src/store/session-store.t
 interface PoolHostInfo {
     readonly pid: number;
     readonly workerPid: number;
-    readonly annexPid?: number;
+    readonly pageServerPid?: number;
     readonly socket: string;
 }
 
@@ -61,7 +61,7 @@ socketAndLoopbackTest("restart scan repairs a killed worker's turn and queued pr
         expect(info.pid).toBe(child.pid);
         expect(info.workerPid).not.toBe(info.pid);
         rememberProcess(owned, info.workerPid);
-        if (info.annexPid !== undefined) rememberProcess(owned, info.annexPid);
+        if (info.pageServerPid !== undefined) rememberProcess(owned, info.pageServerPid);
         const session = await createAgentThroughHost(info.socket, home);
         const path = join(home, "runtime", "sessions", `${session.id}.jsonl`);
         client = await attachAgent({ socketPath: info.socket, agentId: session.id });
@@ -93,7 +93,7 @@ socketAndLoopbackTest("restart scan repairs a killed worker's turn and queued pr
         const workerIdentity = await requestHostIdentity(inProcessWorkerSocket(home));
         newWorkerPid = workerIdentity!.pid;
         rememberProcess(owned, newWorkerPid);
-        if (host.annexPid !== undefined) rememberProcess(owned, host.annexPid);
+        if (host.pageServerPid !== undefined) rememberProcess(owned, host.pageServerPid);
         client = await attachAgent({ socketPath: host.server.socketPath, agentId: session.id });
         expect(await client.receive()).toMatchObject({
             type: "history", unsentPrompts: [{ content: "Inspect the deck." }, { content: "Check the sails." }],
@@ -110,12 +110,12 @@ socketAndLoopbackTest("restart scan repairs a killed worker's turn and queued pr
     } finally {
         release.resolve();
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
         await child.exited;
         await stderr;
-        for (const pid of [info?.workerPid, info?.annexPid, newWorkerPid, annexPid]) {
+        for (const pid of [info?.workerPid, info?.pageServerPid, newWorkerPid, pageServerPid]) {
             if (pid === undefined) continue;
             if (alive(pid)) stopOwnedProcess(owned, pid);
             await waitFor(() => !alive(pid), `process ${pid} exit`);

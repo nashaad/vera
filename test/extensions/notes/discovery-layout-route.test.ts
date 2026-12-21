@@ -4,15 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activatePage } from "../../../extensions/notes/page-routes.ts";
 import { DEFAULT_DISCOVERY_LAYOUT } from "../../../extensions/notes/discovery-layout-values.ts";
-import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 
 test("the discovery-layout route returns the saved layout, saves a valid one, and refuses the rest", async () => {
     const root = mkdtempSync(join(tmpdir(), "notes-discovery-layout-route-"));
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     try {
         activatePage({
             storage: { profile: root, machine: root },
-            route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+            route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler),
         } as never);
         const route = routes.get("discovery-layout")!;
         const url = new URL("http://localhost/discovery-layout");

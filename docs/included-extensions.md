@@ -204,7 +204,8 @@ JavaScript, such as a wavesurfer.js player, in a sandboxed frame that cannot
 read the page or act for you. An embed uses the available artifact width,
 and its comments appear below it.
 
-Read an artifact in the annex: run `/usage` and pick Artifacts from the `≡`
+Read an artifact on the Artifacts page: run `/usage` and pick Artifacts from the
+`≡`
 menu, or open the link the transcript shows after `artifact_write`. In the
 desktop app the transcript shows a card for the artifact under the tool run, and
 clicking it opens the artifact in the right pane's Artifacts tab. The tab is
@@ -271,8 +272,8 @@ Install it with `/extension install examples/extensions/plan`. Then use
 `/agent plan` to agree a plan before the work starts. Use `/agent default` to
 return to the default definition.
 
-With Artifacts enabled, Plan writes its plan as an artifact you can comment on
-in the annex, instead of keeping it only in the conversation. It works through
+With Artifacts enabled, Plan writes its plan as an artifact you can comment on,
+instead of keeping it only in the conversation. It works through
 the steps you agree to and updates the artifact when the plan changes. It has
 the default agent's tools and keeps the access mode you already have, so ask
 mode still asks before it edits files or runs commands.

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
 import { openNotes } from "../../../extensions/notes/runtime.ts";
-import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 import { LEGACY_PNG, seedLegacyImages } from "./legacy-images.ts";
 import { fakeNotesHost } from "./notes-process-fake.ts";
 
@@ -12,7 +12,7 @@ const pageContext = { signal: AbortSignal.timeout(30_000), origin: { kind: "exte
 
 test("@core renaming a note without an imported source preserves its text and image", async () => {
     const root = mkdtempSync(join(tmpdir(), "notes-rename-images-"));
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     let disposeRuntime: (() => void) | undefined;
     let disposeHost: (() => void) | undefined;
     let disposePage: (() => Promise<void>) | undefined;
@@ -22,7 +22,7 @@ test("@core renaming a note without an imported source preserves its text and im
         const host = fakeNotesHost((name, payload, _signal, context) => runtime.handle(name as Parameters<typeof runtime.handle>[0], payload, context));
         disposeHost = () => host.dispose();
         disposePage = activatePage({ storage: { profile: root, machine: root }, host,
-            route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler) } as never);
+            route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler) } as never);
         const text = "![map](assets/map.png)";
         const created = await runtime.handle("create", { title: "Map", text }, pageContext) as { id: string };
         seedLegacyImages(root, created.id, [{ id: "img_01ARZ3NDEKTSV4RRFFQ69G5FAV", bytes: LEGACY_PNG, mime: "image/png", paths: ["assets/map.png"] }]);

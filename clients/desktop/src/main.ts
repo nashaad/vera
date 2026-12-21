@@ -46,11 +46,11 @@ import { BROWSER_STATE_CHANGED } from "../../ui/src/browser/native-types.ts";
 import { hiddenCommandsFor, parseHiddenIds } from "../../ui/src/state/surfaces.ts";
 import { FILES_SAVE_COMMAND } from "../../ui/src/commands/keys.ts";
 import { DEFAULT_THEME, importedThemeSlug, isThemeChoice, type ThemeChoice } from "../../ui/src/theme/tokens.ts";
-import { annexAddress, readAnnexPages } from "./annex-requests.ts";
-import { FrameGenerations, isAnnexFrameName, isAnnexFrameUrl } from "./annex-frame.ts";
-import { AnnexSave, AnnexSaveWorker } from "./annex-save.ts";
-import { AnnexGate } from "./annex-gate.ts";
-import { ANNEX_FILE_SAVE_TASK_FILE, ANNEX_FILE_SAVE_TASK_SERVICE, parseAnnexFileSaveTaskReply } from "./annex-file-save/task-protocol.ts";
+import { pageServerAddress, readServedPages } from "./page-server-requests.ts";
+import { FrameGenerations, isPageServerFrameName, isPageServerFrameUrl } from "./page-server-frame.ts";
+import { PageServerSave, PageServerSaveWorker } from "./page-server-save.ts";
+import { PageServerGate } from "./page-server-gate.ts";
+import { PAGE_SERVER_FILE_SAVE_TASK_FILE, PAGE_SERVER_FILE_SAVE_TASK_SERVICE, parsePageServerFileSaveTaskReply } from "./page-server-file-save/task-protocol.ts";
 import { buildMenuTemplate } from "./app-menu.ts";
 import { BrowserPane } from "./browser/pane.ts";
 import { ProjectPanelView } from "./project-panel/view.ts";
@@ -195,28 +195,28 @@ let filesEditorFocused = false;
 let activeTheme: ThemeChoice = DEFAULT_THEME;
 // Set from the ready event; cleared on disconnect, failure, a new boot, or app stop.
 let hostSocketPath: string | undefined;
-// The annex base URL from the last page list the window read; app frames may only load from it.
-let annexUrl: string | undefined;
-let annexReadVersion = 0;
-const annexGate = new AnnexGate();
+// The page server base URL from the last page list the window read; app frames may only load from it.
+let pageServerUrl: string | undefined;
+let pageServerReadVersion = 0;
+const pageServerGate = new PageServerGate();
 const quitRequests = new QuitRequestTracker();
 const quitBarrier = new QuitBarrier({
-    frames: () => window === undefined ? [] : quitFrames(window.webContents, annexUrl),
+    frames: () => window === undefined ? [] : quitFrames(window.webContents, pageServerUrl),
     waitForIdle: (owners, signal) => quitRequests.waitForIdle(owners, signal),
 });
 const navigationGenerations = new WeakMap<WebContents, FrameGenerations>();
-const annexSaveWorker = new AnnexSaveWorker(() => startTaskProcess<{ url: string; temporaryPath: string }>(ANNEX_FILE_SAVE_TASK_FILE, ANNEX_FILE_SAVE_TASK_SERVICE));
-const annexSaveTasks = new TaskRunner(() => annexSaveWorker.start(), parseAnnexFileSaveTaskReply);
-const annexSave = new AnnexSave({
-    verify: (owner, name, page) => owner instanceof Object ? verifyAnnexFrame(owner as WebContents, name, page) : undefined,
-    origin: () => annexUrl,
+const pageServerSaveWorker = new PageServerSaveWorker(() => startTaskProcess<{ url: string; temporaryPath: string }>(PAGE_SERVER_FILE_SAVE_TASK_FILE, PAGE_SERVER_FILE_SAVE_TASK_SERVICE));
+const pageServerSaveTasks = new TaskRunner(() => pageServerSaveWorker.start(), parsePageServerFileSaveTaskReply);
+const pageServerSave = new PageServerSave({
+    verify: (owner, name, page) => owner instanceof Object ? verifyPageServerFrame(owner as WebContents, name, page) : undefined,
+    origin: () => pageServerUrl,
     choose: async (name) => {
         if (window === undefined || window.isDestroyed()) throw new Error("This file could not be saved.");
         const result = await dialog.showSaveDialog(window, { defaultPath: name });
         return result.canceled ? undefined : result.filePath;
     },
-    workerRunning: () => annexSaveWorker.running,
-    run: (task, options) => annexSaveTasks.run(task, options),
+    workerRunning: () => pageServerSaveWorker.running,
+    run: (task, options) => pageServerSaveTasks.run(task, options),
 });
 let browserPane: BrowserPane | undefined;
 let browserGateway: BrowserGateway | undefined;
@@ -410,18 +410,18 @@ function sendCommand(id: string, source?: WebContents, forceWindow = false): voi
     sendEvent({ type: "command", id });
 }
 
-function suspendAnnex(): void {
+function suspendPageServer(): void {
     const contents = window?.webContents;
-    if (contents === undefined || contents.isDestroyed()) { annexGate.suspend([]); return; }
+    if (contents === undefined || contents.isDestroyed()) { pageServerGate.suspend([]); return; }
     try {
         const main = contents.mainFrame;
-        annexGate.suspend(main.framesInSubtree.filter((frame) => frame.processId !== main.processId || frame.routingId !== main.routingId));
+        pageServerGate.suspend(main.framesInSubtree.filter((frame) => frame.processId !== main.processId || frame.routingId !== main.routingId));
     }
-    catch { annexGate.suspend(undefined); }
+    catch { pageServerGate.suspend(undefined); }
 }
 
 function receiveEvent(event: DesktopEvent): void {
-    if (event.type === "disconnected" || event.type === "failed" || event.type === "build_changed") suspendAnnex();
+    if (event.type === "disconnected" || event.type === "failed" || event.type === "build_changed") suspendPageServer();
     if (event.type === "build_changed" && relaunch.buildChanged(event)) return;
     if (event.type === "ready") {
         hostSocketPath = event.socketPath;
@@ -435,10 +435,10 @@ function receiveEvent(event: DesktopEvent): void {
         }
     } else if (event.type === "disconnected" || event.type === "failed" || event.type === "build_changed") {
         hostSocketPath = undefined;
-        annexSave.clear();
-        annexReadVersion += 1;
-        annexUrl = undefined;
-        browserPane?.setAnnexUrl(undefined);
+        pageServerSave.clear();
+        pageServerReadVersion += 1;
+        pageServerUrl = undefined;
+        browserPane?.setPageServerUrl(undefined);
         browserGateway?.stop();
         pipe.close();
         sessionPanes.close();
@@ -449,13 +449,13 @@ function receiveEvent(event: DesktopEvent): void {
 }
 
 function startBoot(): void {
-    suspendAnnex();
-    annexSave.clear();
+    suspendPageServer();
+    pageServerSave.clear();
     boot?.cancel();
     hostSocketPath = undefined;
-    annexReadVersion += 1;
-    annexUrl = undefined;
-    browserPane?.setAnnexUrl(undefined);
+    pageServerReadVersion += 1;
+    pageServerUrl = undefined;
+    browserPane?.setPageServerUrl(undefined);
     browserGateway?.stop();
     pipe.close();
     sessionPanes.close();
@@ -501,10 +501,10 @@ function shutdown(): void {
     browserGateway?.stop();
     pageCommands.stop();
     localPreviews.clear();
-    annexSave.clear();
-    annexReadVersion += 1;
-    annexUrl = undefined;
-    browserPane?.setAnnexUrl(undefined);
+    pageServerSave.clear();
+    pageServerReadVersion += 1;
+    pageServerUrl = undefined;
+    browserPane?.setPageServerUrl(undefined);
     browserFindActive = false;
     browserFind.close();
     clearBrowserFindFocus(false);
@@ -533,11 +533,11 @@ function fromWindow(event: { readonly sender: WebContents }): boolean {
     return window !== undefined && !window.isDestroyed() && !window.webContents.isDestroyed() && event.sender === window.webContents;
 }
 
-function onAnnex(url: string): boolean {
+function onPageServer(url: string): boolean {
     if (url === "about:blank" || url === "about:srcdoc" || url === EXTENSION_FRAME_URL) return true;
-    if (annexUrl === undefined) return false;
+    if (pageServerUrl === undefined) return false;
     try {
-        return new URL(url).origin === new URL(annexUrl).origin;
+        return new URL(url).origin === new URL(pageServerUrl).origin;
     } catch {
         return false;
     }
@@ -585,23 +585,23 @@ function createWindow(): BrowserWindow {
     created.webContents.on("did-start-navigation", (event) => {
         const frame = event.frame;
         if (frame !== null) navigationGenerations.get(created.webContents)?.changed(`${frame.processId}:${frame.routingId}`, event.isSameDocument);
-        annexSave.clear(created.webContents);
+        pageServerSave.clear(created.webContents);
         if (event.isMainFrame && !event.isSameDocument) openItems.pageGone();
         if (event.isMainFrame) { pageCommands.stop(); localPreviews.clear(); filesEditorFocused = false; }
     });
-    created.webContents.on("render-process-gone", () => { annexSave.clear(created.webContents); pageCommands.stop(); localPreviews.clear(); openItems.pageGone(); });
+    created.webContents.on("render-process-gone", () => { pageServerSave.clear(created.webContents); pageCommands.stop(); localPreviews.clear(); openItems.pageGone(); });
     created.webContents.on("before-mouse-event", (_event, input) => {
-        if (input.type === "mouseUp" && input.button === "left") annexSave.mouse(created.webContents, input.x, input.y);
+        if (input.type === "mouseUp" && input.button === "left") pageServerSave.mouse(created.webContents, input.x, input.y);
     });
     created.webContents.on("will-navigate", (event) => event.preventDefault());
     // App, preview, browser and extension frames cannot navigate to other origins.
     created.webContents.on("will-frame-navigate", (event) => {
         if (event.isMainFrame) return;
-        if (!onAnnex(event.url) && !localPreviews.owns(event.url)) event.preventDefault();
+        if (!onPageServer(event.url) && !localPreviews.owns(event.url)) event.preventDefault();
     });
     // A shortcut handled here never reaches the page or the menu, so it runs once.
     created.webContents.on("before-input-event", (event, input) => {
-        if (input.type === "keyDown" && (input.key === "Enter" || input.key === " " || input.key === "Space") && !input.isAutoRepeat) annexSave.keyboard(created.webContents);
+        if (input.type === "keyDown" && (input.key === "Enter" || input.key === " " || input.key === "Space") && !input.isAutoRepeat) pageServerSave.keyboard(created.webContents);
         const command = shortcutCommand(input, process.platform);
         if (command === undefined) return;
         if (command === FILES_SAVE_COMMAND && !filesEditorFocused) return;
@@ -626,7 +626,7 @@ function createWindow(): BrowserWindow {
         })) event.preventDefault();
     });
     created.webContents.on("will-prevent-unload", () => {
-        restoreQuitFrames(created.webContents, annexUrl);
+        restoreQuitFrames(created.webContents, pageServerUrl);
     });
     created.on("closed", () => {
         shutdown();
@@ -892,7 +892,7 @@ ipcMain.handle(CHANNELS.extensionCommand, async (event, command: unknown, pick: 
     if (script !== undefined && pick === undefined) {
         const native = frameName === undefined ? browserPane?.current() : undefined;
         const contents = native ?? window.webContents;
-        const frame = native === undefined ? await browserFrame(contents, (url) => onAnnex(url) || localPreviews.owns(url), frameName as string | undefined) : undefined;
+        const frame = native === undefined ? await browserFrame(contents, (url) => onPageServer(url) || localPreviews.owns(url), frameName as string | undefined) : undefined;
         if (native === undefined && frame === undefined) return { ok: true, kind: "closed" };
         if (frame !== undefined && localPreviews.owns(frame.url) && frame.name !== `preview-${new URL(frame.url).hostname}`) return { ok: true, kind: "closed" };
         return pageCommands.run(script, contents, pastedImageDirectory(selectedVeraHome()), frame, token === undefined ? undefined : (result) => {
@@ -1339,25 +1339,25 @@ ipcMain.on(CHANNELS.desktopExtensionLog, (event, id: unknown, level: unknown, te
     if (level !== "info" && level !== "warn" && level !== "error") return;
     extensionLogs.append(id, level, text.slice(0, MAX_EXTENSION_LOG_CHARS));
 });
-ipcMain.handle(CHANNELS.annexPages, async (event) => {
+ipcMain.handle(CHANNELS.servedPages, async (event) => {
     if (!fromWindow(event)) return { ok: false, reason: "The host is not running." };
-    const version = ++annexReadVersion;
-    const result = await readAnnexPages(hostSocketPath);
-    if (version !== annexReadVersion) return { ok: false, reason: "The host is not running." };
-    if (result.ok && !annexGate.restore(selectedVeraHome(), result.url, result.pages.map((page) => page.path), result.extensionsFailure === undefined)) {
+    const version = ++pageServerReadVersion;
+    const result = await readServedPages(hostSocketPath);
+    if (version !== pageServerReadVersion) return { ok: false, reason: "The host is not running." };
+    if (result.ok && !pageServerGate.restore(selectedVeraHome(), result.url, result.pages.map((page) => page.path), result.extensionsFailure === undefined)) {
         return { ok: false, reason: result.extensionsFailure ?? "Extension pages are unavailable." };
     }
-    annexUrl = result.ok ? result.url : undefined;
-    browserPane?.setAnnexUrl(annexUrl);
+    pageServerUrl = result.ok ? result.url : undefined;
+    browserPane?.setPageServerUrl(pageServerUrl);
     return result;
 });
-function verifyAnnexFrame(sender: WebContents, name: unknown, pagePath: unknown) {
-    if (!fromWindow({ sender }) || !isAnnexFrameName(name)) return undefined;
+function verifyPageServerFrame(sender: WebContents, name: unknown, pagePath: unknown) {
+    if (!fromWindow({ sender }) || !isPageServerFrameName(name)) return undefined;
     try {
         const matches = sender.mainFrame.framesInSubtree.filter((frame) => frame !== sender.mainFrame && frame.name === name);
         if (matches.length !== 1) return undefined;
         const frame = matches[0]!;
-        if (frame.detached || !isAnnexFrameUrl(frame.url, annexUrl, pagePath)) return undefined;
+        if (frame.detached || !isPageServerFrameUrl(frame.url, pageServerUrl, pagePath)) return undefined;
         const generations = navigationGenerations.get(sender);
         if (generations === undefined) return undefined;
         const identity = `${frame.processId}:${frame.routingId}`;
@@ -1366,24 +1366,24 @@ function verifyAnnexFrame(sender: WebContents, name: unknown, pagePath: unknown)
         return undefined;
     }
 }
-ipcMain.handle(CHANNELS.annexFrameVerify, (event, name: unknown, pagePath: unknown) => {
+ipcMain.handle(CHANNELS.pageServerFrameVerify, (event, name: unknown, pagePath: unknown) => {
     if (event.senderFrame !== event.sender.mainFrame) return undefined;
-    return verifyAnnexFrame(event.sender, name, pagePath);
+    return verifyPageServerFrame(event.sender, name, pagePath);
 });
-ipcMain.handle(CHANNELS.annexSaveBegin, (event, name: unknown, page: unknown, filename: unknown, bounds: unknown, focused: unknown) => {
+ipcMain.handle(CHANNELS.pageServerSaveBegin, (event, name: unknown, page: unknown, filename: unknown, bounds: unknown, focused: unknown) => {
     if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame) throw new Error("This file could not be saved.");
-    return annexSave.begin(event.sender, name, page, filename, bounds, focused, event.sender.getZoomFactor());
+    return pageServerSave.begin(event.sender, name, page, filename, bounds, focused, event.sender.getZoomFactor());
 });
-ipcMain.handle(CHANNELS.annexSaveComplete, (event, ticket: unknown, url: unknown) => {
+ipcMain.handle(CHANNELS.pageServerSaveComplete, (event, ticket: unknown, url: unknown) => {
     if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame) throw new Error("This file could not be saved.");
-    return annexSave.complete(event.sender, ticket, url);
+    return pageServerSave.complete(event.sender, ticket, url);
 });
-ipcMain.handle(CHANNELS.annexSaveCancel, (event, ticket: unknown) => {
+ipcMain.handle(CHANNELS.pageServerSaveCancel, (event, ticket: unknown) => {
     if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame) throw new Error("This file could not be saved.");
-    annexSave.cancel(event.sender, ticket);
+    pageServerSave.cancel(event.sender, ticket);
 });
-ipcMain.handle(CHANNELS.annexOpen, async (event, path: unknown): Promise<boolean> => {
-    const address = annexUrl === undefined ? undefined : annexAddress(annexUrl, path);
+ipcMain.handle(CHANNELS.pageServerOpen, async (event, path: unknown): Promise<boolean> => {
+    const address = pageServerUrl === undefined ? undefined : pageServerAddress(pageServerUrl, path);
     if (!fromWindow(event) || address === undefined) return false;
     await shell.openExternal(address);
     return true;
@@ -1532,8 +1532,8 @@ app.whenReady().then(() => {
             const contents = current === undefined || current.isDestroyed() ? undefined : current.webContents;
             const main = contents?.mainFrame;
             const frames = main?.framesInSubtree ?? [];
-            if (annexGate.blocks(details.frame, main, frames)) { callback({ cancel: true }); return; }
-            const owner = requestFrameOwner(details.frame, annexUrl);
+            if (pageServerGate.blocks(details.frame, main, frames)) { callback({ cancel: true }); return; }
+            const owner = requestFrameOwner(details.frame, pageServerUrl);
             if (owner !== null) quitRequests.start(details.id, owner);
             callback({});
         } catch {

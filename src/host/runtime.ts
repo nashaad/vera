@@ -215,7 +215,7 @@ import {
 import type { WatchConnector } from "../watch/source.ts";
 import { AgentRegistry } from "./agent-registry.ts";
 import type { RegisteredAgentEntry } from "./agent-registry/support.ts";
-import { startAnnexProcess, type AnnexProcess } from "./annex-process.ts";
+import { startPageServerProcess, type PageServerProcess } from "./page-server-process.ts";
 import { readArcNodeId, readArcToken } from "./arc-identity.ts";
 import { createHostArcOwner } from "./arc-lifecycle.ts";
 import { executeArcTool } from "./arc-tool-handler.ts";
@@ -303,7 +303,7 @@ export interface StartResidentHostOptions {
     readonly startupLog?: HostLog;
     readonly startupFindings?: StartupFindings;
     readonly webRoot?: string;
-    readonly startAnnex?: typeof startAnnexProcess;
+    readonly startPageServer?: typeof startPageServerProcess;
     // Catalog requests only; model turns keep their own adapters.
     readonly catalogFetch?: typeof globalThis.fetch;
     // Tests point the Codex catalog at a fake endpoint.
@@ -320,8 +320,8 @@ export interface StartResidentHostOptions {
 }
 
 export interface HostHealth {
-    readonly annex: "ok" | "failed";
-    readonly annexReason?: string;
+    readonly page_server: "ok" | "failed";
+    readonly pageServerReason?: string;
     readonly workers?: readonly import("./pool/in-process.ts").WorkerHealth[];
 }
 
@@ -332,7 +332,7 @@ export interface ResidentHost {
     readonly shutdownRequested: Promise<void>;
     readonly shutdownCause?: () => HostShutdownCause;
     readonly health: HostHealth;
-    readonly annexPid?: number;
+    readonly pageServerPid?: number;
     readonly buildId: string;
     readonly workerStopPids?: () => readonly number[];
     close(): Promise<void>;
@@ -432,7 +432,7 @@ export async function startResidentHost(
 
 export interface SessionWorkerRuntime {
     readonly sessionHost: SessionHost;
-    setAnnexUrl(url: string | undefined): void;
+    setPageServerUrl(url: string | undefined): void;
     close(): Promise<void>;
 }
 
@@ -887,7 +887,7 @@ async function startHostRuntime(
     let setupCatalogOptions = (): ProviderCatalogStateOptions => idleCatalogOptions;
     let sharedServices: SessionHostServices | undefined;
     const restoringSessions: RestoringSessions = workerReservations ?? new Map();
-    let annexUrl: string | undefined;
+    let pageServerUrl: string | undefined;
     const arcTool: StartSessionHostOptions["arcTool"] = arcOwner === undefined
         ? undefined
         : (name, input, sessionId, signal) => executeArcTool(arcOwner, name, input, sessionId, signal);
@@ -921,7 +921,7 @@ async function startHostRuntime(
         trashSessionArtifacts: options.trashSessionArtifacts,
         turnsHeld: () => stopWhenIdle.holdsTurns || externalTurnsHeld?.() === true,
         inboxActorForSession: () => readArcNodeId(options.arcConfigPath),
-        annexUrl: () => annexUrl,
+        pageServerUrl: () => pageServerUrl,
         forgetRestartRecords,
         recentScheduleRuns,
         onWorkChanged: (listener) => {
@@ -1410,7 +1410,7 @@ async function startHostRuntime(
         sessionHost.setParkIdle(async () => {});
         return {
             sessionHost,
-            setAnnexUrl(url) { annexUrl = url; },
+            setPageServerUrl(url) { pageServerUrl = url; },
             async close() {
                 try {
                     await sessionHost.close();
@@ -1463,27 +1463,27 @@ async function startHostRuntime(
         catalogRefreshes = fetched.then(() => undefined, () => undefined);
     };
 
-    const annexCredential = randomBytes(32).toString("base64url");
+    const pageServerCredential = randomBytes(32).toString("base64url");
     let server!: HostServer;
-    let annex: AnnexProcess | undefined;
-    let annexUnavailable: string | undefined;
-    const annexHealth: { annex: "ok" | "failed"; annexReason?: string } = {
-        annex: "failed",
+    let pageServer: PageServerProcess | undefined;
+    let pageServerUnavailable: string | undefined;
+    const pageServerHealth: { page_server: "ok" | "failed"; pageServerReason?: string } = {
+        page_server: "failed",
     };
-    const markAnnexFailed = (reason: string): void => {
-        annexUrl = undefined;
-        void inProcessWorker?.notifyAnnexChanged(undefined).catch(() => {});
-        annexUnavailable =
-            `${reason} Restart the host to bring the annex back.`;
-        annexHealth.annex = "failed";
-        annexHealth.annexReason = reason;
+    const markPageServerFailed = (reason: string): void => {
+        pageServerUrl = undefined;
+        void inProcessWorker?.notifyPageServerChanged(undefined).catch(() => {});
+        pageServerUnavailable =
+            `${reason} Restart the host to open Usage and other pages again.`;
+        pageServerHealth.page_server = "failed";
+        pageServerHealth.pageServerReason = reason;
     };
-    const markAnnexOk = async (url: string): Promise<void> => {
-        annexUrl = url;
-        await inProcessWorker?.notifyAnnexChanged(url);
-        annexUnavailable = undefined;
-        annexHealth.annex = "ok";
-        delete annexHealth.annexReason;
+    const markPageServerOk = async (url: string): Promise<void> => {
+        pageServerUrl = url;
+        await inProcessWorker?.notifyPageServerChanged(url);
+        pageServerUnavailable = undefined;
+        pageServerHealth.page_server = "ok";
+        delete pageServerHealth.pageServerReason;
     };
     let closing: Promise<void> | undefined;
     let shutdownCause: HostShutdownCause = { reason: "shutdown_requested" };
@@ -1523,7 +1523,7 @@ async function startHostRuntime(
                 try {
                     try {
                         await restorationStopped;
-                        await annex?.close();
+                        await pageServer?.close();
                     } finally {
                         try {
                             if (inProcessWorker !== undefined) {
@@ -1917,10 +1917,10 @@ async function startHostRuntime(
                     });
                 },
                 readApprovalDefault: () => currentConfig().approval_mode,
-                annexExtensionCalls: {
-                    credential: annexCredential,
+                pageServerExtensionCalls: {
+                    credential: pageServerCredential,
                     handle: (callerId, extensionId, name, payload, signal) =>
-                        extensions.callAnnexRequest(callerId, extensionId, name, payload, signal),
+                        extensions.callPageServerRequest(callerId, extensionId, name, payload, signal),
                     handlePageRequest: (extensionId, pageId, name, payload, signal) =>
                         extensions.handlePageRequest(extensionId, pageId, name, payload, signal),
                 },
@@ -2213,12 +2213,12 @@ async function startHostRuntime(
                     return refreshed;
                 },
 
-                readAnnex: () => annexUrl === undefined
+                readPageServer: () => pageServerUrl === undefined
                     ? {
-                        unavailable: annexUnavailable
-                            ?? "The annex is not running. Restart the host to bring it back.",
+                        unavailable: pageServerUnavailable
+                            ?? "Usage and other pages can't open. Restart the host to bring them back.",
                     }
-                    : { url: annexUrl },
+                    : { url: pageServerUrl },
 
                 ...(scheduler === null ? {} : {
                     runScheduleOperation: (operation) => scheduler!.execute(operation),
@@ -2247,10 +2247,10 @@ async function startHostRuntime(
             await timed("scheduler", () => scheduler!.start());
         }
         try {
-            annex = await (options.startAnnex ?? startAnnexProcess)({
+            pageServer = await (options.startPageServer ?? startPageServerProcess)({
                 home,
                 hostSocketPath: server.socketPath,
-                extensionCallCredential: annexCredential,
+                extensionCallCredential: pageServerCredential,
                 extensionDirectories: [
                     ...new Set(
                         extensions.contributions().pages().map(
@@ -2262,28 +2262,28 @@ async function startHostRuntime(
                     ? {}
                     : { assets: options.webRoot }),
                 onExit: (reason) => {
-                    markAnnexFailed(reason);
+                    markPageServerFailed(reason);
                     hostLog({
-                        type: "annex_exited",
-                        health: "annex: failed",
+                        type: "page_server_exited",
+                        health: "page server: failed",
                         message: reason,
                     });
                 },
             });
-            await markAnnexOk(annex.url);
-            if (annex.busyPort !== undefined) {
+            await markPageServerOk(pageServer.url);
+            if (pageServer.busyPort !== undefined) {
                 hostLog({
-                    type: "annex_port_busy",
-                    wanted_port: annex.busyPort,
-                    port: annex.port,
+                    type: "page_server_port_busy",
+                    wanted_port: pageServer.busyPort,
+                    port: pageServer.port,
                 });
             }
         } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
-            markAnnexFailed(reason);
+            markPageServerFailed(reason);
             const entry = {
-                type: "annex_failed",
-                health: "annex: failed",
+                type: "page_server_failed",
+                health: "page server: failed",
                 ...hostErrorFields(error),
             };
             hostLog(entry);
@@ -2380,11 +2380,11 @@ async function startHostRuntime(
         shutdownRequested,
         shutdownCause: () => shutdownCause,
         health: options.processWorker === true ? {
-            get annex() { return annexHealth.annex; },
-            get annexReason() { return annexHealth.annexReason; },
+            get page_server() { return pageServerHealth.page_server; },
+            get pageServerReason() { return pageServerHealth.pageServerReason; },
             get workers() { return inProcessWorker?.workerHealth?.(); },
-        } : annexHealth,
-        ...(annex === undefined ? {} : { annexPid: annex.pid }),
+        } : pageServerHealth,
+        ...(pageServer === undefined ? {} : { pageServerPid: pageServer.pid }),
         ...(options.processWorker === true
             ? { workerStopPids: () => inProcessWorker?.stopPids?.() ?? [] }
             : {}),

@@ -19,7 +19,7 @@ export interface PageListing {
 }
 
 export function usePageListing(): PageListing {
-    const pages = usePageLinks().annex?.pages ?? [];
+    const pages = usePageLinks().pageServer?.pages ?? [];
     return {
         notes: pages.some((page) => page.path === NOTES_PAGE),
         artifacts: pages.some((page) => page.path === ARTIFACTS_PAGE),
@@ -53,9 +53,9 @@ function activeNotesTab(state: WorkbenchState, tabId: string): boolean {
 export function useSearchOpen(): (target: SearchTarget, label: string) => void {
     const { navigate, getWorkbench } = useRouter();
     const { layout } = useWorkbench();
-    const { annex, open } = usePageLinks();
+    const { pageServer, open } = usePageLinks();
     return (target, label) => {
-        const pageAt = (path: string) => annex?.pages.find((page) => page.path === path);
+        const pageAt = (path: string) => pageServer?.pages.find((page) => page.path === path);
         switch (target.kind) {
             case "task":
                 navigate({ kind: "arcTask", taskId: target.id });

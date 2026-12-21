@@ -138,10 +138,10 @@ async function runCase(pool: boolean): Promise<CaseResult> {
         return { tools: requests[0]!.tools!, owners, workerPids: [...workerPids], serverPid, outputs };
     } finally {
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
-        const started = [...workerPids, ...(serverPid === undefined ? [] : [serverPid]), ...(annexPid === undefined ? [] : [annexPid])];
+        const started = [...workerPids, ...(serverPid === undefined ? [] : [serverPid]), ...(pageServerPid === undefined ? [] : [pageServerPid])];
         console.log(JSON.stringify({ pool, stopped: started.filter((pid) => !running(pid)), stillLive: started.filter(running) }));
         expect(started.filter(running)).toEqual([]);
         await rm(home, { recursive: true, force: true });

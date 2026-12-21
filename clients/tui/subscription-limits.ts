@@ -1,13 +1,13 @@
-import type { AnnexUrlResult } from "../../src/annex/host-client.ts";
+import type { PageServerUrlResult } from "../../src/page-server/host-client.ts";
 import { findProvider } from "../../src/providers/registry.ts";
 import type { SubscriptionLimits, SubscriptionUsageWindow } from "../../src/providers/subscription-limits.ts";
 
-export async function readAnnexSubscriptionLimits(
-    readAnnexUrl: () => Promise<AnnexUrlResult>,
+export async function readPageServerSubscriptionLimits(
+    readPageServerUrl: () => Promise<PageServerUrlResult>,
     signal: AbortSignal,
 ): Promise<readonly SubscriptionLimits[]> {
     try {
-        const result = await readAnnexUrl();
+        const result = await readPageServerUrl();
         signal.throwIfAborted();
         if (!("url" in result)) return [];
         const response = await fetch(new URL("/api/usage/subscriptions", result.url), {

@@ -19,7 +19,7 @@ const SESSIONS = [
     { id: SAMPLE.usage, folder: "usechart", title: "Usage audit", age: 5 * 60_000 },
     { id: SAMPLE.trace, folder: "usechart", title: "Trace missing usage", age: 0 },
     { id: "fix-unpriced-usage", folder: "usechart", title: "Fix unpriced usage", parent: SAMPLE.trace, age: 60_000 },
-    { id: "annex-client-changes", folder: "usechart", title: "Annex client changes", parent: SAMPLE.trace, age: 2 * 60_000 },
+    { id: "page-server-client-changes", folder: "usechart", title: "Page server client changes", parent: SAMPLE.trace, age: 2 * 60_000 },
     { id: "resume-server-bucketing", folder: "usechart", title: "Resume server bucketing", parent: SAMPLE.trace, age: 3 * 60_000 },
     { id: SAMPLE.server, folder: "usechart", title: "Server-side buckets", parent: SAMPLE.trace, age: 4 * 60_000 },
     { id: SAMPLE.child, folder: "usechart", title: "Bucket query", parent: SAMPLE.server, age: 5 * 60_000 },

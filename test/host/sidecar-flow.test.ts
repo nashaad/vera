@@ -123,7 +123,7 @@ posixSocketTest("@core a sidecar and grandchild stop after the host is killed", 
     const root = await realpath(await mkdtemp(join(tmpdir(), "vera-sidecar-host-")));
     let fixture: Fixture | null = null;
     let host: ReturnType<typeof Bun.spawn> | null = null;
-    let annex: ProcessGroupIdentity | null = null;
+    let pageServer: ProcessGroupIdentity | null = null;
     try {
         const extension = await writeSidecarExtension(root);
         const script = fileURLToPath(new URL("../support/sidecar-host-process.ts", import.meta.url));
@@ -152,18 +152,18 @@ posixSocketTest("@core a sidecar and grandchild stop after the host is killed", 
         expect(socket).toBe(join(root, "host.sock"));
         const ready = await waitFor(async () => {
             const text = await readFile(join(root, "host-ready.json"), "utf8").catch(() => "");
-            return text === "" ? null : JSON.parse(text) as { pid: number; annexPid?: number };
+            return text === "" ? null : JSON.parse(text) as { pid: number; pageServerPid?: number };
         });
         expect(ready.pid).toBe(host.pid);
-        if (ready.annexPid !== undefined) {
-            const entry = readProcessGroupSnapshot()?.find((member) => member.pid === ready.annexPid);
-            if (entry !== undefined) annex = { pid: entry.pid, started_at: new Date(entry.startedAt).toISOString() };
+        if (ready.pageServerPid !== undefined) {
+            const entry = readProcessGroupSnapshot()?.find((member) => member.pid === ready.pageServerPid);
+            if (entry !== undefined) pageServer = { pid: entry.pid, started_at: new Date(entry.startedAt).toISOString() };
         }
-        console.log(`sidecar fixture host=${host.pid} guard=${fixture.guard.pid} group=${fixture.child} grandchild=${fixture.grandchild} annex=${annex?.pid ?? "none"}`);
+        console.log(`sidecar fixture host=${host.pid} guard=${fixture.guard.pid} group=${fixture.child} grandchild=${fixture.grandchild} page server=${pageServer?.pid ?? "none"}`);
         host.kill("SIGKILL");
         await host.exited;
         await waitForFixtureExit(fixture);
-        if (annex !== null) await waitFor(() => processGone(annex!.pid) ? true : null, 5_000);
+        if (pageServer !== null) await waitFor(() => processGone(pageServer!.pid) ? true : null, 5_000);
         await expectHeartbeatStopped(root);
     } finally {
         if (host !== null && host.exitCode === null) host.kill("SIGKILL");
@@ -174,8 +174,8 @@ posixSocketTest("@core a sidecar and grandchild stop after the host is killed", 
             if (text !== "") fixture = await fixtureProcesses(root).catch(() => null);
         }
         await stopFixtureIfNeeded(fixture);
-        if (annex !== null && !processGone(annex.pid)) signalVerifiedProcess(annex, "SIGKILL");
-        if (annex !== null) await waitFor(() => processGone(annex!.pid) ? true : null, 5_000);
+        if (pageServer !== null && !processGone(pageServer.pid)) signalVerifiedProcess(pageServer, "SIGKILL");
+        if (pageServer !== null) await waitFor(() => processGone(pageServer!.pid) ? true : null, 5_000);
         await rm(root, { recursive: true, force: true });
     }
 }, 30_000);

@@ -82,12 +82,12 @@ socketAndLoopbackTest("a real worker serves sessions and preserves an existing o
         releaseWrite.resolve();
         await write?.catch(() => {});
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         try {
             if (workerPid !== undefined) expect(() => process.kill(workerPid!, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -195,12 +195,12 @@ socketAndLoopbackTest("abrupt socket closure releases attachments on both owners
         }
     } finally {
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         try {
             if (workerPid !== undefined) expect(() => process.kill(workerPid!, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -234,10 +234,10 @@ socketAndLoopbackTest("a killed session worker repairs its turn and re-offers a 
     let host: Awaited<ReturnType<typeof startResidentHost>> | undefined;
     let client: AttachedAgentClient | undefined;
     const workers: number[] = [];
-    const annexes: number[] = [];
+    const pageServers: number[] = [];
     try {
         host = await startResidentHost(options);
-        if (host.annexPid !== undefined) annexes.push(host.annexPid);
+        if (host.pageServerPid !== undefined) pageServers.push(host.pageServerPid);
         const session = await createAgentThroughHost(host.server.socketPath, home);
         const location = await locate(host.server.socketPath, session.id);
         const workerPid = (await requestHostIdentity(location.socket_path))!.pid;
@@ -283,7 +283,7 @@ socketAndLoopbackTest("a killed session worker repairs its turn and re-offers a 
         await host?.close();
         stub.stop(true);
         try {
-            for (const pid of [...workers, ...annexes]) expect(() => process.kill(pid, 0)).toThrow();
+            for (const pid of [...workers, ...pageServers]) expect(() => process.kill(pid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -352,12 +352,12 @@ socketAndLoopbackTest("a worker durably accepts, rejects, withdraws, and clears 
         release.resolve();
         if (path !== undefined) await chmod(path, 0o600).catch(() => {});
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         try {
             if (workerPid !== undefined) expect(() => process.kill(workerPid!, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -518,12 +518,12 @@ socketAndLoopbackTest("extension calls cross the process boundary and blocked mo
         branchGate.resolve();
         await branch?.catch(() => {});
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         try {
             if (workerPid !== undefined) expect(() => process.kill(workerPid!, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             if (previousHome === undefined) process.env.VERA_HOME = process.env.VERA_TEST_HOME!;
             else process.env.VERA_HOME = previousHome;

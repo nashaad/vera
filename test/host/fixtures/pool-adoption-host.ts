@@ -20,7 +20,7 @@ const host = await startResidentHost({
 const workers = await Promise.all(Array.from({ length: count }, (_, index) =>
     requestHostIdentity(inProcessWorkerSocket(home, index))));
 await writeFile(join(home, "ready.json"), JSON.stringify({
-    pid: process.pid, workers: workers.map((worker) => worker?.pid), annexPid: host.annexPid,
+    pid: process.pid, workers: workers.map((worker) => worker?.pid), pageServerPid: host.pageServerPid,
     socket: host.server.socketPath,
 }));
 const stopped = Promise.withResolvers<void>();

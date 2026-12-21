@@ -192,7 +192,7 @@ test("@core the Notes process address is handed only to Notes pages", async () =
     try {
         for (const origin of [
             { signal: context.signal, origin: { kind: "host-extension" }, caller: "acme.editor" },
-            { signal: context.signal, origin: { kind: "annex-page-server" }, caller: "acme.editor" },
+            { signal: context.signal, origin: { kind: "page-module" }, caller: "acme.editor" },
             { signal: context.signal, origin: { kind: "extension-page", extensionId: "acme.editor", pageId: "notes" } },
             undefined,
         ]) {

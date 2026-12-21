@@ -307,18 +307,18 @@ export interface SearchSessionsRequest {
     readonly query: SessionSearchQuery;
 }
 
-/** The annex base URL. One shot, like model_settings. Routes are not here. */
-export interface AnnexUrlRequest {
-    readonly type: "annex_url";
+/** The page server base URL. One shot, like model_settings. Routes are not here. */
+export interface PageServerUrlRequest {
+    readonly type: "page_server_url";
 }
 
-export interface AnnexUrlResponse {
-    readonly type: "annex_url";
+export interface PageServerUrlResponse {
+    readonly type: "page_server_url";
     readonly url: string;
 }
 
-export interface AnnexUnavailableResponse {
-    readonly type: "annex_unavailable";
+export interface PageServerUnavailableResponse {
+    readonly type: "page_server_unavailable";
     readonly reason: string;
 }
 
@@ -1427,7 +1427,7 @@ export type HostRequest =
     | MoveSessionRequest
     | ImportSessionRequest
     | ListImportableSessionsRequest
-    | AnnexUrlRequest
+    | PageServerUrlRequest
     | ExtensionLoadFailuresRequest
     | NewSessionAgentsRequest
     | FolderCustomizationsRequest
@@ -1539,8 +1539,8 @@ export type HostResponse =
     | SessionOverviewFailedResponse
     | BackgroundCommandCountResponse
     | ExtensionCommandHostResponse
-    | AnnexUrlResponse
-    | AnnexUnavailableResponse
+    | PageServerUrlResponse
+    | PageServerUnavailableResponse
     | ExtensionLoadFailuresResponse
     | NewSessionAgentsResponse
     | FolderCustomizationsResponse
@@ -1842,8 +1842,8 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
     if (value?.type === "refresh_catalogs") {
         return { type: "refresh_catalogs" };
     }
-    if (value?.type === "annex_url") {
-        return { type: "annex_url" };
+    if (value?.type === "page_server_url") {
+        return { type: "page_server_url" };
     }
     if (value?.type === "extension_load_failures") {
         return { type: "extension_load_failures" };

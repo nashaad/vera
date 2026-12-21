@@ -1,4 +1,4 @@
-import type { VeraAnnexPageApi } from "../../src/sdk/annex-pages.ts";
+import type { VeraPageApi } from "../../src/sdk/pages.ts";
 import config from "./config.json";
 import fixture from "./fixture.json";
 import { parseFeed } from "./feed.ts";
@@ -33,7 +33,7 @@ export async function loadFeed(feedUrl: string | null, fetcher: (url: URL, optio
     }
 }
 
-export function activatePage(page: VeraAnnexPageApi): void {
+export function activatePage(page: VeraPageApi): void {
     page.route("view", async () => {
         const nonce = crypto.randomUUID();
         const data = JSON.stringify(await loadFeed(config.feedUrl)).replaceAll("<", "\\u003c");

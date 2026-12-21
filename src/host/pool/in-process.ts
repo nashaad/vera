@@ -74,7 +74,7 @@ export interface InProcessWorker {
     clearProviderSelection(provider: string): Promise<void>;
     notifyModelCatalogChanged(): void;
     notifyToolDescriptionChanged(extensionId: string, name: string, description: string): void;
-    notifyAnnexChanged(url: string | undefined): Promise<void>;
+    notifyPageServerChanged(url: string | undefined): Promise<void>;
     flushStores(): Promise<void>;
     knowsSession(id: string): Promise<boolean>;
     waitForForwardedShutdowns(): Promise<void>;
@@ -225,7 +225,7 @@ export async function prepareInProcessWorker(options: InProcessWorkerOptions): P
         notifyToolDescriptionChanged: (extensionId, name, description) => {
             worker.extensions.setToolDescription(extensionId, name, description);
         },
-        notifyAnnexChanged: async () => {},
+        notifyPageServerChanged: async () => {},
         flushStores: () => router.flush(),
         async knowsSession(id) {
             if (workerStarting) await started.promise;

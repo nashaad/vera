@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { foldUsageSessionDetail } from "../../src/annex/usage-report.ts";
+import { foldUsageSessionDetail } from "../../src/page-server/usage-report.ts";
 import type { VeraConfig } from "../../src/config.ts";
 import { modelRequestSnapshotPath } from "../../src/engine/events.ts";
 import { AgentRegistry } from "../../src/host/agent-registry.ts";

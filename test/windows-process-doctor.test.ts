@@ -6,7 +6,7 @@ import { runCli } from "../clients/cli/main.ts";
 import { diagnoseVeraProcesses, renderVeraDoctor } from "../clients/process-doctor.ts";
 import { inspectWindowsProcesses } from "../clients/windows-process-doctor.ts";
 import { defaultHostLockPath, defaultHostSocketPath } from "../src/host/lockfile.ts";
-import { postLiveProcessIn } from "../src/live-process.ts";
+import { liveProcessDirectoryIn, postLiveProcessIn } from "../src/live-process.ts";
 import { windowsPipeName } from "../src/host/windows-pipe.ts";
 import { readWindowsProcessTable } from "../src/windows-process-table.ts";
 
@@ -42,6 +42,34 @@ for (const args of [["doctor"], ["doctor", "--check-providers"], ["prune"]]) {
         }
     });
 }
+
+test("@core Windows doctor recognizes a page server started by an older release", async () => {
+    const home = mkdtempSync(join(tmpdir(), "vera-win-doctor-old-"));
+    try {
+        const directory = liveProcessDirectoryIn(home);
+        mkdirSync(directory, { recursive: true });
+        const commands = ["bun C:\\vera\\src\\annex\\main.ts --home x", "C:\\vera\\vera-annex.cmd --home x", "bun C:\\vera\\other.ts"];
+        const table = commands.map((commandLine, index) => ({ pid: 12350 + index, parentPid: 1, createdAt, commandLine }));
+        for (const { pid } of table) {
+            writeFileSync(join(directory, `${pid}.json`), JSON.stringify({
+                schema_version: 1, pid, kind: "annex", started_at: started, runtime_dir: join(home, "runtime"),
+            }));
+        }
+        const windows = await inspectWindowsProcesses(home, {
+            table: () => table,
+            hostIdentity: async () => undefined,
+            pipeOccupied: async () => false,
+        });
+        const statuses = windows.records.map(({ pid, kind, status }) => [pid, kind, status]).sort();
+        expect(statuses).toEqual([
+            [12350, "page_server", "running"],
+            [12351, "page_server", "running"],
+            [12352, "page_server", "unverified"],
+        ]);
+    } finally {
+        rmSync(home, { recursive: true, force: true });
+    }
+});
 
 test("@core Windows doctor reports recorded processes without using ps or signalling", async () => {
     const home = mkdtempSync(join(tmpdir(), "vera-win-doctor-"));

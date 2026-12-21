@@ -11,7 +11,7 @@ import {
     type ProjectSummary,
 } from "../protocol/projects.ts";
 import { openFileInFiles } from "../session/fileOpen.ts";
-import { openAnnexPath } from "../pagepane/open.ts";
+import { openPageServerPath } from "../pagepane/open.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { addProjectFolder, removeProjectFolder, useProjectFolders } from "./record.ts";
@@ -308,12 +308,12 @@ export function useContextPanel(project: ProjectSummary, coordinatorId: string):
     const openFile = (path: string): void => {
         openFileInFiles(workbench, coordinatorId, path);
     };
-    const artifactsPage = links.annex?.pages.find((page) => page.path === ARTIFACTS_PAGE);
+    const artifactsPage = links.pageServer?.pages.find((page) => page.path === ARTIFACTS_PAGE);
     const openArtifact = (sessionId: string, name: string): void => {
         if (artifactsPage === undefined) return;
         clearProjectPanel();
         const query = new URLSearchParams({ session: sessionId, artifact: name });
-        openAnnexPath(workbench, artifactsPage, `${ARTIFACTS_PAGE}?${query.toString()}`, "rightPane", "rightPane");
+        openPageServerPath(workbench, artifactsPage, `${ARTIFACTS_PAGE}?${query.toString()}`, "rightPane", "rightPane");
     };
     const enterRoot = (path: string): void => {
         const root = roots.find((candidate) => candidate.path === path);

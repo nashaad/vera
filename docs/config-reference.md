@@ -129,7 +129,7 @@ Vera screen or command to manage them.
 | `runtime/sessions/` | Saved conversation files. |
 | `runtime/scratch/` | Per-session working notes. See [How Vera works](how-vera-works.md#conversations-and-tools). |
 | `runtime/logs/` | Diagnostic logs. Vera deletes logs older than seven days; `log_max_age_days` in `config.json` changes that. |
-| `runtime/annex.json` | The port this home's usage page keeps. See [Usage and cost](usage.md). |
+| `runtime/page-server.json` | The port the page server keeps for this home. The page server is the local web server the host starts for `/usage`, `/runs` and extension pages. See [Usage and cost](usage.md). |
 | `runtime/` | Host socket, databases, and caches. |
 | `machine/env` | The resident host's environment variables, one `NAME=value` per line. See [Where the host runs and what it sees](runtime-and-worktrees.md#where-the-host-runs-and-what-it-sees). |
 | `machine/` | Credentials and live process records. |

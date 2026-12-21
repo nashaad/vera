@@ -3,8 +3,8 @@ import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "
 import { isAbsolute, join, relative, sep } from "node:path";
 
 import {
-    packedAnnexRoot,
-    RELEASE_ANNEX_NAME,
+    packedPageServerRoot,
+    RELEASE_PAGE_SERVER_NAME,
     RELEASE_CLI_NAME,
     RELEASE_HOST_NAME,
     RELEASE_SESSION_WORKER_NAME,
@@ -13,6 +13,7 @@ import {
     releaseDirectory,
     veraShareRoot,
 } from "./layout.ts";
+import { OLD_PAGE_SERVER_BUNDLE_ENTRY, OLD_PAGE_SERVER_ENTRY, OLD_PAGE_SERVER_WRAPPER } from "../page-server/older-releases.ts";
 import { readStampedRelease } from "./stamp.ts";
 
 export const ARC_RUNTIME_FILES = [
@@ -24,7 +25,7 @@ export const ARC_RUNTIME_FILES = [
     "packages/arc/src/value-validation.ts",
 ] as const;
 
-export const ANNEX_ASSET_FILES = [
+export const PAGE_SERVER_ASSET_FILES = [
     "index.html",
     "main.js",
     "styles.css",
@@ -36,7 +37,7 @@ const RELEASE_WRAPPERS = [
     RELEASE_HOST_NAME,
     RELEASE_WORKER_NAME,
     RELEASE_SESSION_WORKER_NAME,
-    RELEASE_ANNEX_NAME,
+    RELEASE_PAGE_SERVER_NAME,
     RELEASE_SUPERVISOR_NAME,
 ] as const;
 
@@ -53,9 +54,9 @@ const RUNTIME_ENTRIES = [
     "node_modules",
 ] as const;
 
-export function digestPackedAnnex(directory: string): string {
+export function digestPackedPageServer(directory: string): string {
     const hash = createHash("sha256");
-    for (const name of ANNEX_ASSET_FILES) {
+    for (const name of PAGE_SERVER_ASSET_FILES) {
         hash.update(name);
         hash.update("\0");
         hash.update(readFileSync(join(directory, name)));
@@ -172,28 +173,33 @@ export function verifyPackedRelease(
             );
         }
     }
-    const annexRoot = packedAnnexRoot(releaseRoot);
-    for (const name of ANNEX_ASSET_FILES) {
+    const pageServerRoot = packedPageServerRoot(releaseRoot);
+    for (const name of PAGE_SERVER_ASSET_FILES) {
         requireRegularFile(releaseRoot, join("annex", name));
     }
-    const stampedId = readFileSync(join(annexRoot, "build-id"), "utf8").trim();
+    const stampedId = readFileSync(join(pageServerRoot, "build-id"), "utf8").trim();
     if (stampedId !== manifest.build_id) {
         fail(
             releaseRoot,
             `annex/build-id is ${stampedId}, manifest is ${manifest.build_id}`,
         );
     }
-    const digest = digestPackedAnnex(annexRoot);
+    const digest = digestPackedPageServer(pageServerRoot);
     if (digest !== manifest.asset_digest) {
         fail(
             releaseRoot,
             `annex digest is ${digest}, manifest is ${manifest.asset_digest}`,
         );
     }
+    // Releases up to 0.1.0-alpha.4 have only the old page server names. Later ones have both.
+    const hasPageServer = existsSync(join(releaseRoot, "src", "page-server"));
     if (platform === "win32") requireRegularFile(releaseRoot, "bun.exe");
-    else
-    for (const name of RELEASE_WRAPPERS) {
-        requireExecutable(releaseRoot, name);
+    else {
+        for (const name of RELEASE_WRAPPERS) {
+            if (name === RELEASE_PAGE_SERVER_NAME && !hasPageServer) continue;
+            requireExecutable(releaseRoot, name);
+        }
+        requireExecutable(releaseRoot, OLD_PAGE_SERVER_WRAPPER);
     }
     for (const entry of RUNTIME_ENTRIES) {
         requireEntry(releaseRoot, entry);
@@ -202,24 +208,29 @@ export function verifyPackedRelease(
     requireRegularFile(releaseRoot, join("clients", "cli", "main.ts"));
     requireRegularFile(releaseRoot, join("clients", "host", "main.ts"));
     requireRegularFile(releaseRoot, join("clients", "host", "session-worker.ts"));
-    requireRegularFile(releaseRoot, join("src", "annex", "main.ts"));
+    if (hasPageServer) requireRegularFile(releaseRoot, join("src", "page-server", "main.ts"));
+    requireRegularFile(releaseRoot, OLD_PAGE_SERVER_ENTRY);
     requireRegularFile(releaseRoot, join("docs", "index.md"));
-    if (platform !== "win32")
-    if (readFileSync(join(releaseRoot, RELEASE_CLI_NAME), "utf8").includes("vera-bin")) {
-        requireExecutable(releaseRoot, "vera-bin");
-        if (readFileSync(join(releaseRoot, RELEASE_CLI_NAME), "utf8").includes("$here/vera-arc")) {
-            requireExecutable(releaseRoot, "vera-arc");
-        }
-    }
+    if (platform !== "win32") verifyWrapperPayloads(releaseRoot);
     if (existsSync(join(releaseRoot, "bundle"))) {
         for (const entry of [
             "clients/cli/main.js", "clients/host/main.js", "clients/host/session-worker.js",
-            "src/annex/main.js", "src/host/session-import-child.js",
+            hasPageServer ? "src/page-server/main.js" : OLD_PAGE_SERVER_BUNDLE_ENTRY,
+            "src/host/session-import-child.js",
             "src/model/model-details-worker.js",
             "src/host/worker/adapter.js", "src/host/worker/entry.js", "src/host/worker-supervisor.js",
             "tree-sitter.wasm",
         ]) {
             requireRegularFile(releaseRoot, join("bundle", entry));
+        }
+    }
+}
+
+function verifyWrapperPayloads(releaseRoot: string): void {
+    if (readFileSync(join(releaseRoot, RELEASE_CLI_NAME), "utf8").includes("vera-bin")) {
+        requireExecutable(releaseRoot, "vera-bin");
+        if (readFileSync(join(releaseRoot, RELEASE_CLI_NAME), "utf8").includes("$here/vera-arc")) {
+            requireExecutable(releaseRoot, "vera-arc");
         }
     }
 }

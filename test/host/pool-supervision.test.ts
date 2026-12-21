@@ -98,7 +98,7 @@ async function fixture(options: FixtureOptions = {}) {
         await rm(home, { recursive: true, force: true });
         throw error;
     }
-    if (host.annexPid !== undefined) pids.add(host.annexPid);
+    if (host.pageServerPid !== undefined) pids.add(host.pageServerPid);
     return {
         home, host, pids, stub,
         async close() {

@@ -19,7 +19,7 @@ import {
 } from "../../src/release/desktop-package-manifest.ts";
 import {
     desktopInstallRecordPath,
-    RELEASE_ANNEX_NAME,
+    RELEASE_PAGE_SERVER_NAME,
     RELEASE_CLI_NAME,
     RELEASE_HOST_NAME,
     RELEASE_SESSION_WORKER_NAME,
@@ -36,7 +36,8 @@ import {
     type ReleaseManifest,
 } from "../../src/release/manifest.ts";
 import { runUpdate } from "../../src/release/update.ts";
-import { digestPackedAnnex } from "../../src/release/verify.ts";
+import { digestPackedPageServer } from "../../src/release/verify.ts";
+import { OLD_PAGE_SERVER_ENTRY, OLD_PAGE_SERVER_WRAPPER } from "../../src/page-server/older-releases.ts";
 
 export const API = "https://api.test/releases";
 export const ASSET = "vera-darwin-arm64.tar.gz";
@@ -45,7 +46,7 @@ const WRAPPERS = [
     RELEASE_HOST_NAME,
     RELEASE_WORKER_NAME,
     RELEASE_SESSION_WORKER_NAME,
-    RELEASE_ANNEX_NAME,
+    RELEASE_PAGE_SERVER_NAME,
     RELEASE_SUPERVISOR_NAME,
 ] as const;
 
@@ -99,19 +100,24 @@ export function streamedBody(bytes: Uint8Array, delayMs: number, stall = false):
     });
 }
 
+// "old" writes the layout of releases up to 0.1.0-alpha.4: vera-annex and src/annex/main.ts, no src/page-server.
 export function writeVerifiableRelease(
     root: string,
     buildId: string,
     version: string,
+    layout: "new" | "old" = "new",
 ): ReleaseManifest {
     mkdirSync(root, { recursive: true });
-    const annex = join(root, "annex");
-    mkdirSync(annex);
-    writeFileSync(join(annex, "index.html"), "<html></html>\n");
-    writeFileSync(join(annex, "main.js"), "console.log(1)\n");
-    writeFileSync(join(annex, "styles.css"), "body{}\n");
-    writeFileSync(join(annex, "build-id"), `${buildId}\n`);
-    for (const name of WRAPPERS) {
+    const pageServer = join(root, "annex");
+    mkdirSync(pageServer);
+    writeFileSync(join(pageServer, "index.html"), "<html></html>\n");
+    writeFileSync(join(pageServer, "main.js"), "console.log(1)\n");
+    writeFileSync(join(pageServer, "styles.css"), "body{}\n");
+    writeFileSync(join(pageServer, "build-id"), `${buildId}\n`);
+    const wrappers = layout === "old"
+        ? WRAPPERS.filter((name) => name !== RELEASE_PAGE_SERVER_NAME)
+        : WRAPPERS;
+    for (const name of [...wrappers, OLD_PAGE_SERVER_WRAPPER]) {
         writeFileSync(join(root, name), "#!/bin/sh\nexit 0\n");
         chmodSync(join(root, name), 0o755);
     }
@@ -124,11 +130,14 @@ export function writeVerifiableRelease(
     writeFileSync(join(root, "bunfig.toml"), "");
     mkdirSync(join(root, "clients", "cli"), { recursive: true });
     mkdirSync(join(root, "clients", "host"), { recursive: true });
-    mkdirSync(join(root, "src", "annex"), { recursive: true });
+    const entry = layout === "old" ? OLD_PAGE_SERVER_ENTRY : join("src", "page-server", "main.ts");
+    mkdirSync(join(root, dirname(entry)), { recursive: true });
+    mkdirSync(join(root, dirname(OLD_PAGE_SERVER_ENTRY)), { recursive: true });
     writeFileSync(join(root, "clients", "cli", "main.ts"), "export {};\n");
     writeFileSync(join(root, "clients", "host", "main.ts"), "export {};\n");
     writeFileSync(join(root, "clients", "host", "session-worker.ts"), "export {};\n");
-    writeFileSync(join(root, "src", "annex", "main.ts"), "export {};\n");
+    writeFileSync(join(root, entry), "export {};\n");
+    writeFileSync(join(root, OLD_PAGE_SERVER_ENTRY), "export {};\n");
     writeFileSync(join(root, "docs", "index.md"), "# docs\n");
     const manifest: ReleaseManifest = {
         layout_version: RELEASE_LAYOUT_VERSION,
@@ -138,7 +147,7 @@ export function writeVerifiableRelease(
         protocol_version: 1,
         platform: "darwin",
         arch: "arm64",
-        asset_digest: digestPackedAnnex(annex),
+        asset_digest: digestPackedPageServer(pageServer),
         built_at: "2026-11-10T00:00:00.000Z",
         artifacts: [...RELEASE_ARTIFACT_NAMES],
     };

@@ -57,10 +57,10 @@ socketTest("worker settings writes go through the host and catalog replies are c
     const clients: AttachedAgentClient[] = [];
     const pids: number[] = [];
     let host: ResidentHost | undefined;
-    let annexPid: number | undefined;
+    let pageServerPid: number | undefined;
     try {
         host = await startResidentHost({ home, config: initial, processWorker: true, processWorkerCount: 3, skipStartupDiscovery: true });
-        annexPid = host.annexPid;
+        pageServerPid = host.pageServerPid;
         for (let index = 0; index < 3; index += 1) {
             const identity = await requestHostIdentity(join(home, "runtime", `w${index}.sock`));
             if (identity === undefined) throw new Error("Worker identity unavailable");
@@ -131,7 +131,7 @@ socketTest("worker settings writes go through the host and catalog replies are c
         configSpy.mockRestore();
         eventSpy.mockRestore();
         try {
-            for (const pid of [...pids, ...(annexPid === undefined ? [] : [annexPid])]) {
+            for (const pid of [...pids, ...(pageServerPid === undefined ? [] : [pageServerPid])]) {
                 expect(() => process.kill(pid, 0)).toThrow();
             }
         } finally {
@@ -160,13 +160,13 @@ socketTest("the host migrates configuration before starting a worker", async () 
     });
     let host: ResidentHost | undefined;
     let workerPid: number | undefined;
-    let annexPid: number | undefined;
+    let pageServerPid: number | undefined;
     try {
         host = await startResidentHost({
             home, config: { schema_version: 1, provider: "digitalocean", model: "fixture", approval_mode: "auto", curated_models_url: "" },
             processWorker: true, processWorkerCount: 1, skipStartupDiscovery: true,
         });
-        annexPid = host.annexPid;
+        pageServerPid = host.pageServerPid;
         workerPid = (await requestHostIdentity(join(home, "runtime", "w0.sock")))?.pid;
         expect(observed).toBe(true);
         expect(JSON.parse(await readFile(path, "utf8")).providers).toBeUndefined();
@@ -175,7 +175,7 @@ socketTest("the host migrates configuration before starting a worker", async () 
         finally {
             startSpy.mockRestore();
             try {
-                for (const pid of [workerPid, annexPid]) if (pid !== undefined) expect(() => process.kill(pid, 0)).toThrow();
+                for (const pid of [workerPid, pageServerPid]) if (pid !== undefined) expect(() => process.kill(pid, 0)).toThrow();
             } finally { await rm(home, { recursive: true, force: true }); }
         }
     }
@@ -194,10 +194,10 @@ socketTest("an override saved through one worker is reloaded by another with the
     const clients: AttachedAgentClient[] = [];
     const pids: number[] = [];
     let host: ResidentHost | undefined;
-    let annexPid: number | undefined;
+    let pageServerPid: number | undefined;
     try {
         host = await startResidentHost({ config: initial, processWorker: true, processWorkerCount: 2, skipStartupDiscovery: true });
-        annexPid = host.annexPid;
+        pageServerPid = host.pageServerPid;
         for (let index = 0; index < 2; index += 1) {
             const session = await createAgentThroughHost(host.server.socketPath, home);
             expect(session.location?.worker_id).toBe(`w${index}`);
@@ -219,7 +219,7 @@ socketTest("an override saved through one worker is reloaded by another with the
             if (previousHome === undefined) process.env.VERA_HOME = process.env.VERA_TEST_HOME!;
             else process.env.VERA_HOME = previousHome;
             try {
-                for (const pid of [...pids, ...(annexPid === undefined ? [] : [annexPid])]) expect(() => process.kill(pid, 0)).toThrow();
+                for (const pid of [...pids, ...(pageServerPid === undefined ? [] : [pageServerPid])]) expect(() => process.kill(pid, 0)).toThrow();
             } finally { await rm(home, { recursive: true, force: true }); }
         }
     }
@@ -240,14 +240,14 @@ socketTest("repo inbox admissions from both workers and the host are written by 
     const clients: AttachedAgentClient[] = [];
     const pids: number[] = [];
     let host: ResidentHost | undefined;
-    let annexPid: number | undefined;
+    let pageServerPid: number | undefined;
     try {
         host = await startResidentHost({
             home, processWorker: true, processWorkerCount: 2, skipStartupDiscovery: true,
             config: { schema_version: 1, provider: "stub", model: "stub-model", approval_mode: "auto", curated_models_url: "",
                 providers: { stub: { protocol: "openai-chat", base_url: "http://127.0.0.1:9/v1", credential: "none" } } },
         });
-        annexPid = host.annexPid;
+        pageServerPid = host.pageServerPid;
         const first = await createAgentThroughHost(host.server.socketPath, workspace);
         const second = await createAgentThroughHost(host.server.socketPath, workspace);
         expect([first.location?.worker_id, second.location?.worker_id]).toEqual(["w0", "w1"]);
@@ -285,7 +285,7 @@ socketTest("repo inbox admissions from both workers and the host are written by 
         finally {
             rememberSpy.mockRestore();
             try {
-                for (const pid of [...pids, ...(annexPid === undefined ? [] : [annexPid])]) expect(() => process.kill(pid, 0)).toThrow();
+                for (const pid of [...pids, ...(pageServerPid === undefined ? [] : [pageServerPid])]) expect(() => process.kill(pid, 0)).toThrow();
             } finally {
                 await rm(home, { recursive: true, force: true });
                 await rm(workspace, { recursive: true, force: true });
@@ -342,10 +342,10 @@ socketTest("a config edit in pooled mode pushes only sessions whose state change
     const clients: AttachedAgentClient[] = [];
     const pids: number[] = [];
     let host: ResidentHost | undefined;
-    let annexPid: number | undefined;
+    let pageServerPid: number | undefined;
     try {
         host = await startResidentHost({ home, config: initial, processWorker: true, processWorkerCount: 2, skipStartupDiscovery: true });
-        annexPid = host.annexPid;
+        pageServerPid = host.pageServerPid;
         for (let index = 0; index < 2; index += 1) {
             const identity = await requestHostIdentity(join(home, "runtime", `w${index}.sock`));
             if (identity === undefined) throw new Error("Worker identity unavailable");
@@ -398,7 +398,7 @@ socketTest("a config edit in pooled mode pushes only sessions whose state change
         finally {
             eventSpy.mockRestore();
             try {
-                for (const pid of [...pids, ...(annexPid === undefined ? [] : [annexPid])]) expect(() => process.kill(pid, 0)).toThrow();
+                for (const pid of [...pids, ...(pageServerPid === undefined ? [] : [pageServerPid])]) expect(() => process.kill(pid, 0)).toThrow();
             } finally { await rm(home, { recursive: true, force: true }); }
         }
     }

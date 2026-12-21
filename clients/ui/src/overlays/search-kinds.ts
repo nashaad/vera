@@ -6,7 +6,7 @@ import { rankItems, type PaletteItem, type RankedItem } from "./palette.ts";
 
 export type SearchKind = "all" | "actions" | "sessions" | "notes" | "artifacts" | "scheduled" | "tasks" | "projects";
 
-// Which tabs this window can offer: All behind its flag, Notes and Artifacts when the annex lists their pages, Arc when it is ready.
+// Which tabs this window can offer: All behind its flag, Notes and Artifacts when the page server lists their pages, Arc when it is ready.
 export interface SearchAvailability {
     readonly all: boolean;
     readonly notes: boolean;

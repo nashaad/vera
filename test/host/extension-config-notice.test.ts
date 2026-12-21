@@ -57,7 +57,7 @@ async function openSessionHost(
             createServices: () => ({ models: {}, inboxDelivery: delivery }),
             turnsHeld: () => false,
             inboxActorForSession: () => null,
-            annexUrl: () => undefined,
+            pageServerUrl: () => undefined,
             forgetRestartRecords: () => {},
             recentScheduleRuns: () => [],
             onWorkChanged: () => () => {},
@@ -195,9 +195,9 @@ socketTest("@core config changes leave current and newly attached socket clients
     } finally {
         first?.close();
         second?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
-        if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+        if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         expect(activeExtensionConfigWatches()).toBe(0);
         await rm(home, { recursive: true, force: true });
     }
@@ -284,9 +284,9 @@ socketTest("@core repeated attaches suppress an identical notice in the resident
     } finally {
         first?.close();
         for (const client of clients) client.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
-        if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+        if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         expect(activeExtensionConfigWatches()).toBe(0);
         await rm(home, { recursive: true, force: true });
     }

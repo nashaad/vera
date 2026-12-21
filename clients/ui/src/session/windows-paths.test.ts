@@ -32,7 +32,7 @@ describe("Windows UI paths", () => {
         ]);
         expect(fileTabLabels(["/crow/map.md", "/rook/map.md"]).map((entry) => entry.label)).toEqual(["crow/map.md", "rook/map.md"]);
     });
-    test("page kinds continue to accept annex paths, not disk paths", () => {
+    test("page kinds continue to accept page server paths, not disk paths", () => {
         expect(pagePathOfKind("page:/artifacts")).toBe("/artifacts");
         expect(pagePathOfKind("page:C:\\crow\\map.md")).toBeUndefined();
     });

@@ -11,11 +11,11 @@ import {
     launcherPath,
     rollbackReleaseBuildId,
     rollbackSymlinkPath,
-    packedAnnexRoot,
+    packedPageServerRoot,
     packedReleaseRoot,
     releaseBinaryPath,
     releaseDirectory,
-    RELEASE_ANNEX_NAME,
+    RELEASE_PAGE_SERVER_NAME,
     releaseManifestPath,
     releasesDirectory,
     checkoutPackRoot,
@@ -44,17 +44,17 @@ test("the activated release lives under ~/.local/share/vera/current", () => {
     expect(currentReleaseBuildId("/tmp/vera-no-such-prefix")).toBeUndefined();
 });
 
-test("release layout names annex assets and the manifest", () => {
+test("release layout names page server assets and the manifest", () => {
     const root = packedReleaseRoot("/tmp/vera-prefix");
     expect(root).toBe(join("/tmp/vera-prefix", "share", "vera", "current"));
-    expect(packedAnnexRoot(root)).toBe(join(root, "annex"));
+    expect(packedPageServerRoot(root)).toBe(join(root, "annex"));
     expect(releaseManifestPath(root)).toBe(join(root, "manifest.json"));
-    expect(releaseBinaryPath(RELEASE_ANNEX_NAME, root)).toBe(
-        join(root, RELEASE_ANNEX_NAME),
+    expect(releaseBinaryPath(RELEASE_PAGE_SERVER_NAME, root)).toBe(
+        join(root, RELEASE_PAGE_SERVER_NAME),
     );
-    expect(packedAnnexRoot(root).split(sep)).not.toContain("web");
-    expect(packedAnnexRoot(root).split(sep)).not.toContain("clients");
-    expect(packedAnnexRoot()).toBe(join(thisProcessReleaseRoot(), "annex"));
+    expect(packedPageServerRoot(root).split(sep)).not.toContain("web");
+    expect(packedPageServerRoot(root).split(sep)).not.toContain("clients");
+    expect(packedPageServerRoot()).toBe(join(thisProcessReleaseRoot(), "annex"));
 });
 
 test("currentReleaseBuildId reads the symlink text and nothing else", () => {

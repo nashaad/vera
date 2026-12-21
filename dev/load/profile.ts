@@ -22,7 +22,7 @@ export async function profileRuntime(run: string): Promise<ProfileRuntime> {
     try { await command(["/bin/cp", "-c", process.execPath, executable]); }
     catch { await copyFile(process.execPath, executable); }
     await copyFile(manifest, join(root, "manifest.json"));
-    for (const name of ["annex", "vera-annex", "vera-supervisor", "worker"]) {
+    for (const name of ["annex", "vera-page-server", "vera-supervisor", "worker"]) {
         const source = join(checkout, name);
         if (existsSync(source)) await symlink(source, join(root, name));
     }

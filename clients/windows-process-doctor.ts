@@ -5,6 +5,7 @@ import { inspectHostLockFile, type HostLockRecord } from "../src/host/lockfile.t
 import { requestHostIdentity, type HostIdentity } from "../src/host/protocol.ts";
 import { classifyVeraProcess, START_TIME_TOLERANCE_MS } from "../src/host/process-identity.ts";
 import { liveProcessDirectoryIn, readLiveProcessFile, type LiveProcessRecord } from "../src/live-process.ts";
+import { isOldPageServerCommand } from "../src/page-server/older-releases.ts";
 import { readWindowsProcessTable, windowsFiletimeToEpochMs, type WindowsProcessEntry } from "../src/windows-process-table.ts";
 
 export interface WindowsDoctorRecord {
@@ -45,9 +46,10 @@ function processStatus(
     if (kind === "host" || kind === "host lock") return "unverified";
     if (entry.commandLine === undefined) return "running";
     const command = entry.commandLine.replaceAll("\\", "/").replaceAll('"', "");
-    const expected = kind === "tui" ? "client" : kind === "worker record" ? "worker" : kind === "annex record" ? "annex" : kind;
-    const actual = /(?:^|\s)(?:\S*\/)?(?:src\/annex\/main\.ts|bundle\/src\/annex\/main\.js|vera-annex(?:\.exe|\.cmd)?)(?:\s|$)/i.test(command)
-        ? "annex" : classifyVeraProcess(command);
+    const expected = kind === "tui" ? "client" : kind === "worker record" ? "worker" : kind === "page server record" ? "page_server" : kind;
+    const isPageServer = /(?:^|\s)(?:\S*\/)?(?:src\/page-server\/main\.ts|bundle\/src\/page-server\/main\.js|vera-page-server(?:\.exe|\.cmd)?)(?:\s|$)/i.test(command)
+        || isOldPageServerCommand(command);
+    const actual = isPageServer ? "page_server" : classifyVeraProcess(command);
     return actual === expected ? "running" : "unverified";
 }
 

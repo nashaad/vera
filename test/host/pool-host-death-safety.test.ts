@@ -18,7 +18,7 @@ import { requestHostIdentity } from "../../src/host/protocol.ts";
 interface PoolHostInfo {
     readonly pid: number;
     readonly workerPid: number;
-    readonly annexPid?: number;
+    readonly pageServerPid?: number;
     readonly socket: string;
 }
 
@@ -67,7 +67,7 @@ socketAndLoopbackTest("ordinary discovery does not reopen a session held by a su
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolHostInfo;
         expect(info.pid).toBe(child.pid);
         remember(started, info.workerPid);
-        if (info.annexPid !== undefined) remember(started, info.annexPid);
+        if (info.pageServerPid !== undefined) remember(started, info.pageServerPid);
         const session = await createAgentThroughHost(info.socket, home);
         const path = join(home, "runtime", "sessions", `${session.id}.jsonl`);
         client = await attachAgent({ socketPath: session.location!.socket_path, agentId: session.id });
@@ -113,16 +113,16 @@ socketAndLoopbackTest("ordinary discovery does not reopen a session held by a su
     } finally {
         release.resolve();
         client?.close();
-        const replacementAnnex = replacement?.annexPid;
+        const replacementPageServer = replacement?.pageServerPid;
         await replacement?.close();
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
         await child.exited;
         if (info !== undefined && alive(info.workerPid)) signalStarted(started, info.workerPid, "SIGKILL");
-        if (info?.annexPid !== undefined && alive(info.annexPid)) signalStarted(started, info.annexPid, "SIGKILL");
-        for (const pid of [info?.workerPid, info?.annexPid]) {
+        if (info?.pageServerPid !== undefined && alive(info.pageServerPid)) signalStarted(started, info.pageServerPid, "SIGKILL");
+        for (const pid of [info?.workerPid, info?.pageServerPid]) {
             if (pid !== undefined) await waitFor(() => !alive(pid), `process ${pid} exit`);
         }
-        if (replacementAnnex !== undefined) await waitFor(() => !alive(replacementAnnex), "replacement annex exit");
+        if (replacementPageServer !== undefined) await waitFor(() => !alive(replacementPageServer), "replacement page server exit");
         if (replacementWorkerPid !== undefined) await waitFor(() => !alive(replacementWorkerPid!), "replacement worker exit");
         stub.stop(true);
         await stderr;
