@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState, type KeyboardEvent } from "react";
 
-import { isAnnexPath, resolveAddress } from "../browser/address.ts";
-import { openAnnexAddress } from "../browser/annex-address.ts";
+import { isPageServerPath, resolveAddress } from "../browser/address.ts";
+import { openPageServerAddress } from "../browser/page-server-address.ts";
 import { openAddressInTab, BROWSER_CONTAINER } from "../browser/open.ts";
 import { typedAddress } from "../browser/url.ts";
 import type { ContentAreaId } from "../layout/model.ts";
@@ -26,7 +26,7 @@ type Row =
 export function PaneLauncher({ area = "rightPane", platform: suppliedPlatform }: { readonly area?: ContentAreaId; readonly platform?: string }) {
     const workbench = useWorkbench();
     const { layout, dispatch, run } = workbench;
-    const { annex } = usePageLinks();
+    const { pageServer } = usePageLinks();
     const flags = useDesktopFlags();
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");
@@ -40,8 +40,8 @@ export function PaneLauncher({ area = "rightPane", platform: suppliedPlatform }:
     const platform = suppliedPlatform ?? window.veraDesktop?.platform ?? "";
     const needle = query.trim().toLowerCase();
     const browser = findContainer(layout, BROWSER_CONTAINER);
-    const annexAddress = annex !== undefined && isAnnexPath(resolveAddress(query, annex.url));
-    const address = browser !== undefined && (annexAddress || canOpenTab(layout, BROWSER_CONTAINER, area)) && typedAddress(query) !== undefined
+    const pageServerAddress = pageServer !== undefined && isPageServerPath(resolveAddress(query, pageServer.url));
+    const address = browser !== undefined && (pageServerAddress || canOpenTab(layout, BROWSER_CONTAINER, area)) && typedAddress(query) !== undefined
         ? query.trim()
         : undefined;
     const rows: Row[] = [
@@ -55,7 +55,7 @@ export function PaneLauncher({ area = "rightPane", platform: suppliedPlatform }:
     const pick = (row: Row): void => {
         setOpen(false);
         if (row.kind === "address") {
-            if (!openAnnexAddress(workbench, annex, row.address, area)) void openAddressInTab(dispatch, row.address, area);
+            if (!openPageServerAddress(workbench, pageServer, row.address, area)) void openAddressInTab(dispatch, row.address, area);
         }
         else if (!canOpenTab(layout, row.container.id, area)) return;
         else {

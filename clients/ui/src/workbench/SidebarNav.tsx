@@ -5,7 +5,7 @@ import type { SavedFilter } from "../../../../packages/arc/src/types.ts";
 import { NAVIGATION_COMMANDS } from "../commands/navigation-commands.ts";
 import { BellIcon, BlocksIcon, ChevronRightIcon, ComposeIcon, ListIcon, PageIcon, SearchIcon, type IconProps } from "../components/Icons.tsx";
 import { extensionPages } from "../pagepane/kinds.ts";
-import type { AnnexPage } from "../protocol/bridge.ts";
+import type { ServedPage } from "../protocol/bridge.ts";
 import { openPageWithRoom, pageTabFor } from "../pagepane/open.ts";
 import { isNoteOpen } from "./notes-open.ts";
 import { NOTES_PAGE_PATH } from "../../../../extensions/notes/desktop-placement.ts";
@@ -47,7 +47,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
     const workbench = useWorkbench();
     const { run, layout, dispatch } = workbench;
     const { route, navigate, visitArc } = useRouter();
-    const { annex, open } = usePageLinks();
+    const { pageServer, open } = usePageLinks();
     const { connection } = useViewEnvironment();
     const visible = useVisibility();
     const flags = useDesktopFlags();
@@ -75,7 +75,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
     }, [layout.arcGroupCollapsed, pendingFilterFocus]);
 
     // Notes takes the main area for itself, and the whole window when no note is open.
-    function openPage(page: AnnexPage): void {
+    function openPage(page: ServedPage): void {
         if (page.path === NOTES_PAGE_PATH) {
             const noteOpen = isNoteOpen(pageTabFor(layout, page.path), window);
             openPageWithRoom(workbench, page, !noteOpen);
@@ -103,7 +103,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                     ) : null}
                 </button>
             ))}
-            {extensionPages(annex?.pages ?? []).filter((page) => page.path !== DISCOVER_PAGE_PATH || flags.discover === "on").map((page) => {
+            {extensionPages(pageServer?.pages ?? []).filter((page) => page.path !== DISCOVER_PAGE_PATH || flags.discover === "on").map((page) => {
                 const active = route.kind === "extension" && route.path === page.path;
                 return (
                     <button

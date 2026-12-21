@@ -84,7 +84,7 @@ export async function runSoak(options: SoakOptions): Promise<SoakResult> {
             built_at: new Date().toISOString(), artifacts: [...RELEASE_ARTIFACT_NAMES],
         }));
         writeCheckoutPackWrappers(release, process.execPath, releaseSourceEntries(REPO));
-        // VERA_DEV_INSTANCE with cwd holding dist/release keeps the annex and worker inside this checkout.
+        // VERA_DEV_INSTANCE with cwd holding dist/release keeps the page server and worker inside this checkout.
         // The preload runs only in the host process; spawned children use their own argv.
         host = Bun.spawn([process.execPath, "--preload", HEAP_PRELOAD, join(REPO, "clients/host/main.ts")], {
             cwd: root,

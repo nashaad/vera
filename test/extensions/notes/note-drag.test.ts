@@ -5,11 +5,11 @@ import { ResultList } from "../../../extensions/notes/browser/discovery-list.ts"
 import { Tree } from "../../../extensions/notes/browser/discovery-tree.ts";
 import type { Row } from "../../../extensions/notes/browser/discovery-types.ts";
 import { installDOM } from "../../dom.ts";
-import type { VeraAnnexDraggedItem } from "../../../src/sdk/annex-page-context.ts";
+import type { VeraPageDraggedItem } from "../../../src/sdk/page-context.ts";
 
 interface StartedDrag {
     readonly event: DragEvent;
-    readonly item: VeraAnnexDraggedItem;
+    readonly item: VeraPageDraggedItem;
 }
 
 let restore: () => void;
@@ -17,7 +17,7 @@ let starts: StartedDrag[];
 let ends: DragEvent[];
 let accepts: boolean;
 const desktop = {
-    startItemDrag(event: DragEvent, item: VeraAnnexDraggedItem): boolean {
+    startItemDrag(event: DragEvent, item: VeraPageDraggedItem): boolean {
         starts.push({ event, item });
         return accepts;
     },

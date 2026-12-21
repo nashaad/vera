@@ -244,11 +244,11 @@ import {
 } from "../../src/host/extension-load-failures-client.ts";
 import type { ClientExtensionHostRequest } from "../../src/extensions/client-registry.ts";
 import {
-    readAnnexUrlThroughHost,
-    type AnnexUrlResult,
-} from "../../src/annex/host-client.ts";
+    readPageServerUrlThroughHost,
+    type PageServerUrlResult,
+} from "../../src/page-server/host-client.ts";
 import type { SubscriptionLimits } from "../../src/providers/subscription-limits.ts";
-import { readAnnexSubscriptionLimits, SubscriptionLimitsPoller } from "./subscription-limits.ts";
+import { readPageServerSubscriptionLimits, SubscriptionLimitsPoller } from "./subscription-limits.ts";
 import { createHomeState, createTuiHomeView } from "./home-screen.ts";
 import { collectTuiConfigWarning, createTuiConfigWarning, type TuiConfigWarning } from "./config-warning.ts";
 import { createTuiOnboardingView } from "./onboarding-screen.ts";
@@ -686,7 +686,7 @@ export interface TuiDependencies {
     };
     readonly build?: TuiBuildFacts;
     readonly doctor?: () => Promise<VeraDoctorReport>;
-    readonly openUsagePage?: () => Promise<AnnexUrlResult>;
+    readonly openUsagePage?: () => Promise<PageServerUrlResult>;
     readonly readHostExtensionLoadFailures?: () => Promise<readonly HostExtensionLoadFailure[]>;
     readonly readSubscriptionLimits?: (signal: AbortSignal) => Promise<readonly SubscriptionLimits[]>;
     /** Test override for `~/.vera/auth.json`. */
@@ -1016,10 +1016,10 @@ export async function startConfiguredTui(
                 get hostPid() { return host.pid; },
                 get hostStartedAt() { return host.started_at; },
             },
-            openUsagePage: async () => readAnnexUrlThroughHost(await pairedSocket()),
+            openUsagePage: async () => readPageServerUrlThroughHost(await pairedSocket()),
             readHostExtensionLoadFailures: async () => readExtensionLoadFailuresThroughHost(await pairedSocket()),
-            readSubscriptionLimits: (signal) => readAnnexSubscriptionLimits(
-                async () => readAnnexUrlThroughHost(await pairedSocket()), signal,
+            readSubscriptionLimits: (signal) => readPageServerSubscriptionLimits(
+                async () => readPageServerUrlThroughHost(await pairedSocket()), signal,
             ),
             flightRecorder,
         });

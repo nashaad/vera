@@ -1,11 +1,11 @@
-import { annexBase, readAnnexUrlThroughHost } from "../../../src/annex/host-client.ts";
-import { isUsageSessionId } from "../../../src/annex/usage-ids.ts";
+import { pageServerBase, readPageServerUrlThroughHost } from "../../../src/page-server/host-client.ts";
+import { isUsageSessionId } from "../../../src/page-server/usage-ids.ts";
 import type { UsageLifetime, UsageLifetimeResult } from "../../ui/src/protocol/bridge.ts";
 
 const TIMEOUT_MS = 5_000;
 const NO_CALLS: UsageLifetime = { inputTokens: 0, outputTokens: 0, calls: 0, compactions: 0 };
 
-// The counters only; the annex does the reading.
+// The counters only; the page server does the reading.
 export async function readUsageLifetime(
     socketPath: string,
     agentId: string,
@@ -15,11 +15,11 @@ export async function readUsageLifetime(
         return { ok: false, reason: "That session cannot be read." };
     }
     try {
-        const annex = await readAnnexUrlThroughHost(socketPath, TIMEOUT_MS);
-        if ("unavailable" in annex) return { ok: false, reason: annex.unavailable };
-        const base = annexBase(annex.url);
+        const pageServer = await readPageServerUrlThroughHost(socketPath, TIMEOUT_MS);
+        if ("unavailable" in pageServer) return { ok: false, reason: pageServer.unavailable };
+        const base = pageServerBase(pageServer.url);
         if (base === undefined) {
-            return { ok: false, reason: "The host named an annex this window does not open." };
+            return { ok: false, reason: "The host gave a page address this window does not open." };
         }
         const url = new URL("api/usage/lifetime", base);
         url.searchParams.set("session", agentId);
@@ -32,7 +32,7 @@ export async function readUsageLifetime(
         }
         const lifetime = parseLifetime(await response.json());
         return lifetime === undefined
-            ? { ok: false, reason: "The annex sent totals this window could not read." }
+            ? { ok: false, reason: "The session totals came back in a form this window could not read." }
             : { ok: true, lifetime };
     } catch {
         return { ok: false, reason: "The session totals could not be read." };

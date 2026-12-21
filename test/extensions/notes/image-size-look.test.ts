@@ -6,13 +6,13 @@ import { join } from "node:path";
 import { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { openNotes } from "../../../extensions/notes/runtime.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
-import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 import { seedLegacyImages } from "./legacy-images.ts";
 import { fakeNotesHost } from "./notes-process-fake.ts";
 
 test("@core sized Markdown and wiki images retain one file-backed link", async () => {
     const root = mkdtempSync(join(tmpdir(), "notes-image-size-"));
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     let stopRuntime: (() => void) | undefined;
     let stopHost: (() => void) | undefined;
     let closePage: (() => Promise<void>) | undefined;
@@ -24,7 +24,7 @@ test("@core sized Markdown and wiki images retain one file-backed link", async (
         const host = fakeNotesHost((name, payload, _signal, caller) => runtime.handle(name as Parameters<typeof runtime.handle>[0], payload, caller));
         stopHost = () => host.dispose();
         closePage = activatePage({ storage: { profile: root, machine: root },
-            route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler), host } as never);
+            route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler), host } as never);
         const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
             const url = new URL(request.url);
             return routes.get(url.pathname.slice(1))?.(request, url) ?? new Response(null, { status: 404 });

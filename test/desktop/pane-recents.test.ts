@@ -28,10 +28,10 @@ describe("pane recents", () => {
             getItem: (key: string) => values.get(key) ?? null,
             setItem: (key: string, value: string) => { values.set(key, value); },
         } as Storage;
-        const valid: RecentPage = { kind: "annex", target: "/x/crow/page?id=1", title: "Crow" };
+        const valid: RecentPage = { kind: "page", target: "/x/crow/page?id=1", title: "Crow" };
         writeRecents(storage, [valid]);
         expect(readRecents(storage)).toEqual([valid]);
-        values.set(RECENT_STORAGE_KEY, JSON.stringify([valid, { kind: "browser", target: "javascript:alert(1)", title: "Bad" }, { kind: "annex", target: "//evil", title: "Bad" }, null]));
+        values.set(RECENT_STORAGE_KEY, JSON.stringify([valid, { kind: "browser", target: "javascript:alert(1)", title: "Bad" }, { kind: "page", target: "//evil", title: "Bad" }, null]));
         expect(readRecents(storage)).toEqual([valid]);
         expect(parseRecents("bad")).toEqual([]);
     });

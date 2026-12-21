@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import type { HealthReport } from "../../../../../../packages/arc/src/health/report-types.ts";
-import { NOTE_LIMIT } from "../../../../../../src/annex/note-limit.ts";
+import { NOTE_LIMIT } from "../../../../../../src/page-server/note-limit.ts";
 import { OverlaySheet } from "../../../overlays/OverlaySheet.tsx";
 import { plainSnippet } from "../../../overlays/search-items.ts";
 import { useNotesSearch, type NotesSettings } from "../../../overlays/search-sources.ts";

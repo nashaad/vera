@@ -4,9 +4,10 @@ import { dirname, join, relative, sep } from "node:path";
 
 import { bundleRelease } from "./bundle.ts";
 import { pruneWorkspaceDevelopmentDependencies } from "./dependencies.ts";
-import { packedAnnexRoot } from "./layout.ts";
+import { packedPageServerRoot } from "./layout.ts";
 import { resolveOpenTuiExport } from "./opentui-path.ts";
 import { verifyArcRuntime } from "./verify.ts";
+import { writeOldEntryStandIn } from "../page-server/older-releases.ts";
 import { writeSelfContainedWrappers } from "./wrappers.ts";
 
 // Desktop and the shared UI install their own dependencies and stay out of the
@@ -40,12 +41,13 @@ export async function assembleRunnableRelease(
     bunPath: string = process.execPath,
     arch: string = process.arch,
 ): Promise<void> {
-    if (!existsSync(packedAnnexRoot(releaseRoot))) {
+    if (!existsSync(packedPageServerRoot(releaseRoot))) {
         throw new Error(
-            `Packed annex assets missing at ${packedAnnexRoot(releaseRoot)}`,
+            `Packed page server assets missing at ${packedPageServerRoot(releaseRoot)}`,
         );
     }
     copyRuntimeEntries(releaseRoot, sourceRoot, platform);
+    writeOldEntryStandIn(releaseRoot);
     buildNotesPage(sourceRoot, join(releaseRoot, "extensions", "notes", "editor.html"));
     // docs/site is the website build project, not reading material.
     rmSync(join(releaseRoot, "docs", "site"), { recursive: true, force: true });

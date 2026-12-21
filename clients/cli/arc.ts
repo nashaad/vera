@@ -3,7 +3,7 @@ import { parseDue } from "../../packages/arc/src/due.ts";
 import { ArcStoreError } from "../../packages/arc/src/errors.ts";
 import { runArcHealth } from "./arc-health.ts";
 import { HEALTH_SUBCOMMANDS, runArcHealthCommand } from "./arc-health-commands.ts";
-import type { NoteRead } from "../../src/annex/read-note.ts";
+import type { NoteRead } from "../../src/page-server/read-note.ts";
 import { runArcWait } from "./arc-wait.ts";
 import { runArcExtended } from "./arc-extended.ts";
 import { bounded, checkExtraPositionals, checkTodoFilters, parseFlags } from "./arc-flags.ts";

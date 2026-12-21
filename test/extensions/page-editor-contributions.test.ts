@@ -3,8 +3,8 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { extensionPageRoutes } from "../../src/annex/extension-pages.ts";
-import { dispatchAnnexRoute } from "../../src/annex/routes.ts";
+import { extensionPageRoutes } from "../../src/page-server/extension-pages.ts";
+import { dispatchPageServerRoute } from "../../src/page-server/routes.ts";
 import { ExtensionContributionError, parseExtensionContributions } from "../../src/extensions/contributions.ts";
 
 const basePage = { id: "editor", label: "Editor", server: "server.ts", browser: "browser.ts" };
@@ -61,7 +61,7 @@ test("@core editor discovery is owner-bound, paginated, and excludes failed page
         const failures: string[] = [];
         const routes = await extensionPageRoutes([owner, other, editors], "<html></html>", { log: (line) => failures.push(line) });
         const get = async (path: string): Promise<Response> =>
-            dispatchAnnexRoute(routes, new Request(`http://localhost${path}`));
+            dispatchPageServerRoute(routes, new Request(`http://localhost${path}`));
 
         expect(failures).toHaveLength(1);
         const first = await (await get("/x/vera.notes/notes/api/editors?limit=1&extensionId=acme.other")).json();

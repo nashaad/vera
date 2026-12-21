@@ -1,5 +1,5 @@
 // Artifact pane test for the desktop shell. Run with: node clients/desktop/test/artifact-pane.e2e.mjs
-// Needs the built annex page: bun run pack:web.
+// Needs the built page files: bun run pack:web.
 // The Artifacts page has a sidebar entry that opens it in the main area. An artifact written in the shown
 // session adds the page's tab to the right pane without switching tabs or opening a hidden pane, marks the
 // tab (and the pane's toggle while the pane is hidden) until it is viewed, and draws a card under the tool run

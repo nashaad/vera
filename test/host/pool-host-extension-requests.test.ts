@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { addComment, writeArtifact } from "../../extensions/artifacts/artifact-store.ts";
-import { readAnnexUrlThroughHost } from "../../src/annex/host-client.ts";
+import { readPageServerUrlThroughHost } from "../../src/page-server/host-client.ts";
 import { isToolApprovalUiRequestUpdate } from "../../src/engine/protocol.ts";
 import { extensionStorage } from "../../src/extensions/storage.ts";
 import { createAgentThroughHost } from "../../src/host/agent-start-client.ts";
@@ -83,16 +83,16 @@ async function withPool(run: (pool: PoolFixture) => Promise<readonly number[]>):
         workerPids = [(await requestHostIdentity(join(home, "runtime", "w0.sock")))!.pid];
         workerPids = await run({ home, socket, requests, create: () => createAgentThroughHost(socket, home) });
     } finally {
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
-        const started = [...workerPids, ...(annexPid === undefined ? [] : [annexPid])];
+        const started = [...workerPids, ...(pageServerPid === undefined ? [] : [pageServerPid])];
         const stopped = started.filter((pid) => !running(pid));
         const stillLive = started.filter(running);
         console.log(JSON.stringify({ stopped, stillLive }));
         await rm(home, { recursive: true, force: true });
-        expect(annexPid).toBeDefined();
-        expect(stopped).toContain(annexPid!);
+        expect(pageServerPid).toBeDefined();
+        expect(stopped).toContain(pageServerPid!);
         expect(stillLive).toEqual([]);
     }
 }
@@ -139,12 +139,12 @@ socketAndLoopbackTest("the host sends an artifact comment to its worker session"
     });
 }, 30_000);
 
-socketAndLoopbackTest("a worker artifact tool returns the host's annex page URL", async () => {
+socketAndLoopbackTest("a worker artifact tool returns the host's page server page URL", async () => {
     await withPool(async ({ socket, create }) => {
         const agent = await create();
         const workerPid = (await requestHostIdentity(agent.location!.socket_path))!.pid;
-        const annex = await readAnnexUrlThroughHost(socket);
-        expect("url" in annex).toBe(true);
+        const pageServer = await readPageServerUrlThroughHost(socket);
+        expect("url" in pageServer).toBe(true);
         let client: AttachedAgentClient | undefined;
         try {
             client = await attachAgent({ socketPath: socket, agentId: agent.id });
@@ -162,7 +162,7 @@ socketAndLoopbackTest("a worker artifact tool returns the host's annex page URL"
             }
             expect(output).toContain("Artifact page: http");
             expect(output).toContain("/x/vera.artifacts/artifacts");
-            if ("url" in annex) expect(output).toContain(annex.url.replace(/\/$/, ""));
+            if ("url" in pageServer) expect(output).toContain(pageServer.url.replace(/\/$/, ""));
         } finally {
             client?.close();
         }

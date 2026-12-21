@@ -31,7 +31,7 @@ function sample(overrides: Partial<ReleaseManifest> = {}): ReleaseManifest {
     };
 }
 
-test("manifest round-trips and lists annex as an artifact", () => {
+test("manifest round-trips and lists page server as an artifact", () => {
     const text = serializeReleaseManifest(sample());
     const parsed = parseReleaseManifest(text);
     expect(parsed.artifacts).toContain("annex");
@@ -55,7 +55,7 @@ test("manifest preserves an optional relaunch record version", () => {
         .toThrow(/relaunch_record_version/);
 });
 
-test("manifest parse refuses a missing annex artifact", () => {
+test("manifest parse refuses a missing page server artifact", () => {
     const text = serializeReleaseManifest(sample({
         artifacts: ["cli", "host", "worker"],
     }));

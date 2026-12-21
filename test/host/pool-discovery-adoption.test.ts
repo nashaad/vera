@@ -16,7 +16,7 @@ import { requestHostIdentity } from "../../src/host/protocol.ts";
 interface PoolInfo {
     readonly pid: number;
     readonly workers: readonly number[];
-    readonly annexPid?: number;
+    readonly pageServerPid?: number;
     readonly socket: string;
 }
 
@@ -58,7 +58,7 @@ socketTest("ordinary discovery answers while the host supervises a silent worker
         await waitFor(() => existsSync(join(home, "ready.json")) || child.exitCode !== null, "pool startup");
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) remember(pid);
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) remember(pid);
         await createAgentThroughHost(info.socket, home);
         signal(info.workers[0]!, "SIGSTOP");
         await waitFor(() => stopped(info!.workers[0]!), "worker to stop");
@@ -99,7 +99,7 @@ socketTest("ordinary discovery answers while the host supervises a silent worker
         expect(identity?.pid).not.toBe(info.workers[0]);
         remember(identity!.pid);
         const next = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
-        if (next.annexPid !== undefined) remember(next.annexPid);
+        if (next.pageServerPid !== undefined) remember(next.pageServerPid);
     } finally {
         if (previousHome === undefined) process.env.VERA_HOME = process.env.VERA_TEST_HOME!;
         else process.env.VERA_HOME = previousHome;

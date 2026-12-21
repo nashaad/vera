@@ -29,7 +29,7 @@ async function fixture(
     try {
         activate({
             storage: { profile: root, machine: root },
-            annex: { pageUrl: () => pageUrl ?? undefined },
+            pageUrl: () => pageUrl ?? undefined,
             tools: { register: (spec: VeraExtensionToolSpec) => tools.set(spec.name, spec) },
             requests: { handle: () => {} },
             onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
@@ -165,7 +165,7 @@ test("@core write tools link to Notes and fail closed without a session", async 
     });
 });
 
-test("writes still succeed with an unavailable annex and say so", async () => {
+test("writes still succeed with an unavailable page server and say so", async () => {
     await fixture(async ({ call }) => {
         const result = await call("note_create", { title: "Map", text: "crow" });
         expect(result.data.rev).toBe(1);

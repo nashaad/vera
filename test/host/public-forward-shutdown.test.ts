@@ -78,14 +78,14 @@ socketTest("a forwarded shutdown reply is delivered before the worker stops", as
     } finally {
         releaseFrame.resolve();
         await response?.catch(() => {});
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         await shutdownAttempt?.catch(() => {});
         frameSpy.mockRestore();
         serverSpy.mockRestore();
         try {
             if (workerPid !== undefined) expect(() => process.kill(workerPid!, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }

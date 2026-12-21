@@ -13,7 +13,7 @@ interface PageFiles {
 export function trialPreflight(root: string, electronBinary: string | undefined): string[] {
     const problems: string[] = [];
     if (!existsSync(join(root, "dist", "release", "annex", "index.html"))) {
-        problems.push("The annex page is not built, so no extension page opens. Run: bun run pack:web");
+        problems.push("The page files are not built, so no extension page opens. Run: bun run pack:web");
     }
     if (electronBinary === undefined || !existsSync(electronBinary)) {
         problems.push("The Electron binary is missing. Run: bun run worktree:setup");

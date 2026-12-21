@@ -125,10 +125,10 @@ socketTest("host extensions reach the session owner before and after a move", as
         expect(await request("ask", { id: session.id, question: "What did the crow find?" })).toEqual(beforeAsk);
     } finally {
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         try {
             await host?.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             if (previousHome === undefined) process.env.VERA_HOME = process.env.VERA_TEST_HOME!;
             else process.env.VERA_HOME = previousHome;

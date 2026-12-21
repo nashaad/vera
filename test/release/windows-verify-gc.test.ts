@@ -6,22 +6,22 @@ import { join } from "node:path";
 import { gcReleases } from "../../src/release/gc.ts";
 import { currentSymlinkPath, releaseDirectory } from "../../src/release/layout.ts";
 import { RELEASE_ARTIFACT_NAMES, RELEASE_LAYOUT_VERSION, serializeReleaseManifest, VERA_PRODUCT_VERSION } from "../../src/release/manifest.ts";
-import { digestPackedAnnex, verifyPackedRelease } from "../../src/release/verify.ts";
+import { digestPackedPageServer, verifyPackedRelease } from "../../src/release/verify.ts";
 import { retryWindowsFileOperation } from "../../src/release/windows-retry.ts";
 
 function writeRelease(prefix: string): string {
     const root = releaseDirectory("vera-test", prefix);
-    for (const directory of ["annex", "clients/cli", "clients/host", "config", "docs", "extensions", "src/annex", "node_modules"]) {
+    for (const directory of ["annex", "clients/cli", "clients/host", "config", "docs", "extensions", "src/page-server", "src/annex", "node_modules"]) {
         mkdirSync(join(root, directory), { recursive: true });
     }
-    for (const file of ["annex/index.html", "annex/main.js", "annex/styles.css", "clients/cli/main.ts", "clients/host/main.ts", "clients/host/session-worker.ts", "src/annex/main.ts", "docs/index.md", "index.ts", "package.json", "tsconfig.json", "bunfig.toml", "bun.exe"]) {
+    for (const file of ["annex/index.html", "annex/main.js", "annex/styles.css", "clients/cli/main.ts", "clients/host/main.ts", "clients/host/session-worker.ts", "src/page-server/main.ts", "src/annex/main.ts", "docs/index.md", "index.ts", "package.json", "tsconfig.json", "bunfig.toml", "bun.exe"]) {
         writeFileSync(join(root, file), "", { mode: 0o644 });
     }
     writeFileSync(join(root, "annex/build-id"), "vera-test\n");
     writeFileSync(join(root, "manifest.json"), serializeReleaseManifest({
         layout_version: RELEASE_LAYOUT_VERSION, product_version: VERA_PRODUCT_VERSION,
         source_revision: "abc", build_id: "vera-test", protocol_version: 1,
-        platform: "win32", arch: "x64", asset_digest: digestPackedAnnex(join(root, "annex")),
+        platform: "win32", arch: "x64", asset_digest: digestPackedPageServer(join(root, "annex")),
         built_at: "2026-11-27T00:00:00.000Z", artifacts: [...RELEASE_ARTIFACT_NAMES],
     }));
     return root;

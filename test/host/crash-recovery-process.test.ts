@@ -13,7 +13,7 @@ import { sourceTestHome } from "../support/source-test-home.mjs";
 interface StartedHost {
     readonly process: ReturnType<typeof Bun.spawn>;
     readonly stderr: Promise<string>;
-    readonly annexPid?: number;
+    readonly pageServerPid?: number;
 }
 
 function alive(pid: number): boolean {
@@ -50,9 +50,9 @@ async function startHost(root: string, home: string, batch = false): Promise<Sta
     try {
         await waitFor(() => existsSync(ready) || child.exitCode !== null, "host startup");
         if (!existsSync(ready)) throw new Error(`Host exited: ${await stderr}`);
-        const info = JSON.parse(await readFile(ready, "utf8")) as { pid: number; annexPid?: number };
+        const info = JSON.parse(await readFile(ready, "utf8")) as { pid: number; pageServerPid?: number };
         expect(info.pid).toBe(child.pid);
-        return { process: child, stderr, ...(info.annexPid === undefined ? {} : { annexPid: info.annexPid }) };
+        return { process: child, stderr, ...(info.pageServerPid === undefined ? {} : { pageServerPid: info.pageServerPid }) };
     } catch (error) {
         if (child.exitCode === null) child.kill("SIGKILL");
         await child.exited;
@@ -71,7 +71,7 @@ async function stopHost(host: StartedHost): Promise<void> {
     if (!finished) host.process.kill("SIGKILL");
     await host.process.exited;
     await host.stderr;
-    await stopOwned(host.annexPid, "annex cleanup");
+    await stopOwned(host.pageServerPid, "page server cleanup");
 }
 
 async function stopOwned(pid: number | undefined, label: string): Promise<void> {
@@ -156,7 +156,7 @@ test("a killed host repairs a blocked call before the next provider request", as
         await waitFor(() => !alive(toolPid!), "tool exit");
         if (workerPid !== undefined) await waitFor(() => !alive(workerPid!), "worker exit");
         if (supervisorPid !== undefined) await waitFor(() => !alive(supervisorPid!), "supervisor exit");
-        if (first.annexPid !== undefined) await waitFor(() => !alive(first!.annexPid!), "annex exit");
+        if (first.pageServerPid !== undefined) await waitFor(() => !alive(first!.pageServerPid!), "page server exit");
 
         second = await startHost(root, home);
         await resumeAgentThroughHost(socket, sessionPath);
@@ -291,7 +291,7 @@ test("a killed host keeps a finished result from a parallel batch", async () => 
         client = undefined;
         if (workerPid !== undefined) await waitFor(() => !alive(workerPid!), "worker exit");
         if (supervisorPid !== undefined) await waitFor(() => !alive(supervisorPid!), "supervisor exit");
-        if (first.annexPid !== undefined) await waitFor(() => !alive(first!.annexPid!), "annex exit");
+        if (first.pageServerPid !== undefined) await waitFor(() => !alive(first!.pageServerPid!), "page server exit");
 
         second = await startHost(root, home);
         await resumeAgentThroughHost(socket, sessionPath);

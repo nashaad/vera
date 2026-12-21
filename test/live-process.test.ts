@@ -568,3 +568,20 @@ test("stopListedLiveProcess keeps the row of a process it could not confirm", ()
         else process.env.VERA_HOME = previous;
     }
 });
+
+test("a stored live record of the old annex kind is read as the page server", () => {
+    const directory = mkdtempSync(join(tmpdir(), "vera-live-old-kind-"));
+    try {
+        const path = join(directory, "4242.json");
+        writeFileSync(path, JSON.stringify({
+            schema_version: 1,
+            pid: process.pid,
+            kind: "annex",
+            started_at: new Date().toISOString(),
+            runtime_dir: join(directory, "runtime"),
+        }));
+        expect(readLiveProcessFile(path)?.kind).toBe("page_server");
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});

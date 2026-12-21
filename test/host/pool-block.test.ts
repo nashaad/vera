@@ -84,11 +84,11 @@ for (const owner of ["host", "worker"] as const) {
             await child?.catch(() => {});
             await block?.catch(() => {});
             host.registry.start = originalStart;
-            const annexPid = host.annexPid;
+            const pageServerPid = host.pageServerPid;
             await host.close();
             try {
                 expect(() => process.kill(workerPid, 0)).toThrow();
-                if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+                if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
             } finally {
                 await rm(home, { recursive: true, force: true });
             }

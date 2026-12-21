@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
-import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 
 test("Notes page registers retained routes but not upload or export routes", async () => {
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     const dispose = activatePage({
-        route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+        route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler),
     } as never);
     try {
         for (const name of ["read", "image", "save", "create"]) expect(routes.has(name)).toBe(true);

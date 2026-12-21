@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 import { configureFauxHome, until } from "./faux-home.mjs";
-import { MODIFIER, press, startTrial, waitForAnnexPages } from "./trial.mjs";
+import { MODIFIER, press, startTrial, waitForServedPages } from "./trial.mjs";
 
 const provider = createServer((request, response) => {
     request.resume();
@@ -27,7 +27,7 @@ try {
     page = await app.firstWindow();
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: 45_000 });
     host = await trial.waitForHost();
-    await waitForAnnexPages(page, app);
+    await waitForServedPages(page, app);
     const scale = await page.evaluate(() => window.devicePixelRatio);
     if (scale !== 2) throw new Error(`Expected a 2x device scale, got ${scale}.`);
     console.log(`Switch trial desktop ${desktopPid}, host ${host}, home ${trial.trialRoot}, device scale ${scale}x`);

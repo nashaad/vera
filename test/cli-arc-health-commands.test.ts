@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { runArcCli } from "../clients/cli/arc.ts";
-import type { NoteRead } from "../src/annex/read-note.ts";
+import type { NoteRead } from "../src/page-server/read-note.ts";
 import type { ArcHostClient } from "../src/host/arc-client.ts";
 import type { HealthMark, HealthReport, HealthWarning, HostSavedHealth, LaterTask, UnratedTask } from "../packages/arc/src/index.ts";
 

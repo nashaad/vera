@@ -18,7 +18,7 @@ function frame(url: string, parent: FrameFixture | null = null): FrameFixture {
     };
 }
 
-test("@core only extension pages on the annex origin join the quit barrier", async () => {
+test("@core only extension pages on the page server origin join the quit barrier", async () => {
     const root = frame("file:///app/index.html");
     const page = frame("http://127.0.0.1:1234/x/notes/notes?view=1", root);
     const builtin = frame("http://127.0.0.1:1234/usage", root);

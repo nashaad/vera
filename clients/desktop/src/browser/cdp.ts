@@ -1,7 +1,7 @@
 import type { BrowserRequest } from "../../../../extensions/builtin-browser/arguments.ts";
 import { EVAL_NOT_JSON, EVAL_RESULT_LIMIT, EVAL_TIMEOUT_DEFAULT_MS, evalThrew, evalTimedOut } from "../../../../extensions/builtin-browser/eval.ts";
 import { BrowserPane } from "./pane.ts";
-import { BLOCKED_ANNEX_OPEN_ERROR } from "./origin-guard.ts";
+import { BLOCKED_PAGE_SERVER_OPEN_ERROR } from "./origin-guard.ts";
 
 export const NO_WEB_PAGE_ERROR = "No web page is open in the Browser pane. Vera's own pages such as Usage cannot be controlled here. Use open with a URL.";
 
@@ -65,7 +65,7 @@ export class BrowserCdp {
             try {
                 await this.pane.navigate(request.url);
             } catch (error) {
-                if (error instanceof Error && /ERR_BLOCKED_BY_CLIENT/.test(error.message)) throw new Error(BLOCKED_ANNEX_OPEN_ERROR);
+                if (error instanceof Error && /ERR_BLOCKED_BY_CLIENT/.test(error.message)) throw new Error(BLOCKED_PAGE_SERVER_OPEN_ERROR);
                 throw error;
             }
             return { output: `Opened ${request.url}` };

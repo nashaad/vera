@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ArcHomeSettingsStore, arcHomeSettingsPath } from "../../clients/desktop/src/arc-home-settings-store.ts";
 import { DEFAULT_ARC_HOME_SETTINGS, parseArcHomeSettings } from "../../clients/ui/src/protocol/arcHomeSettings.ts";
 import { isDefaultOrder } from "../../clients/ui/src/pages/arc/home/section-order.ts";
-import { NOTE_LIMIT } from "../../src/annex/note-limit.ts";
+import { NOTE_LIMIT } from "../../src/page-server/note-limit.ts";
 
 function store(): { readonly path: string; readonly value: ArcHomeSettingsStore } {
     const home = mkdtempSync(join(tmpdir(), "vera-arc-home-settings-"));

@@ -1,4 +1,4 @@
-import { isAnnexPath } from "../browser/address.ts";
+import { isPageServerPath } from "../browser/address.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
 import { GENERIC_PAGE_KIND, SINGLE_TAB_PAGES, pageKindId, pagePathOfKind } from "../pagepane/kinds.ts";
 import { pageFramePath } from "../pagepane/resolve-request.ts";
@@ -61,7 +61,7 @@ export interface OpenItem {
 export interface PageVisit {
     readonly type: "pageVisit";
     readonly tab: string;
-    // The page's annex path with the query that names the place.
+    // The page's page server path with the query that names the place.
     readonly path: string;
     readonly title: string;
     readonly replace: boolean;
@@ -115,7 +115,7 @@ function tabRoute(tab: PaneTab, registry: RegistrySnapshot, entries: SessionTabE
         return agentId === undefined ? undefined : { kind: "session", agentId, title: agentId };
     }
     const path = pageTabs.place(tab.id) ?? pagePathOfKind(tab.container);
-    if (path === undefined || !isAnnexPath(path)) return undefined;
+    if (path === undefined || !isPageServerPath(path)) return undefined;
     return { kind: "extension", path, title: registry.containers.find((entry) => entry.id === tab.container)?.title ?? path, tab: tab.id };
 }
 
@@ -301,7 +301,7 @@ function syncCenter(state: WorkbenchState, layout: LayoutState, registry: Regist
 
 // A page in the center tab moved somewhere inside itself; replace updates the current entry instead.
 function visitPage(state: WorkbenchState, action: PageVisit): WorkbenchState {
-    if (state.layout.panes.center.active !== action.tab || !isAnnexPath(action.path)) return state;
+    if (state.layout.panes.center.active !== action.tab || !isPageServerPath(action.path)) return state;
     const route: ExtensionRoute = { kind: "extension", path: action.path, title: action.title, tab: action.tab };
     const current = currentRoute(state.router);
     const replace = action.replace && current.kind === "extension" && pageFramePath(current.path) === pageFramePath(action.path);
@@ -413,7 +413,7 @@ function reduceWorkbenchChange(
         const route = itemRoute(action.itemType, action.id);
         if (route === undefined || (route.kind === "settings" && action.area === "rightPane")) return state;
         let found: { area: ContentAreaId; tab: PaneTab } | undefined;
-        if (route.kind === "annexItem") {
+        if (route.kind === "pageServerItem") {
             for (const area of CONTENT_AREAS) {
                 const tab = state.layout.panes[area].tabs.find((candidate) => candidate.container === pageKindId(route.path)
                     && (SINGLE_TAB_PAGES.includes(route.path) || (candidate.item?.type === action.itemType && candidate.item.id === action.id)));
@@ -421,7 +421,7 @@ function reduceWorkbenchChange(
             }
         } else found = matchingTab(state.layout, route, registry, entries);
         let layout: LayoutState;
-        if (found !== undefined && route.kind === "annexItem" && SINGLE_TAB_PAGES.includes(route.path)
+        if (found !== undefined && route.kind === "pageServerItem" && SINGLE_TAB_PAGES.includes(route.path)
             && (found.tab.item?.type !== action.itemType || found.tab.item.id !== action.id)) {
             // The page's one tab takes the item in place of what it held.
             const pane = state.layout.panes[found.area];
@@ -433,7 +433,7 @@ function reduceWorkbenchChange(
             layout = reduceLayout(state.layout, found.area === action.area
                 ? { type: "activateTab", tab: found.tab.id }
                 : { type: "moveTabToPane", tab: found.tab.id, area: action.area, index: action.index }, registry);
-        } else if (route.kind === "annexItem") {
+        } else if (route.kind === "pageServerItem") {
             layout = reduceLayout(state.layout, { type: "openTab", area: action.area, container: pageKindId(route.path) }, registry);
             const added = layout === state.layout ? undefined : addedTab(state.layout, layout);
             if (added !== undefined) {
@@ -445,7 +445,7 @@ function reduceWorkbenchChange(
         } else layout = openRoute(state.layout, route, registry, action.area);
         if (layout === state.layout) {
             if (found === undefined || found.area !== action.area || activeTab(layout, action.area)?.id !== found.tab.id) return state;
-            if (action.index === undefined) return { ...state, focus: { tab: found.tab.id, ...(route.kind === "annexItem" ? { item: true as const } : {}) } };
+            if (action.index === undefined) return { ...state, focus: { tab: found.tab.id, ...(route.kind === "pageServerItem" ? { item: true as const } : {}) } };
         }
         // A project's full center opens a new tab in the right pane, where the drop index means nothing.
         const opened = found === undefined ? addedTab(state.layout, layout) : undefined;
@@ -454,11 +454,11 @@ function reduceWorkbenchChange(
         if (action.index !== undefined && placed !== undefined && area === action.area && (found === undefined || found.area === action.area)) {
             layout = reduceLayout(layout, { type: "moveTab", tab: placed, index: action.index }, registry);
         }
-        if (layout === state.layout) return found === undefined ? state : { ...state, focus: { tab: found.tab.id, ...(route.kind === "annexItem" ? { item: true as const } : {}) } };
+        if (layout === state.layout) return found === undefined ? state : { ...state, focus: { tab: found.tab.id, ...(route.kind === "pageServerItem" ? { item: true as const } : {}) } };
         const next = syncCenter(state, layout, registry, entries,
             found !== undefined && found.area !== action.area ? "replace" : "navigate");
         const active = activeTab(layout, area);
-        return active === undefined ? next : { ...next, focus: { tab: active.id, ...(route.kind === "annexItem" ? { item: true as const } : {}) } };
+        return active === undefined ? next : { ...next, focus: { tab: active.id, ...(route.kind === "pageServerItem" ? { item: true as const } : {}) } };
     }
     if (action.from === "rightPane") {
         if (state.layout.panes.center.active !== action.expectedCenter || !sameRoute(currentRoute(state.router), action.expectedRoute)) return state;

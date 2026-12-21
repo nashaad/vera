@@ -19,7 +19,7 @@ const NOTE_TYPE = "notes.note";
 export function OpenItems(): null {
     const { navigate, getWorkbench, dropItem } = useRouter();
     const openNote = useSearchOpen();
-    const { annex } = usePageLinks();
+    const { pageServer } = usePageLinks();
     const [pending, setPending] = useState<OpenRequest | undefined>();
     useEffect(() => {
         const stop = window.veraDesktop?.onEvent((event) => {
@@ -47,14 +47,14 @@ export function OpenItems(): null {
             dropItem({ type: NOTE_TYPE, id: pending.target.id }, area);
             return;
         }
-        if (annex === undefined) return;
+        if (pageServer === undefined) return;
         setPending(undefined);
-        if (!annex.pages.some((page) => page.path === NOTES_PAGE)) {
+        if (!pageServer.pages.some((page) => page.path === NOTES_PAGE)) {
             showToast("Notes is not turned on.", "danger");
             return;
         }
         openNote({ kind: "note", id: pending.target.id }, pending.title);
-    }, [pending, annex, navigate, getWorkbench, dropItem, openNote]);
+    }, [pending, pageServer, navigate, getWorkbench, dropItem, openNote]);
     return null;
 }
 

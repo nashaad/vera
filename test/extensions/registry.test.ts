@@ -295,7 +295,7 @@ test("registry exposes extension tools through the ordinary tool and permission 
     await registry.close();
 });
 
-test("@core a tool notice's link names the extension's own page and leaves as that page's annex path", async () => {
+test("@core a tool notice's link names the extension's own page and leaves as that page's page server path", async () => {
     const link = (page: string, extra: Record<string, unknown> = {}) => ({ title: "Raid", page, query: { session: "s1" }, ...extra });
     const run = async (presentation: unknown) => {
         const extension = createExtension("link.extension", `

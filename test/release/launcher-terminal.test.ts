@@ -64,7 +64,7 @@ async function runLauncher(mode: "killed" | "handled" | "normal" | "relaunch-kil
     `);
     writeExternalWrappers(home, process.execPath, {
         cli: entrypoint, host: entrypoint, worker: entrypoint,
-        sessionWorker: entrypoint, annex: entrypoint, supervisor: entrypoint,
+        sessionWorker: entrypoint, pageServer: entrypoint, supervisor: entrypoint,
     });
     const launcher = join(home, "vera");
     const python = `
@@ -174,7 +174,7 @@ test("@core a failed relaunch helper restores without another kitty pop", async 
         `);
         writeExternalWrappers(home, process.execPath, {
             cli: entrypoint, host: entrypoint, worker: entrypoint,
-            sessionWorker: entrypoint, annex: entrypoint, supervisor: entrypoint,
+            sessionWorker: entrypoint, pageServer: entrypoint, supervisor: entrypoint,
         });
         const python = `
 import base64, json, os, pty, select, subprocess, sys

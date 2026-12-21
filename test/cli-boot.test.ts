@@ -57,7 +57,7 @@ async function exerciseBoot(target: QuestionId, answer: Answer, diskHome?: strin
     };
     const exitCode = await runBoot(true, output, { write: (text) => { errors += text; } }, {}, {
         input,
-        readAnnexUrl: async () => ({ unavailable: "not started" }),
+        readPageServerUrl: async () => ({ unavailable: "not started" }),
         findOrStartHost: async (options) => {
             const boot = options?.boot;
             const confirm = boot?.confirm;

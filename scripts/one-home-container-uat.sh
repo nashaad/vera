@@ -162,32 +162,32 @@ docker run --rm --init \
         test "$home_b" != "$VERA_HOME"
 
         echo "== /usage =="
-        "$release/vera-annex" --home "$VERA_HOME" --port 0 --assets "$release/annex" \
-            >/tmp/annex.out 2>/tmp/annex.err &
-        annex_pid=$!
+        "$release/vera-page-server" --home "$VERA_HOME" --port 0 --assets "$release/annex" \
+            >/tmp/page-server.out 2>/tmp/page-server.err &
+        page_server_pid=$!
         ready=0
-        annex_url=
+        page_server_url=
         for attempt in $(seq 1 50); do
-            annex_url=$(sed -n "s|\\r||g; /^http:\\/\\/127.0.0.1:/p" /tmp/annex.out | head -n 1)
-            if [ -n "$annex_url" ]; then
+            page_server_url=$(sed -n "s|\\r||g; /^http:\\/\\/127.0.0.1:/p" /tmp/page-server.out | head -n 1)
+            if [ -n "$page_server_url" ]; then
                 ready=1
                 break
             fi
             sleep 0.1
         done
         if [ "$ready" != 1 ]; then
-            echo "annex did not print a loopback URL" >&2
-            cat /tmp/annex.out >&2 || true
-            cat /tmp/annex.err >&2 || true
+            echo "page-server did not print a loopback URL" >&2
+            cat /tmp/page-server.out >&2 || true
+            cat /tmp/page-server.err >&2 || true
             exit 1
         fi
-        case "$annex_url" in
+        case "$page_server_url" in
             */) ;;
-            *) annex_url="${annex_url}/" ;;
+            *) page_server_url="${page_server_url}/" ;;
         esac
-        curl --fail --silent --show-error "${annex_url}usage" >/tmp/usage.html
+        curl --fail --silent --show-error "${page_server_url}usage" >/tmp/usage.html
         grep -qi "usage" /tmp/usage.html
-        curl --fail --silent --show-error "${annex_url}api/usage?window=7d" >/tmp/usage.json
+        curl --fail --silent --show-error "${page_server_url}api/usage?window=7d" >/tmp/usage.json
         test -s /tmp/usage.json
 
         echo "== leftover public selectors in this tree =="
@@ -198,7 +198,7 @@ docker run --rm --init \
         leftover_count=$(printf "%s" "$leftover" | grep -c . || true)
         test "$leftover_count" = "0"
 
-        kill "$annex_pid" 2>/dev/null || true
+        kill "$page_server_pid" 2>/dev/null || true
         kill "$host_wrapper_pid" 2>/dev/null || true
         kill "$faux_pid" 2>/dev/null || true
         vera host stop --yes --force >/dev/null 2>&1 || true
@@ -208,7 +208,7 @@ docker run --rm --init \
         printf "host_pid=%s\n" "$host_pid"
         printf "home_a=%s\n" "$home_a"
         printf "home_b=%s\n" "$home_b"
-        printf "annex=%s\n" "$annex_url"
+        printf "page-server=%s\n" "$page_server_url"
         printf "leftover_product=%s\n" "$leftover_count"
         echo "one-home container uat passed"
     '

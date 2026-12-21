@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import * as arc from "../../packages/arc/src/index.ts";
-import * as annex from "../../src/host/annex-process.ts";
+import * as pageServer from "../../src/host/page-server-process.ts";
 import * as lifecycle from "../../src/host/arc-lifecycle.ts";
 import * as arcStore from "../../src/host/arc-store.ts";
 import { startResidentHost, type ResidentHost } from "../../src/host/runtime.ts";
@@ -28,8 +28,8 @@ socketTest("@core the resident host reads identity only from its own arc store",
     const ownerSpy = spyOn(lifecycle, "createHostArcOwner");
     const openerSpy = spyOn(arcStore, "openHostArcStore");
     const identitySpy = spyOn(arc, "readArcStoreIdentity");
-    const annexSpy = spyOn(annex, "startAnnexProcess").mockImplementation(async () => {
-        throw new Error("Annex disabled for this test");
+    const pageServerSpy = spyOn(pageServer, "startPageServerProcess").mockImplementation(async () => {
+        throw new Error("Page server disabled for this test");
     });
     const sidecarSpy = spyOn(sidecars, "startSidecarRuntimeIfNeeded").mockReturnValue(null);
     const killSpy = spyOn(process, "kill").mockImplementation(() => {
@@ -77,7 +77,7 @@ socketTest("@core the resident host reads identity only from its own arc store",
         } finally {
             killSpy.mockRestore();
             sidecarSpy.mockRestore();
-            annexSpy.mockRestore();
+            pageServerSpy.mockRestore();
             identitySpy.mockRestore();
             openerSpy.mockRestore();
             ownerSpy.mockRestore();

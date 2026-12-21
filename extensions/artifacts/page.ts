@@ -1,4 +1,4 @@
-// Runs in the browser. The annex transpiles this file alone, so it imports nothing.
+// Runs in the browser. The page server transpiles this file alone, so it imports nothing.
 
 interface Block {
     readonly kind: string;
@@ -162,7 +162,7 @@ class ArtifactSession {
             wrap.append(el("p", "artifacts-empty", NO_ARTIFACTS));
             this.root.replaceChildren(wrap);
         } catch {
-            // The page stays empty while the annex is unavailable.
+            // The page stays empty while the page server is unavailable.
         }
     }
 }
@@ -323,7 +323,7 @@ class ArtifactView {
             this.tabs = tabs;
             this.render();
         } catch {
-            // Keep the last tab list while the annex is unavailable.
+            // Keep the last tab list while the page server is unavailable.
         }
     }
 
@@ -403,7 +403,7 @@ class ArtifactView {
         } else {
             this.shownBlocks = shown;
             const content = state === undefined
-                ? el("p", "artifacts-empty", this.failed ? "Cannot reach the annex." : "Loading...")
+                ? el("p", "artifacts-empty", this.failed ? "Can't load this artifact right now." : "Loading...")
                 : !state.exists
                     ? el("p", "artifacts-empty", `No artifact named ${this.artifact} yet. It appears here as soon as the agent writes it.`)
                     : this.document(state);

@@ -8,11 +8,11 @@ import { noticePage, noticeTarget } from "./notices.ts";
 // What to call for each new link notice of the shown session. Reads the window as it is at the call.
 export function useNoticePage(): (link: NoticeLink) => void {
     const workbench = useWorkbench();
-    const { annex } = usePageLinks();
-    const latest = useRef({ workbench, annex });
-    latest.current = { workbench, annex };
+    const { pageServer } = usePageLinks();
+    const latest = useRef({ workbench, pageServer });
+    latest.current = { workbench, pageServer };
     return useCallback((link) => {
-        const target = noticeTarget(link, latest.current.annex);
+        const target = noticeTarget(link, latest.current.pageServer);
         if (target !== undefined) noticePage(latest.current.workbench, target);
     }, []);
 }

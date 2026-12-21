@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { trialPreflight } from "../scripts/dev-desktop-preflight.ts";
 
 describe("dev desktop preflight", () => {
-    test("names the annex page and the Electron binary when both are missing", () => {
+    test("names the page server page and the Electron binary when both are missing", () => {
         const root = mkdtempSync(join(tmpdir(), "preflight-"));
         try {
             const problems = trialPreflight(root, join(root, "no-electron"));
@@ -17,7 +17,7 @@ describe("dev desktop preflight", () => {
         }
     });
 
-    test("passes when the annex page and binary exist", () => {
+    test("passes when the page server page and binary exist", () => {
         const root = mkdtempSync(join(tmpdir(), "preflight-"));
         try {
             mkdirSync(join(root, "dist", "release", "annex"), { recursive: true });

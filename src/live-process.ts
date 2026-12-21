@@ -1,6 +1,7 @@
 import { closeSync, mkdirSync, openSync, readSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { liveKindFromStored } from "./page-server/older-releases.ts";
 import { signalVerifiedProcessGroup, type ProcessGroupMember } from "./process-group.ts";
 import {
     checkRecordIdentity,
@@ -18,7 +19,7 @@ export const LIVE_PROCESS_ARGV0 = {
     tui: "vera-tui",
     worker: "vera-worker",
     supervisor: "vera-supervisor",
-    annex: "vera-annex",
+    page_server: "vera-page-server",
 } as const;
 
 export type LiveProcessKind = keyof typeof LIVE_PROCESS_ARGV0;
@@ -378,7 +379,7 @@ function readStoredLiveProcessFile(path: string): StoredLiveProcessRecord | unde
     return {
         schema_version: LIVE_PROCESS_SCHEMA_VERSION,
         pid: record.pid,
-        kind: record.kind,
+        kind: liveKindFromStored(record.kind),
         started_at: record.started_at,
         runtime_dir: record.runtime_dir,
         ...(typeof record.client_instance_id === "string"

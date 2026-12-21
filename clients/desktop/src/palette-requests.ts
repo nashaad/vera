@@ -1,4 +1,4 @@
-import { annexBase, readAnnexUrlThroughHost } from "../../../src/annex/host-client.ts";
+import { pageServerBase, readPageServerUrlThroughHost } from "../../../src/page-server/host-client.ts";
 import { runScheduleOperationThroughHost } from "../../../src/host/schedule-client.ts";
 import type {
     ArtifactListing,
@@ -14,7 +14,7 @@ import type {
 } from "../../ui/src/protocol/palette-sources.ts";
 
 const HOST_TIMEOUT_MS = 5_000;
-const ANNEX_TIMEOUT_MS = 10_000;
+const PAGE_SERVER_TIMEOUT_MS = 10_000;
 const MAX_QUERY_CHARS = 1000;
 const MAX_TEXT_CHARS = 200;
 const MAX_OFFSET = 100_000;
@@ -69,23 +69,23 @@ export function noteIdArgument(value: unknown): string | undefined {
     return typeof value === "string" && value.length > 0 && value.length <= 128 ? value : undefined;
 }
 
-async function annexOrigin(socketPath: string | undefined): Promise<string> {
+async function pageServerOrigin(socketPath: string | undefined): Promise<string> {
     if (socketPath === undefined) throw new Error("The host is not running.");
-    const annex = await readAnnexUrlThroughHost(socketPath, HOST_TIMEOUT_MS);
-    if ("unavailable" in annex) throw new Error(annex.unavailable);
-    const base = annexBase(annex.url);
-    if (base === undefined) throw new Error("The host named an annex this window does not open.");
+    const pageServer = await readPageServerUrlThroughHost(socketPath, HOST_TIMEOUT_MS);
+    if ("unavailable" in pageServer) throw new Error(pageServer.unavailable);
+    const base = pageServerBase(pageServer.url);
+    if (base === undefined) throw new Error("The host gave a page address this window does not open.");
     return base;
 }
 
-// The annex takes a POST only from its own origin, so the request names it.
+// The page server takes a POST only from its own origin, so the request names it.
 async function postNotes(socketPath: string | undefined, route: string, body: Fields): Promise<unknown> {
-    const base = await annexOrigin(socketPath);
+    const base = await pageServerOrigin(socketPath);
     const response = await fetch(new URL(`${NOTES_API}${route}`, base), {
         method: "POST",
         headers: { "content-type": "application/json", origin: new URL(base).origin },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(ANNEX_TIMEOUT_MS),
+        signal: AbortSignal.timeout(PAGE_SERVER_TIMEOUT_MS),
     });
     return answer(response, "Notes");
 }
@@ -159,12 +159,12 @@ export type NoteTitleResult = { readonly ok: true; readonly title: string } | { 
 // Unlike previewNote, a missing note and Notes being off get different reasons. Only the title leaves here.
 export async function noteTitle(socketPath: string | undefined, id: string): Promise<NoteTitleResult> {
     try {
-        const base = await annexOrigin(socketPath);
+        const base = await pageServerOrigin(socketPath);
         const response = await fetch(new URL(`${NOTES_API}read`, base), {
             method: "POST",
             headers: { "content-type": "application/json", origin: new URL(base).origin },
             body: JSON.stringify({ id }),
-            signal: AbortSignal.timeout(ANNEX_TIMEOUT_MS),
+            signal: AbortSignal.timeout(PAGE_SERVER_TIMEOUT_MS),
         });
         if (response.status === 404) return { ok: false, reason: await notFoundReason(response) };
         const body = await answer(response, "Notes");
@@ -197,9 +197,9 @@ export async function pinNotesSearch(socketPath: string | undefined, request: No
 
 export async function listArtifacts(socketPath: string | undefined): Promise<ArtifactListResult> {
     try {
-        const base = await annexOrigin(socketPath);
+        const base = await pageServerOrigin(socketPath);
         const response = await fetch(new URL(`${ARTIFACTS_API}artifacts?limit=${ARTIFACT_LIMIT}`, base), {
-            signal: AbortSignal.timeout(ANNEX_TIMEOUT_MS),
+            signal: AbortSignal.timeout(PAGE_SERVER_TIMEOUT_MS),
         });
         const body = await answer(response, "Artifacts");
         const artifacts = isFields(body) ? parseArtifacts(body.artifacts) : undefined;

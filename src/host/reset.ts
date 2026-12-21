@@ -66,7 +66,7 @@ const DEFAULT_POLL_MS = 50;
 const ROLE_LABEL: Record<ResetCandidate["role"], string> = {
     host: "host",
     worker: "session process",
-    annex: "annex",
+    page_server: "page_server",
     supervisor: "supervisor",
     client: "client",
 };

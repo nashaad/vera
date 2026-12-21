@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { configureFauxHome, until } from "./faux-home.mjs";
-import { MODIFIER, press, startTrial, waitForAnnexPages } from "./trial.mjs";
+import { MODIFIER, press, startTrial, waitForServedPages } from "./trial.mjs";
 
 const provider = createServer((request, response) => {
     request.resume();
@@ -22,11 +22,11 @@ try {
     let page = await app.firstWindow();
     await page.waitForSelector(".app[data-sessions]", { timeout: 45_000 });
     await trial.waitForHost();
-    await waitForAnnexPages(page, app);
+    await waitForServedPages(page, app);
     const base = `http://127.0.0.1:${site.address().port}`;
     await page.evaluate((baseUrl) => localStorage.setItem("vera.desktop.pane-recents", JSON.stringify([
-        { kind: "annex", target: "/x/vera.artifacts/artifacts", title: "Artifacts" },
-        { kind: "annex", target: "/x/missing/page", title: "Missing page" },
+        { kind: "page", target: "/x/vera.artifacts/artifacts", title: "Artifacts" },
+        { kind: "page", target: "/x/missing/page", title: "Missing page" },
         { kind: "browser", target: `${baseUrl}/first`, title: "First crow" },
         { kind: "browser", target: `${baseUrl}/second`, title: "Second crow" },
     ])), base);
@@ -66,7 +66,7 @@ try {
     await until("extension page reopened", async () => await page.locator('[data-switcher="rightPane"] [data-container="page:/x/vera.artifacts/artifacts"]').count() === 1);
     await until("extension page recorded", async () => {
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("vera.desktop.pane-recents") ?? "[]"));
-        return saved[0]?.kind === "annex" && saved[0]?.target === "/x/vera.artifacts/artifacts";
+        return saved[0]?.kind === "page" && saved[0]?.target === "/x/vera.artifacts/artifacts";
     });
     await page.locator('[data-switcher="rightPane"] .switcher-pill:has([data-container="page:/x/vera.artifacts/artifacts"]) .switcher-close').click();
     const address = page.locator('[data-pane-tiles] input');

@@ -138,10 +138,10 @@ socketTest("@core pooled idle parking preserves an observed owner and discards a
         rows = await listAgentsThroughHost(host.server.socketPath);
         expect(rows.find((row) => row.id === owner.id)).toBeUndefined();
     } finally {
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         try {
             await host.close();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }

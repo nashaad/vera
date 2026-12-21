@@ -68,7 +68,7 @@ async function withHost(capabilities: readonly string[], respond: Respond, run: 
     }
 }
 
-// Stands in for the annex: answers the notes read route with the given status and body.
+// Stands in for the page server: answers the notes read route with the given status and body.
 function withNotes(status: number, body: string, run: (notes: FakeNotes) => Promise<void>): Promise<void> {
     const server = Bun.serve({
         hostname: "127.0.0.1",
@@ -78,8 +78,8 @@ function withNotes(status: number, body: string, run: (notes: FakeNotes) => Prom
     return run({ url: `http://127.0.0.1:${server.port}/`, close: () => server.stop(true) }).finally(() => server.stop(true));
 }
 
-function annexAt(url: string): Respond {
-    return (request) => request.type === "annex_url" ? { type: "annex_url", url } : { type: "unknown" };
+function pageServerAt(url: string): Respond {
+    return (request) => request.type === "page_server_url" ? { type: "page_server_url", url } : { type: "unknown" };
 }
 
 socketTest("@core a task is found by its id and its title is returned", async () => {
@@ -145,7 +145,7 @@ socketTest("a chat that no reachable worker can list says it cannot be reached",
 
 socketTest("a note opens with its title and its text stays out of the lookup", async () => {
     await withNotes(200, JSON.stringify({ title: "Plans", text: "private body" }), async (notes) => {
-        await withHost([], annexAt(notes.url), async (host) => {
+        await withHost([], pageServerAt(notes.url), async (host) => {
             expect(await findOpenItem(host.socketPath, { kind: "note", id: NOTE_ID })).toEqual({ found: true, title: "Plans" });
         });
     });
@@ -154,13 +154,13 @@ socketTest("a note opens with its title and its text stays out of the lookup", a
 // The body is the one the Notes read route sends, asserted in test/extensions/notes/page-requests.test.ts.
 socketTest("a missing note and Notes turned off get different reasons", async () => {
     await withNotes(404, JSON.stringify({ error: "Notes request failed." }), async (notes) => {
-        await withHost([], annexAt(notes.url), async (host) => {
+        await withHost([], pageServerAt(notes.url), async (host) => {
             expect(await findOpenItem(host.socketPath, { kind: "note", id: NOTE_ID }))
                 .toEqual({ found: false, message: "There is no note with that id." });
         });
     });
     await withNotes(404, "Not found", async (notes) => {
-        await withHost([], annexAt(notes.url), async (host) => {
+        await withHost([], pageServerAt(notes.url), async (host) => {
             expect(await findOpenItem(host.socketPath, { kind: "note", id: NOTE_ID }))
                 .toEqual({ found: false, message: "Notes is not turned on." });
         });
@@ -169,7 +169,7 @@ socketTest("a missing note and Notes turned off get different reasons", async ()
 
 socketTest("the preview reads both 404 cases as Notes being off, as before", async () => {
     await withNotes(404, JSON.stringify({ error: "Notes request failed." }), async (notes) => {
-        await withHost([], annexAt(notes.url), async (host) => {
+        await withHost([], pageServerAt(notes.url), async (host) => {
             expect(await previewNote(host.socketPath, NOTE_ID)).toEqual({ ok: false, reason: "Notes is not turned on." });
         });
     });

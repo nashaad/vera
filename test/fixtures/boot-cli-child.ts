@@ -6,7 +6,7 @@ const id = (process.argv[2] === "boot" ? "keep_fresh_runtime" : process.argv[2])
 const exitFile = process.env.VERA_TEST_BOOT_EXIT_FILE;
 if (exitFile !== undefined) process.on("exit", (code) => appendFileSync(exitFile, `exited:${code}\n`));
 const exitCode = await runBoot(true, process.stdout, process.stderr, {}, {
-    readAnnexUrl: async () => ({ unavailable: "not started" }),
+    readPageServerUrl: async () => ({ unavailable: "not started" }),
     findOrStartHost: async (options) => {
         const confirm = options?.boot?.confirm;
         if (confirm === undefined) throw new Error("Boot did not supply a question handler");

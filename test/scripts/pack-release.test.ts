@@ -20,7 +20,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { HOST_PROTOCOL_VERSION } from "../../src/host/protocol.ts";
 import { releaseBuildId } from "../../src/release/build-id.ts";
 import {
-    packedAnnexRoot,
+    packedPageServerRoot,
     RELEASE_WORKER_NAME,
     releaseDirectory,
     releaseManifestPath,
@@ -33,7 +33,7 @@ import {
     VERA_PRODUCT_VERSION,
     type ReleaseManifest,
 } from "../../src/release/manifest.ts";
-import { ARC_RUNTIME_FILES, digestPackedAnnex, verifyPackedRelease } from "../../src/release/verify.ts";
+import { ARC_RUNTIME_FILES, digestPackedPageServer, verifyPackedRelease } from "../../src/release/verify.ts";
 import {
     buildThenSwap,
     packRelease,
@@ -96,7 +96,7 @@ test("a stalled fixture process is stopped at its deadline", () => {
     }
 }, 5_000);
 
-test("pack-release writes a manifest with annex and the host protocol version", async () => {
+test("pack-release writes a manifest with page server and the host protocol version", async () => {
     const output = mkdtempSync(join(tmpdir(), "vera-release-pack-"));
     try {
         const result = await packRelease(output, { force: true, cwd: repoRoot });
@@ -110,13 +110,13 @@ test("pack-release writes a manifest with annex and the host protocol version", 
         expect(manifest.artifacts).toContain("annex_assets");
         expect(manifest.artifacts).toContain("host");
         expect(manifest.artifacts).toContain("worker");
-        expect(readFileSync(join(packedAnnexRoot(output), "index.html"), "utf8"))
+        expect(readFileSync(join(packedPageServerRoot(output), "index.html"), "utf8"))
             .toContain("<title>Vera</title>");
-        expect(readFileSync(join(packedAnnexRoot(output), "build-id"), "utf8").trim())
+        expect(readFileSync(join(packedPageServerRoot(output), "build-id"), "utf8").trim())
             .toBe(manifest.build_id);
         expect(manifest.asset_digest.startsWith("sha256:")).toBe(true);
         expect(existsSync(join(output, "worker"))).toBe(true);
-        expect(existsSync(join(output, "vera-annex"))).toBe(true);
+        expect(existsSync(join(output, "vera-page-server"))).toBe(true);
         expect(existsSync(join(output, "vera-supervisor"))).toBe(true);
         expect(existsSync(join(output, "host"))).toBe(false);
         expect(readFileSync(join(output, "worker"), "utf8"))
@@ -187,7 +187,7 @@ function scaffoldReleaseSource(): string {
         "clients/host/main.ts",
         "clients/host/session-worker.ts",
         "scripts/release-role-entry.ts",
-        "src/annex/main.ts",
+        "src/page-server/main.ts",
         "src/host/session-import-child.ts",
         "src/host/worker/adapter.ts",
         "src/host/worker/entry.ts",
@@ -213,8 +213,8 @@ function scaffoldReleaseSource(): string {
     mkdirSync(join(source, "config"));
     mkdirSync(join(source, "extensions"));
     symlinkSync(
-        join(repoRoot, "clients", "annex"),
-        join(source, "clients", "annex"),
+        join(repoRoot, "clients", "page-server"),
+        join(source, "clients", "page-server"),
     );
     return source;
 }
@@ -499,9 +499,9 @@ test("a re-pack into an output directory that fails midway leaves the finished p
         })).rejects.toThrow("clock failed");
 
         expect(readFileSync(releaseManifestPath(output), "utf8")).toBe(stamp);
-        expect(digestPackedAnnex(packedAnnexRoot(output)))
+        expect(digestPackedPageServer(packedPageServerRoot(output)))
             .toBe(first.manifest.asset_digest);
-        expect(readFileSync(join(packedAnnexRoot(output), "build-id"), "utf8").trim())
+        expect(readFileSync(join(packedPageServerRoot(output), "build-id"), "utf8").trim())
             .toBe(first.manifest.build_id);
         expect(packLeftovers(output)).toEqual([]);
     } finally {
@@ -526,7 +526,7 @@ test("a re-pack into an output directory replaces the tree whole, with a fresh s
         expect(second.manifest.built_at).not.toBe(first.manifest.built_at);
         expect(parseReleaseManifest(readFileSync(releaseManifestPath(output), "utf8")))
             .toEqual(second.manifest);
-        expect(digestPackedAnnex(packedAnnexRoot(output)))
+        expect(digestPackedPageServer(packedPageServerRoot(output)))
             .toBe(second.manifest.asset_digest);
         expect(packLeftovers(output)).toEqual([]);
     } finally {
@@ -607,7 +607,7 @@ test("a pack replaces unstamped pack:web output", async () => {
     const parent = mkdtempSync(join(tmpdir(), "vera-pack-webonly-"));
     const output = join(parent, "release");
     try {
-        await packWebAssets(packedAnnexRoot(output), { cwd: repo });
+        await packWebAssets(packedPageServerRoot(output), { cwd: repo });
         expect(existsSync(releaseManifestPath(output))).toBe(false);
 
         const result = await packRelease(output, { cwd: repo });
@@ -630,7 +630,7 @@ test("a pack replaces a pack that died before its stamp, so every name a pack wr
         await packRelease(output, { cwd: repo });
         rmSync(releaseManifestPath(output));
         expect(readdirSync(output).sort())
-            .toEqual(["annex", "session-worker", "vera-annex", "vera-supervisor", "worker"]);
+            .toEqual(["annex", "session-worker", "vera-page-server", "vera-supervisor", "worker"]);
 
         await packRelease(output, { cwd: repo });
 

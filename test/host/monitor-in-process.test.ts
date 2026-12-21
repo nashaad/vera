@@ -49,9 +49,9 @@ socketTest("@core a detached conversation receives and acts on its monitored com
         expect(JSON.stringify(next)).toContain("Crow is ready again.");
     } finally {
         client?.close();
-        const annexPid = host.annexPid;
+        const pageServerPid = host.pageServerPid;
         await host.close();
-        if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+        if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         await rm(home, { recursive: true, force: true });
     }
 }, 20_000);
@@ -98,9 +98,9 @@ socketTest("@core a lost start acknowledgement wakes the owner and leaves the ne
     } finally {
         ProcessObservationCoordinator.prototype.start = original;
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
-        if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+        if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         await rm(home, { recursive: true, force: true });
     }
 }, 20_000);
@@ -153,9 +153,9 @@ socketTest("@core failed outcome admission is visible and replayed after restart
     } finally {
         database?.close();
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
-        if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+        if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         await rm(home, { recursive: true, force: true });
     }
 }, 30_000);

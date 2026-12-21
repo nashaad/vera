@@ -393,8 +393,8 @@ test("@core the main process loads no task code; each task process loads its own
     expect(inDesktop(main.files, "extension-install")).toEqual(["extension-install/task-protocol.ts"]);
     expect(inDesktop(main.files, "plugin-install")).toEqual(["plugin-install/task-protocol.ts"]);
     expect(inDesktop(main.files, "extension-catalog")).toEqual(["extension-catalog/task-protocol.ts"]);
-    expect(inDesktop(main.files, "annex-file-save")).toEqual(["annex-file-save/task-protocol.ts"]);
-    expect(main.files).not.toContain(join(DESKTOP_SOURCE, "annex-file-transfer.ts"));
+    expect(inDesktop(main.files, "page-server-file-save")).toEqual(["page-server-file-save/task-protocol.ts"]);
+    expect(main.files).not.toContain(join(DESKTOP_SOURCE, "page-server-file-transfer.ts"));
     expect(inDesktop(main.files, "update")).toEqual(["update/task-protocol.ts"]);
     expect(inDesktop(main.files, "git")).toEqual(["git/task-protocol.ts"]);
     expect(inDesktop(main.files, "arc-assessment")).toEqual(["arc-assessment/task-protocol.ts"]);
@@ -438,13 +438,13 @@ test("@core the main process loads no task code; each task process loads its own
     expect(inImporter(catalog.files)).toEqual([]);
     expect(catalog.files).not.toContain(join(REPOSITORY, "src", "config.ts"));
     expect(catalog.packages.has("electron")).toBe(false);
-    const annexSave = reachable(join(DESKTOP_SOURCE, "annex-file-save", "worker.ts"));
-    for (const file of ["annex-file-save/task-protocol.ts", "annex-file-save/run-task.ts", "annex-file-save/worker.ts"]) {
-        expect(inDesktop(annexSave.files, "annex-file-save")).toContain(file);
+    const pageServerSave = reachable(join(DESKTOP_SOURCE, "page-server-file-save", "worker.ts"));
+    for (const file of ["page-server-file-save/task-protocol.ts", "page-server-file-save/run-task.ts", "page-server-file-save/worker.ts"]) {
+        expect(inDesktop(pageServerSave.files, "page-server-file-save")).toContain(file);
     }
-    expect(annexSave.files).toContain(join(DESKTOP_SOURCE, "annex-file-transfer.ts"));
-    expect(annexSave.files).not.toContain(join(REPOSITORY, "src", "config.ts"));
-    expect(annexSave.packages.has("electron")).toBe(false);
+    expect(pageServerSave.files).toContain(join(DESKTOP_SOURCE, "page-server-file-transfer.ts"));
+    expect(pageServerSave.files).not.toContain(join(REPOSITORY, "src", "config.ts"));
+    expect(pageServerSave.packages.has("electron")).toBe(false);
 
     const git = reachable(join(DESKTOP_SOURCE, "git", "worker.ts"));
     for (const file of ["git/run-task.ts", "git/worker.ts"]) expect(inDesktop(git.files, "git")).toContain(file);
@@ -455,7 +455,7 @@ test("@core the main process loads no task code; each task process loads its own
 
     const arcAssess = reachable(join(DESKTOP_SOURCE, "arc-assessment", "worker.ts"));
     for (const file of ["arc-assessment/run-task.ts", "arc-assessment/worker.ts"]) expect(inDesktop(arcAssess.files, "arc-assessment")).toContain(file);
-    expect(arcAssess.files).toContain(join(REPOSITORY, "src", "annex", "read-note.ts"));
+    expect(arcAssess.files).toContain(join(REPOSITORY, "src", "page-server", "read-note.ts"));
     expect(arcAssess.files).toContain(join(REPOSITORY, "src", "host", "arc-client.ts"));
     expect(inImporter(arcAssess.files)).toEqual([]);
     expect(arcAssess.packages.has("electron")).toBe(false);
@@ -469,7 +469,7 @@ test("@core the main process loads no task code; each task process loads its own
     expect(inDesktop(update.files, "model-assignments")).toEqual([]);
     expect(inImporter(update.files)).toEqual([]);
     expect(update.packages.has("electron")).toBe(false);
-    for (const worker of [themes, assignments, install, plugins, catalog, annexSave, update, git, arcAssess]) expect(worker.files).not.toContain(join(DESKTOP_SOURCE, "main.ts"));
+    for (const worker of [themes, assignments, install, plugins, catalog, pageServerSave, update, git, arcAssess]) expect(worker.files).not.toContain(join(DESKTOP_SOURCE, "main.ts"));
 });
 
 function sourcesUnder(directory: string): string[] {

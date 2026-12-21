@@ -5,19 +5,19 @@ import { join } from "node:path";
 
 import { activatePage } from "../../extensions/artifacts/page-server.ts";
 import { writeArtifact } from "../../extensions/artifacts/artifact-store.ts";
-import type { VeraAnnexPageApi, VeraAnnexRouteHandler } from "../../src/sdk/annex-pages.ts";
+import type { VeraPageApi, VeraPageRouteHandler } from "../../src/sdk/pages.ts";
 
 test("artifact snapshots read current markdown with session identity and a byte cap", async () => {
     const profile = mkdtempSync(join(tmpdir(), "artifact-snapshot-"));
     try {
-        const routes = new Map<string, VeraAnnexRouteHandler>();
+        const routes = new Map<string, VeraPageRouteHandler>();
         activatePage({
             storage: { profile, machine: profile },
             editors: { list: () => ({ pages: [], nextOffset: null }) },
-            route: (path: string, handler: VeraAnnexRouteHandler) => routes.set(path, handler),
-        } as unknown as VeraAnnexPageApi);
+            route: (path: string, handler: VeraPageRouteHandler) => routes.set(path, handler),
+        } as unknown as VeraPageApi);
         const snapshot = async (query: string) => {
-            const url = new URL(`http://annex/api/snapshot?${query}`);
+            const url = new URL(`http://page-server/api/snapshot?${query}`);
             return await routes.get("snapshot")!(new Request(url.href), url);
         };
         const ref = { sessionId: "s1", name: "raid" };

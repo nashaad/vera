@@ -1,25 +1,25 @@
 import type {
-    VeraAnnexCloseTabHandler,
-    VeraAnnexContextProvider,
-    VeraAnnexDesktopContext,
-    VeraAnnexOpenHandler,
-    VeraAnnexOpenQuery,
-    VeraAnnexSearchRequest,
-    VeraAnnexVisitOptions,
-} from "../../../src/sdk/annex-page-context.ts";
+    VeraPageCloseTabHandler,
+    VeraPageContextProvider,
+    VeraPageDesktopContext,
+    VeraPageOpenHandler,
+    VeraPageOpenQuery,
+    VeraPageSearchRequest,
+    VeraPageVisitOptions,
+} from "../../../src/sdk/page-context.ts";
 
-export class FakeDesktop implements VeraAnnexDesktopContext {
-    provider: VeraAnnexContextProvider | undefined;
+export class FakeDesktop implements VeraPageDesktopContext {
+    provider: VeraPageContextProvider | undefined;
     providerCalls = 0;
     readonly drafts: string[] = [];
-    readonly searches: VeraAnnexSearchRequest[] = [];
-    readonly visits: { readonly query: VeraAnnexOpenQuery; readonly replace: boolean }[] = [];
-    openHandler: VeraAnnexOpenHandler | undefined;
-    closeTabHandler: VeraAnnexCloseTabHandler | undefined;
+    readonly searches: VeraPageSearchRequest[] = [];
+    readonly visits: { readonly query: VeraPageOpenQuery; readonly replace: boolean }[] = [];
+    openHandler: VeraPageOpenHandler | undefined;
+    closeTabHandler: VeraPageCloseTabHandler | undefined;
     private available = false;
     private readonly listeners = new Set<(available: boolean) => void>();
 
-    setContextProvider(provider: VeraAnnexContextProvider | undefined): void {
+    setContextProvider(provider: VeraPageContextProvider | undefined): void {
         this.provider = provider === undefined ? undefined : () => {
             this.providerCalls++;
             return provider();
@@ -50,15 +50,15 @@ export class FakeDesktop implements VeraAnnexDesktopContext {
 
     endItemDrag(): void {}
 
-    setOpenHandler(handler: VeraAnnexOpenHandler | undefined): void {
+    setOpenHandler(handler: VeraPageOpenHandler | undefined): void {
         this.openHandler = handler;
     }
 
-    setCloseTabHandler(handler: VeraAnnexCloseTabHandler | undefined): void {
+    setCloseTabHandler(handler: VeraPageCloseTabHandler | undefined): void {
         this.closeTabHandler = handler;
     }
 
-    recordVisit(query: VeraAnnexOpenQuery, options?: VeraAnnexVisitOptions): void {
+    recordVisit(query: VeraPageOpenQuery, options?: VeraPageVisitOptions): void {
         this.visits.push({ query, replace: options?.replace === true });
     }
 
@@ -80,7 +80,7 @@ export class FakeDesktop implements VeraAnnexDesktopContext {
         for (const listener of this.focusEndListeners) listener();
     }
 
-    openSearch(request: VeraAnnexSearchRequest): boolean {
+    openSearch(request: VeraPageSearchRequest): boolean {
         this.searches.push(request);
         return true;
     }

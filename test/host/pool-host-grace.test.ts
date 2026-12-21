@@ -21,7 +21,7 @@ import { CRASH_CUT_MESSAGE, readSessionTurnState, SessionStore, WORKER_EXIT_TURN
 interface PoolInfo {
     readonly pid: number;
     readonly workers: readonly number[];
-    readonly annexPid?: number;
+    readonly pageServerPid?: number;
     readonly socket: string;
 }
 
@@ -77,7 +77,7 @@ async function fixture(graceMs: number, count = 1, queuePrompts = false, failDis
         await waitFor(() => existsSync(join(home, "ready.json")) || child.exitCode !== null, "pool startup");
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) remember(started, pid);
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) remember(started, pid);
         const sessions = [];
         for (let index = 0; index < count; index += 1) {
             const session = await createAgentThroughHost(info.socket, home);
@@ -127,7 +127,7 @@ async function fixture(graceMs: number, count = 1, queuePrompts = false, failDis
             async close() {
                 release.resolve();
                 for (const attached of clients) attached.close();
-                const annexPid = host?.annexPid;
+                const pageServerPid = host?.pageServerPid;
                 await host?.close();
                 if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
                 await child.exited;
@@ -135,7 +135,7 @@ async function fixture(graceMs: number, count = 1, queuePrompts = false, failDis
                     if (alive(pid)) signalStarted(started, pid, "SIGKILL");
                     await waitFor(() => !alive(pid), `process ${pid} exit`);
                 }
-                if (annexPid !== undefined) await waitFor(() => !alive(annexPid), "replacement annex exit");
+                if (pageServerPid !== undefined) await waitFor(() => !alive(pageServerPid), "replacement page server exit");
                 stub.stop(true);
                 await stderr;
                 await rm(home, { recursive: true, force: true });

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { MAX_IMAGE_PATH_BYTES, MAX_NOTE_LINKED_PATHS } from "../../../extensions/notes/limits.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
 import { openNotes } from "../../../extensions/notes/runtime.ts";
-import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 import { LEGACY_PNG, seedLegacyImages } from "./legacy-images.ts";
 import { fakeNotesHost } from "./notes-process-fake.ts";
 
@@ -19,7 +19,7 @@ for (const fixture of [
 ]) {
     test(`@core reads a note with ${fixture.name}`, async () => {
         const root = mkdtempSync(join(tmpdir(), "notes-pages-"));
-        const routes = new Map<string, VeraAnnexRouteHandler>();
+        const routes = new Map<string, VeraPageRouteHandler>();
         let disposeRuntime: (() => void) | undefined;
         let disposeHost: (() => void) | undefined;
         let disposePage: (() => Promise<void>) | undefined;
@@ -29,7 +29,7 @@ for (const fixture of [
             const host = fakeNotesHost((name, payload, _signal, context) => runtime.handle(name as Parameters<typeof runtime.handle>[0], payload, context));
             disposeHost = () => host.dispose();
             disposePage = activatePage({ storage: { profile: root, machine: root }, host,
-                route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler) } as never);
+                route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler) } as never);
             const text = "Crow's chart";
             const note = await runtime.handle("create", { title: fixture.title, text }, pageContext) as { id: string };
             seedLegacyImages(root, note.id, [{ id: "img_01ARZ3NDEKTSV4RRFFQ69G5FAV", bytes: LEGACY_PNG, mime: "image/png", paths: fixture.paths }], fixture.sourcePath);

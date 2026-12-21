@@ -1,17 +1,17 @@
-import type { AnnexPage } from "../protocol/bridge.ts";
+import type { ServedPage } from "../protocol/bridge.ts";
 import { isLoopbackHost } from "./loopback.ts";
 
-export function isAnnexPath(entry: string): boolean {
+export function isPageServerPath(entry: string): boolean {
     return entry.startsWith("/") && !entry.startsWith("//");
 }
 
 export function resolveAddress(text: string, base: string | undefined): string {
     const address = text.trim();
-    if (address === "" || isAnnexPath(address) || base === undefined) return address;
+    if (address === "" || isPageServerPath(address) || base === undefined) return address;
     try {
-        const annex = new URL(base);
+        const pageServer = new URL(base);
         const url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(address) ? address : `http://${address}`);
-        if (url.protocol === annex.protocol && url.port === annex.port && isLoopbackHost(annex.hostname) && isLoopbackHost(url.hostname)) {
+        if (url.protocol === pageServer.protocol && url.port === pageServer.port && isLoopbackHost(pageServer.hostname) && isLoopbackHost(url.hostname)) {
             return `${url.pathname}${url.search}${url.hash}`;
         }
     } catch {
@@ -20,12 +20,12 @@ export function resolveAddress(text: string, base: string | undefined): string {
     return address;
 }
 
-// The listed page an annex path belongs to: its own path, or a query or hash on it.
-export function pageAt(path: string, pages: readonly AnnexPage[]): AnnexPage | undefined {
+// The listed page a page server path belongs to: its own path, or a query or hash on it.
+export function pageAt(path: string, pages: readonly ServedPage[]): ServedPage | undefined {
     const bare = path.replace(/[?#].*$/, "").replace(/(.)\/+$/, "$1");
     return pages.find((page) => page.path === bare);
 }
 
-export function pageAtOrPath(path: string, pages: readonly AnnexPage[]): AnnexPage {
+export function pageAtOrPath(path: string, pages: readonly ServedPage[]): ServedPage {
     return pageAt(path, pages) ?? { label: path, path: path.replace(/[?#].*$/, "") };
 }

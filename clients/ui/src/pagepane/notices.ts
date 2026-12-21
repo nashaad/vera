@@ -1,27 +1,27 @@
 import type { NoticeLink } from "../session/model.ts";
-import type { AnnexPage, AnnexPagesAnswer } from "../protocol/bridge.ts";
+import type { ServedPage, ServedPagesAnswer } from "../protocol/bridge.ts";
 import { tabDots } from "../workbench/tabDots.ts";
 import { canOpenTab } from "../layout/resolve.ts";
 import type { PageHost } from "./open.ts";
 import { pageKindId, panePages } from "./kinds.ts";
 import { pageTabs } from "./store.ts";
 
-// A page's annex path with the query a link carries.
-export function pagePathWithQuery(page: AnnexPage, query: NoticeLink["query"]): string {
+// A page's path on the page server, with the query a link carries.
+export function pagePathWithQuery(page: ServedPage, query: NoticeLink["query"]): string {
     const text = new URLSearchParams(query ?? {}).toString();
     return text === "" ? page.path : `${page.path}?${text}`;
 }
 
 export interface NoticeTarget {
-    readonly page: AnnexPage;
-    // The page's annex path with the link's query.
+    readonly page: ServedPage;
+    // The page's page server path with the link's query.
     readonly path: string;
 }
 
-// The page a notice's link names, as the annex lists it. Pages without an app pane are not targets.
-export function noticeTarget(link: NoticeLink, annex: AnnexPagesAnswer | undefined): NoticeTarget | undefined {
-    if (annex === undefined) return undefined;
-    const page = panePages(annex.pages).find((candidate) => candidate.path === link.page);
+// The page a notice's link names, as the page server lists it. Pages without an app pane are not targets.
+export function noticeTarget(link: NoticeLink, pageServer: ServedPagesAnswer | undefined): NoticeTarget | undefined {
+    if (pageServer === undefined) return undefined;
+    const page = panePages(pageServer.pages).find((candidate) => candidate.path === link.page);
     if (page === undefined) return undefined;
     return { page, path: pagePathWithQuery(page, link.query) };
 }

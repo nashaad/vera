@@ -30,7 +30,7 @@ const host = await startResidentHost({
 });
 await writeFile(join(root, "host-ready.json"), JSON.stringify({
     pid: process.pid,
-    annexPid: host.annexPid,
+    pageServerPid: host.pageServerPid,
 }));
 await runResidentHostProcess(host);
 

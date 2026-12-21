@@ -6,15 +6,15 @@ import type { SessionShowHub } from "./session-show.ts";
 export interface ExtensionHostServiceOptions {
     readonly registry: AgentRegistry;
     readonly showHub: SessionShowHub;
-    readonly annexUrl?: () => string | undefined;
+    readonly pageServerUrl?: () => string | undefined;
 }
 
 export function createExtensionHostServices(
     options: ExtensionHostServiceOptions,
 ): ExtensionHostServices {
     return {
-        annexUrl() {
-            return options.annexUrl?.();
+        pageServerUrl() {
+            return options.pageServerUrl?.();
         },
         setSessionTitle(sessionId, title) {
             return options.registry.setTitleIfUnnamed(sessionId, title);

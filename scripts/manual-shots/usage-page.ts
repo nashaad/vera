@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { startAnnexServer } from "../../src/annex/server.ts";
+import { startPageServer } from "../../src/page-server/server.ts";
 import type { ModelMessage } from "../../src/model/types.ts";
 import { OPENAI_CODEX_PROVIDER_ID } from "../../src/providers/openai-codex-oauth.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
@@ -131,7 +131,7 @@ async function main(): Promise<void> {
 
         const webRoot = join(root, "web");
         await packWebAssets(webRoot, { force: true });
-        const server = await startAnnexServer({
+        const server = await startPageServer({
             sessionDirectory,
             catalogCacheDir: join(root, "catalog"),
             webRoot,

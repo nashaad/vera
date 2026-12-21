@@ -1,5 +1,5 @@
 import { button } from "./discovery-dom.ts";
-import type { VeraAnnexDesktopContext, VeraAnnexOpenQuery } from "../../../src/sdk/annex-page-context.ts";
+import type { VeraPageDesktopContext, VeraPageOpenQuery } from "../../../src/sdk/page-context.ts";
 import { Discovery } from "./discovery.ts";
 import { checkReveal, NOTE_LINK_CHANNEL, NOTE_SHORTCUT_CHANNEL, NOTE_TAGS_CHANNEL, NOTE_WIDTH_CHANNEL, NotesApi, NotesApiError, type NoteLinkOpen, type NoteLinkReveal, type NoteReveal } from "./api.ts";
 import { Backlinks } from "./backlinks.ts";
@@ -19,7 +19,7 @@ import {
 
 interface Context {
     readonly api: string;
-    readonly desktop: VeraAnnexDesktopContext;
+    readonly desktop: VeraPageDesktopContext;
 }
 
 const ACTIVE_NOTE_KEY = "vera.notes.active-note";
@@ -237,7 +237,7 @@ class NotesPage {
     constructor(
         private readonly root: HTMLElement,
         private readonly api: NotesApi,
-        private readonly desktop: VeraAnnexDesktopContext,
+        private readonly desktop: VeraPageDesktopContext,
     ) {
         const page = document.createElement("main");
         page.className = "notes-page";
@@ -592,7 +592,7 @@ class NotesPage {
     }
 
     // Back and Forward return here in the current tab; a page link opens a note in a new one.
-    private async show(query: VeraAnnexOpenQuery, history: boolean): Promise<boolean> {
+    private async show(query: VeraPageOpenQuery, history: boolean): Promise<boolean> {
         // The desktop's New note row runs the same action as the New note button on the Notes home.
         if (query.new !== undefined && !history) return this.create("");
         if (query.note !== undefined) return this.open(query.note, !history, true);
@@ -602,7 +602,7 @@ class NotesPage {
     }
 
     private visit(replace = false): void {
-        const place: VeraAnnexOpenQuery = this.active !== undefined ? { note: this.active.id } : this.folder !== undefined ? { folder: this.folder } : {};
+        const place: VeraPageOpenQuery = this.active !== undefined ? { note: this.active.id } : this.folder !== undefined ? { folder: this.folder } : {};
         this.desktop.recordVisit(place, { replace });
     }
 

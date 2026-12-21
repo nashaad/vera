@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { installRelease } from "../../scripts/pack-release.ts";
 import {
-    RELEASE_ANNEX_NAME,
+    RELEASE_PAGE_SERVER_NAME,
     RELEASE_CLI_NAME,
     RELEASE_HOST_NAME,
     RELEASE_WORKER_NAME,
@@ -42,7 +42,7 @@ test("installRelease packs a runnable tree and points current at it", async () =
         expect(existsSync(join(installed.releaseRoot, RELEASE_CLI_NAME))).toBe(true);
         expect(existsSync(join(installed.releaseRoot, RELEASE_HOST_NAME))).toBe(true);
         expect(existsSync(join(installed.releaseRoot, RELEASE_WORKER_NAME))).toBe(true);
-        expect(existsSync(join(installed.releaseRoot, RELEASE_ANNEX_NAME))).toBe(true);
+        expect(existsSync(join(installed.releaseRoot, RELEASE_PAGE_SERVER_NAME))).toBe(true);
         expect(existsSync(join(installed.releaseRoot, "vera-bin"))).toBe(true);
         expect(existsSync(join(installed.releaseRoot, "src"))).toBe(true);
         expect(existsSync(join(installed.releaseRoot, "clients"))).toBe(true);

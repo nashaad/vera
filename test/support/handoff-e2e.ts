@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 
 import { packRunnableRelease } from "../../scripts/pack-release.ts";
 import { activateRelease } from "../../src/release/activate.ts";
-import { digestPackedAnnex } from "../../src/release/verify.ts";
+import { digestPackedPageServer } from "../../src/release/verify.ts";
 import { readStampedRelease } from "../../src/release/stamp.ts";
 
 export const REPO_ROOT = resolve(import.meta.dir, "..", "..");
@@ -77,7 +77,7 @@ export function cloneRelease(fromRoot: string, prefix: string, toId: string, opt
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
     manifest.build_id = toId;
     writeFileSync(join(to, "annex", "build-id"), `${toId}\n`);
-    manifest.asset_digest = digestPackedAnnex(join(to, "annex"));
+    manifest.asset_digest = digestPackedPageServer(join(to, "annex"));
     writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     if (options.brokenHost === true) {
         writeFileSync(join(to, "host"), "#!/bin/sh\nexit 3\n", { mode: 0o755 });

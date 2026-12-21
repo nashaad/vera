@@ -17,7 +17,7 @@ import { OPENAI_CODEX_PROVIDER_ID } from "../../src/providers/openai-codex-oauth
 interface PoolInfo {
     readonly pid: number;
     readonly workers: readonly number[];
-    readonly annexPid?: number;
+    readonly pageServerPid?: number;
     readonly socket: string;
 }
 
@@ -63,7 +63,7 @@ socketAndLoopbackTest("a worker does not repeat the host's interrupted credentia
         await waitFor(() => existsSync(join(home, "ready.json")) || child.exitCode !== null, "pool startup");
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) {
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) {
             const startedAt = processStartedAt(pid);
             const command = processCommandLine(pid);
             if (startedAt === undefined || command === undefined) throw new Error(`Could not inspect process ${pid}`);
@@ -92,7 +92,7 @@ socketAndLoopbackTest("a worker does not repeat the host's interrupted credentia
     } finally {
         release.resolve();
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
         await child.exited;
@@ -105,7 +105,7 @@ socketAndLoopbackTest("a worker does not repeat the host's interrupted credentia
             }
             await waitFor(() => !alive(pid), `process ${pid} exit`);
         }
-        if (annexPid !== undefined) await waitFor(() => !alive(annexPid), "replacement annex exit");
+        if (pageServerPid !== undefined) await waitFor(() => !alive(pageServerPid), "replacement page server exit");
         stub.stop(true);
         await stderr;
         await rm(home, { recursive: true, force: true });

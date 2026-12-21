@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 
-import { openAnnexAddress } from "../browser/annex-address.ts";
+import { openPageServerAddress } from "../browser/page-server-address.ts";
 import { addressRequestVersion, subscribeAddressRequest, takeAddressRequest } from "../browser/address-request.ts";
 import { historyRequestVersion, subscribeHistoryRequest, takeHistoryRequest } from "../browser/history-request.ts";
 import { nativeCommand } from "../browser/native.ts";
@@ -25,7 +25,7 @@ export function BrowserView({ visible }: ViewProps) {
     const addressRef = useRef<HTMLInputElement>(null);
     const addressRequest = useSyncExternalStore(subscribeAddressRequest, addressRequestVersion, addressRequestVersion);
     const host = useWorkbench();
-    const { annex } = usePageLinks();
+    const { pageServer } = usePageLinks();
     const slot = useSlot(key);
     const { native } = useSlotStore();
     const page = slot.page === undefined ? undefined : native?.tabs.find((candidate) => candidate.id === slot.page);
@@ -60,7 +60,7 @@ export function BrowserView({ visible }: ViewProps) {
     }, [visible, slot.page]);
 
     const open = (value: string): void => {
-        if (value.trim() === "" || openAnnexAddress(host, annex, value)) return;
+        if (value.trim() === "" || openPageServerAddress(host, pageServer, value)) return;
         if (page === undefined) void openAddressIn(key, value);
         else void nativeCommand("select", page.id).then((selected) => {
             if (selected?.active === page.id) void nativeCommand("navigate", value);

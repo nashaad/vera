@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import type { VeraAnnexPageApi } from "../../src/sdk/annex-pages.ts";
+import type { VeraPageApi } from "../../src/sdk/pages.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import { LEGACY_IMAGE_BYTES, MAX_IMAGE_BYTES, MAX_NOTE_BYTES } from "./limits.ts";
 import { decodePageRefusal } from "./page-refusal.ts";
@@ -49,7 +49,7 @@ interface TextChunk {
     readonly next: number | null;
 }
 
-export function installImageRoutes(page: VeraAnnexPageApi): void {
+export function installImageRoutes(page: VeraPageApi): void {
     page.route("image-upload", (request, url) => post(request, async () => {
         const doc = requiredQuery(url, "doc");
         if (request.body === null) throw new ValidationError("That image is empty.", 400);
@@ -95,7 +95,7 @@ export function installImageRoutes(page: VeraAnnexPageApi): void {
     });
 }
 
-async function* noteText(page: VeraAnnexPageApi, doc: string, meta: ExportMeta, signal: AbortSignal): AsyncGenerator<Uint8Array> {
+async function* noteText(page: VeraPageApi, doc: string, meta: ExportMeta, signal: AbortSignal): AsyncGenerator<Uint8Array> {
     let offset = 0;
     while (offset < meta.textSize) {
         const result = object(await host(page, "export-chunk", { doc, rev: meta.rev, token: meta.token, offset }, signal)) as unknown as TextChunk;
@@ -108,11 +108,11 @@ async function* noteText(page: VeraAnnexPageApi, doc: string, meta: ExportMeta, 
     }
 }
 
-async function closeExport(page: VeraAnnexPageApi, token: string): Promise<void> {
+async function closeExport(page: VeraPageApi, token: string): Promise<void> {
     await host(page, "export-close", { token }, AbortSignal.timeout(5_000)).catch(() => {});
 }
 
-async function exportMeta(page: VeraAnnexPageApi, doc: string, signal: AbortSignal): Promise<ExportMeta> {
+async function exportMeta(page: VeraPageApi, doc: string, signal: AbortSignal): Promise<ExportMeta> {
     const value = object(await host(page, "export-meta", { doc }, signal));
     if (typeof value.title !== "string" || !Number.isSafeInteger(value.rev) || (value.rev as number) < 1
         || !Number.isSafeInteger(value.textSize) || (value.textSize as number) < 0 || (value.textSize as number) > MAX_NOTE_BYTES
@@ -145,7 +145,7 @@ async function imageStream(profile: string, item: ExportImage): Promise<Readable
     }
 }
 
-async function host(page: VeraAnnexPageApi, name: string, value: unknown, signal: AbortSignal): Promise<JsonValue> {
+async function host(page: VeraPageApi, name: string, value: unknown, signal: AbortSignal): Promise<JsonValue> {
     const result = await notesClient(page).request(name, value as JsonValue, AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
     const refusal = decodePageRefusal(result);
     if (refusal === undefined) return result;

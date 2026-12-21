@@ -67,12 +67,12 @@ socketAndLoopbackTest("stdio attaches to the worker returned by the host", async
             expect(() => process.kill(child!.pid, 0)).toThrow();
         }
         forwarded.mockRestore();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         try {
             if (workerPid !== undefined) expect(() => process.kill(workerPid!, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }

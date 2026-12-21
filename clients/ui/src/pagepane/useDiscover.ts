@@ -5,7 +5,7 @@ import { usePageLinks } from "./PageLinks.tsx";
 export function useDiscover(): { readonly available: boolean; readonly open: () => void } {
     const links = usePageLinks();
     const flags = useDesktopFlags();
-    const page = flags.discover === "on" ? links.annex?.pages.find((candidate) => candidate.path === DISCOVER_PAGE_PATH) : undefined;
+    const page = flags.discover === "on" ? links.pageServer?.pages.find((candidate) => candidate.path === DISCOVER_PAGE_PATH) : undefined;
     return {
         available: page !== undefined,
         open: () => { if (page !== undefined) links.open({ page, path: page.path }); },

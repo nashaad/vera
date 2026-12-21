@@ -100,10 +100,10 @@ async function runSessions(pool: boolean): Promise<readonly RequestResult[]> {
         }));
     } finally {
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
-        const started = [...workerPids, ...(annexPid === undefined ? [] : [annexPid])];
+        const started = [...workerPids, ...(pageServerPid === undefined ? [] : [pageServerPid])];
         console.log(JSON.stringify({ pool, stopped: started.filter((pid) => !running(pid)), stillLive: started.filter(running) }));
         expect(started.filter(running)).toEqual([]);
         await rm(home, { recursive: true, force: true });

@@ -9,14 +9,14 @@ import { defaultLayout, MAX_TABS, type LayoutState } from "../../clients/ui/src/
 import { reduceLayout, type LayoutAction } from "../../clients/ui/src/layout/reducer.ts";
 import { canOpenTab, resolveLayout, type ResolvedLayout } from "../../clients/ui/src/layout/resolve.ts";
 import { currentToasts } from "../../clients/ui/src/overlays/toasts.ts";
-import { annexLink, splitAddresses } from "../../clients/ui/src/pagepane/links.ts";
+import { pageServerLink, splitAddresses } from "../../clients/ui/src/pagepane/links.ts";
 import { noticePage, noticeTarget } from "../../clients/ui/src/pagepane/notices.ts";
-import { openAnnexAddress } from "../../clients/ui/src/browser/annex-address.ts";
+import { openPageServerAddress } from "../../clients/ui/src/browser/page-server-address.ts";
 import { extensionPages, GENERIC_PAGE_KIND, PAGE_KIND_LIMIT, PAGE_TAB_LIMIT, pageKindId, pageKinds, pagePathOfKind, sameKinds } from "../../clients/ui/src/pagepane/kinds.ts";
-import { openAnnexPath, openListedPage, openPageTab, pageTabsFull, type PageHost } from "../../clients/ui/src/pagepane/open.ts";
+import { openPageServerPath, openListedPage, openPageTab, pageTabsFull, type PageHost } from "../../clients/ui/src/pagepane/open.ts";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import { PageLinksProvider } from "../../clients/ui/src/pagepane/PageLinks.tsx";
-import type { AnnexPage, AnnexPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts";
+import type { ServedPage, ServedPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts";
 import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
 import { CORE_CONTAINERS, PANE_KINDS, registerCoreContributions, registerPaneKind } from "../../clients/ui/src/registry/core.ts";
 import { Markdown } from "../../clients/ui/src/session/Markdown.tsx";
@@ -37,10 +37,10 @@ import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
 import { LayoutStore } from "../../clients/desktop/src/layout-store.ts";
 
-const NEST: AnnexPage = { label: "Nests", path: "/x/vera.nests/nests", extensionId: "vera.nests", pane: true };
-const PLAIN: AnnexPage = { label: "Plain", path: "/x/vera.plain/plain", extensionId: "vera.plain" };
-const USAGE: AnnexPage = { label: "Usage", path: "/usage" };
-const ANNEX: AnnexPagesAnswer = { ok: true, url: "http://127.0.0.1:8372/", pages: [USAGE, NEST, PLAIN] };
+const NEST: ServedPage = { label: "Nests", path: "/x/vera.nests/nests", extensionId: "vera.nests", pane: true };
+const PLAIN: ServedPage = { label: "Plain", path: "/x/vera.plain/plain", extensionId: "vera.plain" };
+const USAGE: ServedPage = { label: "Usage", path: "/usage" };
+const PAGE_SERVER: ServedPagesAnswer = { ok: true, url: "http://127.0.0.1:8372/", pages: [USAGE, NEST, PLAIN] };
 const NEST_KIND = pageKindId(NEST.path);
 const LINK = { title: "Raid", page: NEST.path, query: { session: "s1", artifact: "raid" } };
 const NOTICE_PATH = `${NEST.path}?session=s1&artifact=raid`;
@@ -52,7 +52,7 @@ afterEach(() => {
 });
 
 // A layout that re-resolves after every action, the way the window's controller does.
-function harness(kinds = pageKinds(ANNEX.pages), initial: LayoutState = defaultLayout()) {
+function harness(kinds = pageKinds(PAGE_SERVER.pages), initial: LayoutState = defaultLayout()) {
     const contributions = new ContributionRegistry();
     registerCoreContributions(contributions);
     for (const kind of kinds) registerPaneKind(contributions, kind);
@@ -76,7 +76,7 @@ function fillCenter(host: PageHost): void {
 }
 
 test("@core built-in pages and extension pages with panes become separate page kinds", () => {
-    const kinds = pageKinds(ANNEX.pages);
+    const kinds = pageKinds(PAGE_SERVER.pages);
     expect(kinds).toEqual([
         { id: pageKindId("/usage"), title: "Usage", icon: "page", maxTabs: PAGE_TAB_LIMIT },
         { id: pageKindId("/runs"), title: "Workflow runs", icon: "page", maxTabs: PAGE_TAB_LIMIT },
@@ -90,7 +90,7 @@ test("@core built-in pages and extension pages with panes become separate page k
 });
 
 test("extension page kinds are capped separately from built-in page kinds", () => {
-    const many = Array.from({ length: PAGE_KIND_LIMIT + 4 }, (_, index): AnnexPage => ({
+    const many = Array.from({ length: PAGE_KIND_LIMIT + 4 }, (_, index): ServedPage => ({
         label: `Page ${index}`,
         path: `/x/vera.many/p${index}`,
         extensionId: "vera.many",
@@ -98,9 +98,9 @@ test("extension page kinds are capped separately from built-in page kinds", () =
     }));
     expect(pageKinds(many)).toHaveLength(PAGE_KIND_LIMIT + 3);
     expect(pageKinds([...many, USAGE])).toHaveLength(PAGE_KIND_LIMIT + 3);
-    expect(sameKinds(pageKinds(ANNEX.pages), pageKinds([...ANNEX.pages]))).toBe(true);
-    expect(sameKinds(pageKinds(ANNEX.pages), [])).toBe(false);
-    expect(sameKinds(pageKinds(ANNEX.pages), pageKinds([{ ...NEST, label: "Renamed" }]))).toBe(false);
+    expect(sameKinds(pageKinds(PAGE_SERVER.pages), pageKinds([...PAGE_SERVER.pages]))).toBe(true);
+    expect(sameKinds(pageKinds(PAGE_SERVER.pages), [])).toBe(false);
+    expect(sameKinds(pageKinds(PAGE_SERVER.pages), pageKinds([{ ...NEST, label: "Renamed" }]))).toBe(false);
 });
 
 test("@core a page kind registers like a core kind and leaves with its remover, and core names none", () => {
@@ -108,7 +108,7 @@ test("@core a page kind registers like a core kind and leaves with its remover, 
     expect(PANE_KINDS.some((kind) => pagePathOfKind(kind.id) !== undefined)).toBe(false);
     const contributions = new ContributionRegistry();
     registerCoreContributions(contributions);
-    const remove = registerPaneKind(contributions, pageKinds(ANNEX.pages).find((kind) => kind.id === NEST_KIND)!);
+    const remove = registerPaneKind(contributions, pageKinds(PAGE_SERVER.pages).find((kind) => kind.id === NEST_KIND)!);
     const container = contributions.snapshot().containers.find((candidate) => candidate.id === NEST_KIND);
     expect(container).toMatchObject({ title: "Nests", icon: "page", location: "rightPane", maxTabs: PAGE_TAB_LIMIT });
     expect(contributions.keepsTabsOut(NEST_KIND)).toBe(false);
@@ -179,7 +179,7 @@ test("@core a page the center shows is not opened again in the right pane", () =
         const before = host.layout.tabTotal;
         expect(openPageTab(host, page, `${page.path}?note=one`)).toBe("shown");
         expect(openListedPage(host, page, `${page.path}?note=one`)).toBe(true);
-        openAnnexPath(host, page, page.path);
+        openPageServerPath(host, page, page.path);
         expect(host.layout.tabTotal).toBe(before);
         expect(openListedPage(host, page, `${page.path}?note=two`)).toBe(true);
         expect(host.layout.tabTotal).toBe(before);
@@ -199,7 +199,7 @@ test("a stale center page route does not hide a page request behind Browser", ()
             host.dispatch({ type: "openTab", area: "center", container: CORE_CONTAINERS.browser, tab: "browser" });
             expect(host.layout.panes.center.activeTab?.id).toBe("browser");
             if (action === "listed") expect(openListedPage(host, page, path)).toBe(true);
-            else openAnnexPath(host, page, path);
+            else openPageServerPath(host, page, path);
             expect(host.layout.panes.center.activeTab?.id).toBe("page");
             expect(host.layout.panes.center.tabs).toHaveLength(2);
         }
@@ -212,7 +212,7 @@ test("a page request never navigates its caller's tab", () => {
         const host = harness();
         const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
         const firstPath = `${page.path}?note=first`;
-        openAnnexPath(host, page, firstPath);
+        openPageServerPath(host, page, firstPath);
         const caller = tabsOf(host, kind)[0]!;
         expect(openListedPage(host, page, firstPath, caller.id)).toBe(true);
         expect(openListedPage(host, page, `${page.path}?note=second`, caller.id)).toBe(true);
@@ -228,7 +228,7 @@ test("a page request never navigates its caller's tab", () => {
 test("full panes refuse a request whose only matching page tab is its caller", () => {
     const host = harness();
     const firstPath = `${PLAIN.path}?note=first`;
-    openAnnexPath(host, PLAIN, firstPath);
+    openPageServerPath(host, PLAIN, firstPath);
     const caller = tabsOf(host, GENERIC_PAGE_KIND)[0]!;
     while (host.layout.tabTotal < MAX_TABS) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
     fillCenter(host);
@@ -250,7 +250,7 @@ test("opening a page does not reuse its dedicated item tab", () => {
         center: { tabs: [{ id: "item", container: NEST_KIND, item: { type: "notes.note", id: "one" } }], active: "item" },
         rightPane: { tabs: [] },
     } };
-    const host = Object.assign(harness(pageKinds(ANNEX.pages), initial), { centerPage: NEST.path });
+    const host = Object.assign(harness(pageKinds(PAGE_SERVER.pages), initial), { centerPage: NEST.path });
     expect(openPageTab(host, NEST, NEST.path)).toBe("opened");
     expect(host.layout.panes.center.tabs[0]?.item).toEqual({ type: "notes.note", id: "one" });
     expect(tabsOf(host, NEST_KIND)).toHaveLength(1);
@@ -259,17 +259,17 @@ test("opening a page does not reuse its dedicated item tab", () => {
 
 test("@core app pages open in their own kinds and non-pane pages open in generic tabs", () => {
     const opened: string[] = [];
-    Object.assign(globalThis, { window: { veraDesktop: { openAnnexPage: (path: string) => void opened.push(path) } } });
+    Object.assign(globalThis, { window: { veraDesktop: { openServedPage: (path: string) => void opened.push(path) } } });
     const host = harness();
-    openAnnexPath(host, USAGE, `${USAGE.path}?session=s1`);
+    openPageServerPath(host, USAGE, `${USAGE.path}?session=s1`);
     expect(tabsOf(host, pageKindId(USAGE.path))).toHaveLength(1);
     expect(pageTabs.get(tabsOf(host, pageKindId(USAGE.path))[0]!.id)).toBe(`${USAGE.path}?session=s1`);
 
-    openAnnexPath(host, NEST, `${NEST.path}?id=7`);
+    openPageServerPath(host, NEST, `${NEST.path}?id=7`);
     expect(tabsOf(host, NEST_KIND)).toHaveLength(1);
     expect(tabsOf(host, CORE_CONTAINERS.browser)).toHaveLength(0);
 
-    openAnnexPath(host, PLAIN, PLAIN.path);
+    openPageServerPath(host, PLAIN, PLAIN.path);
     expect(opened).toEqual([]);
     const [generic] = tabsOf(host, GENERIC_PAGE_KIND);
     expect(pageTabs.get(generic!.id)).toBe(PLAIN.path);
@@ -277,44 +277,44 @@ test("@core app pages open in their own kinds and non-pane pages open in generic
     expect(tabsOf(host, NEST_KIND)).toHaveLength(1);
 });
 
-test("@core annex addresses route by their resolved path, including unknown paths", () => {
+test("@core page server addresses route by their resolved path, including unknown paths", () => {
     const opened: string[] = [];
-    Object.assign(globalThis, { window: { veraDesktop: { openAnnexPage: (path: string) => void opened.push(path) } } });
+    Object.assign(globalThis, { window: { veraDesktop: { openServedPage: (path: string) => void opened.push(path) } } });
     const host = harness();
-    expect(openAnnexAddress(host, ANNEX, `${ANNEX.url}usage?session=s1`)).toBe(true);
+    expect(openPageServerAddress(host, PAGE_SERVER, `${PAGE_SERVER.url}usage?session=s1`)).toBe(true);
     const usage = tabsOf(host, pageKindId(USAGE.path))[0];
     expect(usage).toBeDefined();
     expect(pageTabs.get(usage!.id)).toBe("/usage?session=s1");
-    expect(openAnnexAddress(host, ANNEX, `${ANNEX.url}unknown?x=1`)).toBe(true);
+    expect(openPageServerAddress(host, PAGE_SERVER, `${PAGE_SERVER.url}unknown?x=1`)).toBe(true);
     expect(opened).toEqual([]);
     expect(pageTabs.get(tabsOf(host, GENERIC_PAGE_KIND)[0]!.id)).toBe("/unknown?x=1");
-    expect(openAnnexAddress(host, ANNEX, "https://example.com/path")).toBe(false);
+    expect(openPageServerAddress(host, PAGE_SERVER, "https://example.com/path")).toBe(false);
 });
 
-test("@core typed annex addresses reuse a matching generic tab when both panes are full", () => {
+test("@core typed page server addresses reuse a matching generic tab when both panes are full", () => {
     const opened: string[] = [];
-    Object.assign(globalThis, { window: { veraDesktop: { openAnnexPage: (path: string) => void opened.push(path) } } });
+    Object.assign(globalThis, { window: { veraDesktop: { openServedPage: (path: string) => void opened.push(path) } } });
     const host = harness();
     const path = `${PLAIN.path}?item=one`;
-    const address = new URL(path, ANNEX.url).href;
-    expect(openAnnexAddress(host, ANNEX, address)).toBe(true);
+    const address = new URL(path, PAGE_SERVER.url).href;
+    expect(openPageServerAddress(host, PAGE_SERVER, address)).toBe(true);
     const first = tabsOf(host, GENERIC_PAGE_KIND)[0]!;
     expect(pageTabs.get(first.id)).toBe(path);
     for (let index = 1; index < MAX_TABS; index++) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
     fillCenter(host);
 
-    expect(openAnnexAddress(host, ANNEX, address)).toBe(true);
+    expect(openPageServerAddress(host, PAGE_SERVER, address)).toBe(true);
     expect(host.layout.locations.rightPane.activeTab?.id).toBe(first.id);
-    expect(openAnnexAddress(host, ANNEX, new URL(`${PLAIN.path}?item=two`, ANNEX.url).href)).toBe(true);
+    expect(openPageServerAddress(host, PAGE_SERVER, new URL(`${PLAIN.path}?item=two`, PAGE_SERVER.url).href)).toBe(true);
     expect(currentToasts().at(-1)?.text).toBe(pageTabsFull(PLAIN.label));
     expect(tabsOf(host, GENERIC_PAGE_KIND)).toHaveLength(1);
     expect(pageTabs.get(first.id)).toBe(path);
     expect(opened).toEqual([]);
 });
 
-test("@core loopback addresses are blocked until retried after the annex origin is known", () => {
+test("@core loopback addresses are blocked until retried after the page server origin is known", () => {
     const opened: string[] = [];
-    Object.assign(globalThis, { window: { veraDesktop: { openAnnexPage: (path: string) => void opened.push(path) } } });
+    Object.assign(globalThis, { window: { veraDesktop: { openServedPage: (path: string) => void opened.push(path) } } });
     const host = harness();
     for (const address of [
         "http://127.0.0.1:8372/usage",
@@ -324,37 +324,37 @@ test("@core loopback addresses are blocked until retried after the annex origin 
         "http://vera.localhost.:8372/usage",
         "http://127.1:8372/usage",
     ]) {
-        expect(openAnnexAddress(host, undefined, address)).toBe(true);
+        expect(openPageServerAddress(host, undefined, address)).toBe(true);
     }
-    expect(openAnnexAddress(host, undefined, "/usage")).toBe(true);
-    expect(openAnnexAddress(host, undefined, "https://example.com/usage")).toBe(false);
-    expect(openAnnexAddress(host, undefined, "https://localhost.example.com/usage")).toBe(false);
+    expect(openPageServerAddress(host, undefined, "/usage")).toBe(true);
+    expect(openPageServerAddress(host, undefined, "https://example.com/usage")).toBe(false);
+    expect(openPageServerAddress(host, undefined, "https://localhost.example.com/usage")).toBe(false);
     expect(host.layout.locations.rightPane.tabs).toHaveLength(0);
     expect(opened).toEqual([]);
 
-    expect(openAnnexAddress(host, ANNEX, "http://127.0.0.1:9999/usage")).toBe(false);
-    expect(openAnnexAddress(host, ANNEX, "http://localhost:8372/usage")).toBe(true);
+    expect(openPageServerAddress(host, PAGE_SERVER, "http://127.0.0.1:9999/usage")).toBe(false);
+    expect(openPageServerAddress(host, PAGE_SERVER, "http://localhost:8372/usage")).toBe(true);
     expect(tabsOf(host, pageKindId(USAGE.path))).toHaveLength(1);
 });
 
 test("a page whose own kind is not registered opens in a generic tab", () => {
     const opened: string[] = [];
-    Object.assign(globalThis, { window: { veraDesktop: { openAnnexPage: (path: string) => void opened.push(path) } } });
+    Object.assign(globalThis, { window: { veraDesktop: { openServedPage: (path: string) => void opened.push(path) } } });
     const host = harness(pageKinds([]));
-    openAnnexPath(host, NEST, NEST.path);
+    openPageServerPath(host, NEST, NEST.path);
     expect(opened).toEqual([]);
     expect(pageTabs.get(tabsOf(host, GENERIC_PAGE_KIND)[0]!.id)).toBe(NEST.path);
 });
 
 test("a hidden or moved page kind opens in a generic tab", () => {
     const opened: string[] = [];
-    Object.assign(globalThis, { window: { veraDesktop: { openAnnexPage: (path: string) => void opened.push(path) } } });
+    Object.assign(globalThis, { window: { veraDesktop: { openServedPage: (path: string) => void opened.push(path) } } });
     const hidden = harness();
     hidden.dispatch({ type: "setContainerHidden", container: NEST_KIND, hidden: true });
-    openAnnexPath(hidden, NEST, `${NEST.path}?id=1`);
+    openPageServerPath(hidden, NEST, `${NEST.path}?id=1`);
     const moved = harness();
     moved.dispatch({ type: "moveContainer", container: NEST_KIND, location: "panel" });
-    openAnnexPath(moved, NEST, `${NEST.path}?id=2`);
+    openPageServerPath(moved, NEST, `${NEST.path}?id=2`);
     expect(opened).toEqual([]);
     expect(pageTabs.get(tabsOf(hidden, GENERIC_PAGE_KIND)[0]!.id)).toBe(`${NEST.path}?id=1`);
     expect(pageTabs.get(tabsOf(moved, GENERIC_PAGE_KIND)[0]!.id)).toBe(`${NEST.path}?id=2`);
@@ -362,13 +362,13 @@ test("a hidden or moved page kind opens in a generic tab", () => {
 
 test("a link shows a notice when the generic page kind is unavailable", () => {
     const opened: string[] = [];
-    Object.assign(globalThis, { window: { veraDesktop: { openAnnexPage: (path: string) => void opened.push(path) } } });
+    Object.assign(globalThis, { window: { veraDesktop: { openServedPage: (path: string) => void opened.push(path) } } });
     const contributions = new ContributionRegistry();
     registerCoreContributions(contributions);
     contributions.setUnavailable(new Set([CORE_CONTAINERS.browser]));
     const state = defaultLayout();
     const host: PageHost = { layout: resolveLayout(state, contributions.snapshot()), dispatch: () => undefined };
-    openAnnexPath(host, PLAIN, `${PLAIN.path}?a=1`);
+    openPageServerPath(host, PLAIN, `${PLAIN.path}?a=1`);
     expect(opened).toEqual([]);
     expect(currentToasts().at(-1)?.text).toBe(pageTabsFull(PLAIN.label));
 });
@@ -378,30 +378,30 @@ test("a page that cannot open because both panes are full says so in a toast", (
     for (let index = 0; index < MAX_TABS; index++) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
     fillCenter(host);
     expect(host.layout.tabTotal).toBe(MAX_TABS);
-    openAnnexPath(host, NEST, NEST.path);
+    openPageServerPath(host, NEST, NEST.path);
     expect(currentToasts().at(-1)?.text).toBe(pageTabsFull("Nests"));
     expect(tabsOf(host, NEST_KIND)).toHaveLength(0);
 });
 
-test("@core only a full address on the host's annex is a page link", () => {
-    expect(annexLink("http://127.0.0.1:8372/x/vera.nests/nests?id=1", ANNEX)).toEqual({ page: NEST, path: "/x/vera.nests/nests?id=1" });
-    expect(annexLink("http://localhost:8372/usage", ANNEX)?.page).toEqual(USAGE);
-    expect(annexLink("http://vera.localhost:8372/usage", ANNEX)?.page).toEqual(USAGE);
-    expect(annexLink("http://127.0.0.1:9999/usage", ANNEX)).toBeUndefined();
-    expect(annexLink("https://example.com/usage", ANNEX)).toBeUndefined();
-    expect(annexLink("http://127.0.0.1:8372/x/vera.nests/missing?x=1", ANNEX)).toEqual({
+test("@core only a full address on the host's page server is a page link", () => {
+    expect(pageServerLink("http://127.0.0.1:8372/x/vera.nests/nests?id=1", PAGE_SERVER)).toEqual({ page: NEST, path: "/x/vera.nests/nests?id=1" });
+    expect(pageServerLink("http://localhost:8372/usage", PAGE_SERVER)?.page).toEqual(USAGE);
+    expect(pageServerLink("http://vera.localhost:8372/usage", PAGE_SERVER)?.page).toEqual(USAGE);
+    expect(pageServerLink("http://127.0.0.1:9999/usage", PAGE_SERVER)).toBeUndefined();
+    expect(pageServerLink("https://example.com/usage", PAGE_SERVER)).toBeUndefined();
+    expect(pageServerLink("http://127.0.0.1:8372/x/vera.nests/missing?x=1", PAGE_SERVER)).toEqual({
         page: { label: "/x/vera.nests/missing?x=1", path: "/x/vera.nests/missing" },
         path: "/x/vera.nests/missing?x=1",
     });
     const unlisted = `/${"a".repeat(2_000)}`;
-    expect(annexLink(`${ANNEX.url}${unlisted.slice(1)}`, ANNEX)).toEqual({ page: { label: unlisted, path: unlisted }, path: unlisted });
+    expect(pageServerLink(`${PAGE_SERVER.url}${unlisted.slice(1)}`, PAGE_SERVER)).toEqual({ page: { label: unlisted, path: unlisted }, path: unlisted });
     for (const page of [NEST, PLAIN]) {
         const path = `${page.path}?item=${"a".repeat(2_000)}`;
-        expect(annexLink(new URL(path, ANNEX.url).href, ANNEX)).toEqual({ page, path });
+        expect(pageServerLink(new URL(path, PAGE_SERVER.url).href, PAGE_SERVER)).toEqual({ page, path });
     }
-    expect(annexLink("/usage", ANNEX)).toBeUndefined();
-    expect(annexLink("Usage", ANNEX)).toBeUndefined();
-    expect(annexLink("http://127.0.0.1:8372/usage", undefined)).toBeUndefined();
+    expect(pageServerLink("/usage", PAGE_SERVER)).toBeUndefined();
+    expect(pageServerLink("Usage", PAGE_SERVER)).toBeUndefined();
+    expect(pageServerLink("http://127.0.0.1:8372/usage", undefined)).toBeUndefined();
 });
 
 test("an address in running text ends before the punctuation that closes the sentence", () => {
@@ -415,7 +415,7 @@ test("an address in running text ends before the punctuation that closes the sen
         { kind: "url", url: "http://[::1]:8372/usage?days=7" },
         { kind: "text", text: "." },
     ]);
-    expect(annexLink("http://[::1]:8372/usage?days=7", ANNEX)).toEqual({ page: USAGE, path: "/usage?days=7" });
+    expect(pageServerLink("http://[::1]:8372/usage?days=7", PAGE_SERVER)).toEqual({ page: USAGE, path: "/usage?days=7" });
     expect(splitAddresses("no address here")).toEqual([{ kind: "text", text: "no address here" }]);
 });
 
@@ -427,7 +427,7 @@ const workbench: WorkbenchApi = {
     openMenu: () => undefined,
 };
 
-function withLinks(annex: AnnexPagesAnswer | undefined, child: ReturnType<typeof createElement>, annexFailure?: string): string {
+function withLinks(pageServer: ServedPagesAnswer | undefined, child: ReturnType<typeof createElement>, pageServerFailure?: string): string {
     return renderToStaticMarkup(
         createElement(RouterProvider, {
             commands: new CommandRegistry(),
@@ -438,7 +438,7 @@ function withLinks(annex: AnnexPagesAnswer | undefined, child: ReturnType<typeof
             getWorkbench: () => initialWorkbenchState(),
             proposeWorkbench: () => initialWorkbenchState(),
             children:
-            createElement(WorkbenchContext.Provider, { value: workbench }, createElement(PageLinksProvider, { annex, annexFailure, children: child })),
+            createElement(WorkbenchContext.Provider, { value: workbench }, createElement(PageLinksProvider, { pageServer, pageServerFailure, children: child })),
         }),
     );
 }
@@ -451,11 +451,11 @@ const noticeCall = (presentation: ToolCall["presentation"]): ToolCall => ({
     output: "ok",
     presentation,
 });
-const NEST_URL = `${ANNEX.url}x/vera.nests/nests?session=s1&artifact=raid`;
+const NEST_URL = `${PAGE_SERVER.url}x/vera.nests/nests?session=s1&artifact=raid`;
 const LINKED = noticeCall({ kind: "tool_notice", text: `Artifact page: ${NEST_URL}`, link: LINK });
 
 test("@core a notice with a link draws as a card under a collapsed run, titled by the link", () => {
-    const html = withLinks(ANNEX, createElement(RunLine, { calls: [LINKED] }));
+    const html = withLinks(PAGE_SERVER, createElement(RunLine, { calls: [LINKED] }));
     expect(html).toContain("aria-expanded=\"false\"");
     expect(html).not.toContain("call-line");
     expect(html).toContain("class=\"page-card\"");
@@ -464,21 +464,21 @@ test("@core a notice with a link draws as a card under a collapsed run, titled b
     expect(html).not.toContain("Artifact page:");
 });
 
-test("a card cannot open until the annex is read, then an unlisted page can be opened", () => {
+test("a card cannot open until the page server is read, then an unlisted page can be opened", () => {
     const early = withLinks(undefined, createElement(RunLine, { calls: [LINKED] }));
     expect(early).toContain("class=\"page-card\"");
     expect(early).not.toContain("data-page-card");
-    const unlisted = withLinks(ANNEX, createElement(RunLine, { calls: [noticeCall({ kind: "tool_notice", text: "Elsewhere", link: { title: "Gone", page: "/x/vera.gone/gone" } })] }));
+    const unlisted = withLinks(PAGE_SERVER, createElement(RunLine, { calls: [noticeCall({ kind: "tool_notice", text: "Elsewhere", link: { title: "Gone", page: "/x/vera.gone/gone" } })] }));
     expect(unlisted).toContain('data-page-card="/x/vera.gone/gone"');
     expect(unlisted).toContain('class="page-card-title">Gone</span>');
 });
 
 test("@core a notice from before links, with a page address in its text, is a card titled by the artifact it names", () => {
     const old = noticeCall({ kind: "tool_notice", text: `Artifact page: ${NEST_URL}` });
-    const html = withLinks(ANNEX, createElement(RunLine, { calls: [old] }));
+    const html = withLinks(PAGE_SERVER, createElement(RunLine, { calls: [old] }));
     expect(html).toContain(`data-page-card="${NEST.path}?session=s1&amp;artifact=raid"`);
     expect(html).toContain("<span class=\"page-card-title\">raid</span>");
-    const bare = withLinks(ANNEX, createElement(RunLine, { calls: [noticeCall({ kind: "tool_notice", text: `See ${ANNEX.url}x/vera.nests/nests` })] }));
+    const bare = withLinks(PAGE_SERVER, createElement(RunLine, { calls: [noticeCall({ kind: "tool_notice", text: `See ${PAGE_SERVER.url}x/vera.nests/nests` })] }));
     expect(bare).toContain("<span class=\"page-card-title\">Nests</span>");
     const unread = withLinks(undefined, createElement(RunLine, { calls: [old] }));
     expect(unread).not.toContain("page-card");
@@ -486,13 +486,13 @@ test("@core a notice from before links, with a page address in its text, is a ca
 });
 
 test("a notice with no address is its text, and the card opens the page on the link's query in its pane", () => {
-    const plain = withLinks(ANNEX, createElement(RunLine, { calls: [noticeCall({ kind: "tool_notice", text: "The diff is too large to show." })] }));
+    const plain = withLinks(PAGE_SERVER, createElement(RunLine, { calls: [noticeCall({ kind: "tool_notice", text: "The diff is too large to show." })] }));
     expect(plain).toContain("<p class=\"run-notice\">The diff is too large to show.</p>");
 
-    const view = noticeView(LINKED.presentation as ToolNoticePresentation, ANNEX);
+    const view = noticeView(LINKED.presentation as ToolNoticePresentation, PAGE_SERVER);
     expect(view).toMatchObject({ kind: "card", title: "Raid", open: { page: NEST, path: NOTICE_PATH } });
     const host = harness();
-    if (view.kind === "card" && view.open !== undefined) openAnnexPath(host, view.open.page, view.open.path);
+    if (view.kind === "card" && view.open !== undefined) openPageServerPath(host, view.open.page, view.open.path);
     const [tab] = tabsOf(host, NEST_KIND);
     expect(pageTabs.get(tab!.id)).toBe(NOTICE_PATH);
     expect(host.layout.locations.rightPane.activeTab?.id).toBe(tab!.id);
@@ -504,18 +504,18 @@ test("valid long notice queries still open listed pages", () => {
         const path = `${page.path}?${new URLSearchParams(query)}`;
         expect(path.length).toBeGreaterThan(2_000);
         const notice: ToolNoticePresentation = { kind: "tool_notice", text: "Open page", link: { title: "Open", page: page.path, query } };
-        expect(noticeView(notice, ANNEX)).toEqual({ kind: "card", title: "Open", open: { page, path } });
+        expect(noticeView(notice, PAGE_SERVER)).toEqual({ kind: "card", title: "Open", open: { page, path } });
     }
 });
 
 test("a run with no notice draws none", () => {
     const call: ToolCall = { tool: "read", title: "read a", args: { path: "/w/a" }, state: "done", output: "" };
-    expect(withLinks(ANNEX, createElement(RunLine, { calls: [call] }))).not.toContain("run-notice");
+    expect(withLinks(PAGE_SERVER, createElement(RunLine, { calls: [call] }))).not.toContain("run-notice");
 });
 
-test("@core an annex address in a reply opens the page in the window and other links stay inert", () => {
+test("@core a page server address in a reply opens the page in the window and other links stay inert", () => {
     const text = "See [the nest](http://127.0.0.1:8372/x/vera.nests/nests?id=2), http://127.0.0.1:8372/usage. Also [site](https://example.com) and https://example.com/a.";
-    const html = withLinks(ANNEX, createElement(Markdown, { text }));
+    const html = withLinks(PAGE_SERVER, createElement(Markdown, { text }));
     expect(html).toContain("data-page-link=\"/x/vera.nests/nests\">the nest</a>");
     expect(html).toContain("data-page-link=\"/usage\">http://127.0.0.1:8372/usage</a>");
     expect(html).toContain("<a href=\"https://example.com\" title=\"https://example.com\">site</a>");
@@ -526,12 +526,12 @@ test("@core an annex address in a reply opens the page in the window and other l
 });
 
 test("@core a notice link names an available app page and carries its query to the page's path", () => {
-    expect(noticeTarget(LINK, ANNEX)).toEqual({ page: NEST, path: NOTICE_PATH });
-    expect(noticeTarget({ title: "Nests", page: NEST.path }, ANNEX)?.path).toBe(NEST.path);
-    expect(noticeTarget({ ...LINK, query: { q: "a b&c" } }, ANNEX)?.path).toBe(`${NEST.path}?q=a+b%26c`);
-    expect(noticeTarget({ ...LINK, page: PLAIN.path }, ANNEX)).toBeUndefined();
-    expect(noticeTarget({ ...LINK, page: USAGE.path }, ANNEX)).toEqual({ page: USAGE, path: NOTICE_PATH.replace(NEST.path, USAGE.path) });
-    expect(noticeTarget({ ...LINK, page: "/x/vera.nests/missing" }, ANNEX)).toBeUndefined();
+    expect(noticeTarget(LINK, PAGE_SERVER)).toEqual({ page: NEST, path: NOTICE_PATH });
+    expect(noticeTarget({ title: "Nests", page: NEST.path }, PAGE_SERVER)?.path).toBe(NEST.path);
+    expect(noticeTarget({ ...LINK, query: { q: "a b&c" } }, PAGE_SERVER)?.path).toBe(`${NEST.path}?q=a+b%26c`);
+    expect(noticeTarget({ ...LINK, page: PLAIN.path }, PAGE_SERVER)).toBeUndefined();
+    expect(noticeTarget({ ...LINK, page: USAGE.path }, PAGE_SERVER)).toEqual({ page: USAGE, path: NOTICE_PATH.replace(NEST.path, USAGE.path) });
+    expect(noticeTarget({ ...LINK, page: "/x/vera.nests/missing" }, PAGE_SERVER)).toBeUndefined();
     expect(noticeTarget(LINK, undefined)).toBeUndefined();
     expect(noticeTarget({ ...LINK, page: USAGE.path }, undefined)).toBeUndefined();
 });
@@ -540,7 +540,7 @@ test("@core a first link notice adds the page's tab behind the shown tab and mar
     const host = harness();
     host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
     const files = host.layout.locations.rightPane.activeTab!;
-    noticePage(host, noticeTarget(LINK, ANNEX)!);
+    noticePage(host, noticeTarget(LINK, PAGE_SERVER)!);
 
     const [added] = tabsOf(host, NEST_KIND);
     expect(added).toBeDefined();
@@ -555,7 +555,7 @@ test("@core a link notice never opens a hidden pane or switches tabs", () => {
     host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
     host.dispatch({ type: "toggleLocation", location: "rightPane" });
     expect(host.layout.locations.rightPane.visible).toBe(false);
-    noticePage(host, noticeTarget(LINK, ANNEX)!);
+    noticePage(host, noticeTarget(LINK, PAGE_SERVER)!);
     expect(host.layout.locations.rightPane.visible).toBe(false);
     expect(tabsOf(host, NEST_KIND)).toHaveLength(1);
     expect(host.layout.locations.rightPane.activeTab?.container.id).toBe(CORE_CONTAINERS.files);
@@ -564,7 +564,7 @@ test("@core a link notice never opens a hidden pane or switches tabs", () => {
     const empty = harness();
     expect(empty.layout.locations.rightPane.visible).toBe(false);
     tabDots.reset();
-    noticePage(empty, noticeTarget(LINK, ANNEX)!);
+    noticePage(empty, noticeTarget(LINK, PAGE_SERVER)!);
     expect(empty.layout.locations.rightPane.visible).toBe(false);
     expect(tabsOf(empty, NEST_KIND)).toHaveLength(1);
     expect(tabDots.snapshot().has(NEST_KIND)).toBe(true);
@@ -574,7 +574,7 @@ test("@core an open pane that shows no tab shows the new page tab, with no chang
     const host = harness();
     host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
     expect(host.layout.locations.rightPane.activeTab).toBeUndefined();
-    noticePage(host, noticeTarget(LINK, ANNEX)!);
+    noticePage(host, noticeTarget(LINK, PAGE_SERVER)!);
     const [added] = tabsOf(host, NEST_KIND);
     expect(host.layout.locations.rightPane.activeTab?.id).toBe(added!.id);
     expect(tabDots.snapshot().size).toBe(0);
@@ -583,18 +583,18 @@ test("@core an open pane that shows no tab shows the new page tab, with no chang
 test("@core a later link notice adds no second tab, keeps the tab's address and marks it only while it is not shown", () => {
     const host = harness();
     host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
-    noticePage(host, noticeTarget(LINK, ANNEX)!);
+    noticePage(host, noticeTarget(LINK, PAGE_SERVER)!);
     const [tab] = tabsOf(host, NEST_KIND);
     tabDots.reset();
 
-    noticePage(host, noticeTarget({ ...LINK, query: { session: "s1", artifact: "loot" } }, ANNEX)!);
+    noticePage(host, noticeTarget({ ...LINK, query: { session: "s1", artifact: "loot" } }, PAGE_SERVER)!);
     expect(tabsOf(host, NEST_KIND)).toHaveLength(1);
     expect(pageTabs.get(tab!.id)).toBe(NOTICE_PATH);
     expect(tabDots.snapshot().has(NEST_KIND)).toBe(true);
 
     tabDots.reset();
     host.dispatch({ type: "activateTab", tab: tab!.id });
-    noticePage(host, noticeTarget(LINK, ANNEX)!);
+    noticePage(host, noticeTarget(LINK, PAGE_SERVER)!);
     expect(tabDots.snapshot().size).toBe(0);
 });
 
@@ -602,8 +602,8 @@ test("two notices before the layout updates ask for one tab", () => {
     const host = harness();
     host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
     const stale: PageHost = { layout: host.layout, dispatch: host.dispatch };
-    noticePage(stale, noticeTarget(LINK, ANNEX)!);
-    noticePage(stale, noticeTarget({ ...LINK, query: { artifact: "loot" } }, ANNEX)!);
+    noticePage(stale, noticeTarget(LINK, PAGE_SERVER)!);
+    noticePage(stale, noticeTarget({ ...LINK, query: { artifact: "loot" } }, PAGE_SERVER)!);
     expect(tabsOf(host, NEST_KIND)).toHaveLength(1);
     expect(pageTabs.get(tabsOf(host, NEST_KIND)[0]!.id)).toBe(NOTICE_PATH);
 });
@@ -612,7 +612,7 @@ test("a link notice leaves a full pane as it is", () => {
     const host = harness();
     for (let index = 0; index < MAX_TABS; index++) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
     const toasts = currentToasts().length;
-    noticePage(host, noticeTarget(LINK, ANNEX)!);
+    noticePage(host, noticeTarget(LINK, PAGE_SERVER)!);
     expect(tabsOf(host, NEST_KIND)).toHaveLength(0);
     expect(tabDots.snapshot().size).toBe(0);
     expect(currentToasts()).toHaveLength(toasts);
@@ -621,14 +621,14 @@ test("a link notice leaves a full pane as it is", () => {
 test("@core a page tab is saved with the layout", () => {
     const host = harness();
     host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
-    noticePage(host, noticeTarget(LINK, ANNEX)!);
+    noticePage(host, noticeTarget(LINK, PAGE_SERVER)!);
     const saved = forSave(host.state(), (container) => host.contributions.keepsTabsOut(container));
     expect(saved.panes.rightPane.tabs.map((tab) => tab.container)).toEqual([CORE_CONTAINERS.files, NEST_KIND]);
 
     const restored = parseLayout(JSON.parse(JSON.stringify(saved)))!;
     const withKind = new ContributionRegistry();
     registerCoreContributions(withKind);
-    registerPaneKind(withKind, pageKinds(ANNEX.pages).find((kind) => kind.id === NEST_KIND)!);
+    registerPaneKind(withKind, pageKinds(PAGE_SERVER.pages).find((kind) => kind.id === NEST_KIND)!);
     expect(resolveLayout(restored, withKind.snapshot()).locations.rightPane.tabs.map((tab) => tab.container.id)).toEqual([CORE_CONTAINERS.files, NEST_KIND]);
 
     // Until the host lists the page again its tab is out of sight, not lost.
@@ -664,9 +664,9 @@ test("the change marks are kept per window and clear by kind", () => {
 const NEST_ROUTE: ExtensionRoute = { kind: "extension", path: NEST.path, title: NEST.label };
 
 test("@core the sidebar lists the pages that asked for a pane, and no others", () => {
-    expect(extensionPages(ANNEX.pages)).toEqual([NEST]);
+    expect(extensionPages(PAGE_SERVER.pages)).toEqual([NEST]);
     expect(extensionPages([{ label: "Usage", path: "/usage", pane: true }])).toEqual([]);
-    expect(extensionPages(Array.from({ length: PAGE_KIND_LIMIT + 4 }, (_, index): AnnexPage => ({
+    expect(extensionPages(Array.from({ length: PAGE_KIND_LIMIT + 4 }, (_, index): ServedPage => ({
         label: `Page ${index}`,
         path: `/x/vera.many/p${index}`,
         extensionId: "vera.many",
@@ -682,24 +682,24 @@ test("a page opened from the sidebar is one route per page, titled with the page
 });
 
 test("@core a page opened from the sidebar draws its frame on the page without a query", () => {
-    const html = withLinks(ANNEX, createElement(ExtensionPage, { route: NEST_ROUTE }));
-    expect(html).toContain(`src="${ANNEX.url}x/vera.nests/nests"`);
+    const html = withLinks(PAGE_SERVER, createElement(ExtensionPage, { route: NEST_ROUTE }));
+    expect(html).toContain(`src="${PAGE_SERVER.url}x/vera.nests/nests"`);
     expect(html).toContain("title=\"Nests\"");
     expect(html).not.toContain("?");
-    expect(withLinks(undefined, createElement(ExtensionPage, { route: NEST_ROUTE }))).toContain("Finding Vera");
-    expect(withLinks({ ...ANNEX, pages: [USAGE] }, createElement(ExtensionPage, { route: NEST_ROUTE }))).toContain("Not found");
+    expect(withLinks(undefined, createElement(ExtensionPage, { route: NEST_ROUTE }))).toContain("Opening");
+    expect(withLinks({ ...PAGE_SERVER, pages: [USAGE] }, createElement(ExtensionPage, { route: NEST_ROUTE }))).toContain("Not found");
 });
 
 test("@core generic tabs retain their individual paths and reuse only the same path", () => {
     const host = harness();
-    openAnnexPath(host, PLAIN, `${PLAIN.path}?item=one`);
+    openPageServerPath(host, PLAIN, `${PLAIN.path}?item=one`);
     const first = tabsOf(host, GENERIC_PAGE_KIND)[0]!;
-    openAnnexPath(host, PLAIN, `${PLAIN.path}?item=two`);
+    openPageServerPath(host, PLAIN, `${PLAIN.path}?item=two`);
     const second = tabsOf(host, GENERIC_PAGE_KIND)[1]!;
     expect(first.id).not.toBe(second.id);
     expect(pageTabs.get(first.id)).toBe(`${PLAIN.path}?item=one`);
     expect(pageTabs.get(second.id)).toBe(`${PLAIN.path}?item=two`);
-    openAnnexPath(host, PLAIN, `${PLAIN.path}?item=one`);
+    openPageServerPath(host, PLAIN, `${PLAIN.path}?item=one`);
     expect(tabsOf(host, GENERIC_PAGE_KIND)).toHaveLength(2);
     expect(host.layout.locations.rightPane.activeTab?.id).toBe(first.id);
     expect(tabsOf(host, CORE_CONTAINERS.browser)).toHaveLength(0);
@@ -707,35 +707,35 @@ test("@core generic tabs retain their individual paths and reuse only the same p
 
 test("@core full panes reuse an existing generic page but do not replace it for another path", () => {
     const host = harness();
-    openAnnexPath(host, PLAIN, `${PLAIN.path}?item=one`);
+    openPageServerPath(host, PLAIN, `${PLAIN.path}?item=one`);
     const first = tabsOf(host, GENERIC_PAGE_KIND)[0]!;
     for (let index = 1; index < MAX_TABS; index++) host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files });
     fillCenter(host);
-    openAnnexPath(host, PLAIN, `${PLAIN.path}?item=one`);
+    openPageServerPath(host, PLAIN, `${PLAIN.path}?item=one`);
     expect(host.layout.locations.rightPane.activeTab?.id).toBe(first.id);
-    openAnnexPath(host, PLAIN, `${PLAIN.path}?item=two`);
+    openPageServerPath(host, PLAIN, `${PLAIN.path}?item=two`);
     expect(currentToasts().at(-1)?.text).toBe(pageTabsFull(PLAIN.label));
     expect(tabsOf(host, GENERIC_PAGE_KIND)).toHaveLength(1);
     expect(pageTabs.get(first.id)).toBe(`${PLAIN.path}?item=one`);
 });
 
 test("a generic frame loads an unlisted path and preserves its query and fragment", () => {
-    const html = withLinks(ANNEX, createElement(PageFrame, { path: "/unknown", shown: "/unknown?x=1#part", allowUnlisted: true }));
-    expect(html).toContain(`src="${ANNEX.url}unknown?x=1#part"`);
+    const html = withLinks(PAGE_SERVER, createElement(PageFrame, { path: "/unknown", shown: "/unknown?x=1#part", allowUnlisted: true }));
+    expect(html).toContain(`src="${PAGE_SERVER.url}unknown?x=1#part"`);
     expect(html).toContain('title="/unknown?x=1#part"');
     expect(html).toContain('aria-label="Open in your browser"');
-    expect(withLinks(ANNEX, createElement(PageFrame, { path: "/unknown" }))).toContain("Not found");
+    expect(withLinks(PAGE_SERVER, createElement(PageFrame, { path: "/unknown" }))).toContain("Not found");
 });
 
-test("an unavailable annex shows its reason in the frame", () => {
-    const html = withLinks(undefined, createElement(PageFrame, { path: "/usage" }), "the annex did not answer");
-    expect(html).toContain("pages are not available");
-    expect(html).toContain("the annex did not answer");
+test("an unavailable page server shows its reason in the frame", () => {
+    const html = withLinks(undefined, createElement(PageFrame, { path: "/usage" }), "the page server did not answer");
+    expect(html).toContain("can&#x27;t open");
+    expect(html).toContain("the page server did not answer");
 });
 
 test("generic page tabs move between content panes but not locations", () => {
     const host = harness();
-    openAnnexPath(host, PLAIN, PLAIN.path);
+    openPageServerPath(host, PLAIN, PLAIN.path);
     const tab = tabsOf(host, GENERIC_PAGE_KIND)[0]!;
     expect(switcherMenu(host.layout, "rightPane").some((entry) => entry.kind === "item" && entry.label === "Page")).toBe(false);
     expect(tabMenu(host.layout, tab.id, PLAIN.label, true)).toMatchObject([
@@ -754,8 +754,8 @@ test("@core generic tabs are omitted from a real saved layout while dedicated ta
     const directory = mkdtempSync(join(tmpdir(), "vera-generic-layout-"));
     try {
         const host = harness();
-        openAnnexPath(host, NEST, NEST.path);
-        openAnnexPath(host, PLAIN, `${PLAIN.path}?item=one`);
+        openPageServerPath(host, NEST, NEST.path);
+        openPageServerPath(host, PLAIN, `${PLAIN.path}?item=one`);
         const saved = forSave(host.state(), (container) => host.contributions.keepsTabsOut(container));
         const store = new LayoutStore(join(directory, "layout.json"));
         expect(store.save(saved)).toBe(true);

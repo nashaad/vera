@@ -5,17 +5,17 @@ import { join } from "node:path";
 import { installImageRoutes } from "../../../extensions/notes/page-images.ts";
 import { pageRefusal } from "../../../extensions/notes/page-refusal.ts";
 import { NotesRefusal } from "../../../extensions/notes/store/refusal.ts";
-import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 import { fakeNotesHost } from "./notes-process-fake.ts";
 
 const token = "a".repeat(64);
 
 function setup(requestHost: (name: string, payload: any) => unknown) {
     const root = mkdtempSync(join(tmpdir(), "notes-export-route-"));
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     const host = fakeNotesHost((name, payload) => requestHost(name, payload));
     try {
-        installImageRoutes({ storage: { profile: root }, route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler), host } as never);
+        installImageRoutes({ storage: { profile: root }, route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler), host } as never);
         const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
             const url = new URL(request.url);
             return routes.get(url.pathname.slice(1))?.(request, url) ?? new Response(null, { status: 404 });

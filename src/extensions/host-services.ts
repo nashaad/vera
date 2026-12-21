@@ -53,8 +53,8 @@ export interface ExtensionHostServices {
         sessionId: string,
         target: string,
     ): Promise<VeraSessionShowOutcome>;
-    /** The annex base URL, ending in `/`, while it is listening. */
-    annexUrl?(): string | undefined;
+    /** The page server base URL, ending in `/`, while it is listening. */
+    pageServerUrl?(): string | undefined;
     askSession(
         call: ExtensionSessionAskCall,
         signal: AbortSignal,
@@ -208,9 +208,9 @@ export class ExtensionHostSlot {
         return this.require().sendToSession(extensionId, sessionId, text);
     }
 
-    annexUrl(): string | undefined {
+    pageServerUrl(): string | undefined {
         if (this.closed.signal.aborted) return undefined;
-        return this.services?.annexUrl?.();
+        return this.services?.pageServerUrl?.();
     }
 
     private require(): ExtensionHostServices {

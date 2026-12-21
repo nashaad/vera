@@ -180,10 +180,10 @@ func TestProxyForwardsAllowedHTTPAndConnect(t *testing.T) {
 }
 
 func TestProxyPrivateNeedsOptIn(t *testing.T) {
-	dial, _ := startProxy(t, []string{"annex.test:9999"}, fakeResolver{"annex.test": {"127.0.0.1"}})
+	dial, _ := startProxy(t, []string{"pages.test:9999"}, fakeResolver{"pages.test": {"127.0.0.1"}})
 	c := dial()
 	defer c.Close()
-	io.WriteString(c, "CONNECT annex.test:9999 HTTP/1.1\r\n\r\n")
+	io.WriteString(c, "CONNECT pages.test:9999 HTTP/1.1\r\n\r\n")
 	resp, _ := http.ReadResponse(bufio.NewReader(c), nil)
 	if resp == nil || resp.StatusCode != 403 {
 		t.Fatalf("an allowed name pointing at host loopback must be refused, got %v", resp)

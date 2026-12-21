@@ -78,7 +78,7 @@ async function openHost(
             processObservations: {}, disableTurnWorker: true,
             availableExtensionIds: ["vera.session-identity", ...ids],
             ...(sessionWorker ? { sessionWorker: true } : {}),
-            turnsHeld: () => false, inboxActorForSession: () => null, annexUrl: () => undefined,
+            turnsHeld: () => false, inboxActorForSession: () => null, pageServerUrl: () => undefined,
             forgetRestartRecords: () => {}, recentScheduleRuns: () => [], onWorkChanged: () => () => {},
         };
         const host = await startSessionHost(sessionOptions);

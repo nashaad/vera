@@ -18,7 +18,7 @@ import { startScheduleWakeProvider } from "../support/schedule-wake-provider.ts"
 interface PoolHostInfo {
     readonly pid: number;
     readonly workerPid: number;
-    readonly annexPid?: number;
+    readonly pageServerPid?: number;
     readonly socket: string;
 }
 
@@ -66,7 +66,7 @@ test("a schedule due at startup wakes its worker once", async () => {
         await waitFor(() => existsSync(readyPath) || child!.exitCode !== null, "pool startup");
         if (!existsSync(readyPath)) throw new Error(`Pool host exited: ${await stderr}`);
         info = JSON.parse(await readFile(readyPath, "utf8")) as PoolHostInfo;
-        for (const pid of [info.workerPid, info.annexPid]) {
+        for (const pid of [info.workerPid, info.pageServerPid]) {
             if (pid === undefined) continue;
             const startedAt = processStartedAt(pid);
             children.push({ pid, started_at: startedAt === undefined ? "" : new Date(startedAt).toISOString() });
@@ -124,7 +124,7 @@ test("a schedule due at startup wakes its worker once", async () => {
         try {
             if (info !== undefined) {
                 expect(() => process.kill(info!.workerPid, 0)).toThrow();
-                if (info.annexPid !== undefined) expect(() => process.kill(info!.annexPid!, 0)).toThrow();
+                if (info.pageServerPid !== undefined) expect(() => process.kill(info!.pageServerPid!, 0)).toThrow();
             }
         } finally {
             await rm(home, { recursive: true, force: true });

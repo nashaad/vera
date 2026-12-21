@@ -557,7 +557,7 @@ export function submitPrompt(rt: TuiRuntime,
                 rt.state = appendTuiNotice(
                     rt.state,
                     result?.unavailable
-                        ?? "This host does not serve an annex. Restart the host to bring it back.",
+                        ?? "Usage can't open. Restart the host to bring it back.",
                 );
                 renderState(rt);
                 return;

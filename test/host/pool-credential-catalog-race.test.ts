@@ -91,14 +91,14 @@ socketAndLoopbackTest(`${order}: credential writes are coordinated`, async () =>
     let client: AttachedAgentClient | undefined;
     let connection: HostConnection | undefined;
     let workerPid: number | undefined;
-    let annexPid: number | undefined;
+    let pageServerPid: number | undefined;
     try {
         host = await startResidentHost({
             home, processWorker: true, processWorkerCount: 1, skipStartupDiscovery: true,
             authStorage, credentialFetch: localFetch, catalogFetch: localFetch,
             config: { schema_version: 1, provider: "openai-codex", model: "stub-model", approval_mode: "auto", curated_models_url: "" },
         });
-        annexPid = host.annexPid;
+        pageServerPid = host.pageServerPid;
         const session = await createAgentThroughHost(host.server.socketPath, home);
         workerPid = (await requestHostIdentity(session.location!.socket_path))?.pid;
         client = await attachAgent({ socketPath: session.location!.socket_path, agentId: session.id });
@@ -137,7 +137,7 @@ socketAndLoopbackTest(`${order}: credential writes are coordinated`, async () =>
             if (previousPort === undefined) delete process.env.POOL_TEST_STUB_PORT;
             else process.env.POOL_TEST_STUB_PORT = previousPort;
             try {
-                for (const pid of [workerPid, annexPid]) if (pid !== undefined) expect(() => process.kill(pid, 0)).toThrow();
+                for (const pid of [workerPid, pageServerPid]) if (pid !== undefined) expect(() => process.kill(pid, 0)).toThrow();
             } finally { await rm(home, { recursive: true, force: true }); }
         }
     }
