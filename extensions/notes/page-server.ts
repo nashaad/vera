@@ -1,17 +1,17 @@
-import type { VeraAnnexPageApi, VeraAnnexRouteHandler } from "../../src/sdk/annex-pages.ts";
+import type { VeraPageApi, VeraPageRouteHandler } from "../../src/sdk/pages.ts";
 
 interface LoadedRoutes {
-    readonly handlers: Map<string, VeraAnnexRouteHandler>;
+    readonly handlers: Map<string, VeraPageRouteHandler>;
     readonly dispose: () => Promise<void>;
 }
 
-export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
+export function activatePage(page: VeraPageApi): () => Promise<void> {
     let loading: Promise<LoadedRoutes> | undefined;
     let disposal: Promise<void> | undefined;
     let disposed = false;
     function load(): Promise<LoadedRoutes> {
         loading ??= import("./page-routes.ts").then(module => {
-            const handlers = new Map<string, VeraAnnexRouteHandler>();
+            const handlers = new Map<string, VeraPageRouteHandler>();
             const dispose = module.activatePage({ ...page, route: (name, handler) => { handlers.set(name, handler); } });
             return { handlers, dispose };
         }).catch((error: unknown) => {

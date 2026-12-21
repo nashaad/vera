@@ -4,6 +4,11 @@ import { basename, join, resolve, sep } from "node:path";
 
 import { selectedVeraHome, veraHomeDirectory, veraRuntimeDirectoryIn } from "../profile-paths.ts";
 import { liveProcessDirectoryIn } from "../live-process.ts";
+import {
+    OLD_PAGE_SERVER_ROLE,
+    OLD_PAGE_SERVER_WRAPPER,
+    liveKindFromStored,
+} from "../page-server/older-releases.ts";
 import { RELEASE_HOST_NAME, RELEASE_SESSION_WORKER_NAME, RELEASE_WORKER_NAME } from "../release/layout.ts";
 import { type LaunchVeraHome } from "./launch-environment.ts";
 import { classifyVeraProcess, START_TIME_TOLERANCE_MS } from "./process-identity.ts";
@@ -12,7 +17,7 @@ import { readRecordedWorkers, type RecordedWorker } from "./pool/worker-records.
 import type { HostIdentity } from "./protocol.ts";
 import { existingWindowsPipeName, windowsPipeOccupied } from "./windows-pipe.ts";
 
-export type ResetRole = "host" | "worker" | "annex" | "supervisor" | "client";
+export type ResetRole = "host" | "worker" | "page_server" | "supervisor" | "client";
 export type ResetProof = "launch_home" | "default_home" | "host_socket" | "socket_holder";
 
 export interface ResetProcessSample {
@@ -47,7 +52,7 @@ export function stoppableResetCandidates(candidates: readonly ResetCandidate[]):
 export interface ResetRecordedProcess {
     readonly pid: number;
     readonly startedAt: string;
-    readonly source: "worker record" | "annex record" | "host lock";
+    readonly source: "worker record" | "page server record" | "host lock";
     readonly socketPath?: string;
 }
 
@@ -99,7 +104,8 @@ export function veraRoleOf(command: string): ResetRole | undefined {
 const ARGV0_ROLE: Readonly<Record<string, ResetRole>> = {
     "vera-host": "host",
     "vera-worker": "worker",
-    "vera-annex": "annex",
+    "vera-page-server": "page_server",
+    [OLD_PAGE_SERVER_WRAPPER]: "page_server",
     "vera-supervisor": "supervisor",
     "vera-tui": "client",
 };
@@ -116,7 +122,7 @@ const WRAPPER_ENTRIES = new Map<string, { readonly role: ResetRole; readonly pat
 function roleFromArgument(value: string): ResetRole | undefined {
     if (value === "host") return "host";
     if (value === "worker" || value === "session-worker") return "worker";
-    if (value === "annex") return "annex";
+    if (value === "page-server" || value === OLD_PAGE_SERVER_ROLE) return "page_server";
     if (value === "supervisor") return "supervisor";
     if (value === "cli" || value === "tui") return "client";
     return undefined;
@@ -141,8 +147,8 @@ export async function discoverResetProcesses(
     const liveRecords = await readLiveRecords(home);
     const records: ResetRecordedProcess[] = [
         ...workerRecords.map((record) => ({ pid: record.pid, startedAt: record.started_at, source: "worker record" as const })),
-        ...liveRecords.filter((record) => record.kind === "annex").map((record) => ({
-            pid: record.pid, startedAt: record.started_at, source: "annex record" as const,
+        ...liveRecords.filter((record) => record.kind === "page_server").map((record) => ({
+            pid: record.pid, startedAt: record.started_at, source: "page server record" as const,
         })),
         ...(lock.state === "valid"
             ? [{ pid: lock.record.pid, startedAt: lock.record.started_at, source: "host lock" as const }]
@@ -218,8 +224,8 @@ async function discoverWindowsResetProcesses(
     const records: ResetRecordedProcess[] = [
         ...workerRecords.map((record) => ({ pid: record.pid, startedAt: record.started_at, source: "worker record" as const,
             ...(record.socketPath !== undefined && isWindowsResetPipe(record.socketPath, record.id) ? { socketPath: record.socketPath } : {}) })),
-        ...liveRecords.filter((record) => record.kind === "annex").map((record) => ({
-            pid: record.pid, startedAt: record.started_at, source: "annex record" as const,
+        ...liveRecords.filter((record) => record.kind === "page_server").map((record) => ({
+            pid: record.pid, startedAt: record.started_at, source: "page server record" as const,
         })),
         ...(lock.state === "valid" ? [{ pid: lock.record.pid, startedAt: lock.record.started_at, source: "host lock" as const,
             ...(isWindowsResetPipe(lock.record.socket_path, "host") ? { socketPath: lock.record.socket_path } : {}) }] : []),
@@ -263,7 +269,7 @@ async function readLiveRecords(home: string): Promise<{ pid: number; kind: strin
         try {
             const value = JSON.parse(await readFile(join(directory, name), "utf8")) as Record<string, unknown>;
             if (typeof value.pid === "number" && typeof value.kind === "string" && typeof value.started_at === "string") {
-                records.push({ pid: value.pid, kind: value.kind, started_at: value.started_at });
+                records.push({ pid: value.pid, kind: liveKindFromStored(value.kind), started_at: value.started_at });
             }
         } catch {
             continue;

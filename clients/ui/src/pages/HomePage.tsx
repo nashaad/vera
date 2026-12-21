@@ -37,8 +37,8 @@ export interface HomePageProps {
 export function HomePage({ platform, folder, active = true, captureOwner, draftRoute }: HomePageProps) {
     const bridge = window.veraDesktop as DesktopBridge | undefined;
     const { hidden } = useWorkbench();
-    const { annex, open } = usePageLinks();
-    const notes = pageAt(NOTES_PAGE, annex?.pages ?? []);
+    const { pageServer, open } = usePageLinks();
+    const notes = pageAt(NOTES_PAGE, pageServer?.pages ?? []);
     const startNote = (): void => {
         if (notes === undefined) return;
         const tab = open({ page: notes, path: NOTES_PAGE });

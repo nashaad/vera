@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activate } from "../../../extensions/notes/extension.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
-import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
 import type { VeraExtensionRequestContext } from "../../../src/sdk/extensions.ts";
 
@@ -17,7 +17,7 @@ interface HistoryResult {
 async function withPage(run: (post: (name: string, payload: JsonValue) => Promise<Response>, root: string) => Promise<void>): Promise<void> {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-history-requests-"));
     const handlers = new Map<string, (payload: JsonValue, context: VeraExtensionRequestContext) => JsonValue | Promise<JsonValue>>();
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     let dispose: (() => void | Promise<void>) | undefined;
     try {
         activate({
@@ -27,7 +27,7 @@ async function withPage(run: (post: (name: string, payload: JsonValue) => Promis
             tools: { register: () => {} },
         } as never);
         activatePage({
-            route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+            route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler),
             host: { request: async (name: string, payload: JsonValue) => handlers.get(name)!(payload, {
                 origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" },
                 signal: AbortSignal.timeout(30_000),

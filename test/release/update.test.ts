@@ -28,7 +28,7 @@ import {
     currentReleaseBuildId,
     currentSymlinkPath,
     desktopInstallRecordPath,
-    RELEASE_ANNEX_NAME,
+    RELEASE_PAGE_SERVER_NAME,
     RELEASE_CLI_NAME,
     RELEASE_HOST_NAME,
     RELEASE_SESSION_WORKER_NAME,
@@ -56,7 +56,7 @@ import {
 import {
     writeUpgradeJournal,
 } from "../../src/release/upgrade.ts";
-import { digestPackedAnnex } from "../../src/release/verify.ts";
+import { digestPackedPageServer } from "../../src/release/verify.ts";
 import {
     compareVersions,
     isReleaseVersion,

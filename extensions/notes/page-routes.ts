@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-import type { VeraAnnexPageApi } from "../../src/sdk/annex-pages.ts";
+import type { VeraPageApi } from "../../src/sdk/pages.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import { installImageRoutes } from "./page-images.ts";
 import { parseEditorPreference, readEditorPreference, writeEditorPreference } from "./editor-preferences.ts";
@@ -47,7 +47,7 @@ async function jsonBody(request: Request, limit: number): Promise<unknown> {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 }
 
-export function activatePage(page: VeraAnnexPageApi): () => Promise<void> {
+export function activatePage(page: VeraPageApi): () => Promise<void> {
     installImageRoutes(page);
     page.route("editor", () => new Response(Bun.file(new URL("./editor.html", import.meta.url)), {
         headers: { "content-type": "text/html; charset=utf-8" },

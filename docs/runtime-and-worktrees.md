@@ -80,11 +80,12 @@ stops its turn and its command groups and exits within about 2 seconds.
 When a development instance has to start its own host, that host and the
 worker and supervisor processes it starts run this checkout's code: the
 checkout's packed release if it has one, otherwise the source. They never run
-the installed release. The annex follows the same rule. Without a packed
-release, the annex serves the web page from the checkout's `dist/release/annex`,
-which `bun run pack:web` writes. If that page is missing, the annex does not
-start, and the host reports `annex: failed` with the command to run. It never
-uses the installed annex or its page.
+the installed release. The page server, the local web server the host starts
+for `/usage`, `/runs` and extension pages, follows the same rule. Without a packed
+release, the page server serves the web page from the checkout's `dist/release/annex`,
+which `bun run pack:web` writes. If that page is missing, the page server does not
+start, and the host reports `page server: failed` with the command to run. It never
+uses the installed page server or its page.
 
 ### Provider keys
 
@@ -361,7 +362,7 @@ then uses the host it started.
 `check` lines as each check finishes, `question` lines that expect one line on
 stdin (`yes`, `no`, or `{"answer": true}`), a `waiting` line when another boot
 holds the lock, and a final `ready` line with the host PID, socket path, build
-and annex URL, or a `failed` line with the message. If stdin closes while
+and page server URL, or a `failed` line with the message. If stdin closes while
 `restart_running_host`, `stop_answering_host`, or `stash_runtime` is open, the
 answer is no. `stop_answering_host` requires an explicit yes; a blank or
 unrecognized answer is no. If stdin closes while `keep_fresh_runtime` is open,
@@ -405,7 +406,8 @@ changes nothing.
 
 Reset then copies the runtime records to `runtime/backups/reset-<time>/` under
 the home. The copy holds the host lock, the `workers/`, `relaunch/` and
-`restarts/` directories, the annex record, the live process records, the end
+`restarts/` directories, the page server record, the live process records, the
+end
 of `logs/host.jsonl` (the last 256 KiB at most), and a snapshot of the processes
 it found. Sessions, configuration, the inbox and schedules are not read or
 changed.

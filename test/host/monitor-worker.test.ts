@@ -189,12 +189,12 @@ for (const fault of ["none", "lost-acknowledgement", "admission", "lost-executor
         probe?.mockRestore();
         database?.close();
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         try {
             for (const pid of workerPids) expect(() => process.kill(pid, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }

@@ -39,12 +39,12 @@ const TASK = "mbp-324";
 const CHAT = "6f1c2a3e-8b4d-4e2a-9c1f-1234567890ab";
 const NOTE = "note_01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
-type Annex = typeof notesListed | typeof notesOff;
+type PageServer = typeof notesListed | typeof notesOff;
 
 interface Lab {
     readonly router: () => Router;
     readonly emit: (event: DesktopEvent) => Promise<void>;
-    readonly setAnnex: (annex: Annex | undefined) => Promise<void>;
+    readonly setPageServer: (pageServer: PageServer | undefined) => Promise<void>;
     readonly setMounted: (mounted: boolean) => Promise<void>;
     readonly readyCalls: () => number;
     readonly readyListeners: () => number;
@@ -52,7 +52,7 @@ interface Lab {
 }
 
 interface LabOptions {
-    readonly annex?: Annex | undefined;
+    readonly pageServer?: PageServer | undefined;
     readonly layout?: LayoutState;
 }
 
@@ -81,7 +81,7 @@ async function lab(run: (lab: Lab) => Promise<void>, options: LabOptions = {}): 
     const base = defaultLayout();
     const start = initialWorkbenchState(options.layout ?? base, undefined, registry);
     const commands = new CommandRegistry();
-    const state = { annex: "annex" in options ? options.annex : notesListed, mounted: true };
+    const state = { pageServer: "pageServer" in options ? options.pageServer : notesListed, mounted: true };
     let router: Router | undefined;
     let bump: () => void = () => {};
     function Content() {
@@ -91,7 +91,7 @@ async function lab(run: (lab: Lab) => Promise<void>, options: LabOptions = {}): 
             run: () => {}, hidden: new Set(), openMenu: () => {}, centerPage: NOTES_PAGE,
         };
         return <WorkbenchContext.Provider value={api}>
-            <PageLinksProvider annex={state.annex}>{state.mounted ? <OpenItems /> : null}</PageLinksProvider>
+            <PageLinksProvider pageServer={state.pageServer}>{state.mounted ? <OpenItems /> : null}</PageLinksProvider>
         </WorkbenchContext.Provider>;
     }
     function Harness() {
@@ -112,7 +112,7 @@ async function lab(run: (lab: Lab) => Promise<void>, options: LabOptions = {}): 
     const handle: Lab = {
         router: () => router!,
         emit: async (event) => { await act(async () => { for (const listener of [...listeners]) listener(event); }); },
-        setAnnex: async (annex) => { state.annex = annex; await act(async () => bump()); },
+        setPageServer: async (pageServer) => { state.pageServer = pageServer; await act(async () => bump()); },
         setMounted: async (mounted) => { state.mounted = mounted; await act(async () => bump()); },
         readyCalls: () => readyCalls,
         readyListeners: () => readyListeners,
@@ -238,24 +238,24 @@ for (const [name, event] of [["task", taskEvent(TASK)], ["chat", chatEvent(CHAT)
 
 test("a note asked for before Notes is listed opens once it is", async () => {
     await lab(async (api) => {
-        await api.setAnnex(undefined);
+        await api.setPageServer(undefined);
         await api.emit(noteEvent("note_01ARZ3NDEKTSV4RRFFQ69G5FAV", "Later"));
         expect(api.router().getWorkbench().layout.panes.rightPane.tabs).toHaveLength(0);
-        await api.setAnnex(notesListed);
+        await api.setPageServer(notesListed);
         expect(api.router().getWorkbench().layout.panes.rightPane.tabs).toHaveLength(1);
         expect(currentToasts().some((toast) => toast.text === "Notes is not turned on.")).toBe(false);
-    }, { annex: undefined });
+    }, { pageServer: undefined });
 });
 
 test("a newer request replaces a note still waiting for Notes", async () => {
     await lab(async (api) => {
-        await api.setAnnex(undefined);
+        await api.setPageServer(undefined);
         await api.emit(noteEvent(NOTE, "Waiting"));
         await api.emit(taskEvent(TASK));
-        await api.setAnnex(notesListed);
+        await api.setPageServer(notesListed);
         expect(api.router().getWorkbench().layout.panes.rightPane.tabs).toHaveLength(0);
         expect(api.router().route).toEqual({ kind: "arcTask", taskId: TASK });
-    }, { annex: undefined });
+    }, { pageServer: undefined });
 });
 
 test("a note with Notes off shows the toast and opens nothing", async () => {
@@ -263,7 +263,7 @@ test("a note with Notes off shows the toast and opens nothing", async () => {
         await api.emit(noteEvent(NOTE));
         expect(api.router().getWorkbench().layout.panes.rightPane.tabs).toHaveLength(0);
         expect(currentToasts().some((toast) => toast.text === "Notes is not turned on." && toast.tone === "danger")).toBe(true);
-    }, { annex: notesOff });
+    }, { pageServer: notesOff });
 });
 
 for (const [name, event] of [["task", taskEvent(TASK)], ["chat", chatEvent(CHAT)], ["note", noteEvent(NOTE)]] as const) {

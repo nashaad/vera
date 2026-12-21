@@ -1,5 +1,5 @@
 import type { ArcOperationParams, ArcOperationErrorCode } from "../../../../packages/arc/src/index.ts";
-import type { VeraPageArea } from "../../../../src/sdk/annex-page-open.ts";
+import type { VeraPageArea } from "../../../../src/sdk/page-open.ts";
 import type { OpenTarget } from "../../../../src/open-target.ts";
 import type { CenterTabsConfig } from "../layout/center-config.ts";
 import type { DesktopArcOperation } from "./arc-operations.ts";
@@ -335,9 +335,9 @@ export interface FolderCustomizationsAnswer {
 
 export type FolderCustomizationsResult = FolderCustomizationsAnswer | HostRequestFailure;
 
-export interface AnnexPage {
+export interface ServedPage {
     readonly label: string;
-    // A path on the annex, such as /usage or /x/<extension>/<page>.
+    // A path on the page server, such as /usage or /x/<extension>/<page>.
     readonly path: string;
     // The extension that adds the page; Vera's own pages have none.
     readonly extensionId?: string;
@@ -348,17 +348,17 @@ export interface AnnexPage {
     readonly preferredArea?: VeraPageArea;
 }
 
-export interface AnnexPagesAnswer {
+export interface ServedPagesAnswer {
     readonly ok: true;
-    // The annex base URL, ending in a slash.
+    // The page server base URL, ending in a slash.
     readonly url: string;
     // Vera's own pages first, then the ones extensions add.
-    readonly pages: readonly AnnexPage[];
+    readonly pages: readonly ServedPage[];
     // Set when the extension pages could not be listed; Vera's own pages are still there.
     readonly extensionsFailure?: string;
 }
 
-export type AnnexPagesResult = AnnexPagesAnswer | HostRequestFailure;
+export type ServedPagesResult = ServedPagesAnswer | HostRequestFailure;
 
 export interface UsageLifetime {
     // Cumulative prompt tokens, including cached and cache-write input.
@@ -493,7 +493,7 @@ export interface DesktopBridge {
     createSession(workspace: string | undefined, approvalMode?: string, notesOffer?: boolean): Promise<CreateSessionResult>;
     messageSessions(sessionIds: readonly string[], text: string, origin: MessageSessionsOrigin): Promise<MessageSessionsResult>;
     contextReport(agentId: string, request: ContextReportRequest): Promise<ContextReportResult>;
-    // The open session's cumulative work, read from its session file by the annex.
+    // The open session's cumulative work, read from its session file by the page server.
     // Include subagents counts delegated sessions and leaves forks out.
     usageLifetime(agentId: string, includeSubagents: boolean): Promise<UsageLifetimeResult>;
     // The host's models, shortlist and connected providers for a folder, or the host's own folder.
@@ -526,7 +526,7 @@ export interface DesktopBridge {
     assignToAll(provider: string, model: string): Promise<AssignAllResult>;
     // Searches what was said in the home's sessions; titles are not searched.
     searchSessions(request: SessionSearchRequest): Promise<SessionSearchResult>;
-    // The palette's other tabs. Notes and Artifacts go through the annex, Scheduled through the host.
+    // The palette's other tabs. Notes and Artifacts go through the page server, Scheduled through the host.
     searchNotes(request: NotesSearchRequest): Promise<NotesSearchResult>;
     previewNote(id: string): Promise<NotesPreviewResult>;
     pinNotesSearch(request: NotesPinRequest): Promise<NotesPinResult>;
@@ -548,14 +548,14 @@ export interface DesktopBridge {
     previewStorageCleanup(area: StorageCleanupArea, maxAgeDays: number): Promise<StoragePreviewed>;
     // Removes those items; the host re-checks each one is still stale and unowned.
     runStorageCleanup(area: StorageCleanupArea, maxAgeDays: number): Promise<StorageCleaned>;
-    // The host's annex address and the pages it serves.
-    readAnnexPages(): Promise<AnnexPagesResult>;
-    verifyAnnexFrame(name: string, pagePath: string): Promise<{ readonly identity: string; readonly generation: number; readonly documentGeneration: number } | undefined>;
-    beginAnnexFileSave(frameName: string, pagePath: string, name: string, bounds: { x: number; y: number; width: number; height: number }, focused: boolean): Promise<string | undefined>;
-    completeAnnexFileSave(ticket: string, url: string): Promise<void>;
-    cancelAnnexFileSave(ticket: string): Promise<void>;
-    // Opens an annex path in the system browser; false when there is no annex to open it on.
-    openAnnexPage(path: string): Promise<boolean>;
+    // The host's page server address and the pages it serves.
+    readServedPages(): Promise<ServedPagesResult>;
+    verifyPageServerFrame(name: string, pagePath: string): Promise<{ readonly identity: string; readonly generation: number; readonly documentGeneration: number } | undefined>;
+    beginPageServerFileSave(frameName: string, pagePath: string, name: string, bounds: { x: number; y: number; width: number; height: number }, focused: boolean): Promise<string | undefined>;
+    completePageServerFileSave(ticket: string, url: string): Promise<void>;
+    cancelPageServerFileSave(ticket: string): Promise<void>;
+    // Opens a page server path in the system browser; false when there is no page server to open it on.
+    openServedPage(path: string): Promise<boolean>;
     // Opens an http or https address in the system browser; false when it was refused.
     openExternalUrl(url: string): Promise<boolean>;
     browser(command: string, value?: string | number | boolean | null | BrowserBounds | BrowserHandoffAnswer | BrowserToolsApproval): Promise<BrowserState>;

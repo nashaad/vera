@@ -7,7 +7,7 @@ import { MAX_NOTE_BYTES } from "../../../extensions/notes/limits.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
 import { includedExtensions } from "../../../src/extensions/included.ts";
 import { startExtensionRegistry } from "../../../src/extensions/registry.ts";
-import type { VeraAnnexPageApi, VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraPageApi, VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
 
 interface CreatedNote {
@@ -24,7 +24,7 @@ async function withPage(run: (post: (name: string, body: JsonValue) => Promise<R
         requestCallsAvailable: true,
     });
     const profile = join(root, "extension-data", "vera.notes");
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     let db: Database | undefined;
     let disposePage: (() => Promise<void>) | undefined;
     try {
@@ -33,12 +33,12 @@ async function withPage(run: (post: (name: string, body: JsonValue) => Promise<R
         db = database;
         disposePage = activatePage({
             storage: { profile, machine: root },
-            route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+            route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler),
             host: {
                 request: (name: string, payload: JsonValue, signal: AbortSignal) =>
                     registry.handlePageRequest("vera.notes", "notes", name, payload, signal),
             },
-        } as unknown as VeraAnnexPageApi);
+        } as unknown as VeraPageApi);
         await run(async (name, body) => {
             const url = new URL(`http://localhost/${name}`);
             return await routes.get(name)!(new Request(url.href, { method: "POST", body: JSON.stringify(body) }), url);

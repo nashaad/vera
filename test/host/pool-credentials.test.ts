@@ -111,7 +111,7 @@ socketAndLoopbackTest("three workers share a refresh and pick up a client creden
     const clients: AttachedAgentClient[] = [];
     const pids: number[] = [];
     let host: ResidentHost | undefined;
-    let annexPid: number | undefined;
+    let pageServerPid: number | undefined;
     let hostClient: AttachedAgentClient | undefined;
     try {
         host = await startResidentHost({
@@ -120,7 +120,7 @@ socketAndLoopbackTest("three workers share a refresh and pick up a client creden
             config: { schema_version: 1, provider: OPENAI_CODEX_PROVIDER_ID, model: "stub-model", approval_mode: "auto", curated_models_url: "" },
         });
         expect(host.registry.options.workerAdapterSpec).toBeUndefined();
-        annexPid = host.annexPid;
+        pageServerPid = host.pageServerPid;
         for (let index = 0; index < 3; index += 1) {
             const identity = await requestHostIdentity(join(home, "runtime", `w${index}.sock`));
             if (identity === undefined) throw new Error("Worker identity unavailable");
@@ -200,7 +200,7 @@ socketAndLoopbackTest("three workers share a refresh and pick up a client creden
             if (previousPort === undefined) delete process.env.POOL_TEST_STUB_PORT;
             else process.env.POOL_TEST_STUB_PORT = previousPort;
             try {
-                for (const pid of [...pids, ...(annexPid === undefined ? [] : [annexPid])]) {
+                for (const pid of [...pids, ...(pageServerPid === undefined ? [] : [pageServerPid])]) {
                     expect(() => process.kill(pid, 0)).toThrow();
                 }
             } finally {
@@ -240,14 +240,14 @@ socketAndLoopbackTest("a worker obtains the current API key once per request", a
     let host: ResidentHost | undefined;
     let client: AttachedAgentClient | undefined;
     let workerPid: number | undefined;
-    let annexPid: number | undefined;
+    let pageServerPid: number | undefined;
     try {
         host = await startResidentHost({
             home, processWorker: true, processWorkerCount: 1, skipStartupDiscovery: true,
             config: { schema_version: 1, provider: "stub", model: "stub-model", approval_mode: "auto", curated_models_url: "",
                 providers: { stub: { protocol: "openai-chat", base_url: `http://127.0.0.1:${stub.port}/v1`, credential: "api_key" } } },
         });
-        annexPid = host.annexPid;
+        pageServerPid = host.pageServerPid;
         const session = await createAgentThroughHost(host.server.socketPath, home);
         workerPid = (await requestHostIdentity(session.location!.socket_path))?.pid;
         client = await attachAgent({ socketPath: session.location!.socket_path, agentId: session.id });
@@ -268,7 +268,7 @@ socketAndLoopbackTest("a worker obtains the current API key once per request", a
             stub.stop(true);
             brokerSpy.mockRestore();
             try {
-                for (const pid of [workerPid, annexPid]) if (pid !== undefined) expect(() => process.kill(pid, 0)).toThrow();
+                for (const pid of [workerPid, pageServerPid]) if (pid !== undefined) expect(() => process.kill(pid, 0)).toThrow();
             } finally {
                 await rm(home, { recursive: true, force: true });
             }

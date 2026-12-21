@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 
 import { installRelease } from "../../scripts/pack-release.ts";
 import {
-    RELEASE_ANNEX_NAME,
+    RELEASE_PAGE_SERVER_NAME,
     RELEASE_CLI_NAME,
     launcherPath,
 } from "../../src/release/layout.ts";
@@ -124,9 +124,9 @@ test.skipIf(process.platform !== "darwin")("command -v vera is the launcher, and
         expect(version.exitCode).toBe(0);
         expect(version.stdout.toString()).toBe(expected);
 
-        const annex = runSandboxed(
+        const pageServer = runSandboxed(
             [
-                join(installed.releaseRoot, RELEASE_ANNEX_NAME),
+                join(installed.releaseRoot, RELEASE_PAGE_SERVER_NAME),
                 "--home",
                 veraHome,
                 "--port",
@@ -139,13 +139,13 @@ test.skipIf(process.platform !== "darwin")("command -v vera is the launcher, and
                 detached: true,
             },
         ) as ReturnType<typeof Bun.spawn>;
-        const stdout = annex.stdout;
-        const stderr = annex.stderr;
+        const stdout = pageServer.stdout;
+        const stderr = pageServer.stderr;
         if (typeof stdout === "number" || stdout === undefined) {
-            throw new Error("expected the annex process to have a piped stdout stream");
+            throw new Error("expected the page server process to have a piped stdout stream");
         }
         if (typeof stderr === "number" || stderr === undefined) {
-            throw new Error("expected the annex process to have a piped stderr stream");
+            throw new Error("expected the page server process to have a piped stderr stream");
         }
         const decoder = new TextDecoder();
         let outBuf = "";
@@ -179,18 +179,18 @@ test.skipIf(process.platform !== "darwin")("command -v vera is the launcher, and
                 await Bun.sleep(50);
             }
             if (url === undefined) {
-                annex.kill("SIGTERM");
-                await annex.exited;
+                pageServer.kill("SIGTERM");
+                await pageServer.exited;
                 throw new Error(
-                    `annex did not listen\nstdout:\n${outBuf}\nstderr:\n${errBuf}\nexit: ${annex.exitCode}`,
+                    `page server did not listen\nstdout:\n${outBuf}\nstderr:\n${errBuf}\nexit: ${pageServer.exitCode}`,
                 );
             }
             const page = await fetch(new URL("usage", url).href);
             expect(page.status).toBe(200);
             expect(await page.text()).toContain("<title>Vera</title>");
         } finally {
-            annex.kill("SIGTERM");
-            await annex.exited;
+            pageServer.kill("SIGTERM");
+            await pageServer.exited;
             await reading.catch(() => undefined);
         }
     } finally {

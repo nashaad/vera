@@ -6,8 +6,8 @@ import { BrowserNoticeAction } from "./BrowserNoticeAction.tsx";
 
 // What a tool run says under its line, shown whether or not the run is opened: a card for a page, else the text.
 export function RunNotice({ notice }: { readonly notice: ToolNoticePresentation }) {
-    const { annex, open } = usePageLinks();
-    const view = noticeView(notice, annex);
+    const { pageServer, open } = usePageLinks();
+    const view = noticeView(notice, pageServer);
     if (view.kind === "text") {
         return (
             <>

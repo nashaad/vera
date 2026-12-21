@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-// The annex path, with its query, each open page tab shows. A tab with no entry shows its page bare.
+// The path on the page server, with its query, that each open page tab shows. A tab with no entry shows its page bare.
 let entries: ReadonlyMap<string, string> = new Map();
 const reloads = new Map<string, number>();
 const listeners = new Set<() => void>();

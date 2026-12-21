@@ -16,7 +16,7 @@ import { useLayout } from "./layout/useLayout.ts";
 import { PageLinksProvider } from "./pagepane/PageLinks.tsx";
 import { PagePaneSync } from "./pagepane/PagePaneSync.tsx";
 import { pageKindId } from "./pagepane/kinds.ts";
-import { useAnnexPanes } from "./pagepane/useAnnexPanes.ts";
+import { usePageServerPanes } from "./pagepane/usePageServerPanes.ts";
 import { Overlays } from "./overlays/Overlays.tsx";
 import { createArcSource } from "./pages/arc/arc-source.ts";
 import { ArcSourcesProvider } from "./pages/arc/sources.tsx";
@@ -74,7 +74,7 @@ export function App() {
         if (!visible.discover) hidden.add(pageKindId(DISCOVER_PAGE_PATH));
         return hidden;
     }, [visible]);
-    const { annex, annexFailure, kinds: pageKinds, suspended, generation } = useAnnexPanes(state.phase === "attached" && state.identity !== undefined ? state.ready : undefined);
+    const { pageServer, pageServerFailure, kinds: pageKinds, suspended, generation } = usePageServerPanes(state.phase === "attached" && state.identity !== undefined ? state.ready : undefined);
     const { loaded: layoutLoaded, layout, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, run, commands } = useLayout(unavailable, pageKinds);
     const rightPaneEmpty = layout.locations.rightPane.all.length === 0;
     const panelEmpty = layout.locations.panel.all.length === 0;
@@ -115,7 +115,7 @@ export function App() {
         <ArcSourcesProvider sources={arcSources}>
         <RouterProvider commands={commands} loaded={layoutLoaded} workbench={workbench} restoredSessionId={restoredSessionId} dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
             <GuardedWorkbenchProvider layout={layout} run={run} hidden={hidden} centerPage={centerPage}>
-            <PageLinksProvider annex={annex} annexFailure={annexFailure} suspended={suspended} generation={generation}>
+            <PageLinksProvider pageServer={pageServer} pageServerFailure={pageServerFailure} suspended={suspended} generation={generation}>
             <ViewEnvContext.Provider value={environment}>
             <ExtensionSystemContext.Provider value={extensions}>
                 <div className="app" data-platform={platform} data-sessions={state.sessions}>

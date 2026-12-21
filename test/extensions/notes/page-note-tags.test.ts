@@ -7,13 +7,13 @@ import { activatePage } from "../../../extensions/notes/page-server.ts";
 import { openNotes } from "../../../extensions/notes/runtime.ts";
 import { fakeNotesHost, useFakeNotesProcess } from "./notes-process-fake.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
-import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
 
 test("the page library route tags, lists and untags a note and refuses a deleted one", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-tags-page-"));
     const handlers = new Map<string, VeraExtensionRequestHandler>();
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     let stopRuntime: (() => void) | undefined;
     let stopHost: (() => void) | undefined;
     let restoreProcess: (() => void) | undefined;
@@ -33,7 +33,7 @@ test("the page library route tags, lists and untags a note and refuses a deleted
         } as never);
         disposePage = activatePage({
             storage: { profile: root, machine: root },
-            route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+            route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler),
             host: { request: async (name: string, payload: JsonValue, signal: AbortSignal) => handlers.get(name)!(payload, {
                 signal, origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" },
             }) },

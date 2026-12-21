@@ -63,8 +63,8 @@ test("@core request access uses the calling manifest and target declarations", a
         expect(await registry.handleRequest("test.target", "context", forged, signal)).toEqual({
             payload: forged, origin: { kind: "host" }, caller: null, hasCaller: false, signal: true,
         });
-        expect(await registry.callAnnexRequest("test.caller", "test.target", "context", forged, signal)).toEqual({
-            payload: forged, origin: { kind: "annex-page-server" }, caller: "test.caller", hasCaller: true, signal: true,
+        expect(await registry.callPageServerRequest("test.caller", "test.target", "context", forged, signal)).toEqual({
+            payload: forged, origin: { kind: "page-module" }, caller: "test.caller", hasCaller: true, signal: true,
         });
         expect(await registry.handleRequest("test.target", "self-context", null, signal)).toEqual({
             payload: { caller: "forged" }, origin: { kind: "host-extension" }, caller: "test.target", hasCaller: true, signal: true,

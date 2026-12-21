@@ -33,8 +33,8 @@ switch (role) {
     case "supervisor":
         await (await import("../src/host/worker-supervisor.ts")).runSupervisorEntrypoint();
         break;
-    case "annex":
-        await (await import("../src/annex/main.ts")).runAnnexEntrypoint();
+    case "page-server":
+        await (await import("../src/page-server/main.ts")).runPageServerEntrypoint();
         break;
     case "import":
         await import("../src/host/session-import-child.ts");

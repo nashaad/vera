@@ -114,9 +114,9 @@ test("enforces count and serialized-size bounds when writing", () => {
     expect(listVisits("", 0).entries[0]?.url).toContain("/499/");
 });
 
-test("clears browser history and browser recents while preserving annex recents", () => {
+test("clears browser history and browser recents while preserving page server recents", () => {
     useTestStorage();
-    recordRecent({ kind: "annex", target: "/x/crow/page", title: "Annex" });
+    recordRecent({ kind: "page", target: "/x/crow/page", title: "Crow page" });
     recordRecent({ kind: "browser", target: "https://example.com/recent", title: "Browser" });
     recordVisit("https://example.com/history", "History");
     const startVersion = historyVersion();
@@ -127,7 +127,7 @@ test("clears browser history and browser recents while preserving annex recents"
     expect(listVisits("", 0).entries).toEqual([]);
     expect(values.has(HISTORY_STORAGE_KEY)).toBe(false);
     const recents = JSON.parse(values.get(RECENT_STORAGE_KEY) ?? "[]") as { kind: string }[];
-    expect(recents.map((item) => item.kind)).toEqual(["annex"]);
+    expect(recents.map((item) => item.kind)).toEqual(["page"]);
     expect(historyVersion()).toBe(startVersion + 1);
     expect(notifications).toBe(1);
 });

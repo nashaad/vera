@@ -77,7 +77,7 @@ test("@core the saved workbench restores its actual center without changing star
     }
 });
 
-test("@core desktop selection survives a new window and Annex origin, and close survives another restart", () => {
+test("@core desktop selection survives a new window and page server origin, and close survives another restart", () => {
     const first = browser();
     const next = browser(first.window.localStorage);
     const last = browser(first.window.localStorage);

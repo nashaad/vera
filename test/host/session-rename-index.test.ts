@@ -284,7 +284,7 @@ test("@core worker rename does not rewrite the host sidecar after the relay", as
 });
 
 async function closeHost(host: ResidentHost): Promise<void> {
-    const pids = [...(host.workerStopPids?.() ?? []), ...(host.annexPid === undefined ? [] : [host.annexPid])];
+    const pids = [...(host.workerStopPids?.() ?? []), ...(host.pageServerPid === undefined ? [] : [host.pageServerPid])];
     await host.close();
     for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow();
 }

@@ -4,16 +4,16 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 
 import { releaseBuildId } from "../../src/release/build-id.ts";
-import { packedReleaseRoot, packedAnnexRoot } from "../../src/release/layout.ts";
+import { packedReleaseRoot, packedPageServerRoot } from "../../src/release/layout.ts";
 import { packWebAssets, packWebInputPaths } from "../../scripts/pack-web.ts";
 import { expectDevTuiPacksBeforeLaunch } from "../support/dev-tui-pack.ts";
 
 const packer = resolve(import.meta.dir, "..", "..", "scripts", "pack-web.ts");
 const repoRoot = resolve(import.meta.dir, "..", "..");
 
-test("packed annex root is the release annex directory", () => {
-    expect(packedAnnexRoot()).toBe(join(packedReleaseRoot(), "annex"));
-    expect(packedAnnexRoot().split(sep)).not.toContain("clients");
+test("packed page server root is the release page server directory", () => {
+    expect(packedPageServerRoot()).toBe(join(packedReleaseRoot(), "annex"));
+    expect(packedPageServerRoot().split(sep)).not.toContain("clients");
 });
 
 test("packed build id is vera-shortsha plus a digest when the tree is dirty", () => {
@@ -63,9 +63,9 @@ test("dev scripts pack web assets first", () => {
     expectDevTuiPacksBeforeLaunch();
 });
 
-test("pack-web tracks the annex theme receiver and shared tokens", () => {
+test("pack-web tracks the page server theme receiver and shared tokens", () => {
     const inputs = packWebInputPaths();
-    expect(inputs).toContain(join(repoRoot, "clients/annex/theme-receiver.ts"));
+    expect(inputs).toContain(join(repoRoot, "clients/page-server/theme-receiver.ts"));
     expect(inputs).toContain(join(repoRoot, "clients/shared/theme-tokens.ts"));
 });
 

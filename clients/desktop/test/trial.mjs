@@ -135,7 +135,7 @@ export async function press(app, key, modifiers = []) {
 
 export const MODIFIER = process.platform === "darwin" ? "meta" : "control";
 
-export async function waitForAnnexPages(page, app) {
+export async function waitForServedPages(page, app) {
     await press(app, "K", [MODIFIER]);
     await page.getByRole("textbox", { name: "Command palette" }).fill("Artifacts");
     await page.locator('[data-command="page.extension.%2Fx%2Fvera.artifacts%2Fartifacts"]').waitFor({ timeout: 45_000 });

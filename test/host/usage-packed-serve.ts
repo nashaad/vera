@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
 import { startResidentHost } from "../../src/host/runtime.ts";
-import { readAnnexUrlThroughHost } from "../../src/annex/host-client.ts";
+import { readPageServerUrlThroughHost } from "../../src/page-server/host-client.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
 
 async function main(): Promise<void> {
@@ -29,7 +29,7 @@ async function main(): Promise<void> {
         webRoot,
     });
     try {
-        const result = await readAnnexUrlThroughHost(host.server.socketPath);
+        const result = await readPageServerUrlThroughHost(host.server.socketPath);
         if (!("url" in result)) {
             process.stderr.write(`${result.unavailable}\n`);
             process.exit(1);

@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
-import { MODIFIER, press, startTrial, waitForAnnexPages } from "./trial.mjs";
+import { MODIFIER, press, startTrial, waitForServedPages } from "./trial.mjs";
 
 const prompt = "Describe this selection";
 const requests = [];
@@ -54,7 +54,7 @@ try {
     page = await app.firstWindow();
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: 45_000 });
     await trial.waitForHost();
-    await waitForAnnexPages(page, app);
+    await waitForServedPages(page, app);
 
     const composer = page.locator(".composer-input");
     await composer.fill("Start the annotation test session");

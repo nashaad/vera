@@ -4,7 +4,7 @@ import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { PageLinksProvider } from "../../clients/ui/src/pagepane/PageLinks.tsx";
-import type { AnnexPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts";
+import type { ServedPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts";
 import type { CodeCardProps } from "../../clients/ui/src/session/CodeCard.tsx";
 import { CodeCard } from "../../clients/ui/src/session/CodeCard.tsx";
 import { Markdown } from "../../clients/ui/src/session/Markdown.tsx";
@@ -12,16 +12,16 @@ import { renderBlock } from "../../clients/ui/src/session/MarkdownBlocks.tsx";
 import { lexMarkdown, MARKDOWN_OPTIONS, type MarkdownLexState } from "../../clients/ui/src/session/MarkdownLexer.ts";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
 
-const ANNEX: AnnexPagesAnswer = {
+const PAGE_SERVER: ServedPagesAnswer = {
     ok: true,
     url: "http://127.0.0.1:8372/",
     pages: [{ label: "Usage", path: "/usage" }],
 };
 
-function render(text: string, fade = false, annex: AnnexPagesAnswer | undefined = undefined): string {
+function render(text: string, fade = false, pageServer: ServedPagesAnswer | undefined = undefined): string {
     const content = createElement(Markdown, { text, fade });
     return renderToStaticMarkup(createElement(WorkbenchContext.Provider, { value: {} as WorkbenchApi },
-        createElement(PageLinksProvider, { annex, children: content })));
+        createElement(PageLinksProvider, { pageServer, children: content })));
 }
 
 function renderTokens(state: MarkdownLexState, fade = true): string {
@@ -30,7 +30,7 @@ function renderTokens(state: MarkdownLexState, fade = true): string {
         renderBlock(token, String(index), fade && index === blocks.length - 1)
     )));
     return renderToStaticMarkup(createElement(WorkbenchContext.Provider, { value: {} as WorkbenchApi },
-        createElement(PageLinksProvider, { annex: ANNEX, children: content })));
+        createElement(PageLinksProvider, { pageServer: PAGE_SERVER, children: content })));
 }
 
 function block(text: string, fade = true): ReactNode {
@@ -160,28 +160,28 @@ describe("desktop reply Markdown", () => {
         expect(html).not.toContain("<script>");
     });
 
-    test("bare annex addresses open their page and leave punctuation outside", () => {
-        const html = render("Open http://127.0.0.1:8372/usage, please.", false, ANNEX);
+    test("bare page server addresses open their page and leave punctuation outside", () => {
+        const html = render("Open http://127.0.0.1:8372/usage, please.", false, PAGE_SERVER);
         expect(html).toContain('data-page-link="/usage">http://127.0.0.1:8372/usage</a>, please.');
         expect(render("Open http://127.0.0.1:8372/usage.")).not.toContain("<a ");
     });
 
-    test("explicit annex links open the page without nesting links", () => {
+    test("explicit page server links open the page without nesting links", () => {
         const url = "http://127.0.0.1:8372/usage?period=day#total";
-        const html = render(`[${url}](${url})`, false, ANNEX);
+        const html = render(`[${url}](${url})`, false, PAGE_SERVER);
         expect(html).toContain(`data-page-link="/usage">${url}</a>`);
         expect(html.match(/<a /g)).toHaveLength(1);
     });
 
-    test("explicit non-annex links stay inert and do not become page links", () => {
-        const html = render("[crow](https://example.com/nest)", false, ANNEX);
+    test("explicit non-page-server links stay inert and do not become page links", () => {
+        const html = render("[crow](https://example.com/nest)", false, PAGE_SERVER);
         expect(html).toContain('<a href="https://example.com/nest" title="https://example.com/nest">crow</a>');
         expect(html).not.toContain("data-page-link");
     });
 
-    test("images are inert alt-text links and never become images or annex page links", () => {
+    test("images are inert alt-text links and never become images or page server page links", () => {
         const text = "![crow nest](http://127.0.0.1:8372/usage)";
-        const html = render(text, false, ANNEX);
+        const html = render(text, false, PAGE_SERVER);
         expect(html).toContain('>crow nest</a>');
         expect(html).not.toContain("<img");
         expect(html).not.toContain("data-page-link");
@@ -261,7 +261,7 @@ function stream(text: string, randomChunks: boolean, compareEvery: number): void
         const prefix = text.slice(0, offset);
         state = lexMarkdown(prefix, state);
         if (++step % compareEvery === 0 || offset === text.length) {
-            expect(renderTokens(state)).toBe(render(prefix, true, ANNEX));
+            expect(renderTokens(state)).toBe(render(prefix, true, PAGE_SERVER));
         }
     }
 }
@@ -340,7 +340,7 @@ describe("incremental reply Markdown", () => {
         expect(lexMarkdown(grown.text, grown)).toBe(grown);
         const replaced = lexMarkdown("First\n\nNew crow", grown);
         expect(replaced.tokens[0]).not.toBe(grown.tokens[0]);
-        expect(renderTokens(replaced)).toBe(render(replaced.text, true, ANNEX));
+        expect(renderTokens(replaced)).toBe(render(replaced.text, true, PAGE_SERVER));
     });
 
     test("a mismatched kept prefix falls back to full lexing", () => {
@@ -348,7 +348,7 @@ describe("incremental reply Markdown", () => {
         const invalid = { text: "Other\n\nSecond", tokens: before.tokens };
         const grown = lexMarkdown("Other\n\nSecond nest", invalid);
         expect(grown.tokens[0]).not.toBe(before.tokens[0]);
-        expect(renderTokens(grown)).toBe(render(grown.text, true, ANNEX));
+        expect(renderTokens(grown)).toBe(render(grown.text, true, PAGE_SERVER));
     });
 
     test("@core nested reference definitions invalidate earlier blocks", () => {
@@ -356,7 +356,7 @@ describe("incremental reply Markdown", () => {
             const before = lexMarkdown("[crow]\n\n" + definition.slice(0, definition.indexOf(":")));
             const after = lexMarkdown("[crow]\n\n" + definition, before);
             expect(after.tokens[0]).not.toBe(before.tokens[0]);
-            expect(renderTokens(after)).toBe(render(after.text, true, ANNEX));
+            expect(renderTokens(after)).toBe(render(after.text, true, PAGE_SERVER));
             expect(renderTokens(after)).toContain('<a href="/nest"');
         }
     });

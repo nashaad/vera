@@ -31,7 +31,7 @@ import { readSessionTurnState, SessionStore, WORKER_EXIT_TURN_MESSAGE } from "..
 interface PoolInfo {
     readonly pid: number;
     readonly workers: readonly number[];
-    readonly annexPid?: number;
+    readonly pageServerPid?: number;
     readonly socket: string;
 }
 
@@ -83,7 +83,7 @@ socketAndLoopbackTest("a new host adopts both workers and a running turn survive
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
         expect(info.pid).toBe(child.pid);
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) remember(started, pid);
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) remember(started, pid);
         const first = await createAgentThroughHost(info.socket, home);
         const second = await createAgentThroughHost(info.socket, home);
         expect(first.location?.worker_id).not.toBe(second.location?.worker_id);
@@ -180,15 +180,15 @@ socketAndLoopbackTest("a new host adopts both workers and a running turn survive
         adoptionRelease.resolve();
         for (const client of clients) client.close();
         if (host === undefined && starting !== undefined) host = await starting.catch(() => undefined);
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
         await child.exited;
-        for (const pid of [...(info?.workers ?? []), ...(info?.annexPid === undefined ? [] : [info.annexPid])]) {
+        for (const pid of [...(info?.workers ?? []), ...(info?.pageServerPid === undefined ? [] : [info.pageServerPid])]) {
             if (alive(pid)) signalStarted(started, pid, "SIGKILL");
             await waitFor(() => !alive(pid), `process ${pid} exit`);
         }
-        if (annexPid !== undefined) await waitFor(() => !alive(annexPid), "replacement annex exit");
+        if (pageServerPid !== undefined) await waitFor(() => !alive(pageServerPid), "replacement page server exit");
         stub.stop(true);
         await stderr;
         await rm(home, { recursive: true, force: true });
@@ -253,7 +253,7 @@ socketAndLoopbackTest("@core a monitored command survives host loss and settles 
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
         expect(info.pid).toBe(child.pid);
         expect(started.get(child.pid)!.command).toContain("test/host/fixtures/pool-adoption-host.ts");
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) remember(started, pid);
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) remember(started, pid);
         const worker = await requestHostIdentity(inProcessWorkerSocket(home));
         expect(worker?.pid).toBe(info.workers[0]);
         expect(started.get(worker!.pid)!.command).toContain(join(process.cwd(), "clients/host/session-worker.ts"));
@@ -339,7 +339,7 @@ socketAndLoopbackTest("@core a monitored command survives host loss and settles 
         client?.close();
         database?.close();
         if (commandPid !== undefined) await waitFor(() => !alive(commandPid!), "monitored command exit");
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         if (child.exitCode === null && child.signalCode === null) {
             if (!started.has(child.pid)) {
@@ -351,11 +351,11 @@ socketAndLoopbackTest("@core a monitored command survives host loss and settles 
             signalStarted(started, child.pid, "SIGKILL");
         }
         await child.exited;
-        for (const pid of [...(info?.workers ?? []), ...(info?.annexPid === undefined ? [] : [info.annexPid])]) {
+        for (const pid of [...(info?.workers ?? []), ...(info?.pageServerPid === undefined ? [] : [info.pageServerPid])]) {
             if (alive(pid)) signalStarted(started, pid, "SIGKILL");
             await waitFor(() => !alive(pid), `process ${pid} exit`);
         }
-        if (annexPid !== undefined) await waitFor(() => !alive(annexPid), "replacement annex exit");
+        if (pageServerPid !== undefined) await waitFor(() => !alive(pageServerPid), "replacement page server exit");
         stub.stop(true);
         await stderr;
         await rm(home, { recursive: true, force: true });
@@ -384,7 +384,7 @@ socketTest("a lost adopted session process logs unavailable exit details", async
         await waitFor(() => existsSync(join(home, "ready.json")) || child.exitCode !== null, "pool startup");
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) remember(started, pid);
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) remember(started, pid);
         const session = await createAgentThroughHost(info.socket, home);
         child.kill("SIGKILL");
         await child.exited;
@@ -403,15 +403,15 @@ socketTest("a lost adopted session process logs unavailable exit details", async
             stderr_tail: null, sessions: [session.id], resident_sessions: [session.id],
         });
     } finally {
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
         await child.exited;
-        for (const pid of [...(info?.workers ?? []), ...(info?.annexPid === undefined ? [] : [info.annexPid])]) {
+        for (const pid of [...(info?.workers ?? []), ...(info?.pageServerPid === undefined ? [] : [info.pageServerPid])]) {
             if (alive(pid)) signalStarted(started, pid, "SIGKILL");
             await waitFor(() => !alive(pid), `process ${pid} exit`);
         }
-        if (annexPid !== undefined) await waitFor(() => !alive(annexPid), "replacement annex exit");
+        if (pageServerPid !== undefined) await waitFor(() => !alive(pageServerPid), "replacement page server exit");
         await stderr;
         await rm(home, { recursive: true, force: true });
     }
@@ -443,7 +443,7 @@ socketTest("a stop requested during adoption closes the host after startup", asy
         await waitFor(() => existsSync(join(home, "ready.json")) || child.exitCode !== null, "pool startup");
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) remember(started, pid);
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) remember(started, pid);
         child.kill("SIGKILL");
         await child.exited;
         const startWorker = supervisor.startSessionWorkerSupervisor;
@@ -468,16 +468,16 @@ socketTest("a stop requested during adoption closes the host after startup", asy
     } finally {
         release.resolve();
         if (host === undefined && starting !== undefined) host = await starting.catch(() => undefined);
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         restore();
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
         await child.exited;
-        for (const pid of [...(info?.workers ?? []), ...(info?.annexPid === undefined ? [] : [info.annexPid])]) {
+        for (const pid of [...(info?.workers ?? []), ...(info?.pageServerPid === undefined ? [] : [info.pageServerPid])]) {
             if (alive(pid)) signalStarted(started, pid, "SIGKILL");
             await waitFor(() => !alive(pid), `process ${pid} exit`);
         }
-        if (annexPid !== undefined) await waitFor(() => !alive(annexPid), "replacement annex exit");
+        if (pageServerPid !== undefined) await waitFor(() => !alive(pageServerPid), "replacement page server exit");
         await stderr;
         await rm(home, { recursive: true, force: true });
     }
@@ -526,7 +526,7 @@ socketAndLoopbackTest("a stop during adoption holds and waits for the surviving 
         await waitFor(() => existsSync(join(home, "ready.json")) || child.exitCode !== null, "pool startup");
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) remember(started, pid);
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) remember(started, pid);
         const session = await createAgentThroughHost(info.socket, home);
         client = await attachAgent({ socketPath: session.location!.socket_path, agentId: session.id,
             requestedCapabilities: [HOST_CAPABILITY_STOP_WAIT] });
@@ -568,16 +568,16 @@ socketAndLoopbackTest("a stop during adoption holds and waits for the surviving 
         client?.close();
         await stop?.catch(() => undefined);
         if (host === undefined && starting !== undefined) host = await starting.catch(() => undefined);
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         restore();
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
         await child.exited;
-        for (const pid of [...(info?.workers ?? []), ...(info?.annexPid === undefined ? [] : [info.annexPid])]) {
+        for (const pid of [...(info?.workers ?? []), ...(info?.pageServerPid === undefined ? [] : [info.pageServerPid])]) {
             if (alive(pid)) signalStarted(started, pid, "SIGKILL");
             await waitFor(() => !alive(pid), `process ${pid} exit`);
         }
-        if (annexPid !== undefined) await waitFor(() => !alive(annexPid), "replacement annex exit");
+        if (pageServerPid !== undefined) await waitFor(() => !alive(pageServerPid), "replacement page server exit");
         stub.stop(true);
         await stderr;
         await rm(home, { recursive: true, force: true });
@@ -625,7 +625,7 @@ socketAndLoopbackTest("adoption clears a stop wait abandoned by a dead host", as
         await waitFor(() => existsSync(join(home, "ready.json")) || child.exitCode !== null, "pool startup");
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) remember(started, pid);
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) remember(started, pid);
         const session = await createAgentThroughHost(info.socket, home);
         client = await attachAgent({ socketPath: session.location!.socket_path, agentId: session.id,
             requestedCapabilities: [HOST_CAPABILITY_STOP_WAIT] });
@@ -671,15 +671,15 @@ socketAndLoopbackTest("adoption clears a stop wait abandoned by a dead host", as
         turnRelease.resolve();
         client?.close();
         await stop?.catch(() => undefined);
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
         await child.exited;
-        for (const pid of [...(info?.workers ?? []), ...(info?.annexPid === undefined ? [] : [info.annexPid])]) {
+        for (const pid of [...(info?.workers ?? []), ...(info?.pageServerPid === undefined ? [] : [info.pageServerPid])]) {
             if (alive(pid)) signalStarted(started, pid, "SIGKILL");
             await waitFor(() => !alive(pid), `process ${pid} exit`);
         }
-        if (annexPid !== undefined) await waitFor(() => !alive(annexPid), "replacement annex exit");
+        if (pageServerPid !== undefined) await waitFor(() => !alive(pageServerPid), "replacement page server exit");
         stub.stop(true);
         await stderr;
         await rm(home, { recursive: true, force: true });
@@ -713,7 +713,7 @@ socketTest("a reconnect waits until an adopted worker has restored its attachmen
         await waitFor(() => existsSync(join(home, "ready.json")) || child.exitCode !== null, "pool startup");
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) remember(started, pid);
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) remember(started, pid);
         const session = await createAgentThroughHost(info.socket, home);
         const worker = await requestHostIdentity(inProcessWorkerSocket(home));
         child.kill("SIGKILL");
@@ -746,16 +746,16 @@ socketTest("a reconnect waits until an adopted worker has restored its attachmen
         release.resolve();
         if (host === undefined && starting !== undefined) host = await starting.catch(() => undefined);
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         restore();
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
         await child.exited;
-        for (const pid of [...(info?.workers ?? []), ...(info?.annexPid === undefined ? [] : [info.annexPid])]) {
+        for (const pid of [...(info?.workers ?? []), ...(info?.pageServerPid === undefined ? [] : [info.pageServerPid])]) {
             if (alive(pid)) signalStarted(started, pid, "SIGKILL");
             await waitFor(() => !alive(pid), `process ${pid} exit`);
         }
-        if (annexPid !== undefined) await waitFor(() => !alive(annexPid), "replacement annex exit");
+        if (pageServerPid !== undefined) await waitFor(() => !alive(pageServerPid), "replacement page server exit");
         await stderr;
         await rm(home, { recursive: true, force: true });
     }
@@ -838,7 +838,7 @@ socketAndLoopbackTest("a stop refused during adoption never takes effect later",
         await waitFor(() => existsSync(join(home, "ready.json")) || child.exitCode !== null, "pool startup");
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) remember(started, pid);
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) remember(started, pid);
         const session = await createAgentThroughHost(info.socket, home);
         client = await attachAgent({ socketPath: session.location!.socket_path, agentId: session.id });
         await client.receive(AbortSignal.timeout(10_000));
@@ -873,8 +873,8 @@ socketAndLoopbackTest("a stop refused during adoption never takes effect later",
         await writeFile(join(home, "adoption-release"), "");
         await waitFor(() => existsSync(join(home, "adoption-ready.json")) || replacement.exitCode !== null, "adoption completion");
         if (!existsSync(join(home, "adoption-ready.json"))) throw new Error(`Replacement failed: ${await replacementStderr}`);
-        const adopted = JSON.parse(await readFile(join(home, "adoption-ready.json"), "utf8")) as { annexPid?: number };
-        if (adopted.annexPid !== undefined) remember(started, adopted.annexPid);
+        const adopted = JSON.parse(await readFile(join(home, "adoption-ready.json"), "utf8")) as { pageServerPid?: number };
+        if (adopted.pageServerPid !== undefined) remember(started, adopted.pageServerPid);
         expect((await requestHostIdentity(inProcessWorkerSocket(home)))?.pid).toBe(info.workers[0]);
         turnRelease.resolve();
         while ((await client.receive(AbortSignal.timeout(10_000))).type !== "turn_finished") {}
@@ -903,7 +903,7 @@ socketAndLoopbackTest("a stop refused during adoption never takes effect later",
         await stopReplacement();
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
         await child.exited;
-        for (const pid of [...(info?.workers ?? []), ...(info?.annexPid === undefined ? [] : [info.annexPid])]) {
+        for (const pid of [...(info?.workers ?? []), ...(info?.pageServerPid === undefined ? [] : [info.pageServerPid])]) {
             if (alive(pid)) signalStarted(started, pid, "SIGKILL");
             await waitFor(() => !alive(pid), `process ${pid} exit`);
         }
@@ -961,7 +961,7 @@ socketAndLoopbackTest("@core a worker records host loss after its turn closes be
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
         expect(info.pid).toBe(child.pid);
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) remember(started, pid);
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) remember(started, pid);
         const worker = await requestHostIdentity(inProcessWorkerSocket(home));
         expect(worker?.pid).toBe(info.workers[0]);
         expect(started.get(worker!.pid)!.command).toContain(join(process.cwd(), "clients/host/session-worker.ts"));
@@ -999,7 +999,7 @@ socketAndLoopbackTest("@core a worker records host loss after its turn closes be
         client?.close();
         if (child.exitCode === null && child.signalCode === null) signalStarted(started, child.pid, "SIGKILL");
         await child.exited;
-        for (const pid of [...(info?.workers ?? []), ...(info?.annexPid === undefined ? [] : [info.annexPid])]) {
+        for (const pid of [...(info?.workers ?? []), ...(info?.pageServerPid === undefined ? [] : [info.pageServerPid])]) {
             if (alive(pid)) signalStarted(started, pid, "SIGKILL");
             await waitFor(() => !alive(pid), `process ${pid} exit`);
         }

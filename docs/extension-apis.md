@@ -1,6 +1,6 @@
 ---
 title: "Extension APIs"
-description: "Read the transcript, call models, observe turns, message sessions, add annex pages, and ship skills from an extension."
+description: "Read the transcript, call models, observe turns, message sessions, add a page to an extension, and ship skills from an extension."
 ---
 
 # Extension APIs
@@ -270,8 +270,8 @@ Called earlier, or after the host has shut extensions down, they reject.
 ### Call another extension
 
 A host extension declares `requests.call` to call a handler with
-`vera.requests.call(extensionId, name, payload?, signal?)`. An annex page
-server uses `page.host.call(extensionId, name, payload?, signal?)` and its
+`vera.requests.call(extensionId, name, payload?, signal?)`. A page's server
+module uses `page.host.call(extensionId, name, payload?, signal?)` and its
 extension declares the same capability. The callee declares `requests.handle`
 and registers the handler with `vera.requests.handle(name, handler)`.
 
@@ -299,20 +299,23 @@ with `host_process_only`: the call is available only to the host extension
 instance in the host process. Host calls during extension activation reject as
 not ready. Handler failures and cancellations reject separately. A missing
 `requests.call` capability fails like other extension APIs. The host binds the
-identity of a host-side caller. For an annex call, the host issues one credential
-to the annex through its environment, never its arguments; the annex loader stamps
-the calling extension ID, which the host trusts only on a credentialed annex
-request. Caller identity claims in the payload are ignored. A handler receives
-that verified extension ID as `context.caller`; it is absent for direct
-`page.host.request` and other `extension_request` calls. A same-extension
-`call` also carries its own extension ID.
+identity of a host-side caller. For a call from a page's server module, the host
+issues one credential to the page server, the local web server the host starts
+for these pages, through its environment, never its arguments. The page server
+stamps the calling extension ID, which the host trusts only on a request with
+that credential. Caller identity claims in the payload are ignored. A handler
+receives that verified extension ID as `context.caller`; it is absent for direct
+`page.host.request` and other `extension_request` calls. A same-extension `call`
+also carries its own extension ID.
 
 Every handler receives `context.origin`. Its `kind` is `host-extension` for a
-host extension call, `annex-page-server` for a page server's `page.host.call`,
+host extension call, `page-module` for a page's server module calling
+`page.host.call`,
 `extension-page` for a page's `page.host.request`, or `host` for a direct host
 request. The `extension-page` origin also contains the owning `extensionId` and
 `pageId`. The host sets the origin from the request path, not from the payload.
-A page's own request uses the annex credential and requires a host with this
+A page's own request uses the page server credential and requires a host with
+this
 request path. Restart the host and reload the page after upgrading.
 
 `open_requests` governs calls between extensions, not access by other processes
@@ -565,10 +568,10 @@ A watch that keeps failing, for example because `path` is a file, stops until
 the host restarts. Changing a watch also needs the host restarted: while
 still connected, choose **Reconnect host** from Ctrl+P.
 
-## Annex pages
+## Pages in an extension
 
-An extension can add a page to the annex, the local web page `/usage` opens.
-Declare it in the manifest:
+An extension can add a page to Vera. Vera serves it from the same local web
+server as `/usage`. Declare it in the manifest:
 
 ```json
 {
@@ -585,11 +588,11 @@ Declare it in the manifest:
 }
 ```
 
-The page appears in the annex sidebar under its label, at
-`/x/acme.hoard/loot`. Your host code can link to it with
-`vera.annex.pageUrl("loot")`, which is `undefined` while the annex is down.
-The address stays the same across host restarts, so a link you send out
-keeps working.
+The page appears under its label in the ≡ menu in a browser and in the command
+palette on the desktop, at `/x/acme.hoard/loot`. Your host code can link to it
+with `vera.pageUrl("loot")`, which is `undefined` while that server is down. The
+address stays the same across host restarts, so a link you send out keeps
+working.
 
 Add `"pane": true` to a page's entry to give it a tab kind of its own in the
 desktop. The window lists it by its label as a sidebar entry and a content tab
@@ -633,7 +636,8 @@ The variables include:
   variants, `--vera-space`, `--vera-row-height`, `--vera-motion` and its
   `-slow`, `-long` and `-loop` variants.
 
-The `server` module runs in the annex and exports `activatePage(page)`:
+The page's server module, named by `server` in the manifest, runs in the page
+server and exports `activatePage(page)`:
 
 ```ts
 export function activatePage(page) {
@@ -790,12 +794,12 @@ markdown artifacts an agent writes, with comments you leave in the margin.
 
 ### Build a Notes editor
 
-An editor can contribute an annex page with `"editor_for": "vera.notes"` and
-make its extension request-capable with `"requests.call"`. A note ID must be
-validated before use: `note_` followed by a 26-character uppercase Crockford ULID,
-whose first character is `0` through `7`. The page server calls the Notes host with
-`page.host.call`; a browser module reaches its page server through routes it
-registers:
+An editor can add a page with `"editor_for": "vera.notes"` and make its
+extension request-capable with `"requests.call"`. A note ID must be validated
+before use: `note_` followed by a 26-character uppercase Crockford ULID, whose
+first character is `0` through `7`. The page's server module calls the Notes
+host with `page.host.call`; a browser module reaches its page's server module
+through routes it registers:
 
 ```ts
 export function activatePage(page) {
@@ -863,7 +867,8 @@ target note ID, and target block ID. The built-in Notes page can use
 `broken-links` to page through links to deleted blocks.
 
 The host attributes a save from the Notes page to `person`, and a direct host
-request to `host`. A host extension or annex page server call is attributed to
+request to `host`. A host extension call or a page's server module call is
+attributed to
 `editor:<extension id>`, using the host-verified caller, not a payload field.
 A Note agent tool write records `agent:<session id>` and fails without a
 stored session. Revision writes, renames and deletes require a valid
@@ -880,7 +885,8 @@ and move keeps the ID.
 
 ### Notes page link requests
 
-The Notes page server exposes these handlers. The built-in editor does not call
+The Notes page's server module exposes these handlers. The built-in editor does
+not call
 `resolve-link` or `backlinks`. These handlers are not in `vera.notes`'s
 `open_requests` and cannot be called by other extensions. Paragraph numbers are
 zero-based source line numbers.
@@ -948,7 +954,7 @@ const normalized = normalizePastedIds(headText, pastedText);
 The runtime exports are `merge3`, `liftIds`, `restoreIds`,
 `normalizePastedIds`, `escapeStrayCarets`, and `MissingIdProvenanceError`.
 Their merge, ID, and reparse types are also exported. Build a self-contained
-browser module before contributing it as a page: the annex transpiles the
+browser module before adding it as a page: the page server transpiles the
 page module but does not resolve browser imports. ID allocation belongs to the
 Notes host, not the editor.
 
@@ -965,7 +971,7 @@ return {
     output: "Buried 3 buttons.",
     presentation: {
         kind: "tool_notice",
-        text: `Loot page: ${vera.annex.pageUrl("loot")}?spot=north`,
+        text: `Loot page: ${vera.pageUrl("loot")}?spot=north`,
         link: { title: "North spot", page: "loot", query: { spot: "north" } },
     },
 };
@@ -973,12 +979,12 @@ return {
 
 - `title` is at most 120 characters and says what the card opens.
 - `page` is the id of one of your own pages. The host rewrites it to the page's
-  annex path, `/x/acme.hoard/loot`, and drops a `link` that names another page
+  path, `/x/acme.hoard/loot`, and drops a `link` that names another page
   or has other keys than `title`, `page` and `query`.
 - `query` holds up to 8 text values, each at most 200 characters. The window
-  resolves the path against the annex it is connected to, so a card keeps
+  resolves the path against the page server it is connected to, so a card keeps
   working across host restarts.
-- Leave `link` out while `vera.annex.pageUrl` is `undefined`. The notice then
+- Leave `link` out while `vera.pageUrl` is `undefined`. The notice then
   shows as text.
 
 A notice may also have `action: "open_browser"`. The desktop offers Open Browser

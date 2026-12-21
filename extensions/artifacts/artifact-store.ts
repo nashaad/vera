@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-// The host's tools and the annex's page both write here, so each comment is
+// The host's tools and the Artifacts page both write here, so each comment is
 // its own file and every write is a rename.
 
 const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;

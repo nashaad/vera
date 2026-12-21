@@ -19,6 +19,7 @@ import {
 } from "../../src/release/upgrade.ts";
 
 import { activateRelease } from "../../src/release/activate.ts";
+import { writeVerifiableRelease } from "./update-fixtures.ts";
 import {
     DESKTOP_PACKAGE_MANIFEST_NAME,
     serializeDesktopPackageManifest,
@@ -448,3 +449,21 @@ test.skipIf(process.platform !== "darwin")("vera rollback restores the previous 
         rmSync(scratch, { recursive: true, force: true });
     }
 }, 120_000);
+
+test("rolling back from a new-layout release to an old-layout release is allowed", async () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-rollback-layout-"));
+    try {
+        writeVerifiableRelease(releaseDirectory("vera-old", prefix), "vera-old", "0.1.0-alpha.4", "old");
+        writeVerifiableRelease(releaseDirectory("vera-new", prefix), "vera-new", "0.1.0-alpha.5", "new");
+        activateRelease(releaseDirectory("vera-old", prefix), prefix);
+        activateRelease(releaseDirectory("vera-new", prefix), prefix);
+        expect(currentReleaseBuildId(prefix)).toBe("vera-new");
+
+        const host = fakeHost(prefix, { running: false });
+        const result = await rollbackLocalInstall(prefix, host.hosts);
+        expect(result).toMatchObject({ kind: "rolled_back", toBuildId: "vera-old", fromBuildId: "vera-new" });
+        expect(currentReleaseBuildId(prefix)).toBe("vera-old");
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});

@@ -23,5 +23,5 @@ const host = await startResidentHost({
     home, configPath, config: loadVeraConfig({ path: configPath }),
     skipStartupDiscovery: true, webRoot: join(home, "web"),
 });
-await writeFile(join(home, "adoption-ready.json"), JSON.stringify({ pid: process.pid, annexPid: host.annexPid }));
+await writeFile(join(home, "adoption-ready.json"), JSON.stringify({ pid: process.pid, pageServerPid: host.pageServerPid }));
 await runResidentHostProcess(host, host.workerStopPids === undefined ? {} : { poolWorkerPids: host.workerStopPids });

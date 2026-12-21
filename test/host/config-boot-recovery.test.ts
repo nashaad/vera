@@ -62,7 +62,7 @@ socketTest("@core isolated host recovers optional config across session and warn
             home,
             config: effective!.config,
             inProcessWorker: true,
-            startAnnex: async () => ({ url: "http://127.0.0.1:1/", pid: process.pid, port: 1, busyPort: undefined, close: async () => {} }),
+            startPageServer: async () => ({ url: "http://127.0.0.1:1/", pid: process.pid, port: 1, busyPort: undefined, close: async () => {} }),
             createAdapter: () => new FauxAdapter([
                 toolCalls([
                     { type: "tool_call", id: "blocked", name: "bash", input: { command: `echo blocked > ${blockedPath}` } },

@@ -87,7 +87,7 @@ for (const scenario of cases) test(scenario.name, async () => {
             createServices: () => ({ models: {}, inboxDelivery: delivery }),
             turnsHeld: () => false,
             inboxActorForSession: () => null,
-            annexUrl: () => undefined,
+            pageServerUrl: () => undefined,
             forgetRestartRecords: () => {},
             recentScheduleRuns: () => [],
             onWorkChanged: () => () => {},

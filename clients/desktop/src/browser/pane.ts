@@ -5,7 +5,7 @@ import { BROWSER_TAB_LIMIT, type BrowserBounds, type BrowserState } from "../../
 import { browserUrl, URL_LIMIT } from "../../../ui/src/browser/url.ts";
 import { BROWSER_HISTORY_COMMAND } from "../../../ui/src/commands/keys.ts";
 import { shortcutCommand } from "../shortcuts.ts";
-import { BLOCKED_ANNEX_OPEN_ERROR, BrowserOriginGuard } from "./origin-guard.ts";
+import { BLOCKED_PAGE_SERVER_OPEN_ERROR, BrowserOriginGuard } from "./origin-guard.ts";
 
 function isWebUrl(value: string): boolean {
     try { return ["http:", "https:"].includes(new URL(value).protocol); } catch { return false; }
@@ -57,8 +57,8 @@ export class BrowserPane {
         };
     }
 
-    setAnnexUrl(value: string | undefined): void {
-        this.originGuard.setAnnexUrl(value);
+    setPageServerUrl(value: string | undefined): void {
+        this.originGuard.setPageServerUrl(value);
     }
 
     open(value?: string): number | undefined {
@@ -175,7 +175,7 @@ export class BrowserPane {
         const url = browserUrl(value);
         const contents = this.current();
         if (url === undefined || contents === undefined) throw new Error("That address cannot be opened.");
-        if (this.originGuard.blocks(url)) throw new Error(BLOCKED_ANNEX_OPEN_ERROR);
+        if (this.originGuard.blocks(url)) throw new Error(BLOCKED_PAGE_SERVER_OPEN_ERROR);
         await contents.loadURL(url);
     }
 

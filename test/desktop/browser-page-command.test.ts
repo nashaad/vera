@@ -49,7 +49,7 @@ describe("page command boundary", () => {
             expect(contents.listenerCount("did-start-navigation")).toBe(0);
         } finally { rmSync(directory, { recursive: true, force: true }); }
     });
-    test.each([false, true])("@core targets a cross-process annex frame by URL and name, reusing world: %s", async (reuse) => {
+    test.each([false, true])("@core targets a cross-process page server frame by URL and name, reusing world: %s", async (reuse) => {
         const contents = new Contents();
         let attached = false;
         const calls: string[] = [];
@@ -60,13 +60,13 @@ describe("page command boundary", () => {
             detach: () => { attached = false; },
             sendCommand: async (method: string, parameters?: Record<string, unknown>, session?: string) => {
                 calls.push(method);
-                if (method === "Page.getFrameTree") return { frameTree: { frame: session === undefined ? { id: "main", url: "file:///index.html" } : { id: "annex", url: "http://localhost/usage", name: "browser-tab" } } };
-                if (method === "Target.getTargets") return { targetInfos: [{ targetId: "annex", type: "iframe", url: "http://localhost/usage" }] };
+                if (method === "Page.getFrameTree") return { frameTree: { frame: session === undefined ? { id: "main", url: "file:///index.html" } : { id: "page_server", url: "http://localhost/usage", name: "browser-tab" } } };
+                if (method === "Target.getTargets") return { targetInfos: [{ targetId: "page_server", type: "iframe", url: "http://localhost/usage" }] };
                 if (method === "Target.attachToTarget") return { sessionId: "child" };
                 if (method === "Page.enable") return {};
                 if (method === "Runtime.enable") {
                     expect(session).toBe("child");
-                    const context = { id: 42, name: "vera-page-command", auxData: { frameId: "annex" } };
+                    const context = { id: 42, name: "vera-page-command", auxData: { frameId: "page_server" } };
                     debuggerEvents.emit("message", {}, "Runtime.executionContextCreated", { context }, "another-child");
                     debuggerEvents.emit("message", {}, "Runtime.executionContextCreated", { context: { ...context, auxData: { frameId: "another-frame" } } }, "child");
                     if (reuse) debuggerEvents.emit("message", {}, "Runtime.executionContextCreated", { context }, "child");
@@ -74,7 +74,7 @@ describe("page command boundary", () => {
                 }
                 expect(session).toBe("child");
                 if (method === "Page.createIsolatedWorld") {
-                    expect(parameters?.frameId).toBe("annex");
+                    expect(parameters?.frameId).toBe("page_server");
                     return { executionContextId: 42 };
                 }
                 expect(parameters?.contextId).toBe(42);
@@ -97,7 +97,7 @@ describe("page command boundary", () => {
             attach: () => { attached = true; },
             detach: () => { attached = false; },
             sendCommand: async (method: string, parameters?: Record<string, unknown>) => {
-                if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" }, childFrames: [{ frame: { id: "annex", url: "http://localhost/usage", name: "browser-tab" } }] } };
+                if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" }, childFrames: [{ frame: { id: "page_server", url: "http://localhost/usage", name: "browser-tab" } }] } };
                 if (method === "Page.createIsolatedWorld") return { executionContextId: 42 };
                 if (method === "Runtime.evaluate") {
                     if (String(parameters?.expression).includes("delete globalThis")) cleanup = true;
@@ -109,7 +109,7 @@ describe("page command boundary", () => {
         const service = new PageCommandService();
         const pending = service.run("pageScript()", contents.contents(), "unused", { url: "http://localhost/usage", name: "browser-tab", x: 0, y: 0, width: 300, height: 400 });
         while (events.listenerCount("message") === 0) await Promise.resolve();
-        events.emit("message", {}, "Page.frameDetached", { frameId: "annex" });
+        events.emit("message", {}, "Page.frameDetached", { frameId: "page_server" });
         expect(await pending).toEqual({ ok: true, kind: "closed" });
         expect(events.listenerCount("message")).toBe(0);
         expect(attached).toBe(false);
@@ -124,7 +124,7 @@ describe("page command boundary", () => {
             attach: () => { attached = true; },
             detach: () => { attached = false; },
             sendCommand: async (method: string) => {
-                if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" }, childFrames: [{ frame: { id: "annex", url: "http://localhost/usage", name: "browser-tab" } }] } };
+                if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" }, childFrames: [{ frame: { id: "page_server", url: "http://localhost/usage", name: "browser-tab" } }] } };
                 if (method === "Page.createIsolatedWorld") throw new Error("frame gone");
                 return {};
             },

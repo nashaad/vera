@@ -41,7 +41,7 @@ socketAndLoopbackTest("a host MCP server and its commands survive worker replace
                 } } }],
             },
         });
-        if (host.annexPid !== undefined) pids.add(host.annexPid);
+        if (host.pageServerPid !== undefined) pids.add(host.pageServerPid);
         const starts = () => readFileSync(join(home, "processes.log"), "utf8").split("\n").filter((line) => line.startsWith("start "));
         expect(starts()).toHaveLength(1);
         const mcpPid = Number(starts()[0]!.slice(6));

@@ -37,16 +37,12 @@ export interface VeraExtensionApi {
     readonly search: VeraExtensionSearch;
     readonly requests: VeraExtensionRequests;
     readonly storage: VeraExtensionStorage;
-    readonly annex: VeraExtensionAnnex;
-    onDispose(dispose: VeraExtensionDisposer): void;
-}
-
-export interface VeraExtensionAnnex {
     /**
      * The address of a page this extension declares in `contributes.pages`.
-     * Undefined until the annex is listening, and after it exits.
+     * Undefined until the page server is listening, and after it exits.
      */
     pageUrl(pageId: string): string | undefined;
+    onDispose(dispose: VeraExtensionDisposer): void;
 }
 
 export interface VeraSearchResult {
@@ -85,7 +81,7 @@ export interface VeraExtensionSearch {
 }
 
 export interface VeraExtensionHostRequestOrigin {
-    readonly kind: "host" | "host-extension" | "annex-page-server";
+    readonly kind: "host" | "host-extension" | "page-module";
 }
 
 export interface VeraExtensionPageRequestOrigin {

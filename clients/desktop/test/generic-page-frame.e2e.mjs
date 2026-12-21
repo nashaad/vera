@@ -94,33 +94,33 @@ try {
     await browserCommand.press("Enter");
     const address = pane.getByRole("textbox", { name: "Address" });
     await address.waitFor();
-    const annex = await page.evaluate(() => window.veraDesktop.readAnnexPages());
-    if (!annex.ok) throw new Error(`The annex page list is unavailable: ${annex.reason}`);
-    await address.fill(new URL("/x/test.pages/loot?from=browser", annex.url).href);
+    const pageServer = await page.evaluate(() => window.veraDesktop.readServedPages());
+    if (!pageServer.ok) throw new Error(`The page server page list is unavailable: ${pageServer.reason}`);
+    await address.fill(new URL("/x/test.pages/loot?from=browser", pageServer.url).href);
     await address.press("Enter");
     await assertGenericPage("Plain page");
     await pane.getByRole("tab", { name: "Browser" }).click();
-    if (await address.inputValue() !== "") throw new Error("The Browser navigated to the annex address.");
-    await address.fill(new URL("/unlisted?crow=1", annex.url).href);
+    if (await address.inputValue() !== "") throw new Error("The Browser navigated to the page server address.");
+    await address.fill(new URL("/unlisted?crow=1", pageServer.url).href);
     await address.press("Enter");
     const unlisted = pane.locator('[data-tab][data-container="page.generic"][data-active="true"]');
     await until("unlisted page tab title", async () => await unlisted.getAttribute("aria-label") === "/unlisted?crow=1");
     await page.locator('.live-content-layer [data-placement="rightPane"]:not([hidden]) iframe[title="/unlisted?crow=1"]').waitFor({ timeout: 15_000 });
-    if (await app.evaluate(() => globalThis.externalOpenRequests.length) !== 0) throw new Error("An unlisted annex address requested an external open.");
+    if (await app.evaluate(() => globalThis.externalOpenRequests.length) !== 0) throw new Error("An unlisted page server address requested an external open.");
 
     await pane.getByRole("tab", { name: "Browser" }).click();
     await address.fill("/api/pages");
     await address.press("Enter");
     const listing = pane.locator('[data-tab][data-container="page.generic"][data-active="true"]');
-    await until("annex page listing tab", async () => await listing.getAttribute("aria-label") === "/api/pages");
+    await until("page server page listing tab", async () => await listing.getAttribute("aria-label") === "/api/pages");
     const listingBody = page.frameLocator('.live-content-layer [data-placement="rightPane"] iframe:visible').locator("body");
-    await until("annex page listing content", async () => (await listingBody.textContent())?.includes("test.pages") === true);
+    await until("page server page listing content", async () => (await listingBody.textContent())?.includes("test.pages") === true);
     const genericCount = await pane.locator('[data-tab][data-container="page.generic"]').count();
     await pane.getByRole("tab", { name: "Browser" }).click();
     await address.fill("/api/pages");
     await address.press("Enter");
-    await until("existing annex page listing selected", async () => await listing.getAttribute("aria-label") === "/api/pages");
-    if (await pane.locator('[data-tab][data-container="page.generic"]').count() !== genericCount) throw new Error("Reopening an annex address added another tab.");
+    await until("existing page server page listing selected", async () => await listing.getAttribute("aria-label") === "/api/pages");
+    if (await pane.locator('[data-tab][data-container="page.generic"]').count() !== genericCount) throw new Error("Reopening a page server address added another tab.");
 
     await openPalette("Usage");
     await page.locator('[data-command="page.usage"]').waitFor({ timeout: 15_000 });
@@ -146,7 +146,7 @@ try {
     if (page !== undefined) {
         console.error("Pane text:", await page.locator('[data-location="rightPane"]').first().innerText().catch(() => "unreadable"));
         console.error("Browser state:", await page.evaluate(() => window.veraDesktop.browser("state")).catch(() => undefined));
-        console.error("Annex pages:", await page.evaluate(() => window.veraDesktop.readAnnexPages()).catch(() => undefined));
+        console.error("Page server pages:", await page.evaluate(() => window.veraDesktop.readServedPages()).catch(() => undefined));
         console.error("Picker text:", await page.locator('[data-overlay="picker"]').innerText({ timeout: 1_000 }).catch(() => "unreadable"));
     }
 } finally {

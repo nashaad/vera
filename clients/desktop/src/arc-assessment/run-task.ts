@@ -1,6 +1,6 @@
 import { runAssessment } from "../../../../packages/arc/src/index.ts";
 import { createArcHostClient } from "../../../../src/host/arc-client.ts";
-import { readNote, readNotes } from "../../../../src/annex/read-note.ts";
+import { readNote, readNotes } from "../../../../src/page-server/read-note.ts";
 import type { ArcAssessResult } from "../../../ui/src/protocol/bridge.ts";
 import type { TaskReport } from "../tasks/serve.ts";
 import type { ArcAssessTask } from "./task-protocol.ts";

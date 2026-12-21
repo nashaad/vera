@@ -3,7 +3,7 @@ import type { LayoutAction } from "../layout/reducer.ts";
 import { canOpenTab, findContainer, type ResolvedLayout, type ResolvedTab } from "../layout/resolve.ts";
 import { pageAreaKey } from "../layout/page-areas.ts";
 import { showToast } from "../overlays/toasts.ts";
-import type { AnnexPage } from "../protocol/bridge.ts";
+import type { ServedPage } from "../protocol/bridge.ts";
 import { GENERIC_PAGE_KIND, SINGLE_TAB_PAGES, pageKindId, pagePathOfKind } from "./kinds.ts";
 import { itemRoute } from "../workbench/item-registry.ts";
 import { pageFramePath } from "./resolve-request.ts";
@@ -23,7 +23,7 @@ function matchesPagePath(shown: string, path: string): boolean {
 function itemPath(tab: ResolvedTab): string | undefined {
     if (tab.item === undefined) return undefined;
     const target = itemRoute(tab.item.type, tab.item.id);
-    if (target?.kind !== "annexItem") return undefined;
+    if (target?.kind !== "pageServerItem") return undefined;
     const query = new URLSearchParams(target.query).toString();
     return query === "" ? target.path : `${target.path}?${query}`;
 }
@@ -54,7 +54,7 @@ function matchingTab(host: PageHost, path: string): ResolvedTab | undefined {
 }
 
 // A page that keeps one tab shows what it is asked for in the tab it has.
-function singleTab(host: PageHost, page: AnnexPage, path: string): string | undefined {
+function singleTab(host: PageHost, page: ServedPage, path: string): string | undefined {
     if (!SINGLE_TAB_PAGES.includes(page.path)) return undefined;
     const tab = [...host.layout.panes.center.tabs, ...host.layout.panes.rightPane.tabs].find((candidate) => {
         const shown = shownPath(candidate);
@@ -66,7 +66,7 @@ function singleTab(host: PageHost, page: AnnexPage, path: string): string | unde
     return tab.id;
 }
 
-function openArea(host: PageHost, page: AnnexPage, kind: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId): ContentAreaId | undefined {
+function openArea(host: PageHost, page: ServedPage, kind: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId): ContentAreaId | undefined {
     if (forceArea !== undefined) return canOpenTab(host.layout, kind, forceArea) ? forceArea : undefined;
     const key = pageAreaKey(page.path);
     const chosen = (key === undefined ? undefined : host.layout.pageAreas[key]) ?? preferredArea ?? page.preferredArea ?? "rightPane";
@@ -86,7 +86,7 @@ function centerTab(host: PageHost, path: string): string | undefined {
 }
 
 // A page has its own kind of tab while that kind is shown; otherwise it uses the generic one.
-function pageTabKind(layout: ResolvedLayout, page: AnnexPage): string {
+function pageTabKind(layout: ResolvedLayout, page: ServedPage): string {
     const kind = pageKindId(page.path);
     const own = findContainer(layout, kind);
     return own !== undefined && own.shown && own.location === "rightPane" ? kind : GENERIC_PAGE_KIND;
@@ -103,7 +103,7 @@ export function newPageTabId(): string {
 export type PageOpen = "opened" | "shown" | "full";
 
 // Shows a path in its existing tab or opens a tab when there is room.
-function openPageTabTarget(host: PageHost, page: AnnexPage, path: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId): { readonly status: PageOpen; readonly tab?: string } {
+function openPageTabTarget(host: PageHost, page: ServedPage, path: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId): { readonly status: PageOpen; readonly tab?: string } {
     const center = centerTab(host, path);
     if (center !== undefined) {
         host.dispatch({ type: "activateTab", tab: center });
@@ -130,11 +130,11 @@ function openPageTabTarget(host: PageHost, page: AnnexPage, path: string, prefer
     return { status: "full" };
 }
 
-export function openPageTab(host: PageHost, page: AnnexPage, path: string, _preserveTabs = false, area?: ContentAreaId): PageOpen {
+export function openPageTab(host: PageHost, page: ServedPage, path: string, _preserveTabs = false, area?: ContentAreaId): PageOpen {
     return openPageTabTarget(host, page, path, area).status;
 }
 
-export function openListedPage(host: PageHost, page: AnnexPage, path: string, callerTab?: string, preferredArea?: ContentAreaId): boolean {
+export function openListedPage(host: PageHost, page: ServedPage, path: string, callerTab?: string, preferredArea?: ContentAreaId): boolean {
     const center = centerTab(host, path);
     if (center !== undefined) {
         host.dispatch({ type: "activateTab", tab: center });
@@ -165,7 +165,7 @@ export function openListedPage(host: PageHost, page: AnnexPage, path: string, ca
     return true;
 }
 
-export function openAnnexPath(host: PageHost, page: AnnexPage, path: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId, reload = false): string | undefined {
+export function openPageServerPath(host: PageHost, page: ServedPage, path: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId, reload = false): string | undefined {
     const center = centerTab(host, path);
     if (center !== undefined) {
         if (reload) {
@@ -229,7 +229,7 @@ export function pageTabFor(layout: ResolvedLayout, path: string): ResolvedTab | 
 }
 
 // Shows a page in the center with the right pane closed; `hideSidebar` also closes the sidebar until the person leaves.
-export function openPageWithRoom(host: PageHost, page: AnnexPage, hideSidebar: boolean): void {
+export function openPageWithRoom(host: PageHost, page: ServedPage, hideSidebar: boolean): void {
     const existing = pageTabFor(host.layout, page.path);
     const tab = existing?.id ?? newPageTabId();
     if (existing === undefined) pageTabs.show(tab, page.path);

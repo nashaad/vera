@@ -17,7 +17,7 @@ import { sourceTestHome } from "../support/source-test-home.mjs";
 interface PoolInfo {
     readonly pid: number;
     readonly workers: readonly number[];
-    readonly annexPid?: number;
+    readonly pageServerPid?: number;
     readonly socket: string;
 }
 
@@ -103,7 +103,7 @@ socketTest("startup replaces a verified worker from another build and a dead rec
         await waitFor(() => existsSync(join(home, "ready.json")) || child.exitCode !== null, "pool startup");
         if (!existsSync(join(home, "ready.json"))) throw new Error(`Pool host failed: ${await stderr}`);
         info = JSON.parse(await readFile(join(home, "ready.json"), "utf8")) as PoolInfo;
-        for (const pid of [...info.workers, ...(info.annexPid === undefined ? [] : [info.annexPid])]) remember(pid);
+        for (const pid of [...info.workers, ...(info.pageServerPid === undefined ? [] : [info.pageServerPid])]) remember(pid);
         expect((await requestHostIdentity(inProcessWorkerSocket(home, 0)))?.build_id).toBe("old-record-build");
         child.kill("SIGKILL");
         await child.exited;
@@ -121,7 +121,7 @@ socketTest("startup replaces a verified worker from another build and a dead rec
             expect(record.pid).toBe(identity?.pid);
         }
     } finally {
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
         await child.exited;
@@ -129,7 +129,7 @@ socketTest("startup replaces a verified worker from another build and a dead rec
             if (alive(pid)) signal(pid);
             await waitFor(() => !alive(pid), `process ${pid} exit`);
         }
-        if (annexPid !== undefined) await waitFor(() => !alive(annexPid), "replacement annex exit");
+        if (pageServerPid !== undefined) await waitFor(() => !alive(pageServerPid), "replacement page server exit");
         await stderr;
         await rm(home, { recursive: true, force: true });
     }
@@ -196,10 +196,10 @@ socketTest("startup does not touch workers of an answering host whose lockfile d
         expect((await requestHostIdentity(inProcessWorkerSocket(home)))?.pid).toBe(workerPid);
         expect(alive(workerPid!)).toBe(true);
     } finally {
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         if (workerPid !== undefined) await waitFor(() => !alive(workerPid!), "worker exit");
-        if (annexPid !== undefined) await waitFor(() => !alive(annexPid), "annex exit");
+        if (pageServerPid !== undefined) await waitFor(() => !alive(pageServerPid), "page server exit");
         await rm(home, { recursive: true, force: true });
     }
 }, 30_000);

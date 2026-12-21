@@ -10,7 +10,7 @@ import { activatePage } from "../../../extensions/notes/page-server.ts";
 import { openNotes } from "../../../extensions/notes/runtime.ts";
 import { fakeNotesHost, useFakeNotesProcess } from "./notes-process-fake.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
-import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
 
 test("normal saves attribute creates and text changes to authenticated origins", async () => {
@@ -31,7 +31,7 @@ test("normal saves attribute creates and text changes to authenticated origins",
             tools: { register: () => {} } } as never);
         const signal = AbortSignal.timeout(10_000);
         const page = (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal, origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } });
-        const editor = (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal, origin: { kind: "annex-page-server" }, caller: "acme.editor" });
+        const editor = (name: string, payload: JsonValue) => handlers.get(name)!(payload, { signal, origin: { kind: "page-module" }, caller: "acme.editor" });
         const person = await page("create", { title: "Person", text: "person one", author: "spoofed" }) as { id: string };
         await editor("save", { id: person.id, base_rev: 1, text: "editor two", author: "spoofed" });
         const external = await editor("create", { title: "Editor", text: "editor one", author: "spoofed" }) as { id: string };
@@ -54,7 +54,7 @@ test("normal saves attribute creates and text changes to authenticated origins",
 test("notes page routes forward to host handlers backed by SQLite", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-page-"));
     const handlers = new Map<string, VeraExtensionRequestHandler>();
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     let stopRuntime: (() => void) | undefined;
     let stopHost: (() => void) | undefined;
     let restoreProcess: (() => void) | undefined;
@@ -74,7 +74,7 @@ test("notes page routes forward to host handlers backed by SQLite", async () => 
         } as never);
         disposePage = activatePage({
             storage: { profile: root, machine: root },
-            route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+            route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler),
             host: { request: async (name: string, payload: JsonValue, signal: AbortSignal) => handlers.get(name)!(payload, {
                 signal, origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" },
             }) },

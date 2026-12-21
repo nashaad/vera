@@ -1,6 +1,6 @@
-import type { VeraAnnexDesktopContext } from "../../../src/sdk/annex-page-context.ts";
+import type { VeraPageDesktopContext } from "../../../src/sdk/page-context.ts";
 
-export type NoteDragDesktop = Pick<VeraAnnexDesktopContext, "startItemDrag" | "endItemDrag">;
+export type NoteDragDesktop = Pick<VeraPageDesktopContext, "startItemDrag" | "endItemDrag">;
 
 export function attachNoteDrag(node: HTMLElement, id: string, desktop: NoteDragDesktop): void {
     node.draggable = true;

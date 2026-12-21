@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { TERMINAL_RESTORE_SEQUENCE, TERMINAL_RESTORE_WITHOUT_KITTY_SEQUENCE } from "../terminal-restore-sequence.ts";
 
 import {
-    RELEASE_ANNEX_NAME,
+    RELEASE_PAGE_SERVER_NAME,
     RELEASE_CLI_NAME,
     RELEASE_HOST_NAME,
     RELEASE_SESSION_WORKER_NAME,
@@ -11,6 +11,7 @@ import {
     RELEASE_WORKER_NAME,
     releaseManifestPath,
 } from "./layout.ts";
+import { writeOldWrapperAlias } from "../page-server/older-releases.ts";
 import { RELAUNCH_EXIT_CODE, RELAUNCH_LAUNCHER_ENV, RELAUNCH_RESTORE_ARG } from "./relaunch.ts";
 
 export interface ReleaseWrapperSources {
@@ -18,7 +19,7 @@ export interface ReleaseWrapperSources {
     readonly host: string;
     readonly worker: string;
     readonly sessionWorker: string;
-    readonly annex: string;
+    readonly pageServer: string;
     readonly supervisor: string;
 }
 
@@ -59,7 +60,7 @@ export function releaseSourceEntries(sourceRoot: string): ReleaseWrapperSources 
         host: join(sourceRoot, "clients", "host", "main.ts"),
         worker: join(sourceRoot, "src", "host", "worker", "entry.ts"),
         sessionWorker: join(sourceRoot, "clients", "host", "session-worker.ts"),
-        annex: join(sourceRoot, "src", "annex", "main.ts"),
+        pageServer: join(sourceRoot, "src", "page-server", "main.ts"),
         supervisor: join(sourceRoot, "src", "host", "worker-supervisor.ts"),
     };
 }
@@ -75,7 +76,8 @@ export function writeSelfContainedWrappers(releaseRoot: string, platform: NodeJS
     writeWrapper(join(releaseRoot, RELEASE_HOST_NAME), executable, "--vera-role=host");
     writeWrapper(join(releaseRoot, RELEASE_WORKER_NAME), executable, "--vera-role=worker");
     writeWrapper(join(releaseRoot, RELEASE_SESSION_WORKER_NAME), executable, "--vera-role=session-worker");
-    writeWrapper(join(releaseRoot, RELEASE_ANNEX_NAME), executable, "--vera-role=annex");
+    writeWrapper(join(releaseRoot, RELEASE_PAGE_SERVER_NAME), executable, "--vera-role=page-server");
+    writeOldWrapperAlias(releaseRoot, RELEASE_PAGE_SERVER_NAME);
     writeWrapper(join(releaseRoot, RELEASE_SUPERVISOR_NAME), executable, "--vera-role=supervisor");
 }
 
@@ -100,10 +102,11 @@ export function writeExternalWrappers(
     );
     writeWrapper(join(releaseRoot, RELEASE_SESSION_WORKER_NAME), bun, shellSingleQuote(sources.sessionWorker));
     writeWrapper(
-        join(releaseRoot, RELEASE_ANNEX_NAME),
+        join(releaseRoot, RELEASE_PAGE_SERVER_NAME),
         bun,
-        shellSingleQuote(sources.annex),
+        shellSingleQuote(sources.pageServer),
     );
+    writeOldWrapperAlias(releaseRoot, RELEASE_PAGE_SERVER_NAME);
     writeWrapper(
         join(releaseRoot, RELEASE_SUPERVISOR_NAME),
         bun,
@@ -115,14 +118,14 @@ export function writeExternalWrappers(
 export const CHECKOUT_PACK_WRAPPER_NAMES: readonly string[] = [
     RELEASE_WORKER_NAME,
     RELEASE_SESSION_WORKER_NAME,
-    RELEASE_ANNEX_NAME,
+    RELEASE_PAGE_SERVER_NAME,
     RELEASE_SUPERVISOR_NAME,
 ];
 
 export function writeCheckoutPackWrappers(
     releaseRoot: string,
     bunPath: string,
-    sources: Pick<ReleaseWrapperSources, "worker" | "sessionWorker" | "annex" | "supervisor">,
+    sources: Pick<ReleaseWrapperSources, "worker" | "sessionWorker" | "pageServer" | "supervisor">,
     platform: NodeJS.Platform = process.platform,
 ): void {
     if (platform === "win32") return;
@@ -134,9 +137,9 @@ export function writeCheckoutPackWrappers(
     );
     writeWrapper(join(releaseRoot, RELEASE_SESSION_WORKER_NAME), bun, shellSingleQuote(sources.sessionWorker));
     writeWrapper(
-        join(releaseRoot, RELEASE_ANNEX_NAME),
+        join(releaseRoot, RELEASE_PAGE_SERVER_NAME),
         bun,
-        shellSingleQuote(sources.annex),
+        shellSingleQuote(sources.pageServer),
     );
     writeWrapper(
         join(releaseRoot, RELEASE_SUPERVISOR_NAME),

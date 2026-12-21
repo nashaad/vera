@@ -7,7 +7,7 @@ import { residentHostEntrypoint, residentHostSpawnSpec } from "../clients/host/l
 import { sessionWorkerSpawnSpec } from "../src/host/pool/worker-launch.ts";
 import { residentWorkerEntrypoint, residentWorkerSpawnCommand } from "../src/host/worker/handle.ts";
 import { residentSupervisorEntrypoint, residentSupervisorSpawnCommand } from "../src/host/worker-supervisor-handle.ts";
-import { annexLaunch, residentAnnexEntrypoint } from "../src/host/annex-process.ts";
+import { pageServerLaunch, residentPageServerEntrypoint } from "../src/host/page-server-process.ts";
 
 describe("release process spawns", () => {
     test("@core Windows runs each entry directly with packed Bun", () => {
@@ -20,8 +20,8 @@ describe("release process spawns", () => {
             expect(sessionWorkerSpawnSpec(root, "win32")).toEqual({ command: bun, args: [join(root, "clients/host/session-worker.ts")] });
             expect(residentWorkerSpawnCommand(root, "win32")).toEqual([bun, join(root, "src/host/worker/entry.ts")]);
             expect(residentSupervisorSpawnCommand(root, "win32")).toEqual([bun, join(root, "src/host/worker-supervisor.ts")]);
-            expect(annexLaunch({ root }, "win32")).toEqual({ command: [bun, join(root, "src/annex/main.ts")], assets: join(root, "annex") });
-            expect(annexLaunch({ root, command: ["custom"], assets: "assets" }, "win32")).toEqual({ command: ["custom"], assets: "assets" });
+            expect(pageServerLaunch({ root }, "win32")).toEqual({ command: [bun, join(root, "src/page-server/main.ts")], assets: join(root, "annex") });
+            expect(pageServerLaunch({ root, command: ["custom"], assets: "assets" }, "win32")).toEqual({ command: ["custom"], assets: "assets" });
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
@@ -37,13 +37,13 @@ describe("release process spawns", () => {
             expect(sessionWorkerSpawnSpec(root, "win32", warn)).toEqual({ command: process.execPath, args: [fileURLToPath(new URL("../clients/host/session-worker.ts", import.meta.url))] });
             expect(residentWorkerSpawnCommand(root, "win32", warn)).toEqual([process.execPath, residentWorkerEntrypoint()]);
             expect(residentSupervisorSpawnCommand(root, "win32", warn)).toEqual([process.execPath, residentSupervisorEntrypoint()]);
-            expect(annexLaunch({ root, warn }, "win32")).toEqual({ command: [process.execPath, residentAnnexEntrypoint()], assets: join(root, "annex") });
+            expect(pageServerLaunch({ root, warn }, "win32")).toEqual({ command: [process.execPath, residentPageServerEntrypoint()], assets: join(root, "annex") });
             expect(warnings).toHaveLength(5);
-            for (const [index, role] of ["host", "sessionWorker", "worker", "supervisor", "annex"].entries()) {
+            for (const [index, role] of ["host", "sessionWorker", "worker", "supervisor", "pageServer"].entries()) {
                 expect(warnings[index]).toContain(root);
                 expect(warnings[index]).toContain(role);
             }
-            expect(annexLaunch({ root, command: ["custom"], warn }, "win32").command).toEqual(["custom"]);
+            expect(pageServerLaunch({ root, command: ["custom"], warn }, "win32").command).toEqual(["custom"]);
             expect(warnings).toHaveLength(5);
         } finally {
             rmSync(root, { recursive: true, force: true });
@@ -59,7 +59,7 @@ describe("release process spawns", () => {
                 expect(sessionWorkerSpawnSpec(root, platform)).toEqual({ command: join(root, "session-worker"), args: [] });
                 expect(residentWorkerSpawnCommand(root, platform)).toEqual([join(root, "worker")]);
                 expect(residentSupervisorSpawnCommand(root, platform)).toEqual([join(root, "vera-supervisor")]);
-                expect(annexLaunch({ root }, platform)).toEqual({ command: [join(root, "vera-annex")], assets: join(root, "annex") });
+                expect(pageServerLaunch({ root }, platform)).toEqual({ command: [join(root, "vera-page-server")], assets: join(root, "annex") });
             }
         } finally {
             rmSync(root, { recursive: true, force: true });

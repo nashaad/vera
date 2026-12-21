@@ -44,7 +44,7 @@ function ContextBody({ session, visible }: { readonly session: ActiveSession; re
     const resetPages = useRef<Partial<Record<ContextPagePart, number>>>({});
     const lifetimeRequest = useRef(0);
     const links = usePageLinks();
-    const usagePage = links.annex?.pages.find((page) => page.path === "/usage");
+    const usagePage = links.pageServer?.pages.find((page) => page.path === "/usage");
     const branch = useBranch(session.bridge, session.chat ? undefined : session.folder);
     const context = session.watch.context;
     const report = useContextReport(session, visible);

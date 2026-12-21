@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { configureFauxHome, until } from "./faux-home.mjs";
-import { MODIFIER, press, startTrial, waitForAnnexPages } from "./trial.mjs";
+import { MODIFIER, press, startTrial, waitForServedPages } from "./trial.mjs";
 
 const exec = promisify(execFile);
 const provider = createServer((request, response) => {
@@ -35,7 +35,7 @@ try {
     page = await app.firstWindow();
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: 45_000 });
     await trial.waitForHost();
-    await waitForAnnexPages(page, app);
+    await waitForServedPages(page, app);
 
     const notice = page.locator(".browser-tools-notice");
     const composer = page.locator(".composer-input");

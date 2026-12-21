@@ -113,8 +113,8 @@ test("host protocol parses identity requests and encodes responses", () => {
     expect(parseHostRequest('{"type":"host_identity"}')).toEqual({
         type: "host_identity",
     });
-    expect(parseHostRequest('{"type":"annex_url"}')).toEqual({
-        type: "annex_url",
+    expect(parseHostRequest('{"type":"page_server_url"}')).toEqual({
+        type: "page_server_url",
     });
     expect(parseHostRequest(JSON.stringify({
         type: "catalog_refresh",
@@ -1048,8 +1048,8 @@ socketTest("host identity round trips role and worker fields", async () => {
 
 socketTest("@core host identity retains valid capabilities and ignores malformed lists", async () => {
     const base = { type: "host_identity", pid: 202, started_at: "2026-07-17T12:00:00.000Z" };
-    expect((await requestIdentityFromPeer(`${JSON.stringify({ ...base, capabilities: ["arc.v1", "annex.v1"] })}\n`))?.capabilities)
-        .toEqual(["arc.v1", "annex.v1"]);
+    expect((await requestIdentityFromPeer(`${JSON.stringify({ ...base, capabilities: ["arc.v1", "page-server.v1"] })}\n`))?.capabilities)
+        .toEqual(["arc.v1", "page-server.v1"]);
     for (const capabilities of [undefined, ["arc.v1", "arc.v1"], ["invalid"]]) {
         const identity = await requestIdentityFromPeer(`${JSON.stringify({ ...base, capabilities })}\n`);
         expect(identity).toMatchObject({ pid: 202, role: "host" });

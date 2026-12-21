@@ -44,7 +44,7 @@ test("@core Notes attributes editor saves to the verified caller", async () => {
         await registry.handleRequest("acme.editor", "save-note", {
             id: created.id, base_rev: 3, text: "three", caller: "acme.fake", author: "person",
         }, signal);
-        await registry.callAnnexRequest("acme.editor", "vera.notes", "save", {
+        await registry.callPageServerRequest("acme.editor", "vera.notes", "save", {
             id: created.id, base_rev: 4, text: "four", caller: "acme.fake", author: "person",
         }, signal);
         expect(await registry.handleRequest("acme.editor", "read-note", { id: created.id }, signal))
@@ -78,7 +78,7 @@ test("@core Notes attributes create, restore and resolution to the verified orig
         const signal = AbortSignal.timeout(10_000);
         const page = { signal, origin: { kind: "extension-page" as const, extensionId: "vera.notes", pageId: "notes" } };
         const editor = { signal, origin: { kind: "host-extension" as const }, caller: "acme.editor" };
-        const resolver = { signal, origin: { kind: "annex-page-server" as const }, caller: "acme.resolver" };
+        const resolver = { signal, origin: { kind: "page-module" as const }, caller: "acme.resolver" };
         const note = await handlers.get("create")!({ title: "Chart", text: "first", author: "person" }, editor) as { id: string };
         await handlers.get("save")!({ id: note.id, base_rev: 1, text: "second" }, page);
         expect(await handlers.get("restore")!({ id: note.id, rev: 1, author: "person" }, editor)).toEqual({ rev: 3 });
@@ -172,7 +172,7 @@ test("@core Notes refuses an absent, unknown, or incomplete save origin", async 
             { signal, origin: { kind: "host" }, caller: "acme.editor" },
             { signal, origin: { kind: "unknown" }, caller: "acme.editor" },
             { signal, origin: { kind: "host-extension" } },
-            { signal, origin: { kind: "annex-page-server" }, caller: "../invalid" },
+            { signal, origin: { kind: "page-module" }, caller: "../invalid" },
             { signal, origin: { kind: "extension-page", extensionId: "other.editor", pageId: "notes" } },
             { signal, origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "other" } },
         ]) {

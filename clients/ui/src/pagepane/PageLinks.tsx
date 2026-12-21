@@ -1,36 +1,36 @@
 import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from "react";
 
-import type { AnnexPagesAnswer } from "../protocol/bridge.ts";
+import type { ServedPagesAnswer } from "../protocol/bridge.ts";
 import { useWorkbench } from "../workbench/context.tsx";
-import { splitAddresses, annexLink, type AnnexLink } from "./links.ts";
-import { openAnnexPath } from "./open.ts";
+import { splitAddresses, pageServerLink, type PageServerLink } from "./links.ts";
+import { openPageServerPath } from "./open.ts";
 
 interface PageLinks {
-    // The pages the host's annex serves; undefined until the window has read them.
-    readonly annex: AnnexPagesAnswer | undefined;
-    readonly retainedAnnex: AnnexPagesAnswer | undefined;
+    // The pages the host's page server serves; undefined until the window has read them.
+    readonly pageServer: ServedPagesAnswer | undefined;
+    readonly retainedPageServer: ServedPagesAnswer | undefined;
     readonly suspended: boolean;
     readonly generation: number;
-    readonly annexFailure: string | undefined;
-    readonly open: (link: AnnexLink) => string | undefined;
+    readonly pageServerFailure: string | undefined;
+    readonly open: (link: PageServerLink) => string | undefined;
     // Reuses the page's tab and remounts it at the link's exact address.
-    readonly openExact: (link: AnnexLink) => string | undefined;
+    readonly openExact: (link: PageServerLink) => string | undefined;
 }
 
-const PageLinksContext = createContext<PageLinks>({ annex: undefined, retainedAnnex: undefined, annexFailure: undefined, suspended: false, generation: 0, open: () => undefined, openExact: () => undefined });
+const PageLinksContext = createContext<PageLinks>({ pageServer: undefined, retainedPageServer: undefined, pageServerFailure: undefined, suspended: false, generation: 0, open: () => undefined, openExact: () => undefined });
 
 export function usePageLinks(): PageLinks {
     return useContext(PageLinksContext);
 }
 
-// Lets text anywhere in the window open a page of the host's annex inside the window.
-export function PageLinksProvider({ annex, annexFailure, suspended = false, generation = 0, children }: { readonly annex: AnnexPagesAnswer | undefined; readonly annexFailure?: string | undefined; readonly suspended?: boolean; readonly generation?: number; readonly children: ReactNode }) {
+// Lets text anywhere in the window open a page of the host's page server inside the window.
+export function PageLinksProvider({ pageServer, pageServerFailure, suspended = false, generation = 0, children }: { readonly pageServer: ServedPagesAnswer | undefined; readonly pageServerFailure?: string | undefined; readonly suspended?: boolean; readonly generation?: number; readonly children: ReactNode }) {
     const workbench = useWorkbench();
     const latest = useRef(workbench);
     latest.current = workbench;
-    const open = useCallback((link: AnnexLink) => openAnnexPath(latest.current, link.page, link.path), []);
-    const openExact = useCallback((link: AnnexLink) => openAnnexPath(latest.current, link.page, link.path, undefined, undefined, true), []);
-    const value = useMemo(() => ({ annex: suspended ? undefined : annex, retainedAnnex: suspended ? annex : undefined, annexFailure, suspended, generation, open, openExact }), [annex, annexFailure, suspended, generation, open, openExact]);
+    const open = useCallback((link: PageServerLink) => openPageServerPath(latest.current, link.page, link.path), []);
+    const openExact = useCallback((link: PageServerLink) => openPageServerPath(latest.current, link.page, link.path, undefined, undefined, true), []);
+    const value = useMemo(() => ({ pageServer: suspended ? undefined : pageServer, retainedPageServer: suspended ? pageServer : undefined, pageServerFailure, suspended, generation, open, openExact }), [pageServer, pageServerFailure, suspended, generation, open, openExact]);
     return <PageLinksContext.Provider value={value}>{children}</PageLinksContext.Provider>;
 }
 
@@ -41,10 +41,10 @@ interface PageLinkProps {
     readonly bare?: boolean;
 }
 
-// A link that opens a page of the host's annex in the window when `href` names one, and is otherwise inert.
+// A link that opens a page of the host's page server in the window when `href` names one, and is otherwise inert.
 export function PageLink({ href, children, bare = false }: PageLinkProps) {
-    const { annex, open } = usePageLinks();
-    const link = annexLink(href, annex);
+    const { pageServer, open } = usePageLinks();
+    const link = pageServerLink(href, pageServer);
     if (link === undefined) {
         return bare ? <>{children}</> : <a href={href} title={href} onClick={(event) => event.preventDefault()}>{children}</a>;
     }

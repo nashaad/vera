@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
-import { COUNT_PROCESSES, MODIFIER, press, startTrial, waitForAnnexPages } from "./trial.mjs";
+import { COUNT_PROCESSES, MODIFIER, press, startTrial, waitForServedPages } from "./trial.mjs";
 
 const MAIN_REPLY = "Crows sail past the reef.";
 const SIDE_REPLY = "The reef lies south of the fence.";
@@ -167,7 +167,7 @@ try {
         await checkAlignment(`${theme} without Browser tools`);
     }
 
-    await waitForAnnexPages(page, app);
+    await waitForServedPages(page, app);
     await press(app, "K", [MODIFIER]);
     await page.getByRole("textbox", { name: "Command palette" }).fill("Open a web page");
     await page.locator('[data-command="page.openBrowser"]').click();

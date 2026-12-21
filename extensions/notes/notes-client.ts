@@ -1,4 +1,4 @@
-import type { VeraAnnexPageApi } from "../../src/sdk/annex-pages.ts";
+import type { VeraPageApi } from "../../src/sdk/pages.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
 import { callNotesProcess, isStaleEndpoint, parseEndpoint, type NotesEndpoint } from "./process-wire.ts";
 
@@ -8,10 +8,10 @@ export interface NotesClient {
     request(name: string, payload: JsonValue | undefined, signal: AbortSignal): Promise<JsonValue>;
 }
 
-const clients = new WeakMap<VeraAnnexPageApi, NotesClient>();
+const clients = new WeakMap<VeraPageApi, NotesClient>();
 
 // The host hands out the address once; after that a page talks to the Notes process without crossing the host.
-export function notesClient(page: VeraAnnexPageApi): NotesClient {
+export function notesClient(page: VeraPageApi): NotesClient {
     let client = clients.get(page);
     if (client === undefined) {
         client = createNotesClient(page);
@@ -20,7 +20,7 @@ export function notesClient(page: VeraAnnexPageApi): NotesClient {
     return client;
 }
 
-function createNotesClient(page: VeraAnnexPageApi): NotesClient {
+function createNotesClient(page: VeraPageApi): NotesClient {
     let endpoint: Promise<NotesEndpoint> | undefined;
     const current = (): Promise<NotesEndpoint> => {
         if (endpoint === undefined) {

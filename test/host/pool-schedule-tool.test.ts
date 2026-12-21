@@ -90,13 +90,13 @@ socketAndLoopbackTest("a schedule created by a worker session lands in the host 
         expect(() => process.kill(toolPid, 0)).toThrow();
     } finally {
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         try {
             if (workerPid !== undefined) expect(() => process.kill(workerPid!, 0)).toThrow();
             for (const pid of workerPids) expect(() => process.kill(pid, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }

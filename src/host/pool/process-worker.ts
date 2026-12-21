@@ -1133,9 +1133,9 @@ export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies
                 }
             }
         },
-        async notifyAnnexChanged(url) {
+        async notifyPageServerChanged(url) {
             await Promise.all(slots.filter((slot) => slot.ready)
-                .map((slot) => requestWorker(slot, "worker.annexChanged", [url])));
+                .map((slot) => requestWorker(slot, "worker.pageServerChanged", [url])));
         },
         flushStores: () => routed.router.flush(),
         async knowsSession(id) {

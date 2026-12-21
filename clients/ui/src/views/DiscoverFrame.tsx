@@ -9,7 +9,7 @@ import { discoverModels, discoverProviderChoice, discoverProviderOrder } from ".
 import { useNewChatModel } from "../composer/newChatModel.ts";
 import { switchSessionModelCommand } from "../models/commands.ts";
 import { parseModelSettings, type ModelChoice, type ModelEntry, type ModelSettings } from "../models/settings.ts";
-import type { AnnexPagesAnswer, ProviderStatus } from "../protocol/bridge.ts";
+import type { ServedPagesAnswer, ProviderStatus } from "../protocol/bridge.ts";
 import { activeSession, sessionForPlacement, useActiveSession } from "../session/activeSession.ts";
 import { requestProviderWizard } from "../pages/settings/requestedProvider.ts";
 import { discoverThemeKey } from "./discoverTheme.ts";
@@ -18,7 +18,7 @@ import { useDefaultAction } from "../overlays/useDefaultAction.ts";
 import "../styles/discover.css";
 
 interface Props {
-    readonly annex: AnnexPagesAnswer;
+    readonly pageServer: ServedPagesAnswer;
     readonly round: number;
     readonly visible: boolean;
     readonly suspended?: boolean;
@@ -55,7 +55,7 @@ function DiscoverConfirmation({ label, provider, disabled, onConfirm, onDismiss 
     </div>;
 }
 
-export function DiscoverFrame({ annex, round, visible, suspended = false }: Props) {
+export function DiscoverFrame({ pageServer, round, visible, suspended = false }: Props) {
     const frame = useRef<HTMLIFrameElement>(null);
     const router = useRouter();
     const { run, layout } = useWorkbench();
@@ -118,7 +118,7 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
         setLoaded(false);
         setSelected(undefined);
         setSelectedFeedProvider(undefined);
-    }, [annex.url, round, themeKey]);
+    }, [pageServer.url, round, themeKey]);
 
     useEffect(() => {
         if (!loaded || !availabilityReady || !visible || suspended) return;
@@ -245,9 +245,9 @@ export function DiscoverFrame({ annex, round, visible, suspended = false }: Prop
     const barStatus = (compact: boolean) => selected === undefined ? "Select a model to see availability."
         : match === undefined ? "Not on your providers"
             : addToChatStatus(target, match, providerName, compact);
-    const frameSource = `${annex.url}${PAGE_PATH}${themeKey === "" ? "" : `#theme=${encodeURIComponent(themeKey)}`}`;
+    const frameSource = `${pageServer.url}${PAGE_PATH}${themeKey === "" ? "" : `#theme=${encodeURIComponent(themeKey)}`}`;
     return <div className="discover-frame">
-        <iframe key={`${annex.url}:${round}:${themeKey}`} ref={frame} className="browser-frame" title="Discover" sandbox="allow-scripts" hidden={suspended} src={frameSource} onLoad={() => setLoaded(true)} />
+        <iframe key={`${pageServer.url}:${round}:${themeKey}`} ref={frame} className="browser-frame" title="Discover" sandbox="allow-scripts" hidden={suspended} src={frameSource} onLoad={() => setLoaded(true)} />
         <div className="discover-actions" data-expanded={stripExpanded}>
             {stripExpanded ? <>
                 <div className="discover-strip-head">

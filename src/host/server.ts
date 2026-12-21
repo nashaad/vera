@@ -197,7 +197,7 @@ export type ExtensionRequestHandler = (
     signal: AbortSignal,
 ) => Promise<JsonValue>;
 
-export interface AnnexExtensionCalls {
+export interface PageServerExtensionCalls {
     readonly credential: string;
     readonly handlePageRequest: (
         extensionId: string,
@@ -256,7 +256,7 @@ function isHostOnlyRequest(request: HostRequest): boolean {
         case "catalog_refresh":
         case "override_settings_update":
         case "refresh_catalogs":
-        case "annex_url":
+        case "page_server_url":
         case "extension_load_failures":
         case "extension_call":
         case "extension_page_request":
@@ -362,7 +362,7 @@ export interface StartHostServerOptions {
         sessionId?: string,
     ) => Promise<ModelTurnSettings | undefined>;
     readonly handleExtensionRequest?: ExtensionRequestHandler;
-    readonly annexExtensionCalls?: AnnexExtensionCalls;
+    readonly pageServerExtensionCalls?: PageServerExtensionCalls;
     readonly providerSignIn?: ProviderSignInService;
     readonly selectProviderModel?: (provider: string, model: string, signal?: AbortSignal) => Promise<void>;
     readonly forgetProvider?: (provider: string, workspace?: string) => Promise<ModelTurnSettings | undefined>;
@@ -371,7 +371,7 @@ export interface StartHostServerOptions {
     readonly stopWaitObserver?: Pick<StopWhenIdleControl, "observe">;
     readonly restartRecords?: RestartRecordsPort;
     readonly operateModels?: (request: ModelOperationRequest, onResult: (result: ModelOperationResult) => void, onStep: (step: ModelOperationStep) => void) => Promise<ModelTurnSettings | undefined>;
-    readonly readAnnex?: () =>
+    readonly readPageServer?: () =>
         | { readonly url: string }
         | { readonly unavailable: string }
         | undefined;
@@ -779,7 +779,7 @@ async function startListener(
             options.setProviderEnabled,
             providerSignIn,
             options.selectProviderModel,
-            options.readAnnex,
+            options.readPageServer,
             options.readExtensionLoadFailures,
             options.storageMeasure,
             options.storageCleanupPreview,
@@ -789,7 +789,7 @@ async function startListener(
             options.readBackgroundCommandCount,
             options.checkpointStores,
             options.handleExtensionRequest,
-            options.annexExtensionCalls,
+            options.pageServerExtensionCalls,
             options.stopWhenIdle,
             options.stopWaitObserver ?? options.stopWhenIdle,
             options.restartRecords ?? { list: () => [], dismiss: () => 0 },
@@ -1126,7 +1126,7 @@ function receiveConnection(
     setProviderEnabled: StartHostServerOptions["setProviderEnabled"],
     providerSignIn: ProviderSignInCoordinator | undefined,
     selectProviderModel: StartHostServerOptions["selectProviderModel"],
-    readAnnex: (() =>
+    readPageServer: (() =>
         | { readonly url: string }
         | { readonly unavailable: string }
         | undefined) | undefined,
@@ -1144,7 +1144,7 @@ function receiveConnection(
         readonly databases: readonly string[];
     }>) | undefined,
     handleExtensionRequest: ExtensionRequestHandler | undefined,
-    annexExtensionCalls: AnnexExtensionCalls | undefined,
+    pageServerExtensionCalls: PageServerExtensionCalls | undefined,
     stopWhenIdle: StopWhenIdleControl | undefined,
     stopWaitObserver: Pick<StopWhenIdleControl, "observe"> | undefined,
     restartRecords: RestartRecordsPort,
@@ -2172,11 +2172,11 @@ function receiveConnection(
         if (request?.type === "extension_call" || request?.type === "extension_page_request") {
             clearDeadline();
             finished = true;
-            if (!validAnnexCredential(annexExtensionCalls?.credential, request.credential)) {
+            if (!validPageServerCredential(pageServerExtensionCalls?.credential, request.credential)) {
                 void send({
                     type: "extension_request_failed",
                     code: "credential_invalid",
-                    message: "The annex credential is invalid",
+                    message: "The page server credential is invalid",
                 }).then(() => socket.end(), () => socket.destroy());
                 return;
             }
@@ -2187,14 +2187,14 @@ function receiveConnection(
             void (async () => {
                 try {
                     const value = extensionCall.type === "extension_call"
-                        ? await annexExtensionCalls!.handle(
+                        ? await pageServerExtensionCalls!.handle(
                             extensionCall.callerExtensionId,
                             extensionCall.extensionId,
                             extensionCall.name,
                             extensionCall.payload,
                             controller.signal,
                         )
-                        : await annexExtensionCalls!.handlePageRequest(
+                        : await pageServerExtensionCalls!.handlePageRequest(
                             extensionCall.extensionId,
                             extensionCall.pageId,
                             extensionCall.name,
@@ -2308,19 +2308,19 @@ function receiveConnection(
                 .finally(operationClosed);
             return;
         }
-        if (request?.type === "annex_url") {
+        if (request?.type === "page_server_url") {
             clearDeadline();
             finished = true;
-            const annex = readAnnex?.();
+            const pageServer = readPageServer?.();
             void send(
-                annex === undefined
+                pageServer === undefined
                     ? {
                         type: "protocol_error",
                         reason: "unsupported_or_invalid_command",
                     }
-                    : "url" in annex
-                        ? { type: "annex_url", url: annex.url }
-                        : { type: "annex_unavailable", reason: annex.unavailable },
+                    : "url" in pageServer
+                        ? { type: "page_server_url", url: pageServer.url }
+                        : { type: "page_server_unavailable", reason: pageServer.unavailable },
             ).then(() => socket.end(), () => socket.destroy());
             return;
         }
@@ -3470,7 +3470,7 @@ function receiveConnection(
     }
 }
 
-function validAnnexCredential(expected: string | undefined, received: string | undefined): boolean {
+function validPageServerCredential(expected: string | undefined, received: string | undefined): boolean {
     if (expected === undefined || received === undefined) return false;
     const expectedBytes = Buffer.from(expected, "utf8");
     const receivedBytes = Buffer.from(received, "utf8");

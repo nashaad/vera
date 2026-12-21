@@ -6,7 +6,7 @@ export const RECENT_TITLE_LIMIT = 200;
 export const RECENT_STORAGE_KEY = "vera.desktop.pane-recents";
 
 export interface RecentPage {
-    readonly kind: "browser" | "annex";
+    readonly kind: "browser" | "page";
     readonly target: string;
     readonly title: string;
 }
@@ -14,7 +14,7 @@ export interface RecentPage {
 export function parseRecent(value: unknown): RecentPage | undefined {
     if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
     const item = value as Record<string, unknown>;
-    if ((item.kind !== "browser" && item.kind !== "annex") || typeof item.target !== "string" || typeof item.title !== "string") return undefined;
+    if ((item.kind !== "browser" && item.kind !== "page") || typeof item.target !== "string" || typeof item.title !== "string") return undefined;
     if (item.target.length === 0 || item.target.length > URL_LIMIT || item.title.length === 0 || item.title.length > RECENT_TITLE_LIMIT) return undefined;
     if (item.kind === "browser") {
         if (!/^https?:\/\//i.test(item.target) || browserUrl(item.target) !== item.target) return undefined;

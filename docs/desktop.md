@@ -161,8 +161,8 @@ window.
   a matching open tab, or opens a new tab using the page placement rules under
   Browser. A new Artifacts page lists the artifacts of every session in the
   home, newest first, in a group for each session, 50 at a time with Show more
-  up to 200. The page has Reload and Open in your browser. When the annex is
-  down or does not list the page, the page says so.
+  up to 200. The page has Reload and Open in your browser. When the page cannot
+  be reached or the host no longer lists it, the page says so.
 - A session page opens when you pick a row in the Sessions view, on Work, on
   Search or on a workspace or device page. Its title is the session's title, as
   its sidebar row shows it. It is described under Session view. See Layout for
@@ -481,8 +481,9 @@ content in open shadow roots, including file source, diffs and trees. A virtuali
 viewer can leave lines or rows unmounted; Find does not find those until the
 viewer mounts them. It does not search unloaded conversation history, hidden
 content, input or textarea values, closed shadow roots or iframe contents,
-including file previews, annex pages and sandboxed extension frames. Browser page
-search uses Chromium's native handling of frames. Use the Search page to find
+including file previews, Usage, extension pages and sandboxed extension frames.
+Browser page search uses Chromium's native handling of frames. Use the Search
+page to find
 sessions by their content or title.
 
 Type to highlight matches. The bar shows the current match and total, or `0/0`
@@ -945,8 +946,9 @@ returns to where you last put it. A file that cannot be read is moved to
 `layout.json.bad` and the defaults apply.
 
 The file holds both panes' tabs, their order and active tabs, including inactive
-tabs. Built-in pages, individual Arc task tabs, Chat tabs with valid metadata and
-durable annex pages return after a restart in either pane. Help tabs are saved
+tabs. Built-in pages, individual Arc task tabs, Chat tabs with valid metadata,
+Usage, Workflow runs and durable extension pages return after a restart in
+either pane. Help tabs are saved
 after the host confirms the switch to the help agent. Browser, Subagents, `/btw`
 and generic page tabs are not saved. A restored dedicated page comes back showing
 its page's list; a dedicated note tab reopens its note. A version 1 layout retains
@@ -2428,11 +2430,12 @@ closing the sheet; closing restores the last saved theme. Reloading during a
 preview uses the saved theme.
 A saved built-in name that no longer exists falls back to Dark.
 The saved theme is applied before the stylesheet loads, so the first paint
-already uses it. Annex pages in the desktop, including Notes, Usage and
-Artifacts, follow the chosen or previewed theme and Appearance settings. Discover
+already uses it. Usage, Workflow runs and extension pages such as Notes and
+Artifacts follow the chosen or previewed theme and Appearance settings in the
+desktop. Discover
 also follows the chosen or previewed theme; the page receives the theme's
-colors and light or dark scheme in its frame URL. An annex page
-opened in a browser, or in an older desktop, also uses the system's scheme.
+colors and light or dark scheme in its frame URL. A page opened in a browser, or
+in an older desktop, also uses the system's scheme.
 
 Built-in theme data files live in `clients/ui/src/theme/themes/`, and
 `clients/ui/src/theme/registry.ts` lists their names, labels, descriptions and
@@ -3166,7 +3169,7 @@ and closes the copy.
 
 The Browser tests check that websites open in Browser and that Usage, Workflow runs
 and Artifacts open in app page panes. They exercise typed app-page addresses,
-annotation controls and blocked annex requests from Browser.
+annotation controls and blocked requests for Vera's pages from Browser.
 
 The artifact pane test opens the Artifacts page from its sidebar entry and checks
 it loads in the main area without a query, then checks its tile and launcher

@@ -62,7 +62,7 @@ func limaSet(c *Config, guestBin string, lends []Lend) string {
 	}
 	switch c.VMType {
 	case "vz":
-		// The guest cannot reach the Mac's loopback, where Annex listens.
+		// The guest cannot reach the Mac's loopback, where the page server listens.
 		sets = append(sets, `.mountType = "virtiofs"`, ".networkOpts.hostLoopback = false")
 	case "qemu":
 		sets = append(sets, `.mountType = "9p"`)

@@ -111,7 +111,7 @@ socketAndLoopbackTest("a ten-megabyte MCP result keeps host identity responsive"
         client?.close();
         if (pinger !== undefined && pinger.exitCode === null) pinger.kill();
         await pinger?.exited;
-        if (host?.annexPid !== undefined) pids.add(host.annexPid);
+        if (host?.pageServerPid !== undefined) pids.add(host.pageServerPid);
         await host?.close();
         stub.stop(true);
         for (const line of events()) if (line.startsWith("start ")) pids.add(Number(line.slice(6)));

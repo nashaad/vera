@@ -1,6 +1,6 @@
 // Right pane test for the desktop shell: tiles while there is no tab, the "+" launcher, duplicate tabs,
 // closing, a web address opening a Browser tab, the Browser limit, and the tab list surviving a relaunch.
-// Needs the built annex page: bun run pack:web. Run with: node clients/desktop/test/pane.e2e.mjs
+// Needs the built page files: bun run pack:web. Run with: node clients/desktop/test/pane.e2e.mjs
 // Set VERA_PANE_SHOTS to a folder to save screenshots of the tiles and the launcher there.
 
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 
 import { configureFauxHome, until } from "./faux-home.mjs";
-import { MODIFIER, press, startTrial, waitForAnnexPages } from "./trial.mjs";
+import { MODIFIER, press, startTrial, waitForServedPages } from "./trial.mjs";
 
 const provider = createServer((request, response) => {
     request.resume();
@@ -36,7 +36,7 @@ const containers = async () => (await tabs().evaluateAll((nodes) => nodes.map((n
 const tiles = () => page.locator("[data-pane-tile]");
 const options = () => page.locator("[data-pane-option]");
 const launcherInput = () => page.locator('[role="listbox"] input');
-// Extension pages that ask for a pane add kinds once the host's annex is read; this test is about Vera's own.
+// Extension pages that ask for a pane add kinds once the host's page server is read; this test is about Vera's own.
 const coreOnly = (ids) => ids.filter((id) => id.startsWith("core."));
 const optionIds = async () => coreOnly(await options().evaluateAll((nodes) => nodes.map((node) => node.dataset.paneOption)));
 
@@ -45,7 +45,7 @@ async function boot() {
     page = await app.firstWindow();
     await page.waitForSelector(".app[data-sessions]", { timeout: 45_000 });
     await trial.waitForHost();
-    await waitForAnnexPages(page, app);
+    await waitForServedPages(page, app);
 }
 
 async function shoot(name) {

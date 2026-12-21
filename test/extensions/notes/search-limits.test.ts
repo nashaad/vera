@@ -9,7 +9,7 @@ import { searchNotes } from "../../../extensions/notes/queries.ts";
 import { NotesStore } from "../../../extensions/notes/store.ts";
 import { NotesRefusal } from "../../../extensions/notes/store/refusal.ts";
 import type { JsonValue } from "../../../src/sdk/hooks.ts";
-import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 import type { VeraExtensionRequestHandler } from "../../../src/sdk/extensions.ts";
 
 const LIMIT = "Search is limited to 1,000 characters and 16 words.";
@@ -80,7 +80,7 @@ test("repeated terms are omitted from the SQLite expression", () => {
 test("list request bodies are bounded before forwarding and host refusals use 400", async () => {
     const root = mkdtempSync(join(tmpdir(), "notes-search-request-"));
     const handlers = new Map<string, VeraExtensionRequestHandler>();
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     let dispose: (() => void | Promise<void>) | undefined;
     let forwarded = 0;
     activate({ storage: { profile: root, machine: root }, onDispose: (callback: () => void | Promise<void>) => { dispose = callback; },
@@ -88,7 +88,7 @@ test("list request bodies are bounded before forwarding and host refusals use 40
         tools: { register: () => {} } } as never);
     const stop = activatePage({
         storage: { profile: root, machine: root },
-        route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+        route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler),
         host: { request: async (name: string, payload: JsonValue) => {
             forwarded++;
             return handlers.get(name)!(payload, { signal: AbortSignal.timeout(30_000), origin: { kind: "extension-page", extensionId: "vera.notes", pageId: "notes" } });

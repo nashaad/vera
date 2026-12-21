@@ -3,10 +3,10 @@ import { mkdtempSync, readFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { VeraAnnexPageApi, VeraAnnexRouteHandler } from "../../src/sdk/annex-pages.ts";
+import type { VeraPageApi, VeraPageRouteHandler } from "../../src/sdk/pages.ts";
 import type { VeraExtensionRequestHandler, VeraExtensionToolSpec } from "../../src/sdk/extensions.ts";
 import type { JsonValue } from "../../src/sdk/hooks.ts";
-import { markdownBlocks } from "../../src/annex/markdown-blocks.ts";
+import { markdownBlocks } from "../../src/page-server/markdown-blocks.ts";
 import { loadExtensionManifest } from "../../src/extensions/manifest.ts";
 import { activate } from "../../extensions/artifacts/extension.ts";
 import { activatePage, placeComments } from "../../extensions/artifacts/page-server.ts";
@@ -26,7 +26,7 @@ function artifactTools(profile: string, pageUrl: string | undefined) {
     activate({
         config: {},
         storage: { profile, machine: profile },
-        annex: { pageUrl: () => pageUrl },
+        pageUrl: () => pageUrl,
         tools: { register: (spec: VeraExtensionToolSpec) => tools.set(spec.name, spec) },
         requests: { handle: () => () => {} },
     } as never);
@@ -78,12 +78,12 @@ test("artifact tools write, edit, read, and close comments on a named artifact",
     expect(listComments(profile, raid)).toEqual([]);
 });
 
-test("artifact tools refuse bad names and missing sessions, and say when the annex is down", async () => {
+test("artifact tools refuse bad names and missing sessions, and say when the page server is down", async () => {
     const profile = mkdtempSync(join(tmpdir(), "artifact-tools-"));
     const run = artifactTools(profile, undefined);
     expect((await run("artifact_read", {}, null)).isError).toBe(true);
     expect((await run("artifact_write", { name: "../loot", markdown: "# x" })).isError).toBe(true);
-    expect((await run("artifact_write", { name: "plan", markdown: "# Plan" })).output).toContain("annex is not running");
+    expect((await run("artifact_write", { name: "plan", markdown: "# Plan" })).output).toContain("The Artifacts page is not available right now.");
 });
 
 test("artifacts from different sessions and names stay apart", () => {
@@ -116,20 +116,20 @@ test("the artifact list spans sessions, newest first, and reads only the page it
     expect(listArtifacts(profile, -3).artifacts).toHaveLength(1);
     expect(listArtifacts(mkdtempSync(join(tmpdir(), "artifact-none-")))).toEqual({ artifacts: [], total: 0 });
 
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     activatePage({
         extensionId: "vera.artifacts",
         pageId: "artifacts",
         storage: { profile, machine: profile },
         editors: { list: () => ({ pages: [], nextOffset: null }) },
-        route: (path: string, handler: VeraAnnexRouteHandler) => routes.set(path, handler),
+        route: (path: string, handler: VeraPageRouteHandler) => routes.set(path, handler),
         markdownBlocks,
         host: {
             request: async () => "queued",
             call: async () => { throw new Error("Unexpected extension call"); },
         },
-    } as VeraAnnexPageApi);
-    const url = new URL("http://annex/api/artifacts?limit=3");
+    } as VeraPageApi);
+    const url = new URL("http://page-server/api/artifacts?limit=3");
     const body = await (await routes.get("artifacts")!(new Request(url.href), url)).json() as Record<string, any>;
     expect(body.artifacts).toHaveLength(3);
     expect(body).toMatchObject({ total: 5, limit: 200 });
@@ -216,7 +216,7 @@ test("send-comment hands the session the comment and where it was left", async (
     activate({
         config: {},
         storage: { profile, machine: profile },
-        annex: { pageUrl: () => undefined },
+        pageUrl: () => undefined,
         tools: { register: () => () => {} },
         requests: { handle: (name: string, handler: VeraExtensionRequestHandler) => handlers.set(name, handler) },
         sessions: {
@@ -247,7 +247,7 @@ test("send-comment hands the session the comment and where it was left", async (
 
 test("a comment posted with send is saved first, then marked sent only when queued", async () => {
     const profile = mkdtempSync(join(tmpdir(), "artifact-page-"));
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     let answer: () => Promise<JsonValue> = async () => "queued";
     const asked: JsonValue[] = [];
     activatePage({
@@ -255,7 +255,7 @@ test("a comment posted with send is saved first, then marked sent only when queu
         pageId: "artifacts",
         storage: { profile, machine: profile },
         editors: { list: () => ({ pages: [], nextOffset: null }) },
-        route: (path: string, handler: VeraAnnexRouteHandler) => routes.set(path, handler),
+        route: (path: string, handler: VeraPageRouteHandler) => routes.set(path, handler),
         markdownBlocks,
         host: {
             request: async (name: string, payload?: JsonValue) => {
@@ -264,10 +264,10 @@ test("a comment posted with send is saved first, then marked sent only when queu
             },
             call: async () => { throw new Error("Unexpected extension call"); },
         },
-    } as VeraAnnexPageApi);
+    } as VeraPageApi);
     writeArtifact(profile, { sessionId: "s1", name: "raid" }, "# Raid\n\n- Dig");
     const post = async (body: Record<string, unknown>) => {
-        const url = new URL("http://annex/api/comments");
+        const url = new URL("http://page-server/api/comments");
         const request = new Request(url.href, { method: "POST", body: JSON.stringify(body) });
         return await (await routes.get("comments")!(request, url)).json() as Record<string, any>;
     };
@@ -323,7 +323,7 @@ test("artifact_read declares extension.storage.read; the tools that write declar
     activate({
         config: {},
         storage: { profile: "/tmp", machine: "/tmp" },
-        annex: { pageUrl: () => undefined },
+        pageUrl: () => undefined,
         tools: { register: (spec: VeraExtensionToolSpec) => operations.set(spec.name, spec.permissionOperation) },
         requests: { handle: () => () => {} },
     } as never);
@@ -335,7 +335,7 @@ test("artifact_read declares extension.storage.read; the tools that write declar
     });
 });
 
-test("@core the Artifacts page has its own pane and stays a page of the annex", () => {
+test("@core the Artifacts page has its own pane and stays a page of the page server", () => {
     const { manifest } = loadExtensionManifest(join(import.meta.dir, "../../extensions/artifacts"));
     expect(manifest.contributes.pages).toEqual([
         { id: "artifacts", label: "Artifacts", server: "page-server.ts", browser: "page.ts", pane: true },
@@ -378,21 +378,21 @@ test("the card's title is the title the page lists", async () => {
 test("@core writing and editing an artifact asks the host to show nothing", async () => {
     const profile = mkdtempSync(join(tmpdir(), "artifact-quiet-"));
     const tools = new Map<string, VeraExtensionToolSpec>();
-    // The annex offers its page address and nothing else, so any other call throws.
-    const annex = new Proxy({ pageUrl: () => "http://127.0.0.1:9/x/vera.artifacts/artifacts" }, {
-        get: (target, key) => {
-            if (key === "pageUrl") return target.pageUrl;
-            throw new Error(`The artifacts extension reached for annex.${String(key)}.`);
-        },
-    });
-    activate({
+    // Anything but these members throws, such as a call that would open a page.
+    const api = {
         config: {},
         storage: { profile, machine: profile },
-        annex,
+        pageUrl: () => "http://127.0.0.1:9/x/vera.artifacts/artifacts",
         tools: { register: (spec: VeraExtensionToolSpec) => tools.set(spec.name, spec) },
         requests: { handle: () => () => {} },
         sessions: { send: async () => { throw new Error("The artifacts extension sent to a session."); } },
-    } as never);
+    };
+    activate(new Proxy(api, {
+        get: (target, key) => {
+            if (Object.hasOwn(target, key)) return Reflect.get(target, key);
+            throw new Error(`The artifacts extension reached for ${String(key)}.`);
+        },
+    }) as never);
     const run = async (name: string, input: Record<string, unknown>) => await tools.get(name)!.run({
         input,
         workspace: "/tmp",
@@ -403,9 +403,9 @@ test("@core writing and editing an artifact asks the host to show nothing", asyn
     expect((await run("artifact_edit", { name: "raid", old_string: "Dig", new_string: "Dig deep" })).isError).toBeUndefined();
 });
 
-test("an artifact notice has no link while the annex is down, and a failed write has no notice", async () => {
+test("an artifact notice has no link while the page server is down, and a failed write has no notice", async () => {
     const down = await artifactTools(mkdtempSync(join(tmpdir(), "artifact-down-")), undefined)("artifact_write", { name: "raid", markdown: "# Raid" });
-    expect(down.output).toContain("annex is not running");
+    expect(down.output).toContain("The Artifacts page is not available right now.");
     expect(down.presentation).toMatchObject({ kind: "tool_notice" });
     expect(JSON.stringify(down.presentation)).not.toContain("link");
     const empty = await artifactTools(mkdtempSync(join(tmpdir(), "artifact-empty-")), PAGE)("artifact_write", { name: "raid", markdown: "  " });

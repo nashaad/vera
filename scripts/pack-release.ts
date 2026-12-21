@@ -33,7 +33,7 @@ import {
     RELEASE_HOST_NAME,
     defaultInstallPrefix,
     launcherPath,
-    packedAnnexRoot,
+    packedPageServerRoot,
     packedReleaseRoot,
     releaseDirectory,
     releaseManifestPath,
@@ -46,7 +46,7 @@ import {
     type ReleaseManifest,
 } from "../src/release/manifest.ts";
 import { readStampedRelease } from "../src/release/stamp.ts";
-import { digestPackedAnnex } from "../src/release/verify.ts";
+import { digestPackedPageServer } from "../src/release/verify.ts";
 import {
     CHECKOUT_PACK_WRAPPER_NAMES,
     releaseSourceEntries,
@@ -93,7 +93,7 @@ export async function packRelease(
         onlyNamed: basename(target),
     });
     let packed = false;
-    // The annex is rebuilt in the empty staging tree every run, so force skips nothing.
+    // The page server is rebuilt in the empty staging tree every run, so force skips nothing.
     const manifest = await buildThenSwap(target, async (staging) => {
         const staged = await stageRelease(staging, options);
         await stampRelease(staging, staged.manifest);
@@ -162,7 +162,7 @@ function checkedOutputTarget(requested: string, options: PackReleaseOptions): st
 // An unstamped directory holding only these is pack:web output or a pack that died before its
 // stamp. The stamp's own name is left out: a manifest.json that names no build is not a pack's.
 function packWritesName(name: string): boolean {
-    return name === basename(packedAnnexRoot(""))
+    return name === basename(packedPageServerRoot(""))
         || CHECKOUT_PACK_WRAPPER_NAMES.includes(name);
 }
 
@@ -205,9 +205,9 @@ async function stageRelease(
     options: PackReleaseOptions,
 ): Promise<{ readonly manifest: ReleaseManifest; readonly packed: boolean }> {
     const cwd = options.cwd ?? REPO_ROOT;
-    const annexRoot = packedAnnexRoot(target);
+    const pageServerRoot = packedPageServerRoot(target);
     const identity = releaseSourceIdentity(cwd);
-    const packed = await packWebAssets(annexRoot, {
+    const packed = await packWebAssets(pageServerRoot, {
         cwd,
         force: options.force,
         ...(options.sourceRoot === undefined ? {} : { sourceRoot: options.sourceRoot }),
@@ -221,7 +221,7 @@ async function stageRelease(
         relaunch_record_version: 1,
         platform: options.platform ?? process.platform,
         arch: options.arch ?? process.arch,
-        asset_digest: digestPackedAnnex(annexRoot),
+        asset_digest: digestPackedPageServer(pageServerRoot),
         built_at: (options.now ?? (() => new Date()))().toISOString(),
         artifacts: [...RELEASE_ARTIFACT_NAMES],
     };
@@ -322,7 +322,7 @@ export async function packRunnableRelease(
         const staged = await stageRelease(staging, {
             cwd,
             force: options.force ?? true,
-            sourceRoot: join(sourceRoot, "clients", "annex"),
+            sourceRoot: join(sourceRoot, "clients", "page-server"),
             ...(options.platform === undefined ? {} : { platform: options.platform }),
             ...(options.arch === undefined ? {} : { arch: options.arch }),
         });

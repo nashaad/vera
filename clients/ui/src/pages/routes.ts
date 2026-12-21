@@ -37,7 +37,7 @@ export function sessionPlace(workspace: string, chat: boolean): Pick<SessionRout
 // A page an extension declared with its own pane.
 export interface ExtensionRoute {
     readonly kind: "extension";
-    // The page's annex path, such as /x/<extension>/<page>.
+    // The page's page server path, such as /x/<extension>/<page>.
     readonly path: string;
     // The page's label, which the header shows.
     readonly title: string;

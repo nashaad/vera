@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { pageAt } from "../browser/address.ts";
 import { BROWSER_CONTAINER, openAddressInTab } from "../browser/open.ts";
-import { openAnnexAddress } from "../browser/annex-address.ts";
+import { openPageServerAddress } from "../browser/page-server-address.ts";
 import { useRecents, type RecentPage } from "../browser/recents.ts";
 import { typedAddress } from "../browser/url.ts";
 import type { ContentAreaId } from "../layout/model.ts";
@@ -20,7 +20,7 @@ import { moveRecentSelection, recentKey, selectedRecent } from "./pane-search.ts
 export function PaneTiles({ area = "rightPane", platform: suppliedPlatform }: { readonly area?: ContentAreaId; readonly platform?: string }) {
     const workbench = useWorkbench();
     const { layout, run, dispatch } = workbench;
-    const { annex } = usePageLinks();
+    const { pageServer } = usePageLinks();
     const recents = useRecents();
     const flags = useDesktopFlags();
     const [query, setQuery] = useState("");
@@ -29,10 +29,10 @@ export function PaneTiles({ area = "rightPane", platform: suppliedPlatform }: { 
     const platform = suppliedPlatform ?? window.veraDesktop?.platform ?? "";
     const needle = query.trim().toLowerCase();
     const matches = recents.filter((item) => (item.title.toLowerCase().includes(needle) || item.target.toLowerCase().includes(needle))
-        && (item.kind === "browser" ? canOpenTab(layout, BROWSER_CONTAINER, area) : pageAt(item.target, annex?.pages ?? []) !== undefined));
+        && (item.kind === "browser" ? canOpenTab(layout, BROWSER_CONTAINER, area) : pageAt(item.target, pageServer?.pages ?? []) !== undefined));
     const address = canOpenTab(layout, BROWSER_CONTAINER, area) ? typedAddress(query) : undefined;
     const pick = (item: RecentPage): void => {
-        if (openAnnexAddress(workbench, annex, item.target, area)) return;
+        if (openPageServerAddress(workbench, pageServer, item.target, area)) return;
         if (item.kind === "browser") void openAddressInTab(dispatch, item.target, area);
     };
     const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -49,7 +49,7 @@ export function PaneTiles({ area = "rightPane", platform: suppliedPlatform }: { 
             if (item !== undefined) { event.preventDefault(); pick(item); }
             else if (address !== undefined) {
                 event.preventDefault();
-                if (!openAnnexAddress(workbench, annex, query, area)) void openAddressInTab(dispatch, address, area);
+                if (!openPageServerAddress(workbench, pageServer, query, area)) void openAddressInTab(dispatch, address, area);
             }
         }
     };

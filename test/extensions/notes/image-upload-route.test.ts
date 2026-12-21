@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { NotesApi } from "../../../extensions/notes/browser/api.ts";
 import { openNotes } from "../../../extensions/notes/runtime.ts";
 import { activatePage } from "../../../extensions/notes/page-server.ts";
-import type { VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 import { LEGACY_PNG } from "./legacy-images.ts";
 import { fakeNotesHost } from "./notes-process-fake.ts";
 
@@ -13,7 +13,7 @@ const pageContext = { signal: AbortSignal.timeout(30_000), origin: { kind: "exte
 
 test("Notes HTTP upload stores a picked image and serves it back", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-notes-upload-http-"));
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+    const routes = new Map<string, VeraPageRouteHandler>();
     let stopRuntime: (() => void) | undefined;
     let stopHost: (() => void) | undefined;
     let stopPage: (() => Promise<void>) | undefined;
@@ -23,7 +23,7 @@ test("Notes HTTP upload stores a picked image and serves it back", async () => {
         stopRuntime = () => runtime.dispose();
         const host = fakeNotesHost((name, payload, _signal, context) => runtime.handle(name as Parameters<typeof runtime.handle>[0], payload, context));
         stopHost = () => host.dispose();
-        stopPage = activatePage({ storage: { profile: root, machine: root }, route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+        stopPage = activatePage({ storage: { profile: root, machine: root }, route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler),
             host } as never);
         const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
             const url = new URL(request.url);

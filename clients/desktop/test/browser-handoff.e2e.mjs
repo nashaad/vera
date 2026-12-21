@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
-import { MODIFIER, press, startTrial, waitForAnnexPages } from "./trial.mjs";
+import { MODIFIER, press, startTrial, waitForServedPages } from "./trial.mjs";
 
 const results = [];
 let call = 0;
@@ -49,8 +49,8 @@ try {
     const page = await app.firstWindow();
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: 45_000 });
     await trial.waitForHost();
-    await until("annex page list", async () => (await page.evaluate(() => window.veraDesktop.readAnnexPages())).ok);
-    await waitForAnnexPages(page, app);
+    await until("page server page list", async () => (await page.evaluate(() => window.veraDesktop.readServedPages())).ok);
+    await waitForServedPages(page, app);
     await press(app, "K", [MODIFIER]);
     await page.locator('input[aria-label="Command palette"]').fill("Open a web page");
     await page.locator('[data-command="page.openBrowser"]').click();

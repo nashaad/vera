@@ -1,4 +1,4 @@
-import { NOTE_LIMIT } from "../../../../src/annex/note-limit.ts";
+import { NOTE_LIMIT } from "../../../../src/page-server/note-limit.ts";
 
 // The desktop keeps this in its own file under the home.
 export const ARC_HOME_SECTIONS = ["warnings", "dependencies", "suggested", "priorities"] as const;

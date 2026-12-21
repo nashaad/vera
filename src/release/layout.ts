@@ -24,7 +24,7 @@ export const RELEASE_CLI_NAME = "vera";
 export const RELEASE_HOST_NAME = "host";
 export const RELEASE_WORKER_NAME = "worker";
 export const RELEASE_SESSION_WORKER_NAME = "session-worker";
-export const RELEASE_ANNEX_NAME = "vera-annex";
+export const RELEASE_PAGE_SERVER_NAME = "vera-page-server";
 export const RELEASE_SUPERVISOR_NAME = "vera-supervisor";
 
 export function defaultInstallPrefix(home = userHome()): string {
@@ -169,7 +169,7 @@ export function packedReleaseRoot(prefix = defaultInstallPrefix()): string {
     return currentSymlinkPath(prefix);
 }
 
-export function packedAnnexRoot(releaseRoot = thisProcessReleaseRoot()): string {
+export function packedPageServerRoot(releaseRoot = thisProcessReleaseRoot()): string {
     return join(releaseRoot, "annex");
 }
 

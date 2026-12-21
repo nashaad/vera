@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { isAnnexPath, pageAt, resolveAddress } from "../../clients/ui/src/browser/address.ts";
-import type { AnnexPage } from "../../clients/ui/src/protocol/bridge.ts";
+import { isPageServerPath, pageAt, resolveAddress } from "../../clients/ui/src/browser/address.ts";
+import type { ServedPage } from "../../clients/ui/src/protocol/bridge.ts";
 
 const BASE = "http://127.0.0.1:8372/";
-const PAGES: readonly AnnexPage[] = [
+const PAGES: readonly ServedPage[] = [
     { label: "Usage", path: "/usage" },
     { label: "Runs", path: "/runs" },
     { label: "Ledger", path: "/x/budget/ledger", extensionId: "vera.budget" },
 ];
 
 describe("the address bar", () => {
-    test("@core an annex address or path retains the page, query and fragment", () => {
+    test("@core a page server address or path retains the page, query and fragment", () => {
         expect(resolveAddress("127.0.0.1:8372/usage?days=7#top", BASE)).toBe("/usage?days=7#top");
         expect(resolveAddress("http://localhost:8372/runs?session=abc", BASE)).toBe("/runs?session=abc");
         expect(resolveAddress("http://[::1]:8372/usage", BASE)).toBe("/usage");
@@ -30,7 +30,7 @@ describe("the address bar", () => {
         expect(resolveAddress("http://localhost:9999/usage", BASE)).toBe("http://localhost:9999/usage");
         expect(resolveAddress("https://localhost:8372/usage", BASE)).toBe("https://localhost:8372/usage");
         expect(resolveAddress("usage", undefined)).toBe("usage");
-        expect(isAnnexPath("//example.com")).toBe(false);
+        expect(isPageServerPath("//example.com")).toBe(false);
     });
 
     test("@core a path belongs to a listed page only when it names that page", () => {

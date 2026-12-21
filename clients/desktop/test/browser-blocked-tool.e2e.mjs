@@ -1,12 +1,12 @@
 import { createServer } from "node:http";
 
-import { BLOCKED_ANNEX_OPEN_ERROR } from "../src/browser/origin-guard.ts";
+import { BLOCKED_PAGE_SERVER_OPEN_ERROR } from "../src/browser/origin-guard.ts";
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
 import { MODIFIER, press, startTrial } from "./trial.mjs";
 
 const prompt = "Check the Browser guard";
 const seen = [];
-let annexUrl;
+let pageServerUrl;
 let redirectUrl;
 const provider = createServer((request, response) => {
     if (request.method === "GET") {
@@ -29,7 +29,7 @@ const provider = createServer((request, response) => {
             : JSON.stringify(message.content).includes(prompt)));
         const results = start < 0 ? [] : messages.slice(start + 1).filter((message) => message.role === "tool");
         if (start >= 0) seen.splice(0, seen.length, ...results.map((result) => String(result.content)));
-        const inputs = [{ action: "read" }, { action: "open", url: annexUrl }, { action: "open", url: redirectUrl }];
+        const inputs = [{ action: "read" }, { action: "open", url: pageServerUrl }, { action: "open", url: redirectUrl }];
         const input = start === -1 ? undefined : inputs[results.length];
         response.writeHead(200, { "content-type": "text/event-stream" });
         if (input === undefined) response.write(streamChunk(body.model, { role: "assistant", content: start < 0 ? "Ready." : "Browser guard check complete." }, "stop"));
@@ -38,7 +38,7 @@ const provider = createServer((request, response) => {
     });
 });
 const site = createServer((_request, response) => {
-    response.writeHead(302, { location: annexUrl });
+    response.writeHead(302, { location: pageServerUrl });
     response.end();
 });
 const trial = startTrial();
@@ -58,8 +58,8 @@ try {
     await page.locator('[data-command="page.usage"]').click();
     const frame = page.locator('.live-content-layer [data-placement="rightPane"] iframe[title="Usage"]');
     await frame.waitFor();
-    annexUrl = await frame.getAttribute("src");
-    if (annexUrl === null) throw new Error("Usage has no annex URL.");
+    pageServerUrl = await frame.getAttribute("src");
+    if (pageServerUrl === null) throw new Error("Usage has no page server URL.");
     redirectUrl = `http://127.0.0.1:${site.address().port}/redirect`;
     await press(app, "K", [MODIFIER]);
     await palette.fill("Open a web page");
@@ -81,8 +81,8 @@ try {
     await approval.waitFor({ state: "detached", timeout: 15_000 });
     await page.getByText("Browser guard check complete.").waitFor({ timeout: 45_000 });
     if (!seen[0]?.startsWith("No web page is open")) throw new Error(`The Usage page was exposed as a web page: ${JSON.stringify(seen)}`);
-    if (!seen[1]?.includes(BLOCKED_ANNEX_OPEN_ERROR) || !seen[2]?.includes(BLOCKED_ANNEX_OPEN_ERROR)) {
-        throw new Error(`Direct and redirected annex opens did not return the guard error: ${JSON.stringify(seen)}`);
+    if (!seen[1]?.includes(BLOCKED_PAGE_SERVER_OPEN_ERROR) || !seen[2]?.includes(BLOCKED_PAGE_SERVER_OPEN_ERROR)) {
+        throw new Error(`Direct and redirected page server opens did not return the guard error: ${JSON.stringify(seen)}`);
     }
     console.log("browser blocked tool e2e passed");
 } catch (error) {

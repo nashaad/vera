@@ -4,15 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { activatePage } from "../../../extensions/notes/page-server.ts";
-import type { VeraAnnexEditorPageListOptions, VeraAnnexRouteHandler } from "../../../src/sdk/annex-pages.ts";
+import type { VeraEditorPageListOptions, VeraPageRouteHandler } from "../../../src/sdk/pages.ts";
 
-function pageRoutes(profile: string): Map<string, VeraAnnexRouteHandler> {
-    const routes = new Map<string, VeraAnnexRouteHandler>();
+function pageRoutes(profile: string): Map<string, VeraPageRouteHandler> {
+    const routes = new Map<string, VeraPageRouteHandler>();
     activatePage({
-        route: (name: string, handler: VeraAnnexRouteHandler) => routes.set(name, handler),
+        route: (name: string, handler: VeraPageRouteHandler) => routes.set(name, handler),
         storage: { profile, machine: profile },
         editors: {
-            list: ({ offset = 0, limit = 50 }: VeraAnnexEditorPageListOptions) => {
+            list: ({ offset = 0, limit = 50 }: VeraEditorPageListOptions) => {
                 if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
                     throw new RangeError("Invalid editor page offset or limit");
                 }
@@ -23,7 +23,7 @@ function pageRoutes(profile: string): Map<string, VeraAnnexRouteHandler> {
     return routes;
 }
 
-async function request(routes: Map<string, VeraAnnexRouteHandler>, path: string, init?: RequestInit): Promise<Response> {
+async function request(routes: Map<string, VeraPageRouteHandler>, path: string, init?: RequestInit): Promise<Response> {
     const url = new URL(`http://localhost/${path}`);
     return routes.get(url.pathname.slice(1))!(new Request(url.toString(), init), url);
 }

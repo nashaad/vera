@@ -8,10 +8,10 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import {
-    RELEASE_ANNEX_NAME,
+    RELEASE_PAGE_SERVER_NAME,
     RELEASE_CLI_NAME,
     RELEASE_HOST_NAME,
     RELEASE_SESSION_WORKER_NAME,
@@ -25,33 +25,50 @@ import {
     VERA_PRODUCT_VERSION,
     serializeReleaseManifest,
 } from "../../src/release/manifest.ts";
-import { ARC_RUNTIME_FILES, digestPackedAnnex, verifyArcRuntime, verifyPackedRelease } from "../../src/release/verify.ts";
+import { ARC_RUNTIME_FILES, digestPackedPageServer, verifyArcRuntime, verifyPackedRelease } from "../../src/release/verify.ts";
+import { OLD_PAGE_SERVER_ENTRY, OLD_PAGE_SERVER_WRAPPER } from "../../src/page-server/older-releases.ts";
 
-function writeAnnex(releaseRoot: string, buildId: string): void {
-    const annex = join(releaseRoot, "annex");
-    mkdirSync(annex, { recursive: true });
-    writeFileSync(join(annex, "index.html"), "<html></html>\n");
-    writeFileSync(join(annex, "main.js"), "console.log(1);\n");
-    writeFileSync(join(annex, "styles.css"), "body{}\n");
-    writeFileSync(join(annex, "build-id"), `${buildId}\n`);
+type Layout = "new" | "old";
+
+const BUNDLED_FILES = [
+    "clients/cli/main.js",
+    "clients/host/main.js",
+    "clients/host/session-worker.js",
+    "src/host/session-import-child.js",
+    "src/model/model-details-worker.js",
+    "src/host/worker/adapter.js",
+    "src/host/worker/entry.js",
+    "src/host/worker-supervisor.js",
+    "tree-sitter.wasm",
+];
+
+function writePageServer(releaseRoot: string, buildId: string): void {
+    const pageServer = join(releaseRoot, "annex");
+    mkdirSync(pageServer, { recursive: true });
+    writeFileSync(join(pageServer, "index.html"), "<html></html>\n");
+    writeFileSync(join(pageServer, "main.js"), "console.log(1);\n");
+    writeFileSync(join(pageServer, "styles.css"), "body{}\n");
+    writeFileSync(join(pageServer, "build-id"), `${buildId}\n`);
 }
 
-function writeWrappers(releaseRoot: string): void {
-    for (const name of [
+function writeWrappers(releaseRoot: string, layout: Layout = "new"): void {
+    const names = [
         RELEASE_CLI_NAME,
         RELEASE_HOST_NAME,
         RELEASE_WORKER_NAME,
         RELEASE_SESSION_WORKER_NAME,
-        RELEASE_ANNEX_NAME,
         RELEASE_SUPERVISOR_NAME,
-    ]) {
+        OLD_PAGE_SERVER_WRAPPER,
+        ...(layout === "new" ? [RELEASE_PAGE_SERVER_NAME] : []),
+    ];
+    for (const name of names) {
         const path = join(releaseRoot, name);
         writeFileSync(path, "#!/bin/sh\nexit 0\n", { encoding: "utf8", mode: 0o755 });
         chmodSync(path, 0o755);
     }
 }
 
-function writeRuntime(releaseRoot: string): void {
+function writeRuntime(releaseRoot: string, layout: Layout = "new"): void {
     for (const entry of [
         "clients",
         "config",
@@ -64,11 +81,15 @@ function writeRuntime(releaseRoot: string): void {
     }
     mkdirSync(join(releaseRoot, "clients", "cli"), { recursive: true });
     mkdirSync(join(releaseRoot, "clients", "host"), { recursive: true });
-    mkdirSync(join(releaseRoot, "src", "annex"), { recursive: true });
     writeFileSync(join(releaseRoot, "clients", "cli", "main.ts"), "export {}\n");
     writeFileSync(join(releaseRoot, "clients", "host", "main.ts"), "export {}\n");
     writeFileSync(join(releaseRoot, "clients", "host", "session-worker.ts"), "export {}\n");
-    writeFileSync(join(releaseRoot, "src", "annex", "main.ts"), "export {}\n");
+    mkdirSync(join(releaseRoot, "src", "annex"), { recursive: true });
+    writeFileSync(join(releaseRoot, OLD_PAGE_SERVER_ENTRY), "export {}\n");
+    if (layout === "new") {
+        mkdirSync(join(releaseRoot, "src", "page-server"), { recursive: true });
+        writeFileSync(join(releaseRoot, "src", "page-server", "main.ts"), "export {}\n");
+    }
     writeFileSync(join(releaseRoot, "docs", "index.md"), "# Vera manual\n");
     writeFileSync(join(releaseRoot, "index.ts"), "export {}\n");
     writeFileSync(join(releaseRoot, "package.json"), "{}\n");
@@ -98,13 +119,13 @@ function writeManifest(releaseRoot: string, buildId: string, digest: string): vo
     }));
 }
 
-function writeCompleteRelease(prefix: string, buildId: string): string {
+function writeCompleteRelease(prefix: string, buildId: string, layout: Layout = "new"): string {
     const root = releaseDirectory(buildId, prefix);
     mkdirSync(root, { recursive: true });
-    writeAnnex(root, buildId);
-    writeWrappers(root);
-    writeRuntime(root);
-    writeManifest(root, buildId, digestPackedAnnex(join(root, "annex")));
+    writePageServer(root, buildId);
+    writeWrappers(root, layout);
+    writeRuntime(root, layout);
+    writeManifest(root, buildId, digestPackedPageServer(join(root, "annex")));
     return root;
 }
 
@@ -228,8 +249,8 @@ test("@core installed verification keeps Arc inside the release through parent l
     }
 });
 
-test("verifyPackedRelease refuses a missing annex asset", () => {
-    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-annex-"));
+test("verifyPackedRelease refuses a missing page server asset", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-page-server-"));
     try {
         const root = writeCompleteRelease(prefix, "vera-missing");
         rmSync(join(root, "annex", "main.js"));
@@ -283,6 +304,24 @@ test("a bundled release must include its bundled entry points", () => {
     }
 });
 
+test("a bundled release must include the page server entry of its own layout", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-bundle-layout-"));
+    try {
+        for (const [layout, entry] of [["new", "src/page-server/main.js"], ["old", "src/annex/main.js"]] as const) {
+            const root = writeCompleteRelease(prefix, `vera-bundle-${layout}`, layout);
+            for (const file of [...BUNDLED_FILES, entry]) {
+                mkdirSync(dirname(join(root, "bundle", file)), { recursive: true });
+                writeFileSync(join(root, "bundle", file), "");
+            }
+            expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+            rmSync(join(root, "bundle", entry));
+            expect(() => verifyPackedRelease(root, prefix)).toThrow(`missing bundle/${entry}`);
+        }
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
 
 test("an executable release must include its executable", () => {
     const prefix = mkdtempSync(join(tmpdir(), "vera-verify-binary-"));
@@ -296,6 +335,70 @@ test("an executable release must include its executable", () => {
         expect(() => verifyPackedRelease(root, prefix)).toThrow(/missing executable vera-arc/);
         writeFileSync(join(root, "vera-arc"), "binary", { mode: 0o755 });
         expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("@core verifyPackedRelease accepts the page server layout with both stand-ins", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-stand-in-"));
+    try {
+        const root = writeCompleteRelease(prefix, "vera-stand-in");
+        expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("@core verifyPackedRelease rejects a page server layout missing the vera-annex stand-in", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-no-wrapper-"));
+    try {
+        const root = writeCompleteRelease(prefix, "vera-no-wrapper");
+        rmSync(join(root, OLD_PAGE_SERVER_WRAPPER));
+        expect(() => verifyPackedRelease(root, prefix)).toThrow(/vera-annex/);
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("@core verifyPackedRelease rejects a page server layout missing the src/annex/main.ts stand-in", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-no-entry-"));
+    try {
+        const root = writeCompleteRelease(prefix, "vera-no-entry");
+        rmSync(join(root, OLD_PAGE_SERVER_ENTRY));
+        expect(() => verifyPackedRelease(root, prefix)).toThrow(/src\/annex\/main\.ts/);
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("@core verifyPackedRelease accepts a release in the layout up to 0.1.0-alpha.4", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-old-"));
+    try {
+        const root = writeCompleteRelease(prefix, "vera-old", "old");
+        expect(() => verifyPackedRelease(root, prefix)).not.toThrow();
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("verifyPackedRelease rejects an old-layout release without vera-annex", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-old-no-wrapper-"));
+    try {
+        const root = writeCompleteRelease(prefix, "vera-old-no-wrapper", "old");
+        rmSync(join(root, OLD_PAGE_SERVER_WRAPPER));
+        expect(() => verifyPackedRelease(root, prefix)).toThrow(/vera-annex/);
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("verifyPackedRelease rejects an old-layout release without src/annex/main.ts", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-verify-old-no-entry-"));
+    try {
+        const root = writeCompleteRelease(prefix, "vera-old-no-entry", "old");
+        rmSync(join(root, OLD_PAGE_SERVER_ENTRY));
+        expect(() => verifyPackedRelease(root, prefix)).toThrow(/src\/annex\/main\.ts/);
     } finally {
         rmSync(prefix, { recursive: true, force: true });
     }

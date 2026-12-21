@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configureFauxHome, streamChunk, until } from "./faux-home.mjs";
-import { MODIFIER, press, startTrial, waitForAnnexPages } from "./trial.mjs";
+import { MODIFIER, press, startTrial, waitForServedPages } from "./trial.mjs";
 
 const seen = [];
 let calls = 0;
@@ -77,7 +77,7 @@ try {
     page = await app.firstWindow();
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: 45_000 });
     await trial.waitForHost();
-    await waitForAnnexPages(page, app);
+    await waitForServedPages(page, app);
     await press(app, "K", [MODIFIER]);
     await page.locator('input[aria-label="Command palette"]').fill("Open a web page");
     await page.locator('[data-command="page.openBrowser"]').click();
@@ -184,7 +184,7 @@ try {
     page = await app.firstWindow();
     await page.waitForSelector('.app[data-sessions]', { timeout: 45_000 });
     await trial.waitForHost();
-    await waitForAnnexPages(page, app);
+    await waitForServedPages(page, app);
     await press(app, "K", [MODIFIER]);
     await page.locator('input[aria-label="Command palette"]').fill("Open a web page");
     await page.locator('[data-command="page.openBrowser"]').click();

@@ -1,7 +1,7 @@
 # vera.artifacts
 
 An included extension that gives agents markdown artifacts you can comment on.
-It adds four tools and an Artifacts page in the annex.
+It adds four tools and an Artifacts page.
 
 - `artifact_write` creates or replaces an artifact by name.
 - `artifact_edit` replaces one exact passage.
@@ -24,7 +24,7 @@ use them; the plan example writes its plan as an artifact named `plan`.
 
 ## The Artifacts page
 
-Open the annex and pick Artifacts from the page menu. The list shows every
+Run `/usage` and pick Artifacts from the `≡` menu. The list shows every
 artifact, newest first, in a group for each session. It shows 50 and offers
 Show more up to 200. An artifact page shows the markdown with comments in the
 right margin.

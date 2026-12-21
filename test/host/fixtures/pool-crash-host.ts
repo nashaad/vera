@@ -13,7 +13,7 @@ const host = await startResidentHost({
 });
 const worker = await requestHostIdentity(inProcessWorkerSocket(home));
 await writeFile(join(home, "ready.json"), JSON.stringify({
-    pid: process.pid, workerPid: worker?.pid, annexPid: host.annexPid, socket: host.server.socketPath,
+    pid: process.pid, workerPid: worker?.pid, pageServerPid: host.pageServerPid, socket: host.server.socketPath,
 }));
 const stopped = Promise.withResolvers<void>();
 process.once("SIGTERM", () => stopped.resolve());

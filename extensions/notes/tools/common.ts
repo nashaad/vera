@@ -72,7 +72,7 @@ export function notice(
     vera: VeraExtensionApi,
     note: { readonly id: string; readonly title: string },
 ): NonNullable<VeraExtensionToolResult["presentation"]> {
-    const url = vera.annex.pageUrl("notes");
+    const url = vera.pageUrl("notes");
     if (url === undefined) return { kind: "tool_notice", text: "The Notes page is unavailable." };
     const title = (note.title.trim() || "Untitled note").slice(0, 120);
     return {

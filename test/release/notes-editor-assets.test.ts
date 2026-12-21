@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { packRunnableRelease } from "../../scripts/pack-release.ts";
-import { startAnnexServer } from "../../src/annex/server.ts";
-import { packedAnnexRoot } from "../../src/release/layout.ts";
+import { startPageServer } from "../../src/page-server/server.ts";
+import { packedPageServerRoot } from "../../src/release/layout.ts";
 
 const root = resolve(import.meta.dir, "../..");
 
@@ -39,8 +39,8 @@ test("packed Notes page servers build and serve the Notes bundle", async () => {
     const scratch = mkdtempSync(join(tmpdir(), "notes-packed-servers-"));
     try {
         const { releaseRoot } = await packRunnableRelease({ prefix: scratch, cwd: root, sourceRoot: root });
-        const server = await startAnnexServer({
-            webRoot: packedAnnexRoot(releaseRoot),
+        const server = await startPageServer({
+            webRoot: packedPageServerRoot(releaseRoot),
             sessionDirectory: join(scratch, "sessions"),
             extensionDirectories: [join(releaseRoot, "extensions/notes")],
         });

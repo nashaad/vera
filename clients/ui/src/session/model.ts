@@ -40,7 +40,7 @@ export interface ChecklistPresentation {
     readonly checklist: Checklist;
 }
 
-// Where a notice sends the reader: an annex page and the query it opens on, never an address.
+// Where a notice sends the reader: a Page server page and the query it opens on, never an address.
 export interface NoticeLink {
     readonly title: string;
     readonly page: string;

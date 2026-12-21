@@ -68,8 +68,8 @@ socketAndLoopbackTest("a host-owned turn does not start another MCP server", asy
             },
         });
         pids.add((await requestHostIdentity(join(home, "runtime", "w0.sock")))!.pid);
-        expect(host.annexPid).toBeDefined();
-        pids.add(host.annexPid!);
+        expect(host.pageServerPid).toBeDefined();
+        pids.add(host.pageServerPid!);
         expect(starts()).toHaveLength(1);
         expect(pids.size).toBe(3);
         const agent = await host.registry.create({ workspace: home });
@@ -88,7 +88,7 @@ socketAndLoopbackTest("a host-owned turn does not start another MCP server", asy
     } finally {
         release.resolve();
         client?.close();
-        if (host?.annexPid !== undefined) pids.add(host.annexPid);
+        if (host?.pageServerPid !== undefined) pids.add(host.pageServerPid);
         starts();
         await host?.close();
         starts();

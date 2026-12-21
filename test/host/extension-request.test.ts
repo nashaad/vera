@@ -63,13 +63,13 @@ test("page requests validate bounded identifiers and discard extra fields", () =
     expect(parseHostRequest(JSON.stringify({ ...request, credential: null }))).toEqual(withoutCredential);
 });
 
-test("page requests require annex credentials before dispatch", async () => {
+test("page requests require page server credentials before dispatch", async () => {
     const root = await mkdtemp(join(tmpdir(), "vera-page-request-"));
     const socketPath = join(root, "host.sock");
     const calls: unknown[] = [];
     const server = await startHostServer({
         socketPath, lockPath: join(root, "host.lock"),
-        annexExtensionCalls: {
+        pageServerExtensionCalls: {
             credential: "proof",
             handle: async () => { throw new Error("wrong handler"); },
             handlePageRequest: async (extensionId, pageId, name, payload) => {
@@ -138,7 +138,7 @@ test("extension calls propagate cancellation to the host handler", async () => {
     const server = await startHostServer({
         socketPath,
         lockPath: join(root, "host.lock"),
-        annexExtensionCalls: {
+        pageServerExtensionCalls: {
             credential: "proof",
             handlePageRequest: async () => null,
             handle: async (_callerId, _extensionId, _name, _payload, signal) => {

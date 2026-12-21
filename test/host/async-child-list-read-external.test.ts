@@ -73,11 +73,11 @@ socketTest("@core external worker parent lists and reads indexed async children"
         expect((await services.readSubagent(parentId, { ...effect, subagentId: "stranger" })).isError).toBe(true);
         expect((await services.readSubagent(parentId, { ...effect, subagentId: "grandchild" })).isError).toBe(true);
     } finally {
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         try {
             await host?.close();
             for (const pid of workerPids) expect(() => process.kill(pid, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }

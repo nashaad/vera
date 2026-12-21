@@ -59,10 +59,10 @@ for (const parentOwner of ["host", "worker"] as const) {
         } finally {
             parentClient?.close();
             childClient?.close();
-            const annexPid = host.annexPid;
+            const pageServerPid = host.pageServerPid;
             try {
                 await host.close();
-                if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+                if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
             } finally {
                 await rm(home, { recursive: true, force: true });
                 await rm(outside, { force: true });

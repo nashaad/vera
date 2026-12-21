@@ -144,14 +144,14 @@ socketAndLoopbackTest("@core pooled lists refresh background counts before retur
         await waitForExit(processPid);
     } finally {
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         probe.mockRestore();
         try {
             if (processPid !== undefined) expect(() => process.kill(processPid!, 0)).toThrow();
             for (const pid of poolPids) expect(() => process.kill(pid, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }

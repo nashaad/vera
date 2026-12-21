@@ -78,12 +78,12 @@ socketAndLoopbackTest("locate and create wait while resume refuses a starting wo
         host ??= await starting?.catch(() => undefined);
         await Promise.allSettled([creating, resuming].filter((value) => value !== undefined));
         delayed.mockRestore();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         try {
             if (workerPid !== undefined) expect(() => process.kill(workerPid!, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -183,12 +183,12 @@ socketAndLoopbackTest("a real pool routes direct attachments and worker requests
     } finally {
         release.resolve();
         client?.close();
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         try {
             if (workerPid !== undefined) expect(() => process.kill(workerPid!, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -219,12 +219,12 @@ socketAndLoopbackTest("a shutdown accepted on a worker socket reaches the client
         await host.close();
         expect(() => process.kill(workerPid!, 0)).toThrow();
     } finally {
-        const annexPid = host?.annexPid;
+        const pageServerPid = host?.pageServerPid;
         await host?.close();
         stub.stop(true);
         try {
             if (workerPid !== undefined) expect(() => process.kill(workerPid!, 0)).toThrow();
-            if (annexPid !== undefined) expect(() => process.kill(annexPid, 0)).toThrow();
+            if (pageServerPid !== undefined) expect(() => process.kill(pageServerPid, 0)).toThrow();
         } finally {
             await rm(home, { recursive: true, force: true });
         }
@@ -264,7 +264,7 @@ socketAndLoopbackTest("a reconnecting client reaches a replacement worker withou
     const pids: number[] = [];
     try {
         host = await startResidentHost(options);
-        if (host.annexPid !== undefined) pids.push(host.annexPid);
+        if (host.pageServerPid !== undefined) pids.push(host.pageServerPid);
         const hostPath = host.server.socketPath;
         const ready = await createAgentThroughHost(hostPath, home);
         const first = await requestHostIdentity(ready.location!.socket_path);

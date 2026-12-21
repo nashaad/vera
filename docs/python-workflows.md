@@ -45,7 +45,7 @@ The command prints a local page address. The page shows the outline and takes
 your notes, then the run carries on and prints the draft. Pass the notes as a
 second argument to skip the page.
 
-The run is stored under the Vera home, so `/runs` in the annex lists it with
+The run is stored under the Vera home, so the `/runs` page lists it with
 its steps, the model calls under them, and the charge OpenRouter reported for
 each call. Stop the script during a step and run
 `python3 -m vera.workflow resume <run-id>`: finished steps return their

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { chmod, copyFile, cp, open, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { annexPortPath } from "./annex-port.ts";
+import { pageServerPortPath } from "./page-server-port.ts";
 import { liveProcessDirectoryIn } from "../live-process.ts";
 import { veraRuntimeDirectoryIn } from "../profile-paths.ts";
 import { defaultHostLockPath } from "./lockfile.ts";
@@ -33,7 +33,7 @@ export async function backUpResetRecords(
     await copyTreeIfPresent(join(runtime, "workers"), join(directory, "workers"));
     await copyTreeIfPresent(join(runtime, "relaunch"), join(directory, "relaunch"));
     await copyTreeIfPresent(join(runtime, "restarts"), join(directory, "restarts"));
-    await copyIfPresent(annexPortPath(discovery.home), join(directory, "annex.json"));
+    await copyIfPresent(pageServerPortPath(discovery.home), join(directory, "page-server.json"));
     await copyTreeIfPresent(liveProcessDirectoryIn(discovery.home), join(directory, "live"));
     await copyLogTail(join(runtime, "logs", "host.jsonl"), join(directory, "logs", "host.jsonl"));
     await writeFile(join(directory, "processes.json"), `${JSON.stringify(processSnapshot(discovery, candidates), null, 2)}\n`, {
