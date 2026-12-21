@@ -20,7 +20,7 @@ export function untilLabel(until: string | null): string {
     return `until ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(until))}`;
 }
 
-// A set-aside task that holds up open work is shown in Warnings, where it cannot be snoozed.
+// A set-aside task that holds up open work is shown in Things to do, where it cannot be snoozed.
 export function holdingTasks(later: readonly LaterTask[]): LaterTask[] {
     return later.filter((item) => item.waiting.length + item.moreWaiting > 0);
 }

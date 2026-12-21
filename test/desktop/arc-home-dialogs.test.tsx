@@ -1,8 +1,9 @@
+import type { SnoozedCard, TodoCard } from "../../clients/ui/src/pages/arc/home/things-to-do.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { ReactElement } from "react";
 import { Window } from "happy-dom";
 
-import type { HomeWrites } from "../../clients/ui/src/pages/arc/home/use-home-writes.ts";
+import type { HomeWritePlace, HomeWrites } from "../../clients/ui/src/pages/arc/home/use-home-writes.ts";
 import type { LaterTask } from "../../packages/arc/src/health/report-types.ts";
 import { editorGlobals } from "./editor-dom.ts";
 import { warning } from "./arc-home-fixtures.ts";
@@ -10,14 +11,14 @@ import { warning } from "./arc-home-fixtures.ts";
 // React and the components load after the DOM globals exist. Loaded earlier, React
 // misses input events from happy-dom, so the value setter is seen as no change.
 type ApproveModule = typeof import("../../clients/ui/src/pages/arc/home/ApproveRatings.tsx");
-type LaterModule = typeof import("../../clients/ui/src/pages/arc/home/LaterView.tsx");
+type HiddenModule = typeof import("../../clients/ui/src/pages/arc/home/HiddenList.tsx");
 type SnoozeModule = typeof import("../../clients/ui/src/pages/arc/home/SnoozeDialog.tsx");
 type TriageModule = typeof import("../../clients/ui/src/pages/arc/home/TriageDialog.tsx");
 
 let act: typeof import("react").act;
 let createRoot: typeof import("react-dom/client").createRoot;
 let ApproveButtons: ApproveModule["ApproveButtons"];
-let LaterView: LaterModule["LaterView"];
+let HiddenList: HiddenModule["HiddenList"];
 let SnoozeDialog: SnoozeModule["SnoozeDialog"];
 let TriageDialog: TriageModule["TriageDialog"];
 
@@ -40,7 +41,7 @@ beforeAll(async () => {
     ({ act } = await import("react"));
     ({ createRoot } = await import("react-dom/client"));
     ({ ApproveButtons } = await import("../../clients/ui/src/pages/arc/home/ApproveRatings.tsx"));
-    ({ LaterView } = await import("../../clients/ui/src/pages/arc/home/LaterView.tsx"));
+    ({ HiddenList } = await import("../../clients/ui/src/pages/arc/home/HiddenList.tsx"));
     ({ SnoozeDialog } = await import("../../clients/ui/src/pages/arc/home/SnoozeDialog.tsx"));
     ({ TriageDialog } = await import("../../clients/ui/src/pages/arc/home/TriageDialog.tsx"));
 });
@@ -124,10 +125,10 @@ describe("SnoozeDialog", () => {
     test("the default return is a week and cancel keeps the item", async () => {
         const picks: Array<string | null> = [];
         let cancelled = 0;
-        const view = await mount(<SnoozeDialog kind="task" title="Ship notes" disabled={false}
+        const view = await mount(<SnoozeDialog title="Ship notes" disabled={false}
             cancel={() => { cancelled += 1; }} pick={(until) => { picks.push(until); }} />);
         expect(selectNamed(view.container, "Return").value).toBe("week");
-        await click(buttonNamed(view.container, "Move to Later"));
+        await click(buttonNamed(view.container, "Hide"));
         expect(picks.length).toBe(1);
         expect(typeof picks[0]).toBe("string");
         await escape();
@@ -137,37 +138,37 @@ describe("SnoozeDialog", () => {
 
     test("Until I restore it picks null", async () => {
         const picks: Array<string | null> = [];
-        const view = await mount(<SnoozeDialog kind="warning" title="Stuck work" disabled={false}
+        const view = await mount(<SnoozeDialog title="Stuck work" disabled={false}
             cancel={() => {}} pick={(until) => { picks.push(until); }} />);
         await choose(selectNamed(view.container, "Return"), "restore");
-        await click(buttonNamed(view.container, "Move to Later"));
+        await click(buttonNamed(view.container, "Hide"));
         expect(picks).toEqual([null]);
         await view.unmount();
     });
 
     test("a picked day is sent as local midnight", async () => {
         const picks: Array<string | null> = [];
-        const view = await mount(<SnoozeDialog kind="task" title="Ship notes" disabled={false}
+        const view = await mount(<SnoozeDialog title="Ship notes" disabled={false}
             cancel={() => {}} pick={(until) => { picks.push(until); }} />);
         await choose(selectNamed(view.container, "Return"), "date");
         const input = view.container.querySelector('input[type="date"]');
         if (!(input instanceof window.HTMLInputElement)) throw new Error("no date input");
         await type(input, "2027-03-02");
-        await click(buttonNamed(view.container, "Move to Later"));
+        await click(buttonNamed(view.container, "Hide"));
         expect(picks).toEqual([new Date("2027-03-02T00:00:00").toISOString()]);
         await view.unmount();
     });
 
     test("a day that is not after today blocks the pick", async () => {
         const picks: Array<string | null> = [];
-        const view = await mount(<SnoozeDialog kind="task" title="Ship notes" disabled={false}
+        const view = await mount(<SnoozeDialog title="Ship notes" disabled={false}
             cancel={() => {}} pick={(until) => { picks.push(until); }} />);
         await choose(selectNamed(view.container, "Return"), "date");
         const input = view.container.querySelector('input[type="date"]');
         if (!(input instanceof window.HTMLInputElement)) throw new Error("no date input");
         await type(input, "2020-01-01");
         expect(view.container.querySelector('[role="alert"]')?.textContent).toContain("Choose a later day.");
-        expect(buttonNamed(view.container, "Move to Later").disabled).toBe(true);
+        expect(buttonNamed(view.container, "Hide").disabled).toBe(true);
         expect(picks).toEqual([]);
         await view.unmount();
     });
@@ -261,51 +262,110 @@ function laterWrites(calls: string[]): HomeWrites {
         error: undefined,
         status: undefined,
         setMark: done,
-        clearMark: async (section, kind, key) => {
-            calls.push(`${section}:${kind}:${key}`);
+        clearMark: async (place, kind, keys) => {
+            calls.push(`${place}:${kind}:${keys.join(",")}`);
             return true;
         },
         ratePriorities: done,
     } as unknown as HomeWrites;
 }
 
+const w1Card: TodoCard = {
+    key: "warning:w1", kind: "stuck", title: "Title w1", reasons: ["Explains w1."], inferred: false,
+    lead: "mbp-1", taskIds: ["mbp-1"], moreTasks: 0, strip: null, warningKeys: ["w1"],
+};
+const snoozedW1: SnoozedCard[] = [{ card: w1Card, until: null }];
+
 const laterTask: LaterTask = { taskId: "mbp-9", title: "Hold task", until: null, waiting: [], moreWaiting: 0 };
 
-describe("LaterView", () => {
-    test("restores a task and a warning through their own marks", async () => {
-        const calls: string[] = [];
-        const view = await mount(<LaterView later={[laterTask]} snoozed={[{ warning: warning("w1"), until: null }]}
-            writes={laterWrites(calls)} openTask={() => {}} />);
-        await click(buttonNamed(view.container, "Restore Hold task"));
-        await click(buttonNamed(view.container, "Restore Title w1"));
-        expect(calls).toEqual(["suggested:task:mbp-9", "warnings:warning:w1"]);
+function failedWrites(place: HomeWritePlace, message: string): HomeWrites {
+    return { ...laterWrites([]), error: { place, message } } as unknown as HomeWrites;
+}
+
+async function openHiddenList(view: Mounted) {
+    await click(view.container.querySelector(".arc-home-hidden-toggle")!);
+}
+
+describe("HiddenList", () => {
+    test("shows nothing with no rows", async () => {
+        const view = await mount(<HiddenList later={[]} snoozed={[]} writes={laterWrites([])} openTask={() => {}} />);
+        expect(view.container.textContent).toBe("");
+        expect(view.container.querySelector("button, .arc-home-hidden")).toBeNull();
         await view.unmount();
     });
 
-    test("the Tasks and Warnings filters narrow the list", async () => {
-        const view = await mount(<LaterView later={[laterTask]} snoozed={[{ warning: warning("w1"), until: null }]}
-            writes={laterWrites([])} openTask={() => {}} />);
-        await click(buttonNamed(view.container, "Warnings"));
-        expect(view.container.textContent).not.toContain("Hold task");
-        expect(view.container.textContent).toContain("Title w1");
-        await click(buttonNamed(view.container, "Tasks"));
+    test("is closed by default: the count shows and no Restore button does", async () => {
+        const view = await mount(<HiddenList later={[laterTask]} snoozed={snoozedW1} writes={laterWrites([])} openTask={() => {}} />);
+        const toggle = view.container.querySelector(".arc-home-hidden-toggle")!;
+        expect(toggle.textContent).toBe("2 hidden");
+        expect(toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(view.container.querySelectorAll("[data-row-action]").length).toBe(0);
+        await view.unmount();
+    });
+
+    test("opening shows both rows", async () => {
+        const view = await mount(<HiddenList later={[laterTask]} snoozed={snoozedW1} writes={laterWrites([])} openTask={() => {}} />);
+        await openHiddenList(view);
+        expect(view.container.querySelector(".arc-home-hidden-toggle")?.getAttribute("aria-expanded")).toBe("true");
+        expect(view.container.querySelectorAll(".arc-home-hidden-row").length).toBe(2);
         expect(view.container.textContent).toContain("Hold task");
-        expect(view.container.textContent).not.toContain("Title w1");
+        expect(view.container.textContent).toContain("Title w1");
+        await view.unmount();
+    });
+
+    test("restores a task and a warning through their own marks", async () => {
+        const calls: string[] = [];
+        const view = await mount(<HiddenList later={[laterTask]} snoozed={snoozedW1} writes={laterWrites(calls)} openTask={() => {}} />);
+        await openHiddenList(view);
+        await click(buttonNamed(view.container, "Restore Hold task"));
+        await click(buttonNamed(view.container, "Restore Title w1"));
+        expect(calls).toEqual(["hidden:task:mbp-9", "hidden:warning:w1"]);
+        await view.unmount();
+    });
+
+    test("a card says why it was listed, so it differs from a set-aside task with the same title", async () => {
+        const sameTask: LaterTask = { ...laterTask, taskId: "mbp-1", title: "Title w1" };
+        const view = await mount(<HiddenList later={[sameTask]} snoozed={snoozedW1} writes={laterWrites([])} openTask={() => {}} />);
+        await openHiddenList(view);
+        const [task, card] = Array.from(view.container.querySelectorAll(".arc-home-hidden-row"));
+        expect(task!.textContent).not.toContain("Explains w1.");
+        expect(card!.textContent).toContain("Explains w1.");
+        const restore = card!.querySelector("button[data-row-action]")!;
+        const described = view.container.querySelector(`[id="${restore.getAttribute("aria-describedby")}"]`);
+        expect(described?.textContent).toBe("Explains w1.");
         await view.unmount();
     });
 
     test("a task title opens that task", async () => {
         const opened: string[] = [];
-        const view = await mount(<LaterView later={[laterTask]} snoozed={[]} writes={laterWrites([])}
+        const view = await mount(<HiddenList later={[laterTask]} snoozed={[]} writes={laterWrites([])}
             openTask={(id) => { opened.push(id); }} />);
+        await openHiddenList(view);
         await click(buttonNamed(view.container, "Hold task"));
         expect(opened).toEqual(["mbp-9"]);
         await view.unmount();
     });
 
-    test("an empty Later says nothing is set aside", async () => {
-        const view = await mount(<LaterView later={[]} snoozed={[]} writes={laterWrites([])} openTask={() => {}} />);
-        expect(view.container.textContent).toContain("Nothing is set aside.");
+    test("25 rows show 20, then Show 5 more adds the rest", async () => {
+        const many: LaterTask[] = Array.from({ length: 25 }, (_, index) => ({ ...laterTask, taskId: `mbp-${index}`, title: `Task ${index}` }));
+        const view = await mount(<HiddenList later={many} snoozed={[]} writes={laterWrites([])} openTask={() => {}} />);
+        await openHiddenList(view);
+        expect(view.container.querySelectorAll(".arc-home-hidden-row").length).toBe(20);
+        await click(buttonNamed(view.container, "Show 5 more"));
+        expect(view.container.querySelectorAll(".arc-home-hidden-row").length).toBe(25);
+        await view.unmount();
+    });
+
+    test("a failed restore shows its message under the line", async () => {
+        const view = await mount(<HiddenList later={[laterTask]} snoozed={[]} writes={failedWrites("hidden", "Could not restore.")} openTask={() => {}} />);
+        expect(view.container.querySelector('.arc-home-hidden > [role="alert"]')?.textContent).toBe("Could not restore.");
+        expect(view.container.querySelectorAll('[role="alert"]').length).toBe(1);
+        await view.unmount();
+    });
+
+    test("a failure from another place shows nowhere in the hidden list", async () => {
+        const view = await mount(<HiddenList later={[laterTask]} snoozed={[]} writes={failedWrites("warnings", "Could not save.")} openTask={() => {}} />);
+        expect(view.container.querySelector('[role="alert"]')).toBeNull();
         await view.unmount();
     });
 });

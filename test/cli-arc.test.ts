@@ -463,7 +463,7 @@ test("@core arc health --help is hostless", async () => {
 function healthText(part: Partial<HealthFacts>): string {
     const facts: HealthFacts = {
         counts: { open: 25, byPriority: [25, 0, 0, 0, 0, 0], inProgress: 0, blocked: 0, queued: 0 },
-        findings: [], chains: [], impact: [], possibleLinks: [], projects: [], titleOnly: [], outside: [],
+        findings: [], chains: [], rankedChains: [], impact: [], possibleLinks: [], projects: [], titleOnly: [], outside: [],
         ...part,
     };
     return renderHealthText({ now: "2026-12-19T12:00:00.000Z", tasks: [], finished: [] }, facts);

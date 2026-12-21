@@ -71,18 +71,22 @@ test("arc home reads the right-pane switch as on only for a saved true", () => {
     expect(parseArcHomeSettings({ order: [], open: [] })?.openInRightPane).toBe(false);
 });
 
+function chain(tasks: string[]) {
+    return { tasks, others: [], waiting: tasks.length - 1 };
+}
+
 test("waiting counts a task in two chains once", () => {
-    const chains = [{ tasks: ["mbp-1", "mbp-2"] }, { tasks: ["mbp-3", "mbp-2"] }];
+    const chains = [chain(["mbp-1", "mbp-2"]), chain(["mbp-3", "mbp-2"])];
     expect(waitingCount(report({ chains }))).toBe(1);
 });
 
 test("waiting counts the first task of one chain once when it is a later step of another", () => {
-    const chains = [{ tasks: ["mbp-1", "mbp-2"] }, { tasks: ["mbp-3", "mbp-1"] }];
+    const chains = [chain(["mbp-1", "mbp-2"]), chain(["mbp-3", "mbp-1"])];
     expect(waitingCount(report({ chains }))).toBe(2);
 });
 
 test("waiting counts a task in a chain and waiting on outside work once", () => {
-    const chains = [{ tasks: ["mbp-1", "mbp-2"] }];
+    const chains = [chain(["mbp-1", "mbp-2"])];
     const outside = [{ id: "todo-9", waiting: ["mbp-2"] }];
     expect(waitingCount(report({ chains, outside }))).toBe(1);
 });

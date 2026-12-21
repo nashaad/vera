@@ -180,16 +180,16 @@ test("the same list open in the right pane does not stop the center tab from swi
 });
 
 test("the Arc list routes compare by their new fields", () => {
-    expect(sameRoute({ kind: "arcHome" }, { kind: "arcHome", view: "later" })).toBe(false);
+    const savedHome = parsePaneRoute({ kind: "arcHome", view: "later" });
+    expect(savedHome === undefined ? false : sameRoute({ kind: "arcHome" }, savedHome)).toBe(true);
     expect(sameRoute({ kind: "arcTasks" }, { kind: "arcTasks", queue: true })).toBe(false);
     expect(isArcListRoute({ kind: "arcTodos" })).toBe(true);
     expect(isArcListRoute(task("mbp-1"))).toBe(false);
 });
 
-test("a restored Arc route keeps its view and queue flag and refuses other values", () => {
-    expect(parsePaneRoute({ kind: "arcHome", view: "later" })).toEqual({ kind: "arcHome", view: "later" });
+test("a restored Arc route keeps its queue flag, refuses other values, and ignores a saved Later view", () => {
+    expect(parsePaneRoute({ kind: "arcHome", view: "later" })).toBeDefined();
     expect(parsePaneRoute({ kind: "arcTasks", queue: true })).toEqual({ kind: "arcTasks", queue: true });
-    expect(parsePaneRoute({ kind: "arcHome", view: "soon" })).toBeUndefined();
     expect(parsePaneRoute({ kind: "arcTasks", queue: false })).toBeUndefined();
     expect(parsePaneRoute({ kind: "arcTasks", queue: "yes" })).toBeUndefined();
 });

@@ -6,6 +6,9 @@ import { Database } from "bun:sqlite";
 import { openArcStore } from "../src/index.ts";
 import { NEWEST_UNRATED_SQL, TASK_ROWS_SQL } from "../src/health-store.ts";
 import type { HealthReport } from "../src/health/report-types.ts";
+import { rankedChainsFor } from "../src/health/chains.ts";
+import { buildGraph } from "../src/health/graph.ts";
+import type { HealthTask } from "../src/health/types.ts";
 
 const dirs: string[] = [];
 const identity = { account: "nash", place: "mbp" };
@@ -100,8 +103,8 @@ test("getHealth stays under the host limit with 2000 set-aside tasks and 2000 pr
     store.close();
 }, SCALE_TIMEOUT_MS);
 
-test("saved health titles and available lists stay under the host limit with 2000 named tasks at 10x scale", () => {
-    const dir = mkdtempSync(join(tmpdir(), "arc-health-titles-"));
+test("saved health tasks and available lists stay under the host limit with 2000 named tasks at 10x scale", () => {
+    const dir = mkdtempSync(join(tmpdir(), "arc-health-tasks-"));
     dirs.push(dir);
     const file = join(dir, "store.sqlite");
     const store = openArcStore({ path: file, ...identity });
@@ -109,11 +112,11 @@ test("saved health titles and available lists stay under the host limit with 200
     const named = Array.from({ length: MARKS }, (_, index) => shortIdAt(index + 4000));
     for (let index = 0; index < MARKS; index += 2) store.enqueueTask(shortIdAt(index + 4000));
     const base = report("Named");
-    base.chains = [{ tasks: named }];
+    base.chains = [{ tasks: named, others: [], waiting: named.length }];
     base.suggestions = named.map(taskId => ({ taskId, title: taskId, reason: "Needed" }));
     store.saveHealthReport(base);
     const read = timed(() => store.getHealth());
-    expect(read.value.titles).toHaveLength(MARKS);
+    expect(read.value.tasks).toHaveLength(MARKS);
     expect(read.value.available).toHaveLength(MARKS / 2);
     expect(read.ms).toBeLessThan(LIMIT_MS);
     store.close();
@@ -140,4 +143,50 @@ test("the unrated list walks past 10000 finished unrated tasks under the host li
     const plan = db.query<{ detail: string }, [string]>(`EXPLAIN QUERY PLAN ${NEWEST_UNRATED_SQL}`).all("mbp");
     db.close();
     expect(plan.map(step => step.detail)).toEqual([expect.stringContaining("USING INDEX tasks_priority_order")]);
+}, SCALE_TIMEOUT_MS);
+
+function waitingTask(id: string, waitsOnIds: string[]): HealthTask {
+    return {
+        id, title: id, body: "", status: "ready", priority: 3, project: null, epic: null,
+        createdAt: "2026-12-19T10:00:00.000Z", updatedAt: "2026-12-19T10:00:00.000Z",
+        statusChangedAt: "2026-12-19T10:00:00.000Z", queuePosition: null,
+        waitsOn: waitsOnIds.map(target => ({ id: target, status: "ready", archived: false })),
+    };
+}
+
+function timedRanking(tasks: HealthTask[]): { count: number; ms: number } {
+    const graph = buildGraph(tasks);
+    const read = timed(() => rankedChainsFor(graph, new Set()));
+    return { count: read.value.length, ms: read.ms };
+}
+
+test("ranked chains for 10000 open tasks in 2000 chains of five finish under the host limit", () => {
+    const tasks: HealthTask[] = [];
+    for (let index = 0; index < TASKS; index++) {
+        const position = index % 5;
+        tasks.push(waitingTask(`mbp-${String(index).padStart(5, "0")}`, position === 0 ? [] : [`mbp-${String(index - 1).padStart(5, "0")}`]));
+    }
+    const result = timedRanking(tasks);
+    console.log(`rankedChainsFor, 10000 tasks in 2000 chains of five: ${result.count} entries in ${result.ms.toFixed(1)} ms`);
+    expect(result.count).toBe(50);
+    expect(result.ms).toBeLessThan(LIMIT_MS);
+}, SCALE_TIMEOUT_MS);
+
+test("ranked chains for 1000 starts that each reach one shared 8000 task chain are timed", () => {
+    const starts = 1000;
+    const chainLength = TASKS - 2 * starts;
+    const chainId = (index: number): string => `mbp-${String(index).padStart(5, "0")}`;
+    const waiterId = (start: number): string => `mbp-w${String(start).padStart(4, "0")}`;
+    const startId = (start: number): string => `mbp-s${String(start).padStart(4, "0")}`;
+    const tasks: HealthTask[] = [];
+    const head = Array.from({ length: starts }, (_, start) => waiterId(start));
+    tasks.push(waitingTask(chainId(0), head));
+    for (let index = 1; index < chainLength; index++) tasks.push(waitingTask(chainId(index), [chainId(index - 1)]));
+    for (let start = 0; start < starts; start++) {
+        tasks.push(waitingTask(startId(start), []));
+        tasks.push(waitingTask(waiterId(start), [startId(start)]));
+    }
+    const result = timedRanking(tasks);
+    console.log(`rankedChainsFor, 1000 starts over a shared ${chainLength} chain: ${result.count} entries in ${result.ms.toFixed(1)} ms`);
+    expect(result.count).toBe(50);
 }, SCALE_TIMEOUT_MS);

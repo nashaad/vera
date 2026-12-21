@@ -1,0 +1,131 @@
+.arc-home-priority-bar {
+    display: grid;
+    flex: 1 1 100%;
+    gap: calc(var(--vera-space) * 2);
+    min-width: 0;
+}
+
+.arc-home-priority-track {
+    display: flex;
+    align-items: stretch;
+    gap: calc(var(--vera-space) * 0.5);
+}
+
+.arc-home-priority-part {
+    flex: 1 1 0;
+    min-width: calc(var(--vera-space) * 2);
+    margin: 0;
+    padding: calc(var(--vera-space) * 1.5) 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+}
+
+.arc-home-priority-fill {
+    display: block;
+    height: calc(var(--vera-space) * 2.5);
+    border-radius: calc(var(--vera-space) * 1);
+    background: var(--arc-home-priority-fill);
+}
+
+.arc-home-priority-part:first-child .arc-home-priority-fill {
+    border-top-left-radius: calc(var(--vera-space) * 2);
+    border-bottom-left-radius: calc(var(--vera-space) * 2);
+}
+
+.arc-home-priority-part:last-child .arc-home-priority-fill {
+    border-top-right-radius: calc(var(--vera-space) * 2);
+    border-bottom-right-radius: calc(var(--vera-space) * 2);
+}
+
+.arc-home-priority-part:hover .arc-home-priority-fill {
+    filter: brightness(1.08);
+}
+
+.arc-home-priority-part[data-priority="1"],
+.arc-home-priority-swatch[data-priority="1"] {
+    --arc-home-priority-fill: color-mix(in srgb, var(--vera-link) 100%, var(--vera-surface));
+}
+
+.arc-home-priority-part[data-priority="2"],
+.arc-home-priority-swatch[data-priority="2"] {
+    --arc-home-priority-fill: color-mix(in srgb, var(--vera-link) 87%, var(--vera-surface));
+}
+
+.arc-home-priority-part[data-priority="3"],
+.arc-home-priority-swatch[data-priority="3"] {
+    --arc-home-priority-fill: color-mix(in srgb, var(--vera-link) 74%, var(--vera-surface));
+}
+
+.arc-home-priority-part[data-priority="4"],
+.arc-home-priority-swatch[data-priority="4"] {
+    --arc-home-priority-fill: color-mix(in srgb, var(--vera-link) 60%, var(--vera-surface));
+}
+
+.arc-home-priority-part[data-priority="5"],
+.arc-home-priority-swatch[data-priority="5"] {
+    --arc-home-priority-fill: color-mix(in srgb, var(--vera-link) 45%, var(--vera-surface));
+}
+
+.arc-home-priority-part[data-priority="0"],
+.arc-home-priority-swatch[data-priority="0"] {
+    --arc-home-priority-fill: repeating-linear-gradient(135deg, var(--vera-text-dim) 0 calc(var(--vera-space) * 0.375), transparent calc(var(--vera-space) * 0.375) calc(var(--vera-space) * 1.25));
+}
+
+.arc-home-priority-legend-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2) calc(var(--vera-space) * 3);
+    /* The entries' hover padding hangs outside the row, above and below too. */
+    margin-block: calc(var(--vera-space) * -1);
+}
+
+.arc-home-priority-legend-row > .arc-home-link {
+    margin-inline: calc(var(--vera-space) * -1.5);
+}
+
+.arc-home-priority-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--vera-space) * 1.25);
+    /* Each entry's hover padding hangs outside, so the first swatch lines up with the bar. */
+    margin: 0 0 0 calc(var(--vera-space) * -1.75);
+    padding: 0;
+    list-style: none;
+}
+
+.arc-home-priority-item {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 1.5);
+    padding: calc(var(--vera-space) * 1) calc(var(--vera-space) * 1.75);
+    border: none;
+    border-radius: calc(var(--vera-space) * 1.5);
+    background: none;
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+}
+
+button.arc-home-priority-item {
+    cursor: pointer;
+}
+
+button.arc-home-priority-item:hover {
+    background: var(--vera-surface-hover);
+}
+
+.arc-home-priority-item b {
+    color: var(--vera-text);
+    font-size: var(--vera-font-size);
+    font-weight: 600;
+}
+
+.arc-home-priority-swatch {
+    display: inline-block;
+    width: calc(var(--vera-space) * 2.5);
+    height: calc(var(--vera-space) * 2.5);
+    border-radius: calc(var(--vera-space) * 0.75);
+    background: var(--arc-home-priority-fill);
+}
