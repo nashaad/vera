@@ -123,6 +123,7 @@ const bridge: DesktopBridge = {
     sendSession: (pane: SessionPane, text: string) => ipcRenderer.send(CHANNELS.sessionSend, pane, text),
     unwatchSession: (pane: SessionPane) => ipcRenderer.send(CHANNELS.sessionUnwatch, pane),
     reportSessionShown: (agentId: string | undefined) => ipcRenderer.send(CHANNELS.sessionShown, agentId),
+    openItemsReady: () => ipcRenderer.send(CHANNELS.openItemsReady),
     reportComposerDraft: (agentId: string | undefined, text: string) => ipcRenderer.send(CHANNELS.composerDraft, agentId, text),
     updateState: async () => (await ipcRenderer.invoke(CHANNELS.updateState)) as UpdateState | undefined,
     updateAct: (action: UpdateAction) => ipcRenderer.send(CHANNELS.update, action),

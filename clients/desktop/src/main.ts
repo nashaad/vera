@@ -138,6 +138,9 @@ import { isArcArgument } from "./arc-ipc.ts";
 import { prepareSkillsFolder } from "./skills-folder.ts";
 import { moveSessionToFolder } from "./session-move.ts";
 import { SessionPanes } from "./session-panes.ts";
+import { findOpenItem } from "./find-open-item.ts";
+import { OpenItemRequests } from "./open-items.ts";
+import { receiveOpenItems } from "../../../src/host/receive-open-items-client.ts";
 import { SessionCacheStore, SessionCacheWriter } from "./session-cache-store.ts";
 import { branchSession, cloneSession, closeSession, idArgument } from "./session-requests.ts";
 import { openSidekick, syncSidekick } from "./sidekick-requests.ts";
@@ -249,6 +252,7 @@ const flagsStore = new FlagsStore(flagsPath(selectedVeraHome()), app.isPackaged)
 // With Reasoning off the window asks the host for a character count in place of the reasoning text.
 const hidesReasoning = (): boolean => flagsStore.read().showReasoning !== "on";
 const sessionPanes = new SessionPanes(sendEvent, hidesReasoning);
+const openItems = new OpenItemRequests({ find: findOpenItem, send: sendEvent, bringForward, receive: receiveOpenItems });
 const layoutStore = new LayoutStore(layoutPath(selectedVeraHome()));
 const pinStore = new PinStore(pinsPath(selectedVeraHome()));
 const sessionTagStore = new SessionTagStore(sessionTagsPath(selectedVeraHome()));
@@ -314,6 +318,17 @@ const extensionCommands = new ExtensionCommandService(
     },
     themeService,
 );
+
+// Shows and focuses the window for an open request; nothing when the window is gone.
+function bringForward(): void {
+    const target = window;
+    if (target === undefined || target.isDestroyed()) return;
+    if (process.platform === "darwin" && app.isHidden()) app.show();
+    if (target.isMinimized()) target.restore();
+    target.show();
+    app.focus({ steal: true });
+    target.focus();
+}
 
 function sendEvent(event: DesktopEvent): void {
     if (window === undefined || window.isDestroyed() || window.webContents.isDestroyed()) return;
@@ -405,6 +420,7 @@ function receiveEvent(event: DesktopEvent): void {
         pipe.connect(event.socketPath);
         browserGateway?.start(event.socketPath);
         sessionPanes.connect(event.socketPath);
+        openItems.connect(event.socketPath);
         if (sessionToReopen !== undefined) {
             sendEvent({ type: "reopen_session", ...sessionToReopen });
             sessionToReopen = undefined;
@@ -418,6 +434,8 @@ function receiveEvent(event: DesktopEvent): void {
         browserGateway?.stop();
         pipe.close();
         sessionPanes.close();
+        if (event.type === "build_changed") openItems.disconnect();
+        else openItems.hostStopped();
     }
     sendEvent(event);
 }
@@ -433,6 +451,7 @@ function startBoot(): void {
     browserGateway?.stop();
     pipe.close();
     sessionPanes.close();
+    openItems.disconnect();
     boot = new BootSession(selectedVeraHome(), receiveEvent);
     boot.start();
 }
@@ -491,6 +510,7 @@ function shutdown(): void {
     pipe.close();
     sessionCache.flush();
     sessionPanes.close();
+    openItems.close();
     void extensionLogs.close();
     void closeTaskDiagnostics();
 }
@@ -557,9 +577,10 @@ function createWindow(): BrowserWindow {
         const frame = event.frame;
         if (frame !== null) navigationGenerations.get(created.webContents)?.changed(`${frame.processId}:${frame.routingId}`, event.isSameDocument);
         annexSave.clear(created.webContents);
+        if (event.isMainFrame && !event.isSameDocument) openItems.pageGone();
         if (event.isMainFrame) { pageCommands.stop(); localPreviews.clear(); filesEditorFocused = false; }
     });
-    created.webContents.on("render-process-gone", () => { annexSave.clear(created.webContents); pageCommands.stop(); localPreviews.clear(); });
+    created.webContents.on("render-process-gone", () => { annexSave.clear(created.webContents); pageCommands.stop(); localPreviews.clear(); openItems.pageGone(); });
     created.webContents.on("before-mouse-event", (_event, input) => {
         if (input.type === "mouseUp" && input.button === "left") annexSave.mouse(created.webContents, input.x, input.y);
     });
@@ -673,6 +694,9 @@ ipcMain.on(CHANNELS.sessionUnwatch, (event, pane: unknown) => {
 ipcMain.on(CHANNELS.composerDraft, (event, agentId: unknown, text: unknown) => {
     if (!fromWindow(event) || typeof text !== "string") return;
     relaunch.draftChanged(typeof agentId === "string" && agentId.length > 0 && agentId.length <= MAX_AGENT_ID_CHARS ? agentId : undefined, text);
+});
+ipcMain.on(CHANNELS.openItemsReady, (event) => {
+    if (fromWindow(event) && event.senderFrame === event.sender.mainFrame) openItems.pageReady();
 });
 ipcMain.on(CHANNELS.sessionShown, (event, agentId: unknown) => {
     if (!fromWindow(event)) return;

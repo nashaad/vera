@@ -1,5 +1,6 @@
 import type { ArcOperationParams, ArcOperationErrorCode } from "../../../../packages/arc/src/index.ts";
 import type { VeraPageArea } from "../../../../src/sdk/annex-page-open.ts";
+import type { OpenTarget } from "../../../../src/open-target.ts";
 import type { CenterTabsConfig } from "../layout/center-config.ts";
 import type { DesktopArcOperation } from "./arc-operations.ts";
 import type {
@@ -118,6 +119,9 @@ export type DesktopEvent =
     // The window was relaunched into the installed build; the page opens the session the last window showed,
     // and puts the composer text that window held back in its composer.
     | { readonly type: "reopen_session"; readonly agentId: string; readonly draft?: string }
+    // Asks the window to show an item opened from outside the app, such as `vera open`.
+    | { readonly type: "open_item"; readonly target: OpenTarget; readonly title: string; readonly workspace?: string; readonly chat?: boolean }
+    | { readonly type: "open_item_failed"; readonly message: string }
     | { readonly type: "update_state"; readonly state: UpdateState };
 
 // The most folder paths one existence check accepts.
@@ -453,6 +457,8 @@ export interface DesktopBridge {
     unwatchSession(pane: SessionPane): void;
     // Tells the shell which session the page shows, so a relaunch can reopen it. Undefined on any other page.
     reportSessionShown(agentId: string | undefined): void;
+    // Tells the shell the window listens for `open_item`, so it can hand over requests it held.
+    openItemsReady(): void;
     // Tells the shell what the main composer of the shown session holds, so an update relaunch can hand it to the next window.
     reportComposerDraft(agentId: string | undefined, text: string): void;
     // The shell's current update state; later changes arrive as `update_state` events.

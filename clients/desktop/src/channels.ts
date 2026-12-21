@@ -9,6 +9,7 @@ export const CHANNELS = {
     sessionSend: "vera:session-send",
     sessionUnwatch: "vera:session-unwatch",
     sessionShown: "vera:session-shown",
+    openItemsReady: "vera:open-items-ready",
     titleBar: "vera:title-bar",
     windowBackground: "vera:window-background",
     windowTranslucencySupported: "vera:window-translucency-supported",

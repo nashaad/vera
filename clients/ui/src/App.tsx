@@ -25,6 +25,7 @@ import { ProviderWizard } from "./pages/settings/ProviderWizard.tsx";
 import { currentRoute } from "./pages/routes.ts";
 import { RouterProvider, useRouter } from "./pages/router.tsx";
 import { QuitWarning } from "./session/QuitWarning.tsx";
+import { OpenItems } from "./session/OpenItems.tsx";
 import { ReopenSession } from "./session/ReopenSession.tsx";
 import { SessionEvidenceReporter } from "./session/SessionEvidence.tsx";
 import { SessionShownReporter } from "./session/SessionShownReporter.tsx";
@@ -137,6 +138,7 @@ export function App() {
                     <SubagentCommands commands={commands} />
                     {loaded ? <BrowserSync /> : null}
                     {loaded ? <ChatSync /> : null}
+                    {loaded ? <OpenItems /> : null}
                     {loaded ? <SubagentsSync /> : null}
                     {loaded ? <PagePaneSync /> : null}
                     <SessionEvidenceReporter />
