@@ -1882,20 +1882,32 @@ reserve, with the check mark at their boundary until usage passes it. Category
 percentages are shares of the model window. Collapse or expand the Context
 section, or open a category, Instruction files or Large messages and reads to
 see available details. Use Next page to read more. Below the measured rows,
-Extension tools and Custom agents show how many extension tools the selected
-agent can use and how many custom agents it can delegate to. Open one to list
-the items; the lists are paged and their items carry no token estimates
-because they are not part of measured usage. Category and item counts
-are estimates even when the used total is measured. If the host cannot provide
-the full report, the tab and popover say the available breakdown is partial. A
-changed snapshot reloads page-one sections rather than combining pages from
-different measurements. While the newer measurement is read, the tab keeps the
-current summary and the open page's rows, then replaces each when that
-snapshot's answer lands, so an expanded section does not blank while a turn
-runs. A section you have paged past the first page keeps showing that page
-through these refreshes. Paging changes it as you ask, collapsing releases it,
-and the turn ending returns it to the first page. Context changes during a turn
-are read about once a second, with one more read when the turn ends.
+a Tools section lists the tools the selected agent always sends, with the total
+tokens they take. Collapsed, the Tools heading shows that total at its right. It
+names the agent when that agent is limited to some tools, and it lists the five
+largest tool groups with their tool counts and token estimates. Smaller groups
+are counted in one row that expands to list them; while that row is closed, it
+names the smaller group with the most tools off by default or blocked by a
+permission rule. Open a group to list its tools; one group is open at a time and
+opening another replaces it. Groups with no tools sent are listed under Off with
+the reason. Off opens by itself when a group is off for an agent reason, such as
+an agent's tool list, and otherwise stays closed until clicked. Tools that are
+off by default or blocked by a permission rule are noted on their group. The
+tool lists are paged, and a tool that is off shows its reason instead of a token
+estimate. Custom agents shows how many custom agents the selected agent can
+delegate to; it is an unmeasured inventory. On a host that does not send tool
+groups, Extension tools shows how many extension tools the agent can use
+instead. Category and item counts are estimates even when the used total is
+measured. If the host cannot provide the full report, the tab and popover say
+the available breakdown is partial. A changed snapshot reloads page-one sections
+rather than combining pages from different measurements. While the newer
+measurement is read, the tab keeps the current summary and the open page's rows,
+then replaces each when that snapshot's answer lands, so an expanded section
+does not blank while a turn runs. A section you have paged past the first page
+keeps showing that page through these refreshes. Paging changes it as you ask,
+collapsing releases it, and the turn ending returns it to the first page.
+Context changes during a turn are read about once a second, with one more read
+when the turn ends.
 
 Below the Context section, Session lifetime shows the open session's Input
 tokens, Output tokens, Model calls and Compactions, read from its session file.
