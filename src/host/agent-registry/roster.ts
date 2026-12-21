@@ -13,7 +13,7 @@ import { isRecentPeerActivity, isRecentStoredPeerCandidate, storedPeerRoster } f
 import { recordDeliveryAndNotify } from "../delivery-notifier.ts";
 import { UNCOUNTED_INBOX_KINDS, type InboxAdmissionCandidate, type InboxAdmissionDecision } from "../inbox-delivery.ts";
 import { PEER_MESSAGE_KIND, RETIRED_PEER_READ_KIND, VERA_INBOX_SOURCE, parsePeerMessage, type PeerMessagePayload } from "../local-participation.ts";
-import { EXTENSION_MESSAGE_KIND, extensionMessageFamily, parseExtensionMessage } from "../extension-messages.ts";
+import { EXTENSION_MESSAGE_KIND, extensionMessageFamily, extensionMessagePayload, parseExtensionMessage } from "../extension-messages.ts";
 import { durableNoticeText } from "../inbox-notices.ts";
 import { MESSAGE_ALL_KIND, messageAllDelivery } from "../message-sessions.ts";
 import type { WorkAgentFacts, WorkScheduleFacts } from "../work-index.ts";
@@ -457,7 +457,13 @@ export async function startAdmittedInboxTurn(reg: AgentRegistry, recipient: Regi
         }
     }
 
-export async function sendExtensionMessage(reg: AgentRegistry, extensionId: string, id: string, text: string): Promise<VeraSessionSendOutcome> {
+export async function sendExtensionMessage(
+        reg: AgentRegistry,
+        extensionId: string,
+        id: string,
+        text: string,
+        atNextStep: boolean,
+    ): Promise<VeraSessionSendOutcome> {
         const entry = reg.agents.get(id);
         const coordinator = reg.options.inboxDelivery;
         if (
@@ -478,7 +484,7 @@ export async function sendExtensionMessage(reg: AgentRegistry, extensionId: stri
             source: extensionId,
             kind: EXTENSION_MESSAGE_KIND,
             address: id,
-            payload: JSON.stringify({ version: 1, text }),
+            payload: extensionMessagePayload(text, atNextStep),
         });
         return "queued";
     }
@@ -486,8 +492,9 @@ export async function sendExtensionMessage(reg: AgentRegistry, extensionId: stri
 // The extension's own text is the notice.
 async function recordExtensionNotice(reg: AgentRegistry, recipient: RegisteredAgentEntry, seq: number): Promise<boolean> {
         const stored = reg.options.inboxDelivery?.entry(seq);
+        const message = stored === undefined ? undefined : parseExtensionMessage(stored);
         const text = stored === undefined ? undefined
-            : parseExtensionMessage(stored)?.text ?? (reg.options.inboxDelivery?.isDurablyAdmitted(seq) === true
+            : message?.text ?? (reg.options.inboxDelivery?.isDurablyAdmitted(seq) === true
                 ? durableNoticeText(stored) : undefined);
         if (stored === undefined || text === undefined) return true;
         const recorded = await recordDeliveryAndNotify(recipient.store, recipient.events, {
@@ -496,6 +503,7 @@ async function recordExtensionNotice(reg: AgentRegistry, recipient: RegisteredAg
             content: text,
             kind: "attention",
             sourceKind: "extension",
+            ...(message?.atNextStep === true ? { deliverDuringTurn: true } : {}),
         });
         const acknowledged = recipient.inbox?.noteDelivered(seq);
         if (acknowledged !== undefined) await acknowledged;

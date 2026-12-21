@@ -57,7 +57,8 @@ export function sessionEndpoint(host: SessionHost): SessionEndpoint {
         canonicalPath: canonicalSessionPath,
         setSessionTitle: (id, title) => host.localExtensionSessions.setSessionTitle(id, title),
         showInSession: (id, target) => host.localExtensionSessions.showInSession(id, target),
-        sendToSession: (extensionId, id, text) => host.localExtensionSessions.sendToSession(extensionId, id, text),
+        sendToSession: (extensionId, id, text, atNextStep) =>
+            host.localExtensionSessions.sendToSession(extensionId, id, text, atNextStep),
         askSession: (call, signal) => host.localExtensionSessions.askSession(call, signal),
         investigate: (call, signal) => host.localExtensionSessions.investigate(call, signal),
         peerRoster: (callerId, workspace, details) => localPeerRosterWithStored(host.registry, callerId, workspace, details),

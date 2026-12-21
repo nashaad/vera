@@ -145,6 +145,11 @@ export type VeraSessionTitleOutcome = "set" | "named" | "not_found";
 /** `queued` means the message is in the session's inbox; its admission rules decide whether a turn starts. */
 export type VeraSessionSendOutcome = "queued" | "not_found";
 
+export interface VeraSessionSendOptions {
+    /** A running turn reads the message before its next model request instead of after the turn. */
+    readonly deliver?: "next_step";
+}
+
 /** How many attached clients were told to open the screen. `terminalCannot` counts terminals that have no such screen. */
 export interface VeraSessionShowOutcome {
     readonly window: number;
@@ -178,9 +183,10 @@ export interface VeraExtensionSessions {
     ask(request: VeraSessionAskRequest): Promise<VeraSessionAskResult>;
     /**
      * Needs `sessions.send`. Puts text in an open session's inbox, from this
-     * extension. The text is what the session's model reads if a turn starts.
+     * extension. The text is what the session's model reads. It never counts
+     * as the user's words.
      */
-    send(sessionId: string, text: string): Promise<VeraSessionSendOutcome>;
+    send(sessionId: string, text: string, options?: VeraSessionSendOptions): Promise<VeraSessionSendOutcome>;
     /**
      * Needs `sessions.show`. Asks the windows and terminals attached to a
      * session to open one of Vera's own screens, by the id Vera lists for it.

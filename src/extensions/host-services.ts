@@ -63,6 +63,7 @@ export interface ExtensionHostServices {
         extensionId: string,
         sessionId: string,
         text: string,
+        atNextStep: boolean,
     ): Promise<VeraSessionSendOutcome>;
     investigate(
         call: ExtensionInvestigateCall,
@@ -192,6 +193,7 @@ export class ExtensionHostSlot {
         extensionId: string,
         sessionId: unknown,
         text: unknown,
+        options?: unknown,
     ): Promise<VeraSessionSendOutcome> {
         if (typeof sessionId !== "string" || sessionId.length === 0) {
             throw new Error("Invalid session ID");
@@ -205,7 +207,7 @@ export class ExtensionHostSlot {
                 `Session message must be 1 to ${MAX_EXTENSION_MESSAGE_BYTES} bytes of text`,
             );
         }
-        return this.require().sendToSession(extensionId, sessionId, text);
+        return this.require().sendToSession(extensionId, sessionId, text, asksForNextStep(options));
     }
 
     pageServerUrl(): string | undefined {
@@ -344,4 +346,14 @@ function parseInvestigateRequest(request: unknown): {
         call: { sessionId, question, timeoutMs },
         ...(signal === undefined ? {} : { signal }),
     };
+}
+
+function asksForNextStep(options: unknown): boolean {
+    if (options === undefined) return false;
+    if (typeof options !== "object" || options === null) throw new Error("Invalid session message options");
+    const deliver = (options as { readonly deliver?: unknown }).deliver;
+    if (deliver !== undefined && deliver !== "next_step") {
+        throw new Error('Session message delivery must be "next_step"');
+    }
+    return deliver === "next_step";
 }

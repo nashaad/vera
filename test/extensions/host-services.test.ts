@@ -241,8 +241,8 @@ test("title, ask, send, show and investigate calls are capability-gated, wait fo
             asks.push(call);
             return { text: "Under the lighthouse", model: "crow-large", provider: "rookery" };
         },
-        async sendToSession(extensionId, sessionId, text) {
-            sent.push(`${extensionId}>${sessionId}=${text}`);
+        async sendToSession(extensionId, sessionId, text, atNextStep) {
+            sent.push(`${extensionId}>${sessionId}=${text}${atNextStep ? " (next step)" : ""}`);
             return "queued";
         },
         async investigate(call) {
@@ -262,7 +262,11 @@ test("title, ask, send, show and investigate calls are capability-gated, wait fo
     });
     expect(asks).toEqual([{ ...ask, maxTokens: 64 }]);
     expect(await api.sessions.send("session-1", "Bury it deeper")).toBe("queued");
-    expect(sent).toEqual(["host.extension>session-1=Bury it deeper"]);
+    expect(await api.sessions.send("session-1", "Dig here", { deliver: "next_step" })).toBe("queued");
+    expect(sent).toEqual([
+        "host.extension>session-1=Bury it deeper",
+        "host.extension>session-1=Dig here (next step)",
+    ]);
     expect(await api.sessions.show("session-1", "dialog.themes")).toEqual({ window: 1, terminal: 0, terminalCannot: 1 });
     expect(shown).toEqual(["session-1=dialog.themes"]);
     await expect(api.sessions.show("", "dialog.themes")).rejects.toThrow("Invalid session ID");
@@ -271,6 +275,9 @@ test("title, ask, send, show and investigate calls are capability-gated, wait fo
     expect(shown).toHaveLength(1);
     await expect(api.sessions.send("session-1", "  ")).rejects.toThrow("bytes of text");
     await expect(api.sessions.send("session-1", "x".repeat(16 * 1024 + 1))).rejects.toThrow("bytes of text");
+    await expect(api.sessions.send("session-1", "caw", { deliver: "now" })).rejects.toThrow('"next_step"');
+    await expect(api.sessions.send("session-1", "caw", "next_step")).rejects.toThrow("options");
+    expect(sent).toHaveLength(2);
     expect(await api.agents.investigate(hunch)).toEqual({
         outcome: "answered",
         text: "The map is sewn into the crow's hat.",
@@ -408,7 +415,7 @@ interface HostApi {
     readonly sessions: {
         setTitle(sessionId: string, title: string): Promise<unknown>;
         ask(request: unknown): Promise<unknown>;
-        send(sessionId: string, text: string): Promise<unknown>;
+        send(sessionId: string, text: string, options?: unknown): Promise<unknown>;
         show(sessionId: string, target: string): Promise<unknown>;
     };
     readonly agents: { investigate(request: unknown): Promise<unknown> };

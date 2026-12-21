@@ -901,8 +901,9 @@ export class AgentRegistry {
         extensionId: string,
         id: string,
         text: string,
+        atNextStep = false,
     ): Promise<VeraSessionSendOutcome> {
-        return registryRoster.sendExtensionMessage(this, extensionId, id, text);
+        return registryRoster.sendExtensionMessage(this, extensionId, id, text, atNextStep);
     }
 
     onRosterChanged(listener: () => void): () => void {

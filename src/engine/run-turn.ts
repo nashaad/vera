@@ -243,6 +243,7 @@ const PRE_TOOL_HOOK_TIMEOUT_MS = 60_000;
 const PRE_TURN_HOOK_TIMEOUT_MS = 60_000;
 const TURN_ENDING_HOOK_TIMEOUT_MS = 60_000;
 const MAX_TURN_CONTINUATIONS = 1;
+const MAX_EXTENSION_MESSAGES_PER_TURN = 4;
 const OUTPUT_LIMIT_TOOL_CALL_MESSAGE =
     "The reply was longer than the model's output limit, so the tool call was cut off "
     + "and did not run. Ask for the work in smaller pieces, or switch to a model "
@@ -1406,6 +1407,8 @@ export async function runTurn(
             return budgetContextWindow(declared, turnSettings.contextLimit);
         };
 
+        const joinsAtThisStep = stepDeliveryFilter();
+
         while (true) {
             if (hasInterruptingTurnMessage(state.inbound)) {
                 assistantMessage = withTurnTiming(haltedMessage(activeModel, "Interrupted"));
@@ -2376,9 +2379,7 @@ export async function runTurn(
                 state.toolRuntime.allowedTools = applied.allowedTools;
             }
             await drainPendingDeliveries(state, {
-                select: (delivery) => delivery.deliverDuringTurn === true
-                    || ((delivery.kind ?? "completion") === "completion"
-                        && delivery.sourceKind === undefined),
+                select: joinsAtThisStep,
                 canContinue: () => !stepSignal.aborted && state.haltCheck?.() === undefined,
             });
             const capacity = capacityForModel(activeModel);
@@ -2867,6 +2868,19 @@ function replyText(message: AssistantMessage): string {
     return message.content
         .map((block) => block.type === "text" ? block.text : "")
         .join("");
+}
+
+// Picks the deliveries a running turn reads between steps. The rest wait for the next turn.
+function stepDeliveryFilter(): (delivery: SessionDeliveryEntry) => boolean {
+    let extensionMessages = 0;
+    return (delivery) => {
+        if (delivery.deliverDuringTurn !== true) {
+            return (delivery.kind ?? "completion") === "completion" && delivery.sourceKind === undefined;
+        }
+        if (delivery.sourceKind !== "extension") return true;
+        extensionMessages += 1;
+        return extensionMessages <= MAX_EXTENSION_MESSAGES_PER_TURN;
+    };
 }
 
 async function drainPendingDeliveries(

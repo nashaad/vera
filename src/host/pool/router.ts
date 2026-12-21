@@ -538,8 +538,8 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
         return this.extensionOperation(id, (endpoint) => endpoint.showInSession(id, target));
     }
 
-    sendToSession(extensionId: string, id: string, text: string): Promise<VeraSessionSendOutcome> {
-        return this.extensionOperation(id, (endpoint) => endpoint.sendToSession(extensionId, id, text));
+    sendToSession(extensionId: string, id: string, text: string, atNextStep: boolean): Promise<VeraSessionSendOutcome> {
+        return this.extensionOperation(id, (endpoint) => endpoint.sendToSession(extensionId, id, text, atNextStep));
     }
 
     askSession(call: ExtensionSessionAskCall, signal: AbortSignal): Promise<VeraSessionAskResult> {
