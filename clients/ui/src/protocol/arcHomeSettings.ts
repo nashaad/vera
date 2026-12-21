@@ -23,7 +23,7 @@ export interface ArcHomeSettings {
 export const DEFAULT_ARC_HOME_SETTINGS: ArcHomeSettings = {
     order: ARC_HOME_SECTIONS,
     open: ["warnings"],
-    openInRightPane: false,
+    openInRightPane: true,
     notes: [],
 };
 
@@ -37,9 +37,14 @@ export function parseArcHomeSettings(value: unknown): ArcHomeSettings | undefine
     return {
         order: completeOrder(knownSections(order)),
         open: knownSections(open),
-        openInRightPane: openInRightPane === true,
+        openInRightPane: parseOpenInRightPane(openInRightPane),
         notes: parseNotes(notes),
     };
+}
+
+// A saved false stays off; anything that is not a boolean gets the default.
+function parseOpenInRightPane(value: unknown): boolean {
+    return typeof value === "boolean" ? value : DEFAULT_ARC_HOME_SETTINGS.openInRightPane;
 }
 
 function knownSections(values: readonly unknown[]): ArcHomeSection[] {

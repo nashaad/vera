@@ -149,7 +149,7 @@ title, a card's reason, when it returns and a Restore button. An item comes back
 A hidden task that holds up open work gets a card in Things to do, so the work waiting on it stays
 visible. Hiding changes only Home: the queue, priorities, links and the other tabs stay as they are.
 
-The switch "Open tasks in right pane" shows when the Arc page is in the center. It is off by default,
+The switch "Open tasks in right pane" shows when the Arc page is in the center. It starts on,
 remembered on this machine and shared by every open Arc tab. When it is on, a task selected on any Arc
 tab in the center opens in a temporary tab in the right pane, and the list stays in place. The next
 task replaces it. The task on screen stays until the next one has loaded, for at most 200 ms. A task

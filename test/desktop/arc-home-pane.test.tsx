@@ -157,7 +157,7 @@ function suggestionTitle(ctx: PaneContext): HTMLButtonElement {
 
 describe("arc home opens tasks in the right pane", () => {
     test("with the switch off a task link opens in the center and no preview is asked", async () => {
-        const ctx = await setup();
+        const ctx = await setup({ ...DEFAULT_ARC_HOME_SETTINGS, openInRightPane: false });
         await ctx.render();
         expect(paneSwitch(ctx).getAttribute("aria-checked")).toBe("false");
         await act(async () => { taskLink(ctx, "mbp-1").click(); });
@@ -166,7 +166,7 @@ describe("arc home opens tasks in the right pane", () => {
     });
 
     test("the switch saves its choice and a task link then previews", async () => {
-        const ctx = await setup();
+        const ctx = await setup({ ...DEFAULT_ARC_HOME_SETTINGS, openInRightPane: false });
         await ctx.render();
         await act(async () => { paneSwitch(ctx).click(); });
         expect(ctx.saved.at(-1)?.openInRightPane).toBe(true);
