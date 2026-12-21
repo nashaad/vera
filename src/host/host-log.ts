@@ -93,3 +93,12 @@ function prepareHostLog(path: string): void {
         closeSync(file);
     }
 }
+
+export function hostErrorFields(error: unknown): Record<string, unknown> {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    return {
+        error_name: error instanceof Error ? error.name : typeof error,
+        message: error instanceof Error ? error.message : String(error),
+        ...(typeof code === "string" ? { code } : {}),
+    };
+}

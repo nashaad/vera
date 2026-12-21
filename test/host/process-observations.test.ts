@@ -17,6 +17,7 @@ import { cleanupObservedProcess } from "../../src/host/process-observation-recov
 import type { WindowsProcessEntry } from "../../src/windows-process-table.ts";
 import { Inbox } from "../../src/store/inbox.ts";
 import type { ManagedProcessObservationSettlement, ManagedProcessObservationStart } from "../../src/tools/process-runtime.ts";
+import type { ProcessObservation } from "../../src/store/process-observations.ts";
 
 function start(index: number): ManagedProcessObservationStart {
     return {
@@ -299,6 +300,42 @@ test("executor interruption produces one readable notice without an invented exi
         expect(inbox.tail()).toBe(2);
     } finally {
         await extensions.close();
+        delivery.close();
+        inbox.close();
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("@core onFailure receives the observation and error for each item that cannot be settled", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "vera-observation-failure-"));
+    const inbox = Inbox.open(join(directory, "inbox.db"));
+    const delivery = new InboxDeliveryCoordinator(new ConsumerRegistry(inbox, "node-failure"));
+    let refuse = false;
+    const extensions = {
+        async formatProcessOutcome() {
+            if (refuse) throw new Error("formatter refused");
+            return undefined;
+        },
+    };
+    const observations = new ProcessObservationCoordinator(inbox, delivery, extensions, async () => {
+        throw new Error("cleanup refused");
+    });
+    const failures: Array<{ processId: string; message: string }> = [];
+    const onFailure = (observation: ProcessObservation, error: unknown): void => {
+        failures.push({ processId: observation.processId, message: error instanceof Error ? error.message : String(error) });
+    };
+    try {
+        observations.start("lost-executor", start(0));
+        expect(await observations.interruptExecutor("lost-executor", undefined, onFailure))
+            .toEqual({ delivered: 0, deferred: 0, failed: 1 });
+        expect(failures).toEqual([{ processId: "p-crow-0", message: "cleanup refused" }]);
+
+        observations.start("lost-executor", start(1));
+        await observations.settle("lost-executor", settlement(1));
+        refuse = true;
+        expect(await observations.replayPending(onFailure)).toEqual({ delivered: 0, deferred: 0, failed: 1 });
+        expect(failures.at(-1)).toEqual({ processId: "p-crow-1", message: "formatter refused" });
+    } finally {
         delivery.close();
         inbox.close();
         rmSync(directory, { recursive: true, force: true });

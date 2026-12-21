@@ -84,12 +84,12 @@ test("a foreground process is not counted before it exits", async () => {
 
 test("an observed background process reports counts and settlement independently", async () => {
     const counts: number[] = [];
-    const starts: Array<{ pid: number; ownerId: string }> = [];
-    const settlements: Array<{ pid: number; ownerId: string }> = [];
+    const starts: Array<{ pid: number; ownerId: string; processId: string }> = [];
+    const settlements: Array<{ pid: number; ownerId: string; processId: string }> = [];
     const observed: string[] = [];
     const registry = new ManagedProcessRegistry({
-        onProcessStarted: (pid, _startedAt, ownerId) => starts.push({ pid, ownerId }),
-        onProcessSettled: (pid, ownerId) => settlements.push({ pid, ownerId }),
+        onProcessStarted: (pid, _startedAt, ownerId, processId) => starts.push({ pid, ownerId, processId }),
+        onProcessSettled: (pid, ownerId, processId) => settlements.push({ pid, ownerId, processId }),
         onLiveCountChanged: (_ownerId, count) => counts.push(count),
         async onObservationStarted() { observed.push("started"); },
         async onObservationSettled() { observed.push("settled"); },
@@ -104,7 +104,7 @@ test("an observed background process reports counts and settlement independently
             interactive: false,
             observation: { extensionId: "crow.extension", description: "Crow checks the cargo" },
         }));
-        expect(starts).toEqual([{ pid: running.pid, ownerId: "crow-owner" }]);
+        expect(starts).toEqual([{ pid: running.pid, ownerId: "crow-owner", processId: running.processId }]);
         expect(counts).toEqual([1]);
         expect(registry.liveCount("crow-owner")).toBe(1);
         await untilValue(() => observed.includes("settled") ? true : undefined);

@@ -118,6 +118,12 @@ export async function prepareInProcessWorker(options: InProcessWorkerOptions): P
             async onObservationStarted(start) { observations.start(`${executor}:w0`, start); },
             async onObservationSettled(settlement) { await observations.settle(`${executor}:w0`, settlement); },
             async onObservationInterrupted(start) { await observations.interruptObservation(`${executor}:w0`, start); },
+            onProcessStarted(pid, startedAt, sessionId, processId) {
+                options.host.runningCommands?.started({ processId, executorId: `${executor}:w0`, sessionId, pid, startedAt });
+            },
+            onProcessSettled(_pid, _sessionId, processId) {
+                options.host.runningCommands?.settled(`${executor}:w0`, processId);
+            },
         },
     });
     worker.startStorage();

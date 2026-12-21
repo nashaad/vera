@@ -54,6 +54,7 @@ import { createSessionShowHub } from "./session-show.ts";
 import { createProjectChangeHub, publishAfterRequest } from "./project-changes.ts";
 import { createProjectSessionHub } from "./project-sessions.ts";
 import { ProcessObservationCoordinator } from "./process-observations.ts";
+import { RunningCommandTracker } from "./running-commands.ts";
 import { orderByExtension } from "./pool/extension-catalog.ts";
 import { bindArcSessionTools } from "./arc-session-tools.ts";
 import { SessionImportNotes } from "./session-import-note.ts";
@@ -211,10 +212,16 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         })
         : undefined;
     const observationExecutorId = processObservations === undefined ? undefined : `local:${randomUUID()}`;
+    const runningCommands = processObservations === undefined ? undefined
+        : new RunningCommandTracker(services.inboxDelivery.store.runningCommands, hostLog);
     const observationHandlers = options.processObservations ?? (processObservations === undefined ? undefined : {
         async onObservationStarted(start) { processObservations.start(observationExecutorId!, start); },
         async onObservationSettled(settlement) { await processObservations.settle(observationExecutorId!, settlement); },
         async onObservationInterrupted(start) { await processObservations.interruptObservation(observationExecutorId!, start); },
+        onProcessStarted(pid, startedAt, sessionId, processId) {
+            runningCommands!.started({ processId, executorId: observationExecutorId!, sessionId, pid, startedAt });
+        },
+        onProcessSettled(_pid, _sessionId, processId) { runningCommands!.settled(observationExecutorId!, processId); },
     } satisfies ManagedProcessObservationHandlers);
     const eventLogPathForId = eventLogEnabled(currentConfig())
         ? (agentId: string, cwd: string) =>
@@ -473,7 +480,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
     return {
         registry, extensions, pluginWorkerExtensions, handlers, createAdapter, localExtensionSessions,
         startupConfig, currentConfig, inboxDelivery: services.inboxDelivery,
-        ...(processObservations === undefined ? {} : { processObservations, observationExecutorId }),
+        ...(processObservations === undefined ? {} : { processObservations, observationExecutorId, runningCommands }),
         setExtensionSessions(services) {
             extensionSessions = services;
         },
