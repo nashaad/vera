@@ -8,6 +8,8 @@ export interface DesktopShellHandle {
     readonly desktopVersion: string;
     // Drops the record that tells cleanup this process uses the package. Safe to call more than once.
     readonly release: () => void;
+    // Absent in an older shell. The package calls it once: it gets the held link, if any, then each later link.
+    readonly receiveLinks?: (onLink: (link: string) => void) => void;
 }
 
 interface ShellGlobal {

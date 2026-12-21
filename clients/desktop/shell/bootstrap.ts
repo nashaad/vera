@@ -11,7 +11,7 @@ import {
 } from "../../../src/release/layout.ts";
 
 // The shell API this shell offers. A package whose manifest needs a higher one is refused.
-export const SHELL_API = 1;
+export const SHELL_API = 2;
 // Beside the shell's resources: its presence marks a Vera shell, and it carries the shell API.
 export const SHELL_MARKER_NAME = "vera-shell.json";
 

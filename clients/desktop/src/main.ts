@@ -1524,6 +1524,7 @@ app.whenReady().then(() => {
     themeService.load();
     installMenu();
     window = createWindow();
+    runningDesktopShell()?.receiveLinks?.((link) => void openItems.openLink(link));
     watchDesktopPackages();
     projectPanel = new ProjectPanelView(window, {
         preload: join(import.meta.dirname, "project-panel-preload.cjs"),

@@ -2,6 +2,7 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { SHELL_API } from "../clients/desktop/shell/bootstrap.ts";
 import { compareVersions, isReleaseVersion, normalizeReleaseVersion } from "../src/release/version.ts";
 
 const root = resolve(import.meta.dir, "..");
@@ -19,7 +20,7 @@ interface BuildOptions {
     readonly newerShell: boolean;
 }
 
-const SHELL_API_NEWER = 2;
+const SHELL_API_NEWER = SHELL_API + 1;
 
 function run(args: string[], cwd = root): void {
     const result = Bun.spawnSync(args, { cwd, stdout: "inherit", stderr: "inherit" });
