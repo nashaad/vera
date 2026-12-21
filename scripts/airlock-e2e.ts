@@ -13,7 +13,9 @@ import { join } from "node:path";
 
 import { ToolRuntime } from "../src/tools/runtime.ts";
 import { executeToolHandler } from "../src/tools/execute.ts";
-import { airlockInstance, airlockStateDirectory, closeAirlockInstances, readAirlockInstall } from "../src/airlock/manager.ts";
+import {
+    airlockInstance, airlockStateDirectory, airlockToolContext, closeAirlockInstances, readAirlockInstall,
+} from "../src/airlock/manager.ts";
 
 const ALLOW_HOST = process.env.ALLOW_HOST ?? "archive.ubuntu.com";
 const ALLOW_URL = process.env.ALLOW_URL ?? "https://archive.ubuntu.com/ubuntu/dists/noble/Release";
@@ -48,7 +50,8 @@ const airlock = {
 
 const runtime = new ToolRuntime(WS);
 runtime.sessionId = "e2e";
-runtime.readToolOptions = () => ({ airlock });
+// Set directly: with the config setting on, Vera runs no tools.
+runtime.airlock = airlockToolContext(WS, airlock);
 
 let n = 0;
 async function call(name: string, input: Record<string, unknown>, extension: any[] = []) {

@@ -1,8 +1,8 @@
 import { configProblem, expectedValue, isPlainObject } from "./diagnostic.ts";
 
 /**
- * `airlock` in config.json: run every tool call inside the Airlock VM.
- * Off unless the person turns it on, and it needs `vera install airlock`.
+ * `airlock` in config.json. While `enabled` is true Vera runs no tools, in the
+ * VM or on the host: see AIRLOCK_BLOCKED.
  */
 export interface AirlockConfig {
     readonly enabled: boolean;
@@ -24,6 +24,11 @@ export interface AirlockConfig {
     /** PEM files the guest trusts too, for a network that re-signs TLS. */
     readonly ca_cert_files?: readonly string[];
 }
+
+/** Returned for every tool call while Airlock is on. */
+export const AIRLOCK_BLOCKED = "Airlock is on, so Vera ran no tool. "
+    + "Airlock does not keep Vera's secret files, such as saved API keys, out of its VM. "
+    + 'To run tools, set "airlock": { "enabled": false } in the Vera config.';
 
 const AIRLOCK_KEYS = new Set([
     "enabled", "allowed_hosts", "pass_env", "cpus", "memory", "upstream_proxy", "ca_cert_files",

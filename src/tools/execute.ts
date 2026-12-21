@@ -7,6 +7,7 @@ import type {
     ToolResultSource,
 } from "../model/types.ts";
 import { TOOL_RESULT_VERBATIM_FLOOR_BYTES } from "../model/types.ts";
+import { AIRLOCK_BLOCKED, airlockConfigFromToolOptions } from "../config/airlock.ts";
 import { bashTool } from "./bash.ts";
 import { processTool } from "./process.ts";
 import { editTool } from "./edit.ts";
@@ -329,6 +330,10 @@ export async function executeToolHandler(
 
     try {
         signal.throwIfAborted();
+        const airlock = runtime.airlock;
+        if (airlock === undefined && airlockConfigFromToolOptions(runtime.toolOptions) !== undefined) {
+            return withNote(errorOutput(AIRLOCK_BLOCKED));
+        }
         // A command may remove or replace a value that it also prints.
         loadSecrets();
         // A tool that may not run in parallel owns the runtime for its call, so
@@ -337,7 +342,6 @@ export async function executeToolHandler(
         const previous = runtime.currentToolCallId;
         if (serial) runtime.currentToolCallId = toolCall.id;
         try {
-            const airlock = runtime.airlock ?? await airlockFromOptions(runtime);
             if (airlock !== undefined) {
                 const { routeAirlockTool } = await import("../airlock/tools.ts");
                 const routed = await routeAirlockTool(tool, toolCall.input, runtime, airlock, signal);
@@ -415,19 +419,6 @@ function appendNote(output: ToolOutput, note: string): ToolOutput {
         ? `${output.output}${note}`
         : `${output.output}\n${note}`;
     return { ...output, output: text };
-}
-
-// Airlock is on when config says so; the setting is read live per call.
-async function airlockFromOptions(
-    runtime: ToolRuntime,
-): Promise<import("../airlock/tools.ts").AirlockToolContext | undefined> {
-    const options = runtime.toolOptions;
-    if (options.airlock === undefined) return undefined;
-    const { airlockConfigFromToolOptions } = await import("../config/airlock.ts");
-    const config = airlockConfigFromToolOptions(options);
-    if (config === undefined) return undefined;
-    const { airlockToolContext } = await import("../airlock/manager.ts");
-    return airlockToolContext(runtime.workspace, config);
 }
 
 // Runs only after a failure, so a tool call that succeeds costs no extra stat.

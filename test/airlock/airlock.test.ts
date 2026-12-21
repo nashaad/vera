@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 
 import { AirlockPathMap } from "../../src/airlock/paths.ts";
 import { routeAirlockTool, type AirlockToolContext } from "../../src/airlock/tools.ts";
-import { parseAirlockConfig } from "../../src/config/airlock.ts";
+import { searchToolOptionsOf, type VeraConfig } from "../../src/config.ts";
+import { AIRLOCK_BLOCKED, parseAirlockConfig } from "../../src/config/airlock.ts";
+import { executeToolHandler } from "../../src/tools/execute.ts";
 import { ToolRuntime } from "../../src/tools/runtime.ts";
 import type { RegisteredTool } from "../../src/tools/types.ts";
 import { bashTool } from "../../src/tools/bash.ts";
@@ -103,5 +105,58 @@ describe("Airlock router", () => {
         }
         expect(askUserTool.placement).toBe("internal");
         expect(subagentTool.placement).toBe("internal");
+    });
+});
+
+describe("Airlock turned on in config", () => {
+    /** A session with one tool that counts its runs, and a config that can change between calls. */
+    function sessionWithCountingTool(placement: RegisteredTool["placement"]) {
+        const session = { airlockSettings: undefined as unknown, runs: 0, call };
+        const countingTool: RegisteredTool = {
+            definition: { name: "count_runs", description: "", inputSchema: { type: "object", properties: {} } },
+            ...(placement === undefined ? {} : { placement }),
+            async execute() {
+                session.runs += 1;
+                return { kind: "output", output: "ran", isError: false };
+            },
+        };
+        const runtime = new ToolRuntime("/tmp");
+        runtime.readToolOptions = () => {
+            const airlock = parseAirlockConfig(session.airlockSettings);
+            return searchToolOptionsOf((airlock ? { airlock } : {}) as VeraConfig);
+        };
+        function call() {
+            const request = { type: "tool_call", id: "call-1", name: "count_runs", input: {} } as const;
+            return executeToolHandler(request, runtime, new AbortController().signal, [countingTool]);
+        }
+        return session;
+    }
+
+    for (const placement of ["host", "vm", "internal", "host_approval", undefined] as const) {
+        test(`@core runs no tool that declares ${placement ?? "nothing"}`, async () => {
+            const session = sessionWithCountingTool(placement);
+            session.airlockSettings = { enabled: true };
+            expect(await session.call()).toEqual({ kind: "output", output: AIRLOCK_BLOCKED, isError: true });
+            expect(session.runs).toBe(0);
+        });
+    }
+
+    test("@core tools run when Airlock is off or not configured", async () => {
+        const session = sessionWithCountingTool("host");
+        for (const settings of [undefined, {}, { enabled: false }]) {
+            session.airlockSettings = settings;
+            expect(await session.call()).toMatchObject({ output: "ran", isError: false });
+        }
+        expect(session.runs).toBe(3);
+    });
+
+    test("@core a changed setting applies to the next tool call", async () => {
+        const session = sessionWithCountingTool("host");
+        await session.call();
+        session.airlockSettings = { enabled: true };
+        expect(await session.call()).toMatchObject({ output: AIRLOCK_BLOCKED, isError: true });
+        session.airlockSettings = { enabled: false };
+        await session.call();
+        expect(session.runs).toBe(2);
     });
 });
