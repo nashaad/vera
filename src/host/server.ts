@@ -61,6 +61,7 @@ import {
     type AgentStartFailedResponse,
 } from "./protocol.ts";
 import type { StopWaitEvent, StopWhenIdleControl } from "./stop-when-idle.ts";
+import { OpenItems } from "./open-items.ts";
 import type {
     StorageCleanupArea,
     StorageCleanupPreview,
@@ -236,6 +237,9 @@ function isHostOnlyRequest(request: HostRequest): boolean {
         case "shutdown_for_replacement":
         case "stop_host":
         case "cut_stop_wait":
+        case "receive_open_items":
+        case "answer_open_item":
+        case "open_item":
         case "ask_stop_wait_wrap_up":
         case "restart_records":
         case "restart_record_dismiss":
@@ -285,6 +289,8 @@ export interface StartHostServerOptions {
     readonly arcOwner?: HostArcOwner;
     readonly readSessionTitles?: import("./session-titles.ts").SessionTitleLookup;
     readonly readSessionWorkspace?: import("./session-workspaces.ts").SessionWorkspaceLookup;
+    // How long an open_item request waits for the window to answer.
+    readonly openItemWaitMs?: number;
     readonly messageSessions?: (request: MessageSessionsRequest) => Promise<readonly MessageSessionResult[]>;
     readonly scratchDirectory?: (sessionId: string) => string;
     readonly readExtensionState?: (sessionId: string) => import("../extensions/session-state.ts").ExtensionSessionStates;
@@ -563,6 +569,7 @@ async function startListener(
         pid: identity.pid,
     });
     const sockets = new Set<Socket>();
+    const openItems = new OpenItems(options.openItemWaitMs);
     const providerSignIn = options.providerSignIn === undefined ? undefined : new ProviderSignInCoordinator(options.providerSignIn);
     const closeAgent = options.closeAgent ?? (() => Promise.resolve({ status: "not_found" as const }));
     const interactiveAttachments = options.attachmentCoordinator ?? new InteractiveAttachmentCoordinator(
@@ -793,6 +800,7 @@ async function startListener(
             options.arcOwner,
             options.readSessionTitles,
             options.readSessionWorkspace,
+            openItems,
         );
     });
     let ownedSocketStat: Stats | undefined;
@@ -1146,6 +1154,7 @@ function receiveConnection(
     arcOwner: HostArcOwner | undefined,
     readSessionTitles: import("./session-titles.ts").SessionTitleLookup | undefined,
     readSessionWorkspace: import("./session-workspaces.ts").SessionWorkspaceLookup | undefined,
+    openItems: OpenItems,
 ): void {
     const decoder = new TextDecoder("utf-8", { fatal: true });
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1933,6 +1942,36 @@ function receiveConnection(
                 ? send({ type: "cut_stop_wait_done", cut: result.cut, failed: result.failed })
                 : send({ type: "cut_stop_wait_refused", reason: result.reason, message: result.message })
             ).then(() => socket.end(), () => socket.destroy());
+            return;
+        }
+        if (request?.type === "receive_open_items") {
+            clearDeadline();
+            finished = true;
+            void send({ type: "open_items_receiving" }).catch(() => socket.destroy());
+            if (socket.destroyed) return;
+            const removeReceiver = openItems.addReceiver((requestId, target) => {
+                void send({ type: "open_item_requested", request_id: requestId, target })
+                    .catch(() => socket.destroy());
+            });
+            socket.once("close", removeReceiver);
+            return;
+        }
+        if (request?.type === "answer_open_item") {
+            clearDeadline();
+            finished = true;
+            const accepted = openItems.answer(request.request_id, request.outcome);
+            void send({ type: "open_item_answered", accepted })
+                .then(() => socket.end(), () => socket.destroy());
+            return;
+        }
+        if (request?.type === "open_item") {
+            clearDeadline();
+            finished = true;
+            const controller = new AbortController();
+            socket.once("close", () => controller.abort());
+            void openItems.open(request.target, controller.signal)
+                .then((outcome) => send({ type: "open_item_result", outcome }))
+                .then(() => socket.end(), () => socket.destroy());
             return;
         }
         if (request?.type === "ask_stop_wait_wrap_up") {

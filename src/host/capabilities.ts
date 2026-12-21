@@ -35,6 +35,7 @@ export const HOST_CAPABILITY_SESSION_TITLE = "session.title.v1";
 export const HOST_CAPABILITY_SESSION_ROUTING = "host.session-routing.v1";
 export const HOST_CAPABILITY_MESSAGE_SESSIONS = "host.message-sessions.v2";
 export const HOST_CAPABILITY_STOP_WAIT = "host.stop-wait.v1";
+export const HOST_CAPABILITY_OPEN_ITEMS = "host.open-items.v1";
 export const HOST_CAPABILITY_SOFT_UPDATE = "host.soft-update.v1";
 export const HOST_CAPABILITY_RESTART_RECORDS = "host.restart-records.v1";
 export const HOST_CAPABILITY_SESSION_MOVE = "session.move.v1";
@@ -80,6 +81,7 @@ export const HOST_CAPABILITIES = [
     HOST_CAPABILITY_SESSION_ROUTING,
     HOST_CAPABILITY_MESSAGE_SESSIONS,
     HOST_CAPABILITY_STOP_WAIT,
+    HOST_CAPABILITY_OPEN_ITEMS,
     HOST_CAPABILITY_SOFT_UPDATE,
     HOST_CAPABILITY_RESTART_RECORDS,
     HOST_CAPABILITY_SESSION_MOVE,

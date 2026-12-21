@@ -1,4 +1,6 @@
 import { parseClientTools, type ClientToolCall, type ClientToolReply } from "./client-tool-wire.ts";
+import { isOpenTarget, type OpenTarget } from "../open-target.ts";
+import { OPEN_ITEM_MESSAGE_LIMIT, type OpenItemAnswer, type OpenItemOutcome } from "./open-items.ts";
 import type { RegisteredToolDefinition } from "../tools/types.ts";
 import { parseContextReportRequest, type ContextReportRequest, type ContextReportResponse } from "./context-report.ts";
 import type { ProviderSignInStatus } from "../providers/provider-sign-in.ts";
@@ -464,6 +466,22 @@ export interface StopHostRequest {
 export interface CutStopWaitRequest {
     readonly type: "cut_stop_wait";
     readonly requester?: HostRequester;
+}
+
+// Held open: the host answers open_items_receiving, then writes open_item_requested frames.
+export interface ReceiveOpenItemsRequest {
+    readonly type: "receive_open_items";
+}
+
+export interface AnswerOpenItemRequest {
+    readonly type: "answer_open_item";
+    readonly request_id: string;
+    readonly outcome: OpenItemAnswer;
+}
+
+export interface OpenItemRequest {
+    readonly type: "open_item";
+    readonly target: OpenTarget;
 }
 
 export interface AskStopWaitWrapUpRequest {
@@ -1184,6 +1202,26 @@ export interface CutStopWaitRefusedResponse {
 
 export type CutStopWaitResponse = CutStopWaitDoneResponse | CutStopWaitRefusedResponse;
 
+export interface OpenItemsReceivingResponse {
+    readonly type: "open_items_receiving";
+}
+
+export interface OpenItemRequestedResponse {
+    readonly type: "open_item_requested";
+    readonly request_id: string;
+    readonly target: OpenTarget;
+}
+
+export interface OpenItemAnsweredResponse {
+    readonly type: "open_item_answered";
+    readonly accepted: boolean;
+}
+
+export interface OpenItemResultResponse {
+    readonly type: "open_item_result";
+    readonly outcome: OpenItemOutcome;
+}
+
 export interface AskStopWaitWrapUpDoneResponse {
     readonly type: "ask_stop_wait_wrap_up_done";
     readonly offered: readonly string[];
@@ -1368,6 +1406,9 @@ export type HostRequest =
     | BlockSessionRequest
     | UnblockSessionRequest
     | CutStopWaitRequest
+    | ReceiveOpenItemsRequest
+    | AnswerOpenItemRequest
+    | OpenItemRequest
     | AskStopWaitWrapUpRequest
     | RenameSessionRequest
     | SetSessionArchivedRequest
@@ -1465,6 +1506,10 @@ export type HostResponse =
     | RestartRecordDismissedResponse
     | RestartRecordDismissFailedResponse
     | CutStopWaitResponse
+    | OpenItemsReceivingResponse
+    | OpenItemRequestedResponse
+    | OpenItemAnsweredResponse
+    | OpenItemResultResponse
     | AttachedResponse
     | BackgroundAgentsResponse
     | WorkIndexResponse
@@ -1903,6 +1948,17 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
     }
     if (value?.type === "cut_stop_wait" && validRequester) {
         return { type: "cut_stop_wait", ...(requester === undefined ? {} : { requester }) };
+    }
+    if (value?.type === "receive_open_items" && Object.keys(value).length === 1) {
+        return { type: "receive_open_items" };
+    }
+    if (value?.type === "open_item" && hasOnlyKeys(value, ["type", "target"]) && isOpenTarget(value.target)) {
+        return { type: "open_item", target: { kind: value.target.kind, id: value.target.id } };
+    }
+    if (value?.type === "answer_open_item" && hasOnlyKeys(value, ["type", "request_id", "outcome"])
+        && typeof value.request_id === "string" && value.request_id.length > 0 && value.request_id.length <= 64) {
+        const outcome = parseOpenItemAnswer(value.outcome);
+        if (outcome !== undefined) return { type: "answer_open_item", request_id: value.request_id, outcome };
     }
     if (value?.type === "ask_stop_wait_wrap_up" && validRequester
         && (value.notes === undefined || (typeof value.notes === "string" && value.notes.length <= 2_000))) {
@@ -2971,6 +3027,26 @@ function parseShutdownForReplacementResponse(
         };
     }
     return undefined;
+}
+
+function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
+    return Object.keys(value).every((key) => allowed.includes(key));
+}
+
+// Strict on purpose: the host passes these answers on to the caller unchanged.
+export function parseOpenItemAnswer(value: unknown): OpenItemAnswer | undefined {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+    const record = value as Record<string, unknown>;
+    if (record.status === "opened" && hasOnlyKeys(record, ["status"])) return { status: "opened" };
+    if (record.status === "failed" && hasOnlyKeys(record, ["status", "message"])
+        && typeof record.message === "string" && isOpenItemMessage(record.message)) {
+        return { status: "failed", message: record.message };
+    }
+    return undefined;
+}
+
+export function isOpenItemMessage(text: string): boolean {
+    return text.length > 0 && text.length <= OPEN_ITEM_MESSAGE_LIMIT && !/[\u0000-\u001f\u007f-\u009f]/.test(text);
 }
 
 function parseJsonObject(source: string): Record<string, unknown> | undefined {
