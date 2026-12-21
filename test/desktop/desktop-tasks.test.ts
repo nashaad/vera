@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
 import { INCLUDED_EXTENSIONS } from "../../clients/desktop/included-extensions.ts";
+import { parseArcAssessTask, parseArcAssessTaskReply } from "../../clients/desktop/src/arc-assessment/task-protocol.ts";
 import { parseAssignmentTask, parseAssignmentTaskReply } from "../../clients/desktop/src/model-assignments/task-protocol.ts";
 import type { TaskCancelMessage, TaskLog, TaskProgress, TaskRunMessage } from "../../clients/desktop/src/tasks/messages.ts";
 import { TaskRunner, type TaskProcess } from "../../clients/desktop/src/tasks/runner.ts";
@@ -362,6 +363,28 @@ test("@core the assignments task protocol carries an extension-config request an
     expect(parseAssignmentTaskReply(JSON.parse(JSON.stringify(reply)))).toEqual(reply);
 });
 
+test("@core the assessment task protocol carries an assess request and its answer", () => {
+    const task = { kind: "assess", socketPath: "/tmp/vera-host.sock", noteIds: ["note-1", "note-2"] } as const;
+    expect(parseArcAssessTask(structuredClone(task))).toEqual(task);
+    expect(parseArcAssessTask(JSON.parse(JSON.stringify(task)))).toEqual(task);
+    const reply = { ok: false, message: "Assessment cancelled." } as const;
+    expect(parseArcAssessTaskReply(structuredClone(reply))).toEqual(reply);
+    expect(parseArcAssessTaskReply(JSON.parse(JSON.stringify({ ok: true })))).toEqual({ ok: true });
+});
+
+test("@core the assessment task refuses malformed requests and answers", () => {
+    const task = { kind: "assess", socketPath: "/tmp/vera-host.sock", noteIds: [] };
+    expect(parseArcAssessTask({ ...task, kind: "read" })).toBeUndefined();
+    expect(parseArcAssessTask({ ...task, socketPath: "" })).toBeUndefined();
+    expect(parseArcAssessTask({ ...task, noteIds: Array.from({ length: 21 }, (_, index) => `n${index}`) })).toBeUndefined();
+    expect(parseArcAssessTask({ ...task, noteIds: [""] })).toBeUndefined();
+    expect(parseArcAssessTask({ ...task, noteIds: [7] })).toBeUndefined();
+    expect(parseArcAssessTask({ ...task, noteIds: ["a", "a"] })).toEqual({ kind: "assess", socketPath: task.socketPath, noteIds: ["a"] });
+    expect(parseArcAssessTaskReply({ ok: false })).toBeUndefined();
+    expect(parseArcAssessTaskReply({ ok: true, message: 3 })).toEqual({ ok: true });
+    expect(parseArcAssessTaskReply({ ok: "yes" })).toBeUndefined();
+});
+
 test("@core the main process loads no task code; each task process loads its own", () => {
     const main = reachable(join(DESKTOP_SOURCE, "main.ts"));
     expect(inDesktop(main.files, "extension-commands")).toEqual(["extension-commands/page-result.ts", "extension-commands/page.ts", "extension-commands/service.ts", "extension-commands/task-protocol.ts"]);
@@ -374,6 +397,7 @@ test("@core the main process loads no task code; each task process loads its own
     expect(main.files).not.toContain(join(DESKTOP_SOURCE, "annex-file-transfer.ts"));
     expect(inDesktop(main.files, "update")).toEqual(["update/task-protocol.ts"]);
     expect(inDesktop(main.files, "git")).toEqual(["git/task-protocol.ts"]);
+    expect(inDesktop(main.files, "arc-assessment")).toEqual(["arc-assessment/task-protocol.ts"]);
     expect(main.files).not.toContain(join(REPOSITORY, "clients", "shared", "updates.ts"));
     expect(main.files).not.toContain(join(REPOSITORY, "src", "config.ts"));
     expect([...main.packages].filter((name) => name.startsWith("zod"))).toEqual([]);
@@ -429,6 +453,14 @@ test("@core the main process loads no task code; each task process loads its own
     expect(git.packages.has("electron")).toBe(false);
     expect(git.files).not.toContain(join(REPOSITORY, "src", "config.ts"));
 
+    const arcAssess = reachable(join(DESKTOP_SOURCE, "arc-assessment", "worker.ts"));
+    for (const file of ["arc-assessment/run-task.ts", "arc-assessment/worker.ts"]) expect(inDesktop(arcAssess.files, "arc-assessment")).toContain(file);
+    expect(arcAssess.files).toContain(join(REPOSITORY, "src", "annex", "read-note.ts"));
+    expect(arcAssess.files).toContain(join(REPOSITORY, "src", "host", "arc-client.ts"));
+    expect(inImporter(arcAssess.files)).toEqual([]);
+    expect(arcAssess.packages.has("electron")).toBe(false);
+    expect(arcAssess.files).not.toContain(join(REPOSITORY, "src", "config.ts"));
+
     const update = reachable(join(DESKTOP_SOURCE, "update", "worker.ts"));
     expect(inDesktop(update.files, "update")).toContain("update/run-task.ts");
     expect(update.files).toContain(join(REPOSITORY, "clients", "shared", "updates.ts"));
@@ -437,7 +469,7 @@ test("@core the main process loads no task code; each task process loads its own
     expect(inDesktop(update.files, "model-assignments")).toEqual([]);
     expect(inImporter(update.files)).toEqual([]);
     expect(update.packages.has("electron")).toBe(false);
-    for (const worker of [themes, assignments, install, plugins, catalog, annexSave, update, git]) expect(worker.files).not.toContain(join(DESKTOP_SOURCE, "main.ts"));
+    for (const worker of [themes, assignments, install, plugins, catalog, annexSave, update, git, arcAssess]) expect(worker.files).not.toContain(join(DESKTOP_SOURCE, "main.ts"));
 });
 
 function sourcesUnder(directory: string): string[] {

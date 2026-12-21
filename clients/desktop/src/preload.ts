@@ -11,6 +11,7 @@ import type { ProjectRequestName, ProjectsResult, StartProjectCoordinatorResult 
 import type { SavedSessionTags, SessionIcon, SessionTagColor } from "../../ui/src/protocol/session-tags.ts";
 import type { MoveSessionOutcome } from "../../ui/src/protocol/sessionMove.ts";
 import type { SidebarSettings } from "../../ui/src/protocol/sidebarSettings.ts";
+import type { ArcHomeSettings } from "../../ui/src/protocol/arcHomeSettings.ts";
 import type { DesktopFlags, FlagPatch } from "../../ui/src/state/desktopFlags.ts";
 import type {
     AnnexPagesResult,
@@ -45,6 +46,7 @@ import type {
     SessionPane,
     TrashSessionResult,
     UsageLifetimeResult,
+    ArcAssessResult,
 } from "../../ui/src/protocol/bridge.ts";
 import type {
     ArtifactListResult,
@@ -174,6 +176,10 @@ const bridge: DesktopBridge = {
     notesView: async (view?: "tree" | "split") => (await ipcRenderer.invoke(CHANNELS.notesView, view)) as "tree" | "split" | undefined,
     loadSidebarSettings: async () => (await ipcRenderer.invoke(CHANNELS.sidebarSettingsLoad)) as SidebarSettings,
     saveSidebarSettings: (settings: SidebarSettings) => ipcRenderer.send(CHANNELS.sidebarSettingsSave, settings),
+    assessArc: async (noteIds: readonly string[]) => (await ipcRenderer.invoke(CHANNELS.arcAssess, noteIds)) as ArcAssessResult,
+    cancelArcAssessment: () => ipcRenderer.send(CHANNELS.arcAssessCancel),
+    loadArcHomeSettings: async () => (await ipcRenderer.invoke(CHANNELS.arcHomeSettingsLoad)) as ArcHomeSettings,
+    saveArcHomeSettings: (settings: ArcHomeSettings) => ipcRenderer.send(CHANNELS.arcHomeSettingsSave, settings),
     loadFlags: async () => (await ipcRenderer.invoke(CHANNELS.flagsLoad)) as DesktopFlags,
     saveFlags: async (patch: FlagPatch) => ((await ipcRenderer.invoke(CHANNELS.flagsSave, patch)) ?? undefined) as DesktopFlags | undefined,
     reportHiddenCommands: (ids: readonly string[]) => ipcRenderer.send(CHANNELS.flagsHidden, ids),

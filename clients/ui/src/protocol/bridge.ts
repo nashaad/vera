@@ -26,6 +26,7 @@ import type { ProjectRequestName, ProjectsResult, StartProjectCoordinatorResult 
 import type { SavedSessionTags, SessionIcon, SessionTagColor } from "./session-tags.ts";
 import type { MoveSessionOutcome } from "./sessionMove.ts";
 import type { TrashSessionResult } from "../../../../src/host/session-trash-client.ts";
+import type { ArcHomeSettings } from "./arcHomeSettings.ts";
 import type { SidebarSettings } from "./sidebarSettings.ts";
 import type { ImportedThemeSummary } from "../theme/imported.ts";
 import type { ThemeChoice } from "../theme/tokens.ts";
@@ -426,11 +427,16 @@ export interface CutShortRecord {
     readonly at: string;
 }
 
+export type ArcAssessResult = { readonly ok: true } | { readonly ok: false; readonly message: string };
+
 export interface DesktopBridge {
     listCutShort(): Promise<readonly CutShortRecord[]>;
     dismissAllCutShort(): Promise<boolean>;
     reportCutShortOpened(agentId: string): void;
     arc<N extends DesktopArcOperation>(name: N, params: ArcOperationParams[N]): Promise<DesktopArcResult<N>>;
+    // Settles when the assessment is saved, refused or cancelled. The report is read with `get_health`.
+    assessArc(noteIds: readonly string[]): Promise<ArcAssessResult>;
+    cancelArcAssessment(): void;
     // The host's project records; the page parses the reply.
     // Absent when vera.projects is in disabled_included_extensions.
     // `desktop.centerTabs` from Home config, read when the desktop started.
@@ -647,6 +653,8 @@ export interface DesktopBridge {
     // The sidebar's own settings, beside pins and the layout; the build's default when there is no file.
     loadSidebarSettings(): Promise<SidebarSettings>;
     saveSidebarSettings(settings: SidebarSettings): void;
+    loadArcHomeSettings(): Promise<ArcHomeSettings>;
+    saveArcHomeSettings(settings: ArcHomeSettings): void;
     // The desktop's flags from its own directory under the home, each at the file's value or the build default.
     loadFlags(): Promise<DesktopFlags>;
     // Writes the chosen flags and resolves to every flag after the change; undefined when the change was not saved.
