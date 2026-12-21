@@ -146,7 +146,7 @@ try {
     await press(app, "K", [MODIFIER]);
     await page.waitForSelector('.palette[data-overlay="palette"]');
     await page.keyboard.type("Usage");
-    await until("Usage under Pages", async () => (await page.locator(".palette-row", { hasText: "Usage" }).count()) > 0);
+    await until("Usage in the command palette", async () => (await page.locator(".palette-row", { hasText: "Usage" }).count()) > 0);
     await page.keyboard.press("Enter");
     await page.locator('.live-content-layer [data-placement="rightPane"]:not([hidden]) iframe[title="Usage"]').waitFor({ timeout: 30_000 });
     if (await tabsOf("core.browser").count() !== 2) throw new Error("A page of Vera's own opened a third Browser tab.");

@@ -80,7 +80,7 @@ describe("the slash entries", () => {
             refreshSessions: () => {},
         });
         registerSubagentCommands(registry, { show: () => {} });
-        registerPageCommands(registry, { open: () => {}, list: () => {} }, []);
+        registerPageCommands(registry, { open: () => {} }, []);
         // The overlay commands are registered by the overlay host, which needs a window.
         const overlayIds = new Set(Object.values(OVERLAY_COMMANDS).map((command) => command.id));
         for (const entry of BUILTIN_SLASH_ENTRIES) {

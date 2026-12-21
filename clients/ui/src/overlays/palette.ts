@@ -6,7 +6,7 @@ import { relativeTime, type SessionRow } from "../protocol/sessions.ts";
 
 export const PALETTE_LIMIT = 50;
 
-export type CommandGroup = "Go" | "Pages" | "Window" | "Session" | "Theme" | "Help" | "Other";
+export type CommandGroup = "Go" | "Window" | "Session" | "Theme" | "Help" | "Other";
 
 const BUILTIN_THEME_COMMANDS = new Set(Object.values(THEME_COMMANDS));
 
@@ -15,7 +15,7 @@ const PINNED_COMMANDS = new Set(["theme.choose"]);
 const PINNED_QUERIES = new Set(["theme", "them"]);
 const PINNED_BOOST = 1000;
 
-const GROUP_ORDER: readonly CommandGroup[] = ["Go", "Pages", "Window", "Session", "Theme", "Help", "Other"];
+const GROUP_ORDER: readonly CommandGroup[] = ["Go", "Window", "Session", "Theme", "Help", "Other"];
 
 // One row of either palette mode. Sessions have no group; `fields` are the texts a query is matched against.
 export interface PaletteItem {
@@ -45,8 +45,8 @@ export interface PaletteSection {
 }
 
 export function commandGroup(id: string): CommandGroup {
-    if (id.startsWith("go.")) return "Go";
-    if (id.startsWith("page.")) return "Pages";
+    if (id === "page.reload") return "Window";
+    if (id.startsWith("go.") || id.startsWith("page.")) return "Go";
     if (id.startsWith("layout.") || id.startsWith("view.") || id.startsWith("container.")) return "Window";
     if (id.startsWith("session.")) return "Session";
     if (id.startsWith("theme.")) return "Theme";

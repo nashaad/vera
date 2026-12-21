@@ -82,7 +82,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
     }
 
     return (
-        <nav className="sidebar-nav" aria-label="Pages">
+        <nav className="sidebar-nav" aria-label="Main navigation">
             {ENTRIES.filter((entry) => entry.flag === undefined || visible[entry.flag]).map(({ page, title, command, Icon }) => (
                 <button
                     key={page}

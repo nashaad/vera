@@ -80,12 +80,8 @@ try {
     await page.keyboard.press("Escape");
     await press(app, "W", [MODIFIER]);
     await pane.locator("[data-pane-tiles]").waitFor({ timeout: 15_000 });
-    const palette = await openPalette("Vera's Pages");
-    await palette.press("Enter");
-    const pagesPicker = page.getByRole("dialog", { name: "Vera's Pages" });
-    await pagesPicker.waitFor();
-    await pagesPicker.getByRole("textbox", { name: "Vera's Pages" }).fill("Plain page");
-    await pagesPicker.locator(".palette-row", { hasText: "Plain page" }).click();
+    await openPalette("Plain page");
+    await page.locator(".palette-row", { hasText: "Plain page" }).first().click();
     await assertGenericPage("Plain page");
     await page.locator('.live-content-layer [data-placement="rightPane"]:not([hidden]) [data-page-reload]').click();
     await page.frameLocator('.live-content-layer [data-placement="rightPane"] iframe:visible').getByText("Crow page content").waitFor({ timeout: 30_000 });

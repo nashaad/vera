@@ -75,7 +75,7 @@ The confirmation opens with `Cancel` focused. Cancel or Escape leaves the app
 open and returns focus to where it was. The warning appears for menu Quit, Cmd+Q,
 and closing the last window when that closes the app.
 
-## Pages
+## Screens
 
 The center and right pane are tab containers. Each shows its active tab, except
 that only one Browser page is visible across both panes. Settings opens only in
@@ -502,8 +502,8 @@ search and highlights and returns focus to where it was.
 ## Command palette and sheets
 
 Cmd+K or Cmd+Shift+P opens the command palette. Typing json, config or settings lists Edit config.json, which opens that file in an editor sheet over the window. The sheet's Examples panel copies a config.json snippet to the clipboard, and never inserts it. It lists commands that
-need no argument and whose part of the window is shown, grouped as Go, Pages,
-Window, Session, Theme and Help, with each command's shortcut. Individual theme
+need no argument and whose part of the window is shown, grouped as Go, Window,
+Session, Theme and Help, with each command's shortcut. Individual theme
 commands appear when you search for their names; Choose Theme and the import commands
 are listed without a search. Typing filters the list by fuzzy match and marks the matched
 letters. Up and Down move, Enter runs the command and Escape closes the
@@ -2216,8 +2216,9 @@ applies to the page kind, regardless of its query. Reset Layout clears the
 remembered choices. The New tab launcher and tiles create a
 new tab in the pane where they are used.
 
-The command palette's Pages group lists Vera's pages. `/usage` opens Usage in
-the right pane. Usage and Workflow runs have Reload and Open in your browser.
+The command palette lists Vera's pages under Go by their own names, such as
+Usage, Workflow runs and Artifacts. `/usage` opens Usage in the right pane.
+Usage and Workflow runs have Reload and Open in your browser.
 
 The pointer button at the right of the address bar opens the included browser
 annotation tool for the open session. Select an element or draw on a website,
