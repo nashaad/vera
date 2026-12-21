@@ -34,6 +34,11 @@ The bundled `/arc` skill helps Vera find, file and work Arc tasks. Ask Vera to
 work with Arc or invoke `/arc` directly. The skill keeps the task and its
 comments current as work changes. See [Arc](arc.md).
 
+The bundled `/arc-health` skill assesses the open Arc tasks or reads the last
+saved assessment, and says what needs attention. It changes no task. An
+assessment sends the text of open tasks to the default model and can take a
+few minutes.
+
 ## Create a skill with Vera
 
 Use `/create-skill` to describe a recurring job. Vera drafts the skill and any

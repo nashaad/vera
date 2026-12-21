@@ -110,6 +110,7 @@ test("bundled skills include guidance and explicit authoring", async () => {
     expect(catalog.warnings).toEqual([]);
     expect(catalog.skills.map((skill) => skill.metadata.name)).toEqual([
         "arc",
+        "arc-health",
         "create-agent",
         "create-skill",
         "vera-help",
@@ -216,6 +217,7 @@ test("a lone star disables every skill including bundled ones", async () => {
     expect(catalog.skills).toEqual([]);
     expect(catalog.disabledSkills.map((skill) => skill.metadata.name)).toEqual([
         "arc",
+        "arc-health",
         "create-agent",
         "create-skill",
         "vera-help",
@@ -243,6 +245,7 @@ test("a repo's disabled_skills adds to the home list and covers every source", a
 
     expect(catalog.skills.map((skill) => skill.metadata.name)).toEqual([
         "arc",
+        "arc-health",
         "create-agent",
         "create-skill",
         "plunder",

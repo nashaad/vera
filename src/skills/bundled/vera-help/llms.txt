@@ -137,6 +137,7 @@ Manual: `docs/installation.md`.
 ## Arc
 Use `vera arc` to manage tasks, todos, projects and epics in the current Vera home.
 Ask Vera to work with Arc or invoke `/arc` to use the bundled task-work skill.
+Ask Vera for an Arc health check, or invoke `/arc-health`, to read or make an assessment of open tasks.
 A resident-host session can use Arc tools to read and change user tasks and record its work; the tools are separate from its scratch checklist and can be turned off through the `vera.arc` included extension.
 Arc reads run without asking in ask, auto and readonly, while writes skip classifier review in auto, ask separately in ask and are refused in readonly by default.
 Export the Arc store to one JSON Lines file with `vera arc export <file>`, and import that file with `vera arc import <file>`.
