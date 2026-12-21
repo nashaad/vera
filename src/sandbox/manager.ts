@@ -20,8 +20,10 @@ import {
 } from "../engine/workspace-scope.ts";
 import type { HostLog } from "../host/host-log.ts";
 import type { SandboxInspection } from "../sdk/sandbox.ts";
+import { sidecarGuardPath } from "../sidecar-guard-path.ts";
 import { sandboxSessionSuffix } from "./attribution.ts";
 import { mergeSandboxEnvironment } from "./env.ts";
+import { startSandboxLogMonitor, type SandboxLogMonitor } from "./log-monitor.ts";
 import { compileSandboxPolicy, type SandboxPolicy } from "./policy.ts";
 import {
     scanNestedProtectedPaths,
@@ -62,10 +64,6 @@ const DNS_MACH_SERVICES = [
 const EXIT_GRACE_TICKS = 5;
 const EXIT_GRACE_QUIET_TICKS = 2;
 const EXIT_GRACE_MS = 20;
-// How long a disposal lets srt's `log stream` child take the SIGTERM srt
-// sends before it is killed outright.
-const MONITOR_EXIT_ATTEMPTS = 10;
-const MONITOR_EXIT_MS = 20;
 const MAX_COMMAND_ID = 100;
 const MONITOR_READY_TIMEOUT_MS = 2000;
 const MONITOR_POLL_MS = 20;
@@ -86,6 +84,8 @@ export interface SandboxManagerOptions {
     readonly monitorTimeoutMs?: number;
     /** Overrides the macOS log query; tests pass a fake. */
     readonly readLogEvents?: SandboxLogReader;
+    /** The sidecar guard that runs the macOS log monitor; the built guard by default. */
+    readonly guardPath?: string;
     /** How long a recovery query may take; a few seconds by default. */
     readonly recoveryTimeoutMs?: number;
     /** How long after a turn ends recovery starts; tests shorten it. */
@@ -158,6 +158,8 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
     private disposed = false;
     private readonly platform: NodeJS.Platform;
     private sessionSuffix: string | undefined;
+    private monitor: SandboxLogMonitor | undefined;
+    private readonly guardPath: string;
     // Spans of commands wrapped since the last query: their start times, then
     // the finished pairs waiting for the next turn to query them.
     private readonly spanStarts = new Map<SandboxPreparedCommand, number>();
@@ -189,6 +191,7 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         this.platform = options.platform ?? process.platform;
         this.now = options.now ?? Date.now;
         this.networkLists = options.networkLists ?? srtNetworkLists;
+        this.guardPath = options.guardPath ?? sidecarGuardPath();
     }
 
     async prepare(
@@ -279,10 +282,7 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
                     return this.unavailablePreparation(request, commandId);
                 }
             }
-            const suffix = sandboxSessionSuffix(wrapped.argv);
-            if (suffix !== undefined && this.sessionSuffix === undefined) {
-                this.sessionSuffix = suffix;
-            }
+            this.watchDenials(wrapped.argv);
             // srt decides a connection by the list registered under the id the
             // connection presents, so the list is registered per command and
             // never passed to srt's start config.
@@ -355,8 +355,8 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
             await new Promise((resolve) => setTimeout(resolve, 0));
             violations = this.readViolations(prepared.commandId);
         }
-        // macOS reads denials from `log stream`, which is a separate process
-        // and lags the exit. Linux's monitor reports at the syscall from
+        // macOS denials reach the store through the log monitor, which lags
+        // the exit. Linux's monitor reports at the syscall from
         // inside the sandbox, so its line is there by the time the child is.
         if (
             violations.length === 0
@@ -496,7 +496,6 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         try {
             await (this.options.resetRuntime ?? (() => Srt.reset()))();
         } catch (error) {
-            await stopStrayMonitors();
             this.goUnavailable({
                 ok: false,
                 reason: messageOf(error),
@@ -773,30 +772,31 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         const idleWaiters = this.idleWaiters;
         this.idleWaiters = [];
         for (const wakeWaiter of idleWaiters) wakeWaiter();
+        this.stopMonitor();
         if (this.runtimeStarted) {
-            await Promise.allSettled([Srt.reset(), stopStrayMonitors()]);
+            await Srt.reset().catch(() => undefined);
         }
         this.state = "idle";
     }
 
-    // srt returns from initialize before its `log stream` child is attached,
-    // so a command that starts at once can be denied with nothing recorded.
-    // Write once to a path this wrap denies and wait, bounded, until it is
-    // recorded. False means the wait ran out; enforcement still works.
+    // The monitor must be attached before the probe writes, or a denial that
+    // lands early is lost. Write once to a path this wrap denies and wait,
+    // bounded, until it is recorded. False means the wait ran out or the
+    // monitor never attached; enforcement still works.
     private async awaitViolationMonitor(): Promise<boolean> {
         if (this.platform !== "darwin" || this.currentPolicy === undefined) {
             return true;
         }
         const timeout = this.options.monitorTimeoutMs ?? MONITOR_READY_TIMEOUT_MS;
-        const target = join(
-            tmpdir(),
-            `.vera-sandbox-probe-${randomBytes(8).toString("hex")}`,
-        );
         const commandId = `vera-monitor-${randomBytes(8).toString("hex")}`;
         let cancelled = false;
         let child: ReturnType<typeof Bun.spawn> | undefined;
         const probe = (async (): Promise<boolean> => {
             const config = perCommandConfig(this.currentPolicy!);
+            const target = join(
+                tmpdir(),
+                `.vera-sandbox-probe-${randomBytes(8).toString("hex")}`,
+            );
             const wrapped = await Srt.wrapWithSandboxArgv(
                 `printf x > '${target}' || true`,
                 "bash",
@@ -811,6 +811,8 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
                 undefined,
                 { commandId, commandText: "sandbox monitor probe" },
             );
+            const monitor = this.watchDenials(wrapped.argv);
+            if (monitor === undefined || !(await monitor.attached)) return false;
             if (cancelled) return false;
             child = Bun.spawn([...wrapped.argv], {
                 stdin: "ignore",
@@ -850,6 +852,39 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
             }
         }
         return bounded;
+    }
+
+    /** Records the session suffix and starts the macOS monitor once. */
+    private watchDenials(argv: readonly string[]): SandboxLogMonitor | undefined {
+        const suffix = sandboxSessionSuffix(argv);
+        if (suffix !== undefined && this.sessionSuffix === undefined) {
+            this.sessionSuffix = suffix;
+        }
+        if (this.platform !== "darwin" || this.sessionSuffix === undefined) {
+            return undefined;
+        }
+        // A wrap can finish after the sandbox stopped; nothing would stop a monitor started then.
+        if (this.disposed || this.state === "unavailable") return undefined;
+        this.monitor ??= startSandboxLogMonitor({
+            guardPath: this.guardPath,
+            suffix: this.sessionSuffix,
+            onDenial: (denial) => Srt.getSandboxViolationStore().addViolation(denial),
+        });
+        return this.monitor;
+    }
+
+    private stopMonitor(): void {
+        this.monitor?.stop();
+        this.monitor = undefined;
+    }
+
+    private unconfirmedMonitorReason(): string {
+        if (!existsSync(this.guardPath)) {
+            return `the sidecar guard is missing at ${this.guardPath}, so the sandbox log monitor cannot run; `
+                + "a blocked command may end without its violation lines";
+        }
+        return "the log monitor did not report the probe violation in time; "
+            + "a blocked command may end without its violation lines";
     }
 
     private policyFor(
@@ -903,7 +938,7 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
                 await Srt.initialize(
                     baseConfig(config.network === "allowlist") as SandboxRuntimeConfig,
                     undefined,
-                    true,
+                    this.platform !== "darwin" && process.platform !== "darwin",
                 );
                 if (this.disposed) return;
                 const monitor = await this.awaitViolationMonitor();
@@ -933,8 +968,7 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
                         platform: process.platform,
                         timeout_ms: this.options.monitorTimeoutMs
                             ?? MONITOR_READY_TIMEOUT_MS,
-                        reason: "srt did not report the probe violation in time; "
-                            + "a blocked command may end without its violation lines",
+                        reason: this.unconfirmedMonitorReason(),
                     });
                 }
             } catch (error) {
@@ -1012,6 +1046,7 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
     }
 
     private goUnavailable(availability: Availability): void {
+        this.stopMonitor();
         this.state = "unavailable";
         this.failure = availability;
         this.reason = availability.reason ?? "unknown reason";
@@ -1156,60 +1191,6 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         if (this.disposed) return;
         this.options.log(entry);
     }
-}
-
-/**
- * srt keeps its `log stream` child in a closure and hands back only a
- * shutdown function, whose SIGTERM does not outlast a process that exits at
- * once. The child is still this process's, so find it by parent and wait
- * for it, killing what is left.
- */
-async function stopStrayMonitors(): Promise<void> {
-    if (process.platform !== "darwin") return;
-    for (const pid of monitorPids()) {
-        try {
-            process.kill(pid, "SIGTERM");
-        } catch {
-            // Already gone.
-        }
-    }
-    for (let attempt = 0; attempt < MONITOR_EXIT_ATTEMPTS; attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, MONITOR_EXIT_MS));
-        if (monitorPids().length === 0) return;
-    }
-    for (const pid of monitorPids()) {
-        try {
-            process.kill(pid, "SIGKILL");
-        } catch {
-            // Already gone.
-        }
-    }
-}
-
-function monitorPids(): number[] {
-    let listing: string;
-    try {
-        const result = Bun.spawnSync(
-            ["ps", "-Ao", "pid=,ppid=,comm=,args="],
-            { stdout: "pipe", stderr: "ignore" },
-        );
-        listing = result.stdout.toString();
-    } catch {
-        return [];
-    }
-    const pids: number[] = [];
-    for (const line of listing.split("\n")) {
-        const columns = line.trim().split(/\s+/);
-        if (columns.length < 4) continue;
-        const [pid, parent, name] = columns;
-        if (parent !== String(process.pid)) continue;
-        if (name !== "log") continue;
-        if (!line.includes(" stream --predicate ")) continue;
-        if (!line.includes("ENDSWITH")) continue;
-        const value = Number(pid);
-        if (Number.isInteger(value)) pids.push(value);
-    }
-    return pids;
 }
 
 const NETWORK_CHANGE_TIMEOUT_MS = 30_000;

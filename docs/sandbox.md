@@ -221,8 +221,9 @@ The host log (`host.log`) records:
   the violation count;
 - `sandbox_violation`: one entry per denial, with the kind, the target, and
   the raw line;
-- `sandbox_monitor_unconfirmed`: the macOS violation monitor did not report in
-  time, so a blocked command may end without its lines;
+- `sandbox_monitor_unconfirmed`: the macOS violation monitor did not start or
+  did not report in time, so a blocked command may end without its lines. A
+  source checkout needs the sidecar guard built for it (`bun run worktree:setup`);
 - `sandbox_scan_failed`: the Linux scan for protected paths failed, so a
   command was refused;
 - `sandbox_recovery_failed`: the macOS log query after a turn failed. One such

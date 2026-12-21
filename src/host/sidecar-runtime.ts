@@ -8,11 +8,9 @@ import {
 } from "node:fs";
 import { spawn } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { signalVerifiedProcessGroup } from "../process-group.ts";
-import { runtimePath } from "../release/runtime-path.ts";
-import { sidecarGuardRelativePath } from "../sidecar-guard-path.ts";
+import { sidecarGuardPath } from "../sidecar-guard-path.ts";
 import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import type { OwnedSidecarContribution } from "../extensions/contribution-set.ts";
 
@@ -100,7 +98,7 @@ export class SupervisedSidecar {
         this.sidecarId = options.sidecar.id;
         this.socketPath = options.socketPath;
         this.logPath = options.logPath;
-        this.guardPath = options.guardPath ?? defaultGuardPath();
+        this.guardPath = options.guardPath ?? sidecarGuardPath();
         this.timing = { ...DEFAULT_TIMING, ...options.timing };
         this.clock = options.now ?? (() => Date.now());
         this.sleep = options.sleep ?? defaultSleep;
@@ -382,12 +380,6 @@ interface SpawnChildOptions {
     readonly env: Record<string, string | undefined>;
     readonly log: number;
     readonly onStarted: () => void;
-}
-
-function defaultGuardPath(): string {
-    const relative = sidecarGuardRelativePath(process.platform, process.arch);
-    const checkoutRoot = fileURLToPath(new URL("../../", import.meta.url));
-    return runtimePath(resolve(checkoutRoot, relative), relative);
 }
 
 function spawnChild(options: SpawnChildOptions): RunningChild {

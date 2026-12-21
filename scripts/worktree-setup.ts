@@ -7,6 +7,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { sidecarGuardRelativePath } from "../src/sidecar-guard-path.ts";
+
 const ELECTRON_DIRECTORY = join("clients", "desktop", "node_modules", "electron");
 const ELECTRON_PACKAGE = join(ELECTRON_DIRECTORY, "package.json");
 // Electron's install script writes path.txt, the app's executable inside dist, after it has unpacked the app.
@@ -28,6 +30,10 @@ export function electronAppInstalled(root: string): boolean {
     if (!existsSync(pathFile)) return false;
     const executable = readFileSync(pathFile, "utf8").trim();
     return executable !== "" && existsSync(join(root, ELECTRON_DIRECTORY, "dist", executable));
+}
+
+export function sidecarGuardBuilt(root: string): boolean {
+    return existsSync(join(root, sidecarGuardRelativePath(process.platform, process.arch)));
 }
 
 export function worktreeSetupSteps(root: string): WorktreeSetupStep[] {
@@ -54,6 +60,14 @@ export function worktreeSetupSteps(root: string): WorktreeSetupStep[] {
             args: ["install.js"],
         });
     }
+    if (!sidecarGuardBuilt(root)) {
+        steps.push({
+            description: "Building the sidecar guard.",
+            directory: root,
+            command: process.execPath,
+            args: ["run", "scripts/build-sidecar-guard.ts"],
+        });
+    }
     return steps;
 }
 
@@ -68,7 +82,7 @@ if (import.meta.main) {
         });
         if (result.status !== 0) {
             const status = result.status === null ? "without a status" : `with ${result.status}`;
-            console.error(`Setup stopped: the install in ${step.directory} exited ${status}.`);
+            console.error(`Setup stopped: a step in ${step.directory} exited ${status}.`);
             process.exit(result.status ?? 1);
         }
     }
