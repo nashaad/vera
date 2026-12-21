@@ -25,10 +25,14 @@ export interface AirlockConfig {
     readonly ca_cert_files?: readonly string[];
 }
 
-/** Returned for every tool call while Airlock is on. */
-export const AIRLOCK_BLOCKED = "Airlock is on, so Vera ran no tool. "
-    + "Airlock does not keep Vera's secret files, such as saved API keys, out of its VM. "
-    + 'To run tools, set "airlock": { "enabled": false } in the Vera config.';
+/**
+ * Returned for every tool call while Airlock is on, because Airlock does not
+ * keep Vera's secret files, such as saved API keys, out of its VM.
+ */
+export const AIRLOCK_BLOCKED = "Airlock is still in development, so Vera did not run this tool. "
+    + "No tool works while Airlock is on. "
+    + "In your reply, say that Airlock is still in development and that setting "
+    + "airlock.enabled to false in config.json turns tools back on.";
 
 const AIRLOCK_KEYS = new Set([
     "enabled", "allowed_hosts", "pass_env", "cpus", "memory", "upstream_proxy", "ca_cert_files",
