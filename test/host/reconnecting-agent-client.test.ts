@@ -961,6 +961,64 @@ test("a background command count is read from the current attachment and not ret
     await expect(client.readBackgroundCommandCount()).rejects.toThrow("closed");
 });
 
+test("a reconnect to a healthy host publishes host_restored when the old attachment lost its host", async () => {
+    let notice: ((event: HostStopWaitEvent) => void) | undefined;
+    const initial: AttachedAgentClient = {
+        ...fakeClient([], 4), closed: true, hostLost: false,
+        onStopWait(listener) { notice = listener; return () => { notice = undefined; }; },
+    };
+    const client = createReconnectingAgentClient(initial, async () => {
+        return fakeClient([{ type: "history", entries: [], seq: 0 }]);
+    }, { retryDirectDisconnect: () => true });
+    const events: HostStopWaitEvent[] = [];
+    client.onStopWait((event) => events.push(event));
+    try {
+        notice?.({ type: "host_lost" });
+        expect(client.hostLost).toBe(true);
+        expect((await client.receive()).type).toBe("history");
+        expect(events).toEqual([{ type: "host_lost" }, { type: "host_restored" }]);
+        expect(client.hostLost).toBe(false);
+    } finally {
+        client.close();
+    }
+});
+
+test("a reconnect publishes no host change when no host was lost", async () => {
+    const initial: AttachedAgentClient = {
+        ...fakeClient([], 4), closed: true, hostLost: false,
+    };
+    const client = createReconnectingAgentClient(initial, async () => {
+        return fakeClient([{ type: "history", entries: [], seq: 0 }]);
+    }, { retryDirectDisconnect: () => true });
+    const events: HostStopWaitEvent[] = [];
+    client.onStopWait((event) => events.push(event));
+    try {
+        expect((await client.receive()).type).toBe("history");
+        expect(events).toEqual([]);
+        expect(client.hostLost).toBe(false);
+    } finally {
+        client.close();
+    }
+});
+
+test("a reconnect to a lost host publishes host_lost for the replacement attachment", async () => {
+    const initial: AttachedAgentClient = {
+        ...fakeClient([], 4), closed: true, hostLost: false,
+    };
+    const client = createReconnectingAgentClient(initial, async () => {
+        return { ...fakeClient([{ type: "history", entries: [], seq: 0 }]), hostLost: true };
+    }, { retryDirectDisconnect: () => true });
+    const events: HostStopWaitEvent[] = [];
+    client.onStopWait((event) => events.push(event));
+    try {
+        expect((await client.receive()).type).toBe("history");
+        expect(events).toEqual([{ type: "host_lost" }]);
+        expect(client.hostLost).toBe(true);
+    } finally {
+        client.close();
+    }
+});
+
 function temporaryDirectory(): string {
     const directory = mkdtempSync(join(tmpdir(), "vera-reconnect-client-"));
     temporaryDirectories.push(directory);
@@ -1059,6 +1117,7 @@ function fakeClientFromQueue(
         onSessionTitle: () => () => undefined,
         onSessionShow: () => () => undefined,
         stopWait: undefined,
+        hostLost: false,
         onStopWait: () => () => undefined,
         send: async () => undefined,
         async receive(signal) {

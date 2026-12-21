@@ -1906,6 +1906,38 @@ socketTest(
         }
     },
 );
+
+socketTest("a host loss stays on the attachment until a restore arrives", async () => {
+    const directory = temporaryDirectory();
+    const socketPath = join(directory, "host.sock");
+    const server = await scriptedHost(socketPath, [{ type: "host_lost" }, { type: "history", entries: [], seq: 0 }]);
+    const client = await attachAgent({ socketPath, agentId: "agent-1" });
+    try {
+        expect((await client.receive()).type).toBe("history");
+        expect(client.hostLost).toBe(true);
+        expect(client.closed).toBe(false);
+    } finally {
+        client.close();
+        await closeServer(server);
+    }
+});
+
+socketTest("a host restore clears the attachment's host loss", async () => {
+    const directory = temporaryDirectory();
+    const socketPath = join(directory, "host.sock");
+    const server = await scriptedHost(socketPath, [
+        { type: "host_lost" }, { type: "host_restored" }, { type: "history", entries: [], seq: 0 },
+    ]);
+    const client = await attachAgent({ socketPath, agentId: "agent-1" });
+    try {
+        expect((await client.receive()).type).toBe("history");
+        expect(client.hostLost).toBe(false);
+    } finally {
+        client.close();
+        await closeServer(server);
+    }
+});
+
 async function releasingHost(
     socketPath: string,
     acknowledgement: Promise<void> = Promise.resolve(),

@@ -189,9 +189,9 @@ exits 2.
 
 If the host restarts during a wait, the wait reconnects to the new host and
 carries on. If no host is back within 30 seconds, it exits 1. A wait that
-finds no host when it starts exits 1 at once. A restart cuts
-short the turn that was running, so the session comes back idle and the wait
-exits 0 without that turn's reply.
+finds no host when it starts exits 1 at once. A planned restart cuts short the
+turn that was running, and so does a crash that ends the session process. The
+session then comes back idle and the wait exits 0 without that turn's reply.
 
 ## Read the reply
 

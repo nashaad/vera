@@ -105,7 +105,7 @@ Run `bun run desktop:tour` from a checkout worktree to build the desktop app and
 Run `bun run desktop:bench` from a checkout worktree to measure the desktop app's rendering work and memory while a long reply streams, against a throwaway home.
 By default, the host runs conversations in one session process; set `host.workers` to `0` in Home config to use a single-process host.
 Unless `host.workers` is `0`, the host replaces a failed session process after recovery and an interrupted prompt can be sent again; `vera ls` shows unavailable processes and their reasons.
-Unless `host.workers` is `0`, a session process keeps its clients for 30 seconds after the host crashes and can finish a turn that does not need the host.
+Unless `host.workers` is `0`, a session process keeps its clients for 30 seconds after the host crashes; an attached TUI shows `reconnecting…` and starts a new host at once, while the running turn carries on and a new prompt waits for the host. The conversation then shows one line saying the host stopped and a new one started.
 A resident agent worker stops its turn and commands and exits when the host that started it is lost. Manual: `docs/runtime-and-worktrees.md`.
 An interrupted inbox, schedule, or watch wake stays unread and appears when you next attach.
 When a watched command's executor is lost, Vera reports the interruption; on Windows it also names processes it could not verify or confirm stopped.
@@ -474,7 +474,7 @@ An absent or dead host is started and reattached. A live process behind a silent
 Replacing a healthy host stops it for every client of the home, so each other attached TUI loses its connection until it reconnects.
 A healthy host that refuses with `busy` is a guard, not a fault. Other work is using it and it is not force-killed. On Home a dialog says to let the other work finish and retry; in a conversation the composer stays usable.
 After an unplanned dropped connection the TUI can attempt automatic recovery, but stops after repeated failures; it will not force-kill a wedged host or replace a healthy one. Ctrl+L or Reconnect host from Ctrl+P can retry manually.
-During automatic recovery the TUI keeps the conversation visible and stops its live timers.
+During automatic recovery the TUI keeps the conversation visible; live timers stop only when the session process is gone too.
 A reconnecting TUI shows startup repairs and questions inside its screen and records the checks in its client diagnostic log. Manual: `docs/runtime-and-worktrees.md`.
 A TUI talks only to a host of its own build. If the host comes back as a different build, the TUI stays disconnected, sends it no requests, makes no automatic restart, and says to quit and reopen Vera.
 While a host stop waits for running turns, an attached TUI shows the sessions and offers Keep waiting, Ask them to wrap up, or Stop them now; a confirmed soft update offers Stop them now.

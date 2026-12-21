@@ -13,6 +13,9 @@ import type { WorkerControlLink } from "./worker-link.ts";
 import type { CredentialLease } from "./credentials.ts";
 import type { GlobalChange, PoolCommit } from "./global-services.ts";
 
+// Longer than the 30 seconds a worker waits for a new host, so the worker gives up first.
+const NEXT_HOST_TIMEOUT_MS = 35_000;
+
 interface CatalogSnapshot {
     readonly models: readonly SuggestedModel[];
     readonly providerCatalogs: readonly ProviderCatalogState[];
@@ -32,14 +35,27 @@ export class WorkerGlobals {
         private readonly home: string,
         private readonly configPath: string,
         private readonly preferencesPath: string,
+        private readonly nextHostTimeoutMs = NEXT_HOST_TIMEOUT_MS,
     ) {}
 
     async initialize(): Promise<void> {
         this.preferences = await this.peer.request<readonly PermissionPreference[]>("globals.preferences");
     }
 
-    lease(provider: string, rejected?: string, signal?: AbortSignal): Promise<CredentialLease> {
-        return this.peer.request("globals.credential", [provider, rejected], signal);
+    async lease(provider: string, rejected?: string, signal?: AbortSignal): Promise<CredentialLease> {
+        if (!this.peer.connected) await this.waitForNextHost(signal);
+        // Sent once. A lost host may already have used the single-use refresh token.
+        return await this.peer.request("globals.credential", [provider, rejected], signal);
+    }
+
+    private async waitForNextHost(signal?: AbortSignal): Promise<void> {
+        const timeout = AbortSignal.timeout(this.nextHostTimeoutMs);
+        try {
+            await this.peer.waitUntilConnected(signal === undefined ? timeout : AbortSignal.any([signal, timeout]));
+        } catch (error) {
+            if (signal?.aborted === true) throw error;
+            throw new HostConnectionClosedError(false);
+        }
     }
 
     async ensureCatalog(): Promise<void> {

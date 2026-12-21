@@ -29,6 +29,7 @@ export function applyStopWaitEvent(
             waitingOn: event.waiting_on,
         };
     }
+    if (event.type === "host_lost" || event.type === "host_restored") return current;
     return undefined;
 }
 

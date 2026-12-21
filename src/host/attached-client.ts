@@ -97,6 +97,8 @@ export interface AttachedAgentClient {
     readonly stopWait: HostStopWaitResponse | undefined;
     /** Stop, update and restart events as the host sends them. */
     onStopWait(listener: (event: HostStopWaitEvent) => void): () => void;
+    /** True from a `host_lost` event until a `host_restored` event. */
+    readonly hostLost: boolean;
     send(command: ClientCommand): Promise<void>;
     /**
      * Sends only when the attachment that will receive the command has negotiated the capability.
@@ -346,6 +348,7 @@ function createAttachedClient(
     const workIndexListeners = new Set<(index: WorkIndexSnapshot) => void>();
     let sessionTitle: string | undefined;
     let stopWait: HostStopWaitResponse | undefined;
+    let hostLost = false;
     const stopWaitListeners = new Set<(event: HostStopWaitEvent) => void>();
     const sessionTitleListeners = new Set<
         (title: string | undefined) => void
@@ -438,6 +441,9 @@ function createAttachedClient(
         },
         get stopWait(): HostStopWaitResponse | undefined {
             return stopWait;
+        },
+        get hostLost(): boolean {
+            return hostLost;
         },
         onStopWait(listener): () => void {
             stopWaitListeners.add(listener);
@@ -1059,6 +1065,10 @@ function createAttachedClient(
             stopWait = event;
         } else if (event.type === "host_stop_wait_cleared") {
             stopWait = undefined;
+        } else if (event.type === "host_lost") {
+            hostLost = true;
+        } else if (event.type === "host_restored") {
+            hostLost = false;
         }
         for (const listener of [...stopWaitListeners]) {
             try {

@@ -1033,6 +1033,7 @@ class FakeAttachedAgentClient implements AttachedAgentClient {
     }
 
     readonly stopWait = undefined;
+    readonly hostLost = false;
 
     onStopWait(): () => void {
         return () => undefined;

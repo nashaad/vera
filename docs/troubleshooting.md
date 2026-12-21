@@ -25,8 +25,10 @@ and waits. If the TUI says disconnected or the host stopped, press **Ctrl+L**
 to restart the host into the same conversation. To quit instead, press Ctrl+C
 twice. Vera prints the command to resume this session before it exits.
 
-During automatic recovery, the TUI keeps the conversation visible, shows
-`reconnecting…`, and stops the live turn and tool timers until it reconnects.
+During automatic recovery, the TUI keeps the conversation visible and shows
+`reconnecting…`. If the session process is still running, its turn and timers
+carry on and a prompt you send waits for the new host. If it is gone too, the
+live turn and tool timers stop until the TUI reconnects.
 
 Ctrl+L and **Reconnect host** clear the automatic recovery count, start a host
 if none runs, and reopen this session.

@@ -661,6 +661,8 @@ export interface TuiDependencies {
         options?: TuiReconnectOptions,
     ) => Promise<TuiAgentClient>;
     readonly reconnectHome?: (options?: TuiReconnectOptions) => Promise<void>;
+    // Automatic recovery only: never replaces a healthy host or kills a wedged one.
+    readonly startMissingHost?: (currentAgentId: string, options?: TuiReconnectOptions) => Promise<void>;
     readonly onSessionEntered?: (agentId: string) => void;
     readonly initialDraft?: TuiDraft;
     readonly startupNotices?: readonly string[];
@@ -994,6 +996,8 @@ export async function startConfiguredTui(
                 return attach(currentAgentId);
             },
             reconnectHome: (options) => reconnectHost(options, true),
+            startMissingHost: (currentAgentId, options) =>
+                reconnectHost({ boot: options?.boot }, false, currentAgentId),
             onSessionEntered: rememberSession,
             trashSession: async (sessionId, force) =>
                 trashSessionThroughHost(await pairedSocket(), sessionId, force),
@@ -1118,6 +1122,8 @@ export async function startTui(
         rt.state = appendTuiError(rt.state, problem);
     }
     rt.shuttingDown = false;
+    rt.hostLost = false;
+    rt.hostRecoveryInFlight = false;
     rt.clientSurfaceReady = false;
     rt.transcriptSeeded = false;
     rt.pendingTranscriptReseed = false;

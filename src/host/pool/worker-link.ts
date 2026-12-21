@@ -47,6 +47,10 @@ export class WorkerControlLink implements ControlChannel {
         return this.peer.request<T>(method, args, signal);
     }
 
+    async waitUntilConnected(signal: AbortSignal): Promise<void> {
+        await this.waitForPeer(undefined, signal);
+    }
+
     async requestReconnecting<T>(method: string, args: readonly unknown[], signal: AbortSignal): Promise<T> {
         let previous: ControlPeer | undefined;
         while (true) {

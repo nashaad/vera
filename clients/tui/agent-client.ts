@@ -28,6 +28,7 @@ export interface TuiAgentClient {
     onSessionTitle?: AttachedAgentClient["onSessionTitle"];
     onSessionShow?: AttachedAgentClient["onSessionShow"];
     readonly stopWait?: AttachedAgentClient["stopWait"];
+    readonly hostLost?: AttachedAgentClient["hostLost"];
     onStopWait?: AttachedAgentClient["onStopWait"];
     send(command: ClientCommand): Promise<void>;
     receive(signal?: AbortSignal): Promise<AgentUpdate>;

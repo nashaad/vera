@@ -15,6 +15,8 @@ export interface ReconnectBootQuestion {
 export interface ReconnectBoot {
     readonly boot: NonNullable<FindOrStartHostOptions["boot"]>;
     notice(): string | undefined;
+    // Leaves out the checks that only describe the lost host.
+    repairNotice(): string | undefined;
     waitFor<T>(request: Promise<T>, discardLate: (value: T) => void): Promise<T>;
 }
 
@@ -24,6 +26,22 @@ const MARK: Record<BootStatus, string> = {
     warn: "[warn]",
     failed: "[fail]",
 };
+
+const LOST_HOST_CHECKS = new Set(["Host lock", "Leftover processes"]);
+
+function describesLostHost(check: BootCheck): boolean {
+    return check.status === "failed" && LOST_HOST_CHECKS.has(check.label);
+}
+
+function noticeFor(checks: readonly BootCheck[]): string | undefined {
+    return checks.every((check) => check.status === "ok") ? undefined : checkLines(checks);
+}
+
+function checkLines(checks: readonly BootCheck[]): string {
+    return checks.map((check) =>
+        `${MARK[check.status].padEnd(8)}${check.label}${check.detail === undefined ? "" : `: ${check.detail}`}`
+    ).join("\n");
+}
 
 export function createReconnectBoot(rt: TuiRuntime, timeoutMs: number): ReconnectBoot {
     const checks: BootCheck[] = [];
@@ -36,6 +54,8 @@ export function createReconnectBoot(rt: TuiRuntime, timeoutMs: number): Reconnec
     let rejectDeadline: (reason: Error) => void = () => {};
     const deadline = new Promise<never>((_resolve, reject) => { rejectDeadline = reject; });
 
+    const latestChecks = (): readonly BootCheck[] =>
+        checks.length >= renderedChecks.length ? checks : renderedChecks;
     const dispose = (): void => {
         if (!active) return;
         active = false;
@@ -126,11 +146,10 @@ export function createReconnectBoot(rt: TuiRuntime, timeoutMs: number): Reconnec
             confirm,
         },
         notice() {
-            const current = checks.length >= renderedChecks.length ? checks : renderedChecks;
-            if (!current.some((check) => check.status !== "ok")) return undefined;
-            return current.map((check) =>
-                `${MARK[check.status].padEnd(8)}${check.label}${check.detail === undefined ? "" : `: ${check.detail}`}`
-            ).join("\n");
+            return noticeFor(latestChecks());
+        },
+        repairNotice() {
+            return noticeFor(latestChecks().filter((check) => !describesLostHost(check)));
         },
         waitFor(request, discardLate) {
             void request.then((value) => {

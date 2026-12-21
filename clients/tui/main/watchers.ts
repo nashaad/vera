@@ -11,6 +11,7 @@ import { refreshWorkspaceSidebarRoster } from "../main/workspace-ops.ts";
 import { applyStopWaitEvent, nextPlannedHostStop, nextStopWaitCard } from "../stop-wait.ts";
 import { handleHostRestarting } from "../restart-notice.ts";
 import { focusActiveSurface } from "./focus-switch.ts";
+import { noteHostLost, noteHostRestored, startHostRecovery } from "./host-loss.ts";
 import { appendTuiThought, dropTuiThinking } from "../state.ts";
 import { meterStreamedText, meterThought, turnMeterSegments } from "../turn-meter.ts";
 import { applyWorkIndex } from "../work-tab.ts";
@@ -55,8 +56,18 @@ export function watchStopWait(rt: TuiRuntime, next: TuiAgentClient): void {
     rt.stopWatchingStopWait = undefined;
     rt.stopWait = applyStopWaitEvent(undefined, next.stopWait);
     rt.stopWaitCard = nextStopWaitCard(undefined, rt.stopWait);
+    rt.hostLost = next.hostLost === true;
+    if (rt.hostLost) startHostRecovery(rt);
     rt.stopWatchingStopWait = next.onStopWait?.((event) => {
         if (rt.client !== next || rt.shuttingDown) return;
+        if (event.type === "host_lost") {
+            noteHostLost(rt);
+            return;
+        }
+        if (event.type === "host_restored") {
+            noteHostRestored(rt);
+            return;
+        }
         if (event.type === "host_restarting") {
             handleHostRestarting(rt, rt.dependencies.relaunchTui);
             return;

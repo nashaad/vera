@@ -1269,10 +1269,22 @@ export interface HostRestartingResponse {
     readonly build_id: string;
 }
 
+// Sent by a session worker whose host died. The attachment stays open and turns keep running.
+export interface HostLostResponse {
+    readonly type: "host_lost";
+}
+
+// Sent once a new host has taken the worker over.
+export interface HostRestoredResponse {
+    readonly type: "host_restored";
+}
+
 export type HostStopWaitEvent =
     | HostStopWaitResponse
     | HostStopWaitClearedResponse
-    | HostRestartingResponse;
+    | HostRestartingResponse
+    | HostLostResponse
+    | HostRestoredResponse;
 
 export interface RestartRecordWire {
     readonly session_id: string;
@@ -2363,6 +2375,7 @@ export function parseHostStopWaitEvent(value: unknown): HostStopWaitEvent | unde
     if (record.type === "host_restarting" && isBuildIdText(record.build_id)) {
         return { type: "host_restarting", build_id: record.build_id };
     }
+    if (record.type === "host_lost" || record.type === "host_restored") return { type: record.type };
     return undefined;
 }
 
@@ -2383,7 +2396,8 @@ export function stopWaitWireMessage(event: StopWaitEvent): HostStopWaitEvent {
             ? { type: "host_stop_wait_cleared", reason: event.reason }
             : { type: "host_stop_wait_cleared", reason: event.reason, message: event.message };
     }
-    return { type: "host_restarting", build_id: event.build_id };
+    if (event.type === "restarting") return { type: "host_restarting", build_id: event.build_id };
+    return { type: event.type };
 }
 
 function isStopWaitTargetRecord(value: unknown): value is StopWaitTarget {

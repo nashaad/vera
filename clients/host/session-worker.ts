@@ -3,7 +3,7 @@
 import { connectHost } from "../../src/host/connection.ts";
 import { ControlPeer } from "../../src/host/pool/control.ts";
 import { WorkerControlLink } from "../../src/host/pool/worker-link.ts";
-import { startControlledWorker, type WorkerBootstrap, type WorkerHello } from "../../src/host/pool/worker-control.ts";
+import { startControlledWorker, type ControlledWorker, type WorkerBootstrap, type WorkerHello } from "../../src/host/pool/worker-control.ts";
 import { thisProcessBuildId } from "../../src/release/stamp.ts";
 import { forbidWorkerConfigWrites } from "../../src/config.ts";
 import { forbidWorkerAuthWrites } from "../../src/providers/auth-storage.ts";
@@ -24,6 +24,58 @@ function option(name: string): string {
     const value = index < 0 ? undefined : process.argv[index + 1];
     if (value === undefined || value.startsWith("--")) throw new Error(`Missing ${name}`);
     return value;
+}
+
+interface AdoptionWait {
+    readonly control: string;
+    readonly hello: WorkerHello;
+    readonly link: WorkerControlLink;
+    readonly worker: ControlledWorker;
+    readonly shutdown: Promise<void>;
+    readonly deadline: number;
+    readonly announceLoss: () => void;
+}
+
+async function tryAdoption(wait: AdoptionWait): Promise<ControlPeer | undefined> {
+    const remaining = Math.max(1, Math.ceil(wait.deadline - performance.now()));
+    let candidate: ControlPeer | undefined;
+    try {
+        const signal = AbortSignal.timeout(Math.max(1, Math.min(remaining, 1_000)));
+        candidate = new ControlPeer(await connectHost({ socketPath: wait.control, signal }));
+        const next = await candidate.request<WorkerBootstrap>("hello", [wait.hello], signal);
+        if (next.adopt !== true || next.buildId !== wait.hello.build_id) throw new Error("Invalid worker adoption");
+        wait.link.bind(candidate, false);
+        await wait.worker.adopt(AbortSignal.timeout(Math.max(1, Math.ceil(wait.deadline - performance.now()))), next.heartbeatIntervalMs);
+        return candidate;
+    } catch {
+        if (candidate !== undefined) {
+            wait.link.unbind(candidate);
+            candidate.close();
+            await candidate.closed;
+        }
+        return undefined;
+    }
+}
+
+// Returns the adopting host's peer, or undefined when no host adopts the worker before the deadline or shutdown.
+async function waitForAdoption(wait: AdoptionWait): Promise<ControlPeer | undefined> {
+    let announced = false;
+    while (performance.now() < wait.deadline) {
+        const adopted = await tryAdoption(wait);
+        if (adopted !== undefined) return adopted;
+        const delay = Math.min(wait.deadline - performance.now(), 100 + Math.floor(Math.random() * 150));
+        if (delay <= 0) return undefined;
+        const stopped = await Promise.race([
+            Bun.sleep(delay).then(() => false),
+            wait.shutdown.then(() => true),
+        ]);
+        if (stopped) return undefined;
+        if (!announced) {
+            announced = true;
+            wait.announceLoss();
+        }
+    }
+    return undefined;
 }
 
 async function runSessionWorker(
@@ -66,37 +118,13 @@ async function runSessionWorker(
                 ]);
                 if (ended === "shutdown") break;
                 link.unbind(peer);
-                const deadline = performance.now() + (bootstrap.hostGraceMs ?? 30_000);
-                let adopted = false;
-                while (performance.now() < deadline) {
-                    const remaining = Math.max(1, Math.ceil(deadline - performance.now()));
-                    let candidate: ControlPeer | undefined;
-                    try {
-                        const signal = AbortSignal.timeout(Math.max(1, Math.min(remaining, 1_000)));
-                        candidate = new ControlPeer(await connectHost({ socketPath: control, signal }));
-                        const next = await candidate.request<WorkerBootstrap>("hello", [hello], signal);
-                        if (next.adopt !== true || next.buildId !== hello.build_id) throw new Error("Invalid worker adoption");
-                        link.bind(candidate, false);
-                        await worker.adopt(AbortSignal.timeout(Math.max(1, Math.ceil(deadline - performance.now()))), next.heartbeatIntervalMs);
-                        peer = candidate;
-                        adopted = true;
-                        break;
-                    } catch {
-                        if (candidate !== undefined) {
-                            link.unbind(candidate);
-                            candidate.close();
-                            await candidate.closed;
-                        }
-                    }
-                    const delay = Math.min(deadline - performance.now(), 100 + Math.floor(Math.random() * 150));
-                    if (delay <= 0) break;
-                    const stopped = await Promise.race([
-                        Bun.sleep(delay).then(() => false),
-                        shutdown.then(() => true),
-                    ]);
-                    if (stopped) break;
-                }
-                if (!adopted) { hostLost = true; break; }
+                const adopter = await waitForAdoption({
+                    control, hello, link, worker, shutdown,
+                    deadline: performance.now() + (bootstrap.hostGraceMs ?? 30_000),
+                    announceLoss: () => worker.announceHostLost(),
+                });
+                if (adopter === undefined) { hostLost = true; break; }
+                peer = adopter;
             }
         } catch (error) {
             recordStop({

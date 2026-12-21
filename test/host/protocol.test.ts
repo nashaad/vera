@@ -1205,3 +1205,14 @@ test("host stop requests accept bounded requester identity and preserve legacy r
         expect(parseHostRequest(JSON.stringify({ ...request, requester: { ...requester, session_name: "x".repeat(257) } }))).toBeUndefined();
     }
 });
+
+test("host lost and restored events round trip through the wire", () => {
+    for (const event of [{ type: "host_lost" }, { type: "host_restored" }] as const) {
+        expect(parseHostStopWaitEvent(JSON.parse(JSON.stringify(stopWaitWireMessage(event))))).toEqual(event);
+    }
+});
+
+test("host stop-wait decoder ignores unknown event types", () => {
+    expect(parseHostStopWaitEvent({ type: "host_unknown" })).toBeUndefined();
+    expect(parseHostStopWaitEvent({ type: "host_lost_later" })).toBeUndefined();
+});

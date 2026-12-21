@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { projectTranscript } from "../../src/engine/protocol.ts";
 import { createAgentThroughHost, resumeAgentThroughHost } from "../../src/host/agent-start-client.ts";
 import { attachAgent, type AttachedAgentClient } from "../../src/host/attached-client.ts";
+import { HOST_CAPABILITY_STOP_WAIT } from "../../src/host/capabilities.ts";
 import { connectHost } from "../../src/host/connection.ts";
 import { inProcessWorkerSocket } from "../../src/host/pool/in-process.ts";
 import * as supervisor from "../../src/host/pool/supervisor.ts";
@@ -119,6 +120,10 @@ async function fixture(graceMs: number, count = 1, queuePrompts = false, failDis
                 if (replacement !== undefined && !started.has(replacement.pid)) remember(started, replacement.pid);
                 return host;
             },
+            async stopHost() {
+                child.kill("SIGTERM");
+                await child.exited;
+            },
             async close() {
                 release.resolve();
                 for (const attached of clients) attached.close();
@@ -178,6 +183,42 @@ socketAndLoopbackTest("responsive workers record their cut turns once and exit w
             expect(closeError).toMatchObject({ name: "HostConnectionClosedError", message: "host connection closed" });
         }
     } finally { await harness.close(); }
+}, 30_000);
+
+socketAndLoopbackTest("@core a killed host tells attached clients it is lost, then that a new host took over", async () => {
+    const harness = await fixture(15_000);
+    const events: string[] = [];
+    const watcher = await watchStopWait(harness, events);
+    try {
+        const killedAt = Date.now();
+        await harness.killHost();
+        await waitFor(() => events.includes("host_lost"), "host_lost notice");
+        expect(Date.now() - killedAt).toBeLessThan(3_000);
+        expect(harness.client.closed).toBe(false);
+        await harness.startHost();
+        await waitFor(() => events.includes("host_restored"), "host_restored notice");
+        expect(events.indexOf("host_lost")).toBeLessThan(events.indexOf("host_restored"));
+        expect(alive(harness.worker)).toBe(true);
+        expect((await requestHostIdentity(inProcessWorkerSocket(harness.home)))?.pid).toBe(harness.worker);
+    } finally {
+        watcher.close();
+        await harness.close();
+    }
+}, 30_000);
+
+socketAndLoopbackTest("an ordinary host stop sends no host_lost notice", async () => {
+    const harness = await fixture(15_000);
+    const events: string[] = [];
+    const watcher = await watchStopWait(harness, events);
+    try {
+        await harness.stopHost();
+        await waitFor(() => !alive(harness.worker), "worker exit");
+        await Bun.sleep(1_500);
+        expect(events).not.toContain("host_lost");
+    } finally {
+        watcher.close();
+        await harness.close();
+    }
 }, 30_000);
 
 socketAndLoopbackTest("an orphan records its failed turn even if extension cleanup fails", async () => {
@@ -392,6 +433,15 @@ socketAndLoopbackTest("recovery waits for an answering worker-shaped socket outs
         await harness.close();
     }
 }, 35_000);
+
+async function watchStopWait(harness: { readonly session: { readonly id: string; readonly location?: { readonly socket_path: string } } }, events: string[]): Promise<AttachedAgentClient> {
+    const watcher = await attachAgent({
+        socketPath: harness.session.location!.socket_path, agentId: harness.session.id,
+        requestedCapabilities: [HOST_CAPABILITY_STOP_WAIT],
+    });
+    watcher.onStopWait((event) => { events.push(event.type); });
+    return watcher;
+}
 
 async function locate(socketPath: string, id: string): Promise<unknown> {
     const connection = await connectHost({ socketPath });
