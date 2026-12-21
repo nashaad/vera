@@ -144,7 +144,7 @@ export async function installAirlock(options: InstallAirlockOptions): Promise<Ai
     mkdirSync(dirname(airlockInstallPath()), { recursive: true });
     writeFileSync(airlockInstallPath(), `${JSON.stringify(install, null, 2)}\n`, { mode: 0o600 });
     options.report("Airlock installed. The first start downloads Lima's Ubuntu 24.04 image.");
-    options.report('Turn it on with "airlock": { "enabled": true } in your Vera config.');
+    options.report("Leave it off: Vera runs no tools while Airlock is on, because it does not keep Vera's secret files out of its VM.");
     return install;
 }
 

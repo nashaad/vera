@@ -77,8 +77,7 @@ export function searchToolOptionsOf(config: VeraConfig): Readonly<Record<string,
     return {
         ...(config.search?.skip_folders === undefined ? {} : { searchSkipFolders: config.search.skip_folders }),
         searchSkipFoldersInvalid: searchSkipFoldersInvalid(config),
-        // Tools read Airlock's settings live, so turning it on routes the
-        // next tool call into the VM.
+        // Read live, so a change to Airlock's settings applies to the next tool call.
         ...(config.airlock === undefined ? {} : { airlock: config.airlock }),
     };
 }
