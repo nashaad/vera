@@ -19,7 +19,7 @@ function shippedConfig(provider: "cerebras" | "deepseek") {
     } as const;
 }
 
-function duplicateRequest(): ModelRequest {
+function repeatedIdRequest(): ModelRequest {
     const toolCall = {
         role: "assistant" as const,
         content: [{
@@ -53,11 +53,12 @@ async function failureFrom(adapter: ModelAdapter, request: ModelRequest): Promis
     return terminal.error;
 }
 
-test("duplicate provider tool ids fail locally for every adapter without changing history", async () => {
-    let sent = 0;
-    const fetchStub = async () => {
-        sent += 1;
-        throw new Error("unexpected request");
+test("every adapter sends repeated tool ids under distinct names without changing history", async () => {
+    let bodies: string[] = [];
+    const fetchStub = async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input).endsWith("/api/show")) return Response.json({ capabilities: [] });
+        bodies.push(input instanceof Request ? await input.text() : String(init?.body));
+        throw new Error("request captured");
     };
     const adapters: ModelAdapter[] = [
         createCustomOpenAIAdapter({ provider: "stub", baseUrl: "http://stub.invalid/v1", fetch: fetchStub }),
@@ -66,23 +67,21 @@ test("duplicate provider tool ids fail locally for every adapter without changin
         createConfiguredModelAdapter(shippedConfig("deepseek"), { env: { DEEPSEEK_API_KEY: "stub" }, fetch: fetchStub }),
         createOllamaAdapter({ host: "http://stub.invalid", fetch: fetchStub }),
         createOpenRouterAdapter({ apiKey: "stub", fetch: fetchStub }),
-        new OpenAICodexAdapter(async () => {
-            sent += 1;
-            throw new Error("unexpected request");
+        new OpenAICodexAdapter(async (request) => {
+            bodies.push(JSON.stringify(request));
+            throw new Error("request captured");
         }),
     ];
-    const request = duplicateRequest();
+    const request = repeatedIdRequest();
     const before = structuredClone(request);
     for (const adapter of adapters) {
-        const error = await failureFrom(adapter, request);
-        expect(error.failure).toMatchObject({
-            kind: "request_build",
-            resolution: "none",
-            message: "Tool call ID normalization produced duplicate ID: call_bash_1",
-        });
+        bodies = [];
+        await failureFrom(adapter, request);
+        expect(bodies.length).toBeGreaterThan(0);
+        const ids = bodies[0]!.match(/call_bash_1(_\d+)?/g);
+        expect(ids).toEqual(["call_bash_1", "call_bash_1", "call_bash_1_2", "call_bash_1_2"]);
     }
     expect(request).toEqual(before);
-    expect(sent).toBe(0);
 });
 
 test("provider-specific body serialization failures are classified before chat dispatch", async () => {
@@ -191,7 +190,14 @@ test("a transport failure after construction stays a retryable connection failur
 test("an already cancelled request stays aborted during construction", async () => {
     const controller = new AbortController();
     controller.abort();
-    const request = { ...duplicateRequest(), signal: controller.signal };
+    const schema: Record<string, unknown> = { type: "object", properties: {} };
+    schema.self = schema;
+    const request = {
+        model: "crow",
+        messages: [],
+        tools: [{ name: "read", description: "Read the nest.", inputSchema: schema }],
+        signal: controller.signal,
+    };
     const adapters: ModelAdapter[] = [
         createCustomOpenAIAdapter({
             provider: "stub",

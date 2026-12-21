@@ -213,3 +213,16 @@ test("the note budget accounts for the whole history message", async () => {
     expect(words(large.prompt)).toBeLessThan(words(small.prompt));
     expect(measureMessages(large.proposal.projection)).toBeLessThan(4_000);
 });
+
+test("questions that share a call id keep their own answers", async () => {
+    const ask = (question: string): ModelMessage => ({ ...assistant("", "tool_use"),
+        content: [{ type: "tool_call", id: "q", name: "ask_user", input: { question } }] } as ModelMessage);
+    const answer = (text: string): ModelMessage => ({ role: "tool_result", toolCallId: "q", toolName: "ask_user",
+        content: [{ type: "text", text: JSON.stringify({ custom: true, text }) }], isError: false });
+    const { proposal } = await compact([
+        user("Plan the voyage."), ask("Which flag?"), answer("Red"), ask("Which map?"), answer("The old one"),
+    ]);
+    const history = blocks(proposal.projection[0]).join("\n");
+    expect(history).toContain("Which flag?\nThe user answered:\nRed");
+    expect(history).toContain("Which map?\nThe user answered:\nThe old one");
+});
