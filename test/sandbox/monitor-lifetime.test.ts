@@ -59,6 +59,18 @@ test("@core SIGKILL to a sandbox owner's process group ends the log stream it st
     }
 }, TEST_MS);
 
+test("@core the monitor is confirmed from the default macOS temp folder", async () => {
+    if (!mac) return;
+    // This path runs through the /var link; the test runner's own TMPDIR may already be resolved.
+    const temporaryFolder = execFileSync("getconf", ["DARWIN_USER_TEMP_DIR"], { encoding: "utf8" }).trim();
+    const owner = await startOwner({ TMPDIR: temporaryFolder });
+    try {
+        expect(owner.monitor).toBe("confirmed");
+    } finally {
+        killLeftovers(owner);
+    }
+}, TEST_MS);
+
 async function startOwner(env: Record<string, string> = {}): Promise<Owner> {
     const workspace = mkdtempSync(join(tmpdir(), "vera-monitor-owner-"));
     temporary.push(workspace);

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -793,8 +793,9 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         let child: ReturnType<typeof Bun.spawn> | undefined;
         const probe = (async (): Promise<boolean> => {
             const config = perCommandConfig(this.currentPolicy!);
+            // Seatbelt matches real paths, and the macOS temp folder is reached through a link.
             const target = join(
-                tmpdir(),
+                realpathSync(tmpdir()),
                 `.vera-sandbox-probe-${randomBytes(8).toString("hex")}`,
             );
             const wrapped = await Srt.wrapWithSandboxArgv(
