@@ -70,7 +70,7 @@ function fakeSource(options: FakeOptions = {}) {
         },
         async getHealth(): Promise<HostSavedHealth> {
             if (options.failGetHealth) throw new Error("Host is down");
-            return { report: null, marks: [], later: [], unrated: [], titles: [], available: [], assessor };
+            return { report: null, marks: [], later: [], unrated: [], tasks: [], available: [], assessor };
         },
         async getEventTail() {
             if (options.failTail) throw new Error("No tail");

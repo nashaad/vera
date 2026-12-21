@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 
-import type { HealthAssessor, HealthReport, HealthStatus } from "../../../../../../packages/arc/src/health/report-types.ts";
+import type { HealthAssessor, HealthReport } from "../../../../../../packages/arc/src/health/report-types.ts";
 import { CheckIcon, GearIcon, ListIcon, RefreshIcon } from "../../../components/Icons.tsx";
 import { leftOutText } from "./assessment-summary.ts";
-import { PriorityChip } from "./PriorityChip.tsx";
+import { PriorityBar } from "./PriorityBar.tsx";
 import type { PriorityCounts } from "./section-props.ts";
 
 export interface HomeSummaryProps {
@@ -26,12 +26,6 @@ export interface HomeSummaryProps {
     onOpenPriority(priority: number): void;
     onTriage(): void;
 }
-
-const STATUS_LABELS: Readonly<Record<HealthStatus, string>> = {
-    needs_attention: "Needs attention",
-    watch: "Watch",
-    clear: "No active warnings",
-};
 
 export function formatAge(assessedAt: string, now: Date): string {
     const minutes = Math.floor((now.getTime() - Date.parse(assessedAt)) / 60_000);
@@ -56,7 +50,7 @@ export function HomeSummary(props: HomeSummaryProps) {
             <p className="arc-visually-hidden" role="status">{props.running ? "Assessment running." : ""}</p>
         </section>
         <div className="arc-home-card">
-            {props.report === null ? null : <CardTop report={props.report} stale={props.stale} />}
+            {props.report !== null && props.stale ? <p className="arc-home-muted">Reassess to update</p> : null}
             {loaded ? <Assessment {...props} /> : <LoadLine readFailed={props.readFailed} />}
             {props.report === null ? null : <LeftOut report={props.report} />}
             {props.error !== null ? <p className="arc-home-error" role="alert">{props.error}</p> : null}
@@ -97,13 +91,6 @@ function LoadLine({ readFailed }: { readonly readFailed: boolean }) {
     return <p className="arc-home-muted" role="status">Loading Home...</p>;
 }
 
-function CardTop({ report, stale }: { readonly report: HealthReport; readonly stale: boolean }) {
-    return <div className="arc-home-card-top">
-        <StatusPill report={report} />
-        {stale ? <span className="arc-home-muted">Reassess to update</span> : null}
-    </div>;
-}
-
 // Renders nothing when the assessment left nothing out.
 function LeftOut({ report }: { readonly report: HealthReport }) {
     const text = leftOutText(report.sources);
@@ -119,26 +106,15 @@ function Assessment(props: HomeSummaryProps) {
     </>;
 }
 
-function StatusPill({ report }: { readonly report: HealthReport }) {
-    return <span className="arc-home-status" data-status={report.status}>
-        <span className="arc-home-dot" aria-hidden="true" />
-        {STATUS_LABELS[report.status]}
-    </span>;
-}
-
-// P1 and P2 chips open their filtered lists. The right side holds the triage action, or "All triaged".
+// The priority bar opens each priority's list. The right side holds the triage action, or "All triaged".
 function SummaryFooter(props: HomeSummaryProps & { readonly counts: PriorityCounts }) {
     const untriaged = props.counts.get(0) ?? 0;
+    const action = untriaged === 0
+        ? <span className="arc-home-ok"><CheckIcon />All triaged</span>
+        : <button type="button" className="arc-home-link" onClick={props.onTriage}>
+            <ListIcon />{`Triage ${untriaged} ${untriaged === 1 ? "task" : "tasks"}`}
+        </button>;
     return <div className="arc-home-footer">
-        <ul className="arc-home-chips">
-            {[1, 2].map((priority) => <li key={priority}>
-                <PriorityChip priority={priority} count={props.counts.get(priority) ?? 0} onOpen={() => props.onOpenPriority(priority)} />
-            </li>)}
-        </ul>
-        {untriaged === 0
-            ? <span className="arc-home-ok"><CheckIcon />All triaged</span>
-            : <button type="button" className="arc-home-link" onClick={props.onTriage}>
-                <ListIcon />{`Triage ${untriaged} ${untriaged === 1 ? "task" : "tasks"}`}
-            </button>}
+        <PriorityBar counts={props.counts} onOpen={props.onOpenPriority} action={action} />
     </div>;
 }

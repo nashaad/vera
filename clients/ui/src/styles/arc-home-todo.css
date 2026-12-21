@@ -1,0 +1,286 @@
+/* The shared list class loads later and stacks its rows, so the grid names both classes. */
+.arc-home-list.arc-home-todo-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(var(--vera-space) * 2.5);
+}
+
+.arc-frame[data-tier="narrow"] .arc-home-list.arc-home-todo-grid,
+.arc-frame[data-tier="tiny"] .arc-home-list.arc-home-todo-grid {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+/* A list row stretches to the tallest card beside it, so the buttons of a pair line up. */
+.arc-home-todo-grid > li {
+    display: flex;
+    min-width: 0;
+}
+
+.arc-home-todo-card {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 2.25);
+    min-width: 0;
+    padding: calc(var(--vera-space) * 3.75) calc(var(--vera-space) * 4) calc(var(--vera-space) * 3.25);
+    border-radius: var(--vera-radius-lg);
+    background: var(--vera-surface-raised);
+}
+
+.arc-home-todo-top {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2.5);
+    min-width: 0;
+}
+
+.arc-home-todo-badge {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--vera-space) * 7);
+    height: calc(var(--vera-space) * 7);
+    border-radius: var(--vera-radius);
+    background: color-mix(in srgb, var(--vera-link) 17%, transparent);
+    color: color-mix(in srgb, var(--vera-link) 72%, var(--vera-text));
+}
+
+.arc-home-todo-badge svg {
+    width: calc(var(--vera-space) * 4);
+    height: calc(var(--vera-space) * 4);
+}
+
+.arc-home-todo-top .arc-home-title {
+    min-width: 0;
+    line-height: 1.35;
+}
+
+.arc-home-todo-reasons {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vera-space);
+}
+
+.arc-home-todo-reasons p {
+    margin: 0;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.arc-home-todo-ids {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+    margin: 0;
+}
+
+.arc-home-todo-chain {
+    container-type: inline-size;
+}
+
+.arc-home-todo-strip {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+}
+
+.arc-home-todo-step {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: calc(var(--vera-space) / 2);
+    min-width: 0;
+    padding: calc(var(--vera-space) * 1.75) calc(var(--vera-space) * 2.25);
+    border-radius: var(--vera-radius);
+    background: var(--vera-surface-input);
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+    text-align: left;
+}
+
+.arc-home-todo-step:hover,
+.arc-home-todo-step:focus-visible {
+    background: var(--vera-surface-selected);
+}
+
+.arc-home-todo-step[data-first] {
+    background: color-mix(in srgb, var(--vera-success) 16%, transparent);
+    color: var(--vera-text);
+}
+
+.arc-home-todo-step[data-first]:hover,
+.arc-home-todo-step[data-first]:focus-visible {
+    background: color-mix(in srgb, var(--vera-success) 24%, transparent);
+}
+
+.arc-home-todo-step-id {
+    color: var(--arc-home-id);
+    font-family: var(--vera-font-code);
+    font-size: var(--vera-font-size-label);
+}
+
+.arc-home-todo-step-title {
+    display: -webkit-box;
+    overflow: hidden;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+}
+
+.arc-home-todo-link {
+    flex: none;
+    align-self: center;
+    width: calc(var(--vera-space) * 3);
+    height: calc(var(--vera-space) / 2);
+    background: var(--vera-text-dim);
+}
+
+.arc-home-todo-more {
+    flex: none;
+    align-self: center;
+    padding-left: calc(var(--vera-space) * 2);
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+    white-space: nowrap;
+}
+
+/* Three steps side by side need this much room. Below it they stack, each with its id and title on one line. */
+@container (max-width: 17lh) {
+    .arc-home-todo-strip {
+        flex-direction: column;
+    }
+
+    .arc-home-todo-step {
+        flex: none;
+        flex-direction: row;
+        align-items: baseline;
+        gap: calc(var(--vera-space) * 2);
+    }
+
+    .arc-home-todo-step-id {
+        flex: none;
+    }
+
+    .arc-home-todo-step-title {
+        -webkit-line-clamp: 2;
+    }
+
+    .arc-home-todo-link {
+        align-self: flex-start;
+        width: calc(var(--vera-space) / 2);
+        height: calc(var(--vera-space) * 2);
+        margin-left: calc(var(--vera-space) * 4);
+    }
+
+    .arc-home-todo-more {
+        align-self: flex-start;
+        padding: calc(var(--vera-space) * 1.5) 0 0 calc(var(--vera-space) * 2.25);
+    }
+}
+
+.arc-home-todo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+    margin-top: auto;
+    padding-top: var(--vera-space);
+}
+
+.arc-home-todo-quiet {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 1.5);
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2);
+    border-radius: var(--vera-radius);
+    background: transparent;
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size);
+}
+
+.arc-home-todo-quiet svg {
+    flex: none;
+    width: calc(var(--vera-space) * 3.5);
+    height: calc(var(--vera-space) * 3.5);
+}
+
+.arc-home-todo-quiet:hover:not(:disabled),
+.arc-home-todo-quiet:focus-visible {
+    background: var(--vera-surface-hover);
+    color: var(--vera-text);
+}
+
+.arc-home-todo-quiet:disabled {
+    opacity: 0.42;
+}
+
+.arc-home-done-list {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 1.5);
+    margin: calc(var(--vera-space) * 2) 0 0;
+    padding: 0 0 0 var(--vera-space);
+    list-style: none;
+}
+
+.arc-home-done-row {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2.25);
+    min-width: 0;
+    color: var(--vera-text-muted);
+}
+
+.arc-home-done-icon {
+    flex: none;
+    width: calc(var(--vera-space) * 4.25);
+    height: calc(var(--vera-space) * 4.25);
+    color: var(--vera-success);
+}
+
+.arc-home-done-id {
+    flex: none;
+    font-family: var(--vera-font-code);
+    font-size: var(--vera-font-size-label);
+}
+
+.arc-home-done-title {
+    min-width: 0;
+    padding: 0;
+    overflow: hidden;
+    background: transparent;
+    color: inherit;
+    font-size: var(--vera-font-size);
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.arc-home-done-title:hover,
+.arc-home-done-title:focus-visible {
+    color: var(--vera-text);
+}
+
+.arc-home-meter {
+    flex: none;
+    width: calc(var(--vera-space) * 21);
+    height: calc(var(--vera-space) * 1.25);
+    overflow: hidden;
+    border-radius: var(--vera-radius-sm);
+    background: var(--vera-surface-selected);
+}
+
+.arc-home-meter-fill {
+    display: block;
+    width: calc(var(--arc-meter, 0) * 100%);
+    height: 100%;
+    border-radius: var(--vera-radius-sm);
+    background: var(--vera-success);
+}
+
+.arc-frame[data-tier="tiny"] .arc-home-meter {
+    display: none;
+}

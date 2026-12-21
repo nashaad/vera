@@ -5,13 +5,16 @@ import type { ArcHomeSection } from "../../../protocol/arcHomeSettings.ts";
 import type { DesktopBridge } from "../../../protocol/bridge.ts";
 import { ArcSourceError, createArcSourceRequest } from "../arc-source-operations.ts";
 
+// Where a write's result shows: the section or list whose button was pressed.
+export type HomeWritePlace = ArcHomeSection | "hidden";
+
 export interface HomeWriteFailure {
-    readonly section: ArcHomeSection;
+    readonly place: HomeWritePlace;
     readonly message: string;
 }
 
 export interface HomeWriteStatus {
-    readonly section: ArcHomeSection;
+    readonly place: HomeWritePlace;
     readonly text: string;
 }
 
@@ -19,10 +22,16 @@ export interface HomeWrites {
     readonly busy: boolean;
     readonly error: HomeWriteFailure | null;
     readonly status: HomeWriteStatus | null;
-    setMark(section: ArcHomeSection, kind: HealthMark["kind"], key: string, until: string | null): Promise<boolean>;
-    clearMark(section: ArcHomeSection, kind: HealthMark["kind"], key: string): Promise<boolean>;
-    ratePriorities(section: ArcHomeSection, proposals: readonly Pick<ProposedPriority, "taskId" | "priority">[]): Promise<boolean>;
-    addToQueue(section: ArcHomeSection, taskId: string): Promise<boolean>;
+    setMark(place: HomeWritePlace, kind: HealthMark["kind"], keys: readonly string[], until: string | null): Promise<boolean>;
+    clearMark(place: HomeWritePlace, kind: HealthMark["kind"], keys: readonly string[]): Promise<boolean>;
+    ratePriorities(place: HomeWritePlace, proposals: readonly Pick<ProposedPriority, "taskId" | "priority">[]): Promise<boolean>;
+}
+
+// Sends one request per key in order. The first failure stops the rest.
+async function eachKey(keys: readonly string[], send: (key: string) => Promise<unknown>): Promise<void> {
+    for (const key of keys) {
+        await send(key);
+    }
 }
 
 interface RateCount {
@@ -49,14 +58,14 @@ export function useHomeWrites(bridge: Pick<DesktopBridge, "arc">, refresh: () =>
     const [status, setStatus] = useState<HomeWriteStatus | null>(null);
     const running = useRef(false);
 
-    async function rate(section: ArcHomeSection, proposals: readonly Pick<ProposedPriority, "taskId" | "priority">[]) {
+    async function rate(place: HomeWritePlace, proposals: readonly Pick<ProposedPriority, "taskId" | "priority">[]) {
         const count: RateCount = { rated: 0, changed: 0 };
         try {
             for (const proposal of proposals) {
                 await rateOne(proposal, count);
             }
         } finally {
-            if (count.rated + count.changed > 0) setStatus({ section, text: ratedText(count) });
+            if (count.rated + count.changed > 0) setStatus({ place, text: ratedText(count) });
         }
     }
 
@@ -77,7 +86,7 @@ export function useHomeWrites(bridge: Pick<DesktopBridge, "arc">, refresh: () =>
         }
     }
 
-    async function write(section: ArcHomeSection, action: () => Promise<void>): Promise<boolean> {
+    async function write(place: HomeWritePlace, action: () => Promise<void>): Promise<boolean> {
         if (running.current) return false;
         running.current = true;
         setBusy(true);
@@ -87,7 +96,7 @@ export function useHomeWrites(bridge: Pick<DesktopBridge, "arc">, refresh: () =>
             await action();
             return true;
         } catch (cause) {
-            setError({ section, message: failureMessage(cause) });
+            setError({ place, message: failureMessage(cause) });
             return false;
         } finally {
             running.current = false;
@@ -100,16 +109,10 @@ export function useHomeWrites(bridge: Pick<DesktopBridge, "arc">, refresh: () =>
         busy,
         error,
         status,
-        setMark: (section, kind, key, until) => write(section, async () => {
-            await request("set_health_mark", { input: { kind, key, until } }, { write: true });
-        }),
-        clearMark: (section, kind, key) => write(section, async () => {
-            await request("clear_health_mark", { kind, key }, { write: true });
-        }),
-        ratePriorities: (section, proposals) => write(section, () => rate(section, proposals)),
-        addToQueue: (section, taskId) => write(section, async () => {
-            await request("enqueue_task", { ref: taskId }, { write: true });
-            setStatus({ section, text: "Added to the queue." });
-        }),
+        setMark: (place, kind, keys, until) => write(place, () => eachKey(keys, (key) =>
+            request("set_health_mark", { input: { kind, key, until } }, { write: true }))),
+        clearMark: (place, kind, keys) => write(place, () => eachKey(keys, (key) =>
+            request("clear_health_mark", { kind, key }, { write: true }))),
+        ratePriorities: (place, proposals) => write(place, () => rate(place, proposals)),
     };
 }

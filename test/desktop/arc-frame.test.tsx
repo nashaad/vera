@@ -3,7 +3,7 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 
-import { ArcFrame, currentTabId, frameTier, MORE_TABS, rowLayout, ROW_WIDTHS, type ArcFrameProps } from "../../clients/ui/src/pages/arc/ArcFrame.tsx";
+import { ArcFrame, currentTabId, frameTier, rowLayout, ROW_WIDTHS, tabsInMore, type ArcFrameProps } from "../../clients/ui/src/pages/arc/ArcFrame.tsx";
 import { editorGlobals } from "./editor-dom.ts";
 
 interface FrameContext {
@@ -85,23 +85,25 @@ function current(ctx: FrameContext): string[] {
     return Array.from(ctx.window.document.querySelectorAll<HTMLButtonElement>(".arc-frame-tabs > button[aria-current='page']")).map((button) => button.textContent ?? "");
 }
 
+function tabLabels(ctx: FrameContext): (string | null)[] {
+    return Array.from(ctx.window.document.querySelectorAll(".arc-frame-tabs > button:not(.arc-frame-more)")).map((button) => button.textContent);
+}
+
 describe("arc frame tabs", () => {
     test("each list route marks its own tab as current", () => {
         expect(currentTabId({ kind: "arcHome" })).toBe("Home");
-        expect(currentTabId({ kind: "arcHome", view: "later" })).toBe("Later");
         expect(currentTabId({ kind: "arcTasks" })).toBe("Tasks");
         expect(currentTabId({ kind: "arcTasks", queue: true })).toBe("Queue");
         expect(currentTabId({ kind: "arcProjects" })).toBe("Projects");
         expect(currentTabId({ kind: "arcTodos" })).toBe("Todos");
     });
 
-    test("tabs move into More at the design's widths", () => {
-        const inMore = (width?: number) => MORE_TABS[frameTier(width)];
-        expect(inMore()).toEqual([]);
-        expect(inMore(463)).toEqual([]);
-        expect(inMore(462)).toEqual(["Later", "Todos"]);
-        expect(inMore(357)).toEqual(["Later", "Todos"]);
-        expect(inMore(356)).toEqual(["Later", "Todos", "Queue"]);
+    test("tabs move into More at the row's widths", () => {
+        expect(tabsInMore()).toEqual([]);
+        expect(tabsInMore(415)).toEqual([]);
+        expect(tabsInMore(414)).toEqual(["Todos"]);
+        expect(tabsInMore(357)).toEqual(["Todos"]);
+        expect(tabsInMore(356)).toEqual(["Todos", "Queue"]);
         expect([611, 610].map(frameTier)).toEqual(["wide", "medium"]);
     });
 
@@ -110,11 +112,11 @@ describe("arc frame tabs", () => {
         await ctx.render({ route: { kind: "arcTasks", criteria: { priority: 1 } } as never });
         expect(current(ctx)).toEqual(["Tasks"]);
         act(() => tab(ctx, "Queue").click());
-        act(() => tab(ctx, "Later").click());
-        expect(ctx.visits).toEqual([{ kind: "arcTasks", queue: true }, { kind: "arcHome", view: "later" }]);
+        act(() => tab(ctx, "Todos").click());
+        expect(ctx.visits).toEqual([{ kind: "arcTasks", queue: true }, { kind: "arcTodos" }]);
     });
 
-    test("at 356px Later, Todos and Queue are in More and More names the current tab", async () => {
+    test("at 340px Todos and Queue are in More and More names the current tab", async () => {
         const ctx = await setup();
         await ctx.render({ route: { kind: "arcTodos" }, width: 340 });
         expect(ctx.window.document.querySelector(".arc-frame")?.getAttribute("data-tier")).toBe("tiny");
@@ -124,22 +126,32 @@ describe("arc frame tabs", () => {
         expect(more(ctx)?.classList.contains("current")).toBe(true);
     });
 
-    test("at 440px Queue stays a tab and More holds Later and Todos", async () => {
+    test("at 440px every tab is in the row and More is absent without the pane switch", async () => {
         const ctx = await setup();
         await ctx.render({ route: { kind: "arcHome" }, width: 440 });
-        expect(Array.from(ctx.window.document.querySelectorAll(".arc-frame-tabs > button:not(.arc-frame-more)")).map((button) => button.textContent)).toEqual(["Home", "Tasks", "Projects", "Queue"]);
-        expect(more(ctx)?.textContent).toBe("More");
+        expect(tabLabels(ctx)).toEqual(["Home", "Tasks", "Projects", "Queue", "Todos"]);
+        expect(more(ctx)).toBeNull();
     });
 
-    test("More opens a menu of the hidden tabs and visits the chosen one", async () => {
+    test("at 440px More holds only the pane switch", async () => {
         const ctx = await setup();
-        await ctx.render({ route: { kind: "arcHome" }, width: 440 });
+        await ctx.render({ route: { kind: "arcHome" }, width: 440, paneSwitch: { on: true, toggle: () => {} } });
+        expect(tabLabels(ctx)).toEqual(["Home", "Tasks", "Projects", "Queue", "Todos"]);
         act(() => more(ctx)?.click());
         const items = Array.from(ctx.window.document.querySelectorAll<HTMLElement>('[role^="menuitem"]')).map((item) => item.textContent);
-        expect(items).toEqual(["Later", "Todos"]);
-        const later = Array.from(ctx.window.document.querySelectorAll<HTMLElement>('[role^="menuitem"]')).find((item) => item.textContent === "Later");
-        act(() => later?.click());
-        expect(ctx.visits).toEqual([{ kind: "arcHome", view: "later" }]);
+        expect(items).toEqual(["Open tasks in right pane"]);
+    });
+
+    test("at 400px More holds Todos and visits it when chosen", async () => {
+        const ctx = await setup();
+        await ctx.render({ route: { kind: "arcHome" }, width: 400 });
+        expect(tabLabels(ctx)).toEqual(["Home", "Tasks", "Projects", "Queue"]);
+        act(() => more(ctx)?.click());
+        const items = Array.from(ctx.window.document.querySelectorAll<HTMLElement>('[role^="menuitem"]')).map((item) => item.textContent);
+        expect(items).toEqual(["Todos"]);
+        const todos = Array.from(ctx.window.document.querySelectorAll<HTMLElement>('[role^="menuitem"]')).find((item) => item.textContent === "Todos");
+        act(() => todos?.click());
+        expect(ctx.visits).toEqual([{ kind: "arcTodos" }]);
     });
 
     test("the wide frame has no More button", async () => {
@@ -151,11 +163,11 @@ describe("arc frame tabs", () => {
 });
 
 describe("arc frame New task", () => {
-    test("the frame's own button shows on Home and Later only, and is disabled without a create source", async () => {
+    test("the frame's own button shows on Home only, and is disabled without a create source", async () => {
         const ctx = await setup();
         await ctx.render({ route: { kind: "arcTasks" } });
         expect(ctx.window.document.querySelector(".arc-frame-new")).toBeNull();
-        await ctx.render({ route: { kind: "arcHome", view: "later" } });
+        await ctx.render({ route: { kind: "arcHome" } });
         const button = ctx.window.document.querySelector<HTMLButtonElement>(".arc-frame-new");
         expect(button?.textContent).toBe("New task");
         expect(button?.disabled).toBe(true);

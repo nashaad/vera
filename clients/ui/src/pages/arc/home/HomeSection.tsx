@@ -1,7 +1,8 @@
-import type { DragEvent, KeyboardEvent, ReactNode } from "react";
+import type { CSSProperties, DragEvent, KeyboardEvent, ReactNode } from "react";
 
 import { ChevronDownIcon } from "../../../components/Icons.tsx";
 import type { ArcHomeSection } from "../../../protocol/arcHomeSettings.ts";
+import type { SectionTail } from "./section-counts.ts";
 import type { SectionPlacement } from "./section-order.ts";
 
 export const SECTION_MIME = "application/x-vera-arc-home-section";
@@ -10,7 +11,7 @@ export interface HomeSectionFrameProps {
     readonly section: ArcHomeSection;
     readonly title: string;
     readonly icon: ReactNode;
-    readonly tail: string | null;
+    readonly tail: SectionTail | null;
     readonly open: boolean;
     readonly position: number;
     readonly total: number;
@@ -45,12 +46,21 @@ export function HomeSection(props: HomeSectionFrameProps) {
                 onClick={props.onToggle}>
                 <span className="arc-home-section-icon" aria-hidden="true">{icon}</span>
                 <span className="arc-home-section-title">{title}</span>
-                {tail === null ? null : <span className="arc-home-section-count">{tail}</span>}
+                {tail === null ? null : <span className="arc-home-section-count">{tail.text}</span>}
+                {tail?.progress ? <Meter done={tail.progress.done} total={tail.progress.total} /> : null}
                 <ChevronDownIcon className={open ? "arc-home-chevron open" : "arc-home-chevron"} />
             </button>
         </div>
         <div id={bodyId} className="arc-home-section-body" hidden={!open}>{props.children}</div>
     </section>;
+}
+
+// A thin bar for done against total. The fill is a ratio, so the width stays in theme units.
+function Meter({ done, total }: { readonly done: number; readonly total: number }) {
+    const ratio = total === 0 ? 0 : done / total;
+    return <span className="arc-home-meter" aria-hidden="true">
+        <span className="arc-home-meter-fill" style={{ "--arc-meter": ratio } as CSSProperties} />
+    </span>;
 }
 
 const DOTS: ReadonlyArray<readonly [number, number]> = [[5, 5], [11, 5], [5, 10], [11, 10], [5, 15], [11, 15]];

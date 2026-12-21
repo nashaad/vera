@@ -7,14 +7,19 @@ export interface ShortListProps<T> {
     // Keys stay with their row when the list changes, so an open menu keeps its place.
     readonly keyOf: (item: T) => string;
     readonly renderItem: (item: T) => ReactNode;
+    // Added to the list beside the shared list class, for layouts such as a grid.
+    readonly listClassName?: string;
+    // How many rows show before the first "Show N more". Later presses add SHORT_LIST_STEP each.
+    readonly first?: number;
 }
 
-export function ShortList<T>({ items, keyOf, renderItem }: ShortListProps<T>) {
-    const [shown, setShown] = useState(SHORT_LIST_STEP);
+export function ShortList<T>({ items, keyOf, renderItem, listClassName, first = SHORT_LIST_STEP }: ShortListProps<T>) {
+    const [shown, setShown] = useState(first);
     const left = items.length - shown;
+    const className = listClassName === undefined ? "arc-home-list" : `arc-home-list ${listClassName}`;
     return (
         <>
-            <ul className="arc-home-list">
+            <ul className={className}>
                 {items.slice(0, shown).map((item) => <li key={keyOf(item)}>{renderItem(item)}</li>)}
             </ul>
             {left > 0 && (

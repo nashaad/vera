@@ -152,7 +152,7 @@ function ArcRoutes({ route, sources, openRow, onOpenTask, onOpenTasks, homeSetti
     const catalog = useContext(CatalogNavigation);
     if (route.kind === "arcHome") {
         if (sources.arc === undefined) return <div className="arc-empty" role="status">Task data is not loaded.</div>;
-        return <ArcHomePage view={route.view === "later" ? "later" : "home"} homeSettings={homeSettings} onOpenTask={openRow}
+        return <ArcHomePage homeSettings={homeSettings} onOpenTask={openRow}
             {...(onOpenTasks ? { onOpenTasks } : {})} {...(onNewTask ? { onNewTask } : {})} />;
     }
     if (route.kind === "arcTasks") {
@@ -200,13 +200,11 @@ function ArcView({ visit, ...page }: ArcViewProps) {
     </TaskViewNavigationContext.Provider>;
 }
 
-type ArcPageKey = Exclude<ArcTabId, "Later"> | "Filtered tasks";
+type ArcPageKey = ArcTabId | "Filtered tasks";
 
-// Home and Later are one page with two views, so both read the same lists.
 // A filtered task list is apart from the plain one, so opening it leaves the plain one as it was.
 function pageKey(route: ArcListRoute): ArcPageKey {
     const tab = currentTabId(route);
-    if (tab === "Later") return "Home";
     if (route.kind === "arcTasks" && (route.savedFilterId !== undefined || route.criteria !== undefined || route.scope !== undefined)) return "Filtered tasks";
     return tab;
 }

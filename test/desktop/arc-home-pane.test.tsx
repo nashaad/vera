@@ -184,7 +184,7 @@ describe("arc home opens tasks in the right pane", () => {
 
     test("dependency steps follow the switch too", async () => {
         const ctx = await setup({ ...DEFAULT_ARC_HOME_SETTINGS, open: ARC_HOME_SECTIONS, openInRightPane: true }, {
-            chains: [{ tasks: ["mbp-2", "mbp-3"], total: 2 }],
+            chains: [{ tasks: ["mbp-2", "mbp-3"], others: [], waiting: 1 }],
         });
         await ctx.render();
         for (const id of ["mbp-1", "mbp-2"]) {
@@ -242,14 +242,14 @@ describe("arc home opens tasks in the right pane", () => {
         expect(ctx.centerOpens).toEqual([]);
     });
 
-    test("queueing a suggestion shows the next one and moves focus to its title", async () => {
+    test("setting a suggestion aside shows the next one and moves focus to its title", async () => {
         const ctx = await suggestionsOnTheRight();
         await ctx.render();
-        const queue = Array.from(ctx.window.document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Add to queue")!;
-        queue.focus();
-        await act(async () => { queue.click(); });
+        const notNow = Array.from(ctx.window.document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Not now")!;
+        await act(async () => { notNow.click(); });
+        const confirm = Array.from(ctx.window.document.querySelectorAll<HTMLButtonElement>(".session-button-primary")).find((button) => button.textContent?.trim() === "Hide")!;
+        await act(async () => { confirm.click(); });
         await ctx.render();
-        expect(ctx.store.listQueue().items.map((task) => task.title)).toEqual(["First pick"]);
         expect(suggestionTitle(ctx).textContent).toBe("Second pick");
         expect(ctx.window.document.activeElement).toBe(suggestionTitle(ctx));
     });

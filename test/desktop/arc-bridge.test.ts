@@ -112,7 +112,7 @@ test("@core arc bridge rejects malformed arguments and replies", () => {
     expect(parseArcReply("list_tasks", { ok: true, result: { items: [], nextCursor: null } }).ok).toBe(true);
     expect(parseArcReply("list_ready", { ok: true, result: { items: [], nextCursor: null } }).ok).toBe(true);
     expect(parseArcReply("list_tasks", { ok: true, result: { items: Array(201).fill({}), nextCursor: null } }).ok).toBe(false);
-    for (const name of ["add_dependency", "remove_dependency", "delete_saved_filter"] as const) {
+    for (const name of ["add_dependency", "remove_dependency", "delete_saved_filter", "save_health_report", "clear_health_mark"] as const) {
         expect(parseArcReply(name, { ok: true, result: null }).ok).toBe(true);
         expect(parseArcReply(name, { ok: true, result: {} }).ok).toBe(false);
     }

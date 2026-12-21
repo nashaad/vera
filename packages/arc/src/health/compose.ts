@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { HealthFacts } from "./facts.ts";
-import { findingText, priorityLabels, type PriorityLabels } from "./finding-text.ts";
+import { chainText, findingText, priorityLabels, type PriorityLabels } from "./finding-text.ts";
 import type {
     HealthAssessment,
     HealthEvidence,
@@ -12,7 +12,7 @@ import type {
     LinkVerdict,
     ReportedLink,
 } from "./report-types.ts";
-import type { HealthFinding, HealthInput, PossibleLink } from "./types.ts";
+import type { HealthFinding, HealthInput, HealthRankedChain, HealthTask, PossibleLink } from "./types.ts";
 
 const MAX_TASK_IDS = 20;
 const MAX_POSSIBLE_LINKS = 50;
@@ -31,16 +31,18 @@ export interface ComposeInput {
 
 export function composeReport(parts: ComposeInput): HealthReport {
     const labels = priorityLabels(parts.input);
-    const warnings = dedupeByKey([...recordedWarnings(parts.facts, labels), ...inferredWarnings(parts.assessment)]);
+    const recorded = recordedWarnings(parts.facts, labels);
+    const inferred = inferredWarnings(parts.assessment);
+    const warnings = dedupeByKey([...recorded, ...chainWarnings(parts), ...inferred]);
     return {
         assessedAt: parts.input.now,
         provider: parts.answeredBy.provider,
         model: parts.answeredBy.model,
-        status: statusOf(parts.facts.findings, warnings),
+        status: statusOf(parts.facts.findings, dedupeByKey([...recorded, ...inferred])),
         summary: parts.assessment.summary,
         counts: parts.facts.counts,
         warnings,
-        chains: parts.facts.chains,
+        chains: parts.facts.rankedChains,
         outside: parts.facts.outside,
         possibleLinks: reportedLinks(parts.facts.possibleLinks, parts.assessment.links),
         related: parts.assessment.related,
@@ -53,6 +55,34 @@ export function composeReport(parts: ComposeInput): HealthReport {
 export function warningKey(kind: string, taskIds: string[]): string {
     const digest = createHash("sha256").update(JSON.stringify([...taskIds].sort())).digest("hex");
     return `${kind}:${digest.slice(0, KEY_HEX_LENGTH)}`;
+}
+
+// The largest chain whose start has nothing unfinished of its own to wait on. Only that one is recorded.
+function chainWarnings(parts: ComposeInput): HealthWarning[] {
+    const chain = startableChain(parts.facts.rankedChains, parts.input.tasks);
+    if (chain === undefined) return [];
+    const first = chain.tasks[0] ?? "";
+    const named = [...chain.tasks, ...chain.others];
+    const text = chainText(first, chain.waiting);
+    return [{
+        // Keyed by its start alone, so a snooze holds when the chain grows or shrinks.
+        key: warningKey("chain", [first]),
+        kind: "chain",
+        basis: "recorded",
+        title: text.title,
+        explanation: text.explanation,
+        taskIds: named.slice(0, MAX_TASK_IDS),
+        moreTasks: chain.waiting + 1 - Math.min(named.length, MAX_TASK_IDS),
+    }];
+}
+
+function startableChain(chains: HealthRankedChain[], tasks: HealthTask[]): HealthRankedChain | undefined {
+    return chains.find(chain => hasNothingUnfinished(chain.tasks[0] ?? "", tasks));
+}
+
+function hasNothingUnfinished(id: string, tasks: HealthTask[]): boolean {
+    const task = tasks.find(candidate => candidate.id === id);
+    return task !== undefined && task.waitsOn.every(link => link.status === "done");
 }
 
 function recordedWarnings(facts: HealthFacts, labels: PriorityLabels): HealthWarning[] {
