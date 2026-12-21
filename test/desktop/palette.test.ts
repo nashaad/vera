@@ -103,7 +103,10 @@ test("palette search text highlights the name when it repeats the title prefix",
 
 test("command groups follow the id prefix and sort by group, then title", () => {
     expect(commandGroup("go.back")).toBe("Go");
-    expect(commandGroup("page.usage")).toBe("Pages");
+    expect(commandGroup("page.usage")).toBe("Go");
+    expect(commandGroup("page.openBrowser")).toBe("Go");
+    expect(commandGroup("page.extension.%2Fx%2Fvera.artifacts%2Fartifacts")).toBe("Go");
+    expect(commandGroup("page.reload")).toBe("Window");
     expect(commandGroup("layout.togglePanel")).toBe("Window");
     expect(commandGroup("view.open")).toBe("Window");
     expect(commandGroup("container.focus")).toBe("Window");

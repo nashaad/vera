@@ -178,7 +178,7 @@ export function tourGroups(
 ): readonly TourGroup[] {
     return [
         { title: "Sessions", cards: sessionCards(rows, attached) },
-        { title: "Pages", cards: pageCards(newestFolder, visible) },
+        { title: "Screens", cards: pageCards(newestFolder, visible) },
         { title: "Sheets", cards: sheetCards(visible) },
     ];
 }

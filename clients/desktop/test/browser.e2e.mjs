@@ -225,14 +225,10 @@ try {
     const history = await page.evaluate(() => JSON.parse(localStorage.getItem("vera.desktop.browser-history") ?? "[]"));
     if (history.some((entry) => new URL(entry.url).port === String(annexPort))) throw new Error("A blocked annex request entered Browser history.");
 
-    const pagesCommand = await openPalette(page, app, "Vera's Pages");
-    await pagesCommand.press("Enter");
-    const picker = page.getByRole("dialog", { name: "Vera's Pages" });
-    await picker.waitFor();
-    const filter = picker.getByRole("textbox", { name: "Vera's Pages" });
+    const palette = await openPalette(page, app, "Usage");
     for (const label of ["Usage", "Workflow runs", "Artifacts"]) {
-        await filter.fill(label);
-        if (await picker.locator(".palette-row", { hasText: label }).count() === 0) throw new Error(`Vera's Pages picker does not include ${label}.`);
+        await palette.fill(label);
+        if (await page.locator(".palette-row", { hasText: label }).count() === 0) throw new Error(`The command palette does not include ${label}.`);
     }
     await page.keyboard.press("Escape");
     await press(app, "B", [MODIFIER, "alt"]);
