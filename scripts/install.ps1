@@ -209,8 +209,19 @@ try {
     }
     $current = Join-Path $share 'current'
     $previous = Get-LinkTarget $current
-    if ($previous -and -not [string]::Equals($previous.TrimEnd('\'), $destination.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) {
-        Set-ReleaseLink (Join-Path $share 'known-good') $previous
+    $knownGood = Join-Path $share 'known-good'
+    # Installs made before the known-good link had a `rollback` link with the same meaning. Move it across once.
+    $legacy = Join-Path $share 'rollback'
+    $legacyTarget = Get-LinkTarget $legacy
+    if ($legacyTarget) {
+        if (-not (Get-LinkTarget $knownGood)) { Set-ReleaseLink $knownGood $legacyTarget }
+        Remove-ReleaseLink $legacy
+    }
+    $knownGoodTarget = Get-LinkTarget $knownGood
+    # Installing the known-good build again leaves the link alone, so it never names the build the user moved away from.
+    $isKnownGood = $knownGoodTarget -and [string]::Equals($knownGoodTarget.TrimEnd('\'), $destination.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)
+    if ($previous -and -not $isKnownGood -and -not [string]::Equals($previous.TrimEnd('\'), $destination.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) {
+        Set-ReleaseLink $knownGood $previous
     }
     Set-ReleaseLink $current $destination
     # factory is the first build this install ran. Nothing replaces it, so it stays a last-resort build.

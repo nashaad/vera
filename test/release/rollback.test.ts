@@ -4,8 +4,11 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readFileSync,
     readlinkSync,
+    renameSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,6 +47,8 @@ import {
     supportsRelaunch,
 } from "../../src/release/rollback.ts";
 import { readStampedRelease } from "../../src/release/stamp.ts";
+import { gcReleases } from "../../src/release/gc.ts";
+import { referenceReasons } from "../../src/release/references.ts";
 
 function writeDummyRelease(prefix: string, buildId: string, script = "echo dummy\n"): string {
     const root = releaseDirectory(buildId, prefix);
@@ -155,6 +160,71 @@ test("rollbackLocalInstall restores the pinned previous release", async () => {
         expect(existsSync(releaseDirectory("vera-broken", prefix))).toBe(true);
         expect(existsSync(releaseDirectory("vera-good", prefix))).toBe(true);
         expect(host.starts).toEqual([]);
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+// An older build's update leaves `current` and `rollback` only.
+function installWithOlderRollbackLink(prefix: string): void {
+    installBrokenOverGood(prefix);
+    const share = join(prefix, "share", "vera");
+    renameSync(join(share, "known-good"), join(share, "rollback"));
+    rmSync(join(share, "factory"));
+}
+
+test("rollback after an update by an older build returns to the release that build replaced", async () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-rollback-older-"));
+    try {
+        installWithOlderRollbackLink(prefix);
+        expect(rollbackReleaseBuildId(prefix)).toBe("vera-good");
+        expect(referenceReasons("vera-good", prefix)).toContain("rollback");
+
+        const result = await rollbackLocalInstall(prefix, fakeHost(prefix, { running: false }).hosts);
+
+        expect(result).toMatchObject({ kind: "rolled_back", toBuildId: "vera-good", fromBuildId: "vera-broken" });
+        expect(currentReleaseBuildId(prefix)).toBe("vera-good");
+        expect(rollbackReleaseBuildId(prefix)).toBe("vera-good");
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("gc keeps the release named only by the older rollback link", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-rollback-older-gc-"));
+    try {
+        installWithOlderRollbackLink(prefix);
+        // Newer releases push vera-good out of the three gc keeps by age.
+        for (const id of ["vera-n1", "vera-n2", "vera-n3"]) {
+            const manifest = join(writeDummyRelease(prefix, id), "manifest.json");
+            writeFileSync(manifest, readFileSync(manifest, "utf8").replace("2026-08-31", "2026-09-30"));
+        }
+
+        gcReleases(prefix, { listProcessExecutables: () => [] });
+
+        expect(existsSync(releaseDirectory("vera-good", prefix))).toBe(true);
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("known-good wins over the older rollback link", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-rollback-both-"));
+    try {
+        installBrokenOverGood(prefix);
+        symlinkSync(join("releases", "vera-stale"), join(prefix, "share", "vera", "rollback"));
+        expect(rollbackReleaseBuildId(prefix)).toBe("vera-good");
+    } finally {
+        rmSync(prefix, { recursive: true, force: true });
+    }
+});
+
+test("the older rollback link reads on Windows, where it holds an absolute target", () => {
+    const prefix = mkdtempSync(join(tmpdir(), "vera-rollback-older-win-"));
+    try {
+        mkdirSync(join(prefix, "share", "vera"), { recursive: true });
+        symlinkSync(releaseDirectory("vera-good", prefix), join(prefix, "share", "vera", "rollback"), "junction");
+        expect(rollbackReleaseBuildId(prefix, "win32")).toBe("vera-good");
     } finally {
         rmSync(prefix, { recursive: true, force: true });
     }

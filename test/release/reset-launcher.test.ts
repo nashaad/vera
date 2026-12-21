@@ -151,7 +151,7 @@ test("vera reset says what it will do before it asks, and answering n changes no
         "import os, pty, sys, select",
         "pid, fd = pty.fork()",
         "if pid == 0: os.execvp('sh', ['sh', sys.argv[1], 'reset'])",
-        "seen = b''",
+        "seen, answered = b'', False",
         "while True:",
         "    ready, _, _ = select.select([fd], [], [], 20)",
         "    if not ready: break",
@@ -159,7 +159,7 @@ test("vera reset says what it will do before it asks, and answering n changes no
         "    except OSError: break",
         "    if not chunk: break",
         "    seen += chunk",
-        "    if b'[y/N]' in seen and not seen.endswith(b'ANSWERED'): os.write(fd, b'n\\n'); seen += b'ANSWERED'",
+        "    if b'[y/N]' in seen and not answered: os.write(fd, b'n\\n'); answered = True",
         "sys.stdout.write(seen.decode(errors='replace'))",
     ].join("\n");
     const result = spawnSync("python3", ["-I", "-c", ptyScript, launcherPath(prefix)], {
@@ -242,4 +242,36 @@ test("vera reset runs each check with an empty home, so a build that does not kn
     expect(checkHome).toContain("vera-check-");
     expect(entries).toEqual([]);
     expect(existsSync(checkHome!)).toBe(false);
+});
+
+test.each(["//", "/.", "/./"])("vera reset moves a home named with a trailing %s aside, beside itself", (ending) => {
+    const { base, prefix, home } = setup({});
+    const result = runReset(prefix, `${home}${ending}`, ["--yes"]);
+    expect(result.status).toBe(0);
+    expect(existsSync(home)).toBe(false);
+    const moved = readdirSync(base).find((name) => name.startsWith("home-vera.reset-"));
+    expect(moved).toBeDefined();
+    expect(readFileSync(join(base, moved!, "sessions.txt"), "utf8")).toBe("keep me");
+});
+
+test("vera reset refuses a home of / before it stops or moves anything", () => {
+    const { base, prefix, home } = setup({});
+    // Stand-ins record any attempt to stop or move, so a missing refusal cannot touch this machine.
+    const shims = join(base, "shims");
+    const attempted = join(base, "attempted");
+    mkdirSync(shims);
+    for (const name of ["mv", "ps", "kill"]) {
+        writeFileSync(join(shims, name), `#!/bin/sh\necho ${name} >>"${attempted}"\nexit 1\n`, { mode: 0o755 });
+    }
+    for (const root of ["/", "///", "/."]) {
+        const result = spawnSync("sh", [launcherPath(prefix), "reset", "--yes"], {
+            encoding: "utf8",
+            env: { PATH: `${shims}:/usr/bin:/bin`, HOME: home, VERA_HOME: root },
+            input: "",
+        });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("Nothing was changed");
+    }
+    expect(existsSync(attempted)).toBe(false);
+    expect(existsSync(join(veraShareRoot(prefix), ".update.lock"))).toBe(false);
 });

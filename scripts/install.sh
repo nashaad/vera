@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs a packed Vera release tarball into PREFIX/share/vera/releases/<build-id>,
-# points current at it, keeps the previous release as rollback, and writes
+# points current at it, keeps the previous release as known-good, and writes
 # PREFIX/bin/vera. Same layout as src/release/activate.ts.
 #
 #   curl -fsSL https://raw.githubusercontent.com/nashaad/vera/main/scripts/install.sh | sh
@@ -654,7 +654,20 @@ if [ -n "$replaced" ]; then rm -rf "$replaced"; fi
 sync 2>/dev/null || true
 # known-good is the build this install replaced, written before current moves, as `vera update` does. A fresh install
 # has none, so the link is left unset.
-if [ -n "$previous" ] && [ "$previous" != "$build_id" ]; then
+# Installs made before the known-good link had a `rollback` link with the same meaning. Move it across once.
+if [ -L "$share/rollback" ]; then
+    if [ -e "$share/known-good" ] || [ -L "$share/known-good" ]; then
+        rm -f "$share/rollback"
+    else
+        mv "$share/rollback" "$share/known-good"
+    fi
+fi
+known_good=""
+if [ -L "$share/known-good" ]; then
+    known_good=$(basename "$(readlink "$share/known-good")")
+fi
+# Installing the known-good build again leaves the link alone, so it never names the build the user moved away from.
+if [ -n "$previous" ] && [ "$previous" != "$build_id" ] && [ "$known_good" != "$build_id" ]; then
     link_release known-good "$previous"
 fi
 # Marks the build as one that has been current, as `vera update` does, so a start never brings it back after a rollback.
@@ -688,6 +701,9 @@ vera_reset() {
   done
   home="${VERA_HOME:-}"
   if [ -z "$home" ]; then home="${HOME:-}/.vera"; fi
+  # A trailing / or /. would make the backup name a folder inside the home itself.
+  while :; do case "$home" in */.) home=${home%.} ;; */) home=${home%/} ;; *) break ;; esac; done
+  if [ -z "$home" ]; then echo "vera reset: the Vera home is /, which cannot be moved aside. Set VERA_HOME to a folder. Nothing was changed." >&2; exit 1; fi
   share=${current_link%/*}
   if [ "$assume_yes" -ne 1 ]; then
     if [ ! -t 0 ]; then echo "vera reset asks before it moves anything. Run it in a terminal, or pass --yes." >&2; exit 1; fi

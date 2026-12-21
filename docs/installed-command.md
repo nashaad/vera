@@ -229,7 +229,8 @@ Before any build becomes current, `vera update`, `bun run install:local`, a
 handoff and `install.sh` run `vera self-check` from the new build's own folder.
 It starts that build's host in a throwaway home, checks that the host reports
 ready, that its page server answers on its port and that a worker is running, then
-stops it. The check runs before the desktop app is replaced, the running host
+stops it. The host is the check's own child and closes when the check ends,
+also when the check is cancelled or killed. The check runs before the desktop app is replaced, the running host
 is asked to stop, or any link moves, and it is given at most 4 minutes; a build
 that hangs is stopped with every process it started. A build that fails stays
 on disk with a `failed-check` file, prints `Vera <build> did not start
@@ -238,6 +239,11 @@ never applies such a build, nor one that has been current before.
 
 The `vera` launcher in `bin` runs `current`. When that build's files are
 missing it says so and runs `known-good`, then `factory`.
+
+The version that runs an update writes the launcher. After an update run by a
+version without `vera reset`, the launcher fallback and `vera reset` become
+available with the next update that installs a new build, or by running
+`install.sh` again.
 
 `vera reset` makes the install work again when updates or a broken build left
 it in a bad state. It is shell in the launcher, so it runs even when no build
@@ -250,7 +256,8 @@ the reset stops every Vera process. It takes the update lock, so it refuses whil
 an update or rollback runs. It runs `vera self-check` on `current`, then
 `known-good`, then `factory`, keeps the first that passes, stops every Vera
 process, makes that build current, clears an interrupted update's journal, and
-moves the Vera home to `<home>.reset-<date>`. Nothing is deleted. When no build
+moves the Vera home to `<home>.reset-<date>`. Nothing is deleted. A trailing
+`/` or `/.` on `VERA_HOME` is ignored, and a home of `/` is refused. When no build
 passes, it changes nothing and says to run `install.sh` again. Running
 `install.sh` again replaces an installed copy of the same build that no longer
 starts with the copy it downloaded. Windows has the launcher fallback but not

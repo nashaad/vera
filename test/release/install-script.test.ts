@@ -1,18 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import {
-    chmodSync,
-    existsSync,
-    mkdirSync,
-    mkdtempSync,
-    readFileSync,
-    readdirSync,
-    readlinkSync,
-    rmSync,
-    symlinkSync,
-    utimesSync,
-    writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -140,6 +128,53 @@ test("install.sh activates a release tarball and keeps the previous one as known
         expect(again.exitCode).toBe(0);
         expect(again.stdout.toString()).toContain("already installed");
         expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-aaaa");
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("installing the known-good build again leaves known-good off the build the user moved away from", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-install-sh-"));
+    try {
+        const prefix = join(root, "prefix");
+        const share = join(prefix, "share", "vera");
+        const good = fakeTarball(root, "vera-aaaa");
+        expect(install(prefix, good).exitCode).toBe(0);
+        expect(install(prefix, fakeTarball(root, "vera-bbbb")).exitCode).toBe(0);
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-aaaa");
+
+        expect(install(prefix, good).exitCode).toBe(0);
+
+        expect(readlinkSync(join(share, "current"))).toBe("releases/vera-aaaa");
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-aaaa");
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("install.sh turns an older install's rollback link into known-good, and cleanup keeps that build", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-install-sh-"));
+    try {
+        const prefix = join(root, "prefix");
+        const share = join(prefix, "share", "vera");
+        const current = fakeTarball(root, "vera-new");
+        expect(install(prefix, current).exitCode).toBe(0);
+        // The state an update by an older version leaves: the new build current, the old one named only by `rollback`,
+        // and enough newer builds that cleanup removes any old one no link names.
+        for (const [index, name] of ["vera-old", "vera-extra1", "vera-extra2", "vera-extra3"].entries()) {
+            const release = join(share, "releases", name);
+            mkdirSync(release);
+            const at = new Date(Date.UTC(2020, 0, 1 + index));
+            utimesSync(release, at, at);
+        }
+        symlinkSync("releases/vera-old", join(share, "rollback"));
+
+        expect(install(prefix, current).exitCode).toBe(0);
+
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-old");
+        expect(existsSync(join(share, "releases", "vera-old"))).toBe(true);
+        expect(existsSync(join(share, "releases", "vera-extra1"))).toBe(false);
+        expect(() => lstatSync(join(share, "rollback"))).toThrow();
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
