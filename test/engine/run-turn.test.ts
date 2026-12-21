@@ -2696,28 +2696,20 @@ test("a local build failure reaches the client, session replay, and diagnostics 
     const sessionPath = join(workspace, "session.jsonl");
     const ledgerPath = join(workspace, "ledger.jsonl");
     const store = await SessionStore.create(sessionPath, { sessionId: "crow", cwd: workspace });
-    for (let index = 0; index < 2; index += 1) {
-        await store.appendMessage({
-            role: "assistant",
-            content: [{ type: "tool_call", id: "call_bash_1", name: "bash", input: { command: "echo ahoy" } }],
-            source: { provider: "stub", api: "openai-chat-completions", model: "crow" },
-            usage: emptyUsage(),
-            stopReason: "tool_use",
-        });
-        await store.appendMessage({
-            role: "tool_result",
-            toolCallId: "call_bash_1",
-            toolName: "bash",
-            content: [{ type: "text", text: "ahoy" }],
-            isError: false,
-        });
-    }
     let sent = 0;
-    const adapter = createCustomOpenAIAdapter({
+    const provider = createCustomOpenAIAdapter({
         provider: "stub",
         baseUrl: "http://stub.invalid/v1",
         fetch: async () => { sent += 1; throw new Error("unexpected request"); },
     });
+    const inputSchema: Record<string, unknown> = { type: "object", properties: {} };
+    inputSchema.self = inputSchema;
+    const adapter: ModelAdapter = {
+        stream: (request) => provider.stream({
+            ...request,
+            tools: [{ name: "read", description: "Read the nest.", inputSchema }],
+        }),
+    };
     const channel = createInProcessChannel();
     const events = new EngineEventBus();
     const updates: AgentUpdate[] = [];
@@ -2747,7 +2739,7 @@ test("a local build failure reaches the client, session replay, and diagnostics 
         provider: "stub",
         model: "crow",
         kind: "request_build",
-        detail: "Tool call ID normalization produced duplicate ID: call_bash_1",
+        detail: expect.stringContaining("cyclic"),
     }]);
 });
 
@@ -4085,6 +4077,54 @@ test("a pre-tool hook can deny execution with a tool result", async () => {
         isError: true,
         withheld: true,
     });
+});
+
+test("two calls with the same id in one message each run once", async () => {
+    const source = { provider: "faux", api: "scripted", model: "test" };
+    const repeated: AssistantMessage = {
+        role: "assistant",
+        content: ["one", "two"].map((word) => ({
+            type: "tool_call" as const,
+            id: "call_0",
+            name: "bash",
+            input: { command: `printf ${word}` },
+        })),
+        source,
+        usage: emptyUsage(),
+        stopReason: "tool_use",
+    };
+    const done: AssistantMessage = {
+        role: "assistant",
+        content: [{ type: "text", text: "done" }],
+        source,
+        usage: emptyUsage(),
+        stopReason: "stop",
+    };
+    const channel = createInProcessChannel();
+    const events = createTestEvents(channel.engine);
+    const state: RunTurnState = {
+        messages: [],
+        store: new InMemorySessionStore(),
+        toolRuntime: new ToolRuntime(process.cwd()),
+        inbound: new InboundCommandRouter(channel.engine, events),
+        events,
+        hooks: new ToolHooks(),
+        approvalMode: "full_access",
+    };
+
+    channel.client.send({ type: "prompt", content: "run both" });
+    const turn = runTurn(new FauxAdapter([repeated, done]), "test", state);
+    while ((await channel.client.receive()).type !== "turn_finished") {
+        // Drain the visible lifecycle through completion.
+    }
+    await turn;
+
+    expect(state.messages[1]?.content).toEqual(repeated.content);
+    const results = state.messages.filter((message) => message.role === "tool_result");
+    expect(results.map((result) => result.content)).toEqual([
+        [{ type: "text", text: "one" }],
+        [{ type: "text", text: "two" }],
+    ]);
 });
 
 test("a pre-tool mutation becomes the validated and durable tool call", async () => {

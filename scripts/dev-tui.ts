@@ -19,6 +19,7 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
 import { dropDevInstance } from "../src/dev-instances.ts";
+import { selectDevWorktree } from "./dev-worktree.ts";
 import {
     assertDistinctSockets,
     cloneVeraHome,
@@ -879,8 +880,17 @@ async function spawnWorktreeTui(
 
 if (import.meta.main) {
     try {
-        const args = process.argv.slice(2);
-        if (parseDevTuiArgs(args).action === "run") {
+        const selection = selectDevWorktree(process.argv.slice(2), process.cwd(), "dev:tui");
+        const args = selection.args;
+        if (selection.named) {
+            const launched = Bun.spawnSync([process.execPath, join(selection.root, "scripts", "dev-tui.ts"), ...args], {
+                cwd: selection.root,
+                stdin: "inherit",
+                stdout: "inherit",
+                stderr: "inherit",
+            });
+            process.exitCode = launched.exitCode ?? 1;
+        } else if (parseDevTuiArgs(args).action === "run") {
             if (!process.stdin.isTTY || !process.stdout.isTTY) {
                 process.stderr.write("Cannot start the development TUI: stdin and stdout must be terminals.\n");
                 process.exitCode = 1;
