@@ -7,6 +7,7 @@ import {
     collectTuiMarkdownReferences,
     readTuiMarkdownFile,
     readTuiSourceFile,
+    isTuiLocalFile,
     resolveTuiLocalFilePath,
     TUI_MARKDOWN_FILE_LIMIT,
     TUI_MARKDOWN_REFERENCE_LIMIT,
@@ -57,6 +58,20 @@ test("source helper reads bounded local UTF-8 files", async () => {
         await expect(readTuiSourceFile("invalid.ts", dir)).rejects.toThrow("UTF-8 text file");
         await writeFile(join(dir, "large.ts"), Buffer.alloc(TUI_MARKDOWN_FILE_LIMIT + 1, 65));
         await expect(readTuiSourceFile("large.ts", dir)).rejects.toThrow("exceeds");
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test("local file check accepts only existing regular files", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "vera-local-file-"));
+    try {
+        await writeFile(join(dir, "deck.ts"), "export const deck = true;\n");
+        await mkdir(join(dir, "crow.d"));
+        expect(await isTuiLocalFile("deck.ts", dir)).toBe(true);
+        expect(await isTuiLocalFile("missing.ts", dir)).toBe(false);
+        expect(await isTuiLocalFile("crow.d", dir)).toBe(false);
+        expect(await isTuiLocalFile("", dir)).toBe(false);
     } finally {
         await rm(dir, { recursive: true, force: true });
     }

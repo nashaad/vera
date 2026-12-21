@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SyntaxStyle, TextAttributes, TextRenderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 
 import { createTuiMarkdownEntry } from "../../clients/tui/markdown-entry.ts";
 import { installTuiTextLinkHandler, tuiLocalLinkTarget } from "../../clients/tui/markdown-links.ts";
+import { isTuiLocalFile } from "../../clients/tui/right-pane-documents.ts";
 import { waitForRender } from "./render-wait.ts";
 
 test("local link targets reject remote and malformed addresses", () => {
@@ -64,6 +68,7 @@ test("assistant source mentions are underlined and open without changing other l
         false,
         (url) => { external.push(url); },
         (path) => { local.push(path); },
+        async () => true,
     );
     setup.renderer.root.add(node!);
     try {
@@ -107,6 +112,7 @@ test("backticked paths with spaces open as complete filenames", async () => {
         false,
         () => {},
         (path) => { local.push(path); },
+        async () => true,
     );
     setup.renderer.root.add(node!);
     try {
@@ -139,6 +145,7 @@ test("a wrapped source mention remains clickable on its continuation", async () 
         false,
         () => {},
         (path) => { local.push(path); },
+        async () => true,
     );
     setup.renderer.root.add(node!);
     try {
@@ -169,6 +176,7 @@ test("an unquoted ambiguous phrase stays plain before the same quoted path", asy
         false,
         () => {},
         (path) => { local.push(path); },
+        async () => true,
     );
     setup.renderer.root.add(node!);
     try {
@@ -199,6 +207,7 @@ test("adjacent paths and repeated spaced code spans each open", async () => {
         false,
         () => {},
         (path) => { local.push(path); },
+        async () => true,
     );
     setup.renderer.root.add(node!);
     try {
@@ -224,7 +233,7 @@ test("Unicode source mentions use display columns", async () => {
     const local: string[] = [];
     const node = createTuiMarkdownEntry(
         setup.renderer, "unicode-source-path", { kind: "assistant", text: "界 `src/鸦 file.ts`" },
-        style, "#ffffff", 0, false, () => {}, (path) => { local.push(path); },
+        style, "#ffffff", 0, false, () => {}, (path) => { local.push(path); }, async () => true,
     );
     setup.renderer.root.add(node!);
     try {
@@ -308,5 +317,56 @@ test("bare file URLs in transcript Markdown and text open locally", async () => 
         text.destroy();
         style.destroy();
         setup.renderer.destroy();
+    }
+});
+
+test("assistant names underline and open only when the file exists", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "vera-existing-names-"));
+    const setup = await createTestRenderer({ width: 140, height: 8 });
+    const style = SyntaxStyle.fromStyles({});
+    const local: string[] = [];
+    const external: string[] = [];
+    let node: ReturnType<typeof createTuiMarkdownEntry> | undefined;
+    try {
+        await writeFile(join(directory, "config.json"), "{}\n");
+        await mkdir(join(directory, "src"));
+        await writeFile(join(directory, "src", "deck.ts"), "export const deck = true;\n");
+        node = createTuiMarkdownEntry(
+            setup.renderer,
+            "existing-names",
+            { kind: "assistant", text: "Set `airlock.enabled` to false in `config.json`. See src/deck.ts:3 and src/missing.ts." },
+            style,
+            "#ffffff",
+            0,
+            false,
+            (url) => { external.push(url); },
+            (path) => { local.push(path); },
+            (path) => isTuiLocalFile(path, directory),
+        );
+        setup.renderer.root.add(node!);
+        await waitForRender(setup, () => {
+            const spans = setup.captureSpans().lines.flatMap((line) => line.spans);
+            return ["config.json", "src/deck.ts:3"].every((path) =>
+                spans.some((span) => span.text.includes(path) && (span.attributes & TextAttributes.UNDERLINE) !== 0));
+        });
+        const spans = setup.captureSpans().lines.flatMap((line) => line.spans);
+        for (const name of ["airlock.enabled", "src/missing.ts"]) {
+            const rendered = spans.filter((span) => span.text.includes(name));
+            expect(rendered.length).toBeGreaterThan(0);
+            expect(rendered.some((span) => (span.attributes & TextAttributes.UNDERLINE) !== 0)).toBe(false);
+        }
+        const lines = setup.captureCharFrame().split("\n");
+        for (const label of ["airlock.enabled", "config.json", "src/deck.ts", "src/missing.ts"]) {
+            const row = lines.findIndex((line) => line.includes(label));
+            expect(row).toBeGreaterThanOrEqual(0);
+            await setup.mockMouse.click(lines[row]!.indexOf(label), row);
+        }
+        expect(local).toEqual(["config.json", "src/deck.ts"]);
+        expect(external).toEqual([]);
+    } finally {
+        node?.destroyRecursively();
+        style.destroy();
+        setup.renderer.destroy();
+        await rm(directory, { recursive: true, force: true });
     }
 });

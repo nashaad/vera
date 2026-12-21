@@ -1,5 +1,4 @@
 import { MarkdownRenderable } from "@opentui/core";
-import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { requireIdentifiedTuiAgentClient } from "../agent-client.ts";
 import { AgentAttachError } from "../../../src/host/attached-client.ts";
@@ -7,7 +6,7 @@ import { installTuiMarkdownLinkHandlers, openTuiLink } from "../markdown-links.t
 import { tuiKeyChordLabel } from "../keymap.ts";
 import { startTuiNamePrompt } from "../name-prompt.ts";
 import { loadTuiRightPaneLayout, restoreTuiRightPaneState, saveTuiRightPaneLayout, snapshotTuiRightPane } from "../right-pane-persistence.ts";
-import { collectTuiLocalFileReferences, readTuiMarkdownFile, readTuiSourceFile, resolveTuiLocalFilePath, TUI_MARKDOWN_REFERENCE_LIMIT, TUI_MARKDOWN_SCAN_LIMIT } from "../right-pane-documents.ts";
+import { collectTuiLocalFileReferences, isTuiLocalFile, readTuiMarkdownFile, readTuiSourceFile, resolveTuiLocalFilePath, TUI_MARKDOWN_REFERENCE_LIMIT, TUI_MARKDOWN_SCAN_LIMIT } from "../right-pane-documents.ts";
 import { buildRightPanePicker } from "../right-pane-picker-model.ts";
 import { createRightPanePickerView, type RightPanePickerView } from "../right-pane-picker-view.ts";
 import type { VeraClientPickerRow } from "../../../src/sdk/extensions.ts";
@@ -579,10 +578,8 @@ async function runRightPanePicker(rt: TuiRuntime): Promise<void> {
             if (found.size >= TUI_MARKDOWN_REFERENCE_LIMIT) break;
         }
     }
-    const files = await Promise.all([...found].map(async (path) => {
-        try { return (await stat(path)).isFile() ? path : undefined; }
-        catch { return undefined; }
-    }));
+    const files = await Promise.all([...found].map(async (path) =>
+        (await isTuiLocalFile(path, workspace)) ? path : undefined));
     let sessions: Awaited<ReturnType<NonNullable<TuiRuntime["dependencies"]["listSessionPage"]>>>["agents"] = [];
     let moreSessions = false;
     try {
