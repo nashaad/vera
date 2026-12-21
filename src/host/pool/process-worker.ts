@@ -4,6 +4,7 @@ import { ControlReservations } from "./reservations.ts";
 import type { HostLog } from "../host-log.ts";
 import type { ProcessObservation } from "../../store/process-observations.ts";
 import { observationFailureEntry, type ProcessObservationCoordinator } from "../process-observations.ts";
+import { receiveCommandReport } from "./running-command-reports.ts";
 import { remoteSessionEndpoint } from "./remote-endpoint.ts";
 import { serveRoutedMethod } from "./remote-routing.ts";
 import { prepareRoutedHost, projectReportCarried } from "./routing.ts";
@@ -149,6 +150,18 @@ export function observationInterruptStage(options: LostExecutorObservations): ()
         }
         for (const failure of failures) {
             options.log({ ...observationFailureEntry(failure.observation, failure.error), slot: options.slot });
+        }
+    };
+}
+
+/** Commands that are still running after the last try stay recorded for the next host start. */
+export function lostCommandsStage(stopLostCommands: () => Promise<number>): () => Promise<void> {
+    let attempt = 0;
+    return async () => {
+        attempt += 1;
+        const failed = await stopLostCommands();
+        if (failed > 0 && attempt < LOST_WORKER_CLEANUP_ATTEMPTS) {
+            throw new Error(`Could not stop ${failed} background command(s) of the lost worker.`);
         }
     };
 }
@@ -419,6 +432,10 @@ export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies
                     if (event === "roster_delta") notifyChanges();
                 },
                 async handler(method, args, signal) {
+                    const reporter = slot.supervisor === undefined || slot.generation !== generation
+                        ? undefined
+                        : workerExecutor(slot.id, slot.supervisor);
+                    if (receiveCommandReport(method, args[0], reporter, options.host.runningCommands)) return;
                     if (method === "process.observationStart" || method === "process.observationSettled"
                         || method === "process.observationInterrupted") {
                         const observation = args[0];
@@ -724,6 +741,11 @@ export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies
             slot.inbox.close();
             slot.broker.close();
             routed.router.workerExited(slot.id);
+            const { runningCommands } = options.host;
+            if (supervisor !== undefined && runningCommands !== undefined) {
+                const executor = workerExecutor(slot.id, supervisor);
+                await retrySlotStage(slot, "commands", lostCommandsStage(() => runningCommands.stopLost(executor)));
+            }
             if (supervisor !== undefined && options.host.processObservations !== undefined) {
                 await retrySlotStage(slot, "observations", observationInterruptStage({
                     slot: slot.id, executor: workerExecutor(slot.id, supervisor),

@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { ConsumerRegistry } from "../../src/host/consumers.ts";
 import { InboxDeliveryCoordinator } from "../../src/host/inbox-delivery.ts";
 import { ProcessObservationCoordinator } from "../../src/host/process-observations.ts";
-import { observationInterruptStage } from "../../src/host/pool/process-worker.ts";
+import { lostCommandsStage, observationInterruptStage } from "../../src/host/pool/process-worker.ts";
 import { Inbox } from "../../src/store/inbox.ts";
 
 const executor = "worker:w0:4321:2026-12-20T00:00:00.000Z";
@@ -61,4 +61,21 @@ test("@core a coordinator that throws is logged after three tries without an obs
     expect(logged).toEqual([{
         type: "process_observation_recovery_failed", slot: "w1", error_name: "Error", message: "inbox read failed",
     }]);
+});
+
+test("@core lost command cleanup retries until the third try while commands remain", async () => {
+    const stage = lostCommandsStage(async () => 1);
+    await expect(stage()).rejects.toThrow("Could not stop 1 background command(s) of the lost worker.");
+    await expect(stage()).rejects.toThrow("Could not stop 1 background command(s) of the lost worker.");
+    await stage();
+});
+
+test("@core lost command cleanup completes at once when no commands remain", async () => {
+    let calls = 0;
+    const stage = lostCommandsStage(async () => {
+        calls += 1;
+        return 0;
+    });
+    await stage();
+    expect(calls).toBe(1);
 });

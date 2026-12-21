@@ -10,6 +10,7 @@ import type { AgentRegistry, AgentRegistryOptions } from "../agent-registry.ts";
 import type { HostLog } from "../host-log.ts";
 import type { InboxDeliveryCoordinator } from "../inbox-delivery.ts";
 import type { ProcessObservationCoordinator } from "../process-observations.ts";
+import type { RunningCommandTracker } from "../running-commands.ts";
 import type { SessionArtifacts } from "../session-trash.ts";
 import type { StartupFindings } from "../startup-findings.ts";
 import type { SessionHandlers } from "./handlers.ts";
@@ -113,6 +114,7 @@ export interface SessionHost {
     readonly inboxDelivery: InboxDeliveryCoordinator;
     readonly processObservations?: ProcessObservationCoordinator;
     readonly observationExecutorId?: string;
+    readonly runningCommands?: RunningCommandTracker;
     setExtensionSessions(services: ExtensionSessionServices): void;
     setParkIdle(park: () => Promise<void>): void;
     // The resident host starts the scan after publishing its listener.

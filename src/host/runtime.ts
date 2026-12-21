@@ -2228,6 +2228,7 @@ async function startHostRuntime(
             }),
         );
         if (sessionHost.processObservations !== undefined && sessionHost.observationExecutorId !== undefined) {
+            await sessionHost.runningCommands?.stopAbandoned(sessionHost.observationExecutorId);
             await recoverProcessObservations(sessionHost.processObservations, sessionHost.observationExecutorId, hostLog);
         }
         if (workerSocket !== undefined) {

@@ -22,7 +22,7 @@ export interface ChildObservationTracker {
 /** Own only this child's bounded, authenticated observations until settlement or cleanup. */
 export function createChildObservationTracker(
     ownerId: string,
-    handlers: Required<ManagedProcessObservationHandlers>,
+    handlers: Pick<Required<ManagedProcessObservationHandlers>, "onObservationStarted" | "onObservationSettled" | "onObservationInterrupted">,
 ): ChildObservationTracker {
     const entries = new Map<string, Entry>();
     let closing = false;

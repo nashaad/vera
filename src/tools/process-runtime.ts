@@ -120,6 +120,8 @@ export interface ManagedProcessRunOptions {
 
 /** Host-owned callbacks, including the loss of one child executor. */
 export interface ManagedProcessObservationHandlers {
+    readonly onProcessStarted?: (pid: number, startedAt: string, ownerId: string, processId: string) => void;
+    readonly onProcessSettled?: (pid: number, ownerId: string, processId: string) => void;
     readonly onObservationStarted?: (start: ManagedProcessObservationStart) => Promise<void>;
     readonly onObservationSettled?: (settlement: ManagedProcessObservationSettlement) => Promise<void>;
     readonly onObservationInterrupted?: (start: ManagedProcessObservationStart) => Promise<void>;
@@ -136,8 +138,8 @@ export interface ManagedProcessRegistryOptions {
     readonly groupPollMs?: number;
     readonly signalProcessTree?: (pid: number) => string | undefined;
     readonly processGroupAlive?: (pid: number) => boolean;
-    readonly onProcessStarted?: (pid: number, startedAt: string, ownerId: string) => void;
-    readonly onProcessSettled?: (pid: number, ownerId: string) => void;
+    readonly onProcessStarted?: (pid: number, startedAt: string, ownerId: string, processId: string) => void;
+    readonly onProcessSettled?: (pid: number, ownerId: string, processId: string) => void;
     readonly onLiveCountChanged?: (ownerId: string, count: number, oldestStartedAt?: number) => void;
     readonly onObservationStarted?: (start: ManagedProcessObservationStart) => Promise<void>;
     readonly onObservationSettled?: (settlement: ManagedProcessObservationSettlement) => Promise<void>;
@@ -224,8 +226,8 @@ export class ManagedProcessRegistry {
     private readonly groupPollMs: number;
     private readonly signalTree: ((pid: number) => string | undefined) | undefined;
     private readonly groupAlive: (pid: number) => boolean;
-    private readonly onProcessStarted: (pid: number, startedAt: string, ownerId: string) => void;
-    private readonly onProcessSettled: (pid: number, ownerId: string) => void;
+    private readonly onProcessStarted: (pid: number, startedAt: string, ownerId: string, processId: string) => void;
+    private readonly onProcessSettled: (pid: number, ownerId: string, processId: string) => void;
     private readonly onLiveCountChanged: (ownerId: string, count: number, oldestStartedAt?: number) => void;
     private onObservationStarted: ManagedProcessRegistryOptions["onObservationStarted"];
     private onObservationSettled: ManagedProcessRegistryOptions["onObservationSettled"];
@@ -462,7 +464,7 @@ export class ManagedProcessRegistry {
             capturesDrained: false,
         };
         this.records.set(record.processId, record);
-        this.onProcessStarted(record.subprocess.pid, record.identityStartedAt, ownerId);
+        this.onProcessStarted(record.subprocess.pid, record.identityStartedAt, ownerId, processId);
         if (options.observation !== undefined) {
             this.unsettledObservations.set(ownerId, (this.unsettledObservations.get(ownerId) ?? 0) + 1);
             record.observation = {
@@ -1023,7 +1025,7 @@ export class ManagedProcessRegistry {
         record.exitDrainTimer = undefined;
         record.terminationError = undefined;
         record.finishedAt = this.clock();
-        this.onProcessSettled(record.subprocess.pid, record.ownerId);
+        this.onProcessSettled(record.subprocess.pid, record.ownerId, record.processId);
         if (record.observation !== undefined && record.observationStarted !== undefined) {
             const output = record.output.observationTail();
             const elapsedMs = record.finishedAt - record.startedAt;

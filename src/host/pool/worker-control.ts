@@ -32,6 +32,8 @@ import { repairHostLostSession } from "./worker-host-loss.ts";
 import type { StopWaitEvent } from "../stop-when-idle.ts";
 import { StopWaitRelay } from "./stop-wait-relay.ts";
 import type { ManagedProcessObservationHandlers } from "../../tools/process-runtime.ts";
+import { createHostLogger, defaultHostLogPath } from "../host-log.ts";
+import { RunningCommandReports } from "./running-command-reports.ts";
 
 export type WorkerStartOptions = Pick<StartResidentHostOptions,
     "config" | "home" | "configPath" | "sessionDirectory" | "blockedDirectory"
@@ -102,7 +104,14 @@ export async function startControlledWorker(
     });
     await globals.initialize();
     const reservations = remoteReservations(peer);
+    const commandReports = new RunningCommandReports(peer, createHostLogger({ path: defaultHostLogPath(home) }));
     const observations = {
+        onProcessStarted(pid, startedAt, sessionId, processId) {
+            commandReports.started({ processId, sessionId, pid, startedAt });
+        },
+        onProcessSettled(_pid, _sessionId, processId) {
+            commandReports.settled(processId);
+        },
         async onObservationStarted(start) {
             await peer.requestReconnecting("process.observationStart", [start], AbortSignal.timeout(30_000));
         },

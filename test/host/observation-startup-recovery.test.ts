@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { expect } from "bun:test";
 
 import { defaultHostLogPath } from "../../src/host/host-log.ts";
+import { processStartedAt } from "../../src/host/process-identity.ts";
 import { startResidentHost } from "../../src/host/runtime.ts";
+import { readProcessGroupSnapshot } from "../../src/process-group.ts";
 import { defaultInboxPath, Inbox } from "../../src/store/inbox.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
 import { socketTest } from "../support/socket-probe.ts";
@@ -43,6 +45,42 @@ socketTest("@core a stuck observation record does not stop the host from startin
         const reopened = Inbox.open(defaultInboxPath(home));
         try {
             expect(reopened.processObservations.get("p-stuck")?.outcome).toBe("running");
+        } finally {
+            reopened.close();
+        }
+    } finally {
+        await host?.close();
+        try { process.kill(-pid, "SIGKILL"); } catch {}
+        await rm(home, { recursive: true, force: true });
+    }
+});
+
+socketTest("@core a running command left by a dead host is stopped at startup", async () => {
+    if (process.platform === "win32") return;
+    await mkdir(join(tmpdir(), "vera-dev"), { recursive: true });
+    const home = await mkdtemp(join(tmpdir(), "vera-dev", "running-commands-startup-"));
+    const leader = spawn("/bin/sh", ["-c", "sleep 60 & wait"], { detached: true, stdio: "ignore" });
+    const pid = leader.pid!;
+    let host: Awaited<ReturnType<typeof startResidentHost>> | undefined;
+    try {
+        while (processStartedAt(pid) === undefined) await Bun.sleep(10);
+        const inbox = Inbox.open(defaultInboxPath(home));
+        inbox.runningCommands.add({
+            processId: "p-leftover", executorId: "local:old-host", sessionId: "crow-owner",
+            pid, startedAt: new Date(processStartedAt(pid)!).toISOString(),
+        });
+        inbox.close();
+
+        host = await startResidentHost({ home, config, inProcessWorker: true, createAdapter: () => new FauxAdapter([]) });
+
+        const snapshot = readProcessGroupSnapshot();
+        expect(snapshot).toBeDefined();
+        expect(snapshot!.filter((member) => member.group === pid && !/^[ZX]/.test(member.state))).toEqual([]);
+        await host.close();
+        host = undefined;
+        const reopened = Inbox.open(defaultInboxPath(home));
+        try {
+            expect(reopened.runningCommands.all("", 100)).toEqual([]);
         } finally {
             reopened.close();
         }
