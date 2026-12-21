@@ -24,6 +24,10 @@ bun run dev:tui
 The launcher requires a terminal for stdin and stdout. The `--status`, `--stop`,
 and `--discard` commands also work without a terminal.
 
+From the main checkout, name the worktree: `bun run dev:tui <folder, branch or path>`.
+`bun run dev:desktop` takes the same name. With no name, the command lists the
+linked worktrees, each with a `cd` line to paste.
+
 The first launch copies the factory home from `dev/factory-home`, not your
 daily `~/.vera`. The TUI displays a DEV marker. Reusing the worktree keeps its
 development conversations; a different worktree gets a different home.
