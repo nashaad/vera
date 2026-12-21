@@ -56,11 +56,23 @@ running. The conversation can resume. A host reconnect alone is not executor
 loss.
 
 If the host crashes while a session process is still running, that process keeps
-its client connections for 30 seconds. A running turn can finish during that
-time if it does not need the host. Requests that need the host fail until a new
-host starts. A host of the same build reconnects to the waiting session
-processes and their conversations. If no host starts in time, the session
-process stops its running turns and exits; send an interrupted prompt again.
+its client connections and waits up to 30 seconds for a host of the same build.
+An attached TUI shows `reconnecting…` and starts a host at once if none answers.
+The conversation stays open, and its running turn, timers and background
+commands carry on. Once the new host is up, the conversation shows
+`Vera's host stopped unexpectedly and a new one has started. You can keep using
+this conversation.`, along with the startup check's lines if it found or
+repaired anything else. A prompt sent in the meantime waits for the new host. A turn
+that was fetching its provider credentials when the host stopped ends with an
+error; send it again.
+Approvals and questions can still be answered. Extension and MCP tools, and
+opening another conversation, fail until the new host is up.
+
+A TUI starts a host this way at most three times per conversation in any rolling
+60 seconds. It never replaces a healthy host or kills a frozen one. If no host
+starts in time, the session process stops its running turns and exits, and the
+TUI shows that it lost the connection; send an interrupted prompt again.
+
 In a single-process host (`host.workers` is `0`), a conversation turn can run
 in a resident agent worker (`vera-worker`). If the host is lost, that worker
 stops its turn and its command groups and exits within about 2 seconds.

@@ -87,9 +87,15 @@ function remoteCommon(peer: ControlChannel): RemoteCommon {
     return methods as unknown as RemoteCommon;
 }
 
+export interface ControlledWorker {
+    adopt(signal: AbortSignal, heartbeatIntervalMs?: number): Promise<void>;
+    announceHostLost(): void;
+    close(hostLost?: boolean): Promise<void>;
+}
+
 export async function startControlledWorker(
     peer: WorkerControlLink, bootstrap: WorkerBootstrap, hello: WorkerHello, generation: number, onShutdown: () => void,
-): Promise<{ adopt(signal: AbortSignal, heartbeatIntervalMs?: number): Promise<void>; close(hostLost?: boolean): Promise<void> }> {
+): Promise<ControlledWorker> {
     const home = bootstrap.options.home;
     if (home === undefined) throw new Error("Worker home is unavailable");
     const globals = new WorkerGlobals(peer, home,
@@ -239,6 +245,7 @@ export async function startControlledWorker(
         }
         if (method === "worker.activate") {
             peer.activate();
+            void stopWait.publish({ type: "host_restored" }).catch(() => {});
             await inbox.activate();
             return;
         }
@@ -417,6 +424,9 @@ export async function startControlledWorker(
     }
     let closing: Promise<void> | undefined;
     return {
+        announceHostLost() {
+            void stopWait.publish({ type: "host_lost" }).catch(() => {});
+        },
         async adopt(signal, heartbeatIntervalMs) {
             setHeartbeat(heartbeatIntervalMs);
             while (activeRequests.size > 0 || host.registry.startingIds.size > 0 || opening.size > 0) {

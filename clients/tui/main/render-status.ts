@@ -109,6 +109,11 @@ export function renderStatus(rt: TuiRuntime): void {
         lifecycleHint = tuiApprovalHint(uiRequest);
     } else if (uiRequest?.request.type === "user_question") {
         lifecycleHint = `${QUESTION_HINT} · ${focusedElapsed}`;
+    } else if (rt.hostLost) {
+        // The worker still runs the turn, so the elapsed time keeps counting.
+        lifecycleHint = statusState.working
+            ? `reconnecting… · ${focusedElapsed}`
+            : "reconnecting…";
     } else if (statusState.compactingSince !== undefined) {
         lifecycleHint = renderTuiCompactionHint(
             Date.now() - statusState.compactingSince,

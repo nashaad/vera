@@ -512,10 +512,12 @@ export function beginHostReconnect(rt: TuiRuntime,
     rt.sessionSwitchPending = true;
     // Connected: restart a healthy host so host-side changes (e.g. an extension) take effect.
     // Disconnected: attach to whatever answers instead of asking it to shut down.
-    const replaceExisting = options.manual === true && !rt.connectionFailed;
+    // A host that automatic recovery just started must not be replaced by a manual reconnect.
+    const replaceExisting = options.manual === true && !rt.connectionFailed && !rt.hostLost;
     rt.sessionSwitchActivity = replaceExisting ? "restarting host…" : "reconnecting…";
     const confirmWedge = options.manual === true;
-    const stayAttached = replaceExisting;
+    // The session process outlives a lost host, so its turn and questions are still live.
+    const stayAttached = replaceExisting || rt.hostLost;
     if (!stayAttached) {
         settleLostHost(rt, "Host connection closed");
     }
@@ -618,7 +620,7 @@ export function beginHostReconnect(rt: TuiRuntime,
             renderState(rt);
             return;
         }
-        if (replaceExisting) {
+        if (stayAttached) {
             rt.connectionFailed = true;
             rt.connectionFailure = message;
             rt.hostBuildRefusal = undefined;
@@ -636,7 +638,7 @@ export function beginHostReconnect(rt: TuiRuntime,
     });
 }
 
-function showReconnectBootNotice(rt: TuiRuntime, notice: string | undefined, waitForHistory: boolean): void {
+export function showReconnectBootNotice(rt: TuiRuntime, notice: string | undefined, waitForHistory: boolean): void {
     if (notice === undefined) return;
     rt.state = appendTuiNotice(rt.state, notice);
     if (waitForHistory) rt.pendingReconnectNotice = notice;
@@ -717,6 +719,7 @@ export function refuseInstalledBuildChange(
 }
 
 export function settleLostHost(rt: TuiRuntime, reason: string): void {
+    rt.hostLost = false;
     for (const pending of rt.pendingOneshots.values()) {
         pending.reject(new Error(reason));
     }

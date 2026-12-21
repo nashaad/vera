@@ -168,6 +168,7 @@ export function createReconnectingAgentClient(
         Parameters<AttachedAgentClient["onStopWait"]>[0]
     >();
     let stopWait = current.stopWait;
+    let hostLost = current.hostLost;
     let updateHandoff = stopWait?.kind === "update";
     let stoppedByNotice = false;
     let stopStopWaitUpdates = current.onStopWait(publishStopWait);
@@ -235,6 +236,9 @@ export function createReconnectingAgentClient(
         },
         get stopWait() {
             return stopWait;
+        },
+        get hostLost() {
+            return hostLost;
         },
         onStopWait(listener) {
             stopWaitListeners.add(listener);
@@ -420,6 +424,8 @@ export function createReconnectingAgentClient(
             updateHandoff = false;
             stoppedByNotice = false;
         }
+        if (event.type === "host_lost") hostLost = true;
+        if (event.type === "host_restored") hostLost = false;
         for (const listener of [...stopWaitListeners]) {
             try {
                 listener(event);
@@ -525,6 +531,12 @@ export function createReconnectingAgentClient(
                     publishStopWait({ type: "host_stop_wait_cleared", reason: "stopped" });
                 } else if (next.stopWait !== undefined) {
                     publishStopWait(next.stopWait);
+                }
+                // A loss belongs to the old host; publish the change only when the new attachment disagrees.
+                if (hostLost && !next.hostLost) {
+                    publishStopWait({ type: "host_restored" });
+                } else if (!hostLost && next.hostLost) {
+                    publishStopWait({ type: "host_lost" });
                 }
                 if (next.stopWait === undefined) {
                     updateHandoff = false;

@@ -12,7 +12,7 @@ export interface StopWaitTarget {
 
 export type StopRefusalReason = "identity_mismatch" | "unavailable" | "stop_pending" | "target_unavailable";
 
-// Host-wide facts about a wait, sent to every attached client.
+// Host-wide facts about the host stopping, restarting or dying, sent to every attached client.
 export type StopWaitEvent =
     | { readonly type: "wait"; readonly kind: "stop"; readonly soft_update?: true; readonly waiting_on: readonly StopWaitTarget[] }
     | {
@@ -23,7 +23,9 @@ export type StopWaitEvent =
         readonly waiting_on: readonly StopWaitTarget[];
     }
     | { readonly type: "wait_cleared"; readonly reason: "abandoned" | "stopped"; readonly message?: string }
-    | { readonly type: "restarting"; readonly build_id: string };
+    | { readonly type: "restarting"; readonly build_id: string }
+    | { readonly type: "host_lost" }
+    | { readonly type: "host_restored" };
 
 export type StopWaitObserver = (event: StopWaitEvent) => void | Promise<void>;
 

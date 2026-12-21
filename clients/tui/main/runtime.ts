@@ -284,6 +284,9 @@ export interface TuiRuntime {
     plannedHostStop: boolean | undefined;
     // Set once the host reports a restart; the notice shows until the TUI exits or reconnects.
     relaunching: boolean | undefined;
+    // The worker and this attachment are alive, but no resident host answers.
+    hostLost: boolean;
+    hostRecoveryInFlight: boolean;
     update: TuiUpdateRuntime | undefined;
     searchInFlight: boolean;
     pendingSearchTarget: TuiPendingSearchTarget | undefined;

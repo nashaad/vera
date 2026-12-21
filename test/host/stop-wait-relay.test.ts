@@ -38,3 +38,25 @@ test("publishing waits for asynchronous attachment delivery", async () => {
     await published;
     expect(complete).toBe(true);
 });
+
+test("a relay replays a lost host to a late observer until it is restored", async () => {
+    const relay = new StopWaitRelay();
+    const lost: StopWaitEvent = { type: "host_lost" };
+    const restored: StopWaitEvent = { type: "host_restored" };
+    await relay.publish(lost);
+    const late: StopWaitEvent[] = [];
+    relay.observe((event) => { late.push(event); });
+    expect(late).toEqual([lost]);
+    await relay.publish(restored);
+    const afterRestore: StopWaitEvent[] = [];
+    relay.observe((event) => { afterRestore.push(event); });
+    expect(afterRestore).toEqual([]);
+});
+
+test("a relay does not announce a restored host that was never lost", async () => {
+    const relay = new StopWaitRelay();
+    const seen: StopWaitEvent[] = [];
+    relay.observe((event) => { seen.push(event); });
+    await relay.publish({ type: "host_restored" });
+    expect(seen).toEqual([]);
+});
