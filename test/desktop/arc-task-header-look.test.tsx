@@ -2,16 +2,16 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { ArcDesktopProvider } from "../../clients/ui/src/pages/arc/ArcDesktop.tsx";
-import { arcTaskTitleFallback } from "../../clients/ui/src/pages/arc/task/ArcTaskTitleContext.ts";
+import { shortTaskId } from "../../clients/ui/src/pages/routes.ts";
 import { LiveTaskPage } from "../../clients/ui/src/pages/arc/task/LiveTaskPage.tsx";
 import type { ArcTaskPageSource } from "../../clients/ui/src/pages/arc/types.ts";
 
 const source = {} as ArcTaskPageSource;
 
 test("desktop task title fallback uses the short ID", () => {
-    expect(arcTaskTitleFallback("crow/ship/12")).toBe("ship-12");
-    expect(arcTaskTitleFallback("ship-12")).toBe("ship-12");
-    expect(arcTaskTitleFallback("alias-name")).toBe("alias-name");
+    expect(shortTaskId("crow/ship/12")).toBe("ship-12");
+    expect(shortTaskId("ship-12")).toBe("ship-12");
+    expect(shortTaskId("alias-name")).toBe("alias-name");
 });
 
 test("desktop task header uses app tabs and a menu while web keeps its presentation", () => {

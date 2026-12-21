@@ -22,7 +22,7 @@ test("@core newer schema versions are refused without migration", () => {
     store.createTask({ title: "kept" });
     store.close();
     let db = new Database(file);
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 12 });
     db.exec("PRAGMA user_version = 17");
     db.close();
     expect(() => openArcStore({ path: file, account: "nash", place: "mbp" })).toThrow("newer");
@@ -54,7 +54,7 @@ test("@core migration creates schema tables and leaves native legacy null", () =
     const db = new Database(file, { readonly: true });
     const names = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(row => row.name);
     expect(names).toEqual([
-        "aliases", "body_versions", "comments", "counters", "epics", "events", "idempotency_meta", "idempotent_writes",
+        "aliases", "body_versions", "comments", "counters", "epics", "events", "health_marks", "health_report", "idempotency_meta", "idempotent_writes",
         "image_refs", "images", "legacy_import_empty_histories", "legacy_import_sources", "meta", "projects", "saved_filters", "task_dependencies", "task_queue", "task_sessions", "tasks",
     ]);
     expect(db.query("SELECT legacy FROM projects").get()).toEqual({ legacy: null });
@@ -84,7 +84,7 @@ test("@core migration 3 upgrades a version 2 store atomically without changing r
         DROP TABLE idempotent_writes;
         DROP TABLE idempotency_meta;
         ALTER TABLE meta DROP COLUMN incarnation;
-        DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 2;
+        DROP TABLE IF EXISTS health_marks; DROP TABLE IF EXISTS health_report; DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 2;
     `);
     db.close();
     expect(() => openArcStore({ path: file, account: "other", place: "mbp" })).toThrow();
@@ -98,7 +98,7 @@ test("@core migration 3 upgrades a version 2 store atomically without changing r
     expect(store.getSavedFilter(saved.id)).toEqual(saved);
     store.close();
     db = new Database(file, { readonly: true });
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 12 });
     expect(db.query("SELECT COUNT(*) AS n FROM legacy_import_sources").get()).toEqual({ n: 0 });
     db.close();
     store = openArcStore({ path: file, account: "nash", place: "mbp" });
@@ -114,7 +114,7 @@ test("@core migration 4 indexes nullable dates and preserves version 3 records a
     store.close();
     let db = new Database(file);
     restoreVersion6Schema(db);
-    db.exec("DROP INDEX tasks_due_order; DROP INDEX projects_target_order; DROP TABLE idempotent_writes; DROP TABLE idempotency_meta; ALTER TABLE meta DROP COLUMN incarnation; DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 3;");
+    db.exec("DROP INDEX tasks_due_order; DROP INDEX projects_target_order; DROP TABLE idempotent_writes; DROP TABLE idempotency_meta; ALTER TABLE meta DROP COLUMN incarnation; DROP TABLE IF EXISTS health_marks; DROP TABLE IF EXISTS health_report; DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 3;");
     db.close();
     expect(() => openArcStore({ path: file, account: "other", place: "mbp" })).toThrow();
     db = new Database(file, { readonly: true });
@@ -126,7 +126,7 @@ test("@core migration 4 indexes nullable dates and preserves version 3 records a
     expect(store.getProject(project.key)).toEqual(project);
     store.close();
     db = new Database(file, { readonly: true });
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 12 });
     const indexes = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE name IN ('tasks_due_order', 'projects_target_order') ORDER BY name").all();
     expect(indexes.map(row => row.name)).toEqual(["projects_target_order", "tasks_due_order"]);
     const plans = [
@@ -149,7 +149,7 @@ test("@core migration 5 preserves version 4 records and rolls back on identity m
     store.close();
     let db = new Database(file);
     restoreVersion6Schema(db);
-    db.exec("DROP TABLE idempotent_writes; DROP TABLE idempotency_meta; ALTER TABLE meta DROP COLUMN incarnation; DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 4;");
+    db.exec("DROP TABLE idempotent_writes; DROP TABLE idempotency_meta; ALTER TABLE meta DROP COLUMN incarnation; DROP TABLE IF EXISTS health_marks; DROP TABLE IF EXISTS health_report; DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 4;");
     db.close();
     expect(() => openArcStore({ path: file, account: "other", place: "mbp" })).toThrow();
     db = new Database(file, { readonly: true });
@@ -160,7 +160,7 @@ test("@core migration 5 preserves version 4 records and rolls back on identity m
     expect(store.getTask(task.id)).toEqual(task);
     store.close();
     db = new Database(file, { readonly: true });
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 11 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 12 });
     expect(db.query("SELECT watermark, record_count, encoded_bytes FROM idempotency_meta").get()).toEqual({
         watermark: 0, record_count: 0, encoded_bytes: 0,
     });

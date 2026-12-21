@@ -105,9 +105,13 @@ function checkAuthor(options: WriteOptions | undefined): void {
     }
 }
 
-function taskUpdateOptions(options: TaskUpdateOptions | undefined): { baseVersion?: number } | undefined {
+function taskUpdateOptions(options: TaskUpdateOptions | undefined): { baseVersion?: number; expectedPriority?: number } | undefined {
     checkAuthor(options);
-    return options?.baseVersion === undefined ? undefined : { baseVersion: options.baseVersion };
+    const guard = {
+        ...(options?.baseVersion === undefined ? {} : { baseVersion: options.baseVersion }),
+        ...(options?.expectedPriority === undefined ? {} : { expectedPriority: options.expectedPriority }),
+    };
+    return Object.keys(guard).length === 0 ? undefined : guard;
 }
 
 function mapPage<From, To>(page: Page<From>, map: (item: From) => To): Page<To> {

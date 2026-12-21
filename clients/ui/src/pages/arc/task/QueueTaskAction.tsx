@@ -55,7 +55,7 @@ function QueueAction({ source, taskId }: { source: ArcSource; taskId: string }) 
         }
     };
     return <>
-        <button type="button" className="ghost-btn" disabled={busy || (queued === undefined && !error)} onClick={() => void change()}>
+        <button type="button" className="ghost-btn" data-loading={queued === undefined && !error ? "" : undefined} disabled={busy || (queued === undefined && !error)} onClick={() => void change()}>
             {queued === undefined ? error ? "Retry queue" : "Loading queue..." : queued ? "Remove from queue" : "Add to queue"}
         </button>
         {error ? <span role="alert">{error}</span> : null}

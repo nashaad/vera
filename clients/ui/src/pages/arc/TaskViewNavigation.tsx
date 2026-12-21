@@ -9,8 +9,6 @@ import type { TaskScope } from "../routes.ts";
 
 interface TaskViewNavigation {
     readonly recent?: boolean;
-    readonly queue?: boolean;
-    readonly openQueue?: () => void;
     readonly showSaved?: boolean;
     readonly savedName?: string;
     readonly scope?: TaskScope;
@@ -77,17 +75,15 @@ export function TaskViewNavigation({ clearFilters, modified, removed, filter }: 
     if (!navigation) return null;
     return <nav className="arc-toolbar" aria-label="Task views">
         <button className="ghost-btn arc-picker-trigger" type="button"
-            data-selected={!navigation.queue && !navigation.recent && (modified || navigation.savedId === undefined)} aria-pressed={!navigation.queue && !navigation.recent && (modified || navigation.savedId === undefined)}
+            data-selected={!navigation.recent && (modified || navigation.savedId === undefined)} aria-pressed={!navigation.recent && (modified || navigation.savedId === undefined)}
             onClick={() => {
-                if (!navigation.queue && !navigation.recent && navigation.savedId === undefined && !navigation.scope) clearFilters?.();
+                if (!navigation.recent && navigation.savedId === undefined && !navigation.scope) clearFilters?.();
                 else navigation.open(undefined, undefined, false, false);
             }}>All tasks</button>
-        {navigation.openQueue ? <button className="ghost-btn arc-picker-trigger" type="button" aria-pressed={!!navigation.queue}
-            onClick={navigation.openQueue}>Queue</button> : null}
-        {savedFilters ? <SavedSearchPicker removed={removed} source={savedFilters} navigation={modified || navigation.queue ? { ...navigation, savedId: undefined, showSaved: false } : navigation} />
+        {savedFilters ? <SavedSearchPicker removed={removed} source={savedFilters} navigation={modified ? { ...navigation, savedId: undefined, showSaved: false } : navigation} />
             : <button type="button" className="ghost-btn" disabled>Saved searches</button>}
-        <button className="ghost-btn arc-picker-trigger" type="button" aria-pressed={!navigation.queue && !!navigation.recent}
-            onClick={() => { if (navigation.queue || !navigation.recent) navigation.open(undefined, filter, false, true); }}>Recent</button>
-        {navigation.savedName && !modified && !navigation.queue && <span className="arc-meta">{navigation.savedName}</span>}
+        <button className="ghost-btn arc-picker-trigger" type="button" aria-pressed={!!navigation.recent}
+            onClick={() => { if (!navigation.recent) navigation.open(undefined, filter, false, true); }}>Recent</button>
+        {navigation.savedName && !modified && <span className="arc-meta">{navigation.savedName}</span>}
     </nav>;
 }

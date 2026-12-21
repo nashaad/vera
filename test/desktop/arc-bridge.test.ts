@@ -101,6 +101,7 @@ test("@core arc bridge rejects malformed arguments and replies", () => {
         expect(isArcArgument({ name, params: {} })).toBe(false);
     }
     expect(isArcArgument({ name: "list_ready", params: { options: { limit: 2 } } })).toBe(true);
+    expect(isArcArgument({ name: "list_task_details", params: { options: { state: "open", limit: 2 } } })).toBe(true);
     expect(isArcArgument({ name: "invented", params: {} })).toBe(false);
     expect(isArcArgument({ name: "status", params: [] })).toBe(false);
     expect(isArcArgument({ name: "status", params: { data: "x".repeat(64 * 1024 * 1024 + 1) } })).toBe(false);
@@ -145,7 +146,7 @@ test("arc bridge validates recreation status", () => {
 
 test("@core arc bridge refuses host-only operations before connecting", async () => {
     const refused = arcOperationNames.filter((name) => !(desktopArcOperations as readonly string[]).includes(name)).sort();
-    expect(refused).toEqual(["export", "get_event_tail", "import", "resolve_task_ref", "set_place"]);
+    expect(refused).toEqual(["ask_health", "export", "import", "resolve_task_ref", "set_place"]);
     for (const name of refused) {
         expect(isArcArgument({ name, params: {} })).toBe(false);
         const result = await callArc(undefined, name as never, {});

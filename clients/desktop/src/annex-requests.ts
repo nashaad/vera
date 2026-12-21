@@ -1,5 +1,5 @@
 import { ANNEX_BUILT_IN_PAGES } from "../../../src/annex/built-in-pages.ts";
-import { readAnnexUrlThroughHost } from "../../../src/annex/host-client.ts";
+import { annexBase, readAnnexUrlThroughHost } from "../../../src/annex/host-client.ts";
 import { EXTENSION_PAGE_ID_PATTERN, isExtensionId } from "../../../src/extensions/extension-id.ts";
 import { isVeraPageArea } from "../../../src/sdk/annex-page-open.ts";
 import type { AnnexPage, AnnexPagesResult } from "../../ui/src/protocol/bridge.ts";
@@ -10,8 +10,6 @@ const PAGES_TIMEOUT_MS = 5_000;
 const MAX_PAGES = 200;
 const MAX_LABEL_CHARS = 200;
 const MAX_PATH_CHARS = 2_000;
-// The annex only answers requests that name a loopback host, so only those are framed.
-const ANNEX_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost"]);
 
 type Fields = Record<string, unknown>;
 
@@ -31,18 +29,6 @@ export async function readAnnexPages(socketPath: string | undefined): Promise<An
     } catch (error) {
         return { ok: false, reason: error instanceof Error && error.message.length > 0 ? error.message : "The host did not answer." };
     }
-}
-
-// The base URL with a trailing slash, or undefined for anything but plain http on a loopback host.
-export function annexBase(value: string): string | undefined {
-    let parsed: URL;
-    try {
-        parsed = new URL(value);
-    } catch {
-        return undefined;
-    }
-    if (parsed.protocol !== "http:" || !ANNEX_HOSTS.has(parsed.hostname) || parsed.port === "") return undefined;
-    return `${parsed.origin}/`;
 }
 
 // The full address of an annex path, or undefined when the text is not a path on the annex.

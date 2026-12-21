@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import * as aggregates from "./aggregates.ts";
 import * as comments from "./comments.ts";
 import * as dependencies from "./dependencies.ts";
+import * as healthStore from "./health-store.ts";
 import * as events from "./events.ts";
 import * as epics from "./epics.ts";
 import { exportArcFile } from "./export.ts";
@@ -17,6 +18,7 @@ import * as queue from "./queue.ts";
 import * as savedFilters from "./saved-filters.ts";
 import { maintainImagesAtOpen } from "./image-refs.ts";
 import { migrate, validIncarnation, verifyArcIdentity } from "./schema.ts";
+import * as taskDetails from "./task-details.ts";
 import * as tasks from "./tasks.ts";
 import * as transitions from "./transitions.ts";
 import type { ArcStore } from "./types.ts";
@@ -35,6 +37,20 @@ export { arcOperationNames } from "./operation-names.ts";
 export type * from "./types.ts";
 export { importArcDatabase } from "./import.ts";
 export { readArcStoreIdentity } from "./identity.ts";
+export { assessFacts } from "./health/facts.ts";
+export { defaultEvidenceBudgetBytes, selectEvidence } from "./health/evidence.ts";
+export { assessmentInstructions, assessmentRequest } from "./health/prompt.ts";
+export { readAssessment } from "./health/assessment.ts";
+export type * from "./health/report-types.ts";
+export type { HealthFacts } from "./health/facts.ts";
+export { gatherHealthInput } from "./health/gather.ts";
+export { findingText, priorityLabels } from "./health/finding-text.ts";
+export type { FindingText, PriorityLabels } from "./health/finding-text.ts";
+export { composeReport } from "./health/compose.ts";
+export { leftOutLines } from "./health/left-out.ts";
+export { runAssessment } from "./health/run.ts";
+export type { HealthTaskSource } from "./health/gather.ts";
+export type { HealthFinding, HealthInput } from "./health/types.ts";
 
 export interface OpenArcStoreOptions {
     path: string;
@@ -92,6 +108,7 @@ function openStore(options: OpenArcStoreOptions, expectedIncarnation?: string): 
         archiveTask(ref, options) { return tasks.archiveTask(context, ref, undefined, options); },
         listTasks(options = {}) { return tasks.listTasks(context, { ...options, kind: options.kind === undefined ? "task" : options.kind }); },
         listQueue(options) { return queue.listQueue(context, options); },
+        listTaskDetails(options) { return taskDetails.listTaskDetails(context, options); },
         isQueued(ref) { return queue.isQueued(context, ref); },
         enqueueTask(ref) { queue.enqueueTask(context, ref); },
         dequeueTask(ref) { queue.dequeueTask(context, ref); },
@@ -115,6 +132,10 @@ function openStore(options: OpenArcStoreOptions, expectedIncarnation?: string): 
         updateSavedFilter(id, input) { return savedFilters.updateSavedFilter(context, id, input); },
         listSavedFilters(options) { return savedFilters.listSavedFilters(context, options); },
         deleteSavedFilter(id) { savedFilters.deleteSavedFilter(context, id); },
+        getHealth() { return healthStore.getHealth(context); },
+        saveHealthReport(report) { healthStore.saveHealthReport(context, report); },
+        setHealthMark(input) { return healthStore.setHealthMark(context, input); },
+        clearHealthMark(kind, key) { healthStore.clearHealthMark(context, kind, key); },
         createTodo(input, options) { return tasks.createTask(context, input, "todo", options); },
         getTodo(ref) { const task = tasks.getTask(context, ref); return task?.kind === "todo" ? task : null; },
         updateTodo(ref, patch, options) { return tasks.updateTask(context, ref, patch, "todo", options); },

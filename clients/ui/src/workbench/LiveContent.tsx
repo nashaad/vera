@@ -282,7 +282,7 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
                                 : item.tab.container === GENERIC_PAGE_KIND || pagePathOfKind(item.tab.container) !== undefined
                                     ? <PageContent tab={item.tab} center={item.placement === "center"} visible={visible} />
                                     : item.tab.container === ROUTE_PANE_KIND || item.tab.container === SETTINGS_PANE_KIND
-                                        ? item.tab.route === undefined ? null : <MainPage route={item.tab.route} platform={platform} standaloneTask visible={visible} />
+                                        ? item.tab.route === undefined ? null : <MainPage route={item.tab.route} platform={platform} standaloneTask visible={visible} tabId={item.placement === "center" ? undefined : id} />
                                         : <ViewStack container={item.container} tab={id} active={visible && !placeholder} />}
                         </PaneTabContext.Provider>
                         {placeholder ? <button type="button" className="view-empty" data-browser-placeholder={id}

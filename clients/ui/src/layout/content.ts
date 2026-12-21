@@ -6,16 +6,28 @@ import { pageAreaKeyOfTab, setPageArea } from "./page-areas.ts";
 
 export { SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
 
-export function canOpenContent(state: LayoutState, registry: RegistrySnapshot, area: ContentAreaId, kind: string): boolean {
-    if (area === "rightPane" && kind === SETTINGS_PANE_KIND) return false;
+// Whether a kind can show in the right pane at all: registered, not hidden, placed there and shown by a view.
+export function kindIsShown(state: LayoutState, registry: RegistrySnapshot, kind: string): boolean {
     const container = registry.containers.find((entry) => entry.id === kind);
     const generated = state.generated[kind];
     if ((container === undefined && generated === undefined) || state.hiddenContainers.includes(kind)) return false;
     if ((state.containerLocation[kind] ?? container?.location ?? "sidebar") !== "rightPane") return false;
-    const shown = registry.views.some((view) => (state.viewContainer[view.id] ?? view.container) === kind && !state.hiddenViews.includes(view.id));
+    return registry.views.some((view) => (state.viewContainer[view.id] ?? view.container) === kind && !state.hiddenViews.includes(view.id));
+}
+
+// The tabs that count toward the pane's limit. A preview ends when another tab is selected, so it is left out.
+export function countedTabs(state: LayoutState, area: ContentAreaId): number {
+    const temporary = state.preview?.kept === true ? undefined : state.preview?.tab;
+    return state.panes[area].tabs.filter((tab) => tab.id !== temporary).length;
+}
+
+export function canOpenContent(state: LayoutState, registry: RegistrySnapshot, area: ContentAreaId, kind: string): boolean {
+    if (area === "rightPane" && kind === SETTINGS_PANE_KIND) return false;
+    if (!kindIsShown(state, registry, kind)) return false;
+    const container = registry.containers.find((entry) => entry.id === kind);
     // A center with a tab policy never refuses for being full: the open takes a tab's place or goes to the right pane.
     const governed = area === "center" && registry.centerTabs !== undefined;
-    if (!shown || (!governed && kind !== CORE_CONTAINERS.chat && state.panes[area].tabs.length >= MAX_TABS)) return false;
+    if (!governed && kind !== CORE_CONTAINERS.chat && countedTabs(state, area) >= MAX_TABS) return false;
     if (container?.maxTabs === undefined) return true;
     const count = state.panes.center.tabs.filter((tab) => tab.container === kind).length
         + state.panes.rightPane.tabs.filter((tab) => tab.container === kind).length;
@@ -60,7 +72,7 @@ export function moveContentTab(
     if (displaced !== undefined && (from === "rightPane" && displaced.container === SETTINGS_PANE_KIND)) return state;
     if (displaced !== undefined && !registry.containers.some((entry) => entry.id === displaced.container)
         && state.generated[displaced.container] === undefined) return state;
-    if (displaced === undefined && tab.container !== CORE_CONTAINERS.chat && destination.tabs.length >= MAX_TABS
+    if (displaced === undefined && tab.container !== CORE_CONTAINERS.chat && countedTabs(state, to) >= MAX_TABS
         && !(to === "center" && registry.centerTabs !== undefined)) return state;
 
     let nextSource: ContentPaneState;

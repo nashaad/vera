@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { SavedFilter } from "../../../../packages/arc/src/types.ts";
+import { BookmarkIcon } from "../components/Icons.tsx";
 import { ArcCommandMenu } from "../pages/arc/ArcCommandMenu.tsx";
 import type { Route } from "../pages/routes.ts";
 import { notifySavedFilters, SavedFilterList, subscribeSavedFilters, type ArcSavedFilterSource } from "../pages/arc/saved-filters.ts";
@@ -107,6 +108,7 @@ export function SavedFilterNav({ source, route, navigate, initialFocus }: SavedF
                     navigate({ kind: "arcTasks", savedFilterId: filter.id });
                 }}
             >
+                <BookmarkIcon className="nav-icon" />
                 <span className="nav-title">{filter.name}</span>
             </button>
             <div className="arc-saved-filter-menu">

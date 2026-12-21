@@ -26,7 +26,7 @@ test("migration 6 gives a version 5 store a persistent incarnation", () => {
     initial.close();
     let db = new Database(path);
     restoreVersion6Schema(db);
-    db.exec("ALTER TABLE meta DROP COLUMN incarnation; DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 5");
+    db.exec("ALTER TABLE meta DROP COLUMN incarnation; DROP TABLE IF EXISTS health_marks; DROP TABLE IF EXISTS health_report; DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 5");
     db.close();
 
     expect(() => openArcStore({ path, account: "other", place: "mbp" })).toThrow();

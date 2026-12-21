@@ -6,6 +6,7 @@ import { ArcSourcesProvider } from "../../clients/ui/src/pages/arc/sources.tsx";
 import { ArcShellPage } from "../../clients/ui/src/pages/arc/ArcShellPage.tsx";
 import type { Route } from "../../clients/ui/src/pages/routes.ts";
 import type { ArcSource } from "../../clients/ui/src/pages/arc/arc-source.ts";
+import { DEFAULT_ARC_HOME_SETTINGS } from "../../clients/ui/src/protocol/arcHomeSettings.ts";
 
 test("store notice survives navigation and reconnect, and resets for a replacement", async () => {
     const window = new Window({ url: "https://example.test" });
@@ -16,7 +17,7 @@ test("store notice survives navigation and reconnect, and resets for a replaceme
     }
     const listeners = new Set<(event: { type: string; reason?: string }) => void>();
     const emit = (event: { type: string; reason?: string }) => { for (const listener of listeners) listener(event); };
-    Object.defineProperty(window, "veraDesktop", { configurable: true, value: { onEvent: (callback: (event: { type: string; reason?: string }) => void) => { listeners.add(callback); return () => { listeners.delete(callback); }; } } });
+    Object.defineProperty(window, "veraDesktop", { configurable: true, value: { loadArcHomeSettings: async () => DEFAULT_ARC_HOME_SETTINGS, onEvent: (callback: (event: { type: string; reason?: string }) => void) => { listeners.add(callback); return () => { listeners.delete(callback); }; } } });
     let result = { state: "ready", account: "a", place: "p", recreatedAt: "2026-01-01T00:00:00.000Z", recreatedThisRun: true };
     const source = {
         status: async () => result,

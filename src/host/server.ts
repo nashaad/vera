@@ -287,6 +287,7 @@ function isHostOnlyRequest(request: HostRequest): boolean {
 
 export interface StartHostServerOptions {
     readonly arcOwner?: HostArcOwner;
+    readonly arcAssessor?: import("./arc-assessor.ts").ArcAssessor;
     readonly readSessionTitles?: import("./session-titles.ts").SessionTitleLookup;
     readonly readSessionWorkspace?: import("./session-workspaces.ts").SessionWorkspaceLookup;
     // How long an open_item request waits for the window to answer.
@@ -798,6 +799,7 @@ async function startListener(
             options.subscribeProjectChanges,
             options.scratchDirectory ?? sessionScratchDir,
             options.arcOwner,
+            options.arcAssessor,
             options.readSessionTitles,
             options.readSessionWorkspace,
             openItems,
@@ -1152,6 +1154,7 @@ function receiveConnection(
     subscribeProjectChanges: ProjectChangeHub["subscribe"] | undefined,
     scratchDirectory: (sessionId: string) => string,
     arcOwner: HostArcOwner | undefined,
+    arcAssessor: import("./arc-assessor.ts").ArcAssessor | undefined,
     readSessionTitles: import("./session-titles.ts").SessionTitleLookup | undefined,
     readSessionWorkspace: import("./session-workspaces.ts").SessionWorkspaceLookup | undefined,
     openItems: OpenItems,
@@ -1805,7 +1808,12 @@ function receiveConnection(
             if (isShutdownFenced()) { socket.destroy(); return; }
             const operationClosed = request.type === "arc_status" ? undefined : operationOpened();
             try {
-                const response = await executeHostArc(arcOwner, request, () => socket.destroyed, readSessionTitles, readSessionWorkspace);
+                const assessmentAbort = new AbortController();
+                socket.once("close", () => assessmentAbort.abort());
+                const response = await executeHostArc(arcOwner, request, () => socket.destroyed, readSessionTitles, readSessionWorkspace, {
+                    assessor: arcAssessor,
+                    signal: assessmentAbort.signal,
+                });
                 if (response !== undefined && !socket.destroyed) await send(response);
                 if (!socket.destroyed) socket.end();
             } catch {

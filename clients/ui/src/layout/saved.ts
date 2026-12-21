@@ -19,6 +19,7 @@ import {
 import { dropTabs, highestTabNumber } from "./tabs.ts";
 import { withoutRoom } from "./room.ts";
 import { parsePageAreas } from "./page-areas.ts";
+import { endPreview } from "./preview.ts";
 
 // Caps keep a damaged or hostile file from growing the layout without bound.
 const MAX_IDS = 512;
@@ -139,7 +140,7 @@ export function forSave(
     transient: (container: string) => boolean,
     entries: ReadonlyMap<string, ChatEntry> = new Map(),
 ): LayoutState {
-    const state = withoutRoom(unsaved);
+    const state = withoutRoom(endPreview(unsaved));
     const sessions = new Map<string, SavedTabSession>();
     for (const tab of CONTENT_AREAS.flatMap((area) => state.panes[area].tabs)) {
         if (tab.container !== CORE_CONTAINERS.chat) continue;

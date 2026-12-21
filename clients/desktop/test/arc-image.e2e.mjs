@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { openArcTab } from "./arc-nav.mjs";
 import { closeApp, startTrial } from "./trial.mjs";
 
 // A 1x1 PNG keeps the clipboard payload small. The resize path is covered by the notes image test.
@@ -94,7 +95,7 @@ try {
     const page = await app.firstWindow();
     await page.waitForSelector('.app[data-sessions="0"]', { timeout: 45_000 });
     await trial.waitForHost();
-    await page.locator('[data-page="arcTasks"]').click();
+    await openArcTab(page, "Tasks");
     await page.getByRole("button", { name: "New task", exact: true }).first().click();
     const form = page.locator('form[aria-label="New task"]');
     await form.getByLabel("Task title").fill("Image task");
@@ -115,7 +116,7 @@ try {
     // Dropped files: on the empty space under a short body, on a word inside inline code, and on an open task's read view.
     const dropped = join(trial.trialRoot, "dropped.png");
     writeFileSync(dropped, Buffer.from(PNG_1X1, "base64"));
-    await page.locator('button[data-page="arcTasks"]').click();
+    await openArcTab(page, "Tasks");
     await page.getByRole("button", { name: "New task", exact: true }).first().click();
     const dropForm = page.locator('form[aria-label="New task"]');
     await dropForm.getByLabel("Task title").fill("Dropped image task");
@@ -153,13 +154,13 @@ try {
     await openBody.waitFor({ timeout: 15_000 });
     await waitFor(async () => (await editorText(openBody)).includes("(arc-image:"), "image reference after a drop on the read view", 15_000);
     assert.match(await editorText(openBody), /^Plain description words\n!\[\]\(arc-image:/, "the image goes at the end of the description");
-    await page.getByRole("button", { name: /^Save/ }).first().click();
+    await page.getByRole("button", { name: "Save", exact: true }).first().click();
     await readView.waitFor({ timeout: 15_000 });
     await waitFor(async () => (await readView.locator("canvas").evaluateAll(list => list.filter(el => el.width > 0).length)) === 1, "saved description shows the dropped image", 15_000);
 
     // Project and epic descriptions share the same paste path as tasks.
-    await page.locator('[data-page="arcProjects"]').click();
-    await page.locator(".arc-heading .actions").getByRole("button", { name: "New project", exact: true }).click();
+    await openArcTab(page, "Projects");
+    await page.locator(".arc-frame-end").getByRole("button", { name: "New project", exact: true }).click();
     const projectForm = page.locator('form[aria-label="New project"]');
     await projectForm.getByLabel("Name", { exact: true }).fill("Image project");
     const projectSummary = projectForm.getByLabel("Project summary");

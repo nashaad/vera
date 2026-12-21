@@ -9,6 +9,13 @@ import { decorateTaskSessionResult } from "./arc-session-titles.ts";
 import type { SessionTitleLookup } from "./session-titles.ts";
 import type { SessionWorkspaceLookup } from "./session-workspaces.ts";
 import type { HostArcRecentTaskSession, HostArcTask } from "./arc-result-types.ts";
+import { ArcStoreError } from "../../packages/arc/src/errors.ts";
+import { AssessmentError, type ArcAssessor } from "./arc-assessor.ts";
+
+export interface HostArcAssessment {
+    readonly assessor?: ArcAssessor;
+    readonly signal?: AbortSignal;
+}
 
 function boundedMessage(message: string): string {
     return message.slice(0, 1024) || "Arc store is unavailable";
@@ -21,7 +28,9 @@ export async function executeHostArc(
     closed: () => boolean,
     readSessionTitles: SessionTitleLookup = async (ids) => ids.map(() => null),
     readSessionWorkspace: SessionWorkspaceLookup = async () => { throw new Error("Session lookup is unavailable."); },
+    assessment: HostArcAssessment = {},
 ): Promise<ArcResult | ArcFailed | undefined> {
+    if (request.type === "arc_ask_health") return answerAssessment(request, closed, assessment);
     const status = await owner.status();
     const recreation = owner.recreation();
     if (closed()) return undefined;
@@ -67,6 +76,9 @@ export async function executeHostArc(
         value = { ...value, images } as HostArcTask;
     }
     value = await decorateTaskSessionResult(request.type, value, readSessionTitles, closed) as typeof value;
+    if (request.type === "arc_get_health" && value !== null && typeof value === "object" && "marks" in value) {
+        value = { ...value, assessor: assessment.assessor?.current() ?? null } as typeof value;
+    }
     if (request.type === "arc_get_recent_task_session" && value !== null && typeof value === "object"
         && "sessionId" in value && typeof value.sessionId === "string") {
         try {
@@ -88,4 +100,26 @@ export async function executeHostArc(
         return { type: "arc_failed", ...base, code: "result_too_large", message: "Arc result exceeds the frame limit" };
     }
     return response;
+}
+
+async function answerAssessment(
+    request: ArcRequest,
+    closed: () => boolean,
+    assessment: HostArcAssessment,
+): Promise<ArcResult | ArcFailed | undefined> {
+    const base = { request_id: request.request_id, operation: request.type };
+    try {
+        const { parseAskHealthEvidence } = await import("../../packages/arc/src/operation-validation.ts");
+        const evidence = parseAskHealthEvidence(request.evidence);
+        if (assessment.assessor === undefined) throw new AssessmentError("unavailable", "An assessment needs the running host.");
+        const answer = await assessment.assessor.ask(evidence, assessment.signal ?? new AbortController().signal);
+        if (closed()) return undefined;
+        return { type: "arc_result", ...base, result: answer };
+    } catch (error) {
+        if (closed()) return undefined;
+        if (error instanceof AssessmentError || error instanceof ArcStoreError) {
+            return { type: "arc_failed", ...base, code: error.code as ArcFailed["code"], message: boundedMessage(error.message) };
+        }
+        return { type: "arc_failed", ...base, code: "unavailable", message: "An assessment could not run" };
+    }
 }

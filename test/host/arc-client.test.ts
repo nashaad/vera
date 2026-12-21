@@ -143,6 +143,7 @@ socketTest("@core arc client validates results, shared errors and request correl
             arc_status: { state: "ready", account: "crow", place: "mbp" },
             arc_list_tasks: { items: [summary], nextCursor: null },
             arc_list_ready: { items: [summary], nextCursor: null },
+            arc_list_task_details: { items: [{ ...task, statusChangedAt: task.updatedAt, queuePosition: null, waitsOn: [{ id: "mbp-2", status: "done", archived: false }] }], nextCursor: null },
             arc_get_task: task,
             arc_get_project: project,
         };
@@ -152,6 +153,8 @@ socketTest("@core arc client validates results, shared errors and request correl
         expect(await client.status()).toEqual({ state: "ready", account: "crow", place: "mbp" });
         expect((await client.listTasks()).items[0]).not.toHaveProperty("body");
         expect((await client.listReady({ limit: 1 })).items[0]).not.toHaveProperty("body");
+        const details = await client.listTaskDetails({ state: "open", limit: 1 });
+        expect(details.items[0]).toMatchObject({ body: task.body, queuePosition: null, waitsOn: [{ id: "mbp-2", status: "done", archived: false }] });
         expect((await client.getTask("mbp-1"))?.status).toBe("review");
         expect((await client.getProject("Crow"))?.status).toBe("in_progress");
         await expect(client.createTodo({ title: "Crow" })).rejects.toEqual(new ArcHostError("conflict", "Conflict"));

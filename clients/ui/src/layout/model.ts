@@ -116,11 +116,24 @@ export interface RoomState {
     readonly rightPane: boolean;
 }
 
+// A task tab in the right pane that a preview shows, and the pane as it was before the first preview.
+// The tab keeps its id while the preview switches tasks. `kept` marks a tab that was open before the
+// preview: it stays when the preview ends and is an ordinary tab otherwise.
+export interface PreviewState {
+    readonly tab: string;
+    readonly kept?: true;
+    readonly previousActive?: string;
+    readonly previousVisible: boolean;
+    readonly previousSize: number;
+}
+
 // The saved layout holds only what the person changed, plus explicit order lists.
 // Ids that are no longer registered stay in it so a re-registered view returns.
 export interface LayoutState {
     // Temporary hiding for the center tab in `room`; never saved.
     readonly room?: RoomState;
+    // Temporary task tab in the right pane; never saved.
+    readonly preview?: PreviewState;
     readonly version: 2;
     readonly locations: Readonly<Record<LocationId, LocationState>>;
     readonly containerLocation: Readonly<Record<string, LocationId>>;

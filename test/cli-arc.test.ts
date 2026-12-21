@@ -5,6 +5,8 @@ import { join, resolve } from "node:path";
 import { runCli } from "../clients/cli/main.ts";
 import type { ArcHostClient } from "../src/host/arc-client.ts";
 import { importArcDatabase, openArcStore } from "../packages/arc/src/index.ts";
+import { renderHealthText } from "../clients/cli/arc-health.ts";
+import type { HealthFacts } from "../packages/arc/src/health/facts.ts";
 
 const task = { shortId: "mbp-1", status: "ready", title: "Crow", priority: 2 };
 const project = { name: "123", status: "planned" };
@@ -331,4 +333,199 @@ test("@core arc export then import moves records between stores through the CLI"
         target.close();
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+function healthStore(seed: (store: ReturnType<typeof openArcStore>) => void) {
+    const dir = mkdtempSync(join(tmpdir(), "arc-health-cli-"));
+    const store = openArcStore({ path: join(dir, "arc.sqlite"), account: "crow", place: "mbp" });
+    seed(store);
+    const overrides = { listTaskDetails: (options: Parameters<typeof store.listTaskDetails>[0]) => store.listTaskDetails(options) };
+    return { overrides, close: () => { store.close(); rmSync(dir, { recursive: true, force: true }); } };
+}
+
+test("@core arc health prints the plain report in order and says when nothing is recorded", async () => {
+    const fixture = healthStore((store) => {
+        const urgent = store.createTask({ title: "Urgent one", priority: 1 });
+        const waiting = store.createTask({ title: "Waiting one", priority: 4 });
+        const other = store.createTask({ title: "Other", priority: 4 });
+        store.addDependency(urgent.id, waiting.id);
+        store.addDependency(other.id, waiting.id);
+    });
+    try {
+        const result = await invoke(["arc", "health"], fixture.overrides);
+        expect(result.code).toBe(0);
+        expect(result.out).toBe([
+            "3 open tasks: 1 P1, 0 P2, 0 P3, 2 P4, 0 P5, 0 without a priority.",
+            "0 in progress, 0 blocked, 0 queued.",
+            "",
+            "Warnings",
+            "  mbp-1 waits on mbp-2 (P4), which is less urgent.",
+            "",
+            "Projects",
+            "  General: 3 open, 0 finished in 30 days, 0 closed in bulk",
+            "",
+        ].join("\n"));
+    } finally {
+        fixture.close();
+    }
+});
+
+test("@core arc health names P1 tasks held up by one P1 task and a queued task whose prerequisite is not queued", async () => {
+    const fixture = healthStore((store) => {
+        const shared = store.createTask({ title: "Shared", priority: 1 });
+        const first = store.createTask({ title: "First", priority: 1 });
+        const second = store.createTask({ title: "Second", priority: 1 });
+        store.addDependency(first.id, shared.id);
+        store.addDependency(second.id, shared.id);
+        store.enqueueTask(first.id);
+    });
+    try {
+        const result = await invoke(["arc", "health"], fixture.overrides);
+        expect(result.out).toContain("  mbp-1 (P1) holds up 2 P1 tasks: mbp-2, mbp-3\n");
+        expect(result.out).toContain("  mbp-2 is queued, but mbp-1, which it waits on, is not.\n");
+    } finally {
+        fixture.close();
+    }
+});
+
+test("@core arc health lists recorded chains under Dependencies", async () => {
+    const fixture = healthStore((store) => {
+        const head = store.createTask({ title: "Head", priority: 3 });
+        const middle = store.createTask({ title: "Middle", priority: 3 });
+        const tail = store.createTask({ title: "Tail", priority: 3 });
+        store.addDependency(head.id, middle.id);
+        store.addDependency(middle.id, tail.id);
+    });
+    try {
+        const result = await invoke(["arc", "health"], fixture.overrides);
+        expect(result.out).toContain("Dependencies\n  mbp-3 -> mbp-2 -> mbp-1\n");
+    } finally {
+        fixture.close();
+    }
+});
+
+test("@core arc health reports no warnings when the links are clean", async () => {
+    const fixture = healthStore((store) => {
+        store.createTask({ title: "Alone", priority: 3 });
+    });
+    try {
+        const result = await invoke(["arc", "health"], fixture.overrides);
+        expect(result.code).toBe(0);
+        expect(result.out).toContain("No warnings in the recorded links.\n");
+        expect(result.out).not.toContain("Dependencies");
+    } finally {
+        fixture.close();
+    }
+});
+
+test("@core arc health prints No open tasks for an empty store and still writes JSON when asked", async () => {
+    const fixture = healthStore(() => undefined);
+    try {
+        expect((await invoke(["arc", "health"], fixture.overrides)).out).toBe("No open tasks.\n");
+        const json = JSON.parse((await invoke(["arc", "health", "--json"], fixture.overrides)).out);
+        expect(json.facts.counts.open).toBe(0);
+        expect(typeof json.assessedAt).toBe("string");
+    } finally {
+        fixture.close();
+    }
+});
+
+test("@core arc health --json writes the assessment and the facts it was built from", async () => {
+    const fixture = healthStore((store) => {
+        store.createTask({ title: "One", priority: 2 });
+    });
+    try {
+        const result = await invoke(["arc", "health", "--json"], fixture.overrides);
+        expect(result.code).toBe(0);
+        const body = JSON.parse(result.out);
+        expect(Object.keys(body).sort()).toEqual(["assessedAt", "facts"]);
+        expect(body.facts.counts.byPriority).toEqual([0, 0, 1, 0, 0, 0]);
+    } finally {
+        fixture.close();
+    }
+});
+
+test("@core arc health reports a failing host and writes nothing to stdout", async () => {
+    const result = await invoke(["arc", "health"], { listTaskDetails: () => { throw new Error("host unavailable"); } });
+    expect(result.code).toBe(1);
+    expect(result.out).toBe("");
+    expect(result.err).toContain("vera arc: host unavailable.");
+});
+
+test("@core arc health --help is hostless", async () => {
+    const result = await invoke(["arc", "health", "--help"]);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("vera arc health [--json]");
+    expect(result.out).toContain("docs/arc.md");
+    expect(result.factories).toBe(0);
+});
+
+function healthText(part: Partial<HealthFacts>): string {
+    const facts: HealthFacts = {
+        counts: { open: 25, byPriority: [25, 0, 0, 0, 0, 0], inProgress: 0, blocked: 0, queued: 0 },
+        findings: [], chains: [], impact: [], possibleLinks: [], projects: [], titleOnly: [], outside: [],
+        ...part,
+    };
+    return renderHealthText({ now: "2026-12-19T12:00:00.000Z", tasks: [], finished: [] }, facts);
+}
+
+function taskIds(count: number): string[] {
+    return Array.from({ length: count }, (_, index) => `mbp-${index + 1}`);
+}
+
+test("@core arc health names each kind of warning in its own words", () => {
+    const text = healthText({ findings: [
+        { kind: "stuck", task: "mbp-1", waitsOn: "mbp-2", reason: "failed" },
+        { kind: "stuck", task: "mbp-3", waitsOn: "mbp-4", reason: "archived" },
+        { kind: "queueOrder", task: "mbp-5", prerequisite: "mbp-6", reason: "queuedLater" },
+        { kind: "cycle", tasks: ["mbp-7", "mbp-8"], groupSize: 5 },
+    ] });
+    expect(text).toContain("  mbp-1 waits on mbp-2, which is failed.\n");
+    expect(text).toContain("  mbp-3 waits on mbp-4, which is archived.\n");
+    expect(text).toContain("  mbp-5 is queued before mbp-6, which it waits on.\n");
+    expect(text).toContain("  mbp-7 -> mbp-8 -> mbp-7 is a cycle, in a tangled group of 5 tasks.\n");
+});
+
+test("@core arc health says may wait on only for waiting words, and escapes the quote", () => {
+    const text = healthText({ possibleLinks: [
+        { task: "mbp-1", waitsOn: "mbp-2", direction: "waits", quote: "Depends on \u001b[31mmbp-2", foundIn: "mbp-1" },
+        { task: "mbp-1", waitsOn: "mbp-3", direction: "unclear", quote: "Before mbp-3 lands.", foundIn: "mbp-1" },
+    ] });
+    expect(text).toContain('  mbp-1 may wait on mbp-2: "Depends on ');
+    expect(text).not.toContain("\u001b");
+    expect(text).toContain('  mbp-1 and mbp-3: "Before mbp-3 lands."\n');
+});
+
+test("@core arc health names the tasks that wait on a todo", async () => {
+    const fixture = healthStore((store) => {
+        const todo = store.createTodo({ title: "Buy rope" });
+        const first = store.createTask({ title: "First", priority: 1 });
+        const second = store.createTask({ title: "Second", priority: 1 });
+        store.addDependency(first.id, todo.id);
+        store.addDependency(second.id, todo.id);
+    });
+    try {
+        const result = await invoke(["arc", "health"], fixture.overrides);
+        expect(result.out).toContain("Waiting on work outside this report\n  mbp-2, mbp-3 wait on mbp-1, a todo or a task in another place.\n");
+    } finally {
+        fixture.close();
+    }
+});
+
+test("@core arc health names at most twenty tasks on a line", () => {
+    const text = healthText({
+        findings: [{ kind: "concentration", prerequisite: "mbp-99", waiting: taskIds(25) }],
+        chains: [{ tasks: taskIds(25) }],
+    });
+    expect(text).toContain("holds up 25 P1 tasks: mbp-1, ");
+    expect(text).toContain("mbp-19, mbp-20 and 5 more\n");
+    expect(text).toContain("mbp-19 -> mbp-20 and 5 more\n");
+    expect(text).not.toContain("mbp-21");
+});
+
+test("@core arc health caps each list at twenty lines and says how many are left", () => {
+    const findings = taskIds(25).map((task) => ({ kind: "stuck" as const, task, waitsOn: "mbp-99", reason: "failed" as const }));
+    const lines = healthText({ findings }).split("\n");
+    expect(lines.filter((line) => line.startsWith("  mbp-")).length).toBe(20);
+    expect(lines).toContain("  and 5 more");
 });

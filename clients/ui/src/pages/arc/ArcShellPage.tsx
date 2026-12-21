@@ -1,9 +1,9 @@
 import { CatalogNavigation, CatalogPage } from "./CatalogPage.tsx";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { ViewEnvContext } from "../../views/env.tsx";
 
-import type { Route, TaskScope } from "../routes.ts";
+import { isArcListRoute, type ArcListRoute, type Route, type TaskScope } from "../routes.ts";
 import { TaskViewNavigation, TaskViewNavigationContext } from "./TaskViewNavigation.tsx";
 import { ArcDesktopProvider } from "./ArcDesktop.tsx";
 import { LiveProjects } from "./LiveProjects.tsx";
@@ -14,6 +14,11 @@ import { ArcTaskPage } from "./TaskPage.tsx";
 import { ArcTasksPage } from "./TasksPage.tsx";
 import type { ArcTaskListOptions } from "./TaskFilters.tsx";
 import { ArcTodosPage } from "./TodosPage.tsx";
+import { ArcHomePage } from "./home/ArcHomePage.tsx";
+import { useHomeSettings, type HomeSettingsState } from "./home/use-home-settings.ts";
+import { ArcFrame, currentTabId, type ArcPaneSwitch, type ArcTabId } from "./ArcFrame.tsx";
+import { ArcHeaderSlot } from "./ArcHeader.tsx";
+import { useTaskOpening, type TaskPreviewTarget } from "./use-task-opening.ts";
 import type { ArcSource } from "./arc-source.ts";
 import { ArcCreatedTaskContext } from "./create-focus.ts";
 import { notifySavedFilters, type ArcSavedFilterSource } from "./saved-filters.ts";
@@ -21,6 +26,10 @@ import { openSavedTaskView, savedTaskInput, type OpenedSavedTaskView } from "./s
 import { useArcSources, type ArcSources } from "./sources.tsx";
 import type { ArcDisplaySettings, ArcTodosPageSource } from "./types.ts";
 import { useArcDisplay } from "./use-arc-display.ts";
+import { ArcPageShownContext } from "./live-controls.tsx";
+import { createShownState } from "./visibility-source.ts";
+
+type ArcOpenTasks = (id?: number, criteria?: ArcTaskListOptions, showSaved?: boolean, recent?: boolean) => void;
 
 interface TasksViewProps {
     readonly onOpenTask: (id: string) => void;
@@ -103,7 +112,6 @@ function SavedTasks({ id, source, arc, onOpenTask }: SavedTasksProps) {
     }
     return <div className="arc-page-scroll">
         <main className="arc-page">
-            <h1>Tasks</h1>
             <TaskViewNavigation />
             <div className="arc-empty" role={state.error === undefined ? "status" : "alert"}>
                 {state.error ?? "Loading saved filter..."}
@@ -128,15 +136,32 @@ function Todos({ source }: { readonly source?: ArcTodosPageSource }) {
     />;
 }
 
-function ArcRoutes({ route, sources, onOpenTask }: { readonly route: Route; readonly sources: ArcSources; readonly onOpenTask: (id: string) => void }) {
+interface ArcRoutesProps {
+    readonly route: Route;
+    readonly sources: ArcSources;
+    // The opener for list rows, which may use the right pane.
+    readonly openRow: (id: string) => void;
+    // The opener for links inside a task page.
+    readonly onOpenTask: (id: string) => void;
+    readonly onOpenTasks?: ArcOpenTasks;
+    readonly homeSettings: HomeSettingsState;
+    readonly onNewTask?: (title?: string) => void;
+}
+
+function ArcRoutes({ route, sources, openRow, onOpenTask, onOpenTasks, homeSettings, onNewTask }: ArcRoutesProps) {
     const catalog = useContext(CatalogNavigation);
+    if (route.kind === "arcHome") {
+        if (sources.arc === undefined) return <div className="arc-empty" role="status">Task data is not loaded.</div>;
+        return <ArcHomePage view={route.view === "later" ? "later" : "home"} homeSettings={homeSettings} onOpenTask={openRow}
+            {...(onOpenTasks ? { onOpenTasks } : {})} {...(onNewTask ? { onNewTask } : {})} />;
+    }
     if (route.kind === "arcTasks") {
         if (route.savedFilterId !== undefined) {
-            return <SavedTasks key={route.savedFilterId} id={route.savedFilterId} source={sources.savedFilters} arc={sources.arc} onOpenTask={onOpenTask} />;
+            return <SavedTasks key={route.savedFilterId} id={route.savedFilterId} source={sources.savedFilters} arc={sources.arc} onOpenTask={openRow} />;
         }
-        return <TasksView key={`${route.recent ?? "default"}/${route.scope?.project ?? ""}/${route.scope?.epic ?? ""}`} scope={route.scope} criteria={route.criteria} onOpenTask={onOpenTask} source={sources.savedFilters} arc={sources.arc} />;
+        return <TasksView key={`${route.recent ?? "default"}/${route.scope?.project ?? ""}/${route.scope?.epic ?? ""}/${JSON.stringify(route.criteria ?? null)}`} scope={route.scope} criteria={route.criteria} onOpenTask={openRow} source={sources.savedFilters} arc={sources.arc} />;
     }
-    if (route.kind === "arcProjects" && catalog && sources.arc) return <CatalogPage key={`${route.project ?? ""}/${route.epic ?? ""}`} route={route} source={sources.arc} openTask={onOpenTask} />;
+    if (route.kind === "arcProjects" && catalog && sources.arc) return <CatalogPage key={`${route.project ?? ""}/${route.epic ?? ""}`} route={route} source={sources.arc} openTask={openRow} />;
     if (route.kind === "arcProjects") return <Projects source={sources.arc} />;
     if (route.kind === "arcTodos") return <Todos source={sources.todos} />;
     if (route.kind === "arcTask") {
@@ -151,14 +176,84 @@ function ArcRoutes({ route, sources, onOpenTask }: { readonly route: Route; read
     return null;
 }
 
-export function ArcShellPage({ route, onOpenTask, onOpenTasks }: { readonly route: Route; readonly onOpenTask: (id: string) => void; readonly onOpenTasks?: (id?: number, criteria?: ArcTaskListOptions, showSaved?: boolean, recent?: boolean) => void }) {
+interface ArcViewProps extends ArcRoutesProps {
+    readonly visit?: (route: ArcListRoute) => void;
+}
+
+// One Arc page, with the task view links that belong to its route.
+function ArcView({ visit, ...page }: ArcViewProps) {
+    const { route, sources, openRow, onOpenTasks } = page;
+    if (route.kind === "arcHome") {
+        const openTasks = visit && ((id?: number, criteria?: ArcTaskListOptions) => visit({ kind: "arcTasks", savedFilterId: id, criteria }));
+        return <ArcRoutes {...page} {...(openTasks ? { onOpenTasks: openTasks } : {})} />;
+    }
+    const queue = route.kind === "arcTasks" && route.queue === true;
+    const navigation = route.kind === "arcTasks" && onOpenTasks ? {
+        recent: route.recent ?? (route.savedFilterId === undefined && !route.scope && !route.criteria && !route.showSaved),
+        savedId: route.savedFilterId,
+        showSaved: !route.recent && (route.criteria !== undefined || route.showSaved),
+        scope: route.scope,
+        open: onOpenTasks,
+    } : undefined;
+    return <TaskViewNavigationContext.Provider value={navigation}>
+        {queue && sources.arc ? <QueuePage source={sources.arc} onOpenTask={openRow} /> : <ArcRoutes {...page} />}
+    </TaskViewNavigationContext.Provider>;
+}
+
+type ArcPageKey = Exclude<ArcTabId, "Later"> | "Filtered tasks";
+
+// Home and Later are one page with two views, so both read the same lists.
+// A filtered task list is apart from the plain one, so opening it leaves the plain one as it was.
+function pageKey(route: ArcListRoute): ArcPageKey {
+    const tab = currentTabId(route);
+    if (tab === "Later") return "Home";
+    if (route.kind === "arcTasks" && (route.savedFilterId !== undefined || route.criteria !== undefined || route.scope !== undefined)) return "Filtered tasks";
+    return tab;
+}
+
+// Every Arc page visited here stays mounted, so its filters and scroll position survive a visit to another tab.
+function useKeptRoutes(route: ArcListRoute | undefined): readonly (readonly [ArcPageKey, ArcListRoute])[] {
+    const kept = useRef(new Map<ArcPageKey, ArcListRoute>());
+    if (route !== undefined) kept.current.set(pageKey(route), route);
+    return [...kept.current];
+}
+
+interface KeptPageProps {
+    readonly shown: boolean;
+    // Where the page's button goes while it is shown.
+    readonly slot: HTMLElement | null;
+    readonly children: ReactNode;
+}
+
+// A page off screen keeps its state but stops reading from the host until it is shown again.
+function KeptPage({ shown, slot, children }: KeptPageProps) {
+    const [state] = useState(() => createShownState(shown));
+    useLayoutEffect(() => state.set(shown), [state, shown]);
+    return <ArcPageShownContext.Provider value={state}>
+        <ArcHeaderSlot.Provider value={shown ? slot : null}>
+            <div className="arc-frame-view" hidden={!shown}>{children}</div>
+        </ArcHeaderSlot.Provider>
+    </ArcPageShownContext.Provider>;
+}
+
+export interface ArcShellPageProps {
+    readonly route: Route;
+    readonly onOpenTask: (id: string) => void;
+    readonly onOpenTasks?: ArcOpenTasks;
+    readonly taskPreview?: TaskPreviewTarget;
+    // A new number starts the task lists over with the route's own filter.
+    readonly taskListRevision?: number;
+    // Moves the current window tab to an Arc list route.
+    readonly visit?: (route: ArcListRoute) => void;
+}
+
+export function ArcShellPage({ route, onOpenTask, onOpenTasks, taskPreview, taskListRevision = 0, visit }: ArcShellPageProps) {
     const sources = useArcSources();
     const availability = sources.availability;
     const starting = useContext(ViewEnvContext)?.connection.phase === "starting";
     const [readySource, setReadySource] = useState<ArcSource>();
-    const [queue, setQueue] = useState(false);
-    const queueRoute = route.kind === "arcTasks" ? JSON.stringify(route) : route.kind;
-    useEffect(() => { setQueue(false); }, [queueRoute]);
+    const homeSettings = useHomeSettings(window.veraDesktop);
+    const openRow = useTaskOpening({ onOpenTask, ...(taskPreview ? { taskPreview } : {}), openInRightPane: homeSettings.settings.openInRightPane });
     const pendingFocus = useRef<{ id: string; active: Element | null } | null>(null);
     const destination = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
@@ -181,12 +276,25 @@ export function ArcShellPage({ route, onOpenTask, onOpenTasks }: { readonly rout
     const waiting = sources.arc !== undefined && availability?.state !== "ready";
     const retainRoute = !waiting || readySource === sources.arc;
     const reason = !starting && availability?.state === "unavailable" ? availability.reason : undefined;
-    const label = route.kind === "arcTasks" ? "Tasks" : route.kind === "arcProjects" ? "Projects"
+    const paneSwitch: ArcPaneSwitch | undefined = taskPreview ? {
+        on: homeSettings.settings.openInRightPane,
+        toggle: () => homeSettings.update({ ...homeSettings.settings, openInRightPane: !homeSettings.settings.openInRightPane }),
+    } : undefined;
+    const label = route.kind === "arcHome" ? "Home" : route.kind === "arcTasks" ? "Tasks" : route.kind === "arcProjects" ? "Projects"
         : route.kind === "arcTodos" ? "Todos" : "Task";
-    const heading = route.kind === "arcProjects" ? "Arc projects" : label;
+    const listRoute = isArcListRoute(route) ? route : undefined;
     const pending = route.kind === "arcTask" ? "Task data is not loaded."
         : route.kind === "arcTasks" && route.savedFilterId !== undefined ? "Loading saved filter..."
             : `${label} not loaded.`;
+    const keptRoutes = useKeptRoutes(listRoute);
+    const waitingPage = waiting ? <div className="arc-page-scroll"><main className="arc-page">
+        {listRoute ? null : <h1>{label}</h1>}
+        <div className="arc-empty" role={reason ? "alert" : "status"}>
+            {starting ? "Starting the host..." : reason ?? pending}
+        </div>
+    </main></div> : null;
+    const view = (shown: Route, onNewTask?: (title?: string) => void) => <ArcView route={shown} sources={sources} openRow={openRow} onOpenTask={onOpenTask}
+        homeSettings={homeSettings} {...(onOpenTasks ? { onOpenTasks } : {})} {...(visit ? { visit } : {})} {...(onNewTask ? { onNewTask } : {})} />;
     return <ArcDesktopProvider><ArcCreatedTaskContext.Provider value={(id, focus) => {
         pendingFocus.current = focus ? { id, active: document.activeElement } : null;
         onOpenTask(id);
@@ -195,23 +303,19 @@ export function ArcShellPage({ route, onOpenTask, onOpenTasks }: { readonly rout
             <span>The Arc store was missing. A new empty store was created at {sources.storeRecreatedAt}.</span>{" "}
             <button type="button" className="ghost-btn" onClick={sources.dismissStoreNotice}>Dismiss</button>
         </div> : null}
-        {waiting ? <div className="arc-page-scroll"><main className="arc-page">
-            <h1>{heading}</h1>
-            <div className="arc-empty" role={reason ? "alert" : "status"}>
-                {starting ? "Starting the host..." : reason ?? pending}
-            </div>
-        </main></div> : null}
-        {retainRoute ? <div hidden={waiting} style={waiting ? undefined : { display: "contents" }}>
-            <div ref={destination} style={{ display: "contents" }}>
-                <TaskViewNavigationContext.Provider value={route.kind === "arcTasks" && onOpenTasks
-                    ? { recent: route.recent ?? (route.savedFilterId === undefined && !route.scope && !route.criteria && !route.showSaved), savedId: route.savedFilterId, showSaved: !route.recent && (route.criteria !== undefined || route.showSaved), scope: route.scope, queue,
-                        openQueue: sources.arc ? () => setQueue(true) : undefined,
-                        open: (...args) => { setQueue(false); onOpenTasks(...args); } } : undefined}>
-                    {queue && route.kind === "arcTasks" && sources.arc
-                        ? <QueuePage source={sources.arc} onOpenTask={onOpenTask} />
-                        : <ArcRoutes route={route} sources={sources} onOpenTask={onOpenTask} />}
-                </TaskViewNavigationContext.Provider>
-            </div>
-        </div> : null}
+        {listRoute ? <ArcFrame route={listRoute} {...(visit ? { visit } : {})} createSource={sources.arc?.taskCreate}
+            {...(paneSwitch ? { paneSwitch } : {})}>
+            {(openNewTask, slot) => <>
+                {waitingPage}
+                {retainRoute ? keptRoutes.map(([page, kept]) => <KeptPage key={kept.kind === "arcTasks" ? `${page}/${taskListRevision}` : page} shown={!waiting && page === pageKey(listRoute)} slot={slot}>
+                    {view(kept, openNewTask)}
+                </KeptPage>) : null}
+            </>}
+        </ArcFrame> : <>
+            {waitingPage}
+            {retainRoute ? <div hidden={waiting} style={waiting ? undefined : { display: "contents" }}>
+                <div ref={destination} style={{ display: "contents" }}>{view(route)}</div>
+            </div> : null}
+        </>}
     </div></ArcCreatedTaskContext.Provider></ArcDesktopProvider>;
 }

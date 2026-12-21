@@ -11,7 +11,7 @@ export function restoreVersion6Schema(db: Database): void {
         .replace(", epic_id INTEGER REFERENCES epics(number)", "")
         .replace(", 'needs_breakdown'", ""));
     db.exec(`INSERT INTO old_tasks (${columns.join(", ")}) SELECT ${columns.join(", ")} FROM tasks`);
-    db.exec("DROP TABLE tasks; ALTER TABLE old_tasks RENAME TO tasks; DROP TABLE epics; DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 6");
+    db.exec("DROP TABLE tasks; ALTER TABLE old_tasks RENAME TO tasks; DROP TABLE epics; DROP TABLE IF EXISTS health_marks; DROP TABLE IF EXISTS health_report; DROP TABLE IF EXISTS image_refs; DROP TABLE IF EXISTS images; PRAGMA user_version = 6");
     for (const object of objects) db.exec(object.sql);
     db.exec(`DROP INDEX IF EXISTS events_create_task;
         DROP INDEX IF EXISTS events_create_author;

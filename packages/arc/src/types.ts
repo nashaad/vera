@@ -1,3 +1,4 @@
+import type { HealthMark, HealthMarkInput, HealthReport, SavedHealth } from "./health/report-types.ts";
 import type { ArcIdempotencyOptions, ArcIdempotentOperationResult } from "./idempotent-operation.ts";
 
 export type TaskKind = "task" | "todo";
@@ -36,6 +37,26 @@ export interface Task {
 }
 
 export type ArcTaskSummary = Omit<Task, "body">;
+
+export interface TaskPrerequisite {
+    id: string;
+    status: TaskStatus;
+    archived: boolean;
+}
+
+export interface ArcTaskDetail extends ArcTaskSummary {
+    body: string;
+    statusChangedAt: string;
+    queuePosition: number | null;
+    waitsOn: TaskPrerequisite[];
+}
+
+export type TaskDetailState = "open" | "finished";
+
+export interface TaskDetailListOptions extends CursorPageOptions {
+    state: TaskDetailState;
+    since?: string;
+}
 
 export interface Project {
     key: number;
@@ -132,6 +153,7 @@ export interface WriteOptions {
 
 export interface TaskUpdateOptions extends WriteOptions {
     baseVersion?: number;
+    expectedPriority?: number;
 }
 
 export type TaskTransition = "publish" | "breakdown" | "start" | "review" | "done" | "fail" | "release" | "block" | "unblock";
@@ -282,7 +304,7 @@ export interface TaskListOptions extends PageOptions<TaskListOrder> {
     session?: string;
 }
 
-export type TaskGroupBy = "status" | "project" | "epic" | "place";
+export type TaskGroupBy = "status" | "project" | "epic" | "place" | "priority";
 export type TodoGroupBy = "status" | "place";
 export type ProjectGroupBy = "status";
 
@@ -327,6 +349,7 @@ export interface ArcStore {
     archiveTask(ref: string, options?: WriteOptions): Task;
     listTasks(options?: TaskListOptions): Page<ArcTaskSummary>;
     listQueue(options?: QueueListOptions): Page<ArcTaskSummary>;
+    listTaskDetails(options: TaskDetailListOptions): Page<ArcTaskDetail>;
     isQueued(ref: string): boolean;
     enqueueTask(ref: string): void;
     dequeueTask(ref: string): void;
@@ -350,6 +373,10 @@ export interface ArcStore {
     updateSavedFilter(id: number, input: SavedFilterInput): SavedFilter;
     listSavedFilters(options?: CursorPageOptions): Page<SavedFilter>;
     deleteSavedFilter(id: number): void;
+    getHealth(): SavedHealth;
+    saveHealthReport(report: HealthReport): void;
+    setHealthMark(input: HealthMarkInput): HealthMark;
+    clearHealthMark(kind: HealthMark["kind"], key: string): void;
     createTodo(input: TodoInput, options?: WriteOptions): Task;
     getTodo(ref: string): Task | null;
     updateTodo(ref: string, patch: Partial<TodoInput>, options?: TaskUpdateOptions): Task;

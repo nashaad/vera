@@ -6,7 +6,6 @@ import {
     type LayoutState,
     type LocationId,
     LOCATIONS,
-    MAX_TABS,
     type PaneTab,
     type RegistrySnapshot,
 } from "./model.ts";
@@ -14,7 +13,8 @@ import { findContainer, findView, recentVisibleTab, resolveLayout, type Resolved
 import { centerPlacement, trimToCenterLimit, type Placement } from "./center-tabs.ts";
 import { canOpenContent, moveContentTab } from "./content.ts";
 import { openWithRoom } from "./room.ts";
-import { dropTabs, nextTabId } from "./tabs.ts";
+import { endPreview, previewTask } from "./preview.ts";
+import { dropTabs, markActive, nextTabId } from "./tabs.ts";
 import { pageAreaKey } from "./page-areas.ts";
 import { CORE_CONTAINERS, CORE_VIEWS } from "../registry/core.ts";
 
@@ -34,6 +34,9 @@ export type LayoutAction =
     | { readonly type: "openTab"; readonly container: string; readonly tab?: string; readonly background?: boolean; readonly area?: ContentAreaId; readonly pagePath?: string }
     // Shows a center tab with the right pane closed; see room.ts. `tab` is opened in the center when it is new.
     | { readonly type: "openWithRoom"; readonly container: string; readonly tab: string; readonly hideSidebar: boolean; readonly pagePath?: string }
+    // Shows a task in a temporary right-pane tab; see preview.ts. `endPreview` puts the right pane back as it was.
+    | { readonly type: "previewTask"; readonly taskId: string }
+    | { readonly type: "endPreview" }
     | { readonly type: "activateTab"; readonly tab: string }
     | { readonly type: "cycleTab"; readonly direction: -1 | 1; readonly area?: ContentAreaId }
     | { readonly type: "restoreTab"; readonly area: ContentAreaId; readonly tab: PaneTab; readonly index: number }
@@ -79,6 +82,10 @@ export function reduceLayout(
             return openTab(state, registry, action.container, action.tab, action.background === true, action.area ?? "rightPane", action.pagePath);
         case "openWithRoom":
             return openWithRoom(state, registry, action, reduceLayout);
+        case "previewTask":
+            return previewTask(state, registry, action.taskId);
+        case "endPreview":
+            return endPreview(state);
         case "activateTab":
             return activateTab(state, registry, action.tab);
         case "cycleTab": {
@@ -185,19 +192,6 @@ function reveal(state: LayoutState, layout: ResolvedLayout, containerId: string,
     const latest = state.recentTabs.find((id) => shown.has(id)) ?? [...shown][0];
     if (latest !== undefined) return markActive(state, "rightPane", latest);
     return openTab(state, registry, containerId, undefined, false, "rightPane");
-}
-
-function markActive(state: LayoutState, area: ContentAreaId, tabId: string): LayoutState {
-    const pane = state.panes[area];
-    if ((area !== "rightPane" || state.locations.rightPane.visible) && pane.active === tabId && state.recentTabs[0] === tabId) return state;
-    return {
-        ...state,
-        panes: { ...state.panes, [area]: { ...pane, active: tabId } },
-        recentTabs: [tabId, ...state.recentTabs.filter((id) => id !== tabId)].slice(0, MAX_TABS * 2),
-        locations: area === "rightPane"
-            ? { ...state.locations, rightPane: { ...state.locations.rightPane, visible: true } }
-            : state.locations,
-    };
 }
 
 function openTab(

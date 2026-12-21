@@ -1,7 +1,8 @@
-import { isComment, isEpic, isEpicProgress, isEvent, isTaskSummary, isVersion, isVersionSummary, taskFields } from "../../packages/arc/src/value-validation.ts";
+import { isComment, isEpic, isEpicProgress, isEvent, isHealthMark, isSavedHealth, isTaskDetail, isTaskSummary, isVersion, isVersionSummary, taskFields } from "../../packages/arc/src/value-validation.ts";
+import type { HealthAnswer, HealthAssessor, HealthMark, HealthMarkInput, HealthReport, HostSavedHealth } from "../../packages/arc/src/health/report-types.ts";
 import type {
-    ArcEpicSummary, ArcExportResult, ArcProjectSummary, ArcTaskSummary, Epic, EpicInput, EpicListOptions, EpicRef, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
-    CursorPageOptions, QueueDirection, QueueListOptions, QueuePlacement, Task, TaskInput, TaskListOptions, TodoInput,
+    ArcEpicSummary, ArcExportResult, ArcProjectSummary, ArcTaskDetail, ArcTaskSummary, Epic, EpicInput, EpicListOptions, EpicRef, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
+    CursorPageOptions, QueueDirection, QueueListOptions, QueuePlacement, Task, TaskDetailListOptions, TaskInput, TaskListOptions, TodoInput,
 } from "../../packages/arc/src/types.ts";
 import type {
     ArcOperationErrorCode, ArcOperationName, ArcOperationParams, ArcTaskUpdateOptions,
@@ -15,6 +16,8 @@ import { connectHost } from "./connection.ts";
 import { requestArcHostCapabilities } from "./arc-capability-probe.ts";
 
 export type ArcHostOperationName = ArcOperationName;
+// An assessment waits for a model, which may take longer than the host's default silence limit.
+export const ASSESSMENT_SILENCE_MS = 11 * 60 * 1_000;
 export type ArcHostOperationResults = HostArcOperationResults;
 export type ArcHostErrorCode = ArcOperationErrorCode | "result_too_large";
 
@@ -44,6 +47,7 @@ export interface ArcHostClient {
     listTasks(options?: TaskListOptions): Promise<Page<ArcTaskSummary>>;
     listReady(options?: CursorPageOptions): Promise<Page<ArcTaskSummary>>;
     listQueue(options?: QueueListOptions): Promise<Page<ArcTaskSummary>>;
+    listTaskDetails(options: TaskDetailListOptions): Promise<Page<ArcTaskDetail>>;
     isQueued(ref: string): Promise<boolean>;
     enqueueTask(ref: string): Promise<void>;
     dequeueTask(ref: string): Promise<void>;
@@ -99,6 +103,11 @@ export interface ArcHostClient {
     setPlace(place: string): Promise<void>;
     putImage(base64: string): Promise<ArcImageStored>;
     getImage(name: string): Promise<ArcImageData | null>;
+    getHealth(): Promise<HostSavedHealth>;
+    askHealth(evidence: string, requestOptions?: ArcRequestOptions): Promise<HealthAnswer>;
+    saveHealthReport(report: HealthReport): Promise<void>;
+    setHealthMark(input: HealthMarkInput): Promise<HealthMark>;
+    clearHealthMark(kind: HealthMark["kind"], key: string): Promise<void>;
 }
 
 export interface ArcRequestOptions {
@@ -142,7 +151,7 @@ export async function requestArcOperation<N extends ArcHostOperationName>(
         const operation = `arc_${name}`;
         await connection.send({ ...params, type: operation, request_id: requestId });
         const fileOperation = name === "import" || name === "export";
-        const silenceMs = fileOperation ? options.importTimeoutMs : options.responseTimeoutMs ?? 10_000;
+        const silenceMs = name === "ask_health" ? ASSESSMENT_SILENCE_MS : fileOperation ? options.importTimeoutMs : options.responseTimeoutMs ?? 10_000;
         const received = silenceMs === undefined
             ? connection.receive()
             : connection.receiveWithin(silenceMs, "Host arc response deadline exceeded");
@@ -175,6 +184,7 @@ export function createArcHostClient(socketPath: string, options: ArcClientOption
         listTasks: (options = {}) => request("list_tasks", { options }),
         listReady: (options = {}) => request("list_ready", { options }),
         listQueue: (options = {}) => request("list_queue", { options }),
+        listTaskDetails: (options) => request("list_task_details", { options }),
         isQueued: (ref) => request("is_queued", { ref }),
         enqueueTask: async (ref) => { await request("enqueue_task", { ref }); },
         dequeueTask: async (ref) => { await request("dequeue_task", { ref }); },
@@ -230,7 +240,26 @@ export function createArcHostClient(socketPath: string, options: ArcClientOption
         setPlace: async (place) => { await request("set_place", { place }); },
         putImage: (data) => request("put_image", { data }),
         getImage: (name) => request("get_image", { name }),
+        getHealth: () => request("get_health", {}),
+        askHealth: (evidence, requestOptions) => request("ask_health", { evidence }, requestOptions),
+        saveHealthReport: async (report) => { await request("save_health_report", { report }); },
+        setHealthMark: (input) => request("set_health_mark", { input }),
+        clearHealthMark: async (kind, key) => { await request("clear_health_mark", { kind, key }); },
     };
+}
+
+function isHostSavedHealth(value: unknown): value is HostSavedHealth {
+    const item = record(value);
+    return isSavedHealth(value) && item !== undefined && (item.assessor === null || isHealthAssessor(item.assessor));
+}
+function isHealthAssessor(value: unknown): value is HealthAssessor {
+    const item = record(value);
+    return item !== undefined && isString(item.provider) && isString(item.model)
+        && (item.contextWindow === null || (Number.isSafeInteger(item.contextWindow) && (item.contextWindow as number) > 0));
+}
+function isHealthAnswer(value: unknown): value is HealthAnswer {
+    const item = record(value);
+    return item !== undefined && isString(item.answer) && isString(item.provider) && isString(item.model);
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -277,6 +306,7 @@ function isImageData(value: unknown): value is ArcImageData {
     return item !== undefined && isString(item.name) && isString(item.mime) && isString(item.dataUrl);
 }
 function isTaskPage(value: unknown): value is Page<ArcTaskSummary> { return isPage(value, isTaskSummary); }
+function isTaskDetailPage(value: unknown): value is Page<ArcTaskDetail> { return isPage(value, isTaskDetail); }
 function isProjectPage(value: unknown): value is Page<ArcProjectSummary> { return isPage(value, isProjectSummary); }
 function isImportResult(value: unknown): value is ImportResult {
     const result = record(value);
@@ -348,6 +378,7 @@ function pageOf(valid: (value: unknown) => boolean): Validator<unknown> {
 const validators: Record<ArcHostOperationName, (value: unknown) => boolean> = {
     list_tasks: isTaskPage,
     list_queue: isTaskPage,
+    list_task_details: isTaskDetailPage,
     is_queued: (value) => typeof value === "boolean",
     enqueue_task: isNull,
     dequeue_task: isNull,
@@ -408,4 +439,9 @@ const validators: Record<ArcHostOperationName, (value: unknown) => boolean> = {
     set_place: isNull,
     put_image: isImageStored,
     get_image: (value): value is unknown => value === null || isImageData(value),
+    get_health: isHostSavedHealth,
+    ask_health: isHealthAnswer,
+    save_health_report: isNull,
+    set_health_mark: isHealthMark,
+    clear_health_mark: isNull,
 };

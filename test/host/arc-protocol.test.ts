@@ -9,12 +9,14 @@ test("@core Arc uses host-only envelopes, not attached stdio commands", () => {
         { type: "arc_status", request_id: "status" },
         { type: "arc_list_tasks", request_id: "list", options: { limit: 50 } },
         { type: "arc_list_ready", request_id: "ready", options: { limit: 50, cursor: null } },
+        { type: "arc_list_task_details", request_id: "details", options: { state: "finished", since: "2026-01-01T00:00:00.000Z", limit: 50 } },
         { type: "arc_create_task", request_id: "create", input: { title: "Crow" } },
         { type: "arc_update_project", request_id: "update", ref: "123", patch: { brief: "Sea" } },
         { type: "arc_record_session", request_id: "session", ref: "mbp-1", session_id: "session-1" },
         { type: "arc_status", request_id: "extra", params: {} },
         { type: "arc_create_task", request_id: "missing" },
         { type: "arc_update_task", request_id: "future", ref: "mbp-1", patch: {}, reason: "needed" },
+        { type: "arc_update_task", request_id: "guard", ref: "mbp-1", patch: {}, options: { expectedPriority: 2 } },
         { type: "arc_add_dependency", request_id: "edge", ref: "mbp-1", dependency: "mbp-2" },
         { type: "arc_count_tasks", request_id: "invalid-group", options: "not an object", groupBy: "unknown" },
     ] as const) {
@@ -48,6 +50,11 @@ test("@core every shared Arc operation has a host wire envelope", () => {
         else if (name === "record_session") params = { ref: "one-1", session_id: "session" };
         else if (name === "import") params = { source_path: "/source.db" };
         else if (name === "set_place") params = { place: "one" };
+        else if (name === "get_health") params = {};
+        else if (name === "save_health_report") params = { report: {} };
+        else if (name === "set_health_mark") params = { input: {} };
+        else if (name === "clear_health_mark") params = { kind: "warning", key: "one" };
+        else if (name === "ask_health") params = { evidence: "text" };
         else params = { ref: "one-1" };
         const request = { type: `arc_${name}` as const, request_id: name, ...params };
         expect(parseHostRequest(JSON.stringify(request))).toEqual(request);

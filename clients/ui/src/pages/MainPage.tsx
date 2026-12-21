@@ -5,13 +5,16 @@ import { NAVIGATION_COMMANDS } from "../commands/navigation-commands.ts";
 import { ArcRecordSheet } from "./arc/ArcRecordSheet.tsx";
 import { TaskScopeContext } from "./arc/ScopedTaskLink.tsx";
 import { ArcShellPage } from "./arc/ArcShellPage.tsx";
+import { SteadyTask } from "./arc/SteadyTask.tsx";
+import type { TaskPreviewTarget } from "./arc/use-task-opening.ts";
+import { previewedTaskId } from "../layout/preview.ts";
 import { useRouter } from "./router.tsx";
 import { CoveragePage } from "./CoveragePage.tsx";
 import { PluginsPage } from "./PluginsPage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { ExtensionPage } from "./ExtensionPage.tsx";
 import { HomePage } from "./HomePage.tsx";
-import type { HomeRoute, Route } from "./routes.ts";
+import type { ArcListRoute, HomeRoute, Route } from "./routes.ts";
 import { SearchPage } from "./SearchPage.tsx";
 import { SessionPage } from "./SessionPage.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
@@ -26,9 +29,11 @@ export interface MainPageProps {
     readonly renderContent?: boolean;
     readonly standaloneTask?: boolean;
     readonly visible?: boolean;
+    // The right-pane tab that shows this page; its Arc lists replace its route in place.
+    readonly tabId?: string;
 }
 
-export function MainPage({ route, platform, renderContent = true, standaloneTask = false, visible = true }: MainPageProps) {
+export function MainPage({ route, platform, renderContent = true, standaloneTask = false, visible = true, tabId }: MainPageProps) {
     useTrackFinished();
     const owner = useSyncExternalStore(subscribeDraftCaptureOwner, draftCaptureOwner);
     const ownerVisible = visible && route.kind === "home" && (owner === undefined || route.folder === owner.folder);
@@ -39,18 +44,19 @@ export function MainPage({ route, platform, renderContent = true, standaloneTask
     const folder = owner === undefined ? draftRoute?.folder : owner.folder;
     return <>
         {showHome ? <div className="home-retained" hidden={!ownerVisible}><HomePage platform={platform} active={ownerVisible} captureOwner={owner} draftRoute={draftRoute} {...(folder === undefined ? {} : { folder })} /></div> : null}
-        {route.kind === "home" ? (ownerVisible ? null : <HomePage platform={platform} active={visible} draftRoute={route} {...(route.folder === undefined ? {} : { folder: route.folder })} />) : <OtherPage route={route} renderContent={renderContent} standaloneTask={standaloneTask} visible={visible} />}
+        {route.kind === "home" ? (ownerVisible ? null : <HomePage platform={platform} active={visible} draftRoute={route} {...(route.folder === undefined ? {} : { folder: route.folder })} />) : <OtherPage route={route} renderContent={renderContent} standaloneTask={standaloneTask} visible={visible} tabId={tabId} />}
     </>;
 }
 
-function OtherPage({ route, renderContent, standaloneTask, visible }: { readonly route: Exclude<Route, { readonly kind: "home" }>; readonly renderContent: boolean; readonly standaloneTask: boolean; readonly visible: boolean }) {
+function OtherPage({ route, renderContent, standaloneTask, visible, tabId }: { readonly route: Exclude<Route, { readonly kind: "home" }>; readonly renderContent: boolean; readonly standaloneTask: boolean; readonly visible: boolean; readonly tabId?: string }) {
     const { navigate } = useRouter();
     switch (route.kind) {
+        case "arcHome":
         case "arcTasks":
         case "arcTask":
         case "arcTodos":
         case "arcProjects":
-            return <DesktopArc route={route} standaloneTask={standaloneTask} />;
+            return <DesktopArc route={route} standaloneTask={standaloneTask} tabId={tabId} />;
         case "work":
             return <WorkPage />;
         case "session":
@@ -74,8 +80,9 @@ function OtherPage({ route, renderContent, standaloneTask, visible }: { readonly
     }
 }
 
-function DesktopArc({ route, standaloneTask }: { route: Route; standaloneTask: boolean }) {
-    const { navigate, commands, canBack } = useRouter();
+function DesktopArc({ route, standaloneTask, tabId }: { route: Route; standaloneTask: boolean; tabId?: string }) {
+    const { navigate, visitArc, commands, canBack, workbench, dispatchLayout, canPreviewTask } = useRouter();
+    const visit = (target: ArcListRoute) => visitArc(target, tabId);
     const previous = useRef<Route>({ kind: "arcTasks" });
     if (route.kind !== "arcTask") previous.current = route;
     const trigger = useRef<HTMLElement | null>(null);
@@ -88,7 +95,18 @@ function DesktopArc({ route, standaloneTask }: { route: Route; standaloneTask: b
     const [revision, setRevision] = useState(0);
     const list = (savedFilterId?: number, criteria?: import("./arc/TaskFilters.tsx").ArcTaskListOptions, showSaved?: boolean, recent?: boolean) => {
         setRevision((value) => value + 1);
-        navigate({ kind: "arcTasks", savedFilterId, criteria, showSaved, recent });
+        const next = { kind: "arcTasks" as const, savedFilterId, criteria, showSaved, recent };
+        if (tabId === undefined) navigate(next);
+        else visitArc(next, tabId);
+    };
+    // A list that is itself in the right pane would cover itself with the task, so it opens tasks the usual way.
+    const taskPreview: TaskPreviewTarget = {
+        shown: previewedTaskId(workbench.layout),
+        open: (taskId) => {
+            if (!canPreviewTask(taskId)) return false;
+            dispatchLayout({ type: "previewTask", taskId });
+            return true;
+        },
     };
     const viewing = route.kind === "arcTask";
     const wasViewing = useRef(viewing);
@@ -97,18 +115,18 @@ function DesktopArc({ route, standaloneTask }: { route: Route; standaloneTask: b
             document.dispatchEvent(new Event("arc-record-closed"));
             const original = trigger.current;
             const target = original?.isConnected && original !== document.body ? original
-                : Array.from(document.querySelectorAll<HTMLElement>("[data-arc-task]")).find((node) => node.dataset.arcTask === openedId.current);
+                : Array.from(document.querySelectorAll<HTMLElement>("[data-arc-task]")).find((node) => node.dataset.arcTask === openedId.current && node.closest("[hidden]") === null);
             target?.focus();
         }
         wasViewing.current = viewing;
     }, [viewing]);
     return <CatalogNavigation.Provider value={navigate}><TaskScopeContext.Provider value={(scope) => navigate({ kind: "arcTasks", scope })}>
-        {viewing && standaloneTask ? <ArcShellPage route={route} onOpenTask={open} onOpenTasks={list} /> : <>
+        {viewing && standaloneTask ? <SteadyTask taskId={route.taskId}>{(taskId) => <ArcShellPage route={{ kind: "arcTask", taskId }} onOpenTask={open} onOpenTasks={list} visit={visit} />}</SteadyTask> : <>
         <div style={{ display: "contents" }} inert={viewing || undefined} aria-hidden={viewing || undefined}>
-            <ArcShellPage key={revision} route={previous.current} onOpenTasks={list} onOpenTask={open} />
+            <ArcShellPage taskListRevision={revision} route={previous.current} onOpenTasks={list} onOpenTask={open} {...(tabId === undefined ? { taskPreview } : {})} visit={visit} />
         </div>
         {viewing && <ArcRecordSheet title="Task" close={() => canBack ? commands.execute(NAVIGATION_COMMANDS.back) : list()}>
-            <ArcShellPage route={route} onOpenTask={open} onOpenTasks={list} />
+            <ArcShellPage route={route} onOpenTask={open} onOpenTasks={list} visit={visit} />
         </ArcRecordSheet>}
         </>}
     </TaskScopeContext.Provider></CatalogNavigation.Provider>;

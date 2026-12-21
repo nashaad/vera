@@ -2,6 +2,7 @@ import { ArcStoreError } from "./errors.ts";
 import { arcUnavailableError } from "./sqlite-errors.ts";
 import type { ArcStoreErrorCode } from "./errors.ts";
 import { arcOperationNames } from "./operation-names.ts";
+import type { HealthAnswer, HealthMark, HealthMarkInput, HealthReport, SavedHealth } from "./health/report-types.ts";
 import { parseParams } from "./operation-validation.ts";
 import { contextOf } from "./internal.ts";
 import { decodeArcImageBase64, getArcImage, putArcImage } from "./images.ts";
@@ -10,7 +11,7 @@ import { recordArcImageUpload } from "./image-refs.ts";
 export { arcListOptionTypes } from "./operation-validation.ts";
 export type { ArcListOptionType } from "./operation-validation.ts";
 import type {
-    ArcExportResult, ArcProjectSummary, ArcStore, ArcTaskSummary, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
+    ArcExportResult, ArcProjectSummary, ArcStore, ArcTaskDetail, ArcTaskSummary, TaskDetailListOptions, ImportResult, Page, Project, ProjectInput, ProjectListOptions, ProjectRef,
     ArcEpicSummary, ArcEvent, BodyVersion, BodyVersionSummary, Comment, CommentInput, CommentListOptions, CursorPageOptions,
     Epic, EpicInput, EpicListOptions, EpicProgress, EpicRef,
     EventListOptions, PageOptions, ProjectGroupBy, ProjectProgress, SavedFilter, SavedFilterInput, Task, TaskGroupBy, TaskGroupPage,
@@ -47,10 +48,12 @@ export interface ArcRecreationStatus {
 export type ArcOperationStatus = (({ state: "ready" } & ArcOperationIdentity) | { state: "unavailable"; reason: string }) & ArcRecreationStatus;
 export interface ArcTaskUpdateOptions {
     baseVersion?: number;
+    expectedPriority?: number;
 }
 export interface ArcOperationParams {
     list_tasks: { options?: TaskListOptions };
     list_queue: { options?: QueueListOptions };
+    list_task_details: { options?: TaskDetailListOptions };
     is_queued: { ref: string };
     enqueue_task: { ref: string };
     dequeue_task: { ref: string };
@@ -107,11 +110,17 @@ export interface ArcOperationParams {
     status: Record<string, never>;
     set_place: { place: string };
     put_image: { data: string };
+    get_health: Record<string, never>;
+    save_health_report: { report: HealthReport };
+    set_health_mark: { input: HealthMarkInput };
+    clear_health_mark: { kind: HealthMark["kind"]; key: string };
+    ask_health: { evidence: string };
     get_image: { name: string };
 }
 export interface ArcOperationResults {
     list_tasks: Page<ArcTaskSummary>;
     list_queue: Page<ArcTaskSummary>;
+    list_task_details: Page<ArcTaskDetail>;
     is_queued: boolean;
     enqueue_task: null;
     dequeue_task: null;
@@ -168,6 +177,11 @@ export interface ArcOperationResults {
     status: ArcOperationStatus;
     set_place: null;
     put_image: ArcImageStored;
+    get_health: SavedHealth;
+    save_health_report: null;
+    set_health_mark: HealthMark;
+    clear_health_mark: null;
+    ask_health: HealthAnswer;
     get_image: ArcImageData | null;
 }
 export type ArcOperationName = typeof arcOperationNames[number];
@@ -200,6 +214,7 @@ export function runArcOperation(ports: ArcOperationPorts, name: string, params: 
         if (name === "status") {
             return ports.store() ? { state: "ready", ...ports.identity() } : { state: "unavailable", reason: "Arc store is unavailable" };
         }
+        if (name === "ask_health") throw new ArcOperationException("unavailable", "An assessment needs the running host.");
         if (name === "set_place" && !ports.setPlace) return invalid("set_place is not supported here");
         if (name === "import" && !ports.importSource) return invalid("import is not supported here");
         const store = ports.store();
@@ -211,6 +226,8 @@ export function runArcOperation(ports: ArcOperationPorts, name: string, params: 
                 return store.listTasks((p.options ?? {}) as TaskListOptions);
             case "list_queue":
                 return store.listQueue((p.options ?? {}) as QueueListOptions);
+            case "list_task_details":
+                return store.listTaskDetails((p.options ?? {}) as TaskDetailListOptions);
             case "is_queued":
                 return store.isQueued(r);
             case "enqueue_task":
@@ -327,6 +344,16 @@ export function runArcOperation(ports: ArcOperationPorts, name: string, params: 
                 if (new Set(progress.map(item => item.epic)).size !== progress.length) invalid("Duplicate epic reference");
                 return progress;
             }
+            case "get_health":
+                return store.getHealth();
+            case "save_health_report":
+                store.saveHealthReport(p.report as HealthReport);
+                return null;
+            case "set_health_mark":
+                return store.setHealthMark(p.input as HealthMarkInput);
+            case "clear_health_mark":
+                store.clearHealthMark(p.kind as HealthMark["kind"], p.key as string);
+                return null;
             case "put_image":
                 return storeImage(ports, decodeArcImageBase64(p.data as string));
             case "get_image":

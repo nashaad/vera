@@ -108,7 +108,7 @@ test("migrating a version 9 store backfills references and clocks from current t
     store.createProject({ name: "Crew", brief: `![](arc-image:${kept.name})` });
     store.close();
     const raw = new Database(file);
-    raw.exec("DROP TABLE image_refs; DROP TABLE images; PRAGMA user_version = 9");
+    raw.exec("DROP TABLE health_marks; DROP TABLE health_report; DROP TABLE image_refs; DROP TABLE images; PRAGMA user_version = 9");
     raw.close();
     store = open();
     maintainArcImagesAtOpen(store, imageDirectory);

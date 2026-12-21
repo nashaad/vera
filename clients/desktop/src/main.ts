@@ -39,6 +39,7 @@ import { NO_PINS } from "../../ui/src/protocol/pins.ts";
 import { NO_SESSION_TAGS, isSessionTagId, isSessionTagColor, parseSessionIcon, setTagColor, setTagIcon } from "../../ui/src/protocol/session-tags.ts";
 import { MAX_FILE_EDIT_BYTES } from "../../ui/src/protocol/bridge.ts";
 import { DEFAULT_SIDEBAR_SETTINGS } from "../../ui/src/protocol/sidebarSettings.ts";
+import { DEFAULT_ARC_HOME_SETTINGS } from "../../ui/src/protocol/arcHomeSettings.ts";
 import type { MoveSessionOutcome } from "../../ui/src/protocol/sessionMove.ts";
 import type { ExtensionCommandResult } from "../../ui/src/protocol/extension-commands.ts";
 import { BROWSER_STATE_CHANGED } from "../../ui/src/browser/native-types.ts";
@@ -145,6 +146,9 @@ import { SessionCacheStore, SessionCacheWriter } from "./session-cache-store.ts"
 import { branchSession, cloneSession, closeSession, idArgument } from "./session-requests.ts";
 import { openSidekick, syncSidekick } from "./sidekick-requests.ts";
 import { shortcutCommand } from "./shortcuts.ts";
+import { ARC_ASSESS_TASK_FILE, ARC_ASSESS_TASK_SERVICE, noteIdsArgument, parseArcAssessTaskReply, type ArcAssessTask } from "./arc-assessment/task-protocol.ts";
+import { ArcAssessments } from "./arc-assessment-requests.ts";
+import { ArcHomeSettingsStore, arcHomeSettingsPath } from "./arc-home-settings-store.ts";
 import { startTaskProcess } from "./tasks/process.ts";
 import { closeTaskDiagnostics } from "./tasks/diagnostic-store.ts";
 import { TaskRunner } from "./tasks/runner.ts";
@@ -257,6 +261,10 @@ const layoutStore = new LayoutStore(layoutPath(selectedVeraHome()));
 const pinStore = new PinStore(pinsPath(selectedVeraHome()));
 const sessionTagStore = new SessionTagStore(sessionTagsPath(selectedVeraHome()));
 const sidebarSettingsStore = new SidebarSettingsStore(sidebarSettingsPath(selectedVeraHome()));
+const arcHomeSettingsStore = new ArcHomeSettingsStore(arcHomeSettingsPath(selectedVeraHome()));
+// Reading notes and asking the model can take minutes; the runner allows 20 minutes for one assessment.
+const ARC_ASSESS_TIMEOUT_MS = 20 * 60 * 1_000;
+const arcAssessments = new ArcAssessments(new TaskRunner(() => startTaskProcess<ArcAssessTask>(ARC_ASSESS_TASK_FILE, ARC_ASSESS_TASK_SERVICE), parseArcAssessTaskReply, ARC_ASSESS_TIMEOUT_MS));
 // Until the window reports, the menus hide every part the flags file does not turn on.
 let hiddenCommands: ReadonlySet<string> = hiddenCommandsFor(flagsStore.read());
 const assignmentTasks = new TaskRunner(() => startTaskProcess<AssignmentTask>(ASSIGNMENT_TASK_FILE, ASSIGNMENT_TASK_SERVICE), parseAssignmentTaskReply);
@@ -486,6 +494,7 @@ function watchDesktopPackages(): void {
 function shutdown(): void {
     if (stopping) return;
     stopping = true;
+    arcAssessments.cancel();
     stopPackageWatch?.();
     stopPackageWatch = undefined;
     updates.stop();
@@ -805,6 +814,20 @@ ipcMain.on(CHANNELS.showEmojiPanel, (event) => {
 ipcMain.handle(CHANNELS.sidebarSettingsLoad, (event) => (fromWindow(event) ? sidebarSettingsStore.load() ?? DEFAULT_SIDEBAR_SETTINGS : DEFAULT_SIDEBAR_SETTINGS));
 ipcMain.on(CHANNELS.sidebarSettingsSave, (event, settings: unknown) => {
     if (fromWindow(event)) sidebarSettingsStore.save(settings);
+});
+ipcMain.handle(CHANNELS.arcHomeSettingsLoad, (event) => (fromWindow(event) ? arcHomeSettingsStore.read() : DEFAULT_ARC_HOME_SETTINGS));
+ipcMain.on(CHANNELS.arcHomeSettingsSave, (event, settings: unknown) => {
+    if (fromWindow(event)) arcHomeSettingsStore.save(settings);
+});
+ipcMain.handle(CHANNELS.arcAssess, (event, noteIds: unknown) => {
+    const ids = noteIdsArgument(noteIds);
+    if (!fromWindow(event) || event.senderFrame !== event.sender.mainFrame || ids === undefined) {
+        return { ok: false, message: "Invalid Arc request" };
+    }
+    return arcAssessments.assess(hostSocketPath, ids);
+});
+ipcMain.on(CHANNELS.arcAssessCancel, (event) => {
+    if (fromWindow(event)) arcAssessments.cancel();
 });
 ipcMain.handle(CHANNELS.feedbackCapture, async (event): Promise<string | undefined> => {
     if (!fromWindow(event) || window === undefined) return undefined;

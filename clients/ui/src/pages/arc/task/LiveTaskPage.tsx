@@ -218,7 +218,7 @@ export function LiveTaskPage({ taskId, shortId, source, initialTask, onDirtyChan
                 /> : null}
                 {copyError ? <p role="alert">{copyError}</p> : null}
                 {!record && tabs}
-                {!current || (current.state.loading && !currentTask) ? <p role="status">Loading task.</p> : null}
+                {!current || (current.state.loading && !currentTask) ? <p role="status" data-loading="">Loading task.</p> : null}
                 {current?.state.error ? <p role="alert">{current.state.error}</p> : null}
                 {current?.state.notice ? <p role="alert">{current.state.notice}</p> : null}
                 {current && !current.state.loading && !currentTask ? (

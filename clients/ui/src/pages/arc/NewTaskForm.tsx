@@ -25,6 +25,7 @@ export interface ArcNewTaskFormProps {
     readonly initialScope?: TaskScope;
     readonly initialFilter?: import("./TaskFilters.tsx").ArcTaskListOptions;
     readonly initialGroup?: { row: Partial<ArcTaskRow>; by: ArcGroupBy };
+    readonly initialTitle?: string;
     readonly onCreated: (id: string, focusDestination: boolean) => void;
     readonly onRefresh: (signal: AbortSignal) => void | string | Promise<void | string>;
     readonly onCancel: () => void;
@@ -186,13 +187,13 @@ function TaskRecordFields({ fields, change, project, inherited, epicName, place,
     </>;
 }
 
-export function ArcNewTaskForm({ source, initialGroup, initialFilter, initialScope, onCreated, onRefresh, onCancel, budget }: ArcNewTaskFormProps) {
+export function ArcNewTaskForm({ source, initialGroup, initialFilter, initialScope, initialTitle, onCreated, onRefresh, onCancel, budget }: ArcNewTaskFormProps) {
     const desktop = useArcDesktop();
     const { arc } = useArcSources();
     const focusMoved = useRef(false);
     const stopFocusWatch = useRef<() => void>(() => {});
     useEffect(() => () => stopFocusWatch.current(), []);
-    const [title, setTitle] = useState("");
+    const [title, setTitle] = useState(initialTitle ?? "");
     const [body, setBody] = useState("");
     const [topic, setTopic] = useState("");
     const [assignee, setAssignee] = useState<string | null>(initialGroup?.by === "assignee" ? initialGroup.row.assignee ?? null : initialFilter?.assignee ?? null);

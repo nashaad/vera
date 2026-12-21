@@ -127,8 +127,10 @@ try {
     arc("project", "new", "Crow voyage");
     arc("epic", "new", "Find the treasure", "--project", "Crow voyage");
     arc("task", "new", "Count doubloons", "--project", "Crow voyage", "--epic", "Find the treasure");
-    await page.getByRole("button", { name: "Arc projects" }).click();
-    await page.getByRole("heading", { name: "Arc projects" }).waitFor();
+    await page.locator('button.nav-row[data-page="arc"]').click();
+    const arcTabs = page.getByRole("navigation", { name: "Arc" });
+    await arcTabs.getByRole("button", { name: "Projects" }).click();
+    await page.getByRole("heading", { name: "Projects", exact: true }).waitFor();
     await page.getByText("Find the treasure").first().waitFor({ timeout: 20_000 });
     const epicActions = await page.locator('[data-arc-epic-action], [role="alertdialog"]').count();
     report("epic", `Arc projects page shows the epic and ${epicActions} epic confirmation controls (0 means unreachable on desktop)`);
@@ -138,7 +140,7 @@ try {
     report("epic", `epic page buttons that change status: ${epicPageActions.join(", ")}; confirmation dialogs: ${await page.locator('[role="alertdialog"]').count()}`);
 
     // The unsaved Arc task warning: Keep editing has focus, so Enter keeps the draft.
-    await page.getByRole("button", { name: "Tasks", exact: true }).click();
+    await arcTabs.getByRole("button", { name: "Tasks" }).click();
     await page.getByText("Count doubloons").first().click();
     const taskPage = page.locator("main.arc-page").last();
     await taskPage.getByRole("button", { name: "Edit description" }).click();

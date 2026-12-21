@@ -12,7 +12,7 @@ import { cursorClause, nextCursor, orderClause, paging } from "./paging.ts";
 import type { Paging } from "./paging.ts";
 import { requireProject } from "./projects.ts";
 import { syncImageRefs, taskOwner } from "./image-refs.ts";
-import { prepareTaskFilter } from "./task-filters.ts";
+import { isOpenStatus, prepareTaskFilter } from "./task-filters.ts";
 import type { PreparedTaskFilter } from "./task-filters.ts";
 import type { ArcTaskSummary, CursorPageOptions, Page, RecentTaskSession, Task, TaskInput, TaskKind, TaskListOptions, TaskSession, TaskStatus, TaskUpdateOptions, WriteOptions } from "./types.ts";
 
@@ -178,6 +178,16 @@ export function createTask(context: Context, input: TaskInput, kind: TaskKind, o
     }).immediate();
 }
 
+function checkExpectedPriority(row: { status: string; priority: number }, expected: unknown): void {
+    if (!Number.isInteger(expected) || (expected as number) < 0 || (expected as number) > 5) {
+        throw new ArcStoreError("invalid_request", "Invalid expected priority");
+    }
+    if (!isOpenStatus(row.status)) throw new ArcStoreError("conflict", "The task is no longer open.");
+    if (row.priority === expected) return;
+    const now = row.priority === 0 ? "It now has none." : `It is now P${row.priority}.`;
+    throw new ArcStoreError("conflict", `Priority changed. ${now} Read the task again.`);
+}
+
 export function updateTask(
     context: Context, ref: string, patch: Partial<TaskInput>, expectedKind?: TaskKind, options: TaskUpdateOptions = {},
 ): Task {
@@ -191,6 +201,7 @@ export function updateTask(
             if (!Number.isSafeInteger(options.baseVersion) || options.baseVersion < 1) throw new ArcStoreError("invalid_request", "Invalid body base version");
             if (options.baseVersion !== row.body_version) throw new ArcStoreError("conflict", `Stale body version. Current body_version: ${row.body_version}. Read the task again and retry.`);
         }
+        if (options.expectedPriority !== undefined) checkExpectedPriority(row, options.expectedPriority);
         if (bodyEdit) {
             text(changes.body, "body");
             if (row.body_version >= Number.MAX_SAFE_INTEGER) throw new ArcStoreError("conflict", "Body version exhausted");

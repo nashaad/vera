@@ -7,7 +7,7 @@ import { act, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
 
 import { TaskScopeContext } from "../../clients/ui/src/pages/arc/ScopedTaskLink.tsx";
-import { ArcShellPage } from "../../clients/ui/src/pages/arc/ArcShellPage.tsx";
+import { ArcShellPage, type ArcShellPageProps } from "../../clients/ui/src/pages/arc/ArcShellPage.tsx";
 import { CatalogNavigation } from "../../clients/ui/src/pages/arc/CatalogPage.tsx";
 import { ArcSourceError, createArcSource } from "../../clients/ui/src/pages/arc/arc-source.ts";
 import { ArcBoardController } from "../../clients/ui/src/pages/arc/board-controller.ts";
@@ -17,6 +17,7 @@ import type { Route } from "../../clients/ui/src/pages/routes.ts";
 import { OutputLog } from "../../clients/ui/src/state/outputLog.ts";
 import { sessionRows } from "../../clients/ui/src/protocol/sessions.ts";
 import { ViewEnvContext } from "../../clients/ui/src/views/env.tsx";
+import { DEFAULT_ARC_HOME_SETTINGS } from "../../clients/ui/src/protocol/arcHomeSettings.ts";
 import type { DesktopBridge, DesktopEvent } from "../../clients/ui/src/protocol/bridge.ts";
 import { openArcStore, runArcOperation } from "../../packages/arc/src/index.ts";
 import { editorGlobals, editorView, setEditorText, waitForEditor } from "./editor-dom.ts";
@@ -24,10 +25,36 @@ import type { ArcOperationPorts } from "../../packages/arc/src/index.ts";
 
 let cleanup: (() => Promise<void>) | undefined;
 
+interface RoutedShellProps {
+    readonly initial: Route;
+    readonly onOpenTask: (id: string) => void;
+    readonly onOpenTasks?: ArcShellPageProps["onOpenTasks"];
+}
+
+// Holds the route the way the window does, so the page can move itself with its own tabs and buttons.
+function RoutedShell({ initial, onOpenTask, onOpenTasks }: RoutedShellProps) {
+    const [route, setRoute] = useState<Route>(initial);
+    return <ArcShellPage route={route} visit={setRoute} onOpenTask={onOpenTask} {...(onOpenTasks ? { onOpenTasks } : {})} />;
+}
+
 afterEach(async () => {
     await cleanup?.();
     cleanup = undefined;
 });
+
+// Off-screen pages stay mounted in the same container, so checks read the page on screen only.
+function shownPage(container: HTMLElement): HTMLElement {
+    return container.querySelector<HTMLElement>(".arc-frame-view:not([hidden])") ?? container;
+}
+
+function frameButton(container: HTMLElement, label: string): HTMLButtonElement {
+    return Array.from(container.querySelectorAll<HTMLButtonElement>(".arc-frame-row button, .arc-frame-view:not([hidden]) button"))
+        .find((item) => item.textContent?.trim() === label)!;
+}
+
+function pageHeading(container: HTMLElement): string | null | undefined {
+    return (container.querySelector(".arc-frame-view:not([hidden]) h1") ?? container.querySelector("main.arc-page h1") ?? container.querySelector(".arc-frame > h1"))?.textContent;
+}
 
 async function setup(unavailable = false, initiallyConnected = true, pendingStatus = false, starting = false) {
     const dir = mkdtempSync(join(tmpdir(), "arc-live-shell-"));
@@ -64,6 +91,7 @@ async function setup(unavailable = false, initiallyConnected = true, pendingStat
     }
     Object.defineProperty(window, "veraDesktop", { value: {
         arc,
+        loadArcHomeSettings: async () => DEFAULT_ARC_HOME_SETTINGS,
         getWindowShown: () => true,
         onEvent: (listener: (event: DesktopEvent) => void) => {
             listeners.add(listener);
@@ -77,11 +105,13 @@ async function setup(unavailable = false, initiallyConnected = true, pendingStat
     const { createRoot } = await import("react-dom/client");
     const root: Root = createRoot(container as unknown as HTMLElement);
     const opened: string[] = [];
+    let renders = 0;
     const render = async (route: Route) => {
+        renders += 1;
         await act(async () => {
             root.render(<ViewEnvContext.Provider value={starting ? { connection: { phase: "starting" } } as never : null}>
                 <ArcSourcesProvider sources={{ arc: source, todos: source, savedFilters: source }}>
-                    <ArcShellPage route={route} onOpenTask={(id) => opened.push(id)} />
+                    <RoutedShell key={renders} initial={route} onOpenTask={(id) => opened.push(id)} />
                 </ArcSourcesProvider>
             </ViewEnvContext.Provider>);
         });
@@ -179,14 +209,14 @@ test("@core desktop queue moves and removes tasks through the real store", async
     const second = ctx.store.createTask({ title: "Sail", project: voyage.key });
     for (const task of [first, personal, second]) ctx.store.enqueueTask(task.id);
     await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
-        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={id => ctx.opened.push(id)} onOpenTasks={() => {}} />
+        <RoutedShell initial={{ kind: "arcTasks" }} onOpenTask={id => ctx.opened.push(id)} onOpenTasks={() => {}} />
     </ArcSourcesProvider>);
     await ctx.settle();
-    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
-    await act(async () => button("Queue").click());
+    const button = (label: string) => Array.from(shownPage(ctx.container).querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    await act(async () => frameButton(ctx.container, "Queue").click());
     await ctx.settle();
-    expect(button("Queue").getAttribute("aria-pressed")).toBe("true");
-    expect(ctx.container.querySelector(".arc-work-toolbar nav")).not.toBeNull();
+    expect(frameButton(ctx.container, "Queue").getAttribute("aria-current")).toBe("page");
+    expect(shownPage(ctx.container).querySelector(".arc-work-toolbar nav")).toBeNull();
     const picker = ctx.container.querySelector<HTMLButtonElement>('button[aria-label="Project: All projects"]')!;
     await act(async () => picker.click());
     await ctx.settle();
@@ -221,7 +251,7 @@ test("Arc page mounts release their event listeners", async () => {
         await ctx.clear();
         expect(ctx.listeners.size).toBe(0);
     }
-    expect(counts).toEqual(Array.from({ length: 20 }, (_, index) => [2, 2, 1, 2][index % 4]));
+    expect(counts).toEqual(Array.from({ length: 20 }, () => 2));
 });
 
 test("Arc visibility consumers share events until the last unmount", async () => {
@@ -262,21 +292,21 @@ test("project and epic task links open scoped lists and All tasks clears the sco
         return <TaskScopeContext.Provider value={(scope) => setRoute({ kind: "arcTasks", scope })}>
             <ArcSourcesProvider sources={{ arc: ctx.source }}>
                 <button onClick={() => setRoute({ kind: "arcProjects" })}>Projects</button>
-                <ArcShellPage route={route} onOpenTask={() => {}} onOpenTasks={() => setRoute({ kind: "arcTasks" })} />
+                <ArcShellPage route={route} visit={setRoute} onOpenTask={() => {}} onOpenTasks={() => setRoute({ kind: "arcTasks" })} />
             </ArcSourcesProvider>
         </TaskScopeContext.Provider>;
     }
     await ctx.renderNodes(<Workspace />);
     await ctx.settle();
-    const click = async (name: string, selector = "button") => {
-        const button = Array.from(ctx.container.querySelectorAll(selector)).find((item) => item.textContent === name)!;
+    const click = async (name: string, selector = "button", root: ParentNode = shownPage(ctx.container)) => {
+        const button = Array.from(root.querySelectorAll(selector)).find((item) => item.textContent === name)!;
         await act(async () => (button as HTMLButtonElement).click());
         await ctx.settle();
     };
-    const visible = () => Array.from(ctx.container.querySelectorAll("[data-arc-task]")).map((row) => row.getAttribute("data-arc-task")).sort();
+    const visible = () => Array.from(shownPage(ctx.container).querySelectorAll("[data-arc-task]")).map((row) => row.getAttribute("data-arc-task")).sort();
     await click("Port");
     expect(visible()).toEqual([harbor.id, coast.id].sort());
-    await click("Projects");
+    await click("Projects", "button", ctx.container.querySelector('nav[aria-label="Arc"]')!);
     await click("Epics", `[data-arc-project="${port.key}"] button`);
     await click("Survey");
     expect(visible()).toEqual([harbor.id]);
@@ -316,7 +346,7 @@ test("@core desktop tasks assign, filter and clear full session IDs", async () =
         }}>
             <ArcSourcesProvider sources={{ arc: ctx.source }}>
                 <button onClick={() => setRoute({ kind: "arcTasks" })}>Task list</button>
-                <ArcShellPage route={route} onOpenTask={(taskId) => setRoute({ kind: "arcTask", taskId })} />
+                <ArcShellPage route={route} visit={setRoute} onOpenTask={(taskId) => setRoute({ kind: "arcTask", taskId })} />
             </ArcSourcesProvider>
         </ViewEnvContext.Provider>;
     }
@@ -371,24 +401,24 @@ test("@core desktop task views open saved searches and return to all tasks", asy
     function Tasks() {
         const [route, setRoute] = useState<Route>({ kind: "arcTasks" });
         return <ArcSourcesProvider sources={{ arc: ctx.source, savedFilters: ctx.source }}>
-            <ArcShellPage route={route} onOpenTasks={(savedFilterId) => setRoute({ kind: "arcTasks", savedFilterId })} onOpenTask={() => {}} />
+            <ArcShellPage route={route} visit={setRoute} onOpenTasks={(savedFilterId) => setRoute({ kind: "arcTasks", savedFilterId })} onOpenTask={() => {}} />
         </ArcSourcesProvider>;
     }
 
     await ctx.renderNodes(<Tasks />);
     await ctx.settle();
-    const button = (name: string) => Array.from(ctx.container.querySelectorAll("button")).find((item) => item.textContent?.trim() === name)!;
+    const button = (name: string) => Array.from(shownPage(ctx.container).querySelectorAll("button")).find((item) => item.textContent?.trim() === name)!;
     expect(button("All tasks").parentElement).toBe(button("Saved searches").parentElement?.parentElement);
     await act(async () => button("Saved searches").click());
     await act(async () => button("Ready to sail").click());
     await ctx.settle();
-    expect(ctx.container.textContent).toContain("Chart the shoals");
-    expect(ctx.container.textContent).not.toContain("Mend the sails");
+    expect(shownPage(ctx.container).textContent).toContain("Chart the shoals");
+    expect(shownPage(ctx.container).textContent).not.toContain("Mend the sails");
     await act(async () => button("Open only").click());
     expect(button("Open only").getAttribute("aria-pressed")).toBe("true");
     await act(async () => button("All tasks").click());
     await ctx.settle();
-    expect(ctx.container.textContent).toContain("Mend the sails");
+    expect(shownPage(ctx.container).textContent).toContain("Mend the sails");
     expect(button("Open only").getAttribute("aria-pressed")).toBe("false");
 });
 
@@ -800,6 +830,16 @@ test("creation forms update the task list, project board and todos", async () =>
     expect(ctx.container.textContent).toContain("Check the compass");
 });
 
+test("cancelling New project gives focus back to its button", async () => {
+    const ctx = await setup();
+    await ctx.render({ kind: "arcProjects" });
+    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find((item) => item.textContent?.trim() === label)!;
+    await act(async () => { button("New project").focus(); button("New project").click(); });
+    expect(ctx.window.document.activeElement?.getAttribute("aria-label")).toBe("Project name");
+    await act(async () => { button("Cancel").click(); });
+    expect(ctx.window.document.activeElement?.textContent).toBe("New project");
+});
+
 test("an uncertain task creation refresh reports progress and the loaded results", async () => {
     const ctx = await setup();
     ctx.window.localStorage.setItem("vera.arc.display.tasks", JSON.stringify({ layout: "list", groupBy: "status", order: "priority", properties: [] }));
@@ -888,13 +928,13 @@ test("pending status retains each route's loading text", async () => {
     const routes = [
         { route: { kind: "arcTasks" }, heading: "Tasks", message: "Tasks not loaded." },
         { route: { kind: "arcTasks", savedFilterId: 1 }, heading: "Tasks", message: "Loading saved filter..." },
-        { route: { kind: "arcProjects" }, heading: "Arc projects", message: "Projects not loaded." },
+        { route: { kind: "arcProjects" }, heading: "Projects", message: "Projects not loaded." },
         { route: { kind: "arcTodos" }, heading: "Todos", message: "Todos not loaded." },
         { route: { kind: "arcTask", taskId: "ship-1" }, heading: "Task", message: "Task data is not loaded." },
     ] as const;
     for (const { route, heading, message } of routes) {
         await ctx.render(route);
-        expect(ctx.container.querySelector("h1")?.textContent).toBe(heading);
+        expect(pageHeading(ctx.container)).toBe(heading);
         expect(ctx.container.querySelector('[role="status"]')?.textContent).toBe(message);
     }
 });
@@ -1106,7 +1146,7 @@ test("new task creation and cancellation preserve appropriate focus", async () =
     function Harness() {
         const [route, setRoute] = useState<Route>({ kind: "arcTasks" });
         return <><button type="button">Outside Arc</button><ArcSourcesProvider sources={{ arc: source }}>
-            <ArcShellPage route={route} onOpenTask={(id) => setRoute({ kind: "arcTask", taskId: id })} />
+            <ArcShellPage route={route} visit={setRoute} onOpenTask={(id) => setRoute({ kind: "arcTask", taskId: id })} />
         </ArcSourcesProvider><button type="button" onClick={() => setRoute({ kind: "arcTasks" })}>Back to tasks</button></>;
     }
     await ctx.renderNodes(<Harness />);
@@ -1179,7 +1219,7 @@ test("Recent reads ten matching tasks in update order and opens a row", async ()
     ctx.store.createTask({ title: "Draft outside filter", status: "draft" });
     const expected = () => ctx.store.listTasks({ status: "ready", order: "recently_updated", limit: 10 }).items.map((task) => task.id);
     await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
-        <ArcShellPage route={{ kind: "arcTasks", recent: true, criteria: { status: "ready" } }}
+        <RoutedShell initial={{ kind: "arcTasks", recent: true, criteria: { status: "ready" } }}
             onOpenTask={(id) => ctx.opened.push(id)} onOpenTasks={() => {}} />
     </ArcSourcesProvider>);
     await ctx.settle();
@@ -1248,7 +1288,7 @@ test("@core desktop queue reorders by dragging a grip to either half of another 
     const third = ctx.store.createTask({ title: "Compass" });
     for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
     await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
-        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+        <RoutedShell initial={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
     </ArcSourcesProvider>);
     await ctx.settle();
     const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
@@ -1323,7 +1363,7 @@ test("@core desktop queue drag ending outside rows clears its state", async () =
     const third = ctx.store.createTask({ title: "Compass" });
     for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
     await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
-        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+        <RoutedShell initial={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
     </ArcSourcesProvider>);
     await ctx.settle();
     const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
@@ -1363,7 +1403,7 @@ test("@core desktop queue failed drag write shows the error without refreshing",
     const third = ctx.store.createTask({ title: "Compass" });
     for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
     await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
-        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+        <RoutedShell initial={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
     </ArcSourcesProvider>);
     await ctx.settle();
     const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
@@ -1394,7 +1434,7 @@ test("@core desktop queue unknown drag write refreshes without retrying", async 
     const third = ctx.store.createTask({ title: "Compass" });
     for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
     await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
-        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+        <RoutedShell initial={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
     </ArcSourcesProvider>);
     await ctx.settle();
     const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
@@ -1430,7 +1470,7 @@ test("@core desktop queue filtered drag passes the project", async () => {
     const third = ctx.store.createTask({ title: "Compass" });
     for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
     await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
-        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+        <RoutedShell initial={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
     </ArcSourcesProvider>);
     await ctx.settle();
     const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
@@ -1460,7 +1500,7 @@ test("@core desktop queue no-op drag shows no line and sends nothing", async () 
     const third = ctx.store.createTask({ title: "Compass" });
     for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
     await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
-        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+        <RoutedShell initial={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
     </ArcSourcesProvider>);
     await ctx.settle();
     const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
@@ -1499,7 +1539,7 @@ test("@core desktop queue keeps an active drag through a refresh", async () => {
     const third = ctx.store.createTask({ title: "Compass" });
     for (const task of [first, second, third]) ctx.store.enqueueTask(task.id);
     await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
-        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+        <RoutedShell initial={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
     </ArcSourcesProvider>);
     await ctx.settle();
     const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
@@ -1550,7 +1590,7 @@ test("@core desktop queue grips are disabled while a reorder write is in flight"
         await new Promise<void>(resolve => { finish = resolve; });
     };
     await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
-        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+        <RoutedShell initial={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
     </ArcSourcesProvider>);
     await ctx.settle();
     const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
@@ -1577,7 +1617,7 @@ async function openQueueRows(ctx: Awaited<ReturnType<typeof setup>>, titles: str
     const tasks = titles.map(title => ctx.store.createTask({ title }));
     for (const task of tasks) ctx.store.enqueueTask(task.id);
     await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
-        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={onOpenTask} onOpenTasks={() => {}} />
+        <RoutedShell initial={{ kind: "arcTasks" }} onOpenTask={onOpenTask} onOpenTasks={() => {}} />
     </ArcSourcesProvider>);
     await ctx.settle();
     const queue = Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === "Queue")!;
@@ -1705,10 +1745,10 @@ test("@core desktop queue ends the drag when the dragged row leaves the list", a
 test("@core desktop queue tab offers New task and opens the created task without queueing it", async () => {
     const ctx = await setup();
     await openQueueRows(ctx, ["Chart", "Sail"], (id) => ctx.opened.push(id));
-    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
-    expect(ctx.container.querySelector("h1")?.textContent).toBe("Tasks");
+    const button = (label: string) => frameButton(ctx.container, label);
+    expect(pageHeading(ctx.container)).toBe("Queue");
     await act(async () => button("New task").click());
-    const input = ctx.container.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!;
+    const input = shownPage(ctx.container).querySelector<HTMLInputElement>('input[aria-label="Task title"]')!;
     expect(input).not.toBeNull();
     await act(async () => {
         Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")!.set!.call(input, "Raise the anchor");
@@ -1731,13 +1771,13 @@ test("@core desktop Tasks offers New task in the same header spot on every tab",
     function Tasks() {
         const [route, setRoute] = useState<Route>({ kind: "arcTasks" });
         return <ArcSourcesProvider sources={{ arc: ctx.source, savedFilters: ctx.source }}>
-            <ArcShellPage route={route} onOpenTasks={(savedFilterId) => setRoute({ kind: "arcTasks", savedFilterId })} onOpenTask={() => {}} />
+            <ArcShellPage route={route} visit={setRoute} onOpenTasks={(savedFilterId) => setRoute({ kind: "arcTasks", savedFilterId })} onOpenTask={() => {}} />
         </ArcSourcesProvider>;
     }
     await ctx.renderNodes(<Tasks />);
     await ctx.settle();
-    const button = (name: string) => Array.from(ctx.container.querySelectorAll("button")).find((item) => item.textContent?.trim() === name)!;
-    const newTasks = () => Array.from(ctx.container.querySelectorAll<HTMLButtonElement>("header.arc-heading > .actions > button.solid-btn"))
+    const button = (name: string) => Array.from(shownPage(ctx.container).querySelectorAll("button")).find((item) => item.textContent?.trim() === name)!;
+    const newTasks = () => Array.from(ctx.container.querySelectorAll<HTMLButtonElement>(".arc-frame-end button.solid-btn"))
         .filter((item) => item.textContent?.trim() === "New task");
     const expectOne = (tab: string) => {
         const found = newTasks();
@@ -1746,10 +1786,12 @@ test("@core desktop Tasks offers New task in the same header spot on every tab",
         expect(found[0]!.querySelector("svg"), tab).not.toBeNull();
     };
     expectOne("All tasks");
-    await act(async () => button("Queue").click());
+    await act(async () => frameButton(ctx.container, "Queue").click());
     await ctx.settle();
     expect(ctx.container.querySelector("ol.arc-queue-list, .arc-queue-content")).not.toBeNull();
     expectOne("Queue");
+    await act(async () => frameButton(ctx.container, "Tasks").click());
+    await ctx.settle();
     await act(async () => button("Recent").click());
     await ctx.settle();
     expectOne("Recent");
@@ -1773,7 +1815,7 @@ test("@core desktop queue grip is the only draggable element in a row", async ()
 test("@core desktop queue New task is disabled while its form is open and returns focus on cancel", async () => {
     const ctx = await setup();
     await openQueueRows(ctx, ["Chart", "Sail"]);
-    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    const button = (label: string) => frameButton(ctx.container, label);
     const newTask = button("New task");
     await act(async () => newTask.click());
     expect(newTask.disabled).toBe(true);
@@ -1789,20 +1831,20 @@ test("@core desktop queue uncertain create refresh points to All tasks, not the 
         ctx.store.createTask(input);
         return { ok: false, code: "transport", message: "Disconnected" };
     };
-    const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;
+    const button = (label: string) => frameButton(ctx.container, label);
     await act(async () => button("New task").click());
-    const input = ctx.container.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!;
+    const input = shownPage(ctx.container).querySelector<HTMLInputElement>('input[aria-label="Task title"]')!;
     await act(async () => {
         Object.getOwnPropertyDescriptor(ctx.window.HTMLInputElement.prototype, "value")!.set!.call(input, "Maybe created");
         input.dispatchEvent(new ctx.window.Event("input", { bubbles: true }));
         input.closest("form")!.dispatchEvent(new ctx.window.Event("submit", { bubbles: true, cancelable: true }));
     });
     await ctx.settle();
-    expect(ctx.container.textContent).toContain("may have been created");
+    expect(shownPage(ctx.container).textContent).toContain("may have been created");
     await act(async () => button("Refresh").click());
     await ctx.settle();
-    expect(ctx.container.textContent).toContain("A new task is not queued");
-    expect(ctx.container.textContent).toContain("All tasks");
+    expect(shownPage(ctx.container).textContent).toContain("A new task is not queued");
+    expect(shownPage(ctx.container).textContent).toContain("All tasks");
     expect(input.value).toBe("Maybe created");
     expect(ctx.store.listQueue().items.map(task => task.title)).toEqual(["Chart", "Sail"]);
 });
@@ -1811,7 +1853,7 @@ test("@core desktop All tasks returns focus to New task when the sheet is cancel
     const ctx = await setup();
     ctx.store.createTask({ title: "Chart" });
     await ctx.renderNodes(<ArcSourcesProvider sources={{ arc: ctx.source }}>
-        <ArcShellPage route={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
+        <RoutedShell initial={{ kind: "arcTasks" }} onOpenTask={() => {}} onOpenTasks={() => {}} />
     </ArcSourcesProvider>);
     await ctx.settle();
     const button = (label: string) => Array.from(ctx.container.querySelectorAll("button")).find(item => item.textContent?.trim() === label)!;

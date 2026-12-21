@@ -111,12 +111,12 @@ test("Arc disclosure hides navigation, preserves the page and restores from the 
         setDesktopFlags({ ...DEFAULT_DESKTOP_FLAGS, arc: "on", search: "on" });
         await mount();
         expect(heading().type).toBe("button");
-        expect(heading().textContent?.trim()).toBe("ARC");
+        expect(heading().getAttribute("aria-label")).toBe("Saved searches");
         expect(heading().getAttribute("aria-expanded")).toBe("true");
         expect(heading().getAttribute("aria-controls")).toBe("arc-nav-items");
         expect(heading().classList.contains("view-toggle")).toBe(true);
         expect(heading().querySelector(".view-chevron")?.getAttribute("aria-hidden")).toBe("true");
-        for (const label of ["Tasks", "Todos", "Arc projects", "Crow charts", "More", "Search"]) expect(row(label)).toBeDefined();
+        for (const label of ["Arc", "Crow charts", "More", "Search"]) expect(row(label)).toBeDefined();
         await act(async () => { row("Crow charts")!.click(); });
         expect(route()).toEqual({ kind: "arcTasks", savedFilterId: 1 });
         expect(row("Crow charts")!.getAttribute("aria-current")).toBe("page");
@@ -127,7 +127,8 @@ test("Arc disclosure hides navigation, preserves the page and restores from the 
         await act(async () => { heading().click(); });
         expect(heading().getAttribute("aria-expanded")).toBe("false");
         expect(container.querySelector("#arc-nav-items")?.hasAttribute("hidden")).toBe(true);
-        for (const label of ["Tasks", "Todos", "Arc projects", "Crow charts", "More"]) expect(row(label)).toBeUndefined();
+        for (const label of ["Crow charts", "More"]) expect(row(label)).toBeUndefined();
+        expect(row("Arc")).toBeDefined();
         expect(container.querySelector('[role="dialog"]')).toBeNull();
         expect(row("Search")).toBeDefined();
         expect(route()).toEqual({ kind: "arcTasks", savedFilterId: 1 });
@@ -156,11 +157,10 @@ test("Arc disclosure hides navigation, preserves the page and restores from the 
         expect(heading().getAttribute("aria-expanded")).toBe("false");
         await act(async () => { heading().click(); });
         expect(heading().getAttribute("aria-expanded")).toBe("true");
-        for (const label of ["Tasks", "Todos", "Arc projects", "Crow charts", "More"]) expect(row(label)).toBeDefined();
+        for (const label of ["Arc", "Crow charts", "More"]) expect(row(label)).toBeDefined();
         expect(listCalls).toBe(callsWhileOpen + 2);
-        await act(async () => { row("Arc projects")!.click(); });
-        expect(route()).toEqual({ kind: "arcProjects" });
-        await act(async () => { row("Tasks")!.click(); });
+        await act(async () => { row("Arc")!.click(); });
+        expect(route()).toEqual({ kind: "arcHome" });
         await act(async () => { heading().click(); });
         const input = container.querySelector('input[aria-label="Filter name"]') as HTMLInputElement;
         const announce = (eventSource: ArcSavedFilterSource) => window.document.dispatchEvent(new window.CustomEvent(
@@ -180,7 +180,7 @@ test("Arc disclosure hides navigation, preserves the page and restores from the 
         expect(container.querySelector('input[aria-label="Filter name"]')).toBeNull();
         expect(heading().getAttribute("aria-expanded")).toBe("true");
         expect(window.document.activeElement).toBe(row("Crow maps"));
-        expect(route()).toEqual({ kind: "arcTasks" });
+        expect(route()).toEqual({ kind: "arcHome" });
         await act(async () => { window.dispatchEvent(new window.Event("pagehide")); });
         expect(new LayoutStore(path).load()?.arcGroupCollapsed).toBe(false);
     } finally {

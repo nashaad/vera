@@ -83,7 +83,22 @@ test("@core list operation option tables and validation", () => {
     expect(arcListOptionTypes.list_tasks).toEqual(arcListOptionTypes.list_todos);
     expect(arcListOptionTypes.list_tasks).toMatchObject({ q: "string", topic: "string", assignee: "nullableString", commentKind: "string", maxPriority: "number", staleAfterMs: "number", overdue: "boolean", createdByMe: "boolean" });
     expect(arcListOptionTypes.list_ready).toEqual({ limit: "number", cursor: "nullableString" });
+    expect(arcListOptionTypes.list_task_details).toEqual({ limit: "number", cursor: "nullableString", state: "string", since: "string" });
     expect(arcListOptionTypes.list_projects).toEqual({ limit: "number", cursor: "nullableString", includeArchived: "boolean", order: "string", status: "string" });
+});
+
+test("@core list_task_details returns detail pages and rejects bad states", () => {
+    const { store, ports } = setup();
+    try {
+        const done = store.createTask({ title: "Done", body: "finished body", status: "done" });
+        const page = runArcOperation(ports, "list_task_details", { options: { state: "finished", limit: 5 } });
+        if (!("items" in page)) throw new Error("expected a task detail page");
+        expect(page.items).toEqual([expect.objectContaining({ id: done.id, body: "finished body", waitsOn: [], queuePosition: null })]);
+        expect(runArcOperation(ports, "list_task_details", { options: { state: "later" } } as never)).toMatchObject({ code: "invalid_request" });
+        expect(runArcOperation(ports, "list_task_details", { options: { state: 5 } } as never)).toMatchObject({ code: "invalid_request" });
+    } finally {
+        store.close();
+    }
 });
 
 test("@core list_ready operations page through real store summaries", () => {

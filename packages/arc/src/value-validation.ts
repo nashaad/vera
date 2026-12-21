@@ -1,4 +1,7 @@
-import type { ArcTaskSummary, Epic, EpicProgress } from "./types.ts";
+import type { HealthCounts } from "./health/facts.ts";
+import type { HealthChain, HealthOutside } from "./health/types.ts";
+import type { HealthMark, HealthReport, HealthSources, SavedHealth } from "./health/report-types.ts";
+import type { ArcTaskDetail, ArcTaskSummary, Epic, EpicProgress, TaskPrerequisite, TaskStatus } from "./types.ts";
 
 function record(value: unknown): Record<string, unknown> | undefined {
     return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -42,6 +45,20 @@ export function isEpicProgress(value: unknown): value is EpicProgress[] {
     });
 }
 
+const TASK_STATUSES: readonly string[] = ["draft", "needs_breakdown", "ready", "in_progress", "blocked", "review", "done", "failed"] satisfies TaskStatus[];
+
+export function isPrerequisite(value: unknown): value is TaskPrerequisite {
+    const item = record(value);
+    return item !== undefined && isString(item.id) && TASK_STATUSES.includes(String(item.status)) && typeof item.archived === "boolean";
+}
+
+export function isTaskDetail(value: unknown): value is ArcTaskDetail {
+    const item = taskFields(value);
+    return item !== undefined && isString(item.body) && isString(item.statusChangedAt)
+        && (item.queuePosition === null || Number.isSafeInteger(item.queuePosition))
+        && Array.isArray(item.waitsOn) && item.waitsOn.every(isPrerequisite);
+}
+
 export function isTaskSummary(value: unknown): value is ArcTaskSummary {
     const item = taskFields(value);
     return item !== undefined && !("body" in item);
@@ -76,4 +93,109 @@ export function isEvent(value: unknown): boolean {
         && isString(item.taskId) && isString(item.topic) && isString(item.createdAt) && isAuthor(item.author)
         && payload !== undefined && isString(payload.taskId) && isString(payload.title)
         && (payload.excerpt === undefined || isString(payload.excerpt));
+}
+
+const HEALTH_STATUSES: readonly string[] = ["needs_attention", "watch", "clear"];
+
+function isArrayOf(value: unknown, valid: (item: unknown) => boolean): boolean {
+    return Array.isArray(value) && value.every(valid);
+}
+
+function isStringArray(value: unknown): boolean {
+    return isArrayOf(value, isString);
+}
+
+function isCount(value: unknown): boolean {
+    return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
+function isHealthCounts(value: unknown): value is HealthCounts {
+    const item = record(value);
+    return item !== undefined && isCount(item.open) && isArrayOf(item.byPriority, isCount)
+        && isCount(item.inProgress) && isCount(item.blocked) && isCount(item.queued);
+}
+
+function isOmitted(value: unknown): boolean {
+    const item = record(value);
+    return item !== undefined && isCount(item.openTasks) && isCount(item.finishedTasks) && isCount(item.bodies)
+        && isCount(item.shortenedBodies) && isStringArray(item.shortenedNotes) && isStringArray(item.omittedNotes);
+}
+
+function isHealthSources(value: unknown): value is HealthSources {
+    const item = record(value);
+    return item !== undefined && isCount(item.openTasks) && isCount(item.finishedTasks) && isStringArray(item.bodiesRead)
+        && isOmitted(item.omitted)
+        && isArrayOf(item.notes, note => isString(record(note)?.id) && isString(record(note)?.title))
+        && isCount(item.eventSequence) && isCount(item.dropped);
+}
+
+function isHealthWarning(value: unknown): boolean {
+    const item = record(value);
+    return item !== undefined && isString(item.key) && isString(item.kind) && (item.basis === "recorded" || item.basis === "inferred")
+        && isString(item.title) && isString(item.explanation) && isStringArray(item.taskIds) && isCount(item.moreTasks);
+}
+
+function isChain(value: unknown): value is HealthChain {
+    return isStringArray(record(value)?.tasks);
+}
+
+function isOutside(value: unknown): value is HealthOutside {
+    const item = record(value);
+    return item !== undefined && isString(item.id) && isStringArray(item.waiting);
+}
+
+function isReportedLink(value: unknown): boolean {
+    const item = record(value);
+    return item !== undefined && isString(item.task) && isString(item.waitsOn) && isString(item.quote)
+        && (item.verdict === "waits" || item.verdict === "unclear") && nullableString(item.reason);
+}
+
+function isRelated(value: unknown): boolean {
+    const item = record(value);
+    return item !== undefined && isStringArray(item.taskIds) && isString(item.reason);
+}
+
+function isSuggestion(value: unknown): boolean {
+    const item = record(value);
+    return item !== undefined && (item.taskId === null || isString(item.taskId)) && isString(item.title) && isString(item.reason);
+}
+
+function isProposedPriority(value: unknown): boolean {
+    const item = record(value);
+    return item !== undefined && isString(item.taskId) && Number.isInteger(item.priority)
+        && (item.priority as number) >= 1 && (item.priority as number) <= 5 && isString(item.reason);
+}
+
+export function isHealthReport(value: unknown): value is HealthReport {
+    const item = record(value);
+    return item !== undefined && isString(item.assessedAt) && isString(item.provider) && isString(item.model)
+        && HEALTH_STATUSES.includes(String(item.status)) && isString(item.summary) && isHealthCounts(item.counts)
+        && isArrayOf(item.warnings, isHealthWarning) && isArrayOf(item.chains, isChain)
+        && isArrayOf(item.outside, isOutside) && isArrayOf(item.possibleLinks, isReportedLink)
+        && isArrayOf(item.related, isRelated) && isArrayOf(item.suggestions, isSuggestion)
+        && isArrayOf(item.proposedPriorities, isProposedPriority) && isHealthSources(item.sources);
+}
+
+export function isHealthMark(value: unknown): value is HealthMark {
+    const item = record(value);
+    return item !== undefined && (item.kind === "warning" || item.kind === "task") && isString(item.key)
+        && nullableString(item.until) && isString(item.createdAt);
+}
+
+function isLaterTask(value: unknown): boolean {
+    const item = record(value);
+    return item !== undefined && isString(item.taskId) && isString(item.title) && nullableString(item.until)
+        && isStringArray(item.waiting) && Number.isInteger(item.moreWaiting);
+}
+
+function isTaskTitle(value: unknown): boolean {
+    const item = record(value);
+    return item !== undefined && isString(item.taskId) && isString(item.title);
+}
+
+export function isSavedHealth(value: unknown): value is SavedHealth {
+    const item = record(value);
+    return item !== undefined && (item.report === null || isHealthReport(item.report))
+        && isArrayOf(item.marks, isHealthMark) && isArrayOf(item.later, isLaterTask) && isArrayOf(item.unrated, isTaskTitle)
+        && isArrayOf(item.titles, isTaskTitle) && isStringArray(item.available);
 }

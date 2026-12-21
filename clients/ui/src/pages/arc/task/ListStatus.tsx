@@ -23,7 +23,7 @@ function singularLabel(label: string): string {
 export function ListStatus<T>({ label, countLabels, empty, state, list }: ListStatusProps<T>) {
     const desktop = useArcDesktop();
     if (state.status === "unknown" || state.status === "loading") {
-        return <p className="arc-meta" role="status">Loading {label.toLowerCase()}.</p>;
+        return <p className="arc-meta" role="status" data-loading="">Loading {label.toLowerCase()}.</p>;
     }
     if (state.status === "failed") {
         return (

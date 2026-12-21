@@ -91,6 +91,8 @@ test("@core arc dependencies, filters and counts use the host socket", async () 
         expect((await run("filter", "show", id)).code).toBe(1);
 
         expect(JSON.parse((await run("task", "count", "--group-by", "status")).out).groups.length).toBeGreaterThan(0);
+        expect(JSON.parse((await run("task", "count", "--group-by", "priority")).out).groups.length).toBeGreaterThan(0);
+        expect((await run("todo", "count", "--group-by", "priority")).code).toBe(1);
         expect((await run("todo", "new", "Maps")).code).toBe(0);
         expect(JSON.parse((await run("todo", "count", "--group-by", "place")).out).groups.length).toBeGreaterThan(0);
         expect(JSON.parse((await run("project", "progress", "Voyage")).out)[0]).toMatchObject({ total: 2, done: 1 });

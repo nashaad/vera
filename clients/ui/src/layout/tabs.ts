@@ -1,4 +1,4 @@
-import { CONTENT_AREAS, type ContentPaneState, type LayoutState, type PaneTab } from "./model.ts";
+import { CONTENT_AREAS, type ContentAreaId, type ContentPaneState, type LayoutState, MAX_TABS, type PaneTab } from "./model.ts";
 
 const TAB_ID = /^tab\.(\d+)$/;
 
@@ -42,4 +42,18 @@ export function dropTabs(state: LayoutState, doomed: (tab: PaneTab) => boolean):
     if (!changed) return state;
     const ids = new Set(CONTENT_AREAS.flatMap((area) => panes[area].tabs.map((tab) => tab.id)));
     return { ...state, panes, recentTabs: state.recentTabs.filter((id) => ids.has(id)) };
+}
+
+// Selects a tab in its pane and moves it to the front of the recent list. A right pane is shown while it is selected.
+export function markActive(state: LayoutState, area: ContentAreaId, tabId: string): LayoutState {
+    const pane = state.panes[area];
+    if ((area !== "rightPane" || state.locations.rightPane.visible) && pane.active === tabId && state.recentTabs[0] === tabId) return state;
+    return {
+        ...state,
+        panes: { ...state.panes, [area]: { ...pane, active: tabId } },
+        recentTabs: [tabId, ...state.recentTabs.filter((id) => id !== tabId)].slice(0, MAX_TABS * 2),
+        locations: area === "rightPane"
+            ? { ...state.locations, rightPane: { ...state.locations.rightPane, visible: true } }
+            : state.locations,
+    };
 }

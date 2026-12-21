@@ -36,3 +36,18 @@ export async function readAnnexUrlThroughHost(
         connection.close();
     }
 }
+
+// The annex only answers requests that name a loopback host, so only those are framed.
+const ANNEX_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost"]);
+
+// The base URL with a trailing slash, or undefined for anything but plain http on a loopback host.
+export function annexBase(value: string): string | undefined {
+    let parsed: URL;
+    try {
+        parsed = new URL(value);
+    } catch {
+        return undefined;
+    }
+    if (parsed.protocol !== "http:" || !ANNEX_HOSTS.has(parsed.hostname) || parsed.port === "") return undefined;
+    return `${parsed.origin}/`;
+}

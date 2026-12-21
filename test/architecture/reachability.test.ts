@@ -5,7 +5,6 @@ import { dirname, join, resolve } from "node:path";
 import { checkReachability } from "./reachability-helper.ts";
 
 const allowlist: Record<string, string> = {
-    "packages/arc/src/value-validation.ts": "Imported directly by the host and desktop clients.",
 };
 
 test("@core extension and package sources are reachable", () => {

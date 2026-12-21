@@ -74,6 +74,8 @@ import {
 import { sessionScratchRoot } from "../session-scratch.ts";
 import { defaultReviewLogPath } from "../engine/review-log.ts";
 import { createRequestOptionsSnapshotAdapter } from "../providers/routing.ts";
+import { createArcAssessor, type AssessorModel } from "./arc-assessor.ts";
+import { routedOneshot } from "./agent-registry/helpers.ts";
 import { thisProcessBuildId } from "../release/stamp.ts";
 import { defaultModelFailureLedgerPath } from "../store/model-failures.ts";
 import { fileReadStamp } from "../store/read-cache.ts";
@@ -1365,6 +1367,16 @@ async function startHostRuntime(
     };
     const sessionHost = await startSessionHost(sessionOptions);
     const { registry, extensions, createAdapter } = sessionHost;
+    const arcAssessor = createArcAssessor({
+        defaultModel: () => assessorModelOf(currentConfig(), (provider, model) =>
+            effectiveCatalog(provider, { cacheDir: cacheDirectory, modelPricesPath: modelPricesCachePath(home) })
+                .models.find((row) => row.id === model)),
+        call: ({ provider, model, reasoningEffort, systemPrompt, evidence }, signal) => routedOneshot(
+            createRequestOptionsSnapshotAdapter((selected) => createAdapter(selected), provider, currentConfig()),
+            { provider, model, reasoningEffort, systemPrompt, messages: [{ role: "user", content: evidence }] },
+            signal,
+        ),
+    });
     // The process-worker transport installs its own announcement; here a config
     // change has to reach live turn workers directly.
     let applyingConfigChange = false;
@@ -1932,7 +1944,7 @@ async function startHostRuntime(
                 storageCleanup: (area, maxAgeDays) =>
                     runStorageCleanup(area, maxAgeDays, storageCleanupOptions()),
                 capabilities: [...HOST_CAPABILITIES, HOST_CAPABILITY_ARC],
-                ...(arcOwner === undefined ? {} : { arcOwner }),
+                ...(arcOwner === undefined ? {} : { arcOwner, arcAssessor }),
                 socketPath,
                 home,
                 lockPath,
@@ -2378,6 +2390,19 @@ async function startHostRuntime(
             : {}),
         buildId,
         close: closeHost,
+    };
+}
+
+function assessorModelOf(
+    config: VeraConfig,
+    catalogRow: (provider: string, model: string) => { readonly context_window?: number } | undefined,
+): AssessorModel | null {
+    if (config.model === "") return null;
+    return {
+        provider: config.provider,
+        model: config.model,
+        reasoningEffort: config.reasoning_effort,
+        contextWindow: catalogRow(config.provider, config.model)?.context_window ?? null,
     };
 }
 

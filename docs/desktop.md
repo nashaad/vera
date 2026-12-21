@@ -322,12 +322,15 @@ window.
 
 The sidebar's top rows are the page rows: New Chat, Search, Work and Plugins.
 New Chat is always there; the others show when their part of the window is shown.
-A page an extension gives a pane adds a row under these. The Arc section follows
-when Arc is shown and holds Tasks, Todos, Arc projects and saved task filters. Select
-its heading to collapse or expand those rows without leaving the current page.
-The section starts expanded, and the desktop remembers the choice per home. If
-a saved filter is created while the section is collapsed and focus is still in
-the save form, the section expands and the new filter receives focus.
+A page an extension gives a pane adds a row under these. The Arc row follows
+when Arc is shown, with the saved task filters under it. Select Arc to open its
+page, which holds Home, Tasks, Projects, Queue, Later and Todos as tabs. From
+another page it goes back to the Arc tab used last. The window tab is named for the tab shown: Arc on
+Home, Queue on Queue and Later on Later. The arrow beside Arc hides or
+shows the saved filters without leaving the current page. They start shown, and
+the desktop remembers the choice per home. If a saved filter is created while
+they are hidden and focus is still in the save form, they are shown and the new
+filter receives focus.
 The row of the current page is filled. Work shows a count of sessions waiting on
 you. Tour, Devices, Feedback and Settings open from the buttons in the
 sidebar's footer, where Tour and Devices show only when their parts are on. Help

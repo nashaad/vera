@@ -1,6 +1,7 @@
 import { browserSlots } from "../browser/slots.ts";
 import { chatTabs, type ChatSeed } from "../chat/store.ts";
 import { CONTENT_AREAS, MAX_TABS, type ContentAreaId, type PaneTab } from "../layout/model.ts";
+import { isPreviewTab } from "../layout/preview.ts";
 import { pageTabs } from "../pagepane/store.ts";
 import { currentRoute } from "../pages/routes.ts";
 import type { WorkbenchState } from "./state.ts";
@@ -23,6 +24,7 @@ export class ClosedTabs {
             const pane = before.layout.panes[area];
             pane.tabs.forEach((tab, index) => {
                 if (remaining.has(tab.id)) return;
+                if (isPreviewTab(before.layout, tab.id)) return;
                 const entry = chatTabs.get(tab.id);
                 // Closing a side chat deletes it, so there is nothing to reopen.
                 if (entry?.kind === "sidekick" || tab.session?.kind === "sidekick") return;
