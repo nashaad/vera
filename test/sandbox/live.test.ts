@@ -917,6 +917,41 @@ test("@core a disposed sandbox leaves no log stream child of this process", asyn
     expect(monitorChildren()).toEqual([]);
 });
 
+test("@core a failed sandbox reset leaves no log stream child of this process", async () => {
+    if (!mac) return;
+    const workspace = directory("vera-sandbox-live-");
+    let network: "open" | "allowlist" = "open";
+    const sandbox = new SandboxManager({
+        config: () => ({ enabled: true, network, allowed_domains: [] }),
+        permissionRules: () => [],
+        log: () => {},
+        resetRuntime: async () => {
+            throw new Error("reset failed");
+        },
+    });
+    const prepare = (toolCallId: string) => sandbox.prepare({
+        command: "true",
+        cwd: workspace,
+        env: {},
+        workspace,
+        sessionId: "live",
+        toolCallId,
+    });
+
+    const first = (await prepare("call-1")).prepared!;
+    expect(monitorChildren()).toHaveLength(1);
+    sandbox.commandEnded(first);
+
+    network = "allowlist";
+    const second = await prepare("call-2");
+    expect(second.notice).toContain("reset failed");
+    expect(monitorChildren()).toEqual([]);
+
+    expect(Srt.getProxyPort()).toBeDefined();
+    await sandbox.dispose();
+    expect(Srt.getProxyPort()).toBeUndefined();
+});
+
 test("@core shell commands cannot write the project's Vera config or rules", async () => {
     if (!mac) return;
     const workspace = directory("vera-sandbox-project-");

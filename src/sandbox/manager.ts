@@ -142,6 +142,8 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
     // The network mode the runtime was started in. srt fixes its filter at
     // start, so a command in the other mode cannot be served by it.
     private domainListsStarted: boolean | undefined;
+    // srt was started, so it needs a teardown even if it has since failed.
+    private runtimeStarted = false;
     // Sandboxed commands prepared (or being prepared) and not yet ended.
     private inFlight = 0;
     private idleWaiters: Array<() => void> = [];
@@ -494,6 +496,7 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         try {
             await (this.options.resetRuntime ?? (() => Srt.reset()))();
         } catch (error) {
+            await stopStrayMonitors();
             this.goUnavailable({
                 ok: false,
                 reason: messageOf(error),
@@ -770,7 +773,7 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         const idleWaiters = this.idleWaiters;
         this.idleWaiters = [];
         for (const wakeWaiter of idleWaiters) wakeWaiter();
-        if (this.state === "ready" || this.state === "starting") {
+        if (this.runtimeStarted) {
             await Promise.allSettled([Srt.reset(), stopStrayMonitors()]);
         }
         this.state = "idle";
@@ -894,6 +897,7 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         }
         this.state = "starting";
         this.domainListsStarted = config.network === "allowlist";
+        this.runtimeStarted = true;
         this.starting = (async () => {
             try {
                 await Srt.initialize(
