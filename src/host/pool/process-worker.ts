@@ -1,6 +1,9 @@
 import type { StartResidentHostOptions } from "../runtime.ts";
 import { inProcessWorkerSocket, type InProcessWorker, type InProcessWorkerOptions } from "./in-process.ts";
 import { ControlReservations } from "./reservations.ts";
+import type { HostLog } from "../host-log.ts";
+import type { ProcessObservation } from "../../store/process-observations.ts";
+import { observationFailureEntry, type ProcessObservationCoordinator } from "../process-observations.ts";
 import { remoteSessionEndpoint } from "./remote-endpoint.ts";
 import { serveRoutedMethod } from "./remote-routing.ts";
 import { prepareRoutedHost, projectReportCarried } from "./routing.ts";
@@ -47,6 +50,21 @@ export interface ProcessWorkerOptions extends InProcessWorkerOptions {
 
 interface ProcessRecoverySession extends WorkerRecoverySession {
     processWake?: boolean;
+}
+
+const LOST_WORKER_CLEANUP_ATTEMPTS = 3;
+
+interface ObservationRecoveryFailure {
+    readonly observation?: ProcessObservation;
+    readonly error: unknown;
+}
+
+interface LostExecutorObservations {
+    readonly slot: string;
+    readonly executor: string;
+    readonly coordinator: Pick<ProcessObservationCoordinator, "interruptExecutor">;
+    readonly onDelivered: (ownerId: string) => void;
+    readonly log: HostLog;
 }
 
 interface WorkerSlot {
@@ -111,6 +129,28 @@ export function processWorkerStartOptions(
 
 function workerExecutor(id: string, worker: Pick<SessionWorkerSupervisor, "pid" | "startedAt">): string {
     return `worker:${id}:${worker.pid}:${worker.startedAt}`;
+}
+
+export function observationInterruptStage(options: LostExecutorObservations): () => Promise<void> {
+    let attempt = 0;
+    return async () => {
+        attempt += 1;
+        const failures: ObservationRecoveryFailure[] = [];
+        try {
+            const result = await options.coordinator.interruptExecutor(options.executor, options.onDelivered, (observation, error) => {
+                failures.push({ observation, error });
+            });
+            if (result.failed === 0) return;
+        } catch (error) {
+            failures.push({ error });
+        }
+        if (attempt < LOST_WORKER_CLEANUP_ATTEMPTS) {
+            throw new Error(`Process observation recovery failed for ${failures.length} item(s).`);
+        }
+        for (const failure of failures) {
+            options.log({ ...observationFailureEntry(failure.observation, failure.error), slot: options.slot });
+        }
+    };
 }
 
 export async function retryWorkerRecoveryStage(options: {
@@ -637,6 +677,15 @@ export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies
             }
         }
     };
+    const wakeObservationOwner = (slot: WorkerSlot, ownerId: string): void => {
+        const existing = slot.recoverySessions.find((session) => session.id === ownerId);
+        if (existing !== undefined) {
+            existing.processWake = true;
+            return;
+        }
+        const path = routed.router.knownPath(ownerId);
+        if (path !== undefined) slot.recoverySessions = [...slot.recoverySessions, { id: ownerId, path, processWake: true }];
+    };
     const slotLost = (slot: WorkerSlot, generation: number, reason: string): void => {
         if (closing || slot.generation !== generation || slot.closed) return;
         const wasReady = slot.ready;
@@ -676,20 +725,12 @@ export function prepareProcessWorker(options: ProcessWorkerOptions, dependencies
             slot.broker.close();
             routed.router.workerExited(slot.id);
             if (supervisor !== undefined && options.host.processObservations !== undefined) {
-                await retrySlotStage(slot, "observations", async () => {
-                const result = await options.host.processObservations!.interruptExecutor(workerExecutor(slot.id, supervisor), (ownerId) => {
-                    const existing = slot.recoverySessions.find((session) => session.id === ownerId);
-                    if (existing !== undefined) {
-                        existing.processWake = true;
-                        return;
-                    }
-                    const path = routed.router.knownPath(ownerId);
-                    if (path !== undefined) slot.recoverySessions = [...slot.recoverySessions, { id: ownerId, path, processWake: true }];
-                });
-                if (result.failed > 0) {
-                    throw new Error(`Process observation recovery failed for ${result.failed} item(s).`);
-                }
-                });
+                await retrySlotStage(slot, "observations", observationInterruptStage({
+                    slot: slot.id, executor: workerExecutor(slot.id, supervisor),
+                    coordinator: options.host.processObservations,
+                    onDelivered: (ownerId) => wakeObservationOwner(slot, ownerId),
+                    log: options.sessionOptions.hostLog,
+                }));
             }
             slot.exited.resolve();
             notifyChanges();

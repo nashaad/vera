@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { ExtensionRegistry } from "../extensions/registry.ts";
+import { hostErrorFields } from "./host-log.ts";
 import { formatProcessCleanupWarning } from "../process-cleanup-warning.ts";
 import type { Inbox, InboxEntry } from "../store/inbox.ts";
 import {
@@ -19,6 +20,22 @@ const PRODUCER = "vera.process-observation";
 const PAGE_SIZE = 50;
 
 type TerminalOutcome = "settled" | "interrupted";
+export type ObservationFailureHandler = (observation: ProcessObservation, error: unknown) => void;
+
+export function observationFailureEntry(
+    observation: ProcessObservation | undefined,
+    error: unknown,
+): Record<string, unknown> & { readonly type: "process_observation_recovery_failed" } {
+    return {
+        type: "process_observation_recovery_failed",
+        ...(observation === undefined ? {} : {
+            process_id: observation.processId,
+            session_id: observation.ownerId,
+            pid: observation.pid,
+        }),
+        ...hostErrorFields(error),
+    };
+}
 
 interface ObservationProof {
     readonly executor: string;
@@ -120,7 +137,11 @@ export class ProcessObservationCoordinator {
         await this.deliver(interrupted);
     }
 
-    async interruptExecutor(executor: string, onDelivered?: (ownerId: string) => void): Promise<ObservationReplayResult> {
+    async interruptExecutor(
+        executor: string,
+        onDelivered?: (ownerId: string) => void,
+        onFailure?: ObservationFailureHandler,
+    ): Promise<ObservationReplayResult> {
         const result = { delivered: 0, deferred: 0, failed: 0 };
         let after = "";
         while (true) {
@@ -135,15 +156,16 @@ export class ProcessObservationCoordinator {
                         result.delivered += 1;
                         onDelivered?.(interrupted.ownerId);
                     } else result.deferred += 1;
-                } catch {
+                } catch (error) {
                     result.failed += 1;
+                    onFailure?.(running, error);
                 }
             }
         }
     }
 
     /** Reconcile old executors without mistaking an adopted or unverifiable worker for a dead one. */
-    async recover(localExecutor: string): Promise<ObservationReplayResult> {
+    async recover(localExecutor: string, onFailure?: ObservationFailureHandler): Promise<ObservationReplayResult> {
         const result = { delivered: 0, deferred: 0, failed: 0 };
         let after = "";
         while (true) {
@@ -165,19 +187,20 @@ export class ProcessObservationCoordinator {
                     );
                     if (await this.deliver(interrupted)) result.delivered += 1;
                     else result.deferred += 1;
-                } catch {
+                } catch (error) {
                     result.failed += 1;
+                    onFailure?.(running, error);
                 }
             }
         }
-        const replay = await this.replayPending();
+        const replay = await this.replayPending(onFailure);
         result.delivered += replay.delivered;
         result.deferred += replay.deferred;
         result.failed += replay.failed;
         return result;
     }
 
-    async replayPending(): Promise<ObservationReplayResult> {
+    async replayPending(onFailure?: ObservationFailureHandler): Promise<ObservationReplayResult> {
         const result = { delivered: 0, deferred: 0, failed: 0 };
         let after = "";
         while (true) {
@@ -188,8 +211,9 @@ export class ProcessObservationCoordinator {
                 try {
                     if (await this.deliver(observation)) result.delivered += 1;
                     else result.deferred += 1;
-                } catch {
+                } catch (error) {
                     result.failed += 1;
+                    onFailure?.(observation, error);
                 }
             }
         }

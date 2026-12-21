@@ -88,7 +88,8 @@ import {
     HOST_CAPABILITIES,
     HOST_CAPABILITY_ARC,
 } from "./capabilities.ts";
-import { createAsyncHostLogger, createHostLogger, defaultHostLogPath, type HostLog, type HostLogEntry } from "./host-log.ts";
+import { createAsyncHostLogger, createHostLogger, defaultHostLogPath, hostErrorFields, type HostLog, type HostLogEntry } from "./host-log.ts";
+import { observationFailureEntry, type ProcessObservationCoordinator } from "./process-observations.ts";
 import {
     CATALOG_SCAN_MIN_FIRST_DELAY_MS,
     startCatalogRefreshTimer,
@@ -2227,10 +2228,7 @@ async function startHostRuntime(
             }),
         );
         if (sessionHost.processObservations !== undefined && sessionHost.observationExecutorId !== undefined) {
-            const recovery = await sessionHost.processObservations.recover(sessionHost.observationExecutorId);
-            if (recovery.failed > 0) {
-                throw new Error(`Process observation recovery failed for ${recovery.failed} item(s); they remain recorded for retry on host restart.`);
-            }
+            await recoverProcessObservations(sessionHost.processObservations, sessionHost.observationExecutorId, hostLog);
         }
         if (workerSocket !== undefined) {
             await timed("scheduler", () => scheduler!.start());
@@ -2386,13 +2384,18 @@ function scoped(repoRoot?: string): { readonly repoRoot?: string } {
     return repoRoot === undefined ? {} : { repoRoot };
 }
 
-function hostErrorFields(error: unknown): Record<string, unknown> {
-    const code = (error as NodeJS.ErrnoException)?.code;
-    return {
-        error_name: error instanceof Error ? error.name : typeof error,
-        message: error instanceof Error ? error.message : String(error),
-        ...(typeof code === "string" ? { code } : {}),
-    };
+async function recoverProcessObservations(
+    processObservations: ProcessObservationCoordinator,
+    localExecutor: string,
+    hostLog: HostLog,
+): Promise<void> {
+    try {
+        await processObservations.recover(localExecutor, (observation, error) => {
+            hostLog(observationFailureEntry(observation, error));
+        });
+    } catch (error) {
+        hostLog(observationFailureEntry(undefined, error));
+    }
 }
 
 function refusedPoolWrite(
