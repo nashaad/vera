@@ -24,10 +24,9 @@ export function SuggestedSection({ report, later, available, openTask, writes, o
                 ? <p className="arc-home-muted">{emptyText(report.suggestions.length > 0)}</p>
                 : <SuggestionPanel suggestion={current} openTask={openTask} disabled={writes.busy}
                     onNext={suggestions.length > 1 ? () => setIndex((index + 1) % suggestions.length) : null}
-                    onQueue={(taskId) => leaving(suggestionKey(current), writes.addToQueue("suggested", taskId))}
-                    onNotNow={(taskId, until) => leaving(suggestionKey(current), writes.setMark("suggested", "task", taskId, until))}
+                    onNotNow={(taskId, until) => leaving(suggestionKey(current), writes.setMark("suggested", "task", [taskId], until))}
                     onDraft={onNewTask === undefined ? null : () => onNewTask(current.title)} />}
-            <WriteNotice section="suggested" writes={writes} />
+            <WriteNotice place="suggested" writes={writes} />
         </div>
     );
 }
@@ -37,7 +36,7 @@ function suggestionKey(suggestion: HealthSuggestion): string {
 }
 
 function emptyText(hadSuggestions: boolean): string {
-    return hadSuggestions ? "All available tasks are queued, in progress, waiting or set aside." : "Nothing suggested.";
+    return hadSuggestions ? "All suggested tasks are in progress, finished, queued or set aside." : "Nothing suggested.";
 }
 
 interface SuggestionPanelProps {
@@ -46,7 +45,6 @@ interface SuggestionPanelProps {
     readonly onNext: (() => void) | null;
     readonly onDraft: (() => void) | null;
     openTask(id: string): void;
-    onQueue(taskId: string): void;
     onNotNow(taskId: string, until: string | null): void;
 }
 
@@ -62,7 +60,7 @@ function SuggestionPanel(props: SuggestionPanelProps) {
                 {suggestion.taskId === null
                     ? <NeedActions disabled={props.disabled} onDraft={props.onDraft} />
                     : <TaskActions key={suggestion.taskId} taskId={suggestion.taskId} title={suggestion.title}
-                        disabled={props.disabled} onQueue={props.onQueue} onNotNow={props.onNotNow} />}
+                        disabled={props.disabled} openTask={props.openTask} onNotNow={props.onNotNow} />}
                 {onNext === null ? null : <button type="button" className="arc-home-link" onClick={onNext}>
                     <RefreshIcon />
                     Suggest next
@@ -72,7 +70,6 @@ function SuggestionPanel(props: SuggestionPanelProps) {
     );
 }
 
-// After a suggestion leaves, focus goes to the next title and not to "Add to queue", so a second Enter queues nothing.
 function SuggestedTask({ taskId, title, openTask }: { readonly taskId: string; readonly title: string; openTask(id: string): void }) {
     return (
         <div className="arc-home-panel-top">
@@ -90,16 +87,21 @@ function NeedActions({ disabled, onDraft }: { readonly disabled: boolean; readon
     );
 }
 
-function TaskActions({ taskId, title, disabled, onQueue, onNotNow }: Pick<SuggestionPanelProps, "disabled" | "onQueue" | "onNotNow"> & {
+interface TaskActionsProps {
     readonly taskId: string;
     readonly title: string;
-}) {
+    readonly disabled: boolean;
+    openTask(id: string): void;
+    onNotNow(taskId: string, until: string | null): void;
+}
+
+function TaskActions({ taskId, title, disabled, openTask, onNotNow }: TaskActionsProps) {
     const [snoozing, setSnoozing] = useState(false);
     return (
         <div className="arc-home-panel-actions">
-            <button type="button" className="solid-btn" disabled={disabled} onClick={() => onQueue(taskId)}>Add to queue</button>
+            <button type="button" className="arc-home-outline-btn" disabled={disabled} onClick={() => openTask(taskId)}>Open task</button>
             <button type="button" className="arc-home-outline-btn" disabled={disabled} onClick={() => setSnoozing(true)}>Not now</button>
-            {snoozing && <SnoozeDialog kind="task" title={title} disabled={disabled}
+            {snoozing && <SnoozeDialog title={title} disabled={disabled}
                 cancel={() => setSnoozing(false)}
                 pick={(until) => { setSnoozing(false); onNotNow(taskId, until); }} />}
         </div>

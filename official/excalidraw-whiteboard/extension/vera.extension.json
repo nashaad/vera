@@ -1,0 +1,21 @@
+{
+    "id": "excalidraw-whiteboard",
+    "name": "Vera Excalidraw Whiteboard",
+    "version": "0.1.0",
+    "sdk": "1",
+    "entrypoint": "extension.ts",
+    "capabilities": ["tools.register"],
+    "unreviewed_tools": ["whiteboard_read", "whiteboard_create", "whiteboard_edit"],
+    "contributes": {
+        "pages": [
+            {
+                "id": "whiteboard",
+                "label": "Excalidraw Whiteboard",
+                "server": "page-server.ts",
+                "browser": "page.ts",
+                "pane": true,
+                "preferred_area": "center"
+            }
+        ]
+    }
+}

@@ -17,15 +17,28 @@ import {
     factoryHomePath,
     liftCloneHome,
     quarantineUnknownHomeEntries,
-    resolveLinkedWorktreeRoot,
     scrubWindowsForeignHostIdentity,
     stopOtherBuildHost,
 } from "./dev-tui.ts";
+import { selectDevWorktree, type DevWorktreeSelection } from "./dev-worktree.ts";
 
-const args = process.argv.slice(2);
+let selection: DevWorktreeSelection;
+try {
+    selection = selectDevWorktree(process.argv.slice(2), process.cwd(), "dev:desktop");
+} catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+}
+if (selection.named) {
+    const launched = spawnSync(process.execPath, [join(selection.root, "scripts", "dev-desktop.ts"), ...selection.args], {
+        cwd: selection.root,
+        stdio: "inherit",
+    });
+    process.exit(launched.status ?? 1);
+}
+const { root, args } = selection;
 const homeOnly = args.includes("--home-only");
 const skipBuild = args.includes("--no-build");
-const root = resolveLinkedWorktreeRoot(process.cwd());
 const sourceHome = factoryHomePath(root);
 const home = candidateHomePath(root);
 const buildId = candidateBuildId(root);

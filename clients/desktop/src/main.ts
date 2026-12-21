@@ -77,6 +77,7 @@ import { UPDATE_TASK_FILE, UPDATE_TASK_SERVICE, parseUpdateTaskReply, type Updat
 import { UPDATE_CHECK_TASK_TIMEOUT_MS, UPDATE_RUN_TASK_TIMEOUT_MS, UpdateService } from "./updates.ts";
 import { registerUpdateHandlers } from "./updates-ipc.ts";
 import { resolveUpdateCommand } from "./vera-command.ts";
+import { RESET_STEPS_DIALOG } from "./reset.ts";
 import { migrateSavedThemes } from "./extensions/migrate.ts";
 import { extensionsDirectory, extensionStatePath, includedExtensionsDirectory } from "./extensions/paths.ts";
 import { ExtensionService } from "./extensions/service.ts";
@@ -371,7 +372,15 @@ function followBrowserFind(contents: WebContents | undefined): void {
     browserFind.setTarget(contents);
 }
 
+function showResetSteps(): void {
+    void dialog.showMessageBox({ ...RESET_STEPS_DIALOG, buttons: [...RESET_STEPS_DIALOG.buttons] });
+}
+
 function sendCommand(id: string, source?: WebContents, forceWindow = false): void {
+    if (id === "vera.reset") {
+        showResetSteps();
+        return;
+    }
     if (id === FILES_SAVE_COMMAND) {
         const focused = source ?? webContents.getFocusedWebContents();
         if (filesEditorFocused && focused === window?.webContents) sendEvent({ type: "command", id });

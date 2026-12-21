@@ -54,8 +54,6 @@ export interface TaskScope {
 
 export interface ArcHomeRoute {
     readonly kind: "arcHome";
-    // "later" shows the Later list in place of the home dashboard.
-    readonly view?: "later";
 }
 
 export interface ArcTasksRoute {
@@ -163,7 +161,6 @@ export function sameTask(left: string, right: string): boolean {
 
 export function sameRoute(left: Route, right: Route): boolean {
     if (left.kind === "arcProjects") return right.kind === "arcProjects" && left.project === right.project && left.epic === right.epic;
-    if (left.kind === "arcHome") return right.kind === "arcHome" && left.view === right.view;
     if (left.kind === "arcTasks") return right.kind === "arcTasks" && left.recent === right.recent && left.savedFilterId === right.savedFilterId && left.queue === right.queue
         && JSON.stringify(left.criteria) === JSON.stringify(right.criteria) && left.scope?.project === right.scope?.project && left.scope?.epic === right.scope?.epic;
     if (left.kind === "arcTask") return right.kind === "arcTask" && sameTask(left.taskId, right.taskId);
@@ -229,6 +226,5 @@ export function routeTitle(route: Route, liveSession?: { readonly agentId: strin
     if (route.kind === "workspace") return folderName(route.folder);
     if (route.kind === "extension") return route.title;
     if (route.kind === "arcTasks" && route.queue === true) return "Queue";
-    if (route.kind === "arcHome" && route.view === "later") return "Later";
     return PAGE_TITLES[route.kind];
 }

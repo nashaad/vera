@@ -1,4 +1,4 @@
-// Opens one of Arc's tabs from the sidebar: Home, Tasks, Projects, Queue, Later or Todos.
+// Opens one of Arc's tabs from the sidebar: Home, Tasks, Projects, Queue or Todos.
 export async function openArcTab(page, name) {
     await page.locator('button.nav-row[data-page="arc"]').click();
     const tab = page.locator('nav[aria-label="Arc"]:visible').getByRole("button", { name, exact: true });

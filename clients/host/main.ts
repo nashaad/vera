@@ -23,6 +23,7 @@ import { selectedVeraHome, VERA_HOME_ENV } from "../../src/profile-paths.ts";
 import { installLiveProcess } from "../../src/live-process.ts";
 import { waitForCheckoutRemoval } from "./checkout-watch.ts";
 import { installHostCrashGuard } from "./crash-guard.ts";
+import { claimParent } from "./parent-owned.ts";
 import { waitForSocketLoss } from "./socket-watch.ts";
 import { installStartupSignalLogging, runResidentHostProcess } from "./process-lifecycle.ts";
 import { runPendingHandoff } from "../../src/release/handoff.ts";
@@ -79,6 +80,12 @@ export async function runHostEntrypoint(): Promise<void> {
 }
 
 async function startHostEntrypoint(setStopLog: (log: HostLog, removeSignals: () => void) => void): Promise<void> {
+    let parent: ReturnType<typeof claimParent>;
+    try {
+        parent = claimParent();
+    } catch (error) {
+        failStartup(error);
+    }
     const blocker = hostHomeProblem() ?? hostSocketPathProblem();
     if (blocker !== undefined) failStartup(blocker);
     let config;
@@ -162,6 +169,7 @@ async function startHostEntrypoint(setStopLog: (log: HostLog, removeSignals: () 
             ? undefined
             : () => waitForCheckoutRemoval(developmentSource),
         waitForSocketLoss: () => waitForSocketLoss(host.server.socketPath),
+        ...(parent === undefined ? {} : { waitForParentClose: () => parent }),
         afterClose: runPendingHandoff,
         ...(pool ? { poolWorkerPids: () => host.workerStopPids?.() ?? [] } : {}),
     });

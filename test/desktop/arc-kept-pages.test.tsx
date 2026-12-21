@@ -154,18 +154,21 @@ test("@core a priority-filtered list does not leak its priority filter into plai
     expect(ctx.shownPage().textContent).not.toContain("Priority · P1");
 });
 
-test("@core Home and Later share one mounted Home page and show the right view", async () => {
+test("@core Home keeps the hidden line open after a visit to Tasks and back, on one mounted Home page", async () => {
     const ctx = await setup();
+    const task = ctx.store.createTask({ title: "Hold the anchor" });
+    ctx.store.setHealthMark({ kind: "task", key: task.shortId, until: null });
     await ctx.render({ kind: "arcHome" });
-    const showsLater = () => ctx.shownPage().querySelector(".arc-home-later") !== null;
-    expect(ctx.container.querySelectorAll(".arc-frame-view").length).toBe(1);
-    expect(showsLater()).toBe(false);
-    await ctx.press(ctx.tab("Later"));
-    expect(ctx.container.querySelectorAll(".arc-frame-view").length).toBe(1);
-    expect(showsLater()).toBe(true);
+    const toggle = () => ctx.shownPage().querySelector<HTMLButtonElement>(".arc-home-hidden-toggle");
+    expect(toggle()?.textContent).toBe("1 hidden");
+    await ctx.press(toggle()!);
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
+    expect(ctx.container.querySelectorAll(".arc-home-page").length).toBe(1);
+    await ctx.press(ctx.tab("Tasks"));
+    expect(ctx.container.querySelectorAll(".arc-home-page").length).toBe(1);
     await ctx.press(ctx.tab("Home"));
-    expect(ctx.container.querySelectorAll(".arc-frame-view").length).toBe(1);
-    expect(showsLater()).toBe(false);
+    expect(ctx.container.querySelectorAll(".arc-home-page").length).toBe(1);
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
 });
 
 test("@core creating and closing a task refreshes the list on screen", async () => {

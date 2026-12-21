@@ -1,5 +1,5 @@
 import { ArcStoreError } from "./errors.ts";
-import type { HealthMark, HealthMarkInput, HealthReport, LaterTask, SavedHealth, TaskTitle, UnratedTask } from "./health/report-types.ts";
+import type { HealthMark, HealthMarkInput, HealthReport, LaterTask, NamedTask, NamedTaskState, SavedHealth, UnratedTask } from "./health/report-types.ts";
 import { localNumber } from "./ids.ts";
 import type { Context } from "./internal.ts";
 import { timestamp } from "./internal.ts";
@@ -55,9 +55,12 @@ function liveMarks(context: Context, at: string): HealthMark[] {
     ).all(at).map(markFromRow);
 }
 
+// A report saved in an older shape reads as none, so Home asks for a new assessment.
 function savedReport(context: Context): HealthReport | null {
     const row = context.db.query<ReportRow, []>("SELECT report_json FROM health_report WHERE id = 1").get();
-    return row ? JSON.parse(row.report_json) as HealthReport : null;
+    if (!row) return null;
+    const report: unknown = JSON.parse(row.report_json);
+    return isHealthReport(report) ? report : null;
 }
 
 function isOpenTask(row: TaskRow): boolean {
@@ -167,20 +170,29 @@ function proposedUnrated(context: Context, report: HealthReport | null): Unrated
 // The tasks a report names, in the order the report lists them.
 function reportTaskIds(report: HealthReport): string[] {
     const ids = [
-        ...report.chains.flatMap(chain => chain.tasks),
+        ...report.warnings.flatMap(warning => warning.taskIds),
+        ...report.chains.flatMap(chain => [...chain.tasks, ...chain.others]),
         ...report.possibleLinks.flatMap(link => [link.task, link.waitsOn]),
         ...report.related.flatMap(item => item.taskIds),
     ];
     return [...new Set(ids)];
 }
 
-function taskTitles(context: Context, report: HealthReport | null): TaskTitle[] {
+// Done wins over archived, so a finished task that was archived still reads as done.
+function namedTaskState(row: TaskRow): NamedTaskState {
+    if (row.status === "done") return "done";
+    if (row.archived_at !== null || row.status === "failed") return "dropped";
+    if (row.status === "in_progress" || row.status === "review") return "started";
+    return "open";
+}
+
+function namedTasks(context: Context, report: HealthReport | null): NamedTask[] {
     if (!report) return [];
     const taskIds = reportTaskIds(report);
     const rows = taskRowsByNumber(context, numbersOf(context, taskIds));
     return taskIds.flatMap(taskId => {
         const row = rowFor(context, rows, taskId);
-        return row ? [{ taskId, title: row.title }] : [];
+        return row ? [{ taskId, title: row.title, state: namedTaskState(row) }] : [];
     });
 }
 
@@ -203,7 +215,7 @@ export function getHealth(context: Context): SavedHealth {
         marks,
         later: laterTasks(context, marks, at),
         unrated: unratedTasks(context, report),
-        titles: taskTitles(context, report),
+        tasks: namedTasks(context, report),
         available: availableSuggestions(context, report),
     };
 }

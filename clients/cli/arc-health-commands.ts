@@ -73,8 +73,8 @@ async function restore(args: readonly string[], context: HealthCommandContext): 
     context.output.write("Restored.\n");
 }
 
-function savedJson(report: HealthReport | null, saved: Pick<SavedHealth, "marks" | "later" | "unrated" | "titles" | "available">): object {
-    return { report, marks: saved.marks, later: saved.later, unrated: saved.unrated, titles: saved.titles, available: saved.available };
+function savedJson(report: HealthReport | null, saved: Pick<SavedHealth, "marks" | "later" | "unrated" | "tasks" | "available">): object {
+    return { report, marks: saved.marks, later: saved.later, unrated: saved.unrated, tasks: saved.tasks, available: saved.available };
 }
 
 function writeReport(output: Output, assessed: HealthReport, saved: SavedHealth, changed: boolean, json: boolean): void {

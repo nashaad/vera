@@ -92,7 +92,7 @@ test("a tool result placed before its call is refused", () => {
     ]);
 });
 
-test("a duplicated tool call id is refused", () => {
+test("a tool call id may be used again once its call is answered", () => {
     const call = {
         role: "assistant" as const,
         content: [
@@ -109,7 +109,10 @@ test("a duplicated tool call id is refused", () => {
         isError: false,
         content: [{ type: "text" as const, text: "done" }],
     };
-    reject([call, result, call, result]);
+    const projection = [call, result, call, result];
+    expect(validateProposal({ projection }, request)).toBe(projection);
+    reject([call, result, result]);
+    reject([call, call, result, result]);
 });
 
 function usage() {

@@ -1,12 +1,12 @@
 import { buildGraph, compareIds, isOpenLink, type HealthGraph } from "./graph.ts";
-import { chainsFor } from "./chains.ts";
+import { chainsFor, rankedChainsFor } from "./chains.ts";
 import { findLoopGroups } from "./cycles.ts";
 import { impactRows } from "./impact.ts";
 import { projectFacts } from "./projects.ts";
 import { possibleLinks } from "./mentions.ts";
 import { concentrationFindings, inversionFindings, urgentWaiters } from "./urgency.ts";
 import { cycleFindings, queueOrderFindings, sortFindings, stuckFindings } from "./findings.ts";
-import type { HealthChain, HealthFinding, HealthImpact, HealthInput, HealthOutside, HealthProject, HealthTask, PossibleLink } from "./types.ts";
+import type { HealthChain, HealthFinding, HealthRankedChain, HealthImpact, HealthInput, HealthOutside, HealthProject, HealthTask, PossibleLink } from "./types.ts";
 
 export interface HealthCounts {
     open: number;
@@ -20,6 +20,7 @@ export interface HealthFacts {
     counts: HealthCounts;
     findings: HealthFinding[];
     chains: HealthChain[];
+    rankedChains: HealthRankedChain[];
     impact: HealthImpact[];
     possibleLinks: PossibleLink[];
     projects: HealthProject[];
@@ -31,6 +32,7 @@ export function assessFacts(input: HealthInput): HealthFacts {
     const graph = buildGraph(input.tasks);
     const loopGroups = findLoopGroups(graph);
     const waiters = urgentWaiters(graph);
+    const cyclic = new Set(loopGroups.flatMap(group => group.members));
     const findings = sortFindings(
         [
             ...concentrationFindings(graph, waiters),
@@ -44,7 +46,8 @@ export function assessFacts(input: HealthInput): HealthFacts {
     return {
         counts: countTasks(input.tasks),
         findings,
-        chains: chainsFor(graph, new Set(loopGroups.flatMap(group => group.members))),
+        chains: chainsFor(graph, cyclic),
+        rankedChains: rankedChainsFor(graph, cyclic),
         impact: impactRows(graph),
         possibleLinks: possibleLinks(graph),
         projects: projectFacts(input),

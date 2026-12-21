@@ -324,9 +324,9 @@ The sidebar's top rows are the page rows: New Chat, Search, Work and Plugins.
 New Chat is always there; the others show when their part of the window is shown.
 A page an extension gives a pane adds a row under these. The Arc row follows
 when Arc is shown, with the saved task filters under it. Select Arc to open its
-page, which holds Home, Tasks, Projects, Queue, Later and Todos as tabs. From
+page, which holds Home, Tasks, Projects, Queue and Todos as tabs. From
 another page it goes back to the Arc tab used last. The window tab is named for the tab shown: Arc on
-Home, Queue on Queue and Later on Later. The arrow beside Arc hides or
+Home and Queue on Queue. The arrow beside Arc hides or
 shows the saved filters without leaving the current page. They start shown, and
 the desktop remembers the choice per home. If a saved filter is created while
 they are hidden and focus is still in the save form, they are shown and the new

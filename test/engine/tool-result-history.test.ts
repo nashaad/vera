@@ -326,6 +326,26 @@ test("an aged digest keeps the same bytes as later turns arrive", async () => {
     }
 });
 
+test("an aged digest keeps its own call when a later call repeats the id", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "vera-tool-repeated-id-"));
+    try {
+        const source = "buried chest\n".repeat(400);
+        const spillPath = join(directory, "bash.txt");
+        await writeFile(spillPath, source, "utf8");
+        const entries = agedEntries("bash", source, spillPath);
+        const before = resultTexts(assembleAgedToolResults(entries, PRESSURED));
+        const after = resultTexts(assembleAgedToolResults([
+            ...entries,
+            callWithInput("call-1", "bash", { command: "echo ahoy" }),
+        ], PRESSURED));
+
+        expect(before[0]).toContain("Command: echo hi");
+        expect(after[0]).toBe(before[0]);
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
 test("a missing spill preserves the durable result instead of a dead pointer", () => {
     const original = "x".repeat(3_000);
     const result = assembleAgedToolResults(

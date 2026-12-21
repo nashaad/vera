@@ -159,6 +159,29 @@ interface LauncherTarget {
 // in the same terminal. Bun has no in-place exec. Only the relaunch code loops; any
 // other status ends the loop with that status. Ctrl+C reaches the child in the
 // foreground and the shell ignores it.
+// Runs before every start of the release launcher. When the current build's binary is missing or not executable, it runs
+// the known-good build instead, names what happened, and leaves current alone. The self-check and `vera reset` set
+// VERA_NO_FALLBACK=1 so they judge the build itself and never a stand-in.
+const KNOWN_GOOD_FALLBACK_SH =
+    `    if [ ! -x "$release/vera-bin" ]; then\n`
+    + `        if [ -n "\${VERA_NO_FALLBACK:-}" ]; then\n`
+    + `            echo "vera: this build has no binary at $release/vera-bin." >&2\n`
+    + `            exit 1\n`
+    + `        fi\n`
+    + `        fb=\n`
+    + `        for alt in known-good factory; do\n`
+    + `            kg=$(CDPATH= cd -P -- "$root/$alt" 2>/dev/null && pwd) || kg=\n`
+    + `            if [ -n "$kg" ] && [ "$kg" != "$release" ] && [ -x "$kg/vera-bin" ]; then fb=$kg; break; fi\n`
+    + `        done\n`
+    + `        if [ -n "$fb" ]; then\n`
+    + `            echo "vera: the current build cannot start. Running the $alt build instead. Run 'vera reset' to make it current again." >&2\n`
+    + `            release=$fb\n`
+    + `        else\n`
+    + `            echo "vera: no working build is installed. Reinstall Vera with install.sh." >&2\n`
+    + `            exit 1\n`
+    + `        fi\n`
+    + `    fi\n`;
+
 function writeLauncher(path: string, target: LauncherTarget): void {
     const resolve = target.relocatable
         ? `    release=$(CDPATH= cd -P -- "$root/current" 2>/dev/null && pwd) || release=$here\n`
@@ -189,6 +212,7 @@ function writeLauncher(path: string, target: LauncherTarget): void {
             + `trap 'stop=1' TERM HUP\n`
             + `base_node_path=\${NODE_PATH-}\n`
             + `while :; do\n`
+            + (target.relocatable ? KNOWN_GOOD_FALLBACK_SH : "")
             + (target.relocatable ? `    NODE_PATH="$release/node_modules\${base_node_path:+:$base_node_path}"; export NODE_PATH\n` : "")
             + `    if [ "$named" -eq 1 ]; then\n`
             + `        ( ${RELAUNCH_LAUNCHER_ENV}=$$ exec -a vera ${target.bun} ${target.entry} "$@" )\n`

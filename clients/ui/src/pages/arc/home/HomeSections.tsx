@@ -1,30 +1,33 @@
 import { useRef, useState, type DragEvent, type ReactNode } from "react";
 
-import { BoltIcon, BranchIcon, ListIcon, WarningIcon } from "../../../components/Icons.tsx";
-import type { HealthMark, HealthReport, LaterTask } from "../../../../../../packages/arc/src/health/report-types.ts";
+import { BoltIcon, BranchIcon, ChecklistIcon, ListIcon } from "../../../components/Icons.tsx";
+import type { HealthMark, HealthReport, LaterTask, NamedTask } from "../../../../../../packages/arc/src/health/report-types.ts";
 import type { ArcHomeSection } from "../../../protocol/arcHomeSettings.ts";
 import { DependenciesSection } from "./DependenciesSection.tsx";
 import { HomeSection, SECTION_MIME } from "./HomeSection.tsx";
 import { PrioritiesSection } from "./PrioritiesSection.tsx";
 import { SuggestedSection } from "./SuggestedSection.tsx";
 import { moveSection, type SectionPlacement } from "./section-order.ts";
+import type { SectionTail } from "./section-counts.ts";
 import type { HighPriorityCounts, PriorityCounts } from "./section-props.ts";
 import type { HomeWrites } from "./use-home-writes.ts";
-import { WarningsSection } from "./WarningsSection.tsx";
+import { ThingsToDoSection } from "./ThingsToDoSection.tsx";
+import type { ThingsToDo } from "./things-to-do.ts";
 
 export interface HomeSectionsProps {
     readonly order: readonly ArcHomeSection[];
     readonly open: readonly ArcHomeSection[];
     readonly visible: readonly ArcHomeSection[];
     readonly titles: Readonly<Record<ArcHomeSection, string>>;
-    readonly tails: Readonly<Record<ArcHomeSection, string | null>>;
+    readonly tails: Readonly<Record<ArcHomeSection, SectionTail | null>>;
     readonly report: HealthReport | null;
+    readonly things: ThingsToDo | null;
     readonly marks: readonly HealthMark[];
     readonly later: readonly LaterTask[];
     readonly now: Date;
     readonly priorityCounts: PriorityCounts;
     readonly highPriority: HighPriorityCounts | null;
-    readonly taskTitles: ReadonlyMap<string, string>;
+    readonly tasks: ReadonlyMap<string, NamedTask>;
     readonly available: ReadonlySet<string>;
     readonly writes: HomeWrites;
     readonly openTask: (id: string) => void;
@@ -43,7 +46,7 @@ interface DropTarget {
 }
 
 const ICONS: Readonly<Record<ArcHomeSection, ReactNode>> = {
-    warnings: <WarningIcon />,
+    warnings: <ChecklistIcon />,
     dependencies: <BranchIcon />,
     suggested: <BoltIcon />,
     priorities: <ListIcon />,
@@ -119,8 +122,8 @@ function body(section: ArcHomeSection, props: HomeSectionsProps): ReactNode {
             openPriority={props.openPriority} onTriage={props.onTriage} triageNotice={props.triageNotice} />;
     }
     if (report === null) return null;
-    const shared = { report, marks, later, now, taskTitles: props.taskTitles, available: props.available, openTask, writes, onNewTask: props.onNewTask };
-    if (section === "warnings") return <WarningsSection {...shared} />;
+    const shared = { report, marks, later, now, tasks: props.tasks, available: props.available, openTask, writes, onNewTask: props.onNewTask };
+    if (section === "warnings") return props.things === null ? null : <ThingsToDoSection things={props.things} writes={writes} openTask={openTask} onNewTask={props.onNewTask} />;
     if (section === "dependencies") return <DependenciesSection {...shared} />;
     return <SuggestedSection {...shared} />;
 }

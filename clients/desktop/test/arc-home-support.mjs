@@ -116,8 +116,9 @@ function idOf(created) {
     return id;
 }
 
-// Four chained tasks (priorities 1, 2, 3, 1) and 36 more: 9 each at P1, P2 and P3, and 9 with no priority.
+// Four tasks chained by their text (priorities 1, 2, 3, 1) and 36 more: 9 each at P1, P2 and P3, and 9 with no priority.
 // With the chain, that is 11 at P1, 10 at P2 and 9 without a priority. The ids of those 9 come back as noPriority.
+// Then two recorded chains, the larger one first.
 export function seedTasks(arc) {
     const chain = [];
     const noPriority = [];
@@ -134,7 +135,21 @@ export function seedTasks(arc) {
         const created = idOf(JSON.parse(arc(...args)));
         if (priority === null) noPriority.push(created);
     }
-    return { chain, noPriority };
+    const recorded = seedRecordedChain(arc, ["Release root", "Release middle", "Release upper", "Release top"]);
+    seedRecordedChain(arc, ["Second root", "Second middle", "Second top"]);
+    return { chain, recorded, noPriority };
+}
+
+// Tasks linked with Arc's own dependencies. Text such as "depends on mbp-1" gives only a possible link.
+// They are all P4, which keeps them out of the P1, P2 and unrated counts.
+function seedRecordedChain(arc, titles) {
+    const ids = [];
+    for (const title of titles) {
+        const id = idOf(JSON.parse(arc("task", "new", title, "--priority", "4", "--body", "Linked work.", "--json")));
+        if (ids.length > 0) arc("task", "dependency", "add", id, ids[ids.length - 1]);
+        ids.push(id);
+    }
+    return ids;
 }
 
 // Sizes the window so the Arc frame is `target` wide, since the page layout depends on the frame's width.

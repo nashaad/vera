@@ -10,7 +10,7 @@ import { ArcNewTaskForm } from "./NewTaskForm.tsx";
 import { ArcRecordSheet } from "./ArcRecordSheet.tsx";
 import type { ArcTaskCreateSource } from "./create-source.ts";
 
-export type ArcTabId = "Home" | "Tasks" | "Projects" | "Queue" | "Later" | "Todos";
+export type ArcTabId = "Home" | "Tasks" | "Projects" | "Queue" | "Todos";
 
 export interface ArcTab {
     readonly id: ArcTabId;
@@ -22,7 +22,6 @@ export const ARC_TABS: readonly ArcTab[] = [
     { id: "Tasks", route: { kind: "arcTasks" } },
     { id: "Projects", route: { kind: "arcProjects" } },
     { id: "Queue", route: { kind: "arcTasks", queue: true } },
-    { id: "Later", route: { kind: "arcHome", view: "later" } },
     { id: "Todos", route: { kind: "arcTodos" } },
 ];
 
@@ -43,21 +42,13 @@ export interface ArcFrameProps {
 }
 
 export function currentTabId(route: ArcListRoute): ArcTabId {
-    if (route.kind === "arcHome") return route.view === "later" ? "Later" : "Home";
+    if (route.kind === "arcHome") return "Home";
     if (route.kind === "arcTasks") return route.queue === true ? "Queue" : "Tasks";
     if (route.kind === "arcProjects") return "Projects";
     return "Todos";
 }
 
 export type FrameTier = "wide" | "medium" | "narrow" | "tiny";
-
-// Tabs that move into More, by how wide the pane is.
-export const MORE_TABS: Readonly<Record<FrameTier, readonly ArcTabId[]>> = {
-    wide: [],
-    medium: [],
-    narrow: ["Later", "Todos"],
-    tiny: ["Later", "Todos", "Queue"],
-};
 
 export function frameTier(width: number | undefined): FrameTier {
     if (width === undefined || width > 610) return "wide";
@@ -67,10 +58,18 @@ export function frameTier(width: number | undefined): FrameTier {
 
 // Narrowest pane width, in px, at which each part of the tab row still fits.
 export const ROW_WIDTHS = {
-    switchInRow: 775,
-    largeTabs: 650,
-    textButton: 560,
+    switchInRow: 716,
+    largeTabs: 591,
+    textButton: 512,
+    todosInRow: 414,
+    queueInRow: 356,
 } as const;
+
+// Tabs that move into More, by how wide the pane is.
+export function tabsInMore(width: number | undefined): readonly ArcTabId[] {
+    if (width === undefined || width > ROW_WIDTHS.todosInRow) return [];
+    return width > ROW_WIDTHS.queueInRow ? ["Todos"] : ["Todos", "Queue"];
+}
 
 export interface RowLayout {
     readonly switchInMore: boolean;
@@ -129,7 +128,7 @@ export function ArcFrame({ route, visit, createSource, paneSwitch, children }: A
         }
     }, [creating]);
     const current = currentTabId(route);
-    const hidden = MORE_TABS[tier];
+    const hidden = tabsInMore(width);
     const currentHidden = hidden.includes(current);
     const visibleTabs = ARC_TABS.filter((tab) => !hidden.includes(tab.id));
     const hiddenTabs = ARC_TABS.filter((tab) => hidden.includes(tab.id));

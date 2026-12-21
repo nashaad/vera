@@ -21,7 +21,7 @@ function fakeArc(fake: Fake = {}) {
         getHealth: async () => {
             calls.push(["getHealth"]);
             return {
-                report: fake.report ?? null, marks: fake.marks ?? [], later: fake.later ?? [], unrated: fake.unrated ?? [], titles: [], available: [],
+                report: fake.report ?? null, marks: fake.marks ?? [], later: fake.later ?? [], unrated: fake.unrated ?? [], tasks: [], available: [],
                 assessor: fake.assessor ?? null,
             };
         },
@@ -99,7 +99,7 @@ test("@core arc health report says when nothing is saved and writes JSON with a 
     expect(text.code).toBe(0);
     expect(text.out).toBe('No assessment yet. Run "vera arc health assess" to make one.\n');
     const json = await invoke(["arc", "health", "report", "--json"]);
-    expect(JSON.parse(json.out)).toEqual({ report: null, marks: [], later: [], unrated: [], titles: [], available: [] });
+    expect(JSON.parse(json.out)).toEqual({ report: null, marks: [], later: [], unrated: [], tasks: [], available: [] });
 });
 
 test("@core arc health report prints the header, the status and the summary", async () => {
@@ -118,7 +118,7 @@ test("@core arc health report says Arc has changed when a later event exists", a
 test("@core arc health report --json prints the report with its marks", async () => {
     const mark: HealthMark = { kind: "warning", key: "k1", until: null, createdAt: "2026-12-19T12:00:00.000Z" };
     const result = await invoke(["arc", "health", "report", "--json"], { report: savedReport(), marks: [mark] });
-    expect(JSON.parse(result.out)).toEqual({ report: savedReport(), marks: [mark], later: [], unrated: [], titles: [], available: [] });
+    expect(JSON.parse(result.out)).toEqual({ report: savedReport(), marks: [mark], later: [], unrated: [], tasks: [], available: [] });
 });
 
 test("@core arc health report --json prints the set-aside and unrated tasks", async () => {

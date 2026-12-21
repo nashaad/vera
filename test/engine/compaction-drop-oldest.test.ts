@@ -320,6 +320,25 @@ test("the cut never lands on a tool result", async () => {
     expect(accepted).toBeGreaterThan(0);
 });
 
+test("the cut never lands between two results that share an id", async () => {
+    const twoReads = {
+        ...call("call_1", "src/a.ts"),
+        content: ["src/a.ts", "src/b.ts"].map((path) => ({ type: "tool_call", id: "call_1", name: "read", input: { path } })),
+    } as ModelMessage;
+    const turn: ModelMessage[] = [
+        user(words("charlie")),
+        twoReads,
+        result("call_1", words("first body")),
+        steer("Check the map too"),
+        result("call_1", words("second body")),
+        answer(words("charlie answer")),
+    ];
+
+    const cut = await propose(turn, measureMessages(keptFrom(turn, 3)));
+
+    expect(cut.projection).toEqual(keptFrom(turn, 5));
+});
+
 test("an internal reminder is never a cut point", async () => {
     const turn: ModelMessage[] = [
         user(words("charlie")),

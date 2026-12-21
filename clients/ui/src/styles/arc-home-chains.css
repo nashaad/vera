@@ -1,0 +1,100 @@
+.arc-home-group-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: calc(var(--vera-space) * 2);
+    margin: 0 0 calc(var(--vera-space) * 1.75);
+}
+
+.arc-home-group-row .arc-home-group {
+    margin: 0;
+}
+
+.arc-home-group-row .arc-home-muted {
+    font-size: var(--vera-font-size-label);
+}
+
+.arc-home-chain-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vera-space);
+    padding: calc(var(--vera-space) * 1) 0;
+}
+
+.arc-home-chain-toggle {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 1.75);
+    width: 100%;
+    min-width: 0;
+    padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 2.5);
+    border-radius: var(--vera-radius);
+    background: var(--vera-surface-input);
+    color: var(--vera-text);
+    text-align: left;
+}
+
+.arc-home-chain-toggle:hover,
+.arc-home-chain-toggle:focus-visible {
+    background: var(--vera-surface-hover);
+}
+
+.arc-home-chain-toggle svg {
+    flex: none;
+    width: calc(var(--vera-space) * 3.5);
+    height: calc(var(--vera-space) * 3.5);
+}
+
+.arc-home-chain-toggle[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+}
+
+.arc-home-chain-toggle .arc-home-step-id {
+    flex: none;
+}
+
+.arc-home-chain-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.arc-home-chain-meter {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 1);
+    padding: 0 calc(var(--vera-space) * 2) 0 calc(var(--vera-space) * 7.25);
+}
+
+.arc-home-chain-meter .arc-home-muted {
+    font-size: var(--vera-font-size-label);
+}
+
+.arc-home-chain-bar {
+    width: 100%;
+}
+
+.arc-home-chain-bar span {
+    display: block;
+    height: calc(var(--vera-space) * 1.5);
+    border-radius: calc(var(--vera-space) * 0.75);
+    background: color-mix(in srgb, var(--vera-link) 74%, var(--vera-surface));
+}
+
+.arc-home-chain-steps {
+    display: flex;
+    flex-direction: column;
+    padding-left: calc(var(--vera-space) * 3.75);
+}
+
+.arc-home-also {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--vera-space);
+    padding-top: calc(var(--vera-space) * 1.5);
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+}

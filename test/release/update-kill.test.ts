@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { releasesDirectory } from "../../src/release/layout.ts";
+import { releasesDirectory, rollbackReleaseBuildId } from "../../src/release/layout.ts";
 import { readUpgradeJournal } from "../../src/release/upgrade.ts";
 import {
     expectWholePair,
@@ -31,6 +31,7 @@ const UPDATE_STEPS = [
     "update:release-staged",
     "update:package-staged",
     "update:before-switch",
+    "install:checked",
     "shell:placed",
     "activate:start",
     "activate:rollback-linked",
@@ -53,6 +54,8 @@ test("@core an update killed at any step leaves a whole pair, and running it aga
             expect(finished.current, step).toBe("vera-new");
             expect(finished.shellApi, step).toBe(2);
             expect(leftovers(world), step).toEqual([]);
+            // known-good is the build the update replaced, never the build that is now current.
+            expect(rollbackReleaseBuildId(world.prefix), step).toBe("vera-old");
             // A kill after current moved is already the new pair.
             if (afterKill.current === "vera-new") expect(afterKill.shellApi, step).toBe(2);
         }, { newShell: true });

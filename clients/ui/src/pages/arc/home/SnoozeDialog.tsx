@@ -5,7 +5,6 @@ import { useReturnFocus } from "./dialog-focus.ts";
 import { hideUntil } from "./home-lists.ts";
 
 export interface SnoozeDialogProps {
-    readonly kind: "task" | "warning";
     readonly title: string;
     readonly disabled: boolean;
     cancel(): void;
@@ -23,7 +22,7 @@ const CHOICES: ReadonlyArray<readonly [Choice, string]> = [
     ["restore", "Until I restore it"],
 ];
 
-export function SnoozeDialog({ kind, title, disabled, cancel, pick }: SnoozeDialogProps) {
+export function SnoozeDialog({ title, disabled, cancel, pick }: SnoozeDialogProps) {
     useReturnFocus();
     const [choice, setChoice] = useState<Choice>("week");
     const [day, setDay] = useState("");
@@ -31,12 +30,11 @@ export function SnoozeDialog({ kind, title, disabled, cancel, pick }: SnoozeDial
     const earliest = localDay(addDays(now, 1));
     const dayValid = day >= earliest;
     const valid = choice !== "date" || dayValid;
-    const heading = kind === "task" ? "Move to Later" : "Snooze warning";
 
-    return <OverlaySheet title={heading} name="arc-snooze" className="arc-home-sheet" onClose={cancel} foot={<>
+    return <OverlaySheet title="Hide until later" name="arc-snooze" className="arc-home-sheet" onClose={cancel} foot={<>
         <button type="button" className="session-button" onClick={cancel}>Cancel</button>
         <button type="button" className="session-button session-button-primary" disabled={disabled || !valid}
-            onClick={() => pick(holdUntil(choice, day, new Date()))}>Move to Later</button>
+            onClick={() => pick(holdUntil(choice, day, new Date()))}>Hide</button>
     </>}>
         <div className="arc-home-dialog-body">
             <p className="arc-home-dialog-item">{title}</p>
@@ -46,7 +44,7 @@ export function SnoozeDialog({ kind, title, disabled, cancel, pick }: SnoozeDial
             {choice === "date" ? <input type="date" aria-label="Return date" min={earliest} value={day}
                 onChange={(event) => setDay(event.target.value)} /> : null}
             {choice === "date" && day !== "" && !dayValid ? <p className="arc-home-error" role="alert">Choose a later day.</p> : null}
-            <p className="arc-home-muted">Restore anytime from Later. Active work will still show what it depends on.</p>
+            <p className="arc-home-muted">It stays in Arc. Restore it anytime from the hidden list at the bottom of Home. Active work will still show what it depends on.</p>
         </div>
     </OverlaySheet>;
 }

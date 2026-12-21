@@ -2999,7 +2999,8 @@ async function prepareAssistantToolCalls(
     message: AssistantMessage,
     signal: AbortSignal,
 ): Promise<PreparedAssistantToolCalls> {
-    const preparedById = new Map<string, PreparedToolCall>();
+    // In call order. A provider may give two calls in one message the same id.
+    const toolCalls: PreparedToolCall[] = [];
     for (const block of message.content) {
         if (signal.reason instanceof TurnMessageInterruptedError) throw signal.reason;
         if (block.type !== "tool_call") {
@@ -3007,7 +3008,7 @@ async function prepareAssistantToolCalls(
         }
         const original = hookToolCall(block);
         if (!turnAllowsTool(state.readSelectedAgent?.(), block.name)) {
-            preparedById.set(block.id, {
+            toolCalls.push({
                 toolCall: block,
                 hookResult: { power: "observe" },
                 scopeDenial:
@@ -3019,7 +3020,7 @@ async function prepareAssistantToolCalls(
             state.toolRuntime.allowedTools !== undefined
             && !state.toolRuntime.allowedTools.includes(block.name)
         ) {
-            preparedById.set(block.id, {
+            toolCalls.push({
                 toolCall: block,
                 hookResult: { power: "observe" },
                 scopeDenial:
@@ -3028,7 +3029,7 @@ async function prepareAssistantToolCalls(
             continue;
         }
         if (state.unavailableTools?.has(block.name) === true) {
-            preparedById.set(block.id, {
+            toolCalls.push({
                 toolCall: block,
                 hookResult: { power: "observe" },
                 scopeDenial:
@@ -3088,7 +3089,7 @@ async function prepareAssistantToolCalls(
             toolCall: effective,
             hookResult: outcome.result,
         };
-        preparedById.set(block.id, prepared);
+        toolCalls.push(prepared);
         if (inputChanged) {
             state.events.emit({
                 type: "tool_input_changed",
@@ -3097,21 +3098,11 @@ async function prepareAssistantToolCalls(
             });
         }
     }
-    return {
-        message: {
-            ...message,
-            content: message.content.map((block) =>
-                block.type === "tool_call"
-                    ? preparedById.get(block.id)!.toolCall
-                    : block
-            ),
-        },
-        toolCalls: message.content.flatMap((block) =>
-            block.type === "tool_call"
-                ? [preparedById.get(block.id)!]
-                : []
-        ),
-    };
+    let position = 0;
+    const content = message.content.map((block) =>
+        block.type === "tool_call" ? toolCalls[position++]!.toolCall : block
+    );
+    return { message: { ...message, content }, toolCalls };
 }
 
 async function executePreparedTool(
