@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs a packed Vera release tarball into PREFIX/share/vera/releases/<build-id>,
-# points current at it, keeps the previous release as rollback, and writes
+# points current at it, keeps the previous release as known-good, and writes
 # PREFIX/bin/vera. Same layout as src/release/activate.ts.
 #
 #   curl -fsSL https://raw.githubusercontent.com/nashaad/vera/main/scripts/install.sh | sh
@@ -86,6 +86,37 @@ latest_version() {
         die "could not resolve the latest release; set VERA_VERSION to install a specific version"
     echo "$version"
 }
+
+# The check `vera update` and `vera reset` make before a build becomes current: `vera self-check` starts the build's host
+# in a throwaway home and stops it again. It runs in a subshell under a time limit that stops the whole process tree.
+release_starts() (
+    export VERA_NO_FALLBACK=1
+    kill_tree() {
+        kill -STOP "$1" 2>/dev/null || return 0
+        for child in $(ps -A -o pid= -o ppid= 2>/dev/null | awk -v p="$1" '$2 == p { print $1 }'); do kill_tree "$child"; done
+        kill -9 "$1" 2>/dev/null || true
+    }
+    [ -x "$1" ] || exit 1
+    # VERA_HOME points at an empty folder too, so a build that does not know the command never touches the user's home.
+    check_home=$(mktemp -d "${TMPDIR:-/tmp}/vera-check-XXXXXX" 2>/dev/null) || exit 1
+    trap 'rm -rf "$check_home"' EXIT
+    export VERA_HOME="$check_home"
+    "$1" self-check </dev/null >/dev/null 2>&1 &
+    pid=$!
+    (
+        nap=""
+        trap 'if [ -n "$nap" ]; then kill "$nap" 2>/dev/null; fi; exit 0' TERM
+        sleep 240 &
+        nap=$!
+        wait "$nap"
+        kill_tree "$pid"
+    ) </dev/null >/dev/null 2>&1 &
+    watcher=$!
+    code=0; wait "$pid" 2>/dev/null || code=$?
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    exit "$code"
+)
 
 link_release() {
     temporary="$share/.$1.$$"
@@ -587,32 +618,228 @@ if [ "$(uname -s)" = Darwin ]; then
     xattr -dr com.apple.quarantine "$work/x/$build_id" 2>/dev/null || true
 fi
 
+# A copy already on disk is kept when it starts. One that does not is swapped for the copy just unpacked, so running
+# the installer again repairs a damaged build.
+replaced=""
 if [ -d "$releases/$build_id" ]; then
-    echo "Release $build_id is already installed"
+    if release_starts "$releases/$build_id/vera"; then
+        echo "Release $build_id is already installed"
+        checked=1
+    else
+        echo "Release $build_id is installed but does not start. Replacing it with the downloaded copy."
+        replaced="$releases/.replaced-$build_id.$$"
+        mv "$releases/$build_id" "$replaced"
+        mv "$work/x/$build_id" "$releases/$build_id"
+        checked=0
+    fi
 else
     mv "$work/x/$build_id" "$releases/$build_id"
+    checked=0
 fi
 
 previous=""
 if [ -L "$share/current" ]; then
     previous=$(basename "$(readlink "$share/current")")
 fi
-if [ -n "$previous" ] && [ "$previous" != "$build_id" ]; then
-    link_release rollback "$previous"
+# The build is checked from its own folder before any link names it, so a build that cannot start changes nothing.
+if [ "$checked" != 1 ] && ! release_starts "$releases/$build_id/vera"; then
+    if [ -n "$replaced" ]; then
+        rm -rf "$releases/$build_id"
+        mv "$replaced" "$releases/$build_id"
+    fi
+    die "Vera $build_id did not start, so it was not made current. Nothing else changed."
 fi
+if [ -n "$replaced" ]; then rm -rf "$replaced"; fi
+# The unpacked files reach the disk before current names them, so a power cut cannot leave a folder of empty files.
+sync 2>/dev/null || true
+# known-good is the build this install replaced, written before current moves, as `vera update` does. A fresh install
+# has none, so the link is left unset.
+# Installs made before the known-good link had a `rollback` link with the same meaning. Move it across once.
+if [ -L "$share/rollback" ]; then
+    if [ -e "$share/known-good" ] || [ -L "$share/known-good" ]; then
+        rm -f "$share/rollback"
+    else
+        mv "$share/rollback" "$share/known-good"
+    fi
+fi
+known_good=""
+if [ -L "$share/known-good" ]; then
+    known_good=$(basename "$(readlink "$share/known-good")")
+fi
+# Installing the known-good build again leaves the link alone, so it never names the build the user moved away from.
+if [ -n "$previous" ] && [ "$previous" != "$build_id" ] && [ "$known_good" != "$build_id" ]; then
+    link_release known-good "$previous"
+fi
+# Marks the build as one that has been current, as `vera update` does, so a start never brings it back after a rollback.
+: >"$releases/$build_id/.was-current" 2>/dev/null || true
 link_release current "$build_id"
-
-target="$share/current/vera"
-cat >"$launcher.$$.tmp" <<EOF
-#!/bin/sh
-set -eu
-target=$(quote_path "$target")
-if [ ! -x "\$target" ]; then
-  echo "vera: no activated release at \$target. Run the Vera installer again." >&2
-  exit 1
+# Flush the link renames so a power cut after this point keeps the switch.
+sync 2>/dev/null || true
+# factory is the first build this install ever ran. Nothing replaces it, so it stays a last-resort engine.
+if [ ! -e "$share/factory" ] && [ ! -L "$share/factory" ]; then
+    link_release factory "$build_id"
 fi
-exec "\$target" "\$@"
-EOF
+
+# The launcher is the same one `vera update` writes (src/release/activate.ts writeLauncher): it runs `vera reset` in shell and
+# falls back to known-good, then factory, when the current build cannot start. A test checks the two stay identical.
+{
+    printf '#!/bin/sh\nset -eu\n'
+    printf 'target=%s\n' "$(quote_path "$share/current/vera")"
+    printf 'known_good=%s\n' "$(quote_path "$share/known-good/vera")"
+    printf 'factory=%s\n' "$(quote_path "$share/factory/vera")"
+    printf 'current_link=%s\n' "$(quote_path "$share/current")"
+    printf 'known_good_link=%s\n' "$(quote_path "$share/known-good")"
+    printf 'factory_link=%s\n' "$(quote_path "$share/factory")"
+    cat <<'VERA_LAUNCHER'
+vera_reset() {
+  assume_yes=0
+  for option in "$@"; do
+    case "$option" in
+      --yes|-y) assume_yes=1 ;;
+      *) echo "vera reset: unknown option $option. Run 'vera reset' or 'vera reset --yes'." >&2; exit 2 ;;
+    esac
+  done
+  home="${VERA_HOME:-}"
+  if [ -z "$home" ]; then home="${HOME:-}/.vera"; fi
+  # A trailing / or /. would make the backup name a folder inside the home itself.
+  while :; do case "$home" in */.) home=${home%.} ;; */) home=${home%/} ;; *) break ;; esac; done
+  if [ -z "$home" ]; then echo "vera reset: the Vera home is /, which cannot be moved aside. Set VERA_HOME to a folder. Nothing was changed." >&2; exit 1; fi
+  share=${current_link%/*}
+  if [ "$assume_yes" -ne 1 ]; then
+    if [ ! -t 0 ]; then echo "vera reset asks before it moves anything. Run it in a terminal, or pass --yes." >&2; exit 1; fi
+    echo "Your chats, settings and logins will be moved aside to $home.reset-<date>. Nothing is deleted. Vera then starts fresh."
+    printf '%s' "Back up and reset? [y/N] "
+    answer=""
+    read -r answer || true
+    case "$answer" in y|Y|yes|YES) ;; *) echo "Reset cancelled. Nothing changed."; exit 1 ;; esac
+  fi
+  # The update lock, the same file `vera update` and rollback take, held for the whole reset so no switch runs beside it.
+  lock="$share/.update.lock"
+  token="reset-$$-$(date +%s)"
+  lock_tmp="$lock.$token.tmp"
+  mkdir -p "$share"
+  printf '{"pid":%s,"token":"%s","created_at":"%s"}\n' "$$" "$token" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$lock_tmp"
+  if ! ln "$lock_tmp" "$lock" 2>/dev/null; then
+    holder=$(sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' "$lock" 2>/dev/null | head -n 1)
+    if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
+      rm -f "$lock_tmp"
+      echo "vera reset: an update is running (process $holder). Wait for it to finish, then run 'vera reset' again. Nothing was changed." >&2
+      exit 1
+    fi
+    # Left by a process that is gone.
+    rm -f "$lock"
+    if ! ln "$lock_tmp" "$lock" 2>/dev/null; then
+      rm -f "$lock_tmp"
+      echo "vera reset: an update started at the same time. Run 'vera reset' again when it has finished. Nothing was changed." >&2
+      exit 1
+    fi
+  fi
+  rm -f "$lock_tmp"
+  trap 'case "$(cat "$lock" 2>/dev/null)" in *"$token"*) rm -f "$lock" ;; esac' EXIT
+  export VERA_NO_FALLBACK=1
+  # Stops a process and everything it started: a hung build can sit behind its release launcher and ignore SIGTERM.
+  kill_tree() {
+    kill -STOP "$1" 2>/dev/null || return 0
+    for child in $(ps -A -o pid= -o ppid= 2>/dev/null | awk -v p="$1" '$2 == p { print $1 }'); do kill_tree "$child"; done
+    kill -9 "$1" 2>/dev/null || true
+  }
+  limited() {
+    seconds=$1
+    shift
+    "$@" </dev/null >/dev/null 2>&1 &
+    pid=$!
+    (
+      nap=""
+      trap 'if [ -n "$nap" ]; then kill "$nap" 2>/dev/null; fi; exit 0' TERM
+      sleep "$seconds" &
+      nap=$!
+      wait "$nap"
+      kill_tree "$pid"
+    ) </dev/null >/dev/null 2>&1 &
+    watcher=$!
+    code=0; wait "$pid" 2>/dev/null || code=$?
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    return "$code"
+  }
+  # The same check `vera update` and install.sh make before a build becomes current: the build starts its host in a
+  # throwaway home and stops it again.
+  # VERA_HOME points at an empty folder too, so a build that does not know the command never touches the user's home.
+  starts() {
+    [ -x "$1" ] || return 1
+    check_home=$(mktemp -d "${TMPDIR:-/tmp}/vera-check-XXXXXX" 2>/dev/null) || return 1
+    code=0
+    (export VERA_HOME="$check_home"; limited 240 "$1" self-check) || code=$?
+    rm -rf "$check_home"
+    return "$code"
+  }
+  # Each link is read once, before its build is checked, so a link that moves during the checks cannot change the choice.
+  current_rel=$(readlink "$current_link" 2>/dev/null) || current_rel=""
+  known_good_rel=$(readlink "$known_good_link" 2>/dev/null) || known_good_rel=""
+  factory_rel=$(readlink "$factory_link" 2>/dev/null) || factory_rel=""
+  build_starts() {
+    [ -n "$1" ] || return 1
+    case "$1" in /*) starts "$1/vera" ;; *) starts "$share/$1/vera" ;; esac
+  }
+  pick_rel=""
+  if build_starts "$current_rel"; then
+    pick_name="current"
+  elif build_starts "$known_good_rel"; then
+    pick_name="known-good"; pick_rel="$known_good_rel"
+  elif build_starts "$factory_rel"; then
+    pick_name="factory"; pick_rel="$factory_rel"
+  else
+    echo "vera reset: no build can start, so there is nothing to reset to. Nothing was changed. Reinstall Vera with install.sh." >&2
+    exit 1
+  fi
+  for engine in "$target" "$known_good" "$factory"; do
+    if [ -x "$engine" ]; then limited 60 "$engine" host reset --yes || true; fi
+  done
+  if [ "$pick_name" != current ]; then
+    swap="$current_link.reset.$$"
+    rm -f "$swap"
+    if ! ln -s "$pick_rel" "$swap" 2>/dev/null \
+      || { ! mv -fT "$swap" "$current_link" 2>/dev/null && ! mv -fh "$swap" "$current_link" 2>/dev/null; }; then
+      rm -f "$swap"
+      echo "vera reset: could not make the $pick_name build current. Vera's processes were stopped; your data and builds are unchanged." >&2
+      exit 1
+    fi
+  fi
+  # An interrupted update's journal would move current again on the next update. Reset has chosen current, so it goes.
+  rm -f "$share/upgrade.json"
+  sync 2>/dev/null || true
+  if [ "$pick_name" = current ]; then
+    echo "Kept the current build, which starts."
+  else
+    echo "Vera now runs the $pick_name build."
+  fi
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  if [ -e "$home" ] || [ -L "$home" ]; then
+    if ! mv "$home" "$home.reset-$stamp"; then
+      echo "vera reset: could not move $home aside, so your data is where it was. Run 'vera reset' again to retry." >&2
+      exit 1
+    fi
+    echo "Your data was moved to $home.reset-$stamp. Nothing was deleted."
+  fi
+  echo "Run 'vera' to start."
+  exit 0
+}
+if [ "${1-}" = reset ]; then shift; vera_reset "$@"; fi
+if [ ! -x "$target" ]; then
+  if [ -x "$known_good" ]; then
+    echo "vera: the current build cannot start. Running the known-good build instead. Run 'vera reset' to make it current again." >&2
+    target="$known_good"
+  elif [ -x "$factory" ]; then
+    echo "vera: the current and known-good builds cannot start. Running the factory build instead. Run 'vera reset' to make it current again." >&2
+    target="$factory"
+  else
+    echo "vera: no working build is installed at $target. Reinstall Vera with install.sh." >&2
+    exit 1
+  fi
+fi
+exec "$target" "$@"
+VERA_LAUNCHER
+} >"$launcher.$$.tmp"
 chmod 755 "$launcher.$$.tmp"
 mv -f "$launcher.$$.tmp" "$launcher"
 launcher_installed=yes
@@ -651,9 +878,13 @@ release_in_use() {
 removed=0
 if physical_releases=$(cd "$releases" && pwd -P) && process_executables >"$work/processes"; then
     current=$(basename "$(readlink "$share/current")")
-    rollback=""
-    if [ -L "$share/rollback" ]; then
-        rollback=$(basename "$(readlink "$share/rollback")")
+    known_good=""
+    if [ -L "$share/known-good" ]; then
+        known_good=$(basename "$(readlink "$share/known-good")")
+    fi
+    factory=""
+    if [ -L "$share/factory" ]; then
+        factory=$(basename "$(readlink "$share/factory")")
     fi
     ls -td "$releases"/* >"$work/releases" 2>/dev/null || true
     newest=0
@@ -662,7 +893,7 @@ if physical_releases=$(cd "$releases" && pwd -P) && process_executables >"$work/
         newest=$((newest + 1))
         name=${release##*/}
         [ "$newest" -gt 3 ] || continue
-        [ "$name" != "$current" ] && [ "$name" != "$rollback" ] || continue
+        [ "$name" != "$current" ] && [ "$name" != "$known_good" ] && [ "$name" != "$factory" ] || continue
         release_in_use && continue
         retired="$releases/.gc-$name-$$"
         [ ! -e "$retired" ] || continue

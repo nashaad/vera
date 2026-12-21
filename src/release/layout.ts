@@ -1,4 +1,4 @@
-import { existsSync, readlinkSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,6 +45,13 @@ export function runningInstallPrefix(execPath = process.execPath): string | unde
     if (process.env.VERA_DEV_INSTANCE !== undefined) return undefined;
     const root = safeRealpath(dirname(execPath)) ?? dirname(execPath);
     return existsSync(releaseManifestPath(root)) ? prefixOfReleaseRoot(root) : undefined;
+}
+
+// The release folder this process runs from, when it is an installed release.
+export function thisInstalledReleaseRoot(execPath = process.execPath): string | undefined {
+    if (process.env.VERA_DEV_INSTANCE !== undefined) return undefined;
+    const root = safeRealpath(dirname(execPath)) ?? dirname(execPath);
+    return existsSync(releaseManifestPath(root)) ? root : undefined;
 }
 
 export function veraShareRoot(prefix = defaultInstallPrefix()): string {
@@ -101,8 +108,38 @@ export function currentSymlinkPath(prefix = defaultInstallPrefix()): string {
     return join(veraShareRoot(prefix), "current");
 }
 
+// The rollback pin and the known-good link are one pointer now: the build the last update replaced.
+// The old name stays for callers that have not been renamed yet; it names the same link.
 export function rollbackSymlinkPath(prefix = defaultInstallPrefix()): string {
-    return join(veraShareRoot(prefix), "rollback");
+    return join(veraShareRoot(prefix), "known-good");
+}
+
+// An update run by a build that only knows the older `rollback` link leaves no known-good one, so reads fall back to it.
+export function rollbackLinkToRead(prefix = defaultInstallPrefix()): string {
+    const knownGood = rollbackSymlinkPath(prefix);
+    const older = join(veraShareRoot(prefix), "rollback");
+    return !linkExists(knownGood) && linkExists(older) ? older : knownGood;
+}
+
+function linkExists(path: string): boolean {
+    try {
+        return lstatSync(path).isSymbolicLink();
+    } catch {
+        return false;
+    }
+}
+
+// The first build this install ever activated. Nothing replaces it, and a launcher falls back to it last.
+export function factorySymlinkPath(prefix = defaultInstallPrefix()): string {
+    return join(veraShareRoot(prefix), "factory");
+}
+
+export function factoryReleaseBuildId(
+    prefix = defaultInstallPrefix(),
+    platform: NodeJS.Platform = process.platform,
+): string | undefined {
+    if (platform === "win32") return readWindowsReleaseLinkBuildId(factorySymlinkPath(prefix), prefix);
+    return readReleaseLinkBuildId(factorySymlinkPath(prefix));
 }
 
 export function currentReleaseBuildId(
@@ -120,8 +157,8 @@ export function rollbackReleaseBuildId(
     prefix = defaultInstallPrefix(),
     platform: NodeJS.Platform = process.platform,
 ): string | undefined {
-    if (platform === "win32") return readWindowsReleaseLinkBuildId(rollbackSymlinkPath(prefix), prefix);
-    return readReleaseLinkBuildId(rollbackSymlinkPath(prefix));
+    if (platform === "win32") return readWindowsReleaseLinkBuildId(rollbackLinkToRead(prefix), prefix);
+    return readReleaseLinkBuildId(rollbackLinkToRead(prefix));
 }
 
 export function windowsReleaseLinkBuildId(target: string, releases: string): string | undefined {

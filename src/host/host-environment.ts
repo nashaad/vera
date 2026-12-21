@@ -121,6 +121,9 @@ export function seedHostEnvironmentFile(veraHome: string, source: NodeJS.Process
     chmodSync(path, 0o600);
 }
 
+// Internal. The release self-check sets it so the throwaway host it starts closes when the check's end of stdin does.
+export const PARENT_OWNED_HOST_ENV = "VERA_INTERNAL_PARENT_OWNED_HOST";
+
 export interface HostLaunchEnvironmentOptions {
     readonly source?: NodeJS.ProcessEnv;
     readonly extra?: Readonly<Record<string, string>>;

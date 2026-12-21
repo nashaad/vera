@@ -47,6 +47,8 @@ test("a host killed after current moves leaves the next start on the target buil
         const manifest = JSON.parse(readFileSync(join(build2Root, "manifest.json"), "utf8"));
         install = installRelease({
             hotHandOff: true,
+            // This test is about the hand-off; the start check before it is covered in install-smoke.test.ts.
+            selfCheck: async () => undefined,
             prefix: env.prefix,
             pack: async () => ({ releaseRoot: build2Root, manifest }),
             report: () => {},
