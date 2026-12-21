@@ -100,39 +100,15 @@ export function streamedBody(bytes: Uint8Array, delayMs: number, stall = false):
     });
 }
 
-// The self-check needs a page server that answers over HTTP and a worker that is alive. A fixture build gets one shared page server process
-// for this test run, and its launcher reports that page server and a live worker, as a real start would.
-let fixturePageServer: { port: number } | undefined;
-function fixturePageServerPort(): number {
-    if (fixturePageServer !== undefined) return fixturePageServer.port;
-    const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
-    const port = probe.port ?? 0;
-    probe.stop(true);
-    // The page server exits on its own once this test process is gone: bun test does not always run exit handlers.
-    const child = Bun.spawn([process.execPath, "-e",
-        `Bun.serve({ port: ${port}, fetch: () => new Response("page server") });`
-            + ` setInterval(() => { try { process.kill(${process.pid}, 0); } catch { process.exit(0); } }, 500);`,
-    ], { stdio: ["ignore", "ignore", "ignore"] });
-    process.once("exit", () => child.kill());
-    fixturePageServer = { port };
-    return port;
-}
-
 function writeFixtureLauncher(root: string): void {
     const launcher = join(root, "vera");
-    // Only the self-check's throwaway home (named vera-self-check-*) gets the records a real start leaves. A real home keeps its own records.
     writeFileSync(launcher, [
         "#!/bin/sh",
         "case \"$1\" in",
         "  --version) exit 0 ;;",
-        // `vera self-check` is TypeScript in a real build; test/release/install-smoke.test.ts runs it against a boot like the one below.
+        // `vera self-check` is TypeScript in a real build; test/release/install-smoke.test.ts runs its body.
         "  self-check) exit 0 ;;",
         "  boot)",
-        "    case \"$VERA_HOME\" in *vera-self-check-*)",
-        "      mkdir -p \"$VERA_HOME/runtime/workers\"",
-        `      echo '{"port":${fixturePageServerPort()}}' > "$VERA_HOME/runtime/page-server.json"`,
-        `      echo '{"id":"w0","pid":${process.pid}}' > "$VERA_HOME/runtime/workers/w0.json" ;;`,
-        "    esac",
         "    echo '{\"type\":\"ready\"}' ;;",
         "  host) exit 0 ;;",
         "esac",

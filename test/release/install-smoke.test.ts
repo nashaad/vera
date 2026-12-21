@@ -26,7 +26,7 @@ afterEach(() => {
     for (const pageServer of pageServers.splice(0)) pageServer.kill();
 });
 
-// Makes a launcher that passes both checks. Its host records a page server port that answers over HTTP and a worker record
+// Makes a launcher and a host that pass both checks. Its host records a page server port that answers over HTTP and a worker record
 // naming a live process, which is what the self-check looks for in a real start.
 // The page server runs in its own process: the check blocks while it waits, so a page server in this process could not answer.
 const pageServers: { kill(): void }[] = [];
@@ -42,24 +42,32 @@ function passLauncher(releaseRoot: string): void {
         "case \"$1\" in",
         "  --version) echo 0.1.0-alpha.3 ;;",
         // The build's own `vera self-check` is TypeScript; this stand-in passes it, and the tests below run the real
-        // body against this launcher's boot.
+        // body against the host beside it.
         "  self-check) exit 0 ;;",
-        "  boot)",
-        "    mkdir -p \"$VERA_HOME/runtime/workers\"",
-        `    echo '{"port":${port}}' > "$VERA_HOME/runtime/page-server.json"`,
-        `    echo '{"id":"w0","pid":${process.pid}}' > "$VERA_HOME/runtime/workers/w0.json"`,
-        "    echo '{\"type\":\"ready\"}' ;;",
-        "  host) exit 0 ;;",
         "esac",
         "",
     ].join("\n"));
     chmodSync(join(releaseRoot, "vera"), 0o755);
+    writeHost(releaseRoot, [
+        "mkdir -p \"$VERA_HOME/runtime/workers\"",
+        `echo '{"port":${port}}' > "$VERA_HOME/runtime/page-server.json"`,
+        `echo '{"id":"w0","pid":${process.pid}}' > "$VERA_HOME/runtime/workers/w0.json"`,
+        "echo 'Session worker ready'",
+        "exec cat >/dev/null",
+    ]);
+}
+
+// Stands in for the release's host, which the self-check starts and stops by closing its stdin.
+function writeHost(releaseRoot: string, lines: readonly string[]): void {
+    writeFileSync(join(releaseRoot, "host"), ["#!/bin/sh", ...lines, ""].join("\n"));
+    chmodSync(join(releaseRoot, "host"), 0o755);
 }
 
 // Makes the new release's launcher exit with a failure, as a build that will not start does.
 function breakLauncher(releaseRoot: string): void {
     writeFileSync(join(releaseRoot, "vera"), "#!/bin/sh\necho 'boot failed' >&2\nexit 3\n");
     chmodSync(join(releaseRoot, "vera"), 0o755);
+    writeHost(releaseRoot, ["echo 'boot failed' >&2", "exit 3"]);
 }
 
 describe("a new release is checked before it is kept", () => {
@@ -177,7 +185,7 @@ describe("the self-check body", () => {
         const newRoot = releaseDirectory("vera-good", prefix);
         writeVerifiableRelease(newRoot, "vera-good", "0.1.0-alpha.3");
         passLauncher(newRoot);
-        expect(await selfCheckRelease(join(newRoot, "vera"))).toBeUndefined();
+        expect(await selfCheckRelease(newRoot)).toBeUndefined();
     });
 
     test("fails a build whose boot fails, with the reason", async () => {
@@ -185,14 +193,24 @@ describe("the self-check body", () => {
         const newRoot = releaseDirectory("vera-bad", prefix);
         writeVerifiableRelease(newRoot, "vera-bad", "0.1.0-alpha.3");
         breakLauncher(newRoot);
-        expect(await selfCheckRelease(join(newRoot, "vera"))).toContain("boot failed");
+        expect(await selfCheckRelease(newRoot)).toContain("boot failed");
+    });
+
+    test("gives the error line of a host that crashed, not the version line after it", async () => {
+        writeHost(root, ["echo 'error: no settings' >&2", "echo 'Bun v1.0.0' >&2", "exit 1"]);
+        expect(await selfCheckRelease(root)).toBe("the host did not start: exit 1: error: no settings");
+    });
+
+    test("fails a build whose host stops after its page server and worker answered", async () => {
+        passLauncher(root);
+        const host = readFileSync(join(root, "host"), "utf8").replace(/\nexec cat[^\n]*/, "\necho 'error: gone' >&2\nexit 7");
+        writeFileSync(join(root, "host"), host);
+        expect(await selfCheckRelease(root)).toContain("exit 7: error: gone");
     });
 
     test("fails a build whose host is ready but records no page server", async () => {
-        const launcher = join(root, "vera");
-        writeFileSync(launcher, "#!/bin/sh\ncase \"$1\" in boot) echo '{\"type\":\"ready\"}' ;; esac\nexit 0\n");
-        chmodSync(launcher, 0o755);
-        expect(await selfCheckRelease(launcher)).toBe("the page server did not record a port");
+        writeHost(root, ["echo 'Session worker ready'", "exec cat >/dev/null"]);
+        expect(await selfCheckRelease(root)).toBe("the page server did not record a port");
     }, 30_000);
 });
 

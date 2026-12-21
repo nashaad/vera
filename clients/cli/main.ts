@@ -94,7 +94,7 @@ import {
 import {
     defaultInstallPrefix,
     launcherPath,
-    RELEASE_CLI_NAME,
+    rollbackReleaseBuildId,
     runningInstallPrefix,
     thisInstalledReleaseRoot,
 } from "../../src/release/layout.ts";
@@ -588,7 +588,7 @@ export async function runCli(
             errorOutput.write("vera self-check runs only from an installed release.\n");
             return 1;
         }
-        const problem = await selfCheckRelease(join(releaseRoot, RELEASE_CLI_NAME));
+        const problem = await selfCheckRelease(releaseRoot);
         if (problem !== undefined) {
             errorOutput.write(`${problem}\n`);
             return 1;
@@ -2502,14 +2502,14 @@ async function runRollbackCommand(
     try {
         const result = await (dependencies.rollbackInstall ?? rollbackLocalInstall)(target);
         if (result.kind === "finished_interrupted") {
-            // The pin may already point back at the release this switch left, so
-            // the advice stays conditional on the active release.
+            // Rollback refuses when the known-good build is already active.
+            const next = result.activeBuildId === rollbackReleaseBuildId(target) ? "update" : "rollback";
             output.write(
                 result.activeBuildId === undefined
                     ? "Finished an interrupted install or rollback.\n"
                     : "Finished an interrupted install or rollback;"
                         + ` ${result.activeBuildId} is active. If that is not the`
-                        + " release you want, run 'vera rollback'.\n",
+                        + ` release you want, run 'vera ${next}'.\n`,
             );
         } else if (result.kind === "accepted") {
             output.write(`Rollback to ${result.buildId} will start when running turns end.\n`);

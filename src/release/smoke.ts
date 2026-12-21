@@ -1,14 +1,19 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { hostLaunchEnvironment, PARENT_OWNED_HOST_ENV } from "../host/host-environment.ts";
 import { readSavedPageServerPort } from "../host/page-server-port.ts";
-import { RELEASE_CLI_NAME } from "./layout.ts";
+import { readHostStartupFailure } from "../host/startup-failure.ts";
+import { RELEASE_CLI_NAME, RELEASE_HOST_NAME } from "./layout.ts";
+import { windowsReleaseSpawnSpec } from "./wrappers.ts";
 
 // The whole check, as the caller sees it. The steps inside have shorter limits of their own.
 export const CHECK_LIMIT_MS = 4 * 60_000;
 const BOOT_LIMIT_MS = 90_000;
+// What a host started with --pool prints once it is serving, see clients/host/main.ts.
+const HOST_READY_LINE = "Session worker ready";
 const STEP_LIMIT_MS = 30_000;
 const PAGE_SERVER_WAIT_MS = 20_000;
 // After a command exits, a child it left behind may still hold its output open. The run ends this long after the exit.
@@ -125,36 +130,102 @@ export async function smokeCheckRelease(
 
 // The body of `vera self-check`, run by the build being checked: start its host in a temporary home, check that it
 // reports ready with its page server answering and a worker alive, then stop it. Returns the problem, or undefined.
-export async function selfCheckRelease(launcher: string): Promise<string | undefined> {
+// The host is this process's child and closes when its stdin does, so it cannot outlive a check that is killed.
+export async function selfCheckRelease(releaseRoot: string): Promise<string | undefined> {
     const home = mkdtempSync(join(tmpdir(), "vera-self-check-"));
-    const env = { ...process.env, VERA_HOME: home, VERA_NO_FALLBACK: "1" };
     let problem: string | undefined;
     try {
         writeFileSync(join(home, "config.json"), JSON.stringify(SELF_CHECK_CONFIG));
-        problem = await bootAndProbe(launcher, home, env);
+        const host = startCheckHost(releaseRoot, home);
+        try {
+            problem = await waitForReady(host, home) ?? await probePageServer(home) ?? probeWorker(join(home, "runtime"));
+        } finally {
+            const stopProblem = await stopCheckHost(host);
+            problem ??= stopProblem;
+        }
     } finally {
-        // Stop the throwaway host on every path, including a failed or timed-out boot. A host left running blocks the next start.
-        const stop = await runLimited(launcher, ["host", "reset", "--yes"], { env, limitMs: STEP_LIMIT_MS });
-        const stopProblem = stop.timedOut ? "the stop did not finish" : describeFailure(stop, "stop");
         rmSync(home, { recursive: true, force: true });
-        if (problem === undefined && stopProblem !== undefined) problem = `the check host did not stop: ${stopProblem}`;
     }
     return problem;
 }
 
-async function bootAndProbe(launcher: string, home: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
-    const boot = await runLimited(launcher, ["boot", "--json"], { env, limitMs: BOOT_LIMIT_MS });
-    if (boot.timedOut) return "the host did not start in time";
-    const problem = describeFailure(boot, "start");
-    if (problem !== undefined) return problem;
-    const ready = lastJsonLine(boot.stdout);
-    if (ready?.type !== "ready") {
-        return ready?.type === "failed" && typeof ready.message === "string"
-            ? `the host did not start: ${ready.message}`
-            : "the host did not report ready";
+interface CheckHost {
+    readonly child: ChildProcess;
+    // Resolves with the reason once the host process is gone, or could not be started.
+    readonly gone: Promise<string>;
+    // Resolves once the host says it is serving.
+    readonly ready: Promise<void>;
+}
+
+function startCheckHost(releaseRoot: string, home: string): CheckHost {
+    const env = hostLaunchEnvironment(home, {
+        source: { ...process.env, VERA_HOME: home },
+        extra: { VERA_NO_FALLBACK: "1", [PARENT_OWNED_HOST_ENV]: "1" },
+    });
+    const spec = process.platform === "win32"
+        ? windowsReleaseSpawnSpec(releaseRoot, "host", ["--pool"])
+        : { executable: join(releaseRoot, RELEASE_HOST_NAME), args: ["--pool"] };
+    const child = spawn(spec.executable, [...spec.args], { cwd: home, env, stdio: ["pipe", "pipe", "pipe"] });
+    let stderr = "";
+    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-65_536); });
+    child.stdin?.on("error", () => {});
+    let stdout = "";
+    const ready = new Promise<void>((resolve) => {
+        child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+            stdout = (stdout + chunk).slice(-65_536);
+            if (stdout.includes(HOST_READY_LINE)) resolve();
+        });
+    });
+    const gone = new Promise<string>((resolve) => {
+        child.once("error", (error) => resolve(error.message));
+        const report = (): void => {
+            const reason = crashReason(stderr);
+            const how = child.signalCode ?? `exit ${child.exitCode}`;
+            resolve(reason.length > 0 ? `${how}: ${reason}` : how);
+        };
+        // "close" comes once all output is read. A worker left behind can hold the output open, so the exit sets a limit.
+        child.once("close", report);
+        child.once("exit", () => { setTimeout(report, PIPE_GRACE_MS).unref(); });
+    });
+    return { child, gone, ready };
+}
+
+// A crash ends its output with the runtime's version line, so the error line is preferred over the last one.
+function crashReason(stderr: string): string {
+    const lines = stderr.trim().split("\n");
+    return lines.findLast((line) => line.startsWith("error:")) ?? lines.at(-1) ?? "";
+}
+
+async function waitForReady(host: CheckHost, home: string): Promise<string | undefined> {
+    const started = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<string>((resolve) => { timer = setTimeout(() => resolve("the host did not start in time"), BOOT_LIMIT_MS); });
+    try {
+        return await Promise.race([
+            host.ready.then(() => undefined),
+            host.gone.then((how) => `the host did not start: ${readHostStartupFailure(started, home)?.message ?? how}`),
+            late,
+        ]);
+    } finally {
+        clearTimeout(timer);
     }
-    // "ready" alone is not enough: the page server and a worker must be running too.
-    return await probePageServer(home) ?? probeWorker(join(home, "runtime"));
+}
+
+// Closing stdin is the request to stop. The host then closes its workers and page server itself.
+async function stopCheckHost(host: CheckHost): Promise<string | undefined> {
+    const { child } = host;
+    const alreadyExited = child.exitCode !== null || child.signalCode !== null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), STEP_LIMIT_MS); });
+    child.stdin?.end();
+    const how = await Promise.race([host.gone, late]);
+    clearTimeout(timer);
+    if (how === "late") child.kill("SIGKILL");
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    if (alreadyExited) return `the host stopped during the check: ${how}`;
+    if (how === "late") return "the check host did not stop: the stop did not finish";
+    return child.exitCode === 0 ? undefined : `the check host did not stop: ${how}`;
 }
 
 function describeFailure(result: LimitedRun, verb: string): string | undefined {
@@ -165,17 +236,6 @@ function describeFailure(result: LimitedRun, verb: string): string | undefined {
         return detail.length > 0 ? `exit ${result.code}: ${detail}` : `exit ${result.code}`;
     }
     return undefined;
-}
-
-function lastJsonLine(text: string): { type?: unknown; message?: unknown } | undefined {
-    const lines = text.trim().split("\n").filter((line) => line.trim().length > 0);
-    const last = lines[lines.length - 1];
-    if (last === undefined) return undefined;
-    try {
-        return JSON.parse(last) as { type?: unknown; message?: unknown };
-    } catch {
-        return undefined;
-    }
 }
 
 // The page server saves its port under the home once it is up, so the check waits for that and then for an answer.
