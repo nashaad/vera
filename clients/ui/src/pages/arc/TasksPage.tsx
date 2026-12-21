@@ -9,11 +9,12 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArcBoard, type ArcBoardBinding } from "./ArcBoard.tsx";
 import { useArcDesktop } from "./ArcDesktop.tsx";
 import { AssignedAgent } from "./AgentPicker.tsx";
-import { PlusIcon, SidebarRightIcon } from "../../components/Icons.tsx";
+import { SidebarRightIcon } from "../../components/Icons.tsx";
 import { useOptionalDrag } from "../../workbench/drag.tsx";
 import { DesktopTaskTable, Inspector, StatusMark } from "./DesktopTaskTable.tsx";
 import { TaskViewNavigation, TaskViewNavigationContext } from "./TaskViewNavigation.tsx";
 import { ArcDisplay } from "./ArcDisplay.tsx";
+import { ArcNewButton, ScreenHeading } from "./ArcHeader.tsx";
 import type { ArcEpicPickerSource } from "./EpicPicker.tsx";
 import { ArcList, arcAge } from "./ArcList.tsx";
 import { ArcNewTaskForm } from "./NewTaskForm.tsx";
@@ -318,25 +319,21 @@ export function ArcTasksPage<Key, Query>({
             /> : null;
     return <div className="arc-page-scroll">
         <main data-recent={navigation?.recent || undefined} className={workspace ? "arc-page arc-workspace arc-task-workspace" : "arc-page"}>
-            <header className="arc-heading">
-                <div>{scope && <div className="arc-work-crumb">{scope.projectName}{scope.epicName && <> / {scope.epicName}</>}</div>}<h1>Tasks</h1></div>
-                <div className="actions">
-                    {!desktop && displayControl}
-                    <button
-                        ref={newTaskButton}
-                        className="solid-btn"
-                        type="button"
-                        disabled={createUnavailable !== undefined || creating}
-                        title={createUnavailable}
-                        onClick={() => {
-                            if (onNewTask !== undefined) onNewTask();
-                            else { setGroupSeed(undefined); setCreating(true); }
-                        }}
-                    >
-                        {workspace && <PlusIcon />}New task
-                    </button>
-                </div>
-            </header>
+            <ScreenHeading
+                title="Tasks"
+                crumb={scope && <div className="arc-work-crumb">{scope.projectName}{scope.epicName && <> / {scope.epicName}</>}</div>}
+                controls={desktop ? undefined : displayControl}
+                action={<ArcNewButton
+                    ref={newTaskButton}
+                    label="New task"
+                    icon={workspace}
+                    disabled={createUnavailable !== undefined || creating}
+                    title={createUnavailable}
+                    onClick={() => {
+                        if (onNewTask !== undefined) onNewTask();
+                        else { setGroupSeed(undefined); setCreating(true); }
+                    }}
+                />} />
             {creating && workspace ? <ArcRecordSheet title="New task" close={() => {
                 if (!document.querySelector('.arc-create-form button[type="submit"]:disabled')) setCreating(false);
             }}>{creation}</ArcRecordSheet> : creation}

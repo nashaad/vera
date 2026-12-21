@@ -9,6 +9,7 @@ import { ArcShellPage } from "../../clients/ui/src/pages/arc/ArcShellPage.tsx";
 import { createArcSource } from "../../clients/ui/src/pages/arc/arc-source.ts";
 import { ArcSourcesProvider } from "../../clients/ui/src/pages/arc/sources.tsx";
 import { DragProvider } from "../../clients/ui/src/workbench/drag.tsx";
+import { DEFAULT_ARC_HOME_SETTINGS } from "../../clients/ui/src/protocol/arcHomeSettings.ts";
 import type { DesktopBridge } from "../../clients/ui/src/protocol/bridge.ts";
 import { openArcStore, runArcOperation } from "../../packages/arc/src/index.ts";
 import type { ArcOperationPorts } from "../../packages/arc/src/index.ts";
@@ -36,7 +37,7 @@ test("@core recent Arc tasks start registered item drags", async () => {
         previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
         Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     }
-    Object.defineProperty(window, "veraDesktop", { value: { arc, getWindowShown: () => true, onEvent: () => () => {} } });
+    Object.defineProperty(window, "veraDesktop", { value: { arc, loadArcHomeSettings: async () => DEFAULT_ARC_HOME_SETTINGS, getWindowShown: () => true, onEvent: () => () => {} } });
     const container = window.document.createElement("div");
     window.document.body.appendChild(container);
     const { createRoot } = await import("react-dom/client");

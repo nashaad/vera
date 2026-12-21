@@ -1,10 +1,10 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { TitleBar } from "../components/TitleBar.tsx";
-import { ArcTaskTitleContext, arcTaskTitleFallback } from "../pages/arc/task/ArcTaskTitleContext.ts";
+import { ArcTaskTitleContext } from "../pages/arc/task/ArcTaskTitleContext.ts";
 import { useRouter } from "../pages/router.tsx";
 import { ProjectViewSync } from "../projects/ProjectViewSync.tsx";
-import { routeTitle, sameRoute } from "../pages/routes.ts";
+import { routeTitle, sameRoute, shortTaskId } from "../pages/routes.ts";
 import { useActiveSession } from "../session/activeSession.ts";
 import { LOCATION_SIZES, MAIN_MIN_WIDTH, type LocationId } from "../layout/model.ts";
 import { CenterContentTitle, ContentMoveCommands } from "./ContentControls.tsx";
@@ -61,7 +61,7 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
     const rightDrop = useContentDropTarget("content.rightPane", "rightHeader", rightPane && showRightPane);
     const [arcTitle, setArcTitle] = useState<{ taskId: string; title: string }>();
     const updateArcTitle = useCallback((taskId: string, title: string) => setArcTitle({ taskId, title }), []);
-    const arcFallback = route.kind === "arcTask" ? arcTaskTitleFallback(route.taskId) : "";
+    const arcFallback = route.kind === "arcTask" ? shortTaskId(route.taskId) : "";
     const arcTaskId = route.kind === "arcTask" ? route.taskId : undefined;
     useLayoutEffect(() => setArcTitle(undefined), [arcTaskId]);
     useWindowFillEscape();

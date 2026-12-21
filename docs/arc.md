@@ -44,7 +44,7 @@ without an explicit project or epic belongs to General; new tasks start as
 and 0 means no priority. Tool replies are JSON with snake_case fields, such as
 `short_id`, `project_name` and `body_version`. If a body version is stale,
 read the current `body_version` before retrying the update. With session tools,
-`base_version` accompanies only a replacement body, comments cannot be empty,
+`base_version` accompanies only a replacement body, and `expected_priority` (an integer from 0 to 5) makes an update fail with `conflict` when the priority has changed or the task is finished. Comments cannot be empty,
 and due timestamps require a time zone. Set `topic` to `null` in a session tool
 update to clear it. A task list's parent reference must identify a task, not a
 todo. Pass an epic number as a number, not a numeric name string.
@@ -83,9 +83,65 @@ task before retrying the write.
 
 ## Desktop
 
-The desktop's Tasks, Arc projects, Todos, saved filters and task pages show the
-connected host's Arc store. Create tasks and projects from their pages. The Tasks
-header offers New task on every tab: All tasks, Queue, Saved searches and Recent.
+The desktop's Arc page shows the connected host's Arc store. Select Arc in the sidebar to open it.
+A row across the top of the page holds the tabs Home, Tasks, Projects, Queue, Later and Todos, the
+switch "Open tasks in right pane" and one button: New task on Home, Tasks, Queue and Later, New
+project on Projects, and New todo on Todos. When the page is narrow, the switch moves into a More
+menu, the button shows as a plus, and tabs that do not fit move into More. Changing tabs stays in the
+same window tab, Back and Forward move between them, and each Arc tab keeps its filters and scroll
+position and reads its lists again when it is shown. The window tab is named for the tab shown: Arc on Home, Queue on Queue and Later on Later.
+Saved searches are listed under Arc in the sidebar, and the arrow beside Arc hides or shows them.
+
+### Home
+
+The health card shows the last saved report: its status, its age and one sentence. "Assessment out
+of date" means that Arc has recorded changes since it was made. The P1 and P2 chips open the task
+list with that priority. The card shows a line only when something was left out of the assessment,
+for example "10 open tasks left out." Assess runs a new assessment with the default model, in a
+separate process that starts for the request and stops with its answer. Cancel stops it, and the last report stays.
+Without a default model the button is off. Configure, beside Assess, chooses up to 20 notes that an
+assessment reads, in the order chosen, with a search and a preview. Notes are only read, and saving
+the selection does not start an assessment. The dialog's introduction gives the last assessment: how
+many open tasks and which notes it read, and with which model, for example "Last assessment: read 34
+open tasks and 2 notes (Launch plan, Pricing), with gpt-5.6-luna.", followed by what was left out, if
+anything.
+
+Below the card are Warnings, Dependencies, Suggested next and Priorities. Before
+the first assessment only Priorities is listed. A section opens and closes from its title and moves
+by its grip, with the pointer or the up and down arrow keys. The order and the open sections are
+remembered on this machine. Reset order appears when the order has changed.
+
+- Warnings: the clock button snoozes a warning until tomorrow, for a week, for 30 days, until a
+  chosen day, or until it is restored.
+- Suggested next shows one suggestion at a time, and Suggest next goes to the following one. Add to
+  queue puts the task at the end of the queue. Not now moves it to Later. Draft a task opens New
+  task with the title filled in, for a suggestion that is not a task yet.
+- Dependencies: Review link opens the task that may be waiting. A possible dependency is never
+  added to Arc from here.
+- Priorities: a chip opens the task list with that priority.
+
+Triage lists the open tasks without a priority: every task the report proposes one for, then the
+newest 100 others. Proposed P3 to P5 tasks start checked. Change a priority or a check, then Apply
+selected. P1 and P2 need a second confirmation. A task whose priority changed in the meantime is
+left alone. Triage changes only priorities, and also works before the first assessment.
+
+Later lists the tasks set aside and the warnings snoozed on Home, each with Restore. An item comes
+back when its time passes. A task that is set aside and holds up open work stays in Warnings,
+because hiding it would hide the work it holds up. Setting a task aside changes only Home: the
+queue, its priority, its links and the other tabs stay as they are.
+
+The switch "Open tasks in right pane" shows when the Arc page is in the center. It is off by default,
+remembered on this machine and shared by every open Arc tab. When it is on, a task selected on any Arc
+tab in the center opens in a temporary tab in the right pane, and the list stays in place. The next
+task replaces it. The task on screen stays until the next one has loaded, for at most 200 ms. A task
+that is already open in its own right-pane tab is selected instead, and that tab stays open. Closing
+the task, moving it to the center or turning the switch off restores the right pane's tabs, selection,
+width and visibility. When the switch is off, tasks open in the center.
+
+### Tasks, projects and todos
+
+Create tasks and projects from their pages. The Tasks tab
+has a row of All tasks, Saved searches and Recent.
 A task created from Queue is not added to the queue. New task
 focuses the title field; New project focuses the name field. Tasks and projects
 can be viewed as a list or board, with Back and Next controls for
@@ -126,7 +182,7 @@ unsaved changes, archiving asks whether to discard the draft.
 
 The title bar shows the task title, or its short ID while the task loads. Task
 history and Activity show relative times; hover a time to see its full local
-date and time. The Tasks, Todos and Arc projects sidebar entries use distinct icons.
+date and time.
 A loaded list with only one page does not show Back and Next buttons.
 
 On a task page, use Session to start a session on This Mac, or choose Another
@@ -220,7 +276,7 @@ under `images`, with the absolute path of its file.
 
 ### Queue
 
-Open Queue in the Tasks navigation to see the single queue across all projects,
+Open the Queue tab to see the single queue across all projects,
 including General. Add a task from its task page. In Queue, open a task, remove
 it, move it up or down, or drag it by its six-dot grip and drop it on the upper
 or lower half of another row. The whole row follows the pointer as the drag
@@ -377,7 +433,7 @@ Each list shows at most 20 lines, and each line names at most 20 tasks; both the
 
 `vera arc health assess [--notes ID,ID...] [--json]` sends the text of the open tasks and the chosen notes to the default model in one call. Text past the size limit is shortened or left out, and the report counts what was. It writes only the report it saves; it never changes a task. Proposed priorities and possible dependencies are shown as proposals and are never applied. `--notes` takes up to 20 note ids, separated by commas; each note is read before the call, and a note that cannot be read stops the assessment before the model is called. Only one assessment runs at a time. While the call runs, the command writes `Assessing with PROVIDER/MODEL. This can take a few minutes.` to the error stream. If the call fails, or its answer cannot be read, the last saved report stays in place and the command prints the reason. An install with no default model prints `No default model is set. Choose one in Settings, then assess again.`, and a store with no open tasks prints `There are no open tasks to assess.`
 
-`vera arc health report [--json]` prints the last saved report, with the time it was made, the model that answered and its status. When Arc has recorded events after the tasks were read, it adds `Arc has changed since this assessment.` With no saved report it prints `No assessment yet. Run "vera arc health assess" to make one.` `--json` prints `{ report, marks }`, with `report` null when there is none.
+`vera arc health report [--json]` prints the last saved report, with the time it was made, the model that answered and its status. When Arc has recorded events after the tasks were read, it adds `Arc has changed since this assessment.` With no saved report it prints `No assessment yet. Run "vera arc health assess" to make one.` `--json` prints `{ report, marks, later, unrated, titles, available }`, with `report` null when there is none. `later` lists the open tasks set aside on Home and `unrated` the open tasks without a priority: every one the report proposes a priority for, then the newest 100 others. `titles` gives today's title of each task the report names, and `available` lists the suggested tasks that are open, not queued, and neither in progress nor in review.
 
 Warnings in a saved report can be snoozed. `vera arc health snooze KEY [--until DATE]` hides the warning with that key until the date, read like an Arc due date, or until it is restored when no date is given. It prints `Snoozed until DATE.` or `Snoozed until you restore it.` `vera arc health restore KEY` shows the warning again and prints `Restored.` The store checks the key; a snooze does not need the key to appear in the last report. Snoozed warnings are left out of the text, and the report prints the count as `N snoozed.`
 
@@ -411,7 +467,7 @@ not add a version or edit comment. `task edit REF --body TEXT --base-version
 VERSION` likewise refuses to overwrite a different body version.
 `task sessions REF` lists sessions linked to the task.
 
-`task count --group-by status|project|epic|place`, `todo count --group-by
+`task count --group-by status|project|epic|place|priority`, `todo count --group-by
 status|place` and `project count --group-by status` count matching items. They
 accept the corresponding list filters and return one page of groups. Project
 counts exclude archived projects unless `--include-archived` is supplied.
@@ -441,7 +497,7 @@ a successful save focuses the new filter in the sidebar if focus is still in the
 form. More saved filters takes focus when opened, Escape closes it and returns
 to More, and Tab closes it when focus moves outside and continues normally.
 Selecting a filter deleted elsewhere removes its row and reports that it was not
-found. Deleting the open saved filter returns to Tasks.
+found. Deleting the open saved filter returns to the Tasks tab.
 
 `filter edit ID --name NAME --filter JSON --view JSON` replaces the name,
 criteria and view. A concurrent edit can overwrite another edit. `filter

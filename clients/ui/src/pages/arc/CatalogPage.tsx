@@ -2,7 +2,7 @@ import type { CatalogSort } from "./catalog-page-data.ts";
 import { catalogProjects } from "./catalog-page-data.ts";
 import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, ColumnsIcon, ComposeIcon, FolderIcon, LaptopIcon, LayersIcon, ListIcon, PlusIcon, SlidersIcon } from "../../components/Icons.tsx";
 import { ArcListSearch, ArcToolbarMenu } from "./TaskFilters.tsx";
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Epic, Project } from "../../../../../packages/arc/src/types.ts";
 import type { ArcProjectsRoute, TaskScope } from "../routes.ts";
 import { CatalogCompletion, CatalogTable, catalogDate, projectColumns, statusText, type CatalogColumn, type CatalogRow } from "./CatalogTable.tsx";
@@ -12,6 +12,7 @@ import { ArcImageScope } from "./ArcDocument.tsx";
 import { CatalogEpicList, loadEpicRows } from "./CatalogEpicList.tsx";
 import { CatalogEditor } from "./CatalogEditor.tsx";
 import { ArcNewTaskForm } from "./NewTaskForm.tsx";
+import { ArcNewButton, ScreenHeading } from "./ArcHeader.tsx";
 import { TaskScopeContext } from "./ScopedTaskLink.tsx";
 import type { ArcSource } from "./arc-source.ts";
 import { ArcPageController } from "./page-controller.ts";
@@ -32,6 +33,31 @@ function readCatalogDisplay() {
     } catch { return { layout: "list" as const, order: "name" as const, columns: [...projectColumns] }; }
 }
 
+type CatalogForm = "new" | "edit" | "task";
+
+// Cancelling a form gives focus back to the button that opened it. A saved one leaves focus to what it opens.
+function useCatalogForm() {
+    const [form, setForm] = useState<CatalogForm | null>(null);
+    const opener = useRef<HTMLElement | null>(null);
+    useEffect(() => {
+        if (form !== null) return;
+        opener.current?.focus();
+        opener.current = null;
+    }, [form]);
+    return {
+        form,
+        open: (next: CatalogForm) => {
+            opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            setForm(next);
+        },
+        cancel: () => setForm(null),
+        finish: () => {
+            opener.current = null;
+            setForm(null);
+        },
+    };
+}
+
 export function CatalogPage(props: CatalogProps) {
     const visibility = useArcPageVisibility();
     return visibility && <Catalog {...props} visibility={visibility} />;
@@ -44,7 +70,7 @@ function Catalog({ route, source, openTask, visibility }: CatalogProps & { visib
     const [changingArchive, setChangingArchive] = useState(false);
     const [host, setHost] = useState("");
     const [issue, setIssue] = useState("");
-    const [edit, setEdit] = useState<"new" | "edit" | "task" | null>(null);
+    const { form: edit, open: openForm, cancel: cancelForm, finish: finishForm } = useCatalogForm();
     const [version, setVersion] = useState(0);
     const [q, setQ] = useState("");
     const [archived, setArchived] = useState(false);
@@ -123,15 +149,15 @@ function Catalog({ route, source, openTask, visibility }: CatalogProps & { visib
         {epic && <button type="button" className="arc-back-projects" onClick={() => navigate({ kind: "arcProjects" })}>
             <ArrowLeftIcon />Back to Arc projects
         </button>}
-        <header className="arc-heading"><div className="arc-catalog-title">{record && <span className="arc-catalog-icon">{epic ? <LayersIcon /> : <FolderIcon />}</span>}
-            <h1>{root ? "Arc projects" : record?.name ?? "Loading..."}</h1></div><div className="actions">
-            {record && <button className="ghost-btn" aria-label={epic ? "Edit epic" : "Edit project"} title={epic ? "Edit epic" : "Edit project"} onClick={() => setEdit("edit")}><ComposeIcon />{epic && "Edit epic"}</button>}
+        {root ? <ScreenHeading title="Arc projects" action={<ArcNewButton label="New project" onClick={() => openForm("new")} />} /> : <header className="arc-heading"><div className="arc-catalog-title">{record && <span className="arc-catalog-icon">{epic ? <LayersIcon /> : <FolderIcon />}</span>}
+            <h1>{record?.name ?? "Loading..."}</h1></div><div className="actions">
+            {record && <button className="ghost-btn" aria-label={epic ? "Edit epic" : "Edit project"} title={epic ? "Edit epic" : "Edit project"} onClick={() => openForm("edit")}><ComposeIcon />{epic && "Edit epic"}</button>}
             {epic && record && <button className="ghost-btn" type="button" disabled={changingArchive} onClick={() => void toggleEpicArchive()}>
                 {record.archivedAt ? "Unarchive" : "Archive"}
             </button>}
             {scope && <button className={epic ? "solid-btn" : "ghost-btn"} aria-label="View tasks" onClick={() => openTasks(scope)}><ListIcon />View tasks <span>{progress.total}</span></button>}
-            {!epic && (root || record) && <button className="solid-btn" onClick={() => setEdit("new")}><PlusIcon />{root ? "New project" : "New epic"}</button>}
-        </div></header>
+            {!epic && record && <button className="solid-btn" onClick={() => openForm("new")}><PlusIcon />New epic</button>}
+        </div></header>}
         {issue && <p role="alert">{issue} <button onClick={refresh}>Retry</button></p>}
         {record && <section className="arc-catalog-overview">
             {!epic && record.brief && <ArcImageScope><div className="arc-catalog-summary arc-read-tables"><Markdown text={record.brief} document /></div></ArcImageScope>}
@@ -140,7 +166,9 @@ function Catalog({ route, source, openTask, visibility }: CatalogProps & { visib
             {record.targetDate && <span>{catalogDate(record.targetDate)}</span>}<span aria-label={"Stored on " + record.place}><LaptopIcon /> {record.place}</span></div>
         </section>}
         {!epic && <>
-            <div className="arc-work-toolbar"><strong>{name}{!root && state.page && <span> {rows.length}{state.page.nextCursor ? "+" : ""}</span>}</strong><ArcListSearch aria-label={"Search " + name.toLowerCase()} placeholder={"Search " + name.toLowerCase()} value={q} onChange={(event) => setQ(event.target.value)} />
+            <div className="arc-work-toolbar" data-root={root || undefined}>
+                {!root && <strong>{name}{state.page && <span> {rows.length}{state.page.nextCursor ? "+" : ""}</span>}</strong>}
+                <ArcListSearch aria-label={"Search " + name.toLowerCase()} placeholder={"Search " + name.toLowerCase()} value={q} onChange={(event) => setQ(event.target.value)} />
                 {!root && <label><input type="checkbox" checked={archived} onChange={(event) => setArchived(event.target.checked)} /> Show archived</label>}
                 {root && <ArcToolbarMenu trigger={<><SlidersIcon />Display</>}>
                     <h3>Display</h3>
@@ -162,13 +190,13 @@ function Catalog({ route, source, openTask, visibility }: CatalogProps & { visib
                 <h3>{q ? "No matching " : "No "}{name.toLowerCase()}{!q && " yet"}</h3>
                 <p>{q ? (root ? "Search by name or host." : "Search by epic name or status.") :
                     (root ? "Projects bring tasks and epics together." : "Add an epic to bring related tasks together.")}</p>
-                <button className="ghost-btn" onClick={() => q ? setQ("") : setEdit("new")}>{q ? "Clear search" : root ? "New project" : "New epic"}</button>
+                <button className="ghost-btn" onClick={() => q ? setQ("") : openForm("new")}>{q ? "Clear search" : root ? "New project" : "New epic"}</button>
             </>}</div>}
             </div>
             {listPagination(list, state, name, true)}
         </>}
         {epic && record && <section className="arc-epic-overview"><header className="arc-heading"><h2>Summary</h2>
-            {!record.archivedAt && <button className="ghost-btn" onClick={() => setEdit("task")}><PlusIcon />New task</button>}</header>
+            {!record.archivedAt && <button className="ghost-btn" onClick={() => openForm("task")}><PlusIcon />New task</button>}</header>
             <ArcImageScope><div className="arc-epic-document arc-read-tables"><Markdown text={record.brief || "No summary yet"} document /></div></ArcImageScope>
         </section>}
         {(epic ? record : state.page) && <footer className="arc-catalog-foot">{count} {noun}{count !== 1 && "s"}{paged && " on this page"}</footer>}
@@ -176,13 +204,13 @@ function Catalog({ route, source, openTask, visibility }: CatalogProps & { visib
         {(edit === "edit" || edit === "new") && <CatalogEditor source={source} item={edit === "edit" ? record : undefined}
             project={edit === "new" ? route.project : epic ? route.project : undefined}
             projectName={epic ? scope?.projectName : edit === "new" ? record?.name : undefined} place={host}
-            close={() => { setEdit(null); refresh(); }} saved={(item) => {
-                setEdit(null); refresh();
+            close={() => { cancelForm(); refresh(); }} saved={(item) => {
+                finishForm(); refresh();
                 if (edit === "new") navigate({ kind: "arcProjects", project: route.project ?? item.key, ...(root ? {} : { epic: item.key }) });
             }} />}
-        {edit === "task" && scope && <ArcRecordSheet title="New task" close={() => setEdit(null)}>
-            <ArcNewTaskForm source={source.taskCreate} initialScope={scope} onCreated={(id) => { setEdit(null); refresh(); openTask(id); }}
-                onRefresh={refresh} onCancel={() => setEdit(null)} />
+        {edit === "task" && scope && <ArcRecordSheet title="New task" close={cancelForm}>
+            <ArcNewTaskForm source={source.taskCreate} initialScope={scope} onCreated={(id) => { finishForm(); refresh(); openTask(id); }}
+                onRefresh={refresh} onCancel={cancelForm} />
         </ArcRecordSheet>}
     </main></div>;
 }

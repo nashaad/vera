@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { basename, join } from "node:path";
+import { basename } from "node:path";
+import { makeArc } from "./arc-home-support.mjs";
+import { openArcTab } from "./arc-nav.mjs";
 import { closeApp, startTrial } from "./trial.mjs";
 
 const trial = startTrial();
@@ -18,12 +19,7 @@ const BODY = [
 ].join("\n");
 
 // The Arc store is reached the way a person would from a terminal, against the trial home.
-function arc(...args) {
-    return execFileSync("bun", [join(trial.root, "clients", "cli", "main.ts"), "arc", ...args], {
-        env: { ...process.env, VERA_HOME: trial.home, VERA_DEV_INSTANCE: `${basename(trial.root)} e2e` },
-        encoding: "utf8",
-    }).trim();
-}
+const arc = makeArc(trial, `${basename(trial.root)} e2e`);
 
 const app = await trial.launch();
 const consoleMessages = [];
@@ -37,7 +33,7 @@ try {
     const ref = created.task?.id ?? created.id ?? created.ref;
     assert.ok(ref, `task id missing from ${JSON.stringify(created)}`);
 
-    await page.locator('[data-page="arcTasks"]').click();
+    await openArcTab(page, "Tasks");
     await page.locator("[data-arc-task]").first().click();
     await page.getByRole("button", { name: "Edit description", exact: true }).click();
     await page.getByRole("button", { name: "Formatted", exact: true }).click();

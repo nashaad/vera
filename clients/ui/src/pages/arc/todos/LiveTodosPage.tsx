@@ -3,7 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import type { ArcTaskSummary, TodoStatus } from "../../../../../../packages/arc/src/types.ts";
 import { useArcDesktop } from "../ArcDesktop.tsx";
 import { ArcDisplay } from "../ArcDisplay.tsx";
+import { ArcNewButton, ScreenHeading } from "../ArcHeader.tsx";
+import { focusAddField } from "./focus-add-field.ts";
 import { ArcPlaceFilter, arcAge } from "../ArcList.tsx";
+import { useArcPageVisibility, useOnShownAgain } from "../live-controls.tsx";
 import { useArcSources } from "../sources.tsx";
 import { ListStatus } from "../task/ListStatus.tsx";
 import type { ArcDisplaySettings, ArcTodosPageSource } from "../types.ts";
@@ -85,6 +88,7 @@ export function LiveTodosPage({ source, display, onDisplayChange, now = Date.now
         }
         previousAvailability.current = availability;
     }, [availability, controller]);
+    useOnShownAgain(useArcPageVisibility(), () => void controller.reload());
     const loadedPlaces = [...state.open.items, ...state.done.items].map((row) => row.place);
     const places = [...new Set(place ? [...loadedPlaces, place] : loadedPlaces)].sort((a, b) => a.localeCompare(b));
     const visible = (status: TodoStatus) => visibleTodoRows(
@@ -147,15 +151,15 @@ export function LiveTodosPage({ source, display, onDisplayChange, now = Date.now
     </div>;
     return <div className="arc-page-scroll">
         <main className={desktop ? "arc-page arc-todos-workspace" : "arc-page"}>
-            <header className="arc-heading">
-                <h1>Todos</h1>
-                {desktop ? <ArcPlaceFilter places={places} value={place} onChange={setPlace} /> : <ArcDisplay
+            <ScreenHeading
+                title="Todos"
+                controls={desktop ? <ArcPlaceFilter places={places} value={place} onChange={setPlace} /> : <ArcDisplay
                     page="todos"
                     value={display}
                     onChange={onDisplayChange}
                     queryUnavailableReason="Grouping and ordering are not available."
                 />}
-            </header>
+                action={<ArcNewButton label="New todo" onClick={() => focusAddField(addInput.current)} />} />
             {!desktop && <div className="arc-toolbar">
                 <ArcPlaceFilter places={places} value={place} onChange={setPlace} />
             </div>}

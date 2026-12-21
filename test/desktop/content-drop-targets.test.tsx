@@ -12,6 +12,7 @@ import { useLayout, type LayoutController } from "../../clients/ui/src/layout/us
 import { pageKindId, pageKinds, GENERIC_PAGE_KIND } from "../../clients/ui/src/pagepane/kinds.ts";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import type { DesktopBridge } from "../../clients/ui/src/protocol/bridge.ts";
+import { DEFAULT_ARC_HOME_SETTINGS } from "../../clients/ui/src/protocol/arcHomeSettings.ts";
 import { registerArcDraft } from "../../clients/ui/src/pages/arc/draft-guard.ts";
 import { RouterProvider, useRouter, type Router } from "../../clients/ui/src/pages/router.tsx";
 import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
@@ -77,6 +78,7 @@ async function fixture(run: (f: Fixture) => Promise<void>, unavailable = hidden,
         Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     }
     Object.defineProperty(window, "veraDesktop", { configurable: true, value: {
+        loadArcHomeSettings: async () => DEFAULT_ARC_HOME_SETTINGS,
         loadLayout: async () => options.saved, saveLayout: async () => {}, onEvent: () => () => {},
         loadSidebarSettings: async () => undefined, loadPins: async () => undefined, savePins: async () => {},
         loadSessionTags: async () => ({ sessions: {}, recent: [], order: [] }), updateState: async () => undefined,

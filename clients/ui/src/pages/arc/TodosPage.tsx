@@ -1,7 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { useArcDesktop } from "./ArcDesktop.tsx";
 import { ArcDisplay } from "./ArcDisplay.tsx";
+import { ArcNewButton, ScreenHeading } from "./ArcHeader.tsx";
+import { focusAddField } from "./todos/focus-add-field.ts";
 import { LiveTodosPage } from "./todos/LiveTodosPage.tsx";
 import { ArcList, ArcPlaceFilter, arcAge, arcPlaces } from "./ArcList.tsx";
 import { arcDataMessage } from "./data-state.ts";
@@ -32,6 +34,7 @@ function FixtureTodosPage({ rows, display, onDisplayChange, onAdd, onToggle, que
     const desktop = useArcDesktop();
     const [place, setPlace] = useState("");
     const [title, setTitle] = useState("");
+    const addInput = useRef<HTMLInputElement | null>(null);
     const items = rows.state === "ready" ? rows.value : [];
     const unavailable = queryUnavailableReason ?? arcDataMessage(rows, "Todos") ?? "Filters, grouping and ordering are not available.";
     const groups = items.length ? [{ name: "Todos", items }] : [];
@@ -42,10 +45,13 @@ function FixtureTodosPage({ rows, display, onDisplayChange, onAdd, onToggle, que
             {display.properties.includes("age") ? <span className="arc-meta">{arcAge(row.createdAt, now)}</span> : null}
         </div>;
     return <div className="arc-page-scroll"><main className={desktop ? "arc-page arc-todos-workspace" : "arc-page"}>
-        <header className="arc-heading"><h1>Todos</h1>{desktop ? placePicker ?? <ArcPlaceFilter places={arcPlaces(items)} value={place} disabledReason={unavailable} onChange={setPlace} /> : <ArcDisplay page="todos" value={display} onChange={onDisplayChange} queryUnavailableReason={unavailable} boardUnavailableReason={boardUnavailableReason} />}</header>
+        <ScreenHeading
+            title="Todos"
+            controls={desktop ? placePicker ?? <ArcPlaceFilter places={arcPlaces(items)} value={place} disabledReason={unavailable} onChange={setPlace} /> : <ArcDisplay page="todos" value={display} onChange={onDisplayChange} queryUnavailableReason={unavailable} boardUnavailableReason={boardUnavailableReason} />}
+            action={<ArcNewButton label="New todo" onClick={() => focusAddField(addInput.current)} />} />
         {!desktop && <div className="arc-toolbar">{placePicker ?? <ArcPlaceFilter places={arcPlaces(items)} value={place} disabledReason={unavailable} onChange={setPlace} />}</div>}
         <form className={desktop ? "search-field arc-quick-add" : "arc-quick-add"} onSubmit={(event) => { event.preventDefault(); if (title.trim() && onAdd !== undefined) { onAdd(title.trim()); setTitle(""); } }}>
-            <span aria-hidden="true">+</span><input aria-label="Add a todo" placeholder="Add a todo" value={title} disabled={onAdd === undefined} title={onAdd === undefined ? "Creating todos is not available." : undefined} onChange={(event) => setTitle(event.target.value)} /><span>Enter</span>
+            <span aria-hidden="true">+</span><input ref={addInput} aria-label="Add a todo" placeholder="Add a todo" value={title} disabled={onAdd === undefined} title={onAdd === undefined ? "Creating todos is not available." : undefined} onChange={(event) => setTitle(event.target.value)} /><span>Enter</span>
         </form>
         {rows.state === "ready" && unavailable !== undefined ? <p className="arc-meta">{unavailable}</p> : null}
         {rows.state !== "ready" ? <div className="arc-empty" role={rows.state === "failed" ? "alert" : "status"}>{arcDataMessage(rows, "Todos")}</div> : groups.length === 0 ? <div className="arc-empty">No todos to show.</div> : desktop ? <>

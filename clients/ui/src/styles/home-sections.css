@@ -1,0 +1,433 @@
+.arc-home-sections {
+    display: flex;
+    flex-direction: column;
+}
+
+.arc-home-section {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border-bottom: thin solid var(--vera-border);
+}
+
+:where(.arc-home-section) p {
+    margin: 0;
+}
+
+.arc-home-section .arc-home-desc {
+    margin: calc(var(--vera-space) * 1) 0 calc(var(--vera-space) * 1.75);
+    font-size: calc(var(--vera-font-size) * 14 / 13);
+}
+
+.arc-home-section[data-drop="before"]::before,
+.arc-home-section[data-drop="after"]::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: calc(var(--vera-space) / 2);
+    background: var(--vera-accent);
+    pointer-events: none;
+}
+
+.arc-home-section[data-drop="before"]::before {
+    top: 0;
+}
+
+.arc-home-section[data-drop="after"]::after {
+    bottom: 0;
+}
+
+.arc-home-section[data-dragging] {
+    opacity: 0.6;
+    border-radius: calc(var(--vera-space) * 2);
+    background: var(--vera-surface-selected);
+}
+
+.arc-home-section-head {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2.25);
+    padding: calc(var(--vera-space) * 4) calc(var(--vera-space) * 0.25);
+}
+
+.arc-home-grip {
+    display: inline-flex;
+    flex: none;
+    margin: calc(var(--vera-space) * -1.25) calc(var(--vera-space) * -1) calc(var(--vera-space) * -1.25) calc(var(--vera-space) * -1.25);
+    padding: calc(var(--vera-space) * 1.75) calc(var(--vera-space) * 1);
+    background: transparent;
+    color: var(--vera-text-dim);
+    cursor: grab;
+    touch-action: none;
+}
+
+.arc-home-grip svg {
+    width: calc(var(--vera-space) * 4.25);
+    height: calc(var(--vera-space) * 4.25);
+}
+
+.arc-home-grip:hover {
+    color: var(--arc-home-link);
+}
+
+.arc-home-toggle {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2.25);
+    min-width: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--vera-text);
+    font-size: calc(var(--vera-font-size) * 14 / 13);
+    font-weight: 550;
+    text-align: left;
+}
+
+.arc-home-section-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--vera-text-muted);
+}
+
+.arc-home-section-icon svg {
+    width: calc(var(--vera-space) * 4.25);
+    height: calc(var(--vera-space) * 4.25);
+}
+
+.arc-home-toggle:hover .arc-home-section-icon,
+.arc-home-toggle:hover .arc-home-chevron {
+    color: var(--arc-home-link);
+}
+
+.arc-home-section-title {
+    flex: 1;
+    min-width: 0;
+}
+
+.arc-home-section-count {
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+    font-weight: 400;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.arc-home-chevron {
+    flex: none;
+    width: calc(var(--vera-space) * 3.5);
+    height: calc(var(--vera-space) * 3.5);
+    color: var(--vera-text-muted);
+    transition: transform var(--vera-motion) ease;
+}
+
+.arc-home-chevron.open {
+    transform: rotate(180deg);
+}
+
+.arc-home-section-body {
+    padding: 0 0 calc(var(--vera-space) * 4.25);
+}
+
+.arc-home-section-body[hidden] {
+    display: none;
+}
+
+.arc-home-content {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 1);
+    min-width: 0;
+}
+
+.arc-home-list {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--vera-space) * 1.5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.arc-home-list > li:last-child > .arc-home-row {
+    padding-bottom: 0;
+}
+
+.arc-home-row {
+    display: flex;
+    align-items: flex-start;
+    gap: calc(var(--vera-space) * 2.75);
+    padding: calc(var(--vera-space) * 1.25) 0 calc(var(--vera-space) * 3.25);
+}
+
+.arc-home-row-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+
+.arc-home-round-icon {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--vera-space) * 7.75);
+    height: calc(var(--vera-space) * 7.75);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--vera-warning) 16%, transparent);
+    color: var(--arc-home-warm);
+}
+
+.arc-home-round-icon svg {
+    width: calc(var(--vera-space) * 3.75);
+    height: calc(var(--vera-space) * 3.75);
+}
+
+.arc-home-title {
+    margin: 0;
+    color: var(--vera-text);
+    font-size: calc(var(--vera-font-size) * 14 / 13);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.arc-home-ids-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--vera-space) * 1) calc(var(--vera-space) * 2);
+    font-size: var(--vera-font-size-label);
+}
+
+.arc-home-ids {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: calc(var(--vera-space) * 2);
+}
+
+.arc-home-id {
+    display: inline-flex;
+    align-items: center;
+    padding: calc(var(--vera-space) * 1) calc(var(--vera-space) * 1.75);
+    border-radius: var(--vera-radius-sm);
+    background: var(--vera-surface-input);
+    color: var(--arc-home-id);
+    font-family: var(--vera-font-code);
+    font-size: var(--vera-font-size-label);
+    line-height: normal;
+}
+
+.arc-home-id:hover,
+.arc-home-id:focus-visible {
+    background: var(--vera-surface-selected);
+}
+
+.arc-home-icon-btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    padding: calc(var(--vera-space) * 1.25);
+    border-radius: var(--vera-radius);
+    background: transparent;
+    color: var(--vera-text-muted);
+}
+
+.arc-home-icon-btn svg {
+    width: calc(var(--vera-space) * 4);
+    height: calc(var(--vera-space) * 4);
+}
+
+.arc-home-icon-btn:hover,
+.arc-home-icon-btn:focus-visible {
+    color: var(--arc-home-link);
+}
+
+.arc-home-group {
+    margin: calc(var(--vera-space) * 4.5) 0 calc(var(--vera-space) * 1.75);
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+    font-weight: 550;
+}
+
+.arc-home-chain {
+    display: flex;
+    flex-direction: column;
+}
+
+.arc-home-waits {
+    display: flex;
+    align-items: center;
+    gap: var(--vera-space);
+    padding-left: calc(var(--vera-space) * 3.75);
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+    line-height: calc(var(--vera-space) * 5.5);
+}
+
+.arc-home-waits svg {
+    flex: none;
+    width: calc(var(--vera-space) * 3.5);
+    height: calc(var(--vera-space) * 3.5);
+}
+
+.arc-home-step {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 1.75);
+    width: 100%;
+    padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 2.5);
+    border-radius: var(--vera-radius);
+    background: var(--vera-surface-input);
+    color: var(--vera-text);
+    font-weight: 400;
+    text-align: left;
+}
+
+.arc-home-step:hover,
+.arc-home-step:focus-visible {
+    background: var(--vera-surface-hover);
+}
+
+.arc-home-step-id {
+    flex: none;
+    color: var(--arc-home-id);
+    font-family: var(--vera-font-code);
+    font-size: var(--vera-font-size-label);
+}
+
+.arc-home-step-title {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.arc-home-step svg {
+    flex: none;
+    width: calc(var(--vera-space) * 3.5);
+    height: calc(var(--vera-space) * 3.5);
+    color: var(--vera-text);
+}
+
+.arc-home-panel {
+    display: flex;
+    flex-direction: column;
+    padding: calc(var(--vera-space) * 3.25) calc(var(--vera-space) * 3.75);
+    border-radius: var(--vera-radius-lg);
+    background: var(--vera-surface-panel);
+}
+
+.arc-home-panel-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: calc(var(--vera-space) * 2);
+}
+
+.arc-home-title-link {
+    padding: calc(var(--vera-space) * 1) calc(var(--vera-space) * 1.5);
+    background: transparent;
+    color: var(--arc-home-link);
+    font-size: var(--vera-font-size);
+    font-weight: 500;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.arc-home-title-link:hover {
+    color: var(--vera-text);
+}
+
+.arc-home-panel-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--vera-space) * 2);
+}
+
+.arc-home-panel-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+}
+
+.arc-home-review {
+    align-self: flex-start;
+    margin-top: calc(var(--vera-space) * 2.5);
+}
+
+.arc-home-restore {
+    flex: none;
+}
+
+.arc-home-related {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 3);
+    color: var(--vera-text);
+    font-size: calc(var(--vera-font-size) * 14 / 13);
+    font-weight: 600;
+}
+
+.arc-home-related-task {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+}
+
+.arc-home-related-title {
+    font-weight: 400;
+    overflow-wrap: anywhere;
+}
+
+.arc-home-priorities {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--vera-space) * 1.25);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.arc-home-section .arc-home-priority-note {
+    margin: 0 0 calc(var(--vera-space) * 0.75);
+}
+
+.arc-home-more {
+    align-self: flex-start;
+    padding: calc(var(--vera-space) * 1) calc(var(--vera-space) * 1.5);
+    border-radius: var(--vera-radius);
+    background: transparent;
+    color: var(--arc-home-link);
+    font-size: var(--vera-font-size);
+}
+
+.arc-frame[data-tier="narrow"] .arc-home-row,
+.arc-frame[data-tier="tiny"] .arc-home-row {
+    gap: calc(var(--vera-space) * 2);
+}
+
+.arc-frame[data-tier="narrow"] .arc-home-round-icon,
+.arc-frame[data-tier="tiny"] .arc-home-round-icon {
+    width: calc(var(--vera-space) * 6.25);
+    height: calc(var(--vera-space) * 6.25);
+}
+
+.arc-frame[data-tier="narrow"] .arc-home-section-head,
+.arc-frame[data-tier="tiny"] .arc-home-section-head,
+.arc-frame[data-tier="narrow"] .arc-home-toggle,
+.arc-frame[data-tier="tiny"] .arc-home-toggle {
+    gap: calc(var(--vera-space) * 1.5);
+}
+
+.arc-frame[data-tier="tiny"] .arc-home-round-icon {
+    display: none;
+}
+
+.arc-frame[data-tier="tiny"] .arc-home-toggle {
+    font-size: var(--vera-font-size);
+}

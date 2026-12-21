@@ -67,6 +67,11 @@ export class TodoPageController {
         await Promise.all([this.open.refresh(), ...(this.doneOpen ? [this.done.refresh()] : [])]);
     }
 
+    async reload(): Promise<void> {
+        if (this.disposed || this.uncertain || this.refreshing) return;
+        await Promise.all([this.open.reload(), ...(this.doneOpen ? [this.done.reload()] : [])]);
+    }
+
     setDoneOpen(open: boolean): void {
         if (this.disposed || open === this.doneOpen) return;
         this.doneOpen = open;

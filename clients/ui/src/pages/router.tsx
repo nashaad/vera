@@ -21,6 +21,7 @@ import { rightPaneAllowed, storedWorkbenchSession, type MoveToCenter, type MoveT
 import {
     currentRoute,
     lastSession,
+    type ArcListRoute,
     type Route,
     type RouterAction,
     type SessionRoute,
@@ -35,11 +36,15 @@ export interface Router {
     readonly dispatchLayout: (action: LayoutAction) => void;
     readonly dropItem: (item: { readonly type: string; readonly id: string }, area: ContentAreaId, index?: number) => void;
     readonly canDropItem: (item: { readonly type: string; readonly id: string }, area: ContentAreaId, index?: number) => boolean;
+    // False when the right pane cannot show a task, such as when its page container is hidden.
+    readonly canPreviewTask: (taskId: string) => boolean;
     readonly route: Route;
     readonly canBack: boolean;
     readonly canForward: boolean;
     readonly lastSession: SessionRoute | undefined;
     readonly navigate: (route: Route) => void;
+    // Opens an Arc list page: the sidebar entry with no route, or a route in the center or in a right-pane tab.
+    readonly visitArc: (route?: ArcListRoute, tab?: string) => void;
     readonly missingRestoredSession: (agentId: string) => void;
     readonly recordPageVisit: (visit: Omit<PageVisit, "type">) => void;
 }
@@ -220,6 +225,11 @@ export function RouterProvider({ commands, loaded, workbench, restoredSessionId,
         request({ type: "router", action: { type: "reset" } });
     }, [request]);
     const recordPageVisit = useCallback((visit: Omit<PageVisit, "type">) => dispatchWorkbench({ type: "pageVisit", ...visit }), [dispatchWorkbench]);
+    const visitArc = useCallback((route?: ArcListRoute, tab?: string) => request({
+        type: "arcVisit",
+        ...(route === undefined ? {} : { route }),
+        ...(tab === undefined ? {} : { tab }),
+    }), [request]);
     const router = useMemo<Router>(() => ({
         commands,
         workbench,
@@ -229,14 +239,16 @@ export function RouterProvider({ commands, loaded, workbench, restoredSessionId,
         dispatchLayout: guardedLayout,
         dropItem,
         canDropItem,
+        canPreviewTask: (taskId) => proposeWorkbench({ type: "layout", action: { type: "previewTask", taskId } }).layout.preview !== undefined,
         route: currentRoute(workbench.router),
         canBack: proposeWorkbench({ type: "router", action: { type: "back" } }) !== getWorkbench(),
         canForward: proposeWorkbench({ type: "router", action: { type: "forward" } }) !== getWorkbench(),
         lastSession: lastSession(workbench.router),
         navigate: (route) => navigate({ type: "navigate", route }),
+        visitArc,
         missingRestoredSession,
         recordPageVisit,
-    }), [commands, workbench, getWorkbench, proposeWorkbench, moveContent, canMoveContent, guardedLayout, dropItem, canDropItem, missingRestoredSession, recordPageVisit, navigate, entries]);
+    }), [commands, workbench, getWorkbench, proposeWorkbench, moveContent, canMoveContent, guardedLayout, dropItem, canDropItem, missingRestoredSession, recordPageVisit, navigate, visitArc, entries]);
     return <RouterContext.Provider value={router}>
         {children}
         {pending === undefined ? null : <ArcDraftWarning title="Leave task?" tabs={removedDirtyArcTabs(workbench, proposeWorkbench(pending))} onCancel={() => setPending(undefined)} onDiscard={() => {

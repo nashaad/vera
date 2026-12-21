@@ -10,12 +10,12 @@ import { isPreviewTab, settlePreview } from "../layout/preview.ts";
 import { reduceLayout, type LayoutAction } from "../layout/reducer.ts";
 import { resolveLayout } from "../layout/resolve.ts";
 import { nextTabId } from "../layout/tabs.ts";
-import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
+import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND, type PaneRoute } from "../pages/pane-route.ts";
 import { projectSessionRole, projectViewState } from "../projects/selection.ts";
 import { itemRoute } from "./item-registry.ts";
 import {
-    currentRoute, INITIAL_ROUTER, initialRouterState, reduceRouter, sameRoute, serializeSessionRoute,
-    type ExtensionRoute, type Route, type RouterAction, type RouterState, type SessionRoute,
+    currentRoute, INITIAL_ROUTER, initialRouterState, isArcListRoute, reduceRouter, sameRoute, serializeSessionRoute,
+    type ArcListRoute, type ExtensionRoute, type Route, type RouterAction, type RouterState, type SessionRoute,
 } from "../pages/routes.ts";
 
 export type ContentRoute = Route;
@@ -67,10 +67,18 @@ export interface PageVisit {
     readonly replace: boolean;
 }
 
+// The sidebar entry (no route), an Arc list route, or a right-pane tab that takes the route in place.
+export interface ArcVisit {
+    readonly type: "arcVisit";
+    readonly route?: ArcListRoute;
+    readonly tab?: string;
+}
+
 export type WorkbenchAction =
     | { readonly type: "layout"; readonly action: LayoutAction }
     | { readonly type: "router"; readonly action: RouterAction }
     | PageVisit
+    | ArcVisit
     | MoveToCenter | MoveToSide | OpenItem;
 
 export function isMovableContent(container: string): boolean {
@@ -129,6 +137,71 @@ function matchingTab(layout: LayoutState, route: Route, registry: RegistrySnapsh
         }
     }
     return undefined;
+}
+
+function isArcListTab(tab: PaneTab | undefined, registry: RegistrySnapshot, entries: SessionTabEntries): boolean {
+    if (tab === undefined) return false;
+    const shown = tabRoute(tab, registry, entries);
+    return shown !== undefined && isArcListRoute(shown);
+}
+
+function activeCenterIsArcList(layout: LayoutState, registry: RegistrySnapshot, entries: SessionTabEntries): boolean {
+    return isArcListTab(activeTab(layout, "center"), registry, entries);
+}
+
+function withTabRoute(layout: LayoutState, area: ContentAreaId, tabId: string, route: PaneRoute): LayoutState {
+    const pane = layout.panes[area];
+    const tabs = pane.tabs.map((tab): PaneTab => tab.id === tabId ? { ...tab, route } : tab);
+    return { ...layout, panes: { ...layout.panes, [area]: { ...pane, tabs } } };
+}
+
+// The active center tab takes the route in place; the router is left to the caller.
+function placeInActiveCenter(state: WorkbenchState, route: ArcListRoute): WorkbenchState {
+    const active = activeTab(state.layout, "center");
+    if (active === undefined) return state;
+    return { ...state, layout: withTabRoute(state.layout, "center", active.id, route) };
+}
+
+function visitInPlace(state: WorkbenchState, route: ArcListRoute): WorkbenchState {
+    const placed = placeInActiveCenter(state, route);
+    return { ...placed, router: reduceRouter(state.router, { type: "navigate", route }) };
+}
+
+function visitArcTab(state: WorkbenchState, tabId: string, route: ArcListRoute, registry: RegistrySnapshot, entries: SessionTabEntries): WorkbenchState {
+    const tab = state.layout.panes.rightPane.tabs.find((candidate) => candidate.id === tabId);
+    if (!isArcListTab(tab, registry, entries)) return state;
+    return { ...state, layout: withTabRoute(state.layout, "rightPane", tabId, route) };
+}
+
+function recentArcListTab(layout: LayoutState, registry: RegistrySnapshot, entries: SessionTabEntries): PaneTab | undefined {
+    for (const id of layout.recentTabs) {
+        const tab = layout.panes.center.tabs.find((candidate) => candidate.id === id);
+        if (isArcListTab(tab, registry, entries)) return tab;
+    }
+    return undefined;
+}
+
+function visitArcRoute(state: WorkbenchState, route: ArcListRoute, registry: RegistrySnapshot, entries: SessionTabEntries): WorkbenchState {
+    const shownInCenter = matchingTab(state.layout, route, registry, entries)?.area === "center";
+    if (!shownInCenter && activeCenterIsArcList(state.layout, registry, entries)) return visitInPlace(state, route);
+    return reduceWorkbenchChange(state, { type: "router", action: { type: "navigate", route } }, registry, entries);
+}
+
+function visitArcSidebar(state: WorkbenchState, registry: RegistrySnapshot, entries: SessionTabEntries): WorkbenchState {
+    if (activeCenterIsArcList(state.layout, registry, entries)) return visitArcRoute(state, { kind: "arcHome" }, registry, entries);
+    const recent = recentArcListTab(state.layout, registry, entries);
+    if (recent === undefined) {
+        return reduceWorkbenchChange(state, { type: "router", action: { type: "navigate", route: { kind: "arcHome" } } }, registry, entries);
+    }
+    const layout = reduceLayout(state.layout, { type: "activateTab", tab: recent.id }, registry);
+    const next = syncCenter(state, layout, registry, entries);
+    return { ...next, focus: { tab: recent.id } };
+}
+
+function reduceArcVisit(state: WorkbenchState, action: ArcVisit, registry: RegistrySnapshot, entries: SessionTabEntries): WorkbenchState {
+    if (action.tab !== undefined) return visitArcTab(state, action.tab, action.route ?? { kind: "arcHome" }, registry, entries);
+    if (action.route === undefined) return visitArcSidebar(state, registry, entries);
+    return visitArcRoute(state, action.route, registry, entries);
 }
 
 function openRoute(layout: LayoutState, route: Route, registry: RegistrySnapshot, area: ContentAreaId = "center"): LayoutState {
@@ -270,6 +343,7 @@ function reduceWorkbenchChange(
         return next;
     }
     if (action.type === "pageVisit") return visitPage(state, action);
+    if (action.type === "arcVisit") return reduceArcVisit(state, action, registry, entries);
     if (action.type === "router") {
         let router = reduceRouter(state.router, action.action);
         if (action.action.type === "back" || action.action.type === "forward") {
@@ -282,6 +356,12 @@ function reduceWorkbenchChange(
         const route = currentRoute(router);
         const leaves = routeLeavesProject(route);
         const found = matchingTab(state.layout, route, registry, entries);
+        const shown = found?.tab.route;
+        // The open tab keeps its own form of the task's id, so the page and the window title agree.
+        if (route.kind === "arcTask" && shown?.kind === "arcTask" && shown.taskId !== route.taskId) {
+            router = reduceRouter(router, { type: "replace", route: shown });
+        }
+        const stepping = action.action.type === "back" || action.action.type === "forward";
         if (found !== undefined) {
             if (leaves && found.area === "rightPane") {
                 let layout = state.layout;
@@ -294,6 +374,9 @@ function reduceWorkbenchChange(
             const layout = reduceLayout(state.layout, { type: "activateTab", tab: found.tab.id }, registry);
             if (layout === state.layout && router === state.router && state.focus?.tab === found.tab.id) return state;
             return { layout, router: found.area === "center" ? router : state.router, focus: { tab: found.tab.id } };
+        }
+        if (stepping && isArcListRoute(route) && activeCenterIsArcList(state.layout, registry, entries)) {
+            return { ...placeInActiveCenter(state, route), router };
         }
         const layout = openRoute(state.layout, route, leaves ? withoutProjectCenter(registry) : registry);
         if (layout === state.layout) return state;

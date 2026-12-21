@@ -9,7 +9,7 @@ type PlacedStyle = CSSProperties & { readonly "--popover-room": string };
 
 // The popover is the root's direct child marked data-popover="<above|below>-<start|end>". It is
 // position: fixed, so a narrow pane cannot clip it; the returned style keeps it inside the nearest
-// sheet or dialog, else the window, and flips it to the other side when that side has more room.
+// sheet, dialog or data-popover-bound element, else the window, and flips it to the other side when that side has more room.
 export function usePopoverPlacement(open: boolean, root: RefObject<HTMLElement | null>, contentVersion?: string | number, maxRoom?: number, preferMoreRoom = false): PlacedStyle | undefined {
     const [style, setStyle] = useState<PlacedStyle | undefined>(undefined);
     useLayoutEffect(() => {
@@ -20,7 +20,7 @@ export function usePopoverPlacement(open: boolean, root: RefObject<HTMLElement |
             if (anchor === null || anchor === undefined || popover === null || popover === undefined) return;
             const [side, align] = (popover.dataset.popover ?? "").split("-");
             const margins = getComputedStyle(popover);
-            const sheet = anchor.closest("[aria-modal=\"true\"], dialog");
+            const sheet = anchor.closest("[aria-modal=\"true\"], dialog, [data-popover-bound]");
             const placed = placePopover({
                 side: side === "below" ? "below" : "above",
                 align: align === "end" ? "end" : "start",

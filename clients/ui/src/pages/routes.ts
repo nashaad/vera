@@ -1,9 +1,9 @@
 import { folderName } from "../protocol/sessionGroups.ts";
 
-export type PageKind = "home" | "search" | "work" | "customize" | "settings" | "devices" | "tour" | "coverage" | "arcTasks" | "arcTodos" | "arcProjects";
+export type PageKind = "home" | "search" | "work" | "customize" | "settings" | "devices" | "tour" | "coverage" | "arcHome" | "arcTasks" | "arcTodos" | "arcProjects";
 
 export interface PageRoute {
-    readonly kind: Exclude<PageKind, "home" | "arcTasks" | "arcProjects">;
+    readonly kind: Exclude<PageKind, "home" | "arcHome" | "arcTasks" | "arcProjects">;
 }
 
 export interface HomeRoute {
@@ -52,6 +52,12 @@ export interface TaskScope {
     readonly epicName?: string;
 }
 
+export interface ArcHomeRoute {
+    readonly kind: "arcHome";
+    // "later" shows the Later list in place of the home dashboard.
+    readonly view?: "later";
+}
+
 export interface ArcTasksRoute {
     readonly scope?: TaskScope;
     readonly kind: "arcTasks";
@@ -59,6 +65,8 @@ export interface ArcTasksRoute {
     readonly savedFilterId?: number;
     readonly showSaved?: boolean;
     readonly criteria?: import("../../../../packages/arc/src/types.ts").TaskListOptions;
+    // The work queue view of the task list.
+    readonly queue?: true;
 }
 
 export interface ArcProjectsRoute {
@@ -72,7 +80,14 @@ export interface ArcTaskRoute {
     readonly taskId: string;
 }
 
-export type Route = HomeRoute | PageRoute | SessionRoute | WorkspaceRoute | ExtensionRoute | ArcTaskRoute | ArcTasksRoute | ArcProjectsRoute;
+// The Arc pages that list things, as opposed to one task.
+export type ArcListRoute = ArcHomeRoute | ArcTasksRoute | ArcProjectsRoute | { readonly kind: "arcTodos" };
+
+export function isArcListRoute(route: Route): route is ArcListRoute {
+    return route.kind === "arcHome" || route.kind === "arcTasks" || route.kind === "arcProjects" || route.kind === "arcTodos";
+}
+
+export type Route = HomeRoute | PageRoute | SessionRoute | WorkspaceRoute | ExtensionRoute | ArcTaskRoute | ArcHomeRoute | ArcTasksRoute | ArcProjectsRoute;
 
 export interface RouterState {
     readonly history: readonly Route[];
@@ -126,16 +141,32 @@ export const PAGE_TITLES: Readonly<Record<PageKind, string>> = {
     devices: "Devices",
     tour: "Tour",
     coverage: "Coverage",
+    arcHome: "Arc",
     arcTasks: "Tasks",
     arcTodos: "Todos",
     arcProjects: "Arc projects",
 };
 
+const FULL_TASK_ID = /^[^/]+\/([^/]+)\/(\d+)$/;
+
+// "nash/mbp/1" is shown as "mbp-1".
+export function shortTaskId(taskId: string): string {
+    return taskId.replace(FULL_TASK_ID, "$1-$2");
+}
+
+// Arc accepts a task's full id and its short one, and callers pass either. Two full ids must be equal.
+export function sameTask(left: string, right: string): boolean {
+    if (left === right) return true;
+    if (FULL_TASK_ID.test(left) === FULL_TASK_ID.test(right)) return false;
+    return shortTaskId(left) === shortTaskId(right);
+}
+
 export function sameRoute(left: Route, right: Route): boolean {
     if (left.kind === "arcProjects") return right.kind === "arcProjects" && left.project === right.project && left.epic === right.epic;
-    if (left.kind === "arcTasks") return right.kind === "arcTasks" && left.recent === right.recent && left.savedFilterId === right.savedFilterId
+    if (left.kind === "arcHome") return right.kind === "arcHome" && left.view === right.view;
+    if (left.kind === "arcTasks") return right.kind === "arcTasks" && left.recent === right.recent && left.savedFilterId === right.savedFilterId && left.queue === right.queue
         && JSON.stringify(left.criteria) === JSON.stringify(right.criteria) && left.scope?.project === right.scope?.project && left.scope?.epic === right.scope?.epic;
-    if (left.kind === "arcTask") return right.kind === "arcTask" && left.taskId === right.taskId;
+    if (left.kind === "arcTask") return right.kind === "arcTask" && sameTask(left.taskId, right.taskId);
     if (left.kind === "session") return right.kind === "session" && left.agentId === right.agentId;
     if (left.kind === "workspace") return right.kind === "workspace" && left.folder === right.folder;
     if (left.kind === "home") return right.kind === "home" && left.folder === right.folder;
@@ -197,5 +228,7 @@ export function routeTitle(route: Route, liveSession?: { readonly agentId: strin
     if (route.kind === "session") return liveSession?.agentId === route.agentId ? liveSession.title : route.title;
     if (route.kind === "workspace") return folderName(route.folder);
     if (route.kind === "extension") return route.title;
+    if (route.kind === "arcTasks" && route.queue === true) return "Queue";
+    if (route.kind === "arcHome" && route.view === "later") return "Later";
     return PAGE_TITLES[route.kind];
 }

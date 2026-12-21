@@ -1,11 +1,10 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
 import type { QueueDirection, QueueListOptions, QueuePlacement } from "../../../../../packages/arc/src/types.ts";
-import { PlusIcon } from "../../components/Icons.tsx";
 import { ArcRecordSheet } from "./ArcRecordSheet.tsx";
 import { ArcNewTaskForm } from "./NewTaskForm.tsx";
 import { ArcProjectPicker, type ArcProjectPickerChoice } from "./ProjectPicker.tsx";
-import { TaskViewNavigation } from "./TaskViewNavigation.tsx";
+import { ArcNewButton, ScreenHeading } from "./ArcHeader.tsx";
 import { ArcSourceError, type ArcSource } from "./arc-source.ts";
 import { listPagination, sameArcError, sameArcPage, useArcList, useArcPageVisibility } from "./live-controls.tsx";
 import { ArcPageController, type ArcPageVisibility } from "./page-controller.ts";
@@ -157,14 +156,7 @@ function VisibleQueue({ source, onOpenTask, visibility }: QueuePageProps & { vis
         window.addEventListener("drop", finishDrag);
     };
     return <div className="arc-page-scroll"><main className="arc-page arc-workspace arc-task-workspace">
-        <header className="arc-heading">
-            <div><h1>Tasks</h1></div>
-            <div className="actions">
-                <button ref={newTaskButton} className="solid-btn" type="button" disabled={creating} onClick={() => setCreating(true)}>
-                    <PlusIcon />New task
-                </button>
-            </div>
-        </header>
+        <ScreenHeading title="Queue" action={<ArcNewButton ref={newTaskButton} label="New task" icon disabled={creating} onClick={() => setCreating(true)} />} />
         {creating ? <ArcRecordSheet title="New task" close={() => {
             if (!document.querySelector('.arc-create-form button[type="submit"]:disabled')) setCreating(false);
         }}>
@@ -181,10 +173,8 @@ function VisibleQueue({ source, onOpenTask, visibility }: QueuePageProps & { vis
                 }}
             />
         </ArcRecordSheet> : null}
-        <div className="arc-work-toolbar"><TaskViewNavigation /></div>
         <section className="arc-queue-content">
         <div className="arc-toolbar">
-            <h2>Queue</h2>
             <ArcProjectPicker source={projects} value={project} onChange={changeProject} filter all={project === null}
                 onAll={() => changeProject(null)} onlyProjects disabled={busy} />
         </div>

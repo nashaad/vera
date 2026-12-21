@@ -1,14 +1,24 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { ArcBoardPagination } from "./ArcBoard.tsx";
 import type { ArcPage, ArcPageController, ArcPageState } from "./page-controller.ts";
 import type { ArcData } from "./types.ts";
-import { createVisibilitySource, type VisibilitySource } from "./visibility-source.ts";
+import { createVisibilitySource, pageAndWindowVisibility, type RouteVisibility, type VisibilitySource } from "./visibility-source.ts";
+
+// Set around an Arc page that stays mounted while another one is on screen. Null when the page is always shown.
+export const ArcPageShownContext = createContext<RouteVisibility | null>(null);
 
 let sharedVisibility: VisibilitySource | null = null;
 let visibilityUsers = 0;
 
+// Lists poll only while this says they are visible.
 export function useArcPageVisibility(): VisibilitySource | null {
+    const page = useContext(ArcPageShownContext);
+    const window = useWindowVisibility();
+    return useMemo(() => page && window ? pageAndWindowVisibility(page, window) : window, [page, window]);
+}
+
+function useWindowVisibility(): VisibilitySource | null {
     const [visibility, setVisibility] = useState<VisibilitySource | null>(null);
     useEffect(() => {
         if (sharedVisibility === null) {
@@ -33,6 +43,15 @@ export function useArcPageVisibility(): VisibilitySource | null {
         };
     }, []);
     return visibility;
+}
+
+// Calls back each time the page comes back on screen, not when it first opens.
+export function useOnShownAgain(visibility: VisibilitySource | null, onShown: () => void): void {
+    const latest = useRef(onShown);
+    latest.current = onShown;
+    useEffect(() => visibility?.subscribe(() => {
+        if (visibility.isVisible()) latest.current();
+    }), [visibility]);
 }
 
 export function useArcList<Item, Query>(controller: ArcPageController<Item, Query>, active: boolean): ArcPageState<Item, Query> {

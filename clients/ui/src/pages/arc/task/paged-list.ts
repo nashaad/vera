@@ -66,6 +66,27 @@ export class TaskPageList<T> {
         await this.load();
     }
 
+    // Reads the rows again and keeps the ones on screen until the answer arrives.
+    async reload(): Promise<void> {
+        if (this.disposed || this.state.status === "loading") return;
+        if (this.state.status !== "ready") return this.load();
+        const generation = ++this.generation;
+        const changed = new Set<unknown>();
+        this.pendingKeys = changed;
+        this.update({ ...this.state, loadingMore: false });
+        try {
+            const page = await this.fetchPage(null, Math.min(Math.max(this.pageSize, this.state.items.length), this.maxItems));
+            if (!this.current(generation)) return;
+            const filtered = this.withoutPendingChanges(page);
+            this.pendingKeys = undefined;
+            this.accept(filtered, this.state.items.filter((item) => changed.has(this.keyOf(item))), false);
+        } catch (error) {
+            if (!this.current(generation)) return;
+            this.pendingKeys = undefined;
+            this.update({ ...this.state, error: this.errorMessage(error) });
+        }
+    }
+
     async loadMore(): Promise<void> {
         if (this.disposed || this.state.status !== "ready" || this.state.loadingMore || this.state.nextCursor === null || this.state.capped) return;
         const generation = this.generation;
@@ -136,7 +157,7 @@ export class TaskPageList<T> {
         return { ...page, items: page.items.filter((item) => !keys.has(this.keyOf(item))) };
     }
 
-    private accept(page: Page<T>, previous: readonly T[]): void {
+    private accept(page: Page<T>, previous: readonly T[], wasCapped = this.state.capped): void {
         const items = [...previous];
         const seen = new Set(previous.map(this.keyOf));
         let truncated = false;
@@ -150,7 +171,7 @@ export class TaskPageList<T> {
             seen.add(key);
             items.push(item);
         }
-        const capped = this.state.capped || (items.length === this.maxItems && (truncated || page.nextCursor !== null));
+        const capped = wasCapped || (items.length === this.maxItems && (truncated || page.nextCursor !== null));
         this.update({ items, nextCursor: capped ? null : page.nextCursor, status: "ready", error: null, loadingMore: false, capped });
     }
 

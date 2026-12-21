@@ -53,10 +53,21 @@ test("Arc routes retain task identity in navigation and titles", () => {
     expect(routeTitle(first)).toBe("mbp-1");
     expect(routeTitle({ kind: "arcTasks" })).toBe("Tasks");
     expect(routeTitle({ kind: "arcTodos" })).toBe("Todos");
+    expect(routeTitle({ kind: "arcHome" })).toBe("Arc");
     expect(routeTitle({ kind: "arcProjects" })).toBe("Arc projects");
+    expect(routeTitle({ kind: "arcTasks", queue: true })).toBe("Queue");
+    expect(routeTitle({ kind: "arcHome", view: "later" })).toBe("Later");
     let state = reduceRouter(INITIAL_ROUTER, { type: "navigate", route: first });
     state = reduceRouter(state, { type: "navigate", route: second });
     expect(currentRoute(reduceRouter(state, { type: "back" }))).toEqual(first);
+});
+
+test("a task's full id and its short id are the same page, and tasks of two accounts are not", () => {
+    const task = (taskId: string) => ({ kind: "arcTask", taskId }) as const;
+    expect(sameRoute(task("nash/mbp/1"), task("mbp-1"))).toBe(true);
+    expect(sameRoute(task("mbp-1"), task("nash/mbp/1"))).toBe(true);
+    expect(sameRoute(task("nash/mbp/1"), task("mbp-11"))).toBe(false);
+    expect(sameRoute(task("nash/mbp/1"), task("ana/mbp/1"))).toBe(false);
 });
 
 test("workspace pages and New Chat in a folder are their own history entries", () => {

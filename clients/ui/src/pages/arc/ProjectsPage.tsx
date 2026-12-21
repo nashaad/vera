@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SearchIcon } from "../../components/Icons.tsx";
 import { ArcBoard, type ArcBoardBinding } from "./ArcBoard.tsx";
 import { ArcDisplay } from "./ArcDisplay.tsx";
+import { ArcNewButton, ScreenHeading } from "./ArcHeader.tsx";
 import { useArcDesktop } from "./ArcDesktop.tsx";
 import { ArcList, ArcPlaceFilter, arcDate, arcPlaces } from "./ArcList.tsx";
 import { ArcNewProjectForm } from "./NewProjectForm.tsx";
@@ -167,25 +168,20 @@ export function ArcProjectsPage<Key, Filter, Query>({
     }
     return <div ref={pageRoot} className="arc-page-scroll">
         <main className="arc-page">
-            <header className="arc-heading">
-                <h1 ref={heading} tabIndex={-1}>Arc projects</h1>
-                <div className="actions">
-                    <ArcDisplay page="projects" value={display} onChange={onDisplayChange} queryUnavailableReason={unavailable} boardUnavailableReason={boardUnavailableReason} />
-                    <button
-                        ref={newProject}
-                        type="button"
-                        className="solid-btn"
-                        disabled={createUnavailable !== undefined || creating}
-                        title={createUnavailable}
-                        onClick={() => {
-                            if (onNewProject !== undefined) onNewProject();
-                            else setCreating(true);
-                        }}
-                    >
-                        New project
-                    </button>
-                </div>
-            </header>
+            <ScreenHeading
+                title="Arc projects"
+                titleRef={heading}
+                controls={<ArcDisplay page="projects" value={display} onChange={onDisplayChange} queryUnavailableReason={unavailable} boardUnavailableReason={boardUnavailableReason} />}
+                action={<ArcNewButton
+                    ref={newProject}
+                    label="New project"
+                    disabled={createUnavailable !== undefined || creating}
+                    title={createUnavailable}
+                    onClick={() => {
+                        if (onNewProject !== undefined) onNewProject();
+                        else setCreating(true);
+                    }}
+                />} />
             {archiveNotice ? <p role="status">{archiveNotice}</p> : null}
             {createdProject !== null ? <ArcProjectConfirmation
                 name={createdProject}

@@ -14,6 +14,11 @@ export type SearchTarget =
 
 const MARKS = /[⟦⟧]/g;
 
+// The search marks each match in the snippet; the marks come off for plain text.
+export function plainSnippet(note: NotesSearchNote): string {
+    return note.snippet.replace(MARKS, "").trim();
+}
+
 export function itemId(target: SearchTarget): string {
     switch (target.kind) {
         case "note": return `note:${target.id}`;
@@ -26,7 +31,7 @@ export function itemId(target: SearchTarget): string {
 
 export function noteRows(notes: readonly NotesSearchNote[], now: number): readonly RankedItem[] {
     return notes.map((note) => {
-        const snippet = note.snippet.replace(MARKS, "").trim();
+        const snippet = plainSnippet(note);
         const item: PaletteItem = {
             id: itemId({ kind: "note", id: note.id }),
             label: note.title || "Untitled note",

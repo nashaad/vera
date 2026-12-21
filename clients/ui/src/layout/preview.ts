@@ -1,18 +1,28 @@
 import { ROUTE_PANE_KIND } from "../pages/pane-route.ts";
+import { sameTask } from "../pages/routes.ts";
 import { kindIsShown } from "./content.ts";
 import type { LayoutState, LocationState, PaneTab, PreviewState, RegistrySnapshot } from "./model.ts";
 import { dropTabs, markActive, nextTabId } from "./tabs.ts";
 
-// What the right pane was before the first preview. Previews replace each other, so this is copied
-// from the first one and never re-read while a preview is open.
+// What the right pane was before the first preview. It is copied once and kept for the whole run of
+// previews, however many tasks are shown in between.
 interface PreviewOrigin {
     readonly previousActive?: string;
     readonly previousVisible: boolean;
     readonly previousSize: number;
 }
 
+// A kept tab was open before the preview, so it is a normal tab and not a preview tab.
 export function isPreviewTab(state: LayoutState, tabId: string): boolean {
-    return state.preview?.tab === tabId;
+    const preview = state.preview;
+    return preview !== undefined && preview.kept !== true && preview.tab === tabId;
+}
+
+export function previewedTaskId(state: LayoutState): string | undefined {
+    const preview = state.preview;
+    if (preview === undefined) return undefined;
+    const tab = state.panes.rightPane.tabs.find((candidate) => candidate.id === preview.tab);
+    return tab?.route?.kind === "arcTask" ? tab.route.taskId : undefined;
 }
 
 function originOf(state: LayoutState): PreviewOrigin {
@@ -25,11 +35,14 @@ function originOf(state: LayoutState): PreviewOrigin {
     };
 }
 
-function previewedTaskId(state: LayoutState): string | undefined {
-    const preview = state.preview;
-    if (preview === undefined) return undefined;
-    const tab = state.panes.rightPane.tabs.find((candidate) => candidate.id === preview.tab);
-    return tab?.route?.kind === "arcTask" ? tab.route.taskId : undefined;
+function originOfPreview(preview: PreviewState): PreviewOrigin {
+    const { tab: _tab, kept: _kept, ...origin } = preview;
+    return origin;
+}
+
+// The origin from the first preview of this run, or the pane as it is now when no preview is open.
+function recordedOrigin(state: LayoutState): PreviewOrigin {
+    return state.preview === undefined ? originOf(state) : originOfPreview(state.preview);
 }
 
 function withoutPreview(state: LayoutState): LayoutState {
@@ -37,8 +50,9 @@ function withoutPreview(state: LayoutState): LayoutState {
     return rest;
 }
 
-// Drops the preview tab and its record. The other tabs keep their order and selection.
+// Drops the preview's own tab and its record. A kept tab stays, only the record goes.
 function removePreviewTab(state: LayoutState, preview: PreviewState): LayoutState {
+    if (preview.kept === true) return withoutPreview(state);
     return withoutPreview(dropTabs(state, (tab) => tab.id === preview.tab));
 }
 
@@ -58,29 +72,60 @@ function restoreOrigin(state: LayoutState, origin: PreviewOrigin): LayoutState {
     return withRightPane(restoreActive(state, origin), { visible: origin.previousVisible, size: origin.previousSize });
 }
 
-// Shows a task in a new right-pane tab. The first preview records the pane; later ones replace the tab but keep that record.
-export function previewTask(state: LayoutState, registry: RegistrySnapshot, taskId: string): LayoutState {
-    if (previewedTaskId(state) === taskId) return state;
-    if (!kindIsShown(state, registry, ROUTE_PANE_KIND)) return state;
-    const previous = state.preview;
-    const origin: PreviewOrigin = previous ?? originOf(state);
-    const at = previous === undefined ? -1 : state.panes.rightPane.tabs.findIndex((tab) => tab.id === previous.tab);
-    const cleared = previous === undefined ? state : removePreviewTab(state, previous);
-    const fresh = nextTabId(cleared);
-    const tab: PaneTab = { id: fresh.id, container: ROUTE_PANE_KIND, route: { kind: "arcTask", taskId } };
-    const pane = cleared.panes.rightPane;
-    const tabs = [...pane.tabs];
-    tabs.splice(at === -1 ? tabs.length : at, 0, tab);
-    const withTab: LayoutState = {
-        ...cleared,
-        panes: { ...cleared.panes, rightPane: { ...pane, tabs } },
-        tabSeq: fresh.seq,
-        preview: { ...origin, tab: tab.id },
-    };
-    return markActive(withTab, "rightPane", tab.id);
+function taskTab(id: string, taskId: string): PaneTab {
+    return { id, container: ROUTE_PANE_KIND, route: { kind: "arcTask", taskId } };
 }
 
-// Puts the right pane back as it was and removes the preview tab.
+// A right-pane tab that is not the preview's own and already shows the task.
+function permanentTabFor(state: LayoutState, taskId: string): PaneTab | undefined {
+    const ownTab = state.preview?.tab;
+    return state.panes.rightPane.tabs.find((tab) => tab.id !== ownTab
+        && tab.route?.kind === "arcTask" && sameTask(tab.route.taskId, taskId));
+}
+
+// The preview tab keeps its id and place; only its route changes, so the page is not rebuilt.
+function replacePreviewTab(state: LayoutState, preview: PreviewState, taskId: string): LayoutState {
+    const pane = state.panes.rightPane;
+    const tabs = pane.tabs.map((tab) => (tab.id === preview.tab ? taskTab(tab.id, taskId) : tab));
+    return markActive({ ...state, panes: { ...state.panes, rightPane: { ...pane, tabs } } }, "rightPane", preview.tab);
+}
+
+function addPreviewTab(state: LayoutState, taskId: string): LayoutState {
+    const origin = recordedOrigin(state);
+    const cleared = state.preview === undefined ? state : removePreviewTab(state, state.preview);
+    const fresh = nextTabId(cleared);
+    const pane = cleared.panes.rightPane;
+    const withTab: LayoutState = {
+        ...cleared,
+        panes: { ...cleared.panes, rightPane: { ...pane, tabs: [...pane.tabs, taskTab(fresh.id, taskId)] } },
+        tabSeq: fresh.seq,
+        preview: { ...origin, tab: fresh.id },
+    };
+    return markActive(withTab, "rightPane", fresh.id);
+}
+
+// Selects a tab that already shows the task. It stays when the preview ends.
+function selectPermanentTab(state: LayoutState, tab: PaneTab): LayoutState {
+    const origin = recordedOrigin(state);
+    const cleared = state.preview === undefined ? state : removePreviewTab(state, state.preview);
+    return markActive({ ...cleared, preview: { ...origin, tab: tab.id, kept: true } }, "rightPane", tab.id);
+}
+
+// Shows a task in the right pane. A permanent tab with the task is selected; otherwise the preview tab is reused.
+export function previewTask(state: LayoutState, registry: RegistrySnapshot, taskId: string): LayoutState {
+    const shown = previewedTaskId(state);
+    if (shown !== undefined && sameTask(shown, taskId)) return state;
+    if (!kindIsShown(state, registry, ROUTE_PANE_KIND)) return state;
+    const permanent = permanentTabFor(state, taskId);
+    if (permanent !== undefined) return selectPermanentTab(state, permanent);
+    const preview = state.preview;
+    if (preview !== undefined && preview.kept !== true && state.panes.rightPane.tabs.some((tab) => tab.id === preview.tab)) {
+        return replacePreviewTab(state, preview, taskId);
+    }
+    return addPreviewTab(state, taskId);
+}
+
+// Puts the right pane back as it was. A kept tab stays open.
 export function endPreview(state: LayoutState): LayoutState {
     const preview = state.preview;
     if (preview === undefined) return state;

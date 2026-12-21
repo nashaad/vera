@@ -17,6 +17,45 @@ export interface VisibilitySource extends ArcPageVisibility {
     dispose(): void;
 }
 
+export interface ShownState extends RouteVisibility {
+    set(shown: boolean): void;
+}
+
+export function createShownState(initial: boolean): ShownState {
+    let shown = initial;
+    const listeners = new Set<() => void>();
+    return {
+        getSnapshot: () => shown,
+        subscribe: (listener) => {
+            listeners.add(listener);
+            return () => { listeners.delete(listener); };
+        },
+        set: (next) => {
+            if (next === shown) return;
+            shown = next;
+            for (const listener of listeners) listener();
+        },
+    };
+}
+
+// Visible while both the page and the window are. The window's source stays owned by whoever made it.
+export function pageAndWindowVisibility(page: RouteVisibility, window: VisibilitySource): VisibilitySource {
+    const visible = () => page.getSnapshot() && window.getSnapshot();
+    return {
+        isVisible: visible,
+        getSnapshot: visible,
+        subscribe: (listener) => {
+            const offPage = page.subscribe(listener);
+            const offWindow = window.subscribe(listener);
+            return () => {
+                offPage();
+                offWindow();
+            };
+        },
+        dispose: () => {},
+    };
+}
+
 type VisibilityDocument = Pick<Document, "visibilityState">
     & Partial<Pick<Document, "addEventListener" | "removeEventListener">>;
 

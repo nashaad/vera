@@ -116,10 +116,12 @@ export interface RoomState {
     readonly rightPane: boolean;
 }
 
-// A temporary task tab in the right pane, and the pane as it was before the first preview.
-// The id changes with each new preview, so an unsaved draft in the old tab is caught as removed.
+// A task tab in the right pane that a preview shows, and the pane as it was before the first preview.
+// The tab keeps its id while the preview switches tasks. `kept` marks a tab that was open before the
+// preview: it stays when the preview ends and is an ordinary tab otherwise.
 export interface PreviewState {
     readonly tab: string;
+    readonly kept?: true;
     readonly previousActive?: string;
     readonly previousVisible: boolean;
     readonly previousSize: number;

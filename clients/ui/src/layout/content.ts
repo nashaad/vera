@@ -17,7 +17,8 @@ export function kindIsShown(state: LayoutState, registry: RegistrySnapshot, kind
 
 // The tabs that count toward the pane's limit. A preview ends when another tab is selected, so it is left out.
 export function countedTabs(state: LayoutState, area: ContentAreaId): number {
-    return state.panes[area].tabs.filter((tab) => tab.id !== state.preview?.tab).length;
+    const temporary = state.preview?.kept === true ? undefined : state.preview?.tab;
+    return state.panes[area].tabs.filter((tab) => tab.id !== temporary).length;
 }
 
 export function canOpenContent(state: LayoutState, registry: RegistrySnapshot, area: ContentAreaId, kind: string): boolean {

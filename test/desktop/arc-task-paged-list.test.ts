@@ -22,6 +22,57 @@ describe("TaskPageList", () => {
         expect(versionRowKey({ version: 5 })).toBe(5);
     });
 
+    test("reload keeps the rows on screen until the new ones arrive, and reads as many as were shown", async () => {
+        const limits: number[] = [];
+        let store = [1, 2, 3];
+        let answer: Promise<void> = Promise.resolve();
+        const list = new TaskPageList<number>(async (cursor, limit) => {
+            limits.push(limit);
+            await answer;
+            const start = cursor === null ? 0 : Number(cursor);
+            const items = store.slice(start, start + limit);
+            return { items, nextCursor: start + limit < store.length ? String(start + limit) : null };
+        }, 2, 4);
+        await list.load();
+        await list.loadMore();
+        expect(list.snapshot().items).toEqual([1, 2, 3]);
+        store = [9, 1, 3];
+        const gate = deferred<void>();
+        answer = gate.promise;
+        const reading = list.reload();
+        expect(list.snapshot()).toMatchObject({ items: [1, 2, 3], status: "ready" });
+        gate.resolve();
+        await reading;
+        expect(list.snapshot()).toMatchObject({ items: [9, 1, 3], status: "ready", nextCursor: null });
+        expect(limits).toEqual([2, 2, 3]);
+    });
+
+    test("a row added or removed during a reload is not undone by its answer", async () => {
+        let answer: Promise<Page<number>> = Promise.resolve({ items: [1, 2], nextCursor: null });
+        const list = new TaskPageList<number>(() => answer, 4, 8);
+        await list.load();
+        const pending = deferred<Page<number>>();
+        answer = pending.promise;
+        const reading = list.reload();
+        list.upsert(7);
+        list.remove(2);
+        pending.resolve({ items: [1, 2], nextCursor: null });
+        await reading;
+        expect(list.snapshot().items).toEqual([7, 1]);
+    });
+
+    test("a failed reload keeps the rows and says why", async () => {
+        let fail = false;
+        const list = new TaskPageList<number>(async () => {
+            if (fail) throw new Error("unavailable");
+            return { items: [1], nextCursor: null };
+        }, 4, 8);
+        await list.load();
+        fail = true;
+        await list.reload();
+        expect(list.snapshot()).toMatchObject({ items: [1], status: "ready", error: "unavailable" });
+    });
+
     test("distinguishes unknown, loading, empty and failed, and notifies subscribers", async () => {
         const pending = deferred<Page<number>>();
         const list = new TaskPageList(() => pending.promise, 2, 4);
