@@ -77,10 +77,10 @@ title. Use `/btw` to reopen and focus the selected or existing BTW chat. The
 picker offers new BTW chats after the main conversation has started.
 
 Select a local text or image link in the transcript to open it in a read-only
-tab. You can also click a source path in an assistant reply. Paths with spaces
-must appear in inline code or a link. Relative paths use the conversation's
-working folder. Markdown opens rendered. Other text files open with line
-numbers. Supported languages also use the theme's syntax colors.
+tab. You can also click a source path in an assistant reply if the file exists.
+Paths with spaces must appear in inline code or a link. Relative paths use the
+conversation's working folder. Markdown opens rendered. Other text files open
+with line numbers. Supported languages also use the theme's syntax colors.
 An image tab uses terminal graphics when
 available, or colored Unicode blocks when supported. Otherwise it shows the path
 and a message. An animated GIF keeps its first frame, and an animated WebP cannot

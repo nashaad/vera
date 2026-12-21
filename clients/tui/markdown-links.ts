@@ -17,6 +17,7 @@ import { TUI_MARKDOWN_REFERENCE_LIMIT, TUI_MARKDOWN_SCAN_LIMIT } from "./right-p
 
 export type TuiLinkOpener = (url: string) => void | Promise<void>;
 export type TuiLocalLinkOpener = (path: string) => void | Promise<void>;
+export type TuiLocalFileCheck = (path: string) => Promise<boolean>;
 
 export function tuiLocalLinkTarget(href: string): string | undefined {
     if (!href || /[\u0000-\u001f\u007f]/.test(href)) return undefined;
@@ -127,17 +128,18 @@ export function installTuiMarkdownLinkHandlers(
     markdown: MarkdownRenderable,
     openLink: TuiLinkOpener,
     openLocalLink?: TuiLocalLinkOpener,
-    sourceReferences = false,
+    isLocalFile?: TuiLocalFileCheck,
 ): void {
     for (const child of markdownDescendants(markdown)) {
         if (child instanceof CodeRenderable) {
-            const mentions = sourceReferences && openLocalLink !== undefined
+            const mentions = isLocalFile !== undefined && openLocalLink !== undefined
                 && child.filetype === "markdown" && child.onChunks !== undefined;
-            if (mentions) decorateSourceReferences(child);
+            if (mentions) decorateSourceReferences(child, isLocalFile);
             child.onMouseUp = (event: MouseEvent) => {
                 if (event.button !== 0 || child.hasSelection()) return;
 
-                activateMouseLink(tuiMarkdownLinkAtMouse(child, event, mentions), event, openLink, openLocalLink);
+                const known = mentions ? knownSourceFiles(child) : undefined;
+                activateMouseLink(tuiMarkdownLinkAtMouse(child, event, known), event, openLink, openLocalLink);
             };
             continue;
         }
@@ -176,11 +178,11 @@ function activateMouseLink(
 export function tuiMarkdownLinkAtMouse(
     renderable: TuiMarkdownRenderableForHitTesting,
     event: TuiMousePosition,
-    sourceReferences = false,
+    knownFiles?: ReadonlySet<string>,
 ): string | undefined {
     return linkRegionAtMouse(
         renderable,
-        linkRegions(renderable.content, renderable.plainText, sourceReferences),
+        linkRegions(renderable.content, renderable.plainText, knownFiles),
         event,
     );
 }
@@ -319,7 +321,7 @@ function isRenderableWithChildren(
         && typeof value.getChildren === "function";
 }
 
-function linkRegions(content: string, renderedText: string, sourceReferences: boolean): LinkRegion[] {
+function linkRegions(content: string, renderedText: string, knownFiles: ReadonlySet<string> | undefined): LinkRegion[] {
     const targets: LinkTarget[] = [];
     collectLinkTargets(Lexer.lex(content), targets);
 
@@ -340,9 +342,12 @@ function linkRegions(content: string, renderedText: string, sourceReferences: bo
         });
         searchFrom = hrefIndex + target.href.length;
     }
-    const additional = sourceReferences
-        ? [...bareLinkRegions(renderedText), ...sourceReferenceRegions(renderedText, content)]
-        : bareLinkRegions(renderedText);
+    const additional = knownFiles === undefined
+        ? bareLinkRegions(renderedText)
+        : [
+            ...bareLinkRegions(renderedText),
+            ...sourceReferenceRegions(renderedText, content).filter((region) => knownFiles.has(region.href)),
+        ];
     for (const region of additional) {
         if (!regions.some((existing) => region.start < existing.end && existing.start < region.end)) {
             regions.push(region);
@@ -426,7 +431,31 @@ function sourceReferenceRegions(text: string, content: string): LinkRegion[] {
 
 const decoratedSourceChunks = new WeakMap<CodeRenderable, NonNullable<CodeRenderable["onChunks"]>>();
 
-function decorateSourceReferences(code: CodeRenderable): void {
+const knownSourceFilesByCode = new WeakMap<CodeRenderable, Set<string>>();
+
+function knownSourceFiles(code: CodeRenderable): Set<string> {
+    let known = knownSourceFilesByCode.get(code);
+    if (known === undefined) {
+        known = new Set<string>();
+        knownSourceFilesByCode.set(code, known);
+    }
+    return known;
+}
+
+async function existingSourceRegions(
+    code: CodeRenderable,
+    candidates: readonly LinkRegion[],
+    isLocalFile: TuiLocalFileCheck,
+): Promise<LinkRegion[]> {
+    const known = knownSourceFiles(code);
+    const unchecked = new Set(candidates.map((region) => region.href).filter((path) => !known.has(path)));
+    await Promise.all([...unchecked].map(async (path) => {
+        if (await isLocalFile(path)) known.add(path);
+    }));
+    return candidates.filter((region) => known.has(region.href));
+}
+
+function decorateSourceReferences(code: CodeRenderable, isLocalFile: TuiLocalFileCheck): void {
     const previous = code.onChunks;
     if (previous === undefined || decoratedSourceChunks.get(code) === previous) return;
     const decorated: NonNullable<CodeRenderable["onChunks"]> = async (chunks, context) => {
@@ -447,8 +476,9 @@ function decorateSourceReferences(code: CodeRenderable): void {
             if (chunk.link !== undefined) occupied.push({ start: offset, end: offset + chunk.text.length, href: chunk.link.url });
             offset += chunk.text.length;
         }
-        const regions = sourceReferenceRegions(text, context.content).filter((region) =>
+        const candidates = sourceReferenceRegions(text, context.content).filter((region) =>
             !occupied.some((link) => region.start < link.end && link.start < region.end));
+        const regions = await existingSourceRegions(code, candidates, isLocalFile);
         if (regions.length === 0) return linked;
         const result: TextChunk[] = [];
         offset = 0;

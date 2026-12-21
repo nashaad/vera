@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -78,6 +78,14 @@ export function resolveTuiLocalFilePath(path: string, baseDirectory: string): st
     if (!local || !baseDirectory) throw new Error("Choose a local file and a base directory.");
     const expanded = local.startsWith("~/") ? homedir() + local.slice(1) : local;
     return resolve(baseDirectory, expanded);
+}
+
+export async function isTuiLocalFile(path: string, baseDirectory: string): Promise<boolean> {
+    try {
+        return (await stat(resolveTuiLocalFilePath(path, baseDirectory))).isFile();
+    } catch {
+        return false;
+    }
 }
 
 export async function readTuiMarkdownFile(path: string, baseDirectory: string): Promise<string> {

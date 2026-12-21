@@ -9,6 +9,7 @@ import {
     installTuiMarkdownLinkHandlers,
     openTuiLink,
     type TuiLinkOpener,
+    type TuiLocalFileCheck,
     type TuiLocalLinkOpener,
 } from "./markdown-links.ts";
 
@@ -26,6 +27,7 @@ export function createTuiMarkdownEntry(
     streaming = false,
     openLink: TuiLinkOpener = openTuiLink,
     openLocalLink?: TuiLocalLinkOpener,
+    isLocalFile?: TuiLocalFileCheck,
 ): MarkdownRenderable | undefined {
     if (entry.kind !== "assistant" && entry.kind !== "notification") {
         return undefined;
@@ -33,6 +35,7 @@ export function createTuiMarkdownEntry(
     if (entry.kind === "notification" && entry.delivery?.messageAll === true) {
         return undefined;
     }
+    const sourceFileCheck = entry.kind === "assistant" ? isLocalFile : undefined;
 
     return new MarkdownRenderable(renderer, {
         id,
@@ -44,7 +47,7 @@ export function createTuiMarkdownEntry(
         marginTop,
         renderBefore() {
             if (openLink === undefined) return;
-            installTuiMarkdownLinkHandlers(this, openLink, openLocalLink, entry.kind === "assistant");
+            installTuiMarkdownLinkHandlers(this, openLink, openLocalLink, sourceFileCheck);
         },
     });
 }

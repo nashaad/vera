@@ -7,6 +7,7 @@ import { createTestRenderer } from "@opentui/core/testing";
 
 import { openRightPaneLocalFile } from "../../clients/tui/main/right-pane.ts";
 import { createTuiMarkdownEntry } from "../../clients/tui/markdown-entry.ts";
+import { isTuiLocalFile } from "../../clients/tui/right-pane-documents.ts";
 import { FALLBACK_TUI_THEME } from "../../clients/tui/theme.ts";
 import type { TuiRuntime } from "../../clients/tui/main/runtime.ts";
 import { TuiRightPaneState } from "../../clients/tui/right-pane-state.ts";
@@ -100,15 +101,17 @@ test("a source mention opens the existing document tab as numbered source", asyn
             },
         },
     } as unknown as TuiRuntime;
-    const reply = createTuiMarkdownEntry(
-        setup.renderer, "source-reply", { kind: "assistant", text: "Open `src/crow file.ts`." },
-        style, FALLBACK_TUI_THEME.text, 0, false, () => {},
-        (path) => openRightPaneLocalFile(rt, path),
-    );
-    setup.renderer.root.add(reply!);
+    let reply: ReturnType<typeof createTuiMarkdownEntry> | undefined;
     try {
         await mkdir(join(directory, "src"));
         await writeFile(source, "const crow = true;\nconst ship = false;\n");
+        reply = createTuiMarkdownEntry(
+            setup.renderer, "source-reply", { kind: "assistant", text: "Open `src/crow file.ts`." },
+            style, FALLBACK_TUI_THEME.text, 0, false, () => {},
+            (path) => openRightPaneLocalFile(rt, path),
+            (path) => isTuiLocalFile(path, directory),
+        );
+        setup.renderer.root.add(reply!);
         await waitForRender(setup, () => setup.captureSpans().lines.some((line) => line.spans.some((span) =>
             span.text.includes("src/crow file.ts") && (span.attributes & TextAttributes.UNDERLINE) !== 0)));
         const lines = setup.captureCharFrame().split("\n");
@@ -162,15 +165,18 @@ test("a backticked basename opens its text file in the document tab", async () =
             },
         },
     } as unknown as TuiRuntime;
-    const reply = createTuiMarkdownEntry(
-        setup.renderer, "haiku-reply", { kind: "assistant", text: "Created `dummy-haiku.txt` with:" },
-        style, FALLBACK_TUI_THEME.text, 0, false, () => {},
-        (path) => openRightPaneLocalFile(rt, path),
-    );
-    setup.renderer.root.add(reply!);
+    let reply: ReturnType<typeof createTuiMarkdownEntry> | undefined;
     try {
         await writeFile(source, contents);
-        await waitForRender(setup, () => setup.captureCharFrame().includes("Created dummy-haiku.txt with:"));
+        reply = createTuiMarkdownEntry(
+            setup.renderer, "haiku-reply", { kind: "assistant", text: "Created `dummy-haiku.txt` with:" },
+            style, FALLBACK_TUI_THEME.text, 0, false, () => {},
+            (path) => openRightPaneLocalFile(rt, path),
+            (path) => isTuiLocalFile(path, directory),
+        );
+        setup.renderer.root.add(reply!);
+        await waitForRender(setup, () => setup.captureSpans().lines.some((line) => line.spans.some((span) =>
+            span.text.includes("dummy-haiku.txt") && (span.attributes & TextAttributes.UNDERLINE) !== 0)));
         const lines = setup.captureCharFrame().split("\n");
         const row = lines.findIndex((line) => line.includes("dummy-haiku.txt"));
         await setup.mockMouse.click(lines[row]!.indexOf("dummy-haiku.txt"), row);
@@ -202,6 +208,7 @@ test("basename mentions preserve prose and external links", async () => {
         style, FALLBACK_TUI_THEME.text, 0, false,
         (url) => { external.push(url); },
         (path) => { local.push(path); },
+        async () => true,
     );
     setup.renderer.root.add(reply!);
     try {

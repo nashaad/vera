@@ -18,6 +18,7 @@ import { openRightPaneLocalFile } from "./right-pane.ts";
 import { wizardTookModelSettings } from "./onboarding-wizard-ops.ts";
 import { isSearchLanding } from "../main/chrome.ts";
 import { createTuiMarkdownEntry } from "../markdown-entry.ts";
+import { isTuiLocalFile } from "../right-pane-documents.ts";
 import { installTuiTextLinkHandler, openTuiLink } from "../markdown-links.ts";
 import { syncTuiModelPicker } from "../settings-picker.ts";
 import { TUI_MUTED, TUI_TEXT, appendTuiError, appendTuiNotice, beginNextQueuedTuiTurn, renderTuiEntry, tuiDisplayPath, toggleTuiWorkedRow, tuiEntryIsErrorRow, type TuiTranscriptEntry } from "../state.ts";
@@ -118,6 +119,7 @@ export function createTuiEntryNode(rt: TuiRuntime,
             streaming,
             openTuiLink,
             (target) => openRightPaneLocalFile(rt, target),
+            (path) => isTuiLocalFile(path, rt.client.workspace ?? process.cwd()),
         );
     const node = entry.kind === "worked"
         ? createTuiWorkedDivider(rt.renderer, id, tuiWorkedDividerView(entry), (node) => toggleWorkedDivider(rt, node))
