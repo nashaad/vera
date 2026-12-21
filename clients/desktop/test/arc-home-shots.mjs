@@ -68,7 +68,7 @@ const SET_ASIDE = 1137;
 const DESIGN_THEME = "solarized-purple";
 const WIDTH_PICTURES = [320, 440, 612, 840];
 const FRAME_WIDTH = 850;
-const TABS = ["Tasks", "Queue", "Projects", "Todos", "Later"];
+const TABS = ["Tasks", "Queue", "Projects", "Todos"];
 
 // Design statuses map to the CLI status words: draft, ready, in_progress and done.
 export function seedDesignHome(arc) {
@@ -267,7 +267,7 @@ async function createNotes(page) {
     await showSidebar(page);
 }
 
-// Sets the first suggestion aside until it is restored, so Later has a task to show.
+// Sets the first suggestion aside until it is restored, so the hidden line has a task to show.
 async function setFirstSuggestionAside(page, title) {
     const panel = page.locator('[data-section="suggested"]');
     if ((await panel.locator(".arc-home-toggle").getAttribute("aria-expanded")) !== "true") await panel.locator(".arc-home-toggle").click();
@@ -275,7 +275,7 @@ async function setFirstSuggestionAside(page, title) {
     await panel.getByRole("button", { name: "Not now", exact: true }).click();
     const sheet = page.locator('[data-overlay="arc-snooze"]');
     await sheet.getByLabel("Return", { exact: true }).selectOption("restore");
-    await sheet.getByRole("button", { name: "Move to Later", exact: true }).click();
+    await sheet.getByRole("button", { name: "Hide", exact: true }).click();
     await sheet.waitFor({ state: "detached", timeout: 10_000 });
     await panel.getByRole("button", { name: title, exact: true }).waitFor({ state: "detached", timeout: 10_000 });
 }
@@ -332,7 +332,7 @@ async function pictureDialogs(page, shots) {
     await page.keyboard.press("Escape");
     await triage.waitFor({ state: "detached", timeout: 10_000 });
 
-    await page.locator('button[aria-label^=\'Snooze "\']').first().click();
+    await page.locator('button[aria-label^=\'Later: \']').first().click();
     const snooze = page.locator('[data-overlay="arc-snooze"]');
     await snooze.waitFor({ timeout: 10_000 });
     await shots.window("built-dialog-snooze");
@@ -352,7 +352,7 @@ async function pictureTabs(page, app, shots) {
 async function pictureRightPane(page, app, shots) {
     await openHome(page);
     await setSections(page, true);
-    const switchControl = page.locator(".arc-home-page:visible").getByRole("switch", { name: "Open tasks in right pane" });
+    const switchControl = page.locator(".arc-frame:visible").getByRole("switch", { name: "Open tasks in right pane" });
     if ((await switchControl.getAttribute("aria-checked")) !== "true") await switchControl.click();
     await setRightPane(page, true);
     await fitCenter(page, app, 612);
@@ -377,9 +377,12 @@ export async function takeHomeShots(page, app, shortOf, provider, folder) {
     await setRightPane(page, false);
     await pictureHomeSections(page, app, shots);
     await pictureWidths(page, app, shots);
-    await openTab(page, "Later");
+    await openHome(page);
     await fitCenter(page, app, FRAME_WIDTH);
-    await shots.frame("built-later");
+    await page.locator(".arc-home-hidden-toggle").click();
+    await page.locator(".arc-home-hidden").scrollIntoViewIfNeeded();
+    await shots.frame("built-hidden");
+    await page.locator(".arc-home-hidden-toggle").click();
     await openHome(page);
     await setSidebar(page, false);
     await fitCenter(page, app, FRAME_WIDTH);

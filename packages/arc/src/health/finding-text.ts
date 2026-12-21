@@ -15,6 +15,14 @@ export function priorityLabels(input: HealthInput): PriorityLabels {
     return labels;
 }
 
+// The largest chain: its start holds up `waiting` tasks, directly or through another task.
+export function chainText(first: string, waiting: number): FindingText {
+    return {
+        title: `${first} holds up ${waiting} tasks`,
+        explanation: `${waiting} tasks wait behind ${first}, directly or through another task.`,
+    };
+}
+
 export function findingText(finding: HealthFinding, labels: PriorityLabels): FindingText {
     return { title: findingTitle(finding), explanation: findingExplanation(finding, labels) };
 }

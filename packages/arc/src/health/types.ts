@@ -79,6 +79,16 @@ export interface HealthChain {
     tasks: string[];
 }
 
+// The open work behind one task that waits on no other open task.
+export interface HealthRankedChain {
+    // The longest path, starting with that task. At most 50.
+    tasks: string[];
+    // Tasks waiting behind the first one that are not on the path. At most 20.
+    others: string[];
+    // Every open task waiting behind the first one, directly or not.
+    waiting: number;
+}
+
 export interface HealthImpact {
     id: string;
     direct: number;

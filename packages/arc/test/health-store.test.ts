@@ -35,7 +35,7 @@ function report(summary = "Quiet week"): HealthReport {
             key: WARNING_KEY, kind: "recurring_failure", basis: "inferred", title: "Repeats", explanation: "Failed twice",
             taskIds: ["mbp-1"], moreTasks: 0,
         }],
-        chains: [{ tasks: ["mbp-1", "mbp-2"] }],
+        chains: [{ tasks: ["mbp-1", "mbp-2"], others: [], waiting: 1 }],
         outside: [{ id: "todo-1", waiting: ["mbp-1"] }],
         possibleLinks: [],
         related: [],
@@ -84,7 +84,7 @@ test("@core migration from version 11 keeps tasks, queue and saved filters", () 
     for (let open = 0; open < 2; open++) {
         const reopened = openArcStore({ path: file, ...identity });
         const unrated = [{ taskId: "mbp-1", title: "Kept" }];
-        expect(reopened.getHealth()).toEqual({ report: null, marks: [], later: [], unrated, titles: [], available: [] });
+        expect(reopened.getHealth()).toEqual({ report: null, marks: [], later: [], unrated, tasks: [], available: [] });
         expect(reopened.listTasks().items.map(item => item.shortId)).toEqual([task.shortId]);
         expect(reopened.listQueue().items.map(item => item.shortId)).toEqual([task.shortId]);
         expect(reopened.listSavedFilters().items.map(item => item.name)).toEqual(["Ready"]);
@@ -104,6 +104,21 @@ test("@core a saved health report replaces the last one and survives reopen", ()
     store.close();
     store = openArcStore({ path: file, ...identity });
     expect(store.getHealth().report).toEqual(report("Second"));
+    store.close();
+});
+
+test("a report saved in an older shape reads as none and can be replaced", () => {
+    const file = path();
+    let store = openArcStore({ path: file, ...identity });
+    store.saveHealthReport(report("Old"));
+    store.close();
+    const db = rawDb(file);
+    db.query("UPDATE health_report SET report_json = ?").run(JSON.stringify({ ...report("Old"), chains: [{ tasks: ["mbp-1", "mbp-2"] }] }));
+    db.close();
+    store = openArcStore({ path: file, ...identity });
+    expect(store.getHealth()).toMatchObject({ report: null, tasks: [], available: [] });
+    store.saveHealthReport(report("New"));
+    expect(store.getHealth().report).toEqual(report("New"));
     store.close();
 });
 
@@ -353,7 +368,7 @@ test("unrated keeps every proposal and at most the newest 100 of the rest", () =
     store.close();
 });
 
-test("@core titles follow the report's tasks in order, once each, with today's titles and no missing ids", () => {
+test("@core tasks follow the report's tasks in order, once each, with today's titles and no missing ids", () => {
     const store = openArcStore({ path: path(), ...identity });
     const first = store.createTask({ title: "First", body: "" });
     const second = store.createTask({ title: "Second", body: "" });
@@ -362,19 +377,68 @@ test("@core titles follow the report's tasks in order, once each, with today's t
     const missing = `${identity.place}-999`;
     store.saveHealthReport({
         ...report(),
-        chains: [{ tasks: [first.shortId, second.shortId, finished.shortId] }],
+        chains: [{ tasks: [first.shortId, second.shortId, finished.shortId], others: [], waiting: 2 }],
         possibleLinks: [{ task: linked.shortId, waitsOn: first.shortId, quote: "", verdict: "waits", reason: null }],
         related: [{ taskIds: [second.shortId, missing], reason: "Same area" }],
     });
-    expect(store.getHealth().titles).toEqual([
-        { taskId: first.shortId, title: "First" },
-        { taskId: second.shortId, title: "Second" },
-        { taskId: finished.shortId, title: "Finished" },
-        { taskId: linked.shortId, title: "Linked" },
+    expect(store.getHealth().tasks).toEqual([
+        { taskId: first.shortId, title: "First", state: "open" },
+        { taskId: second.shortId, title: "Second", state: "open" },
+        { taskId: finished.shortId, title: "Finished", state: "done" },
+        { taskId: linked.shortId, title: "Linked", state: "open" },
     ]);
     store.updateTask(first.shortId, { title: "Renamed first" });
-    expect(store.getHealth().titles[0]).toEqual({ taskId: first.shortId, title: "Renamed first" });
+    expect(store.getHealth().tasks[0]).toEqual({ taskId: first.shortId, title: "Renamed first", state: "open" });
     store.close();
+});
+
+test("@core tasks give each named task its state now: open, started, done or dropped", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const open = store.createTask({ title: "Open", body: "" });
+    const running = store.createTask({ title: "Running", body: "", status: "in_progress" });
+    const reviewing = store.createTask({ title: "Reviewing", body: "", status: "review" });
+    const done = store.createTask({ title: "Done", body: "", status: "done" });
+    const failed = store.createTask({ title: "Failed", body: "", status: "failed" });
+    const archived = store.createTask({ title: "Archived", body: "" });
+    const doneArchived = store.createTask({ title: "Done and archived", body: "", status: "done" });
+    store.archiveTask(archived.shortId);
+    store.archiveTask(doneArchived.shortId);
+    const named = [open, running, reviewing, done, failed, archived, doneArchived];
+    store.saveHealthReport({ ...report(), warnings: [{ ...report().warnings[0]!, taskIds: [open.shortId] }], chains: [{ tasks: named.map(task => task.shortId), others: [], waiting: 6 }] });
+    expect(store.getHealth().tasks.map(task => [task.title, task.state])).toEqual([
+        ["Open", "open"],
+        ["Running", "started"],
+        ["Reviewing", "started"],
+        ["Done", "done"],
+        ["Failed", "dropped"],
+        ["Archived", "dropped"],
+        ["Done and archived", "done"],
+    ]);
+    store.close();
+});
+
+test("@core tasks include the tasks a warning names", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const warned = store.createTask({ title: "Warned", body: "" });
+    store.saveHealthReport({ ...report(), warnings: [{ ...report().warnings[0]!, taskIds: [warned.shortId] }], chains: [] });
+    expect(store.getHealth().tasks).toEqual([{ taskId: warned.shortId, title: "Warned", state: "open" }]);
+    store.close();
+});
+
+test("@core tasks and available are empty without a report", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    store.createTask({ title: "Loose", body: "" });
+    expect(store.getHealth()).toMatchObject({ tasks: [], available: [] });
+    store.close();
+});
+
+test("@core a saved health answer missing tasks or available is refused", () => {
+    const answer = { report: null, marks: [], later: [], unrated: [], tasks: [], available: [] };
+    expect(isSavedHealth(answer)).toBe(true);
+    expect(isSavedHealth({ ...answer, tasks: undefined })).toBe(false);
+    expect(isSavedHealth({ ...answer, tasks: [{ taskId: "mbp-1", title: "One", state: "waiting" }] })).toBe(false);
+    expect(isSavedHealth({ ...answer, available: undefined })).toBe(false);
+    expect(isSavedHealth({ ...answer, available: [{ taskId: "mbp-1" }] })).toBe(false);
 });
 
 test("@core available lists suggested tasks that are open, unqueued and not in progress or in review", () => {
@@ -400,21 +464,6 @@ test("@core available lists suggested tasks that are open, unqueued and not in p
     store.dequeueTask(queued.shortId);
     expect(store.getHealth().available).toEqual([queued.shortId, ready.shortId]);
     store.close();
-});
-
-test("@core titles and available are empty without a report", () => {
-    const store = openArcStore({ path: path(), ...identity });
-    store.createTask({ title: "Loose", body: "" });
-    expect(store.getHealth()).toMatchObject({ titles: [], available: [] });
-    store.close();
-});
-
-test("@core a saved health answer missing titles or available is refused", () => {
-    const answer = { report: null, marks: [], later: [], unrated: [], titles: [], available: [] };
-    expect(isSavedHealth(answer)).toBe(true);
-    expect(isSavedHealth({ ...answer, titles: undefined })).toBe(false);
-    expect(isSavedHealth({ ...answer, available: undefined })).toBe(false);
-    expect(isSavedHealth({ ...answer, available: [{ taskId: "mbp-1" }] })).toBe(false);
 });
 
 test("@core update_task with a matching expectedPriority writes", () => {

@@ -1,6 +1,7 @@
 import { isEpic, isEpicProgress } from "../../../packages/arc/src/value-validation.ts";
 import { desktopArcOperations } from "../../ui/src/protocol/arc-operations.ts";
 import type { DesktopArcOperation, DesktopArcResult } from "../../ui/src/protocol/bridge.ts";
+import type { HostArcOperationResults } from "../../../src/host/arc-result-types.ts";
 
 interface ArcArgument {
     name: DesktopArcOperation;
@@ -8,6 +9,22 @@ interface ArcArgument {
 }
 const codes = ["invalid_request", "not_found", "conflict", "unavailable", "too_large", "result_too_large", "transport"];
 const MAX_BYTES = 64 * 1024 * 1024;
+
+type NullAnswer = { [N in DesktopArcOperation]: [HostArcOperationResults[N]] extends [null] ? N : never }[DesktopArcOperation];
+
+// Every operation whose only answer is null. A missing or extra name is a type error.
+const nullAnswers: Record<NullAnswer, true> = {
+    enqueue_task: true,
+    dequeue_task: true,
+    move_queue_task: true,
+    move_queue_task_to: true,
+    record_session: true,
+    add_dependency: true,
+    remove_dependency: true,
+    delete_saved_filter: true,
+    save_health_report: true,
+    clear_health_mark: true,
+};
 
 function plain(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
@@ -97,8 +114,7 @@ export function parseArcReply<N extends DesktopArcOperation>(name: N, value: unk
             || typeof result.dataUrl !== "string" || !result.dataUrl.startsWith(`data:${result.mime};base64,`))) return invalid;
     } else if (name === "is_queued") {
         if (typeof result !== "boolean") return invalid;
-    } else if (name === "enqueue_task" || name === "dequeue_task" || name === "move_queue_task" || name === "move_queue_task_to"
-        || name === "add_dependency" || name === "remove_dependency" || name === "delete_saved_filter" || name === "record_session") {
+    } else if (Object.hasOwn(nullAnswers, name)) {
         if (result !== null) return invalid;
     } else if (name === "count_tasks" || name === "count_todos" || name === "count_projects") {
         if (!groupPage(result)) return invalid;

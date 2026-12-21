@@ -6,11 +6,12 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 
+import { parseArcReply } from "../../clients/desktop/src/arc-ipc.ts";
 import { ArcShellPage } from "../../clients/ui/src/pages/arc/ArcShellPage.tsx";
 import { createArcSource } from "../../clients/ui/src/pages/arc/arc-source.ts";
 import { ArcSourcesProvider } from "../../clients/ui/src/pages/arc/sources.tsx";
 import { DEFAULT_ARC_HOME_SETTINGS } from "../../clients/ui/src/protocol/arcHomeSettings.ts";
-import type { ArcAssessResult, DesktopBridge, DesktopEvent } from "../../clients/ui/src/protocol/bridge.ts";
+import type { ArcAssessResult, DesktopArcOperation, DesktopBridge, DesktopEvent } from "../../clients/ui/src/protocol/bridge.ts";
 import { resetAssessmentForTests } from "../../clients/ui/src/pages/arc/home/use-assessment.ts";
 import { ViewEnvContext } from "../../clients/ui/src/views/env.tsx";
 import type { HealthMark, HealthReport, LaterTask, UnratedTask } from "../../packages/arc/src/health/report-types.ts";
@@ -43,8 +44,6 @@ interface Harness {
     render(): Promise<void>;
     // Mounts the page again, so Home reads the store as a fresh visit does.
     remount(): Promise<void>;
-    // Switches between the Home and Later views of the one Arc page.
-    showView(view: "home" | "later"): Promise<void>;
     settle(): Promise<void>;
     close(): Promise<void>;
     // Rates every task seeded as untriaged, as a rating made outside this page would.
@@ -101,7 +100,7 @@ async function setup(fakeOverrides: Partial<Fake> = {}, untriaged = 0): Promise<
         calls: [],
         ...fakeOverrides,
     };
-    const arc = (async (name: string, params: unknown) => {
+    const answer = async (name: DesktopArcOperation, params: unknown) => {
         fake.calls.push({ name, params });
         if (name === "get_health") return { ok: true, result: { ...health(fake), assessor: { provider: "prov", model: "model-x", contextWindow: null } } };
         if (name === "set_health_mark") {
@@ -122,8 +121,10 @@ async function setup(fakeOverrides: Partial<Fake> = {}, untriaged = 0): Promise<
             if (answer.ok) fake.unrated = fake.unrated.filter((item) => item.taskId !== ref);
             return answer;
         }
-        return { ok: true, result: runArcOperation(ports, name, params) };
-    }) as DesktopBridge["arc"];
+        return { ok: true, result: runArcOperation(ports, name, params as never) };
+    };
+    // Replies pass the desktop's own check, so an answer it refuses fails here too.
+    const arc = (async (name: DesktopArcOperation, params: unknown) => parseArcReply(name, await answer(name, params))) as DesktopBridge["arc"];
 
     const window = new Window({ url: "https://example.test/" });
     const globals: Record<string, unknown> = {
@@ -161,12 +162,11 @@ async function setup(fakeOverrides: Partial<Fake> = {}, untriaged = 0): Promise<
         for (let i = 0; i < 8; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
     };
     let generation = 0;
-    let currentView: "home" | "later" = "home";
     const render = async () => {
         await act(async () => {
             root.render(<ViewEnvContext.Provider value={null}>
                 <ArcSourcesProvider sources={{ arc: source, todos: source, savedFilters: source }}>
-                    <ArcShellPage key={generation} route={{ kind: "arcHome", view: currentView }} onOpenTask={() => {}} />
+                    <ArcShellPage key={generation} route={{ kind: "arcHome" }} onOpenTask={() => {}} />
                 </ArcSourcesProvider>
             </ViewEnvContext.Provider>);
         });
@@ -194,10 +194,6 @@ async function setup(fakeOverrides: Partial<Fake> = {}, untriaged = 0): Promise<
             generation += 1;
             await render();
         },
-        showView: async (view) => {
-            currentView = view;
-            await render();
-        },
         settle,
         close,
         rateElsewhere: (priority) => {
@@ -221,11 +217,23 @@ async function click(harness: Harness, element: Element) {
     await harness.settle();
 }
 
-// The Return choice of the snooze dialog, then its Move to Later button.
+// The Return choice of the snooze dialog, then its Later button.
 async function snoozeWith(harness: Harness, title: string, choice: "tomorrow" | "week" | "restore") {
-    await click(harness, buttonNamed(harness.body, `Snooze "${title}"`));
+    await click(harness, buttonNamed(harness.body, `Later: ${title}`));
     await chooseReturn(harness, choice);
-    await click(harness, buttons(harness.body, "Move to Later")[0]!);
+    await click(harness, laterConfirm(harness));
+}
+
+function laterConfirm(harness: Harness): HTMLButtonElement {
+    const found = Array.from(harness.body.querySelectorAll<HTMLButtonElement>(".session-button-primary")).find((button) => button.textContent?.trim() === "Hide");
+    if (!found) throw new Error("No Hide confirm button");
+    return found;
+}
+
+// Opens the "N hidden" line at the bottom of Home, if it is closed.
+async function openHidden(harness: Harness) {
+    const toggle = harness.body.querySelector<HTMLButtonElement>(".arc-home-hidden-toggle");
+    if (toggle?.getAttribute("aria-expanded") === "false") await click(harness, toggle);
 }
 
 async function chooseReturn(harness: Harness, choice: string) {
@@ -278,21 +286,20 @@ describe("home marks", () => {
         expect(typeof mark?.until).toBe("string");
         expect(rowsIn(harness, "warnings").map((row) => row.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("Title b")]));
         expect(rowsIn(harness, "warnings").some((row) => row.textContent?.includes("Title a"))).toBe(false);
-        expect(harness.body.textContent).toContain("1 snoozed");
+        expect(harness.body.textContent).toContain("1 hidden");
     });
 
     test("Until restored writes a null time and Restore brings the warning back", async () => {
         const harness = await setup({ report: report({ warnings: [warning("a")] }) });
         await snoozeWith(harness, "Title a", "restore");
         expect(harness.fake.marks.find((item) => item.key === "a")?.until).toBeNull();
-        await harness.showView("later");
+        await openHidden(harness);
         await click(harness, buttonNamed(harness.body, "Restore Title a"));
         expect(harness.fake.marks.some((item) => item.key === "a")).toBe(false);
-        await harness.showView("home");
         expect(rowsIn(harness, "warnings").some((row) => row.textContent?.includes("Title a"))).toBe(true);
     });
 
-    test("setting a suggestion aside removes it, lists it in Later, and Restore brings it back", async () => {
+    test("setting a suggestion aside removes it, lists it under the hidden line, and Restore brings it back", async () => {
         const harness = await setup({
             report: report({ suggestions: [{ taskId: "mbp-9", title: "Write the docs", reason: "Gap" }] }),
             titles: new Map([["mbp-9", "Write the docs"]]),
@@ -300,13 +307,12 @@ describe("home marks", () => {
         });
         await openSection(harness, "Suggested next");
         await click(harness, buttons(harness.body, "Not now")[0]!);
-        await click(harness, buttons(harness.body, "Move to Later")[0]!);
+        await click(harness, laterConfirm(harness));
         expect(harness.fake.marks.find((item) => item.key === "mbp-9")?.kind).toBe("task");
-        expect(harness.body.textContent).toContain("All available tasks are queued, in progress, waiting or set aside.");
-        await harness.showView("later");
+        expect(harness.body.textContent).toContain("All suggested tasks are in progress, finished, queued or set aside.");
+        await openHidden(harness);
         await click(harness, buttonNamed(harness.body, "Restore Write the docs"));
         expect(harness.fake.marks.some((item) => item.key === "mbp-9")).toBe(false);
-        await harness.showView("home");
         expect(harness.body.textContent).toContain("Write the docs");
     });
 
@@ -318,9 +324,9 @@ describe("home marks", () => {
             waiting: new Map([["mbp-5", ["mbp-6", "mbp-7"]]]),
         });
         const holding = rowsIn(harness, "warnings")[0]!;
-        expect(holding.textContent).toContain("A task set aside is holding up other work");
+        expect(holding.textContent).toContain("Set aside, and 2 open tasks wait on it.");
         expect(holding.textContent).toContain("2 open tasks wait on it.");
-        expect(holding.querySelector("button[aria-label^='Snooze']")).toBeNull();
+        expect(holding.querySelector("button[aria-label^='Later:']")).toBeNull();
         expect(rowsIn(harness, "warnings").some((row) => row.textContent?.includes("Title a"))).toBe(true);
     });
 
@@ -372,7 +378,7 @@ describe("home marks", () => {
                 { taskId: "mbp-3", priority: 4, reason: "r" },
             ] }),
             unrated: [{ taskId: "mbp-2", title: "Two" }, { taskId: "mbp-3", title: "Three" }],
-            answerUpdate: () => ({ ok: false, code: "invalid", message: "Priority is out of range." }),
+            answerUpdate: () => ({ ok: false, code: "invalid_request", message: "Priority is out of range." }),
         }, 2);
         await openTriage(harness);
         await click(harness, buttons(harness.body, "Apply selected")[0]!);
@@ -437,7 +443,7 @@ describe("home marks", () => {
             answerMark: async () => {
                 await gate;
                 harness.fake.report = report({ warnings: [warning("a"), warning("c")] });
-                return { ok: false, code: "failed", message: "The change was not saved." };
+                return { ok: false, code: "unavailable", message: "The change was not saved." };
             },
         });
         await snoozeWith(harness, "Title b", "tomorrow");
@@ -465,12 +471,27 @@ describe("home marks", () => {
         expect(harness.window.document.activeElement).toBe(other);
     });
 
+    test("focus after Restore moves to the next hidden row, the previous one at the end, and out of the list after the last", async () => {
+        const harness = await setup({ report: report({ warnings: [warning("a"), warning("b"), warning("c")] }) });
+        for (const title of ["Title a", "Title b", "Title c"]) await snoozeWith(harness, title, "restore");
+        await openHidden(harness);
+        const restoreFocused = async (title: string) => {
+            const button = buttonNamed(harness.body, `Restore ${title}`);
+            await act(async () => { button.focus(); });
+            await click(harness, button);
+            return harness.window.document.activeElement;
+        };
+        expect((await restoreFocused("Title b"))?.getAttribute("aria-label")).toBe("Restore Title c");
+        expect((await restoreFocused("Title c"))?.getAttribute("aria-label")).toBe("Restore Title a");
+        expect((await restoreFocused("Title a"))?.classList.contains("arc-home-toggle")).toBe(true);
+    });
+
     test("focus after a row leaves moves to the next row, the previous row at the end, and the heading when it was the only row", async () => {
         const harness = await setup({ report: report({ warnings: [warning("a"), warning("b"), warning("c")] }) });
         await snoozeWith(harness, "Title b", "tomorrow");
-        expect(harness.window.document.activeElement?.getAttribute("aria-label")).toBe('Snooze "Title c"');
+        expect(harness.window.document.activeElement?.getAttribute("aria-label")).toBe('Later: Title c');
         await snoozeWith(harness, "Title c", "tomorrow");
-        expect(harness.window.document.activeElement?.getAttribute("aria-label")).toBe('Snooze "Title a"');
+        expect(harness.window.document.activeElement?.getAttribute("aria-label")).toBe('Later: Title a');
         await snoozeWith(harness, "Title a", "tomorrow");
         expect(harness.window.document.activeElement?.classList.contains("arc-home-toggle")).toBe(true);
     });

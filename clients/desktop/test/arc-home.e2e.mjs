@@ -17,41 +17,45 @@ import { closeApp, COUNT_PROCESSES, startTrial } from "./trial.mjs";
 const SHOTS = process.env.HOME_SHOTS ?? "";
 const ASSESS = "Vera Arc Assessment";
 const SECTIONS = ["warnings", "dependencies", "suggested", "priorities"];
-const CHIPS = [{ priority: "P1", count: 11 }, { priority: "P2", count: 10 }];
+const CHIPS = [{ priority: 1, count: 11 }, { priority: 2, count: 10 }];
+const partLabel = (chip) => `${chip.count} open P${chip.priority} tasks`;
 const ERROR_PREFIX = "faux-0/crow-0 could not answer:";
 const WIDTHS = [320, 440, 612, 840];
-// Tab tiers from ArcFrame.tsx: the More menu holds these tabs at each width.
+// Tab tiers from ArcFrame.tsx: the More menu holds these tabs at each width (the switch is checked apart).
 const TIERS = {
-    320: { tier: "tiny", more: ["Later", "Todos", "Queue"] },
-    440: { tier: "narrow", more: ["Later", "Todos"] },
+    320: { tier: "tiny", more: ["Todos", "Queue"] },
+    440: { tier: "narrow", more: [] },
     612: { tier: "wide", more: [] },
     840: { tier: "wide", more: [] },
 };
 const SHORT_HEIGHT = 460;
 const LATE_TASK = "Added after the report";
-const CHAIN_WARNING = "Chain stalls at its base";
+const CHAIN_WARNING = "The chain waits on its first task.";
 const TRIPS = Number(process.env.HOME_TRIPS ?? 10);
 // Percent. The engine keeps compiled code as it warms up, so the heap is never quite flat.
 const MAX_HEAP_GROWTH = 5;
 const NAMES = {
     1: "no assessment process at start or on opening Home",
-    2: "Home before any assessment: P1 and P2 counts, the Triage count and one section",
-    3: "assessment runs one process, shows the status word and finishes clean",
+    2: "Home before any assessment: P1 and P2 parts of the priority bar, the Triage count and one section",
+    3: "assessment runs one process, shows Things to do cards and finishes clean",
     4: "cancel keeps the previous report",
     5: "a provider error is shown and the report is kept",
     6: "a task added from the CLI marks the report out of date",
-    7: "each P1 and P2 chip opens Tasks with matching rows; the Triage count matches unrated tasks",
-    8: "a Warnings id opens the task as a Tasks row does",
+    7: "each P1 and P2 part of the priority bar opens Tasks with matching rows; the Triage count matches unrated tasks",
+    8: "a task id and a chain step in Things to do open the task as a Tasks row does",
     9: "section order and open sections persist across a restart",
     10: "at a short window the page scrolls to its last section, and the summary stays above the sections after each move",
     11: "tabs fold per width, no sideways overflow, aligned left edges and no outset buttons at 320, 440, 612 and 840 px",
     12: "repeated trips keep no DOM nodes, listeners or heap growth",
     13: "the right-pane switch: previews, unsaved text, closing, focus and restart",
     14: "Configure chooses a note without assessing, and the next assessment sends it",
-    15: "marks and triage: snooze, set aside, P1 approval, Cancel writes nothing, restart, snooze dialog fit at 320 and 840 px, restore from Later",
+    15: "marks and triage: snooze, set aside, P1 approval, Cancel writes nothing, restart, snooze dialog fit at 320 and 840 px, restore from the hidden line at the bottom of Home",
     16: "the switch: off opens tasks in the center; on opens them in the right pane and keeps Home, Tasks and Queue in the center",
     17: "an unsaved Tasks filter survives a visit to Home",
     18: "with two Arc window tabs open, the switch turned on in one opens tasks on the right from the other",
+    19: "the Not rated part lists only unrated open tasks, and the Tasks priority filter reads No priority",
+    20: "the largest chain comes first and open, and the second one expands to its steps",
+    21: "a finished task turns its card into a tick row and the head reads 1 of N done",
 };
 const trial = startTrial();
 const arc = makeArc(trial, `${basename(trial.root)} e2e`);
@@ -135,10 +139,10 @@ const HOME = ".arc-home-page:visible";
 const homeLocator = (selector) => page.locator(`${HOME} ${selector}`);
 const homeShown = () => page.locator(HOME).count();
 const homeButton = (name) => page.locator(HOME).getByRole("button", { name, exact: true });
+const warningId = (id) => `${HOME} [data-section="warnings"] :is(.arc-home-id, .arc-home-todo-step-id):text-is("${id}")`;
 const cardText = () => page.locator(".arc-home-card").textContent();
 const leadText = () => homeLocator(".arc-home-lead").textContent();
 const alertText = async () => (await page.locator(".arc-home-card [role=alert]").allTextContents()).join(" | ");
-const statusWord = async () => squash(await page.locator(".arc-home-card .arc-home-status").textContent());
 const sectionOrder = () => homeLocator("[data-section]").evaluateAll((items) => items.map((item) => item.dataset.section));
 const sectionStates = () => homeLocator("[data-section]").evaluateAll((items) => items.map((item) =>
     `${item.dataset.section}:${item.querySelector(".arc-home-toggle")?.getAttribute("aria-expanded")}`));
@@ -163,8 +167,10 @@ async function checkNoProcessAtStart() {
 
 async function checkHomeBeforeAssessment() {
     await until("the Home report", async () => (await cardText()).includes("No assessment yet."));
-    const chips = (await page.locator(".arc-home-chips .arc-home-chip").allTextContents()).map(squash);
-    assert.deepEqual(chips, CHIPS.map((chip) => `${chip.priority} ${chip.count}`), "P1 and P2 counts");
+    for (const chip of CHIPS) {
+        const label = await homeLocator(`.arc-home-priority-part[data-priority="${chip.priority}"]`).getAttribute("aria-label");
+        assert.equal(label, partLabel(chip), `priority bar part for P${chip.priority}`);
+    }
     const footer = squash(await homeLocator(".arc-home-footer").textContent());
     const unrated = health().unrated.length;
     assert.ok(footer.includes(`Triage ${unrated} task`), `footer "${footer}" does not offer Triage ${unrated}`);
@@ -184,8 +190,8 @@ async function checkAssessment(seed) {
     provider.release();
     await until("the finished report", async () => (await leadText()).includes(SUMMARY), 60_000);
     timing.assessSeconds = (Date.now() - pressedAt) / 1000;
-    const status = await statusWord();
-    assert.ok(["Needs attention", "Watch"].includes(status), `status word "${status}" is not a warning status`);
+    const cards = await homeLocator('[data-section="warnings"] .arc-home-todo-card').count();
+    assert.ok(cards > 0, "Things to do shows no card after the assessment");
     assert.equal(squash(await homeLocator(".arc-home-age").textContent()), "Assessed just now", "age line");
     assert.deepEqual(await sectionOrder(), SECTIONS, "five sections in default order");
     await until("the assessment process to exit", async () => (await utilityCount("utilityLive")) === 0);
@@ -238,19 +244,19 @@ const shownCount = (selector) => page.evaluate((s) =>
 async function checkCounts() {
     for (const chip of CHIPS) {
         await openHome();
-        const button = homeLocator(".arc-home-chips .arc-home-chip").filter({ hasText: chip.priority });
-        const homeText = squash(await button.textContent());
-        await button.click();
+        const part = homeLocator(`.arc-home-priority-part[data-priority="${chip.priority}"]`);
+        const label = await part.getAttribute("aria-label");
+        await part.click();
         await until("the shown task rows", async () => (await shownCount("[data-arc-task]")) > 0, 15_000);
         await settle();
         const footer = await shownText(".arc-task-foot");
         const rows = await shownCount("[data-arc-task]");
         const priority = await shownText('[aria-label="Priority"]');
-        console.log(`  Home "${homeText}": footer "${footer}", ${rows} rows, priority control "${priority}"`);
-        assert.equal(homeText, `${chip.priority} ${chip.count}`, "Home chip text");
-        assert.equal(Number.parseInt(footer, 10), chip.count, `footer "${footer}" against Home "${homeText}"`);
-        assert.equal(rows, chip.count, `${rows} rows against Home "${homeText}"`);
-        assert.ok(priority.includes(chip.priority), `priority control "${priority}" does not show ${chip.priority}`);
+        console.log(`  Home "${label}": footer "${footer}", ${rows} rows, priority control "${priority}"`);
+        assert.equal(label, partLabel(chip), "Home priority bar part");
+        assert.equal(Number.parseInt(footer, 10), chip.count, `footer "${footer}" against Home "${label}"`);
+        assert.equal(rows, chip.count, `${rows} rows against Home "${label}"`);
+        assert.ok(priority.includes(`P${chip.priority}`), `priority control "${priority}" does not show P${chip.priority}`);
     }
     await openHome();
     const triage = squash(await homeLocator(".arc-home-footer").textContent());
@@ -280,19 +286,28 @@ async function openAndReturn(selector, title, tab) {
 }
 
 // Home must open a task the way a row on Tasks does.
-async function checkWarningsId(chain) {
+async function checkWarningsId({ chain, recorded }) {
     await openTab("Tasks");
     const fromTasks = await openAndReturn(`[data-arc-task]:has-text("${LATE_TASK}")`, LATE_TASK);
     await openHome();
-    const fromHome = await openAndReturn(`.arc-home-page:visible [data-section="warnings"] .arc-home-id:text-is("${chain[0]}")`, "Chain root");
+    const fromHome = await openAndReturn(`${warningId(chain[0])}`, "Chain root");
     console.log(`  from Tasks ${JSON.stringify(fromTasks)}, from Home ${JSON.stringify(fromHome)}`);
     assert.deepEqual(fromHome, fromTasks, "a task opened from Home and from Tasks");
+    const card = homeLocator('[data-section="warnings"] .arc-home-todo-card[data-kind="chain"]');
+    assert.equal(squash(await card.locator(".arc-home-title").textContent()), "Release root", "the chain card's title");
+    assert.equal(await card.locator(".arc-home-todo-step").count(), 3, "steps on the chain card");
+    assert.equal(squash(await card.locator(".arc-home-todo-more").textContent()), "+1 more", "the rest of the chain");
+    const fromStep = await openAndReturn(warningId(recorded[1]), "Release middle");
+    assert.deepEqual(fromStep, fromTasks, "a task opened from a chain step and from Tasks");
     assert.ok((await leadText()).includes(SUMMARY), "Back did not return to Home");
 }
 
 // Four steps: a real drag, arrow keys on the grip, Reset order, then one more move and a restart.
 async function checkOrderPersists() {
     await openHome();
+    // The Things to do list is tall, so it is folded to bring Dependencies into the window for the drag.
+    await homeLocator('[data-section="warnings"] .arc-home-toggle').click();
+    await settle();
     const grip = await homeLocator('[data-grip="warnings"]').boundingBox();
     const row = await homeLocator('[data-section="dependencies"]').boundingBox();
     await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
@@ -358,9 +373,13 @@ async function rightPaneShows(id) {
     return await pane.count() > 0 && await pane.getByText(id, { exact: false }).count() > 0;
 }
 
-const focusedHomeId = () => page.evaluate(() => document.activeElement?.matches(".arc-home-id")
-    ? document.activeElement.textContent
-    : document.activeElement?.outerHTML.slice(0, 120));
+// A chain step names its task in its code element, so the id is read from there.
+const focusedHomeId = () => page.evaluate(() => {
+    const focused = document.activeElement;
+    if (focused?.matches(".arc-home-id")) return focused.textContent;
+    if (focused?.matches(".arc-home-todo-step")) return focused.querySelector(".arc-home-todo-step-id").textContent;
+    return focused?.outerHTML.slice(0, 120);
+});
 
 // Another Home task asks before it replaces a preview with unsaved text, and Keep editing keeps both.
 async function checkUnsavedPreviewIsKept([other, shown]) {
@@ -368,7 +387,7 @@ async function checkUnsavedPreviewIsKept([other, shown]) {
     await pane.getByRole("button", { name: "Edit description" }).click();
     await pane.locator('[aria-label="Task body"]').click();
     await page.keyboard.type("Unsaved words");
-    await homeLocator(`[data-section="warnings"] .arc-home-id:text-is("${other}")`).click();
+    await homeLocator(`[data-section="warnings"] :is(.arc-home-id, .arc-home-todo-step-id):text-is("${other}")`).click();
     await page.locator(DRAFT_WARNING).getByRole("button", { name: "Keep editing" }).click();
     await page.locator(DRAFT_WARNING).waitFor({ state: "detached" });
     assert.ok(await rightPaneShows(shown), `the preview of ${shown} was replaced`);
@@ -382,10 +401,10 @@ async function checkRightPaneSwitch() {
     const wasShown = await page.locator(RIGHT_PANE).count() > 0;
     await setSwitch(true);
 
-    const ids = [...new Set(await homeLocator('[data-section="warnings"] .arc-home-id').allTextContents())];
+    const ids = [...new Set(await homeLocator('[data-section="warnings"] :is(.arc-home-id, .arc-home-todo-step-id)').allTextContents())];
     assert.ok(ids.length >= 2, `need two warning tasks, found ${ids.length}`);
     for (const id of ids.slice(0, 2)) {
-        await homeLocator(`[data-section="warnings"] .arc-home-id:text-is("${id}")`).click();
+        await homeLocator(`[data-section="warnings"] :is(.arc-home-id, .arc-home-todo-step-id):text-is("${id}")`).click();
         await until(`task ${id} in the right pane`, () => rightPaneShows(id), 15_000);
         assert.equal(await homeShown(), 1, "Home left the center");
     }
@@ -553,6 +572,24 @@ async function tabProblems(label, width) {
     return problems;
 }
 
+// Nothing in a Things to do card may pass the card's right edge.
+async function cardProblems() {
+    return homeLocator(".arc-home-todo-card").evaluateAll((cards) => cards.flatMap((card) => {
+        const edge = card.getBoundingClientRect().right;
+        return [...card.querySelectorAll("*")]
+            .filter((el) => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().right > edge + 1)
+            .map((el) => `card part ${String(el.className.baseVal ?? el.className)} ends past its card`);
+    }).slice(0, 3));
+}
+
+// Cards sit two to a row once the frame is wide enough, and one to a row below that.
+async function columnProblems(width) {
+    const lefts = await homeLocator(".arc-home-todo-card").evaluateAll((cards) => cards.map((card) => Math.round(card.getBoundingClientRect().left)));
+    const columns = new Set(lefts).size;
+    const expected = width >= 612 ? 2 : 1;
+    return columns === expected ? [] : [`cards in ${columns} columns, expected ${expected}`];
+}
+
 async function outsetButtons() {
     return homeLocator("button").evaluateAll((items) => items.filter((item) => getComputedStyle(item).borderStyle === "outset").length);
 }
@@ -566,6 +603,8 @@ async function measure(width, pane, problems) {
     const outset = await outsetButtons();
     if (outset > 0) problems.push(`${label}: ${outset} buttons have an outset border`);
     if (pane === "closed") problems.push(...(await tabProblems(label, width)));
+    problems.push(...(await cardProblems()).map((problem) => `${label}: ${problem}`));
+    problems.push(...(await columnProblems(width)).map((problem) => `${label}: ${problem}`));
     widths.push({ width, pane, centre: fit.width, fallback: fit.fallback });
     await shot(`width-${width}-${pane}`);
 }
@@ -624,12 +663,12 @@ const priorityOf = (id) => {
 };
 const taskListIds = () => JSON.parse(arc("task", "list", "--json")).items.map((task) => task.shortId ?? task.id);
 
-async function snoozeFirstWarning() {
-    await homeLocator('[data-row-list="warnings"] button[aria-label^="Snooze"]').first().click();
+async function snoozeCard(reason) {
+    await homeLocator('[data-section="warnings"] .arc-home-todo-card').filter({ hasText: reason }).getByRole("button", { name: /^Later:/ }).click();
     const sheet = page.locator('[data-overlay="arc-snooze"]');
     await sheet.waitFor({ timeout: 10_000 });
     await sheet.getByLabel("Return").selectOption("restore");
-    await sheet.getByRole("button", { name: "Move to Later", exact: true }).click();
+    await sheet.getByRole("button", { name: "Hide", exact: true }).click();
     await sheet.waitFor({ state: "detached", timeout: 10_000 });
 }
 
@@ -637,7 +676,7 @@ async function setAsideSuggestion(title) {
     await homeLocator("[data-suggestion]").filter({ hasText: title }).getByRole("button", { name: "Not now", exact: true }).click();
     const sheet = page.locator('[data-overlay="arc-snooze"]');
     await sheet.waitFor({ timeout: 10_000 });
-    await sheet.getByRole("button", { name: "Move to Later", exact: true }).click();
+    await sheet.getByRole("button", { name: "Hide", exact: true }).click();
     await sheet.waitFor({ state: "detached", timeout: 10_000 });
 }
 
@@ -676,7 +715,7 @@ async function approveUrgent(target, unratedBefore) {
 }
 
 async function setAsideAndSnooze(chain, marksBefore) {
-    await snoozeFirstWarning();
+    await snoozeCard(CHAIN_WARNING);
     await until("the snoozed warning", async () => warningMarks() === marksBefore + 1, 15_000);
     await setAsideSuggestion("Finish the base task");
     await until("the set-aside task", async () => health().later.some((item) => item.taskId === chain[0]), 15_000);
@@ -717,7 +756,7 @@ async function checkMarks(seed) {
     assert.equal(arc("queue", "list"), queueBefore, "the queue changed");
 
     await checkSnoozeDialogWidths();
-    await restoreFromLater();
+    await restoreHidden();
     assert.equal(warningMarks(), marksBefore, "the restored warning is still snoozed");
     assert.ok(!health().later.some((item) => item.taskId === chain[0]), "the restored task is still set aside");
 }
@@ -740,7 +779,7 @@ async function checkSnoozeDialogWidths() {
 }
 
 async function snoozeDialogTrouble() {
-    await homeLocator('[data-row-list="warnings"] button[aria-label^="Snooze"]').first().click();
+    await homeLocator('[data-row-list="warnings"] button[aria-label^="Later:"]').first().click();
     const sheet = page.locator('[data-overlay="arc-snooze"]');
     await sheet.waitFor({ timeout: 10_000 });
     const box = await sheet.boundingBox();
@@ -751,14 +790,25 @@ async function snoozeDialogTrouble() {
     return inside ? null : `snooze dialog at ${Math.round(box.x)},${Math.round(box.y)} size ${Math.round(box.width)}x${Math.round(box.height)} in a ${view.width}x${view.height} window`;
 }
 
-async function restoreFromLater() {
-    await openTab("Later");
-    for (const title of ["Chain root", CHAIN_WARNING]) {
-        const row = page.locator(".arc-home-later-row").filter({ hasText: title });
-        await row.getByRole("button", { name: `Restore ${title}`, exact: true }).click();
+// The snoozed card and the set-aside task share a title, so the card is found by its reason and restored first.
+async function restoreHidden() {
+    await openHome();
+    const toggle = page.locator(".arc-home-hidden-toggle");
+    await until("the hidden line reads 2 hidden", async () => (await toggle.textContent()).includes("2 hidden"), 15_000);
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false", "the hidden line is open before it is clicked");
+    await toggle.click();
+    const rows = page.locator(".arc-home-hidden .arc-home-hidden-row");
+    assert.equal(await rows.count(), 2, "rows in the hidden list");
+    await shot("hidden");
+    for (const row of [rows.filter({ hasText: CHAIN_WARNING }), rows.filter({ hasText: "Chain root" })]) {
+        await row.getByRole("button", { name: "Restore Chain root", exact: true }).click();
         await settle();
+        const notice = page.locator(".arc-home-hidden [role=alert], .arc-home-hidden [role=status]");
+        assert.deepEqual(await notice.allTextContents(), [], "Restore reports a problem");
     }
-    await until("the Later list emptied", async () => (await page.locator(".arc-home-later-row").count()) === 0, 15_000);
+    await until("the hidden line gone", async () => await toggle.count() === 0, 15_000);
+    await until("focus on a section heading after the last Restore",
+        () => page.evaluate(() => document.activeElement?.classList.contains("arc-home-toggle")), 5_000);
 }
 
 // The switch decides where a task opens. Home, Tasks and Queue stay in the center either way. Projects lists no tasks.
@@ -768,14 +818,14 @@ async function checkTaskPlacement(chain) {
     await openTab("Tasks");
     const offTasks = await openAndReturn(`[data-arc-task]:has-text("${LATE_TASK}")`, LATE_TASK);
     await openHome();
-    const offHome = await openAndReturn(`.arc-home-page:visible [data-section="warnings"] .arc-home-id:text-is("${chain[0]}")`, "Chain root");
+    const offHome = await openAndReturn(`${warningId(chain[0])}`, "Chain root");
     assert.equal(offTasks.place, "center", "a Tasks row opens in the center");
     assert.equal(offHome.place, "center", "a Home task opens in the center with the switch off");
 
     arc("queue", "add", chain[1]);
     await openHome();
     await setSwitch(true);
-    const onHome = await openAndReturn(`.arc-home-page:visible [data-section="warnings"] .arc-home-id:text-is("${chain[0]}")`, "Chain root", "Home");
+    const onHome = await openAndReturn(`${warningId(chain[0])}`, "Chain root", "Home");
     assert.equal(onHome.place, "rightPane", "a Home task opens in the right pane with the switch on");
     assert.ok(onHome.listInCenter, "Home left the center");
     for (const [tab, selector] of [["Tasks", "[data-arc-task]"], ["Queue", ".arc-queue-task"]]) {
@@ -819,7 +869,7 @@ async function runChecks(seed) {
     await check(5, checkProviderError);
     await check(6, checkStale);
     await check(7, checkCounts);
-    await check(8, () => checkWarningsId(seed.chain));
+    await check(8, () => checkWarningsId(seed));
     await check(9, checkOrderPersists);
     await check(10, checkSummaryFixed);
     await check(11, checkWidths);
@@ -830,6 +880,62 @@ async function runChecks(seed) {
     await check(16, () => checkTaskPlacement(seed.chain));
     await check(17, checkUnsavedFilter);
     await check(18, checkSwitchAcrossWindowTabs);
+    await check(19, checkNotRatedPart);
+    await check(20, checkSecondChain);
+    await check(21, () => checkFinishedCard(seed.chain));
+}
+
+// The Not rated part is the last step, so the Tasks filter it sets does not reach the checks above.
+async function checkNotRatedPart() {
+    await openHome();
+    const part = homeLocator('.arc-home-priority-part[data-priority="0"]');
+    const expected = Number.parseInt(await part.getAttribute("aria-label"), 10);
+    await part.click();
+    await until("the shown task rows", async () => (await shownCount("[data-arc-task]")) > 0, 15_000);
+    await settle();
+    const rows = await shownCount("[data-arc-task]");
+    const footer = Number.parseInt(await shownText(".arc-task-foot"), 10);
+    const priority = await shownText('[aria-label="Priority"]');
+    console.log(`  Not rated part: ${expected} open, footer "${footer}", ${rows} rows, priority control "${priority}"`);
+    assert.equal(health().unrated.length, expected, "the Not rated part against the unrated tasks in the CLI");
+    assert.equal(rows, expected, `${rows} rows against the Not rated part's ${expected}`);
+    assert.equal(footer, expected, `footer "${footer}" against the Not rated part's ${expected}`);
+    assert.ok(priority.includes("No priority"), `priority filter "${priority}" does not read No priority`);
+}
+
+// Largest chains lists the recorded chains by how many tasks wait, with only the first one open.
+async function checkSecondChain() {
+    await openHome();
+    await openAllSections();
+    const toggles = homeLocator(".arc-home-chain-toggle");
+    const names = (await toggles.locator(".arc-home-chain-name").allTextContents()).map(squash);
+    assert.deepEqual(names, ["Release root", "Second root"], "chains in order of size");
+    const states = () => toggles.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-expanded")));
+    assert.deepEqual(await states(), ["true", "false"], "only the first chain starts open");
+    await toggles.nth(1).click();
+    await settle();
+    assert.deepEqual(await states(), ["true", "true"], "the second chain did not expand");
+    const panel = page.locator(`[id="${await toggles.nth(1).getAttribute("aria-controls")}"]`);
+    const steps = (await panel.locator(".arc-home-step-title").allTextContents()).map(squash);
+    assert.deepEqual(steps, ["Second root", "Second middle", "Second top"], "the second chain's steps in work order");
+    await shot("second-chain");
+}
+
+// Finishing the task behind the "Priorities are uneven" card turns the card into a tick row and counts it in the head.
+async function checkFinishedCard(chain) {
+    await openHome();
+    await openAllSections();
+    const cardsBefore = await homeLocator('[data-section="warnings"] .arc-home-todo-card').count();
+    for (const transition of ["publish", "start", "done"]) arc("task", transition, chain[3]);
+    await openHome();
+    await openAllSections();
+    await until("a tick row in Things to do", async () => (await homeLocator('[data-section="warnings"] .arc-home-done-row').count()) > 0, 20_000);
+    const tail = squash(await homeLocator('[data-section="warnings"] .arc-home-section-count').textContent());
+    assert.equal(tail, `1 of ${cardsBefore} done`, "the section head count");
+    const cardsAfter = await homeLocator('[data-section="warnings"] .arc-home-todo-card').count();
+    assert.equal(cardsAfter, cardsBefore - 1, "the finished card is still a card");
+    await homeLocator('[data-section="warnings"] .arc-home-done-row').first().scrollIntoViewIfNeeded();
+    await shot("finished-task-row");
 }
 
 // The switch is one saved setting, so a second Arc window tab follows it without being touched.

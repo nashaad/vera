@@ -1,7 +1,7 @@
 import { ARC_HOME_SECTIONS, DEFAULT_ARC_HOME_SETTINGS, type ArcHomeSection } from "../../../protocol/arcHomeSettings.ts";
 
 export const ARC_HOME_TITLES: Readonly<Record<ArcHomeSection, string>> = {
-    warnings: "Warnings",
+    warnings: "Things to do",
     dependencies: "Dependencies",
     suggested: "Suggested next",
     priorities: "Priorities",

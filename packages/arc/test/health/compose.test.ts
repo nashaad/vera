@@ -219,3 +219,72 @@ test("a composed report is saved in a store and reads back equal", () => {
     expect(store.getHealth().report).toEqual(report);
     store.close();
 });
+
+function fanInput(extra: ReturnType<typeof task>[] = []) {
+    return healthInput([
+        task("mbp-1"),
+        task("mbp-2", { waitsOn: [waitsOn("mbp-1")] }),
+        task("mbp-3", { waitsOn: [waitsOn("mbp-1")] }),
+        ...extra,
+    ]);
+}
+
+test("@core the largest chain becomes a recorded warning that holds up its tasks", () => {
+    const input = fanInput();
+    const report = composeReport(parts({ input, facts: assessFacts(input) }));
+    expect(report.warnings).toEqual([{
+        key: warningKey("chain", ["mbp-1"]),
+        kind: "chain",
+        basis: "recorded",
+        title: "mbp-1 holds up 2 tasks",
+        explanation: "2 tasks wait behind mbp-1, directly or through another task.",
+        taskIds: ["mbp-1", "mbp-2", "mbp-3"],
+        moreTasks: 0,
+    }]);
+});
+
+test("a chain start that waits on an outside todo is skipped for the next chain", () => {
+    const input = healthInput([
+        task("mbp-1", { waitsOn: [waitsOn("todo-9")] }),
+        task("mbp-2", { waitsOn: [waitsOn("mbp-1")] }),
+        task("mbp-3", { waitsOn: [waitsOn("mbp-1")] }),
+        task("mbp-5"),
+        task("mbp-6", { waitsOn: [waitsOn("mbp-5")] }),
+        task("mbp-7", { waitsOn: [waitsOn("mbp-5")] }),
+    ]);
+    const report = composeReport(parts({ input, facts: assessFacts(input) }));
+    expect(report.warnings.map(warning => warning.title)).toEqual(["mbp-5 holds up 2 tasks"]);
+});
+
+test("a chain start whose link is failed or archived is skipped too", () => {
+    const input = healthInput([
+        task("mbp-1", { waitsOn: [waitsOn("mbp-8", { status: "failed" })] }),
+        task("mbp-2", { waitsOn: [waitsOn("mbp-1")] }),
+        task("mbp-3", { waitsOn: [waitsOn("mbp-1")] }),
+    ]);
+    const report = composeReport(parts({ input, facts: assessFacts(input) }));
+    expect(report.warnings.map(warning => warning.kind)).not.toContain("chain");
+});
+
+test("a chain that is the only warning leaves the status clear", () => {
+    const input = fanInput();
+    const report = composeReport(parts({ input, facts: assessFacts(input) }));
+    expect(report.warnings).toHaveLength(1);
+    expect(report.status).toBe("clear");
+});
+
+test("the chain warning sits after the recorded findings and before the inferred warnings", () => {
+    const input = healthInput([
+        task("mbp-1"),
+        task("mbp-2", { waitsOn: [waitsOn("mbp-1")] }),
+        task("mbp-3", { waitsOn: [waitsOn("mbp-1")] }),
+        task("mbp-4", { waitsOn: [waitsOn("mbp-9", { status: "failed" })] }),
+    ]);
+    const inferred = { kind: "recurring_failure" as const, title: "Repeats", explanation: "Failed twice", taskIds: ["mbp-4"] };
+    const report = composeReport(parts({
+        input,
+        facts: assessFacts(input),
+        assessment: assessment({ warnings: [inferred] }),
+    }));
+    expect(report.warnings.map(warning => warning.kind)).toEqual(["stuck", "chain", "recurring_failure"]);
+});
