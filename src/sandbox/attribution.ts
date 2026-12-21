@@ -12,9 +12,14 @@ export function sandboxSessionSuffix(
     return SESSION_SUFFIX.exec(argv.join("\n"))?.[1];
 }
 
+/** The raw base64 attribution key a denial text was stamped with. */
+export function encodedAttribution(text: string): string | undefined {
+    return ATTRIBUTION_TAG.exec(text)?.[1];
+}
+
 /** The command id a denial line was stamped with. */
 export function decodeAttribution(text: string): string | undefined {
-    const encoded = ATTRIBUTION_TAG.exec(text)?.[1];
+    const encoded = encodedAttribution(text);
     if (encoded === undefined) return undefined;
     const decoded = Buffer.from(encoded, "base64").toString("utf8");
     return decoded.length === 0 ? undefined : decoded;

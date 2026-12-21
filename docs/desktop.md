@@ -2901,8 +2901,8 @@ bun run worktree:setup
 bun run dev:desktop
 ```
 
-`worktree:setup` installs the root and desktop dependencies and unpacks the Electron
-app. `dev:desktop` builds the app, prepares the worktree's development home, and
+`worktree:setup` installs the root and desktop dependencies, unpacks the Electron
+app and builds the sidecar guard, which needs Go. `dev:desktop` builds the app, prepares the worktree's development home, and
 launches Electron with the worktree CLI. It reuses the `dev:tui` home, so the
 terminal UI and desktop can attach to the same trial host at the same time.
 

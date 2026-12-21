@@ -516,7 +516,7 @@ signal number.
 
 Release packages include the sidecar guard. In a source checkout, install Go
 and run `bun scripts/build-sidecar-guard.ts` from the checkout before starting
-its host. If the guard is missing, the host does not start the sidecar.
+its host; `bun run worktree:setup` runs it too. If the guard is missing, the host does not start the sidecar.
 
 ## Watch a folder
 

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
     chmodSync,
@@ -26,6 +26,7 @@ import { sandboxSessionSuffix } from "../../src/sandbox/attribution.ts";
 import { SandboxManager as LiveSandboxManager } from "../../src/sandbox/manager.ts";
 import { readMacOSLog } from "../../src/sandbox/recovery.ts";
 import { ManagedProcessRegistry } from "../../src/tools/process-runtime.ts";
+import { buildTestSidecarGuard } from "../support/sidecar-guard.ts";
 
 // Real srt, real seatbelt: macOS only. Elsewhere the sandbox is not exercised.
 const mac = process.platform === "darwin";
@@ -33,6 +34,7 @@ const directories: string[] = [];
 const outsideFiles: string[] = [];
 const startedIn = process.cwd();
 let callerDirectory: string | undefined;
+let testGuard: { path: string; cleanup(): Promise<void> } | undefined;
 const sandboxes: Array<{ dispose(): Promise<void> }> = [];
 
 function trackSandbox<T extends { dispose(): Promise<void> }>(sandbox: T): T {
@@ -42,7 +44,7 @@ function trackSandbox<T extends { dispose(): Promise<void> }>(sandbox: T): T {
 
 class SandboxManager extends LiveSandboxManager {
     constructor(options: ConstructorParameters<typeof LiveSandboxManager>[0]) {
-        super(options);
+        super({ guardPath: testGuard?.path, ...options });
         trackSandbox(this);
     }
 }
@@ -64,8 +66,9 @@ afterEach(disposeTrackedSandboxes);
 // srt anchors its own protected set at the folder its process runs in, and a
 // host runs from the Vera home. Every test here runs the same way, from a
 // folder that holds none of the workspaces.
-beforeAll(() => {
+beforeAll(async () => {
     if (!mac) return;
+    testGuard = await buildTestSidecarGuard();
     callerDirectory = mkdtempSync(join(tmpdir(), "vera-sandbox-caller-"));
     process.chdir(callerDirectory);
 });
@@ -82,8 +85,9 @@ afterAll(async () => {
         rmSync(file, { force: true });
     }
     if (mac) {
-        expect(monitorChildren()).toEqual([]);
+        expect(await waitForMonitorsGone()).toEqual([]);
     }
+    await testGuard?.cleanup();
 });
 
 function directory(prefix: string): string {
@@ -731,6 +735,34 @@ test("@core a monitor handshake that runs out still reaches ready and says so", 
     await sandbox.dispose();
 });
 
+test("@core the first command prepared after start has its denied write reported", async () => {
+    if (!mac) return;
+    const workspace = directory("vera-sandbox-live-");
+    const entries: HostLogEntry[] = [];
+    const sandbox = new SandboxManager({
+        config: () => ({ enabled: true, network: "open", allowed_domains: [] }),
+        permissionRules: () => [],
+        log: (entry) => entries.push(entry),
+    });
+    const outside = outsideFile();
+    const result = await new ManagedProcessRegistry({ sandbox }).scope("live").run({
+        command: `echo plunder > ${shellPath(outside)}`,
+        cwd: workspace,
+        env: { ...process.env },
+        interactive: false,
+        sandbox: { sessionId: "live", toolCallId: "call-1" },
+    });
+    expect(result.kind).toBe("exited");
+    await sandbox.dispose();
+    expect(entries.some((entry) => entry.type === "sandbox_monitor_unconfirmed")).toBe(false);
+    expect(entries).toContainEqual(expect.objectContaining({
+        type: "sandbox_violation",
+        tool_call_id: "call-1",
+        target: outside,
+        kind: "write",
+    }));
+});
+
 interface Attempt {
     readonly command: string;
     readonly target: string;
@@ -914,7 +946,36 @@ test("@core a disposed sandbox leaves no log stream child of this process", asyn
     });
     expect(result.kind).toBe("exited");
     await sandbox.dispose();
-    expect(monitorChildren()).toEqual([]);
+    expect(await waitForMonitorsGone()).toEqual([]);
+});
+
+test("@core a sandbox disposed while a command is being wrapped starts no log stream", async () => {
+    if (!mac) return;
+    const workspace = directory("vera-sandbox-live-");
+    const sandbox = sandboxManager();
+    const prepare = (toolCallId: string) => sandbox.prepare({
+        command: "true",
+        cwd: workspace,
+        env: {},
+        workspace,
+        sessionId: "live",
+        toolCallId,
+    });
+    sandbox.commandEnded((await prepare("call-1")).prepared!);
+
+    const wrap = Srt.wrapWithSandboxArgv;
+    const wrapping = spyOn(Srt, "wrapWithSandboxArgv").mockImplementation(async (...args) => {
+        const wrapped = await wrap(...args);
+        await sandbox.dispose();
+        return wrapped;
+    });
+    try {
+        await prepare("call-2");
+        expect(wrapping).toHaveBeenCalledTimes(1);
+        expect(await waitForMonitorsGone()).toEqual([]);
+    } finally {
+        wrapping.mockRestore();
+    }
 });
 
 test("@core a failed sandbox reset leaves no log stream child of this process", async () => {
@@ -945,7 +1006,7 @@ test("@core a failed sandbox reset leaves no log stream child of this process", 
     network = "allowlist";
     const second = await prepare("call-2");
     expect(second.notice).toContain("reset failed");
-    expect(monitorChildren()).toEqual([]);
+    expect(await waitForMonitorsGone()).toEqual([]);
 
     expect(Srt.getProxyPort()).toBeDefined();
     await sandbox.dispose();
@@ -1103,18 +1164,60 @@ test("@core a denial cleared from the live store is recovered from the system lo
     }
 });
 
+const MONITOR_GONE_MS = 3000;
+const MONITOR_POLL_MS = 50;
+
+/** The `log stream` processes run by the guards this process started. */
 function monitorChildren(): string[] {
+    const rows = processRows();
+    const guards = new Set(monitorGuards(rows).map((row) => row.pid));
+    return rows
+        .filter((row) => guards.has(row.ppid) && row.comm.endsWith("/log"))
+        .map((row) => row.line);
+}
+
+function monitorGuards(rows: readonly ProcessRow[]): ProcessRow[] {
+    return rows.filter((row) =>
+        row.ppid === process.pid && row.args.includes("/usr/bin/log stream --predicate ")
+    );
+}
+
+// Waits on the guards: one exists before its `log` does, and exits only after its `log` has.
+async function waitForMonitorsGone(): Promise<string[]> {
+    const deadline = Date.now() + MONITOR_GONE_MS;
+    let guards = monitorGuards(processRows());
+    while (guards.length > 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, MONITOR_POLL_MS));
+        guards = monitorGuards(processRows());
+    }
+    return guards.map((row) => row.line);
+}
+
+interface ProcessRow {
+    readonly line: string;
+    readonly pid: number;
+    readonly ppid: number;
+    readonly comm: string;
+    readonly args: string;
+}
+
+function processRows(): ProcessRow[] {
     const listing = execFileSync(
         "ps",
         ["-Ao", "pid=,ppid=,comm=,args="],
         { encoding: "utf8" },
     );
-    return listing
-        .split("\n")
-        .filter((line) => {
-            const columns = line.trim().split(/\s+/);
-            return columns[1] === String(process.pid)
-                && columns[2] === "log"
-                && line.includes(" stream --predicate ");
+    const rows: ProcessRow[] = [];
+    for (const line of listing.split("\n")) {
+        const columns = line.trim().split(/\s+/);
+        if (columns.length < 4) continue;
+        rows.push({
+            line,
+            pid: Number(columns[0]),
+            ppid: Number(columns[1]),
+            comm: columns[2] ?? "",
+            args: columns.slice(3).join(" "),
         });
+    }
+    return rows;
 }
