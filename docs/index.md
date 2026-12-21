@@ -49,6 +49,7 @@ your first conversation.
 ## Work in a repo
 
 - [Tasks, todos and projects with Arc](arc.md)
+- [Open a task, note or chat](open.md)
 - [Switch and search conversations](session-switching.md)
 - [Conversations](screen.md)
 - [Desktop app](desktop.md)

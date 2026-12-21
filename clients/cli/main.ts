@@ -14,6 +14,8 @@ import { loadEffectiveVeraConfig } from "../../src/config/effective.ts";
 import { shippedProviderIds } from "../../src/providers/definitions.ts";
 import { resolveAgentIdentifier } from "./agent-id.ts";
 import { exportLastReply, LastReplyExportError } from "./last-reply.ts";
+import { launchInstalledApp, runOpenCommand, type OpenCommandDependencies } from "./open-command.ts";
+import { openItemThroughHost } from "../../src/host/open-item-client.ts";
 import { abortAgentThroughHost, abortPoolAgentThroughHost } from "../../src/host/agent-abort-client.ts";
 import {
     closeAgentThroughHost,
@@ -117,6 +119,8 @@ import { workspaceKey } from "../../src/workspace-key.ts";
 import {
     VERA_HOME_ENV,
     assertProfileLayout,
+    defaultVeraHomeDirectory,
+    selectedVeraHome,
     veraBlockedDirectory,
     veraHomeDirectory,
     veraRuntimeDirectory,
@@ -311,6 +315,7 @@ export interface CliDependencies {
     readonly abortAgent?: (agentId: string) => Promise<void | "no_turn">;
     readonly sessionBlock?: Partial<SessionBlockCommandDependencies>;
     readonly cutShort?: (json: boolean) => Promise<string>;
+    readonly open?: Partial<OpenCommandDependencies>;
     readonly closeAgent?: (agentId: string) => Promise<CloseAgentResult>;
     readonly sessionCommand?: Partial<SessionCommandDependencies>;
     readonly listAgents?: () => Promise<readonly RegisteredAgentSummary[]>;
@@ -1159,6 +1164,17 @@ export async function runCli(
         });
         output.write(`${await read(args[1] === "--json")}\n`);
         return 0;
+    }
+
+    if (args[0] === "open") {
+        return await runOpenCommand(args.slice(1), {
+            findHost: readAnsweringHost,
+            listChats: (socketPath) => listAgentPageThroughHost(socketPath),
+            openItem: openItemThroughHost,
+            canLaunchApp: () => process.platform === "darwin" && selectedVeraHome() === defaultVeraHomeDirectory(),
+            launchApp: launchInstalledApp,
+            ...dependencies.open,
+        }, output, errorOutput);
     }
 
     if (args[0] === "arc") {

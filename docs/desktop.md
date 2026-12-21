@@ -2317,6 +2317,10 @@ file. From a checkout, `bun run desktop:release --release <host tarball>` builds
 both for the machine's architecture into `dist/desktop-release`, and `--out`
 picks another folder. The shell is signed ad hoc and is not notarized.
 
+`vera open` and `vera://` links bring the window forward on a task, note or
+chat. An item that is already open in a tab is shown in that tab. See
+[Open an item](open.md).
+
 ## Updates
 
 From a checkout, `bun run install:local` builds the desktop package and the app

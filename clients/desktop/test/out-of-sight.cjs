@@ -12,6 +12,10 @@ function hideFromDock() {
     if (process.platform === "darwin") app.setActivationPolicy("accessory");
 }
 
+// Bringing the app forward would take focus from the person at the machine.
+app.focus = () => {};
+app.show = () => {};
+
 hideFromDock();
 app.on("will-finish-launching", hideFromDock);
 app.on("ready", hideFromDock);
@@ -23,4 +27,5 @@ app.on("browser-window-created", (_event, window) => {
     // show() would bring the app forward on ready-to-show.
     window.show = () => window.showInactive();
     window.focus = () => {};
+    window.restore = () => window.showInactive();
 });
