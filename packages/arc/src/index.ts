@@ -47,6 +47,7 @@ export { gatherHealthInput } from "./health/gather.ts";
 export { findingText, priorityLabels } from "./health/finding-text.ts";
 export type { FindingText, PriorityLabels } from "./health/finding-text.ts";
 export { composeReport } from "./health/compose.ts";
+export { leftOutLines } from "./health/left-out.ts";
 export { runAssessment } from "./health/run.ts";
 export type { HealthTaskSource } from "./health/gather.ts";
 export type { HealthFinding, HealthInput } from "./health/types.ts";

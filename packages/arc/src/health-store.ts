@@ -1,7 +1,9 @@
 import { ArcStoreError } from "./errors.ts";
-import type { HealthMark, HealthMarkInput, HealthReport, SavedHealth } from "./health/report-types.ts";
+import type { HealthMark, HealthMarkInput, HealthReport, LaterTask, SavedHealth, TaskTitle, UnratedTask } from "./health/report-types.ts";
+import { localNumber } from "./ids.ts";
 import type { Context } from "./internal.ts";
 import { timestamp } from "./internal.ts";
+import { isOpenStatus, OPEN_TASK_CONDITION } from "./task-filters.ts";
 import * as tasks from "./tasks.ts";
 import { isHealthReport } from "./value-validation.ts";
 
@@ -9,9 +11,21 @@ const MAX_REPORT_BYTES = 1024 * 1024;
 const MAX_MARKS = 2000;
 const MAX_KEY_LENGTH = 200;
 const WARNING_KEY = /^[a-zA-Z_]+:[0-9a-f]{16}$/;
+const MAX_WAITING = 20;
+const MAX_NEWEST_UNRATED = 100;
 
 interface ReportRow {
     report_json: string;
+}
+
+interface TaskRow {
+    id: number;
+    number: number;
+    title: string;
+    status: string;
+    priority: number;
+    archived_at: string | null;
+    queued: number;
 }
 
 interface MarkRow {
@@ -41,11 +55,156 @@ function liveMarks(context: Context, at: string): HealthMark[] {
     ).all(at).map(markFromRow);
 }
 
-export function getHealth(context: Context): SavedHealth {
+function savedReport(context: Context): HealthReport | null {
     const row = context.db.query<ReportRow, []>("SELECT report_json FROM health_report WHERE id = 1").get();
+    return row ? JSON.parse(row.report_json) as HealthReport : null;
+}
+
+function isOpenTask(row: TaskRow): boolean {
+    return row.archived_at === null && isOpenStatus(row.status);
+}
+
+function isStartable(row: TaskRow): boolean {
+    return isOpenTask(row) && row.queued === 0 && row.status !== "in_progress" && row.status !== "review";
+}
+
+function numbersOf(context: Context, shortIds: string[]): number[] {
+    return shortIds.map(shortId => localNumber(context, shortId)).filter((number): number is number => number !== null);
+}
+
+// One query per list, so the cost does not grow with the number of tasks listed.
+export const TASK_ROWS_SQL = `SELECT t.id, t.number, t.title, t.status, t.priority, t.archived_at, q.task_id IS NOT NULL AS queued
+    FROM tasks t LEFT JOIN task_queue q ON q.task_id = t.id
+    WHERE t.place = ? AND t.number IN (SELECT value FROM json_each(?))`;
+
+function taskRowsByNumber(context: Context, numbers: number[]): Map<number, TaskRow> {
+    const rows = context.db.query<TaskRow, [string, string]>(TASK_ROWS_SQL).all(context.place, JSON.stringify(numbers));
+    return new Map(rows.map(row => [row.number, row]));
+}
+
+interface WaitingRow {
+    owner: number;
+    number: number;
+    total: number;
+}
+
+interface Waiting {
+    waiting: string[];
+    moreWaiting: number;
+}
+
+// CROSS JOIN keeps the planner on the dependency index; a plain JOIN scans every task in the place.
+function waitingByOwner(context: Context, ownerIds: number[], at: string): Map<number, Waiting> {
+    const rows = context.db.query<WaitingRow, [string, string, string]>(
+        `SELECT owner, number, total FROM (
+            SELECT d.dependency_id AS owner, t.number AS number,
+                COUNT(*) OVER (PARTITION BY d.dependency_id) AS total,
+                ROW_NUMBER() OVER (PARTITION BY d.dependency_id ORDER BY t.number) AS position
+            FROM task_dependencies d CROSS JOIN tasks t
+            WHERE t.id = d.task_id AND d.dependency_id IN (SELECT value FROM json_each(?)) AND t.place = ?
+                AND t.archived_at IS NULL AND ${OPEN_TASK_CONDITION}
+                AND NOT EXISTS (SELECT 1 FROM health_marks m WHERE m.kind = 'task' AND m.key = t.place || '-' || t.number
+                    AND (m.until IS NULL OR m.until > ?))
+        ) WHERE position <= ${MAX_WAITING} ORDER BY owner, number`,
+    ).all(JSON.stringify(ownerIds), context.place, at);
+    const byOwner = new Map<number, Waiting>();
+    for (const row of rows) {
+        const entry = byOwner.get(row.owner) ?? { waiting: [], moreWaiting: 0 };
+        entry.waiting.push(`${context.place}-${row.number}`);
+        entry.moreWaiting = row.total - entry.waiting.length;
+        byOwner.set(row.owner, entry);
+    }
+    return byOwner;
+}
+
+function laterTasks(context: Context, marks: HealthMark[], at: string): LaterTask[] {
+    const setAside = marks.filter(mark => mark.kind === "task");
+    const rows = taskRowsByNumber(context, numbersOf(context, setAside.map(mark => mark.key)));
+    const open = setAside.flatMap(mark => {
+        const row = rowFor(context, rows, mark.key);
+        return row && isOpenTask(row) ? [{ mark, row }] : [];
+    });
+    const waiting = waitingByOwner(context, open.map(item => item.row.id), at);
+    return open.map(({ mark, row }) => ({
+        taskId: mark.key,
+        title: row.title,
+        until: mark.until,
+        waiting: waiting.get(row.id)?.waiting ?? [],
+        moreWaiting: waiting.get(row.id)?.moreWaiting ?? 0,
+    }));
+}
+
+function rowFor(context: Context, rows: Map<number, TaskRow>, shortId: string): TaskRow | undefined {
+    const number = localNumber(context, shortId);
+    return number === null ? undefined : rows.get(number);
+}
+
+// The priority expression is the one tasks_priority_order is built on. "+kind" keeps the planner on that index.
+export const NEWEST_UNRATED_SQL = `SELECT number, title FROM tasks
+    WHERE place = ? AND CASE WHEN priority = 0 THEN 6 ELSE priority END = 6
+        AND +kind = 'task' AND archived_at IS NULL AND ${OPEN_TASK_CONDITION}
+    ORDER BY created_at DESC, id DESC LIMIT ${MAX_NEWEST_UNRATED}`;
+
+// Tasks the report proposes a priority for come first, in its order. The newest other unrated tasks follow.
+function unratedTasks(context: Context, report: HealthReport | null): UnratedTask[] {
+    const proposed = proposedUnrated(context, report);
+    const listed = new Set(proposed.map(task => task.taskId));
+    const newest = context.db.query<Pick<TaskRow, "number" | "title">, [string]>(NEWEST_UNRATED_SQL).all(context.place)
+        .map(row => ({ taskId: `${context.place}-${row.number}`, title: row.title }));
+    return [...proposed, ...newest.filter(task => !listed.has(task.taskId))];
+}
+
+function proposedUnrated(context: Context, report: HealthReport | null): UnratedTask[] {
+    if (!report) return [];
+    const taskIds = [...new Set(report.proposedPriorities.map(proposal => proposal.taskId))];
+    const rows = taskRowsByNumber(context, numbersOf(context, taskIds));
+    return taskIds.flatMap(taskId => {
+        const row = rowFor(context, rows, taskId);
+        return row && isOpenTask(row) && row.priority === 0 ? [{ taskId, title: row.title }] : [];
+    });
+}
+
+// The tasks a report names, in the order the report lists them.
+function reportTaskIds(report: HealthReport): string[] {
+    const ids = [
+        ...report.chains.flatMap(chain => chain.tasks),
+        ...report.possibleLinks.flatMap(link => [link.task, link.waitsOn]),
+        ...report.related.flatMap(item => item.taskIds),
+    ];
+    return [...new Set(ids)];
+}
+
+function taskTitles(context: Context, report: HealthReport | null): TaskTitle[] {
+    if (!report) return [];
+    const taskIds = reportTaskIds(report);
+    const rows = taskRowsByNumber(context, numbersOf(context, taskIds));
+    return taskIds.flatMap(taskId => {
+        const row = rowFor(context, rows, taskId);
+        return row ? [{ taskId, title: row.title }] : [];
+    });
+}
+
+function availableSuggestions(context: Context, report: HealthReport | null): string[] {
+    if (!report) return [];
+    const taskIds = [...new Set(report.suggestions.flatMap(suggestion => suggestion.taskId === null ? [] : [suggestion.taskId]))];
+    const rows = taskRowsByNumber(context, numbersOf(context, taskIds));
+    return taskIds.filter(taskId => {
+        const row = rowFor(context, rows, taskId);
+        return row !== undefined && isStartable(row);
+    });
+}
+
+export function getHealth(context: Context): SavedHealth {
+    const at = now();
+    const report = savedReport(context);
+    const marks = liveMarks(context, at);
     return {
-        report: row ? JSON.parse(row.report_json) as HealthReport : null,
-        marks: liveMarks(context, now()),
+        report,
+        marks,
+        later: laterTasks(context, marks, at),
+        unrated: unratedTasks(context, report),
+        titles: taskTitles(context, report),
+        available: availableSuggestions(context, report),
     };
 }
 

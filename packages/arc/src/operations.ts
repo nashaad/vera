@@ -48,6 +48,7 @@ export interface ArcRecreationStatus {
 export type ArcOperationStatus = (({ state: "ready" } & ArcOperationIdentity) | { state: "unavailable"; reason: string }) & ArcRecreationStatus;
 export interface ArcTaskUpdateOptions {
     baseVersion?: number;
+    expectedPriority?: number;
 }
 export interface ArcOperationParams {
     list_tasks: { options?: TaskListOptions };

@@ -114,6 +114,12 @@ test("@core resident Arc socket correlates operations and exposes capability", a
             .toMatchObject({ ok: true, result: { body: "Sea", bodyVersion: 2 } });
         expect(await callArc(socketPath, "update_task", { ref: task.id, patch: { body: "Old" }, options: { baseVersion: 1 } }))
             .toMatchObject({ ok: false, code: "conflict" });
+        expect(await callArc(socketPath, "update_task", { ref: task.id, patch: { priority: 2 }, options: { expectedPriority: 0 } }))
+            .toMatchObject({ ok: true, result: { priority: 2 } });
+        expect(await callArc(socketPath, "update_task", { ref: task.id, patch: { priority: 4 }, options: { expectedPriority: 0 } }))
+            .toMatchObject({ ok: false, code: "conflict", message: "Priority changed. It is now P2. Read the task again." });
+        expect(await callArc(socketPath, "update_task", { ref: task.id, patch: { priority: 4 }, options: { expectedPriority: 9 } }))
+            .toMatchObject({ ok: false, code: "invalid_request" });
         expect((await client.getTask(task.id))?.body).toBe("Sea");
         const todo = await client.createTodo({ title: "Pack" });
         expect(await client.getTodo(todo.shortId)).toEqual(todo);

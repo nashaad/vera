@@ -31,7 +31,7 @@ test("health operations round trip through the resident host socket", async () =
     const server = await startHostServer({ socketPath, lockPath: join(directory, "host.lock"), capabilities: ["arc.v1"], arcOwner: owner });
     const client = createArcHostClient(socketPath);
     try {
-        expect(await client.getHealth()).toEqual({ report: null, marks: [], assessor: null });
+        expect(await client.getHealth()).toEqual({ report: null, marks: [], later: [], unrated: [], titles: [], available: [], assessor: null });
         expect(await client.saveHealthReport(report("Quiet week"))).toBeUndefined();
         expect((await client.getHealth()).report).toMatchObject({ summary: "Quiet week", status: "watch" });
 
@@ -68,7 +68,7 @@ test("health operations refuse bad input with invalid_request", async () => {
         await expect(badReport).rejects.toMatchObject({ code: "invalid_request" });
         const badClear = client.clearHealthMark("nope" as never, WARNING_KEY);
         await expect(badClear).rejects.toMatchObject({ code: "invalid_request" });
-        expect(await client.getHealth()).toEqual({ report: null, marks: [], assessor: null });
+        expect(await client.getHealth()).toEqual({ report: null, marks: [], later: [], unrated: [], titles: [], available: [], assessor: null });
     } finally {
         await server.close();
         await rm(directory, { recursive: true, force: true });

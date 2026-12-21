@@ -9,6 +9,15 @@ import { localNumber, requireKey } from "./ids.ts";
 import { requireProject } from "./projects.ts";
 import type { TaskListOptions } from "./types.ts";
 
+const CLOSED_STATUSES = ["done", "failed"];
+
+// The condition for an open task. Every open-only list and guard shares it.
+export const OPEN_TASK_CONDITION = `status NOT IN (${CLOSED_STATUSES.map(status => `'${status}'`).join(", ")})`;
+
+export function isOpenStatus(status: string): boolean {
+    return !CLOSED_STATUSES.includes(status);
+}
+
 interface Reference {
     sql: string;
     args: SQLQueryBindings[];
@@ -187,7 +196,7 @@ export function prepareTaskFilter(context: Context, options: TaskListOptions, de
             if (options.openOnly) {
                 where += selectiveAssociations
                     ? ` AND status IN (${taskStatuses.filter(status => status !== "done" && status !== "failed").map(status => `'${status}'`).join(", ")})`
-                    : " AND status NOT IN ('done', 'failed')";
+                    : ` AND ${OPEN_TASK_CONDITION}`;
             }
             if (options.session !== undefined) {
                 where += selectiveAssociations

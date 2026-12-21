@@ -354,14 +354,17 @@ export function parseParams(name: ArcOperationName, params: unknown): Record<str
         }
     }
     if (name === "count_tasks" || name === "count_todos" || name === "count_projects") {
-        const groups = name === "count_tasks" ? ["status", "project", "epic", "place"] : name === "count_todos" ? ["status", "place"] : ["status"];
+        const groups = name === "count_tasks" ? ["status", "project", "epic", "place", "priority"] : name === "count_todos" ? ["status", "place"] : ["status"];
         if (!groups.includes(p.groupBy as string)) invalid("Invalid grouping");
     }
     if (Object.hasOwn(p, "options")) {
         if (name === "update_task") {
-            const options = object(p.options, { baseVersion: "number" });
+            const options = object(p.options, { baseVersion: "number", expectedPriority: "number" });
             if (options.baseVersion !== undefined && (!Number.isSafeInteger(options.baseVersion) || (options.baseVersion as number) < 1)) {
                 invalid("Invalid body base version");
+            }
+            if (options.expectedPriority !== undefined && ![0, 1, 2, 3, 4, 5].includes(options.expectedPriority as number)) {
+                invalid("Invalid expected priority");
             }
         } else if (Object.hasOwn(arcListOptionTypes, name)) {
             validateListOptions(name as keyof typeof arcListOptionTypes, p.options);

@@ -1,3 +1,4 @@
+import type { HealthNote } from "../../packages/arc/src/health/report-types.ts";
 import { annexBase, readAnnexUrlThroughHost } from "./host-client.ts";
 
 export type NoteRead =
@@ -26,6 +27,17 @@ export async function readNote(socketPath: string, id: string): Promise<NoteRead
     } catch {
         return { ok: false, reason: NOT_ANSWERED };
     }
+}
+
+// Every note is read before the model is called, so one missing note stops the assessment.
+export async function readNotes(ids: readonly string[], read: (id: string) => Promise<NoteRead>): Promise<HealthNote[]> {
+    const notes: HealthNote[] = [];
+    for (const id of ids) {
+        const note = await read(id);
+        if (!note.ok) throw new Error(`Note ${id}: ${note.reason}`);
+        notes.push({ id, title: note.title, text: note.text });
+    }
+    return notes;
 }
 
 async function annexOrigin(socketPath: string): Promise<string> {

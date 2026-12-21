@@ -1,4 +1,5 @@
 import type { HealthMark, HealthReport, HealthStatus, HealthWarning } from "../../packages/arc/src/index.ts";
+import { leftOutLines } from "../../packages/arc/src/health/left-out.ts";
 import { plainField } from "./arc-format.ts";
 import { capped, idList, LIST_LIMIT } from "./arc-health.ts";
 
@@ -109,23 +110,7 @@ function priorityBlock(report: HealthReport): string[] {
 }
 
 function leftOutBlock(report: HealthReport): string[] {
-    const omitted = report.sources.omitted;
-    const counts: [number, string, string][] = [
-        [omitted.openTasks, "open task left out.", "open tasks left out."],
-        [omitted.finishedTasks, "finished task left out.", "finished tasks left out."],
-        [omitted.bodies, "task body left out.", "task bodies left out."],
-        [omitted.shortenedBodies, "task body shortened.", "task bodies shortened."],
-        [omitted.shortenedNotes.length, "note shortened.", "notes shortened."],
-        [omitted.omittedNotes.length, "note left out.", "notes left out."],
-        [
-            report.sources.dropped,
-            "part of the answer was refused because it named an unknown task or was malformed.",
-            "parts of the answer were refused because they named unknown tasks or were malformed.",
-        ],
-    ];
-    const lines = counts
-        .filter(([count]) => count > 0)
-        .map(([count, one, many]) => `  ${count} ${count === 1 ? one : many}`);
+    const lines = leftOutLines(report.sources).map((line) => `  ${line}`);
     return lines.length === 0 ? [] : ["Left out", ...lines];
 }
 

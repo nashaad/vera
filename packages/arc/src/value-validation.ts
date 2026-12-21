@@ -182,8 +182,20 @@ export function isHealthMark(value: unknown): value is HealthMark {
         && nullableString(item.until) && isString(item.createdAt);
 }
 
+function isLaterTask(value: unknown): boolean {
+    const item = record(value);
+    return item !== undefined && isString(item.taskId) && isString(item.title) && nullableString(item.until)
+        && isStringArray(item.waiting) && Number.isInteger(item.moreWaiting);
+}
+
+function isTaskTitle(value: unknown): boolean {
+    const item = record(value);
+    return item !== undefined && isString(item.taskId) && isString(item.title);
+}
+
 export function isSavedHealth(value: unknown): value is SavedHealth {
     const item = record(value);
     return item !== undefined && (item.report === null || isHealthReport(item.report))
-        && isArrayOf(item.marks, isHealthMark);
+        && isArrayOf(item.marks, isHealthMark) && isArrayOf(item.later, isLaterTask) && isArrayOf(item.unrated, isTaskTitle)
+        && isArrayOf(item.titles, isTaskTitle) && isStringArray(item.available);
 }

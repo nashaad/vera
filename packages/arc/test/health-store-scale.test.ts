@@ -2,7 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Database } from "bun:sqlite";
 import { openArcStore } from "../src/index.ts";
+import { NEWEST_UNRATED_SQL, TASK_ROWS_SQL } from "../src/health-store.ts";
 import type { HealthReport } from "../src/health/report-types.ts";
 
 const dirs: string[] = [];
@@ -62,4 +64,80 @@ test("health store operations stay under the host limit at 10x scale", () => {
     expect(cleared.ms).toBeLessThan(LIMIT_MS);
     expect(store.getHealth().marks).toHaveLength(MARKS - 1);
     store.close();
+}, SCALE_TIMEOUT_MS);
+
+function shortIdAt(index: number): string {
+    return `mbp-${index + 1}`;
+}
+
+function laterScaleReport(proposals: number): HealthReport {
+    const base = report("Scale");
+    base.proposedPriorities = Array.from({ length: proposals }, (_, index) => ({
+        taskId: shortIdAt(4000 + index), priority: 3 as const, reason: "Blocks the release",
+    }));
+    return base;
+}
+
+test("getHealth stays under the host limit with 2000 set-aside tasks and 2000 proposals at 10x scale", () => {
+    const dir = mkdtempSync(join(tmpdir(), "arc-health-later-"));
+    dirs.push(dir);
+    const store = openArcStore({ path: join(dir, "store.sqlite"), ...identity });
+    for (let index = 0; index < TASKS; index++) store.createTask({ title: `Task ${index}`, body: "body" });
+    for (let index = MARKS; index < TASKS; index++) {
+        const target = index < MARKS + 40 ? 0 : index % MARKS;
+        store.addDependency(shortIdAt(index), shortIdAt(target));
+    }
+    for (let index = 0; index < MARKS; index++) {
+        store.setHealthMark({ kind: "task", key: shortIdAt(index), until: null });
+    }
+    store.saveHealthReport(laterScaleReport(MARKS));
+    const read = timed(() => store.getHealth());
+    expect(read.value.later).toHaveLength(MARKS);
+    expect(read.value.later[0]?.waiting).toHaveLength(20);
+    expect(read.value.later[0]?.moreWaiting).toBeGreaterThanOrEqual(20);
+    expect(read.value.unrated).toHaveLength(MARKS + 100);
+    expect(read.ms).toBeLessThan(LIMIT_MS);
+    store.close();
+}, SCALE_TIMEOUT_MS);
+
+test("saved health titles and available lists stay under the host limit with 2000 named tasks at 10x scale", () => {
+    const dir = mkdtempSync(join(tmpdir(), "arc-health-titles-"));
+    dirs.push(dir);
+    const file = join(dir, "store.sqlite");
+    const store = openArcStore({ path: file, ...identity });
+    for (let index = 0; index < TASKS; index++) store.createTask({ title: `Task ${index}`, body: "body" });
+    const named = Array.from({ length: MARKS }, (_, index) => shortIdAt(index + 4000));
+    for (let index = 0; index < MARKS; index += 2) store.enqueueTask(shortIdAt(index + 4000));
+    const base = report("Named");
+    base.chains = [{ tasks: named }];
+    base.suggestions = named.map(taskId => ({ taskId, title: taskId, reason: "Needed" }));
+    store.saveHealthReport(base);
+    const read = timed(() => store.getHealth());
+    expect(read.value.titles).toHaveLength(MARKS);
+    expect(read.value.available).toHaveLength(MARKS / 2);
+    expect(read.ms).toBeLessThan(LIMIT_MS);
+    store.close();
+
+    const db = new Database(file, { readonly: true });
+    const plan = db.query<{ detail: string }, [string, string]>(`EXPLAIN QUERY PLAN ${TASK_ROWS_SQL}`).all("mbp", "[]");
+    db.close();
+    expect(plan[0]?.detail).toContain("SEARCH t USING INDEX");
+}, SCALE_TIMEOUT_MS);
+
+test("the unrated list walks past 10000 finished unrated tasks under the host limit", () => {
+    const dir = mkdtempSync(join(tmpdir(), "arc-health-unrated-"));
+    dirs.push(dir);
+    const file = join(dir, "store.sqlite");
+    const store = openArcStore({ path: file, ...identity });
+    const open = store.createTask({ title: "Open", body: "body" });
+    for (let index = 0; index < TASKS; index++) store.createTask({ title: `Task ${index}`, body: "body", status: "done" });
+    const read = timed(() => store.getHealth());
+    expect(read.value.unrated).toEqual([{ taskId: open.shortId, title: "Open" }]);
+    expect(read.ms).toBeLessThan(LIMIT_MS);
+    store.close();
+
+    const db = new Database(file, { readonly: true });
+    const plan = db.query<{ detail: string }, [string]>(`EXPLAIN QUERY PLAN ${NEWEST_UNRATED_SQL}`).all("mbp");
+    db.close();
+    expect(plan.map(step => step.detail)).toEqual([expect.stringContaining("USING INDEX tasks_priority_order")]);
 }, SCALE_TIMEOUT_MS);

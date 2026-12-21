@@ -16,6 +16,7 @@ test("@core Arc uses host-only envelopes, not attached stdio commands", () => {
         { type: "arc_status", request_id: "extra", params: {} },
         { type: "arc_create_task", request_id: "missing" },
         { type: "arc_update_task", request_id: "future", ref: "mbp-1", patch: {}, reason: "needed" },
+        { type: "arc_update_task", request_id: "guard", ref: "mbp-1", patch: {}, options: { expectedPriority: 2 } },
         { type: "arc_add_dependency", request_id: "edge", ref: "mbp-1", dependency: "mbp-2" },
         { type: "arc_count_tasks", request_id: "invalid-group", options: "not an object", groupBy: "unknown" },
     ] as const) {

@@ -153,6 +153,7 @@ export interface WriteOptions {
 
 export interface TaskUpdateOptions extends WriteOptions {
     baseVersion?: number;
+    expectedPriority?: number;
 }
 
 export type TaskTransition = "publish" | "breakdown" | "start" | "review" | "done" | "fail" | "release" | "block" | "unblock";
@@ -303,7 +304,7 @@ export interface TaskListOptions extends PageOptions<TaskListOrder> {
     session?: string;
 }
 
-export type TaskGroupBy = "status" | "project" | "epic" | "place";
+export type TaskGroupBy = "status" | "project" | "epic" | "place" | "priority";
 export type TodoGroupBy = "status" | "place";
 export type ProjectGroupBy = "status";
 

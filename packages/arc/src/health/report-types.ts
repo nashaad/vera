@@ -137,9 +137,34 @@ export interface HealthMarkInput {
     until: string | null;
 }
 
+// A task set aside on Home that is still open.
+export interface LaterTask {
+    taskId: string;
+    title: string;
+    until: string | null;
+    // Open tasks that depend on it directly and are not set aside themselves, at most 20.
+    waiting: string[];
+    moreWaiting: number;
+}
+
+export interface TaskTitle {
+    taskId: string;
+    title: string;
+}
+
+// An open task without a priority.
+export type UnratedTask = TaskTitle;
+
 export interface SavedHealth {
     report: HealthReport | null;
     marks: HealthMark[];
+    later: LaterTask[];
+    // Every task with a proposed priority, then the newest 100 others.
+    unrated: UnratedTask[];
+    // Today's titles of the tasks that the report's chains, possible links and related tasks name.
+    titles: TaskTitle[];
+    // Suggested tasks that someone can still start: open, not queued, not in progress or in review.
+    available: string[];
 }
 
 // The default model, which answers an assessment.

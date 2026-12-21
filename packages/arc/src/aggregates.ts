@@ -60,7 +60,20 @@ const groupSpecs: Record<TaskGroupBy, GroupSpec> = {
         order: column => column,
         validKey: key => typeof key === "string" && key.length > 0,
     },
+    priority: {
+        column: "priority",
+        order: priorityOrder,
+        validKey: key => typeof key === "number" && Number.isInteger(key) && key >= 0 && key <= 5,
+    },
 };
+
+function priorityOrder(column: string): string {
+    return `CASE WHEN ${column} = 0 THEN 6 ELSE ${column} END`;
+}
+
+function priorityRank(key: number): number {
+    return key === 0 ? 6 : key;
+}
 
 function groupCursor(options: CursorPageOptions, group: GroupSpec, signature: string): GroupCursor | null {
     if (options.cursor == null) return null;
@@ -77,6 +90,7 @@ function groupCursor(options: CursorPageOptions, group: GroupSpec, signature: st
 
 export function countTasks(context: Context, options: TaskListOptions, groupBy: TaskGroupBy): TaskGroupPage {
     if (!Object.hasOwn(groupSpecs, groupBy)) throw new ArcStoreError("invalid_request", "Invalid task grouping");
+    if (groupBy === "priority" && options.kind !== undefined && options.kind !== "task") throw new ArcStoreError("invalid_request", "Invalid task grouping");
     const group = groupSpecs[groupBy];
     const limit = options.limit ?? 50;
     if (!Number.isInteger(limit) || limit < 1) throw new ArcStoreError("invalid_request", "Invalid page limit");
@@ -105,6 +119,9 @@ export function countTasks(context: Context, options: TaskListOptions, groupBy: 
         else if (groupBy === "status") {
             keyset = ` AND ${group.order(group.column)} > ?`;
             args.push(taskStatuses.indexOf(cursor.key as TaskStatus));
+        } else if (groupBy === "priority") {
+            keyset = ` AND ${group.order(group.column)} > ?`;
+            args.push(priorityRank(cursor.key as number));
         } else {
             keyset = ` AND ${group.column} > ?`;
             args.push(cursor.key);

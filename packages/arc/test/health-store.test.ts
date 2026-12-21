@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { openArcStore, runArcOperation } from "../src/index.ts";
 import type { ArcOperationPorts, ArcStore } from "../src/index.ts";
 import type { HealthReport } from "../src/health/report-types.ts";
+import { isSavedHealth } from "../src/value-validation.ts";
 
 const dirs: string[] = [];
 const identity = { account: "nash", place: "mbp" };
@@ -82,7 +83,8 @@ test("@core migration from version 11 keeps tasks, queue and saved filters", () 
     db.close();
     for (let open = 0; open < 2; open++) {
         const reopened = openArcStore({ path: file, ...identity });
-        expect(reopened.getHealth()).toEqual({ report: null, marks: [] });
+        const unrated = [{ taskId: "mbp-1", title: "Kept" }];
+        expect(reopened.getHealth()).toEqual({ report: null, marks: [], later: [], unrated, titles: [], available: [] });
         expect(reopened.listTasks().items.map(item => item.shortId)).toEqual([task.shortId]);
         expect(reopened.listQueue().items.map(item => item.shortId)).toEqual([task.shortId]);
         expect(reopened.listSavedFilters().items.map(item => item.name)).toEqual(["Ready"]);
@@ -231,5 +233,242 @@ test("@core an export carries no health report or marks", () => {
     const text = readFileSync(destination, "utf8");
     expect(text).not.toContain("Private summary");
     expect(text).not.toContain(WARNING_KEY);
+    store.close();
+});
+
+function failure(run: () => unknown): { code: string; message: string } {
+    try {
+        run();
+    } catch (error) {
+        return error as { code: string; message: string };
+    }
+    throw new Error("expected the call to fail");
+}
+
+function withProposals(store: ArcStore, proposals: { taskId: string; priority: 1 | 2 | 3 | 4 | 5 }[]): void {
+    store.saveHealthReport({ ...report(), proposedPriorities: proposals.map(item => ({ ...item, reason: "fits" })) });
+}
+
+test("@core a set-aside task lists its open direct dependents in order, without finished, archived or set-aside ones", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const setAside = store.createTask({ title: "Later one", body: "" });
+    const first = store.createTask({ title: "Waits", body: "" });
+    const finished = store.createTask({ title: "Done waiter", body: "", status: "done" });
+    const archived = store.createTask({ title: "Archived waiter", body: "" });
+    const alsoSetAside = store.createTask({ title: "Also later", body: "" });
+    const last = store.createTask({ title: "Waits too", body: "" });
+    for (const dependent of [first, finished, archived, alsoSetAside, last]) store.addDependency(dependent.shortId, setAside.shortId);
+    store.archiveTask(archived.shortId);
+    const until = future(60_000);
+    store.setHealthMark({ kind: "task", key: setAside.shortId, until });
+    store.setHealthMark({ kind: "task", key: alsoSetAside.shortId, until: null });
+    expect(store.getHealth().later).toEqual([{
+        taskId: setAside.shortId, title: "Later one", until, waiting: [first.shortId, last.shortId], moreWaiting: 0,
+    }, {
+        taskId: alsoSetAside.shortId, title: "Also later", until: null, waiting: [], moreWaiting: 0,
+    }]);
+    store.close();
+});
+
+test("@core an expired task mark is not a set-aside task and does not hide its dependents", () => {
+    const file = path();
+    const store = openArcStore({ path: file, ...identity });
+    const setAside = store.createTask({ title: "Expired", body: "" });
+    const dependent = store.createTask({ title: "Waits", body: "" });
+    store.addDependency(dependent.shortId, setAside.shortId);
+    store.setHealthMark({ kind: "task", key: setAside.shortId, until: future(60_000) });
+    const db = rawDb(file);
+    db.query("UPDATE health_marks SET until = ? WHERE key = ?").run(PAST, setAside.shortId);
+    db.close();
+    expect(store.getHealth().later).toEqual([]);
+    store.close();
+});
+
+test("@core a mark on a finished task gives no later entry", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const done = store.createTask({ title: "Finished", body: "", status: "done" });
+    store.setHealthMark({ kind: "task", key: done.shortId, until: null });
+    expect(store.getHealth()).toMatchObject({ later: [], marks: [{ kind: "task", key: done.shortId }] });
+    store.close();
+});
+
+test("@core more than 20 waiting dependents give 20 and the count of the rest", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const setAside = store.createTask({ title: "Busy", body: "" });
+    for (let index = 0; index < 25; index++) {
+        store.addDependency(store.createTask({ title: `Waiter ${index}`, body: "" }).shortId, setAside.shortId);
+    }
+    store.setHealthMark({ kind: "task", key: setAside.shortId, until: null });
+    const [entry] = store.getHealth().later;
+    expect(entry?.waiting).toHaveLength(20);
+    expect(entry?.moreWaiting).toBe(5);
+    store.close();
+});
+
+test("@core unrated drops a task once it is rated or finished and keeps report order", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const first = store.createTask({ title: "First", body: "" });
+    const rated = store.createTask({ title: "Rated", body: "", priority: 2 });
+    const closed = store.createTask({ title: "Closed", body: "", status: "done" });
+    const last = store.createTask({ title: "Last", body: "" });
+    withProposals(store, [
+        { taskId: last.shortId, priority: 1 }, { taskId: rated.shortId, priority: 3 },
+        { taskId: closed.shortId, priority: 2 }, { taskId: first.shortId, priority: 4 },
+    ]);
+    expect(store.getHealth().unrated).toEqual([
+        { taskId: last.shortId, title: "Last" },
+        { taskId: first.shortId, title: "First" },
+    ]);
+    store.updateTask(last.shortId, { priority: 1 });
+    expect(store.getHealth().unrated).toEqual([{ taskId: first.shortId, title: "First" }]);
+    store.close();
+});
+
+test("@core unrated lists open tasks without a report, newest first, and leaves out todos, rated, closed and archived ones", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const older = store.createTask({ title: "Older", body: "" });
+    store.createTask({ title: "Rated", body: "", priority: 3 });
+    store.createTask({ title: "Closed", body: "", status: "done" });
+    const archived = store.createTask({ title: "Archived", body: "" });
+    store.archiveTask(archived.shortId);
+    store.createTodo({ title: "A todo" });
+    const newer = store.createTask({ title: "Newer", body: "" });
+    expect(store.getHealth().unrated).toEqual([
+        { taskId: newer.shortId, title: "Newer" },
+        { taskId: older.shortId, title: "Older" },
+    ]);
+    withProposals(store, [{ taskId: older.shortId, priority: 4 }]);
+    expect(store.getHealth().unrated.map(task => task.title)).toEqual(["Older", "Newer"]);
+    store.close();
+});
+
+test("unrated keeps every proposal and at most the newest 100 of the rest", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const created = Array.from({ length: 130 }, (_, index) => store.createTask({ title: `Task ${index}`, body: "" }));
+    withProposals(store, [{ taskId: created[0]!.shortId, priority: 4 }]);
+    const { unrated } = store.getHealth();
+    expect(unrated).toHaveLength(101);
+    expect(unrated[0]?.title).toBe("Task 0");
+    expect(unrated[1]?.title).toBe("Task 129");
+    store.close();
+});
+
+test("@core titles follow the report's tasks in order, once each, with today's titles and no missing ids", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const first = store.createTask({ title: "First", body: "" });
+    const second = store.createTask({ title: "Second", body: "" });
+    const finished = store.createTask({ title: "Finished", body: "", status: "done" });
+    const linked = store.createTask({ title: "Linked", body: "" });
+    const missing = `${identity.place}-999`;
+    store.saveHealthReport({
+        ...report(),
+        chains: [{ tasks: [first.shortId, second.shortId, finished.shortId] }],
+        possibleLinks: [{ task: linked.shortId, waitsOn: first.shortId, quote: "", verdict: "waits", reason: null }],
+        related: [{ taskIds: [second.shortId, missing], reason: "Same area" }],
+    });
+    expect(store.getHealth().titles).toEqual([
+        { taskId: first.shortId, title: "First" },
+        { taskId: second.shortId, title: "Second" },
+        { taskId: finished.shortId, title: "Finished" },
+        { taskId: linked.shortId, title: "Linked" },
+    ]);
+    store.updateTask(first.shortId, { title: "Renamed first" });
+    expect(store.getHealth().titles[0]).toEqual({ taskId: first.shortId, title: "Renamed first" });
+    store.close();
+});
+
+test("@core available lists suggested tasks that are open, unqueued and not in progress or in review", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const ready = store.createTask({ title: "Ready", body: "" });
+    const queued = store.createTask({ title: "Queued", body: "" });
+    const running = store.createTask({ title: "Running", body: "", status: "in_progress" });
+    const reviewing = store.createTask({ title: "Reviewing", body: "", status: "review" });
+    const finished = store.createTask({ title: "Finished", body: "", status: "done" });
+    const archived = store.createTask({ title: "Archived", body: "" });
+    store.archiveTask(archived.shortId);
+    store.enqueueTask(queued.shortId);
+    store.saveHealthReport({
+        ...report(),
+        suggestions: [
+            ...[archived, finished, running, reviewing, queued, ready].map(task => ({
+                taskId: task.shortId as string | null, title: task.title, reason: "Needed",
+            })),
+            { taskId: null, title: "Uncovered need", reason: "No task" },
+        ],
+    });
+    expect(store.getHealth().available).toEqual([ready.shortId]);
+    store.dequeueTask(queued.shortId);
+    expect(store.getHealth().available).toEqual([queued.shortId, ready.shortId]);
+    store.close();
+});
+
+test("@core titles and available are empty without a report", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    store.createTask({ title: "Loose", body: "" });
+    expect(store.getHealth()).toMatchObject({ titles: [], available: [] });
+    store.close();
+});
+
+test("@core a saved health answer missing titles or available is refused", () => {
+    const answer = { report: null, marks: [], later: [], unrated: [], titles: [], available: [] };
+    expect(isSavedHealth(answer)).toBe(true);
+    expect(isSavedHealth({ ...answer, titles: undefined })).toBe(false);
+    expect(isSavedHealth({ ...answer, available: undefined })).toBe(false);
+    expect(isSavedHealth({ ...answer, available: [{ taskId: "mbp-1" }] })).toBe(false);
+});
+
+test("@core update_task with a matching expectedPriority writes", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const task = store.createTask({ title: "Rated", body: "", priority: 2 });
+    const updated = store.updateTask(task.shortId, { title: "Renamed" }, { expectedPriority: 2 });
+    expect(updated.title).toBe("Renamed");
+    store.close();
+});
+
+test("@core update_task refuses a changed priority and leaves the task as it was", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const task = store.createTask({ title: "Rated", body: "", priority: 3 });
+    expect(failure(() => store.updateTask(task.shortId, { title: "Changed" }, { expectedPriority: 2 })))
+        .toMatchObject({ code: "conflict", message: "Priority changed. It is now P3. Read the task again." });
+    expect(store.getTask(task.shortId)).toMatchObject({ title: "Rated", priority: 3 });
+    expect(failure(() => store.updateTask(task.shortId, { title: "Changed" }, { expectedPriority: 0 })))
+        .toMatchObject({ code: "conflict" });
+    const unrated = store.createTask({ title: "Unrated", body: "" });
+    expect(failure(() => store.updateTask(unrated.shortId, { priority: 1 }, { expectedPriority: 4 })))
+        .toMatchObject({ code: "conflict" });
+    expect(failure(() => store.updateTask(unrated.shortId, { title: "Changed" }, { expectedPriority: 3 })).message)
+        .toBe("Priority changed. It now has none. Read the task again.");
+    store.close();
+});
+
+test("@core update_task refuses a finished task when expectedPriority is given", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const task = store.createTask({ title: "Finished", body: "", priority: 2, status: "done" });
+    expect(failure(() => store.updateTask(task.shortId, { title: "Changed" }, { expectedPriority: 2 })))
+        .toMatchObject({ code: "conflict", message: "The task is no longer open." });
+    expect(store.getTask(task.shortId)?.title).toBe("Finished");
+    store.close();
+});
+
+test("@core update_task refuses an expectedPriority outside 0 to 5 or not an integer", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const task = store.createTask({ title: "Rated", body: "", priority: 2 });
+    for (const value of [6, -1, 1.5, Number.NaN]) {
+        expect(failure(() => store.updateTask(task.shortId, { title: "Changed" }, { expectedPriority: value })))
+            .toMatchObject({ code: "invalid_request", message: "Invalid expected priority" });
+    }
+    expect(store.getTask(task.shortId)?.title).toBe("Rated");
+    store.close();
+});
+
+test("@core a priority write leaves the queue order as it was", () => {
+    const store = openArcStore({ path: path(), ...identity });
+    const high = store.createTask({ title: "High", body: "", priority: 1 });
+    const low = store.createTask({ title: "Low", body: "" });
+    store.enqueueTask(low.shortId);
+    store.enqueueTask(high.shortId);
+    const before = store.listQueue().items.map(item => item.shortId);
+    store.updateTask(low.shortId, { priority: 5 }, { expectedPriority: 0 });
+    expect(store.listQueue().items.map(item => item.shortId)).toEqual(before);
     store.close();
 });

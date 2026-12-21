@@ -1,7 +1,8 @@
 import { parseDue } from "../../packages/arc/src/due.ts";
-import { runAssessment, type HealthMark, type HealthNote, type HealthReport } from "../../packages/arc/src/index.ts";
+import { runAssessment, type HealthReport, type SavedHealth } from "../../packages/arc/src/index.ts";
 import type { ArcHostClient } from "../../src/host/arc-client.ts";
-import type { NoteRead } from "../../src/annex/read-note.ts";
+import { NOTE_LIMIT } from "../../src/annex/note-limit.ts";
+import { readNotes, type NoteRead } from "../../src/annex/read-note.ts";
 import { localTime, renderSavedReport } from "./arc-health-report.ts";
 import { checkExtraPositionals, parseFlags } from "./arc-flags.ts";
 import { plainField } from "./arc-format.ts";
@@ -16,8 +17,6 @@ export interface HealthCommandContext {
 }
 
 export const HEALTH_SUBCOMMANDS: ReadonlySet<string> = new Set(["assess", "report", "snooze", "restore"]);
-
-const NOTE_LIMIT = 20;
 
 export async function runArcHealthCommand(command: string, args: readonly string[], context: HealthCommandContext): Promise<number> {
     if (command === "assess") await assess(args, context);
@@ -38,8 +37,7 @@ async function assess(args: readonly string[], context: HealthCommandContext): P
         context.errorOutput.write(`Assessing with ${plainField(provider)}/${plainField(model)}. This can take a few minutes.\n`);
     }
     const assessed = await runAssessment(client, notes, new Date());
-    const marks = (await client.getHealth()).marks;
-    writeReport(context.output, assessed, marks, false, parsed.json);
+    writeReport(context.output, assessed, await client.getHealth(), false, parsed.json);
 }
 
 async function report(args: readonly string[], context: HealthCommandContext): Promise<void> {
@@ -48,7 +46,7 @@ async function report(args: readonly string[], context: HealthCommandContext): P
     const client = await context.createClient();
     const saved = await client.getHealth();
     if (parsed.json) {
-        context.output.write(`${JSON.stringify({ report: saved.report, marks: saved.marks })}\n`);
+        context.output.write(`${JSON.stringify(savedJson(saved.report, saved))}\n`);
         return;
     }
     if (saved.report === null) {
@@ -75,12 +73,16 @@ async function restore(args: readonly string[], context: HealthCommandContext): 
     context.output.write("Restored.\n");
 }
 
-function writeReport(output: Output, assessed: HealthReport, marks: readonly HealthMark[], changed: boolean, json: boolean): void {
+function savedJson(report: HealthReport | null, saved: Pick<SavedHealth, "marks" | "later" | "unrated" | "titles" | "available">): object {
+    return { report, marks: saved.marks, later: saved.later, unrated: saved.unrated, titles: saved.titles, available: saved.available };
+}
+
+function writeReport(output: Output, assessed: HealthReport, saved: SavedHealth, changed: boolean, json: boolean): void {
     if (json) {
-        output.write(`${JSON.stringify({ report: assessed, marks })}\n`);
+        output.write(`${JSON.stringify(savedJson(assessed, saved))}\n`);
         return;
     }
-    output.write(renderSavedReport(assessed, marks, changed));
+    output.write(renderSavedReport(assessed, saved.marks, changed));
 }
 
 // Ids are split on commas, trimmed and de-duplicated, in the order they were typed.
@@ -89,17 +91,6 @@ function noteIds(value: unknown): string[] {
     const ids = [...new Set(value.split(",").map((id) => id.trim()).filter((id) => id.length > 0))];
     if (ids.length > NOTE_LIMIT) throw new Error(`At most ${NOTE_LIMIT} notes can be read.`);
     return ids;
-}
-
-// Every note is read before the model is called, so one missing note stops the assessment.
-async function readNotes(ids: readonly string[], readNote: HealthCommandContext["readNote"]): Promise<HealthNote[]> {
-    const notes: HealthNote[] = [];
-    for (const id of ids) {
-        const read = await readNote(id);
-        if (!read.ok) throw new Error(`Note ${id}: ${read.reason}`);
-        notes.push({ id, title: read.title, text: read.text });
-    }
-    return notes;
 }
 
 function singleKey(parsed: ReturnType<typeof parseFlags>): string {
