@@ -1,3 +1,4 @@
+import { UnansweredToolCalls } from "../model/tool-pairing.ts";
 import type { ModelMessage, TextContent, UserContent } from "../model/types.ts";
 import { measureMessages } from "./context-measurement.ts";
 import {
@@ -179,20 +180,12 @@ function parseTurns(messages: readonly ModelMessage[], working: number): Turn[] 
 // A cut may start at a seam: an assistant message or a steer, while no tool call still awaits its result.
 function seamIndexes(messages: readonly ModelMessage[]): Set<number> {
     const seams = new Set<number>();
-    const awaiting = new Set<string>();
+    const unanswered = new UnansweredToolCalls();
     messages.forEach((message, index) => {
-        if (awaiting.size === 0 && isSeam(message)) {
+        if (unanswered.list().length === 0 && isSeam(message)) {
             seams.add(index);
         }
-        if (message.role === "assistant") {
-            for (const block of message.content) {
-                if (block.type === "tool_call") {
-                    awaiting.add(block.id);
-                }
-            }
-        } else if (message.role === "tool_result") {
-            awaiting.delete(message.toolCallId);
-        }
+        unanswered.observe(message);
     });
     return seams;
 }

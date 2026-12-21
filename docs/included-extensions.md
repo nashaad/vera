@@ -9,12 +9,13 @@ Vera includes extensions for side conversations, workspace diffs,
 context inspection, commentable artifacts, command hooks, and local image viewing.
 They appear in `/extensions`, not in `/plugins`; no separate installation is needed.
 
-Extension code lives in four places in the repository. Vera loads the first
+Extension code lives in five places in the repository. Vera loads the first
 two on its own:
 
 ```text
 src/core-extensions/   core extensions: part of Vera, can be switched off
 extensions/            optional extensions: on by default, delete a folder to remove one
+official/              official extensions: made by Vera, not included, never loaded unless added by path
 examples/extensions/   example extensions: never loaded unless added by path
 src/extensions/        the extension host: discovery, manifests, registry, manager
 ```
@@ -261,6 +262,27 @@ core extension.
 
 Restart the host for command-hook changes. Restart the client for BTW
 changes.
+
+## Official extensions
+
+Official extensions are made and maintained by Vera, like the included ones,
+but are not included in a release. Add one to the `extensions` list in the
+Vera home's `config.json` to use it.
+
+### Excalidraw Whiteboard
+
+A page where you and an agent edit one drawing at the same time, in an
+unmodified Excalidraw editor. Edits to different shapes, or to different parts
+of one shape, are both kept; when both change the same text, the page asks
+which to keep. Every change is saved as it happens. Excalidraw's own menu on
+the page saves a `.excalidraw` file or exports a PNG or SVG.
+
+Run `bun install` and `bun build.ts` in `official/excalidraw-whiteboard`,
+then add an entry whose path is the absolute path of its `extension` folder,
+and restart the host. `/extension install` does not work for it: its page is
+one 8.4 MiB file, and an installed extension is limited to 4 MiB per file.
+Ask an agent for a drawing; its reply links to the page. Its README covers
+the tests and limits.
 
 ## Example extensions
 

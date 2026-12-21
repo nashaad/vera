@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": false,
+    "types": ["bun"]
+  },
+  "include": ["core", "store.ts", "service.ts", "routes.ts", "standalone.ts", "agent.ts", "build.ts", "browser", "extension", "demo.ts", "test"]
+}

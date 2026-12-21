@@ -240,3 +240,31 @@ test("a terminal failure is not repaired after its last user message", async () 
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("crash and abort repair answer every call when a message repeats an id", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-crash-repeated-id-"));
+    const call = (path: string) => ({ type: "tool_call" as const, id: "call_0", name: "read", input: { path } });
+    const answered = {
+        role: "tool_result" as const, toolCallId: "call_0", toolName: "read",
+        content: [{ type: "text" as const, text: "deck" }], isError: false,
+    };
+    try {
+        for (const repair of ["repairCrashedTurn", "finishAbortedTurn"] as const) {
+            const store = await SessionStore.create(join(root, `${repair}.jsonl`), { sessionId: repair, cwd: root });
+            await store.appendMessage({ role: "user", content: [{ type: "text", text: "Inspect the deck" }] }, { turnStart: true });
+            await store.appendMessage({
+                role: "assistant",
+                content: [call("deck"), call("map")],
+                source: { provider: "faux", api: "scripted", model: "test" },
+                usage: emptyUsage(),
+                stopReason: "tool_use",
+            });
+            await store.appendMessage(answered);
+            expect(await store[repair]()).toBe(true);
+            const results = store.messages().filter((message) => message.role === "tool_result");
+            expect(results.map((result) => result.isError)).toEqual([false, true]);
+        }
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});

@@ -197,7 +197,8 @@ export function assembleAgedToolResults(
     const budgetBytes = policy.budgetBytes ?? TOOL_RESULT_TOTAL_BUDGET_BYTES;
 
     const turnsAt = new Map<number, number>();
-    const calls = new Map<string, ToolCallContent>();
+    const latestCalls = new Map<string, ToolCallContent>();
+    const callsByResult = new Map<number, ToolCallContent>();
     let turn = -1;
 
     for (let index = 0; index < entries.length; index += 1) {
@@ -210,9 +211,12 @@ export function assembleAgedToolResults(
         if (message.role === "assistant") {
             for (const content of message.content) {
                 if (content.type === "tool_call") {
-                    calls.set(content.id, content);
+                    latestCalls.set(content.id, content);
                 }
             }
+        } else if (message.role === "tool_result") {
+            const call = latestCalls.get(message.toolCallId);
+            if (call !== undefined) callsByResult.set(index, call);
         }
     }
     turn += Math.max(0, policy.pendingUserTurns ?? 0);
@@ -252,7 +256,7 @@ export function assembleAgedToolResults(
         }
         const age = turn - (turnsAt.get(index) ?? -1);
         if (age === 0 || age < ageAfterTurns) continue;
-        const call = calls.get(message.toolCallId);
+        const call = callsByResult.get(index);
         if (readsSpill(call, policy.spillDirectory)) continue;
         if (message.toolName === "read") {
             if (level.ageReads) readCandidates.push(index);
@@ -289,7 +293,7 @@ export function assembleAgedToolResults(
             if (sourceText === undefined) continue;
             const aged = agedToolResult(
                 message,
-                calls.get(message.toolCallId),
+                callsByResult.get(index),
                 provenanceText(index),
                 sourceText,
                 cache,
@@ -302,7 +306,7 @@ export function assembleAgedToolResults(
 
         budgeted = applyToolResultBudget(
             projected,
-            calls,
+            callsByResult,
             budgetBytes,
             provenanceText,
             { turn, turnsAt, ageAfterTurns, historyEnd },
@@ -335,14 +339,14 @@ export function assembleAgedToolResults(
         }
     }
     return Object.freeze(
-        trimActiveSteps(entries, budgeted, calls, policy, triggers),
+        trimActiveSteps(entries, budgeted, callsByResult, policy, triggers),
     );
 }
 
 function trimActiveSteps(
     entries: readonly ToolResultHistoryEntry[],
     projected: readonly ModelMessage[],
-    calls: ReadonlyMap<string, ToolCallContent>,
+    callsByResult: ReadonlyMap<number, ToolCallContent>,
     policy: ToolResultAgingPolicy,
     triggers: ContextSizeTriggerSet,
 ): readonly ModelMessage[] {
@@ -376,7 +380,7 @@ function trimActiveSteps(
             const message = messages[index];
             if (message?.role !== "tool_result") continue;
             if (message !== entries[index]?.message) continue;
-            if (readsSpill(calls.get(message.toolCallId), policy.spillDirectory)) continue;
+            if (readsSpill(callsByResult.get(index), policy.spillDirectory)) continue;
             const stub = stubbedToolResult(message);
             if (toolResultBytes(stub) >= toolResultBytes(message)) continue;
             tokens -= measureMessages([message]) - measureMessages([stub]);
@@ -434,7 +438,7 @@ interface ToolResultBudgetCut {
 
 function applyToolResultBudget(
     projected: readonly ModelMessage[],
-    calls: ReadonlyMap<string, ToolCallContent>,
+    callsByResult: ReadonlyMap<number, ToolCallContent>,
     budgetBytes: number,
     provenanceText: (index: number) => string,
     cut: ToolResultBudgetCut,
@@ -471,7 +475,7 @@ function applyToolResultBudget(
                 ? stubbedToolResult(message)
                 : agedToolResult(
                     message,
-                    calls.get(message.toolCallId),
+                    callsByResult.get(index),
                     provenanceText(index),
                     source,
                     cache,

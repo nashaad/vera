@@ -102,10 +102,6 @@ export function selectHistory(
     maxCopyCharacters = Infinity,
 ): HistorySelection {
     const items = priorItems(previous);
-    const results = new Map<string, { index: number; message: ModelMessage }>();
-    messages.forEach((message, index) => {
-        if (message.role === "tool_result") results.set(message.toolCallId, { index, message });
-    });
     messages.forEach((message, index) => {
         if (message.role === "user") {
             if (index === carriedMessageIndex || message.internal === true || message.contextSource !== undefined || message.compactionBarrier === true) return;
@@ -123,12 +119,12 @@ export function selectHistory(
             }
             for (const block of message.content) {
                 if (block.type !== "tool_call" || block.name !== "ask_user") continue;
-                const result = results.get(block.id);
-                if (result === undefined) continue;
-                const exchange = questionAnswer(block.input, result.message);
+                const resultIndex = nextResultIndex(messages, index, block.id);
+                if (resultIndex === -1) continue;
+                const exchange = questionAnswer(block.input, messages[resultIndex]!);
                 if (exchange === undefined) continue;
                 const value = cut(exchange);
-                items.push({ kind: "exchange", text: value.text, cut: value.cut, previous: false, resultIndex: result.index, callId: block.id, kept: true });
+                items.push({ kind: "exchange", text: value.text, cut: value.cut, previous: false, resultIndex, callId: block.id, kept: true });
             }
         }
     });
@@ -211,4 +207,12 @@ export function selectHistory(
 
 function marker(count: number): string {
     return `[${count} earlier messages omitted here.]`;
+}
+
+function nextResultIndex(messages: readonly ModelMessage[], callIndex: number, callId: string): number {
+    for (let index = callIndex + 1; index < messages.length; index += 1) {
+        const message = messages[index]!;
+        if (message.role === "tool_result" && message.toolCallId === callId) return index;
+    }
+    return -1;
 }
