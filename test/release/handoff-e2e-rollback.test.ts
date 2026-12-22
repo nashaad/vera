@@ -51,7 +51,7 @@ for (const supported of [true, false]) {
                     void relaunch({ sessionId: agent.id, draft: { text: "unfinished crow", attachmentIds: [] } });
                 }
             });
-            oldClient.send({ type: "prompt", content: "hello crow" });
+            await oldClient.send({ type: "prompt", content: "hello crow" });
             await waitUntil(() => env.stub.requests() > 0, 20_000, "held turn");
             if (supported) {
                 const { VERA_INSTALL_PREFIX: _prefix, ...baseEnv } = process.env;
@@ -84,8 +84,9 @@ for (const supported of [true, false]) {
                 expect(record).toMatchObject({ sessionId: agent.id, draft: { text: "unfinished crow", attachmentIds: [] } });
                 oldClient.close();
                 newClient = await attachReconnectingAgent({ socketPath: () => socketPath, agentId: record!.sessionId!, buildId: env.build1 });
-                newClient.send({ type: "prompt", content: "another crow" });
-                await waitUntil(() => env.stub.requests() >= 2, 20_000, "continued session turn");
+                const requestsBefore = env.stub.requests();
+                await newClient.send({ type: "prompt", content: "another crow" });
+                await waitUntil(() => env.stub.requests() > requestsBefore, 20_000, "continued session turn");
             } else {
                 expect(events).not.toContain("host_restarting");
                 expect(exitCode).toBeUndefined();

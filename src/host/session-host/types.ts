@@ -51,7 +51,7 @@ export interface SessionHostServices {
 }
 
 export type ExtensionSessionServices = Pick<ExtensionHostServices,
-    "setSessionTitle" | "showInSession" | "sendToSession" | "askSession" | "investigate"
+    "setSessionTitle" | "showInSession" | "sendToSession" | "stopSession" | "askSession" | "investigate"
 >;
 
 export interface StartSessionHostOptions {

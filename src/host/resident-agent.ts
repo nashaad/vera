@@ -20,6 +20,7 @@ import type {
     OneshotRejectedUpdate,
     OneshotResultUpdate,
     HistoryUpdate,
+    TranscriptEntry,
     ImageAttachedUpdate,
     SessionNameReplyUpdate,
     TimelineReplyUpdate,
@@ -82,6 +83,13 @@ export class SessionBlockedError extends Error {
     }
 }
 
+export class SessionStoppedError extends SessionBlockedError {
+    constructor() {
+        super("The session was stopped and waits for the user, so the message was not sent.");
+        this.name = "SessionStoppedError";
+    }
+}
+
 export class AgentCommandQueueFullError extends Error {
     constructor() {
         super("Resident agent command queue is full");
@@ -108,7 +116,11 @@ export interface ResidentAgentOptions {
     readonly clientPromptRefusal?: string | (() => string | undefined);
     /** Holds turns: a prompt throws and a delivery wake is left for the next host. */
     readonly turnsHeld?: () => boolean;
+    /** A stopped session takes client prompts and starts no turn by itself. */
+    readonly stopHold?: () => "held" | "restarting" | undefined;
+    readonly onClientStop?: () => void;
     readonly onClientPrompt?: () => void;
+    readonly onClientRelease?: () => void;
     readonly createAttachmentId?: () => string;
     readonly attachImage?: (
         path: string,
@@ -132,6 +144,8 @@ export interface ResidentAgentOptions {
     readonly onTurnDeadline?: (reason: string) => void;
     /** Names the agent a recorded delivery's subagent ran as, looked up by delivery ID. */
     readonly deliveryAgentName?: (deliveryId: string) => string | undefined;
+    /** Stop notices no turn has read yet. The engine's history leaves them out. */
+    readonly unreadStopNotices?: () => readonly StopNoticeEntry[];
 }
 
 const SESSION_FACT_UPDATES: ReadonlySet<AgentUpdate["type"]> = new Set([
@@ -160,6 +174,8 @@ export interface AgentAttachment
     receivePending(signal?: AbortSignal): Promise<PendingAttachmentUpdate>;
     detach(): void;
 }
+
+export type StopNoticeEntry = Extract<TranscriptEntry, { readonly kind: "delivery" }>;
 
 export class ResidentAgent {
     readonly id: string;
@@ -195,6 +211,8 @@ export class ResidentAgent {
         entries: [],
         seq: 0,
     });
+    // Unread stop notices that clients are shown, by delivery ID.
+    private readonly shownStopNotices = new Set<string>();
     private lastContext: ContextMeasurement | undefined;
     private contextInventorySource: (() => ContextInventory | undefined | Promise<ContextInventory | undefined>) | undefined;
     private updatesAfterCheckpoint: AgentUpdate[] = [];
@@ -238,6 +256,8 @@ export class ResidentAgent {
             "maximum pending commands",
         );
         this.createAttachmentId = options.createAttachmentId ?? randomUUID;
+        // Notices recorded before this host loaded the session reach clients through history alone.
+        for (const notice of options.unreadStopNotices?.() ?? []) this.shownStopNotices.add(notice.deliveryId);
         this.unattendedAnswers = options.unattended === undefined
             ? undefined
             : new UnattendedAnswers(options.unattended, (requestId, response) => this.answerUnattended(requestId, response));
@@ -364,8 +384,14 @@ export class ResidentAgent {
                     });
                     return;
                 }
-                if (command.type === "prompt") {
+                if (command.type === "prompt" || command.type === "invoke_skill") {
                     this.options.onClientPrompt?.();
+                }
+                if (command.type === "release_queued_prompts") {
+                    this.options.onClientRelease?.();
+                }
+                if (command.type === "abort") {
+                    this.options.onClientStop?.();
                 }
                 if (command.type === "attach_image") {
                     void this.attachImage(
@@ -478,6 +504,7 @@ export class ResidentAgent {
         }
     }
 
+    // For prompts written by the program. A user's own prompt arrives through an attachment.
     sendPrompt(
         content: string,
         releaseHeld = false,
@@ -495,6 +522,9 @@ export class ResidentAgent {
         if (this.options.turnsHeld?.() === true) {
             throw new ResidentAgentTurnsHeldError();
         }
+        if (this.options.stopHold?.() !== undefined) {
+            throw new SessionStoppedError();
+        }
         if (this.pendingCommandCount >= this.maxPendingCommands) {
             throw new AgentCommandQueueFullError();
         }
@@ -510,12 +540,13 @@ export class ResidentAgent {
                         : { forwarded: { ...forwarded } }),
                     ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
                     ...(brief === undefined ? {} : { brief: { ...brief } }),
+                    byProgram: true,
                 },
                 countsTowardLimit: true,
             });
             if (releaseHeld) {
                 this.inbound.push({
-                    command: { type: "release_queued_prompts", mode: "all", ifHeld: true },
+                    command: { type: "release_queued_prompts", mode: "all", ifHeld: true, byProgram: true },
                     countsTowardLimit: false,
                 });
             }
@@ -548,19 +579,22 @@ export class ResidentAgent {
             throw new ResidentAgentClosedError();
         }
         // The deliveries stay in the store: a blocked session does not wake for them, and a held one is woken by the next host.
+        const hold = this.options.stopHold?.();
         if (
             this.options.turnStartRefusal?.() !== undefined
             || this.options.turnsHeld?.() === true
+            || hold === "held"
         ) {
             return;
         }
-        if (this.deliveryTurnQueued) {
+        // A wake sent before a stop may still be unread, and is then dropped; this one must still go.
+        if (this.deliveryTurnQueued && hold !== "restarting") {
             return;
         }
         this.deliveryTurnQueued = true;
         try {
             this.inbound.push({
-                command: { type: "trigger_delivery_turn" },
+                command: { type: "trigger_delivery_turn", ...(hold === "restarting" ? { afterStop: true } : {}) },
                 countsTowardLimit: false,
             });
         } catch (error) {
@@ -700,7 +734,7 @@ export class ResidentAgent {
         if (this.isClosed || this.terminalFailure !== undefined) {
             throw new ResidentAgentClosedError();
         }
-        this.checkpoint = cloneHistory(this.latestPage(history));
+        this.checkpoint = this.withUnreadStopNotices(cloneHistory(this.latestPage(history)));
         this.updatesAfterCheckpoint = [];
         this.lastSequence = history.seq;
         this.fail(failureId, detail);
@@ -815,6 +849,9 @@ export class ResidentAgent {
             this.requestIds.reset();
         }
         this.lastSequence = snapshot.seq;
+        if (snapshot.type === "task_notification" && this.isUnreadStopNotice(snapshot.deliveryId)) {
+            this.shownStopNotices.add(snapshot.deliveryId);
+        }
         if (snapshot.type === "user_prompt"
             || (snapshot.type === "status" && snapshot.state === "working")) {
             const { unsentPrompts: _unsentPrompts, ...checkpoint } = this.checkpoint;
@@ -920,7 +957,7 @@ export class ResidentAgent {
             if (snapshot.context?.projection !== undefined) {
                 this.lastContext = snapshot.context;
             }
-            this.checkpoint = withLastContextRecipe(snapshot, this.lastContext);
+            this.checkpoint = this.withUnreadStopNotices(withLastContextRecipe(snapshot, this.lastContext));
             if (this.checkpoint.context !== undefined) this.lastContext = this.checkpoint.context;
             this.updatesAfterCheckpoint = [];
         } else {
@@ -1008,6 +1045,18 @@ export class ResidentAgent {
             return tail;
         }
         return { ...tail, page: { ...tail.page!, hasMore: true, olderBefore: first } };
+    }
+
+    private isUnreadStopNotice(deliveryId: string): boolean {
+        return this.options.unreadStopNotices?.().some((notice) => notice.deliveryId === deliveryId) === true;
+    }
+
+    // A history replaces a client's transcript, so it has to carry the notices the client was shown.
+    // One recorded but not yet announced is left to its own update, or it would show twice.
+    private withUnreadStopNotices(history: HistoryUpdate): HistoryUpdate {
+        const shown = this.options.unreadStopNotices?.()
+            .filter((notice) => this.shownStopNotices.has(notice.deliveryId)) ?? [];
+        return shown.length === 0 ? history : { ...history, entries: [...history.entries, ...shown] };
     }
 
     private notifyRunStateChanged(): void {

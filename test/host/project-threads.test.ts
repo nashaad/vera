@@ -14,6 +14,7 @@ import { emptyUsage, type AssistantMessage, type ModelMessage } from "../../src/
 import { ImageAttachmentService, readSessionImageContent } from "../../src/attachments/service.ts";
 import { IMAGE_ATTACHMENT_LIMITS } from "../../src/attachments/image.ts";
 import type { ForwardedPrompt } from "../../src/model/forwarded-source.ts";
+import { SessionStoppedError } from "../../src/host/resident-agent.ts";
 
 const PNG_BYTES = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -1096,6 +1097,33 @@ test("@core message_thread keeps a closed thread closed when the send fails", as
     expect(result.output).toBe("The message could not be sent.");
     expect(h.sessions.find((session) => session.id === threadId)?.values.closed)
         .toMatchObject({ value: true });
+});
+
+test("@core message_thread says so when the thread was stopped and waits for the user", async () => {
+    const h = harness();
+    await addCoordinator(h);
+    const threadId = "thread-stopped";
+    const threadStore = await SessionStore.create(join(h.root, "thread-stopped.jsonl"), {
+        sessionId: threadId,
+        cwd: h.root,
+    });
+    h.sessions.push({ id: threadId, role: "thread", values: {} });
+    h.stored.set(threadId, {
+        id: threadId,
+        title: "Crow fix",
+        name: "Crow fix",
+        status: "completed",
+        updated_at: new Date().toISOString(),
+        session_path: threadStore.path,
+    });
+    h.setBeforeSend(() => { throw new SessionStoppedError(); });
+    const result = output(await applyProjectThreadEffect(h.registry, h.coordinatorId, {
+        type: "message_thread",
+        threadId,
+        message: "Carry on.",
+    }, new AbortController().signal));
+    expect(result.isError).toBe(true);
+    expect(result.output).toContain("waits for the user");
 });
 
 test("@core message_thread refuses a thread in another project", async () => {

@@ -61,6 +61,8 @@ export async function runWorker(
     let blockLatch: SessionBlockLatch | undefined;
     let currentModelRequest = (): ModelRequestEvent | undefined => undefined;
     let processOwnerId: string | undefined;
+    let stopRunningTurn = (_turnsSeen: unknown): boolean => false;
+    let turnsFinished = 0;
 
     const pipe: JsonPipe = createJsonPipe({ input, output }, {
         async onRequest(body: unknown): Promise<unknown> {
@@ -70,11 +72,13 @@ export async function runWorker(
                 processId?: unknown;
                 action?: unknown;
                 input?: unknown;
+                turnsFinished?: unknown;
             };
             if (request.method === "session.settleToolApproval") {
                 if (!isChildToolApprovalSettlement(request.input)) throw new Error("Invalid approval settlement request");
                 return inbound?.settleToolApproval(request.input.requestId, request.input.result) ?? false;
             }
+            if (request.method === "session.stopTurn") return stopRunningTurn(request.turnsFinished);
             if (request.method === "session.currentModelRequest") return currentModelRequest() ?? null;
             if (request.method === "process.background") {
                 if (cleanupProcesses === undefined || request.ownerId !== processOwnerId || typeof request.ownerId !== "string") {
@@ -293,6 +297,10 @@ export async function runWorker(
                         requestId: message.requestId,
                     });
                 };
+                // Checked and aborted in one step, so no later turn can start in between.
+                // A higher count means the turn the host meant has ended.
+                stopRunningTurn = (turnsSeen) =>
+                    turnsFinished === turnsSeen && inbound?.abortRunningTurn() === true;
                 for (const body of pendingBlockControl.splice(0)) {
                     blockControl(body);
                 }
@@ -313,7 +321,7 @@ export async function runWorker(
                 }
                 forwardUpdates(channel.client as unknown as {
                     receive(): Promise<AgentUpdate>;
-                }, pipe);
+                }, pipe, () => turnsFinished += 1);
 
                 await Promise.race([
                     runHeadlessLoop(
@@ -389,10 +397,12 @@ export async function runWorker(
 function forwardUpdates(
     client: { receive(): Promise<AgentUpdate> },
     pipe: JsonPipe,
+    onTurnFinished: () => void,
 ): void {
     void (async () => {
         for (;;) {
             const update = await client.receive();
+            if (update.type === "turn_finished") onTurnFinished();
             pipe.notify({ method: "client.update", update });
         }
     })();

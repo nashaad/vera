@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import * as crypto from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,6 +14,15 @@ import { sessionShardIndex } from "../../src/host/shard.ts";
 import { AgentRegistry } from "../../src/host/agent-registry.ts";
 import { agentNameKey, mintAgentName, mintAgentNickname } from "../../src/core-extensions/session-identity/names.ts";
 import { FauxAdapter } from "../support/faux-adapter.ts";
+import { remoteSessionEndpoint, serveSessionEndpoint } from "../../src/host/pool/remote-endpoint.ts";
+import { remoteRouter, serveRoutedMethod } from "../../src/host/pool/remote-routing.ts";
+import type { ControlPeer } from "../../src/host/pool/control.ts";
+import { createExtensionHostServices } from "../../src/host/extension-host-services.ts";
+import { createSessionShowHub } from "../../src/host/session-show.ts";
+import { InboxDeliveryCoordinator } from "../../src/host/inbox-delivery.ts";
+import { InboxAdmissionPolicy } from "../../src/host/inbox-admission.ts";
+import { ConsumerRegistry } from "../../src/host/consumers.ts";
+import { Inbox } from "../../src/store/inbox.ts";
 
 function deferred() {
     let resolve!: () => void;
@@ -27,6 +36,7 @@ function endpoint(sessions: Map<string, RoutedSession>): SessionEndpoint {
         showInSession: async () => ({ window: 0, terminal: 0, terminalCannot: 0 }),
         setSessionTitle: async () => "not_found",
         sendToSession: async () => "not_found",
+        stopSession: async () => "not_found",
         askSession: async () => { throw new Error("unused"); },
         investigate: async () => { throw new Error("unused"); },
         peerRoster: async () => [],
@@ -1493,6 +1503,58 @@ test("a create that fails leaves no reservation in the worker", async () => {
         expect(registry.startingIds.size).toBe(0);
     } finally {
         await registry.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("@core supervisor calls reach the owning host through the pool, and it refuses anyone else", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vera-pool-supervisor-"));
+    const directory = await realpath(root);
+    const inbox = Inbox.open(join(root, "inbox.db"));
+    const registry = new AgentRegistry({
+        createAdapter: () => new FauxAdapter([]),
+        model: "faux/test",
+        approvalMode: "auto",
+        inboxDelivery: new InboxDeliveryCoordinator(new ConsumerRegistry(inbox, "node-a"), {
+            admission: new InboxAdmissionPolicy({ user: [], userConfigPath: join(root, "user-config.json") }),
+        }),
+        includedExtensions: () => [{ id: "vera.activmem", path: directory, core: false }],
+    });
+    try {
+        await registry.create({ id: "owned", workspace: root, sessionPath: join(root, "owned.jsonl") });
+        const session = { id: "owned", workspace: root, sessionPath: join(root, "owned.jsonl") };
+        const owner = endpoint(new Map([[session.id, session]]));
+        const services = createExtensionHostServices({ registry, showHub: createSessionShowHub() });
+        owner.sendToSession = services.sendToSession;
+        owner.stopSession = services.stopSession;
+        const signal = new AbortController().signal;
+        const wire = (value: unknown): unknown[] => JSON.parse(JSON.stringify(value)) as unknown[];
+        const router = new HostRouter({
+            host: endpoint(new Map()),
+            worker: remoteSessionEndpoint({
+                request: (method: string, args: unknown[]) =>
+                    serveSessionEndpoint(owner, method.slice("session.".length), wire(args), signal),
+            } as unknown as ControlPeer),
+            hostSocket: "/host.sock",
+            workerSocket: "/w0.sock",
+            buildId: "test",
+        });
+        const caller = remoteRouter({
+            request: (method: string, args: unknown[]) =>
+                serveRoutedMethod(router, "router", method.slice("router.".length), wire(args), signal),
+        } as unknown as Parameters<typeof remoteRouter>[0]);
+        const supervisor = { extensionId: "vera.activmem", directory };
+        const impostor = { extensionId: "vera.activmem", directory: join(directory, "elsewhere") };
+
+        expect(await caller.stopSession(supervisor, "owned", "enough")).toBe("idle");
+        await expect(caller.stopSession(impostor, "owned", "enough")).rejects.toThrow("may not stop a session");
+        await expect(caller.sendToSession(impostor.extensionId, "owned", "now", { directory: impostor.directory, atNextStep: true }))
+            .rejects.toThrow("may not send at the next step");
+        expect(await caller.sendToSession(impostor.extensionId, "owned", "later", { atNextStep: false })).toBe("queued");
+        expect(await caller.sendToSession(supervisor.extensionId, "owned", "now", { directory, atNextStep: true })).toBe("queued");
+    } finally {
+        await registry.close();
+        inbox.close();
         await rm(root, { recursive: true, force: true });
     }
 });

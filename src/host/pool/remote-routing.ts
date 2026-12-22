@@ -4,7 +4,7 @@ import type { ControlChannel } from "./control.ts";
 import { isAnswerSubagentEffect, isAnswerSubagentApprovalEffect, isChildToolApprovalSettlement } from "../agent-registry/subagent-services.ts";
 
 type WorkerRouter = Pick<HostRouter,
-    "setSessionTitle" | "showInSession" | "sendToSession" | "askSession" | "investigate"
+    "setSessionTitle" | "showInSession" | "sendToSession" | "stopSession" | "askSession" | "investigate"
     | "peerRoster" | "peerSend" | "peerLabel" | "messageSubagent" | "answerSubagent" | "readSubagent" | "listSubagents" | "interruptSubagent" | "answerSubagentApproval" | "closeSubagent"
     | "notifyParent" | "deliverCompletion" | "completionFailure" | "childApproval" | "chargeParent" | "settleChildToolApproval"
     | "parentClosing" | "reserveSubagentStart" | "releaseSubagentStart"
@@ -13,7 +13,7 @@ type WorkerRouter = Pick<HostRouter,
 >;
 
 const ROUTER_METHODS = {
-    setSessionTitle: true, showInSession: true, sendToSession: true, askSession: true, investigate: true,
+    setSessionTitle: true, showInSession: true, sendToSession: true, stopSession: true, askSession: true, investigate: true,
     peerRoster: true, peerSend: true, peerLabel: true, messageSubagent: true, answerSubagent: true, readSubagent: true, listSubagents: true, interruptSubagent: true, answerSubagentApproval: true,
     closeSubagent: true, notifyParent: true, deliverCompletion: true, completionFailure: true,
     childApproval: true, chargeParent: true, settleChildToolApproval: true, parentClosing: true, reserveSubagentStart: true, releaseSubagentStart: true,

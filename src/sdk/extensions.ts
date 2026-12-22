@@ -145,6 +145,17 @@ export type VeraSessionTitleOutcome = "set" | "named" | "not_found";
 /** `queued` means the message is in the session's inbox; its admission rules decide whether a turn starts. */
 export type VeraSessionSendOutcome = "queued" | "not_found";
 
+/** `idle` means no turn was running, or it was already stopping. */
+export type VeraSessionStopOutcome = "stopped" | "idle" | "not_found";
+
+export interface VeraSessionSendOptions {
+    /**
+     * Refused for every extension but the `vera.activmem` included with Vera.
+     * A running turn reads the message before its next model request instead of after the turn.
+     */
+    readonly deliver?: "next_step";
+}
+
 /** How many attached clients were told to open the screen. `terminalCannot` counts terminals that have no such screen. */
 export interface VeraSessionShowOutcome {
     readonly window: number;
@@ -178,9 +189,22 @@ export interface VeraExtensionSessions {
     ask(request: VeraSessionAskRequest): Promise<VeraSessionAskResult>;
     /**
      * Needs `sessions.send`. Puts text in an open session's inbox, from this
-     * extension. The text is what the session's model reads if a turn starts.
+     * extension. The text is what the session's model reads. It never counts
+     * as the user's words.
      */
-    send(sessionId: string, text: string): Promise<VeraSessionSendOutcome>;
+    send(sessionId: string, text: string, options?: VeraSessionSendOptions): Promise<VeraSessionSendOutcome>;
+    /**
+     * Refused for every extension but the `vera.activmem` included with Vera,
+     * which also needs `sessions.send`. Ends the running turn, including a
+     * compaction inside it, and records the reason in the conversation. The
+     * session then starts no turn by itself until a user prompt, or until the
+     * same extension sends it a message after this call returns. That message
+     * starts a turn that reads the reason first, unless the user pressed Stop
+     * since, or prompts the user had queued are still held. Throws when a
+     * session process does not answer, so the turn may still be running, and
+     * when the turn was stopped but the reason was not recorded.
+     */
+    stop(sessionId: string, reason: string): Promise<VeraSessionStopOutcome>;
     /**
      * Needs `sessions.show`. Asks the windows and terminals attached to a
      * session to open one of Vera's own screens, by the id Vera lists for it.

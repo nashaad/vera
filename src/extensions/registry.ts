@@ -43,6 +43,7 @@ import type {
     VeraExtensionRequestOrigin,
     VeraInvestigateRequest,
     VeraSessionAskRequest,
+    VeraSessionSendOptions,
 } from "../sdk/extensions.ts";
 import type {
     HookFailureOptions,
@@ -1081,11 +1082,19 @@ async function activateExtension(
                 }
                 return host.askSession(request);
             },
-            async send(sessionId: string, text: string) {
+            async send(sessionId: string, text: string, options?: VeraSessionSendOptions) {
                 if (!loaded.manifest.capabilities.includes(SESSION_SEND_CAPABILITY)) {
                     throw new Error(`Extension did not declare ${SESSION_SEND_CAPABILITY}`);
                 }
-                return host.sendToSession(loaded.manifest.id, sessionId, text);
+                const caller = { extensionId: loaded.manifest.id, directory: loaded.directory };
+                return host.sendToSession(caller, sessionId, text, options);
+            },
+            async stop(sessionId: string, reason: string) {
+                if (!loaded.manifest.capabilities.includes(SESSION_SEND_CAPABILITY)) {
+                    throw new Error(`Extension did not declare ${SESSION_SEND_CAPABILITY}`);
+                }
+                const caller = { extensionId: loaded.manifest.id, directory: loaded.directory };
+                return host.stopSession(caller, sessionId, reason);
             },
         }),
         search: Object.freeze({

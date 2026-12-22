@@ -61,7 +61,9 @@ import {
 } from "./extension-config-watch.ts";
 import { loadCustomizationCatalog } from "../customize/catalog.ts";
 import { readPluginCatalog, type PluginCatalog } from "../plugins/catalog.ts";
-import type { SessionIdentity, SessionIdentityProvider, VeraInvestigateResult, VeraSessionSendOutcome, VeraSessionTitleOutcome } from "../sdk/extensions.ts";
+import type { ExtensionMessageDelivery } from "../extensions/host-services.ts";
+import type { SessionCaller } from "../extensions/session-supervisor.ts";
+import type { SessionIdentity, SessionIdentityProvider, VeraInvestigateResult, VeraSessionSendOutcome, VeraSessionStopOutcome, VeraSessionTitleOutcome } from "../sdk/extensions.ts";
 import { preCompactPayload } from "./agent-registry/pre-compact.ts";
 import { applyProjectThreadEffect, isProjectThreadEffect } from "./agent-registry/project-threads.ts";
 import { onProjectThreadTurnFinished, type ProjectReportCarried } from "./agent-registry/project-thread-wake.ts";
@@ -910,8 +912,17 @@ export class AgentRegistry {
         extensionId: string,
         id: string,
         text: string,
+        delivery: ExtensionMessageDelivery = { atNextStep: false },
     ): Promise<VeraSessionSendOutcome> {
-        return registryRoster.sendExtensionMessage(this, extensionId, id, text);
+        return registryRoster.sendExtensionMessage(this, extensionId, id, text, delivery);
+    }
+
+    async stopSessionForExtension(
+        caller: SessionCaller,
+        id: string,
+        reason: string,
+    ): Promise<VeraSessionStopOutcome> {
+        return registryRoster.stopSessionForExtension(this, caller, id, reason);
     }
 
     onRosterChanged(listener: () => void): () => void {
@@ -1137,14 +1148,32 @@ export class AgentRegistry {
             onClientPrompt: () => {
                 const woken = this.agents.get(store.header.id);
                 if (woken !== undefined) {
+                    woken.stopping = false;
+                    woken.userStopped = false;
+                    woken.userActedSinceStop = true;
                     woken.peerHop = 0;
                 }
+            },
+            onClientRelease: () => {
+                const released = this.agents.get(store.header.id);
+                if (released !== undefined && store.queuedPrompts().length > 0) {
+                    released.stopping = false;
+                    released.userStopped = false;
+                    released.userActedSinceStop = true;
+                    released.peerHop = 0;
+                }
+            },
+            onClientStop: () => {
+                const stopped = this.agents.get(store.header.id);
+                if (stopped !== undefined) stopped.userStopped = true;
             },
             clientPromptRefusal: () => this.options.turnsHeld?.() === true
                 ? TURNS_HELD_REFUSAL
                 : clientPromptRefusal ?? (modelSelectionCleared(this.agents.get(store.header.id)?.modelSettings)
                     ? "No model selected. Open Switch model before sending a request." : undefined),
             turnsHeld: () => this.options.turnsHeld?.() === true,
+            stopHold: () => registryRoster.stopHold(this.agents.get(store.header.id), store),
+            unreadStopNotices: () => registryRoster.unreadStopNotices(store),
         });
         const events = new EngineEventBus();
         events.subscribe((event) => agent.observeEngineEvent(event));
@@ -1967,6 +1996,9 @@ export class AgentRegistry {
             this.trackDelivery(inbox.pump());
         }
         agent.onAttachmentChanged((attached) => {
+            if (attached) registryRoster.wakeForUnreadMessage(entry);
+        });
+        agent.onAttachmentChanged((attached) => {
             if (!attached || entry.inbound === undefined) return;
             // The attach replays its checkpoint and update window after this callback.
             queueMicrotask(() => {
@@ -1978,6 +2010,8 @@ export class AgentRegistry {
         });
         const pendingDeliveries = store.pendingDeliveries();
         for (const delivery of pendingDeliveries) {
+            // The history carries an unread stop notice, so announcing it too would show it twice.
+            if (registryRoster.isSessionStopNotice(delivery)) continue;
             events.emit({
                 type: "task_notification",
                 deliveryId: delivery.id,
@@ -1988,10 +2022,15 @@ export class AgentRegistry {
                 ...(delivery.facts === undefined ? {} : { facts: { ...delivery.facts } }),
             });
         }
-        if (
-            pendingDeliveries.some((delivery) => this.shouldWakeStoredDelivery?.(agent.id, delivery) !== false)
+        // A next-step message never starts a turn here.
+        const owesTurn = pendingDeliveries.some((delivery) =>
+            delivery.deliverDuringTurn !== true
+            && this.shouldWakeStoredDelivery?.(agent.id, delivery) !== false)
             || store.hasUnansweredDeliveryTurn()
-        ) {
+            || registryRoster.stopHold(entry, store) === "restarting";
+        // As before the restart, an unread next-step message wakes the session when a client attaches.
+        entry.messageAwaitingClient = pendingDeliveries.some((delivery) => delivery.deliverDuringTurn === true);
+        if (owesTurn) {
             agent.triggerDeliveryTurn();
         }
         return agent;

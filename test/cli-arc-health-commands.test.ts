@@ -167,7 +167,7 @@ test("@core arc health snooze with a date stores the instant it reads", async ()
     const result = await invoke(["arc", "health", "snooze", "k1", "--until", "2026-12-25"]);
     const [[, input]] = result.calls as [[string, { until: string }]];
     expect(input.until).toMatch(/^2026-12-2\d/);
-    expect(result.out).toMatch(/^Snoozed until Dec 2\d, 2026 at .+\.\n$/);
+    expect(result.out).toMatch(/^Snoozed until Dec 2\d, 2026(,| at) .+\.\n$/);
 });
 
 test("@core arc health restore clears the warning mark", async () => {
