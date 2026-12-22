@@ -166,6 +166,7 @@ When an add has an unknown outcome, keep its draft, refresh the list and check i
 If the Arc store is read-only, make it writable and restart the host.
 On desktop, filter and group tasks by epic, and assign an epic on a top-level task page.
 Expand Epics on a desktop project to manage its epics and see their task progress; Show archived includes archived epics so they can be unarchived.
+On the desktop Projects tab, drag the line under the project list to give projects or Epics more height; double-click it to restore the default. The height is remembered.
 On a desktop Arc task page, use Session to start a linked session on This Mac or in another folder; see `docs/arc.md`.
 Filter desktop tasks by comment kind or for tasks you created.
 Desktop task lists and boards outside a status group show status as text; desktop Arc choice menus support keyboard navigation.

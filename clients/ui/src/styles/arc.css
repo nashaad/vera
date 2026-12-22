@@ -997,8 +997,9 @@ button.arc-todo-title { cursor: text; }
 .arc-filter-field .arc-picker-trigger { min-width: 0; max-width: 100%; }
 .arc-filter-field .arc-picker-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
 .arc-filter-field .arc-picker-trigger > svg { flex: none; }
-.arc-catalog .arc-projects-scroll { max-height: min(38dvh,calc(var(--vera-space) * 53)); overflow: auto; overscroll-behavior: contain; }
-.arc-projects-scroll > .arc-table-scroll { overflow: visible; }
+.arc-catalog .arc-projects-scroll { --arc-projects-default: min(38dvh, calc(var(--vera-space) * 53.5)); max-height: var(--arc-projects-default); overflow: auto; overscroll-behavior: contain; }
+.arc-projects-scroll .arc-table-scroll { overflow: visible; }
+.arc-projects-divider .sash { touch-action: none; }
 .arc-projects-scroll thead { position: sticky; top: 0; z-index: 1; background: var(--vera-surface); }
 .arc-catalog .arc-epic-directory-head { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--vera-space) * 2); margin: 0; padding: calc(var(--vera-space) * 4) calc(var(--vera-space) * 4.5) calc(var(--vera-space) * 3); font-size: calc(var(--vera-font-size) * 15 / 13); border-bottom: thin solid var(--vera-border); }
 .arc-epic-directory-head h2 { margin: 0; font-size: inherit; }

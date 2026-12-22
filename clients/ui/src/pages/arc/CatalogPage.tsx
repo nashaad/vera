@@ -10,6 +10,7 @@ import { Markdown } from "../../session/Markdown.tsx";
 import { ArcRecordSheet } from "./ArcRecordSheet.tsx";
 import { ArcImageScope } from "./ArcDocument.tsx";
 import { CatalogEpicList, loadEpicRows } from "./CatalogEpicList.tsx";
+import { ProjectResults } from "./ProjectResults.tsx";
 import { CatalogEditor } from "./CatalogEditor.tsx";
 import { ArcNewTaskForm } from "./NewTaskForm.tsx";
 import { ArcNewButton, ScreenHeading } from "./ArcHeader.tsx";
@@ -142,6 +143,17 @@ function Catalog({ route, source, openTask, visibility }: CatalogProps & { visib
     const count = epic ? progress.total : rows.length;
     const noun = epic ? "task" : root ? "project" : "epic";
     const paged = !epic && (state.backCount > 0 || !!state.page?.nextCursor);
+    const results = <>
+        {state.error != null && <p role="alert">{String(state.error)} <button onClick={() => list.refreshNow()}>Retry</button></p>}
+        {rows.length > 0 && <CatalogTable rows={rows} root={root} board={layout === "board"} columns={columns}
+            open={(key) => navigate({ kind: "arcProjects", project: route.project ?? key, ...(root ? {} : { epic: key }) })} />}
+        {!rows.length && !state.error && <div className="arc-catalog-empty">{state.loading ? "Loading..." : <>
+            <h3>{q ? "No matching " : "No "}{name.toLowerCase()}{!q && " yet"}</h3>
+            <p>{q ? (root ? "Search by name or host." : "Search by epic name or status.") :
+                (root ? "Projects bring tasks and epics together." : "Add an epic to bring related tasks together.")}</p>
+            <button className="ghost-btn" onClick={() => q ? setQ("") : openForm("new")}>{q ? "Clear search" : root ? "New project" : "New epic"}</button>
+        </>}</div>}
+    </>;
     return <div className="arc-page-scroll"><main className="arc-page arc-workspace arc-catalog">
         {!root && <nav className="arc-catalog-crumb" aria-label="Breadcrumb"><button onClick={() => navigate({ kind: "arcProjects" })}>Arc projects</button>
             {epic && <><ChevronRightIcon /><button onClick={() => navigate({ kind: "arcProjects", project: route.project })}>{scope?.projectName}</button></>}
@@ -182,17 +194,7 @@ function Catalog({ route, source, openTask, visibility }: CatalogProps & { visib
                             onClick={() => setColumns(projectColumns.filter((key) => key === column ? !columns.includes(key) : columns.includes(key)))}>{columns.includes(column) && <CheckIcon />}{column}</button>)}</div>
                 </ArcToolbarMenu>}
             </div>
-            <div key={root ? layout : "epics"} className={root ? "arc-projects-scroll" : undefined} role={root ? "region" : undefined} aria-label={root ? "Project results" : undefined} tabIndex={root ? 0 : undefined}>
-            {state.error != null && <p role="alert">{String(state.error)} <button onClick={() => list.refreshNow()}>Retry</button></p>}
-            {rows.length > 0 && <CatalogTable rows={rows} root={root} board={layout === "board"} columns={columns}
-                open={(key) => navigate({ kind: "arcProjects", project: route.project ?? key, ...(root ? {} : { epic: key }) })} />}
-            {!rows.length && !state.error && <div className="arc-catalog-empty">{state.loading ? "Loading..." : <>
-                <h3>{q ? "No matching " : "No "}{name.toLowerCase()}{!q && " yet"}</h3>
-                <p>{q ? (root ? "Search by name or host." : "Search by epic name or status.") :
-                    (root ? "Projects bring tasks and epics together." : "Add an epic to bring related tasks together.")}</p>
-                <button className="ghost-btn" onClick={() => q ? setQ("") : openForm("new")}>{q ? "Clear search" : root ? "New project" : "New epic"}</button>
-            </>}</div>}
-            </div>
+            {root ? <ProjectResults key={layout}>{results}</ProjectResults> : <div>{results}</div>}
             {listPagination(list, state, name, true)}
         </>}
         {epic && record && <section className="arc-epic-overview"><header className="arc-heading"><h2>Summary</h2>
