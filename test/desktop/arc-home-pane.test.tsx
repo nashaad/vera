@@ -176,6 +176,15 @@ describe("arc home opens tasks in the right pane", () => {
         expect(ctx.centerOpens).toEqual([]);
     });
 
+    test("the default settings start with the switch on and a task link previews", async () => {
+        const ctx = await setup();
+        await ctx.render();
+        expect(paneSwitch(ctx).getAttribute("aria-checked")).toBe("true");
+        await act(async () => { taskLink(ctx, "mbp-1").click(); });
+        expect(ctx.previews).toEqual(["mbp-1"]);
+        expect(ctx.centerOpens).toEqual([]);
+    });
+
     test("a saved on switch is read back when Home opens", async () => {
         const ctx = await setup({ ...DEFAULT_ARC_HOME_SETTINGS, openInRightPane: true });
         await ctx.render();
