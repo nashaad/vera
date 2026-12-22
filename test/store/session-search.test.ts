@@ -416,3 +416,26 @@ test("one session carries every match, not the three a list would", async () => 
     })).results[0]?.hits.length;
     expect(alone).toBe(12);
 });
+
+test("a call_tool call is found like a direct call of the tool it names", async () => {
+    const directory = root();
+    const input = { path: "src/sail.ts", command: "hoist" };
+    writeSession(directory, {
+        id: "direct",
+        entries: [message("m1", "assistant", [{ type: "tool_call", id: "1", name: "rigging", input }])],
+    });
+    writeSession(directory, {
+        id: "wrapped",
+        entries: [message("m1", "assistant", [
+            { type: "tool_call", id: "1", name: "call_tool", input: { name: "rigging", arguments: input } },
+        ])],
+    });
+
+    for (const query of ["sail.ts", "rigging hoist"]) {
+        const found = await searchSessions(directory, { query });
+        const hits = Object.fromEntries(found.results.map((result) =>
+            [result.session_id, result.hits.map((hit) => [hit.kind, hit.snippet])]));
+        expect(Object.keys(hits).sort()).toEqual(["direct", "wrapped"]);
+        expect(hits.wrapped).toEqual(hits.direct!);
+    }
+});

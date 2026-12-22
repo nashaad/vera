@@ -105,6 +105,7 @@ import {
     isSessionImportProvenance,
     type SessionImportProvenance,
 } from "./session-import-provenance.ts";
+import { realToolCall } from "../tools/on-demand.ts";
 
 export const SESSION_FORMAT_VERSION = 1;
 
@@ -1859,7 +1860,7 @@ export class SessionStore {
                 await this.commitMessage({
                     role: "tool_result",
                     toolCallId: call.id,
-                    toolName: call.name,
+                    toolName: realToolCall(call).name,
                     content: [{ type: "text", text: CRASHED_TOOL_RESULT }],
                     isError: true,
                 });
@@ -1910,7 +1911,7 @@ export class SessionStore {
             for (const entry of active.slice(start)) unanswered.observe(entry.message);
             for (const call of unanswered.list()) {
                 await this.commitMessage({
-                    role: "tool_result", toolCallId: call.id, toolName: call.name,
+                    role: "tool_result", toolCallId: call.id, toolName: realToolCall(call).name,
                     content: [{ type: "text", text: "Turn aborted" }], isError: true,
                 });
             }

@@ -7,6 +7,7 @@ import {
 } from "./compaction.ts";
 import { CompletionUnavailableError } from "./completion-service.ts";
 import { historyIntroMessage, selectHistory } from "./compaction-history.ts";
+import { isStillLoadedMessage, realToolCall } from "../tools/on-demand.ts";
 
 export const FULL_SUMMARY_STRATEGY_ID = "vera/full-summary";
 export const FULL_SUMMARY_MODEL_SLOT = "summarizer";
@@ -192,7 +193,8 @@ function renderCompactionTranscript(
         const mark = marks.get(index);
         const suffix = mark === undefined ? "" : ` [${mark}]`;
         if (message.role === "user") {
-            const text = textOf(message.content);
+            const whole = textOf(message.content);
+            const text = isStillLoadedMessage(message) ? clamp(whole) : whole;
             if (text.length > 0) lines.push(`## User${suffix}\n${text}`);
             continue;
         }
@@ -311,10 +313,11 @@ function filesTouched(messages: readonly ModelMessage[]): FileList {
         if (message.role !== "assistant") {
             continue;
         }
-        for (const block of message.content) {
-            if (block.type !== "tool_call") {
+        for (const written of message.content) {
+            if (written.type !== "tool_call") {
                 continue;
             }
+            const block = realToolCall(written);
             const path = pathOf(block.input);
             if (path === undefined) {
                 continue;

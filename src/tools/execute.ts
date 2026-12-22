@@ -17,6 +17,7 @@ import { listTool } from "./list.ts";
 import type { ToolRuntime } from "./runtime.ts";
 import { subagentTool } from "./subagent.ts";
 import { askUserTool } from "./ask-user.ts";
+import { CALL_TOOL, keepsWholeResult, LOAD_TOOLS } from "./on-demand.ts";
 import type {
     PermissionInputSpec,
     RegisteredTool,
@@ -107,7 +108,7 @@ for (const tool of registeredTools) {
 const toolRegistry = new Map(
     registeredTools.map((tool) => [tool.definition.name, tool] as const),
 );
-const hostToolNames = new Set(["skill_script"]);
+const hostToolNames = new Set(["skill_script", LOAD_TOOLS, CALL_TOOL]);
 const workingFolderTools = new Set([
     "bash",
     "read",
@@ -249,6 +250,7 @@ export async function boundToolResult(
 ): Promise<BoundToolResult> {
     // Before any cut or spill, so neither can carry part of a value.
     const output = redactOutput(unredacted);
+    if (keepsWholeResult(toolCall.name)) return { result: toolResultMessage(toolCall, output) };
     const originalBytes = Buffer.byteLength(output.output, "utf8");
     const limited = await limitToolResult(output.output, {
         toolName: toolCall.name,

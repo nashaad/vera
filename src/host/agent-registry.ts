@@ -41,6 +41,7 @@ import { projectTranscript } from "../engine/protocol.ts";
 import type { AgentInboxEffect, AgentSendEffect, AppliedToolEffectOutput, ApplyCommittedToolEffect, ApplyToolEffect, CloseSubagentEffect, MessageSubagentEffect, NotifyParentEffect, RegisteredTool, SpawnAsyncSubagentEffect, ToolEffect, ToolEffectContext, ToolOutput } from "../tools/types.ts";
 import { toolOpenToAgent } from "../tools/agent-scope.ts";
 import { agentToolList, mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
+import { onDemandTools } from "../tools/on-demand.ts";
 import { toolInventory } from "./agent-registry/tool-inventory.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
 import { SessionStore, defaultSessionPath, sessionIsSubagent, type SessionDeliveryEntry, type SessionSettingOrigin } from "../store/session-store.ts";
@@ -1269,6 +1270,7 @@ export class AgentRegistry {
                 sessionPermissionRules,
             ),
         ) ?? new Set<string>();
+        const onDemandForSession = onDemandTools(offerableTools(extensionTools), turnPolicy?.toolLoading);
         const trustNotices = this.options.trustNotices;
         if (trustNotices !== undefined && kind === "interactive" && startupProfile === "default") {
             events.subscribe(trustNoticeSubscriber({
@@ -1342,6 +1344,7 @@ export class AgentRegistry {
             const tools = startupProfile === "prompt_only" ? undefined : toolInventory({
                 extensionTools,
                 agents: agents ?? [],
+                onDemand: onDemandForSession,
                 conditions: {
                     enabledEffects: new Set(enabledToolEffects),
                     userCanAnswer,

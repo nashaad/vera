@@ -15,7 +15,7 @@ import {
 } from "../../src/page-server/usage-report.ts";
 import { estimateUsd } from "../../src/model/call-price.ts";
 import { writeProviderCatalogSnapshot } from "../../src/model/catalog-cache.ts";
-import type { ModelMessage, ModelUsage } from "../../src/model/types.ts";
+import type { AssistantMessage, ModelMessage, ModelUsage } from "../../src/model/types.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
 
 const temporaryDirectories: string[] = [];
@@ -1487,4 +1487,23 @@ test("a later price file reprices sessions already read", async () => {
         providers: { anthropic: { "claude-haiku-5-5": { input: 4, output: 5 } } },
     }));
     expect((await priced(newer)).totals.spend.estimated).toBeCloseTo(4, 10);
+});
+
+test("a call_tool call counts as the tool it names", async () => {
+    const sessionDirectory = tempDir("vera-usage-wrapped-");
+    const message = assistant("openrouter", "anthropic/claude-sonnet-4", usage({ cost: 0.2 }));
+    await writeSession({
+        directory: sessionDirectory,
+        id: "wrapped",
+        at: NOW,
+        messages: [{
+            ...(message as AssistantMessage),
+            content: [
+                { type: "tool_call", id: "1", name: "call_tool", input: { name: "arc_create", arguments: {} } },
+                { type: "tool_call", id: "2", name: "arc_create", input: {} },
+            ],
+        }],
+    });
+    const report = await foldUsageReport({ sessionDirectory, window: "7d", now: NOW, catalogCacheDir: catalogDir() });
+    expect(report.models[0]?.tools).toEqual([{ name: "arc_create", calls: 2 }]);
 });

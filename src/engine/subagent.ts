@@ -41,6 +41,7 @@ import {
 } from "./permissions.ts";
 import { sessionAttachmentName } from "../attachments/service.ts";
 import { mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
+import { onDemandTools } from "../tools/on-demand.ts";
 import { offerableTools } from "../tools/execute.ts";
 import type { ToolLoadingEntries } from "../tools/tool-loading.ts";
 import {
@@ -987,6 +988,7 @@ export async function runSubagent(
                 disabledPromptContributions:
                     options.disabledPromptContributions,
             }),
+            onDemandTools: onDemandTools(offerableTools(options.extensionTools ?? []), options.toolLoading),
             unavailableTools: mergeUnavailableTools(
                 options.unavailableTools,
                 unavailableTools(

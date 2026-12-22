@@ -26,7 +26,7 @@ function loadWith(toolLoading: unknown) {
 }
 
 test("@core a bad value in one tool entry drops only that entry and keeps the rest", () => {
-    const loaded = loadWith({ groups: { web: "off" }, tools: { bash: "on_demand", web_fetch: "always" } });
+    const loaded = loadWith({ groups: { web: "off" }, tools: { bash: "sometimes", web_fetch: "always" } });
     expect(loaded?.setupRequired).toBe(false);
     expect(loaded?.config.permission_rules?.map(({ when, then }) => ({ when, then }))).toEqual(PERMISSION_RULES.map(({ when, then }) => ({ when, then })));
     expect(loaded?.config.tool_loading).toEqual({ groups: { web: "off" }, tools: { web_fetch: "always" } });

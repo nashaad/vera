@@ -1877,7 +1877,7 @@ function parseToolLoadingEntries(
 ): Record<string, ToolLoadingValue> | undefined {
     if (value === undefined) return {};
     if (!isPlainObject(value)) {
-        return configProblem(`tool_loading.${field}`, expectedValue("an object of names to always or off", value));
+        return configProblem(`tool_loading.${field}`, expectedValue("an object of names to always, on_demand or off", value));
     }
     const entries: [string, ToolLoadingValue][] = [];
     for (const [name, setting] of Object.entries(value)) {

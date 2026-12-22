@@ -1,5 +1,6 @@
 import type { ModelMessage, TextContent, UserMessage } from "../model/types.ts";
 import { COMPACTED_HISTORY_FIRST_SENTENCE } from "./compaction.ts";
+import { realToolCall } from "../tools/on-demand.ts";
 
 const HISTORY_INTRO = `${COMPACTED_HISTORY_FIRST_SENTENCE} The excerpts below preserve earlier user messages, your closing replies, and exchanges where the user answered a question. They appear in time order. Markers show where text or entire messages were omitted. The summary follows the excerpts, then the most recent turns. The session log is at {{PATH}}.
 
@@ -117,8 +118,10 @@ export function selectHistory(
                     items.push({ kind: "assistant", text: `You:\n${value.text}`, cut: value.cut, previous: false, messageIndex: index, kept: true });
                 }
             }
-            for (const block of message.content) {
-                if (block.type !== "tool_call" || block.name !== "ask_user") continue;
+            for (const written of message.content) {
+                if (written.type !== "tool_call") continue;
+                const block = realToolCall(written);
+                if (block.name !== "ask_user") continue;
                 const resultIndex = nextResultIndex(messages, index, block.id);
                 if (resultIndex === -1) continue;
                 const exchange = questionAnswer(block.input, messages[resultIndex]!);

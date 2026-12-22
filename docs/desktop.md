@@ -264,7 +264,9 @@ window.
     open session. The top line gives the estimated tokens and the number of
     tools sent with each request. Each group and each connected MCP server has
     a row with its tool count, tokens and a menu with Always and Off. The menu
-    reads Mixed when only some of the group's tools are sent. The arrow opens
+    reads Mixed when only some of the group's tools are sent, and On demand when
+    all of them are loaded only when needed; that is set in `config.json`, not
+    chosen here. The arrow opens
     the group's tools, where a tool can be Same as group, Always or Off. A tool
     blocked by a permission rule shows Off and cannot be changed here. A dot
     marks a row with its own setting, and Reset removes it; on a group, Reset
@@ -1903,7 +1905,9 @@ largest tool groups with their tool counts and token estimates. Smaller groups
 are counted in one row that expands to list them; while that row is closed, it
 names the smaller group with the most tools off by default, turned off in
 settings or blocked by a permission rule. Open a group to list its tools; one group is open at a time and
-opening another replaces it. Groups with no tools sent are listed under Off with
+opening another replaces it. Groups whose tools are loaded only when needed are
+listed under On demand, and each such tool reads On demand instead of a token
+estimate. Other groups with no tools sent are listed under Off with
 the reason. Off opens by itself when a group is off for an agent reason, such as
 an agent's tool list, and otherwise stays closed until clicked. Tools that are
 off by default, turned off in settings or blocked by a permission rule are noted

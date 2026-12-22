@@ -14,7 +14,8 @@ import {
     toolResultTotalBudgetBytes,
     type ToolResultAgingPolicy,
 } from "../../src/engine/tool-result-history.ts";
-import { measureMessages } from "../../src/engine/context-measurement.ts";
+import type { ProjectedModelRequest } from "../../src/engine/model-request.ts";
+import { measureMessages, measureProjectedRequest } from "../../src/engine/context-measurement.ts";
 import { toolResultCeilingBytes } from "../../src/tools/tool-result-limit.ts";
 import { emptyUsage, type ModelMessage } from "../../src/model/types.ts";
 
@@ -1189,5 +1190,41 @@ test("the per-result ceiling never exceeds the scaled budget by default", () => 
     for (const capacity of [4_096, 8_192, 32_768, 65_536, 131_072, 400_000, 1_000_000]) {
         expect(toolResultCeilingBytes(capacity))
             .toBeLessThanOrEqual(toolResultTotalBudgetBytes(capacity));
+    }
+});
+
+test("a call_tool call is digested and labelled like the tool it names", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "vera-tool-history-"));
+    try {
+        for (const tool of ["bash", "read"]) {
+            const spillPath = join(directory, `${tool}.txt`);
+            const output = "first\nsecond\nthird";
+            await writeFile(spillPath, output, "utf8");
+            const direct = agedEntries(tool, output, spillPath);
+            const wrapped = direct.map(({ message }) => ({
+                message: message.role !== "assistant" ? message : {
+                    ...message,
+                    content: message.content.map((block) => block.type !== "tool_call" ? block : {
+                        ...block,
+                        name: "call_tool",
+                        input: { name: block.name, arguments: block.input },
+                    }),
+                },
+            }));
+            expect(resultTexts(assembleAgedToolResults(wrapped, PRESSURED)))
+                .toEqual(resultTexts(assembleAgedToolResults(direct, PRESSURED)));
+            const labels = (entries: typeof direct) => measureProjectedRequest(
+                {
+                    model: "test", systemPrompt: "", tools: [], maxTokens: 1_000,
+                    projectInstructions: {} as ProjectedModelRequest["projectInstructions"],
+                    messages: entries.map((entry) => entry.message),
+                },
+                undefined,
+                { promptContributions: [] },
+            ).projection!.components.map((component) => component.displayName);
+            expect(labels(wrapped)).toEqual(labels(direct));
+        }
+    } finally {
+        await rm(directory, { recursive: true, force: true });
     }
 });

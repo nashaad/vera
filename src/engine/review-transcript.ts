@@ -1,4 +1,5 @@
 import type { ModelMessage } from "../model/types.ts";
+import { realToolCall } from "../tools/on-demand.ts";
 
 export const MAX_MESSAGE_TRANSCRIPT_TOKENS = 10_000;
 
@@ -160,11 +161,12 @@ function collectItems(
         if (message.role === "assistant") {
             for (const block of message.content) {
                 if (block.type === "tool_call") {
+                    const call = realToolCall(block);
                     items.push({
                         index: items.length + 1,
-                        role: `tool_call ${block.name}`,
+                        role: `tool_call ${call.name}`,
                         text: JSON.stringify(
-                            reviewedToolInput(block.name, block.input),
+                            reviewedToolInput(call.name, call.input),
                         ),
                         kind: "tool",
                     });

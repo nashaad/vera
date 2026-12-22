@@ -27,7 +27,7 @@ export interface ContextInventoryItem {
 }
 
 export type ContextToolGroupKind = "core" | "extension" | "mcp";
-export type ContextToolState = "always" | "off";
+export type ContextToolState = "always" | "on_demand" | "off";
 
 /** One tool of the session, offered or not. A group is its kind and key together. */
 export interface ContextToolItem {
@@ -59,6 +59,8 @@ export interface ContextToolGroup {
     /** Tools offered on every request, and their size. */
     readonly always: number;
     readonly estimatedTokens: number;
+    /** Tools listed only after the session loads their group. Absent when none. */
+    readonly onDemand?: number;
     readonly off: readonly ContextToolGroupOff[];
 }
 
@@ -289,6 +291,7 @@ export function sameToolGroup(left: ContextToolItem, right: ContextToolItem): bo
 function summarizeToolGroup(tools: readonly ContextToolItem[], start: number): ContextToolGroup {
     const first = tools[0]!;
     const always = tools.filter((tool) => tool.state === "always");
+    const onDemand = tools.filter((tool) => tool.state === "on_demand").length;
     return {
         key: boundedString(first.group),
         name: boundedString(first.groupName),
@@ -296,6 +299,7 @@ function summarizeToolGroup(tools: readonly ContextToolItem[], start: number): C
         start,
         always: always.length,
         estimatedTokens: always.reduce((total, tool) => total + tool.estimatedTokens, 0),
+        ...(onDemand === 0 ? {} : { onDemand }),
         off: summarizeOffTools(tools),
     };
 }

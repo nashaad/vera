@@ -1,10 +1,7 @@
 import type { ToolLoadingPatch } from "../host/tool-settings.ts";
 
-/**
- * Every value the `tool_loading` setting accepts. `on_demand` joins this list
- * when on-demand loading lands; until then a save naming it is refused.
- */
-export const TOOL_LOADING_VALUES = ["always", "off"] as const;
+/** Every value the `tool_loading` setting accepts. */
+export const TOOL_LOADING_VALUES = ["always", "on_demand", "off"] as const;
 
 export type ToolLoadingValue = typeof TOOL_LOADING_VALUES[number];
 

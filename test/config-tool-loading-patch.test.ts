@@ -73,7 +73,7 @@ test("@core removing a tool's entry also takes its name out of enabled_tools", a
 test("@core a refused value leaves the file as it was", async () => {
     await withConfig({ tool_loading: { tools: { read: "off" } } }, async ({ path, save }) => {
         const before = await readFile(path, "utf8");
-        for (const patch of [{ tools: { read: "on_demand" } }, { groups: { "": "off" } }]) {
+        for (const patch of [{ tools: { read: "sometimes" } }, { groups: { "": "off" } }]) {
             expect(() => save(patch as unknown as ToolLoadingPatch)).toThrow("tool_loading");
         }
         expect(await readFile(path, "utf8")).toBe(before);
@@ -100,7 +100,7 @@ test("@core the host decodes a tool_loading patch and refuses a malformed one", 
     expect(decode(patch)).toEqual({ type: "override_settings_update", patch });
     for (const toolLoading of [
         null, "off", [], { other: {} }, { groups: [] }, { tools: null },
-        { tools: { read: "on_demand" } }, { tools: { read: 1 } }, { tools: { " ": "off" } },
+        { tools: { read: "sometimes" } }, { tools: { read: 1 } }, { tools: { " ": "off" } },
     ]) {
         expect(decode({ toolLoading })).toBeUndefined();
     }

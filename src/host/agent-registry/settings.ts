@@ -1,5 +1,7 @@
 import type { HostOverrideSettingsPatch } from "../tool-settings-request.ts";
 import { DEFAULT_COORDINATOR_CONTEXT_LIMIT, isVeraProviderId } from "../../config.ts";
+import { offerableTools } from "../../tools/execute.ts";
+import { onDemandRefusal } from "../../tools/on-demand.ts";
 import { modelSelectionCleared, type HostModelCatalogSettings } from "../model-catalog-settings.ts";
 import type { PoolAdmissionVerdict } from "../../engine/events.ts";
 import { isModelReasoningEffort, publishedReasoningLevels, startingReasoningEffort, type ModelSettingsPatch, type ModelTurnSettings, type ReviewerModelDefault, type ReviewerSettingsPatch, type SubagentModelDefault } from "../../engine/model-settings.ts";
@@ -382,6 +384,10 @@ export async function updateHostOverrides(
         }
         if (reg.options.updateOverrides === undefined) {
             return undefined;
+        }
+        if (patch?.toolLoading !== undefined) {
+            const refusal = onDemandRefusal(patch.toolLoading, offerableTools(reg.options.extensionTools ?? []));
+            if (refusal !== undefined) throw new Error(refusal);
         }
         await reg.options.updateOverrides(patch === null ? clearedOverrides() : patch);
         return clientSettingsForRole(reg, workspace, role);

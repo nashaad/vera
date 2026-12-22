@@ -12,6 +12,7 @@ import {
 } from "./context-parts.ts";
 import type { ProjectedModelRequest } from "./model-request.ts";
 import type { PromptContribution } from "./prompt-contributions.ts";
+import { realToolCall } from "../tools/on-demand.ts";
 
 export type {
     ContextPartScope,
@@ -467,7 +468,7 @@ function indexToolCalls(
         if (message.role !== "assistant") continue;
         for (const block of message.content) {
             if (block.type === "tool_call" && !calls.has(block.id)) {
-                calls.set(block.id, block);
+                calls.set(block.id, realToolCall(block));
             }
         }
     }
