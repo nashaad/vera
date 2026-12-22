@@ -66,6 +66,9 @@ test("pageUrl names a declared page under the page server and is absent while th
         async sendToSession() {
             return "queued";
         },
+        async stopSession() {
+            return "idle";
+        },
         async investigate() {
             return { outcome: "answered", text: "" };
         },

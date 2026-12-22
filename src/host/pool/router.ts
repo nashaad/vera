@@ -10,8 +10,9 @@ import type { SessionEndReason } from "../../sdk/hooks.ts";
 import type { StopCause } from "../../model/types.ts";
 import type { SessionFactName } from "../../store/session-facts.ts";
 import type { SessionSearchQuery, SessionSearchResults } from "../../store/session-search.ts";
-import type { ExtensionSessionAskCall, ExtensionInvestigateCall } from "../../extensions/host-services.ts";
-import type { VeraInvestigateResult, VeraSessionAskResult, VeraSessionSendOutcome, VeraSessionShowOutcome, VeraSessionTitleOutcome } from "../../sdk/extensions.ts";
+import type { SessionCaller } from "../../extensions/session-supervisor.ts";
+import type { ExtensionSessionAskCall, ExtensionInvestigateCall, ExtensionMessageDelivery } from "../../extensions/host-services.ts";
+import type { VeraInvestigateResult, VeraSessionAskResult, VeraSessionSendOutcome, VeraSessionShowOutcome, VeraSessionStopOutcome, VeraSessionTitleOutcome } from "../../sdk/extensions.ts";
 import type { ExtensionSessionServices } from "../session-host/types.ts";
 import type { PeerCaller, PeerRosterEntry, PeerSessionServices } from "../agent-registry/peer-services.ts";
 import type { AgentSendEffect, ToolOutput } from "../../tools/types.ts";
@@ -538,8 +539,12 @@ export class HostRouter implements ExtensionSessionServices, PeerSessionServices
         return this.extensionOperation(id, (endpoint) => endpoint.showInSession(id, target));
     }
 
-    sendToSession(extensionId: string, id: string, text: string): Promise<VeraSessionSendOutcome> {
-        return this.extensionOperation(id, (endpoint) => endpoint.sendToSession(extensionId, id, text));
+    sendToSession(extensionId: string, id: string, text: string, delivery: ExtensionMessageDelivery): Promise<VeraSessionSendOutcome> {
+        return this.extensionOperation(id, (endpoint) => endpoint.sendToSession(extensionId, id, text, delivery));
+    }
+
+    stopSession(caller: SessionCaller, id: string, reason: string): Promise<VeraSessionStopOutcome> {
+        return this.extensionOperation(id, (endpoint) => endpoint.stopSession(caller, id, reason));
     }
 
     askSession(call: ExtensionSessionAskCall, signal: AbortSignal): Promise<VeraSessionAskResult> {

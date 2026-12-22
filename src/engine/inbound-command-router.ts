@@ -265,6 +265,8 @@ interface QueuedDeliveryTurn extends QueuedTurnContext {
     readonly triggeredByDelivery: true;
     readonly select?: never;
     readonly skillInvocation?: never;
+    /** Runs as its own turn, and the held prompts follow it. */
+    readonly aheadOfHeld?: true;
 }
 
 interface QueuedSelect extends Partial<QueuedTurnContext> {
@@ -305,6 +307,7 @@ interface ActiveQueueTurn {
     readonly final: boolean;
     readonly queuedPrompt: boolean;
     readonly modelSettings?: ModelTurnSettings;
+    readonly aheadOfHeld: boolean;
 }
 
 export type InboundTurnOutcome = "completed" | "aborted" | "failed";
@@ -474,6 +477,7 @@ export class InboundCommandRouter {
     private activeTurn: AbortController | undefined;
     private activeQueueTurn: ActiveQueueTurn | undefined;
     private claimedQueueRelease: QueueRelease | undefined;
+    private claimedSwitch = false;
     private release: QueueRelease | undefined;
     private haltReason: string | undefined;
     private queuedDirectAbortId: number | undefined;
@@ -482,6 +486,7 @@ export class InboundCommandRouter {
         readonly boundary: QueuedTurn;
     } | undefined;
     private resumeAfterAbort = false;
+    private wakesRefused = false;
     private nextReleaseId = 1;
     private lastPromptQueueState: PromptQueueState = {
         prompts: [],
@@ -553,6 +558,7 @@ export class InboundCommandRouter {
                 claimedItem = this.queuedTurns.shift()!;
                 queued = claimedItem;
                 this.claimedQueueRelease = claimedRelease;
+                this.claimedSwitch = queued.select !== undefined;
                 try {
                     const compaction = this.compactionInFlight;
                     if (compaction !== undefined) {
@@ -650,6 +656,7 @@ export class InboundCommandRouter {
                 ? true
                 : claimedRelease.boundary === claimedItem,
             queuedPrompt: claimedItem.prompt !== undefined,
+            aheadOfHeld: claimedItem.triggeredByDelivery === true && claimedItem.aheadOfHeld === true,
             ...(queued.modelSettings === undefined
                 ? {}
                 : { modelSettings: queued.modelSettings }),
@@ -729,6 +736,7 @@ export class InboundCommandRouter {
             this.activeTurn === undefined
             || active === undefined
             || this.activeTurn.signal.aborted
+            || active.aheadOfHeld
             || this.queuedDirectAbortId !== undefined
             || this.queuedDirectFollowUp !== undefined
         ) {
@@ -764,6 +772,8 @@ export class InboundCommandRouter {
     }
 
     private enqueueTurn(queued: QueuedTurn): void {
+        // An agent switch is not the user asking for work.
+        if (queued.prompt !== undefined || queued.skillInvocation !== undefined) this.wakesRefused = false;
         if (this.haltReason !== undefined && queued.prompt !== undefined) {
             this.noteNotStarted(this.haltReason);
             return;
@@ -798,6 +808,24 @@ export class InboundCommandRouter {
         }
         this.emitPromptQueue();
         this.signalTurnAvailable();
+    }
+
+    // The release then passes to each held prompt in turn.
+    private enqueueAheadOfHeld(queued: QueuedDeliveryTurn): void {
+        this.queuedTurns.unshift(queued);
+        this.pendingPromptCount += 1;
+        this.release = this.newRelease("direct", queued);
+        this.emitPromptQueue();
+        this.signalTurnAvailable();
+    }
+
+    // Visible in the queue, and run with the other held prompts.
+    private holdPrompt(queued: QueuedPrompt): void {
+        this.queuedTurns.push(queued);
+        this.pendingPromptCount += 1;
+        this.resumeAfterAbort = false;
+        this.events.emit({ type: "prompt_queued", content: queued.prompt.content });
+        this.emitPromptQueue();
     }
 
     private releaseQueuedPrompts(mode: "one" | "all", ifHeld = false): void {
@@ -838,6 +866,7 @@ export class InboundCommandRouter {
             ? this.queuedTurns.length - 1
             : (promptIndices[1] ?? this.queuedTurns.length) - 1;
         const boundary = this.queuedTurns[boundaryIndex]!;
+        this.wakesRefused = false;
 
         const queuedDirect = this.activeTurn === undefined
             && this.release?.mode === "direct"
@@ -1009,6 +1038,18 @@ export class InboundCommandRouter {
             `Stopped: ${reason}`,
             "error",
         ).catch(() => {});
+    }
+
+    // Ends the turn running now or being prepared, and any compaction inside it. No later turn is touched.
+    abortRunningTurn(): boolean {
+        const claimed = this.claimedSwitch ? undefined : this.claimedQueueRelease;
+        const running = this.activeTurn === undefined
+            ? claimed !== undefined && this.queuedDirectAbortId !== claimed.id
+            : !this.activeTurn.signal.aborted;
+        if (!running) return false;
+        this.abortActiveTurn(new Error("Turn aborted"));
+        this.wakesRefused = true;
+        return true;
     }
 
     abortActiveTurn(reason: Error): void {
@@ -1518,6 +1559,14 @@ export class InboundCommandRouter {
                 }
                 if (command.type === "trigger_delivery_turn") {
                     await this.contextAppend;
+                    // A prompt or release since the stop clears wakesRefused, and the held order then stands.
+                    const answersStop = command.afterStop === true && this.wakesRefused;
+                    if (command.afterStop === true) this.wakesRefused = false;
+                    // A wake sent before abortRunningTurn and read after it would restart the session.
+                    if (this.wakesRefused) {
+                        this.options.onDeliveryTurnDiscarded?.("aborted");
+                        continue;
+                    }
                     if (this.deliveryTurnQueued) {
                         // Folded into the queued wake, so the host stops counting this one as running.
                         if (this.askingHostForDelivery) {
@@ -1528,12 +1577,17 @@ export class InboundCommandRouter {
                     }
                     this.deliveryTurnQueued = true;
                     const settings = this.options.readModelSettings?.();
-                    this.enqueueTurn({
+                    const wake: QueuedDeliveryTurn = {
                         triggeredByDelivery: true,
                         ...(settings === undefined
                             ? {}
                             : { modelSettings: copyModelSettings(settings) }),
-                    });
+                    };
+                    if (answersStop && this.release === undefined && this.queuedTurns.length > 0) {
+                        this.enqueueAheadOfHeld({ ...wake, aheadOfHeld: true });
+                    } else {
+                        this.enqueueTurn(wake);
+                    }
                     continue;
                 }
                 if (isTimelineCommand(command)) {
@@ -1555,7 +1609,10 @@ export class InboundCommandRouter {
                         continue;
                     }
                     const settings = this.options.readModelSettings?.();
-                    const queued = this.activeTurn !== undefined
+                    // A program's prompt sent before abortRunningTurn and read after it is held.
+                    const held = command.byProgram === true && this.wakesRefused;
+                    const queued = held
+                        || this.activeTurn !== undefined
                         || this.claimedQueueRelease !== undefined
                         || this.release !== undefined
                         || this.queuedTurns.length > 0;
@@ -1584,12 +1641,17 @@ export class InboundCommandRouter {
                             await this.options.removeQueuedPrompt?.(queuedPromptId);
                         }
                     }
-                    this.enqueueTurn({
+                    const turn: QueuedPrompt = {
                         prompt: queuedPromptId === undefined ? prompt : { ...prompt, queuedPromptId },
                         ...(settings === undefined
                             ? {}
                             : { modelSettings: copyModelSettings(settings) }),
-                    });
+                    };
+                    if (held && this.haltReason === undefined) {
+                        this.holdPrompt(turn);
+                    } else {
+                        this.enqueueTurn(turn);
+                    }
                     if (command.requestId !== undefined) this.events.emit({
                         type: "prompt_admission", requestId: command.requestId,
                         content: prompt.content,
@@ -1600,7 +1662,9 @@ export class InboundCommandRouter {
                 }
 
                 if (command.type === "release_queued_prompts") {
-                    this.releaseQueuedPrompts(command.mode, command.ifHeld);
+                    if (command.byProgram !== true || !this.wakesRefused) {
+                        this.releaseQueuedPrompts(command.mode, command.ifHeld);
+                    }
                     continue;
                 }
 
@@ -2904,7 +2968,7 @@ export function samePromptQueueState(
 }
 
 // A marker labels the prompt's own text, so a prompt with no text has none.
-function acceptedPrompt(prompt: PromptCommand): PromptCommand {
+function acceptedPrompt({ byProgram: _byProgram, ...prompt }: PromptCommand): PromptCommand {
     if (prompt.content.length > 0 || prompt.sourceAgentId === undefined) return prompt;
     const { sourceAgentId: _sourceAgentId, ...rest } = prompt;
     return rest;

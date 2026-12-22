@@ -1,7 +1,9 @@
+import type { SessionCaller } from "./session-supervisor.ts";
 import type {
     VeraInvestigateResult,
     VeraSessionAskResult,
     VeraSessionSendOutcome,
+    VeraSessionStopOutcome,
     VeraSessionShowOutcome,
     VeraSessionTitleOutcome,
 } from "../sdk/extensions.ts";
@@ -63,11 +65,24 @@ export interface ExtensionHostServices {
         extensionId: string,
         sessionId: string,
         text: string,
+        delivery: ExtensionMessageDelivery,
     ): Promise<VeraSessionSendOutcome>;
+    stopSession(
+        caller: SessionCaller,
+        sessionId: string,
+        reason: string,
+    ): Promise<VeraSessionStopOutcome>;
     investigate(
         call: ExtensionInvestigateCall,
         signal: AbortSignal,
     ): Promise<VeraInvestigateResult>;
+}
+
+export interface ExtensionMessageDelivery {
+    /** The sending extension's directory, which the supervisor check reads. */
+    readonly directory?: string;
+    /** The running turn is to read the message. */
+    readonly atNextStep: boolean;
 }
 
 export interface RegisteredTurnFinishedHook {
@@ -189,23 +204,28 @@ export class ExtensionHostSlot {
     }
 
     async sendToSession(
-        extensionId: string,
+        caller: SessionCaller,
         sessionId: unknown,
         text: unknown,
+        options?: unknown,
     ): Promise<VeraSessionSendOutcome> {
-        if (typeof sessionId !== "string" || sessionId.length === 0) {
-            throw new Error("Invalid session ID");
-        }
-        if (
-            typeof text !== "string"
-            || text.trim().length === 0
-            || Buffer.byteLength(text, "utf8") > MAX_EXTENSION_MESSAGE_BYTES
-        ) {
-            throw new Error(
-                `Session message must be 1 to ${MAX_EXTENSION_MESSAGE_BYTES} bytes of text`,
-            );
-        }
-        return this.require().sendToSession(extensionId, sessionId, text);
+        requireSessionId(sessionId);
+        requireMessageText(text, "Session message");
+        const delivery = {
+            atNextStep: asksForNextStep(options),
+            ...(caller.directory === undefined ? {} : { directory: caller.directory }),
+        };
+        return this.require().sendToSession(caller.extensionId, sessionId, text, delivery);
+    }
+
+    async stopSession(
+        caller: SessionCaller,
+        sessionId: unknown,
+        reason: unknown,
+    ): Promise<VeraSessionStopOutcome> {
+        requireSessionId(sessionId);
+        requireMessageText(reason, "Stop reason");
+        return this.require().stopSession(caller, sessionId, reason);
     }
 
     pageServerUrl(): string | undefined {
@@ -344,4 +364,30 @@ function parseInvestigateRequest(request: unknown): {
         call: { sessionId, question, timeoutMs },
         ...(signal === undefined ? {} : { signal }),
     };
+}
+
+function requireSessionId(sessionId: unknown): asserts sessionId is string {
+    if (typeof sessionId !== "string" || sessionId.length === 0) {
+        throw new Error("Invalid session ID");
+    }
+}
+
+function requireMessageText(text: unknown, name: string): asserts text is string {
+    if (
+        typeof text !== "string"
+        || text.trim().length === 0
+        || Buffer.byteLength(text, "utf8") > MAX_EXTENSION_MESSAGE_BYTES
+    ) {
+        throw new Error(`${name} must be 1 to ${MAX_EXTENSION_MESSAGE_BYTES} bytes of text`);
+    }
+}
+
+function asksForNextStep(options: unknown): boolean {
+    if (options === undefined) return false;
+    if (typeof options !== "object" || options === null) throw new Error("Invalid session message options");
+    const deliver = (options as { readonly deliver?: unknown }).deliver;
+    if (deliver !== undefined && deliver !== "next_step") {
+        throw new Error('Session message delivery must be "next_step"');
+    }
+    return deliver === "next_step";
 }

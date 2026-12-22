@@ -445,7 +445,8 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         ...(options.arcTool === undefined ? {} : { arcTool: options.arcTool }),
         setSessionTitle: (id, title) => extensionSessions.setSessionTitle(id, title),
         showInSession: (id, target) => extensionSessions.showInSession(id, target),
-        sendToSession: (extensionId, id, text) => extensionSessions.sendToSession(extensionId, id, text),
+        sendToSession: (extensionId, id, text, delivery) => extensionSessions.sendToSession(extensionId, id, text, delivery),
+        stopSession: (caller, id, reason) => extensionSessions.stopSession(caller, id, reason),
         askSession: (call, signal) => extensionSessions.askSession(call, signal),
         investigate: (call, signal) => extensionSessions.investigate(call, signal),
     });

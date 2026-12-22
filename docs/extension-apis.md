@@ -243,7 +243,7 @@ remains available for retry on host restart.
 | `vera.hooks.registerSubagentFinished(hook)` | `hooks.subagent_finished` | Runs a function when a subagent hands its result back. See [Hooks](hooks.md). |
 | `vera.sessions.setTitle(sessionId, title)` | `sessions.title` | Names a session that has never had a name. |
 | `vera.sessions.ask(request)` | `sessions.ask` | Asks an open session's own model a side question. |
-| `vera.sessions.send(sessionId, text)` | `sessions.send` | Puts a message in an open session's inbox. |
+| `vera.sessions.send(sessionId, text, options?)` | `sessions.send` | Puts a message in an open session's inbox. |
 | `vera.sessions.show(sessionId, target)` | `sessions.show` | Asks the windows and terminals attached to a session to open one of Vera's own screens. |
 | `vera.sessions.registerIdentity(provider)` | `sessions.identity` | Names sessions. One provider is active; a second is disabled. See [Session identity](#session-identity). |
 | `vera.agents.investigate(request)` | `agents.investigate` | Runs the explorer agent read-only under an open session and returns its answer. |
@@ -437,8 +437,8 @@ If the host restarts before the message is read, it waits in the inbox and
 Vera asks whether to admit its source: the last part of your extension ID, so
 `acme.lookout` is `lookout`.
 
-Your text is exactly what the model reads. Say who it is from and what you
-want done; Vera adds nothing. An extension whose ID ends in a name Vera uses
+The model reads your text inside an agent message that names your extension.
+Vera adds no instructions, so say what you want done. An extension whose ID ends in a name Vera uses
 for its own messages, such as `peer` or `schedule`, cannot send.
 
 ### Investigate a question

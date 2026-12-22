@@ -10,7 +10,7 @@ import type { ControlPeer } from "./control.ts";
 import { isAnswerSubagentEffect, isAnswerSubagentApprovalEffect, isChildToolApprovalSettlement } from "../agent-registry/subagent-services.ts";
 
 const METHODS = {
-    setSessionTitle: true, showInSession: true, sendToSession: true, askSession: true, investigate: true,
+    setSessionTitle: true, showInSession: true, sendToSession: true, stopSession: true, askSession: true, investigate: true,
     peerRoster: true, peerSend: true, peerLabel: true, messageSubagent: true, answerSubagent: true, readSubagent: true, listSubagents: true, interruptSubagent: true, answerSubagentApproval: true,
     closeSubagent: true, notifyParent: true, deliverCompletion: true,
     completionFailure: true, childApproval: true, chargeParent: true, settleChildToolApproval: true, parentClosing: true,

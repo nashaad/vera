@@ -1737,3 +1737,18 @@ test("@core a prompt held in the queue of an idle conversation leaves it idle", 
         agent.close();
     }
 });
+
+test("@core a failed session restored after a restart shows its unread stop notice", async () => {
+    const notice = {
+        kind: "delivery", deliveryId: "session-stop:1", sourceAgentId: "vera.activmem",
+        deliveryKind: "attention", content: "vera.activmem stopped this turn: too slow",
+    } as const;
+    const agent = new ResidentAgent("crow", "/work", { unreadStopNotices: () => [notice] });
+    try {
+        agent.restoreFailure({ type: "history", entries: [], seq: 0 }, "boom", "the session could not load");
+
+        expect(await agent.attach().receive()).toMatchObject({ type: "history", entries: [notice] });
+    } finally {
+        agent.close();
+    }
+});

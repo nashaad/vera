@@ -17,6 +17,18 @@ const HOST_SOURCE_FAMILIES: ReadonlySet<string> = new Set([
 export interface ExtensionMessagePayload {
     readonly version: 1;
     readonly text: string;
+    readonly atNextStep?: true;
+    readonly restartsStopped?: true;
+}
+
+export function extensionMessagePayload(text: string, atNextStep: boolean, restartsStopped = false): string {
+    const payload: ExtensionMessagePayload = {
+        version: 1,
+        text,
+        ...(atNextStep ? { atNextStep: true } : {}),
+        ...(restartsStopped ? { restartsStopped: true } : {}),
+    };
+    return JSON.stringify(payload);
 }
 
 export function extensionMessageFamily(extensionId: string): string | undefined {
@@ -34,7 +46,13 @@ export function parseExtensionMessage(entry: InboxEntry): ExtensionMessagePayloa
             && (value as Record<string, unknown>).version === 1
             && typeof (value as Record<string, unknown>).text === "string"
         ) {
-            return { version: 1, text: (value as Record<string, unknown>).text as string };
+            const { text, atNextStep, restartsStopped } = value as Record<string, unknown>;
+            return {
+                version: 1,
+                text: text as string,
+                ...(atNextStep === true ? { atNextStep } : {}),
+                ...(restartsStopped === true ? { restartsStopped } : {}),
+            };
         }
     } catch {
         // A malformed payload is read as a generic entry.

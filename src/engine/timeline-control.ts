@@ -33,6 +33,8 @@ export interface TimelineOwnerDetachedCommand {
 
 export interface TriggerDeliveryTurnCommand {
     readonly type: "trigger_delivery_turn";
+    /** The host owes a turn to a session stopped by abortRunningTurn. */
+    readonly afterStop?: true;
 }
 
 export interface OwnedSessionNameCommand {
