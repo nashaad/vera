@@ -64,11 +64,15 @@ test("arc home offers no reset when the only difference was a retired section na
     expect(isDefaultOrder(retired?.order ?? [])).toBe(true);
 });
 
-test("arc home reads the right-pane switch as on only for a saved true", () => {
+test("arc home keeps a saved right-pane switch as it was saved", () => {
     expect(parseArcHomeSettings({ order: [], open: [], openInRightPane: true })?.openInRightPane).toBe(true);
-    expect(parseArcHomeSettings({ order: [], open: [], openInRightPane: "yes" })?.openInRightPane).toBe(false);
-    expect(parseArcHomeSettings({ order: [], open: [], openInRightPane: 1 })?.openInRightPane).toBe(false);
-    expect(parseArcHomeSettings({ order: [], open: [] })?.openInRightPane).toBe(false);
+    expect(parseArcHomeSettings({ order: [], open: [], openInRightPane: false })?.openInRightPane).toBe(false);
+});
+
+test("arc home reads a right-pane switch that is not a boolean, or is missing, as the default on", () => {
+    expect(parseArcHomeSettings({ order: [], open: [], openInRightPane: "yes" })?.openInRightPane).toBe(true);
+    expect(parseArcHomeSettings({ order: [], open: [], openInRightPane: 1 })?.openInRightPane).toBe(true);
+    expect(parseArcHomeSettings({ order: [], open: [] })?.openInRightPane).toBe(true);
 });
 
 function chain(tasks: string[]) {

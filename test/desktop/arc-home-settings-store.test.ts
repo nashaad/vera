@@ -97,7 +97,7 @@ test("a save of the wrong shape leaves the file alone", () => {
 });
 
 test("parseArcHomeSettings drops unknown sections and keeps the first of each duplicate", () => {
-    expect(parseArcHomeSettings({ order: ["suggested", "bogus", "warnings", "suggested"], open: ["bogus", "warnings", "warnings"] })).toEqual({
+    expect(parseArcHomeSettings({ order: ["suggested", "bogus", "warnings", "suggested"], open: ["bogus", "warnings", "warnings"], openInRightPane: false })).toEqual({
         order: ["suggested", "priorities", "warnings", "dependencies"],
         open: ["warnings"],
         openInRightPane: false,
@@ -106,13 +106,13 @@ test("parseArcHomeSettings drops unknown sections and keeps the first of each du
 });
 
 test("parseArcHomeSettings puts a missing section after the section that comes before it by default", () => {
-    expect(parseArcHomeSettings({ order: ["sources", "warnings"], open: [] })).toEqual({
+    expect(parseArcHomeSettings({ order: ["sources", "warnings"], open: [], openInRightPane: false })).toEqual({
         order: ["warnings", "dependencies", "suggested", "priorities"],
         open: [],
         openInRightPane: false,
         notes: [],
     });
-    expect(parseArcHomeSettings({ order: ["priorities", "dependencies"], open: [] })).toEqual({
+    expect(parseArcHomeSettings({ order: ["priorities", "dependencies"], open: [], openInRightPane: false })).toEqual({
         order: ["warnings", "priorities", "dependencies", "suggested"],
         open: [],
         openInRightPane: false,
