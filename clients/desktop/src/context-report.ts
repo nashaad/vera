@@ -78,6 +78,7 @@ function validToolGroup(value: unknown): boolean {
     return record(value) && boundedText(value.key) && boundedText(value.name)
         && (value.kind === "core" || value.kind === "extension" || value.kind === "mcp")
         && wholeNumber(value.start) && wholeNumber(value.always) && wholeNumber(value.estimatedTokens)
+        && (value.onDemand === undefined || wholeNumber(value.onDemand))
         && Array.isArray(value.off) && value.off.length <= TOOL_OFF_REASONS.length && value.off.every(validOffTools);
 }
 

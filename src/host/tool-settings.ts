@@ -5,7 +5,7 @@ import type { ToolOffReason } from "../tools/availability.ts";
 export interface ToolSettingsTool {
     readonly name: string;
     readonly estimatedTokens: number;
-    readonly state: "always" | "off";
+    readonly state: "always" | "on_demand" | "off";
     /** Present when the state is "off". */
     readonly reason?: ToolOffReason;
     /** The tool's own entry in the config. Absent when it follows its group. */

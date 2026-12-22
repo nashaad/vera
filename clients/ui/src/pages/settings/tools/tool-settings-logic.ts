@@ -28,6 +28,7 @@ export interface GroupFilter {
 
 const VALUE_LABELS: Record<ToolLoadingValue | "mixed" | "group", string> = {
     always: "Always",
+    on_demand: "On demand",
     off: "Off",
     mixed: "Mixed",
     group: "Same as group",
@@ -54,7 +55,7 @@ export function isBlocked(tool: ToolSettingsTool): boolean {
 
 /** Whether the group's menu can switch the tool. A tool off for any other reason, such as belonging to another agent, stays off. */
 export function isChangeable(tool: ToolSettingsTool): boolean {
-    return tool.state === "always" || tool.reason === "turned_off" || tool.reason === "ships_off";
+    return tool.state !== "off" || tool.reason === "turned_off" || tool.reason === "ships_off";
 }
 
 export function sentTools(group: ToolSettingsGroup): readonly ToolSettingsTool[] {
@@ -98,6 +99,7 @@ export function groupMenuValue(group: ToolSettingsGroup): MenuValue {
     const changeable = group.tools.filter(isChangeable);
     const pool = changeable.length > 0 ? changeable : group.tools;
     if (pool.every((tool) => tool.state === "always")) return "always";
+    if (pool.every((tool) => tool.state === "on_demand")) return "on_demand";
     if (pool.every((tool) => tool.state === "off")) return "off";
     return "mixed";
 }

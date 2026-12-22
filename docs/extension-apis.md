@@ -184,10 +184,10 @@ throws. Passing the current text does nothing.
 ## Ship a tool off by default
 
 Set `enabledByDefault: false` in a `vera.tools.register` spec to keep the tool
-out of every session until the user sets it to `always` in `tool_loading` in
-Home config. The tool still registers and its manifest entry still applies. Only an
-`always` entry for the tool itself offers it to a new session; a group
-`always`, including one for its extension id, does not switch it on. An open session keeps
+out of every session until the user sets it to `always` or `on_demand` in
+`tool_loading` in Home config. The tool still registers and its manifest entry still applies. Only an
+entry for the tool itself offers it to a new session; a group entry, including
+one for its extension id, does not switch it on. An open session keeps
 the tool list it started with. A project config, skill or agent definition cannot
 switch it on, and a `permission_rules` deny that names only the tool also
 removes it from new sessions. The Notes tools `note_find`, `note_create` and

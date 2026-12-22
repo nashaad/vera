@@ -10,6 +10,8 @@ export interface ToolGroupSections {
     readonly largest: readonly ContextToolGroup[];
     /** Sent groups past the largest ones. */
     readonly smaller: readonly ContextToolGroup[];
+    /** Groups with no tool sent and at least one loaded on demand. */
+    readonly onDemand: readonly ContextToolGroup[];
     /** Groups with no tool sent. */
     readonly off: readonly ContextToolGroup[];
     /** Groups the host did not list, counted under the smaller row. */
@@ -21,7 +23,8 @@ export function splitToolGroups(groups: readonly ContextToolGroup[], omitted = 0
     return {
         largest: sent.slice(0, LARGEST_GROUP_COUNT),
         smaller: sent.slice(LARGEST_GROUP_COUNT),
-        off: groups.filter((group) => group.always === 0),
+        onDemand: groups.filter((group) => group.always === 0 && (group.onDemand ?? 0) > 0),
+        off: groups.filter((group) => group.always === 0 && (group.onDemand ?? 0) === 0),
         omitted,
     };
 }
@@ -84,6 +87,11 @@ function largestOff(group: ContextToolGroup, allowed: (reason: ToolOffReason) =>
         if (best === undefined || entry.count > best.count) best = entry;
     }
     return best;
+}
+
+/** The muted line on a row whose group has some tools sent and some on demand. */
+export function partlyOnDemandNote(group: ContextToolGroup): string | undefined {
+    return group.onDemand === undefined ? undefined : `${group.onDemand} on demand`;
 }
 
 /**

@@ -20,6 +20,13 @@ describe("tool group sections", () => {
         expect(sections.off.map((item) => item.key)).toEqual(["web"]);
     });
 
+    test("lists a group with every tool on demand apart from the groups that are off", () => {
+        const onDemand = group({ key: "vera.arc", name: "Arc", always: 0, estimatedTokens: 0, onDemand: 4 });
+        const sections = splitToolGroups([...sent, onDemand, off], 0);
+        expect(sections.onDemand.map((item) => item.key)).toEqual(["vera.arc"]);
+        expect(sections.off.map((item) => item.key)).toEqual(["web"]);
+    });
+
     test("counts omitted groups in the smaller row", () => {
         expect(smallerGroupsLabel(splitToolGroups(sent, 0))).toBe("2 smaller groups");
         expect(smallerGroupsLabel(splitToolGroups(sent, 1))).toBe("3 smaller groups");

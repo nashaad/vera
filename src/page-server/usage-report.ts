@@ -20,6 +20,8 @@ import {
     type SessionHeader,
 } from "../store/session-store.ts";
 import { sessionNamePath } from "../store/session-metadata.ts";
+import type { ToolCallContent } from "../model/types.ts";
+import { realToolCall } from "../tools/on-demand.ts";
 
 export type UsageWindowId = "today" | "7d" | "30d" | "all";
 
@@ -1389,7 +1391,8 @@ function toolNames(content: unknown): readonly string[] {
             && (block as { type?: unknown }).type === "tool_call"
             && typeof (block as { name?: unknown }).name === "string"
         ) {
-            names.push((block as { name: string }).name);
+            const call = block as ToolCallContent;
+            names.push(realToolCall({ ...call, input: call.input ?? {} }).name);
         }
     }
     return names;

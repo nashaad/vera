@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { ContextPageItem, ContextToolGroup } from "../../../../src/core-extensions/context/context-data.ts";
 import { tokenCount } from "../session/notices.ts";
 import {
-    alwaysSentLine, limitingAgent, offGroupReason, offGroupsHaveAgentReason, offGroupsLabel, partlyOffNote, smallerGroupsNote,
+    alwaysSentLine, limitingAgent, offGroupReason, offGroupsHaveAgentReason, offGroupsLabel, partlyOffNote, partlyOnDemandNote, smallerGroupsNote,
     reasonLabel, smallerGroupsLabel, splitToolGroups, toolCountLabel, tokensSent, toolsSent,
 } from "./context-tools.ts";
 import type { OpenGroup, OpenGroupStatus, OpenToolGroup } from "./useOpenToolGroup.ts";
@@ -36,6 +36,10 @@ export function ContextToolsSection({ groups, omitted, tools }: ContextToolsSect
                     {sections.largest.map((group) => <GroupRow key={groupId(group)} group={group} tools={tools} />)}
                     {sections.smaller.length === 0 && sections.omitted === 0 ? null : <SmallerGroups sections={sections} smallerExpanded={smallerExpanded} onToggle={() => setSmallerExpanded(!smallerExpanded)} tools={tools} />}
                 </div>
+                {sections.onDemand.length === 0 ? null : <div className="context-tools-list context-tools-off">
+                    <div className="context-tools-head"><span className="context-tools-arrow" aria-hidden="true" /><span className="context-tools-head-label">On demand</span></div>
+                    {sections.onDemand.map((group) => <OnDemandGroupRow key={groupId(group)} group={group} tools={tools} />)}
+                </div>}
                 {sections.off.length === 0 ? null : <div className="context-tools-list context-tools-off">
                     <button type="button" className="context-tools-head context-tools-disclosure" aria-expanded={offExpanded} onClick={() => setOffChoice(!offExpanded)}>
                         <span className="context-tools-arrow" aria-hidden="true">{offExpanded ? "▾" : "▸"}</span>
@@ -84,7 +88,7 @@ function isOpen(group: ContextToolGroup, tools: OpenToolGroup): boolean {
 
 function GroupRow({ group, tools }: { readonly group: ContextToolGroup; readonly tools: OpenToolGroup }) {
     const open = isOpen(group, tools);
-    const note = partlyOffNote(group);
+    const note = [partlyOnDemandNote(group), partlyOffNote(group)].filter((part) => part !== undefined).join(", ") || undefined;
     const target: OpenGroup = { key: group.key, kind: group.kind };
     return <div>
         <button type="button" className="context-tools-row context-tools-disclosure" aria-expanded={open} onClick={() => tools.toggle(target)}>
@@ -93,6 +97,20 @@ function GroupRow({ group, tools }: { readonly group: ContextToolGroup; readonly
             <span className="context-tools-count">{toolCountLabel(group.always)}</span>
             <span className="context-tools-tokens">{tokenCount(group.estimatedTokens)}</span>
             {note === undefined ? null : <span className="context-tools-note">{note}</span>}
+        </button>
+        {open ? <OpenedTools status={tools.status} items={tools.tools} /> : null}
+    </div>;
+}
+
+function OnDemandGroupRow({ group, tools }: { readonly group: ContextToolGroup; readonly tools: OpenToolGroup }) {
+    const open = isOpen(group, tools);
+    const target: OpenGroup = { key: group.key, kind: group.kind };
+    return <div>
+        <button type="button" className="context-tools-row context-tools-disclosure context-tools-quiet" aria-expanded={open} onClick={() => tools.toggle(target)}>
+            <span className="context-tools-arrow" aria-hidden="true">{open ? "▾" : "▸"}</span>
+            <span className="context-tools-name">{group.name}</span>
+            <span className="context-tools-count">{toolCountLabel(group.onDemand ?? 0)}</span>
+            <span className="context-tools-tokens" />
         </button>
         {open ? <OpenedTools status={tools.status} items={tools.tools} /> : null}
     </div>;
@@ -118,15 +136,21 @@ function offCount(group: ContextToolGroup): number {
     return group.off.reduce((total, entry) => total + entry.count, 0);
 }
 
+function ToolDetail({ item }: { readonly item: ContextPageItem }) {
+    if (item.state === "off" && item.reason !== undefined) {
+        return <span className="context-tools-note">{reasonLabel(item.reason, item.agents)}</span>;
+    }
+    if (item.state === "on_demand") return <span className="context-tools-note">On demand</span>;
+    return <span className="context-tools-tokens">{tokenCount(item.estimatedTokens)}</span>;
+}
+
 function OpenedTools({ status, items }: { readonly status: OpenGroupStatus; readonly items: readonly ContextPageItem[] }) {
     if (status === "unavailable") return <p className="context-tools-fill context-view-note">Details are unavailable.</p>;
     if (status === "loading" && items.length === 0) return <p className="context-tools-fill context-view-note">Loading tools.</p>;
     return <ul className="context-tools-fill">
         {items.map((item, index) => <li className="context-tools-tool" key={`${item.group}-${item.name}-${index}`}>
             <span className="context-tools-name">{item.name}</span>
-            {item.state === "off" && item.reason !== undefined
-                ? <span className="context-tools-note">{reasonLabel(item.reason, item.agents)}</span>
-                : <span className="context-tools-tokens">{tokenCount(item.estimatedTokens)}</span>}
+            <ToolDetail item={item} />
         </li>)}
     </ul>;
 }

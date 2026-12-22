@@ -15,6 +15,7 @@ interface FakeGroup {
     readonly name: string;
     start: number;
     readonly always: number;
+    readonly onDemand?: number;
     readonly estimatedTokens: number;
     readonly off: readonly { readonly reason: string; readonly count: number; readonly agents?: readonly string[] }[];
 }
@@ -273,6 +274,24 @@ test("a collapsed Tools heading shows the always-sent total beside its name, and
         expect(total()).toBeNull();
         expect(toggle()!.getAttribute("aria-expanded")).toBe("true");
     } finally {
+        await harness.close();
+    }
+});
+
+test("a group loaded on demand has its own section and its tools say On demand", async () => {
+    const onDemand: FakeGroup = { key: "artifacts", kind: "core", name: "Artifacts", start: 3, always: 0, onDemand: 1, estimatedTokens: 0, off: [] };
+    TOOLS.push({ name: "artifact_read", estimatedTokens: 90, group: "artifacts", groupName: "Artifacts", groupKind: "core", state: "on_demand" });
+    const harness = mount({ snapshot: "s1", toolGroups: [...groups(2), onDemand] }) as Harness & { mountRoot: () => Promise<void> };
+    try {
+        await harness.mountRoot();
+        expect(harness.text()).toContain("On demand");
+        await act(async () => harness.button("Artifacts").click());
+        await harness.settle(20);
+        const row = [...harness.container.querySelectorAll(".context-tools-note")].map((note) => note.textContent);
+        expect(harness.text()).toContain("artifact_read");
+        expect(row).toContain("On demand");
+    } finally {
+        TOOLS.pop();
         await harness.close();
     }
 });

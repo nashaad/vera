@@ -79,6 +79,41 @@ test("@core the list reports each tool's state, reason and setting", async () =>
     }
 });
 
+test("@core an on_demand entry is listed as it applies, and refused where it cannot apply", async () => {
+    const policy = configuredTurnPolicy({
+        schema_version: 1,
+        model: "stub/example-model",
+        tool_loading: { groups: { "vera.arc": "on_demand", web: "on_demand" }, tools: {} },
+    } as never);
+    const saved: unknown[] = [];
+    const registry = registryWith({
+        extensionTools: [probeTool("arc_probe", { extensionId: "vera.arc" })],
+        readConfiguredTurnPolicy: () => policy,
+        updateOverrides: async (patch) => {
+            saved.push(patch);
+        },
+    });
+    try {
+        const settings = await registry.readToolSettings();
+        const tools = toolsByName(settings);
+        const group = (key: string) => settings.groups.find((candidate) => candidate.key === key)!;
+        expect(tools.get("arc_probe")).toMatchObject({ state: "on_demand" });
+        expect(group("vera.arc")).toMatchObject({ setting: "on_demand" });
+        expect(group("web")).toMatchObject({ setting: "always" });
+        expect(tools.get("web_fetch")).toMatchObject({ state: "always" });
+
+        await expect(registry.updateHostOverrides({ toolLoading: { groups: { web: "on_demand" } } }))
+            .rejects.toThrow("The web group cannot be loaded on demand.");
+        await expect(registry.updateHostOverrides({ toolLoading: { tools: { read: "on_demand" } } }))
+            .rejects.toThrow("The read tool cannot be loaded on demand.");
+        expect(saved).toEqual([]);
+        await registry.updateHostOverrides({ toolLoading: { tools: { arc_probe: "on_demand" } } });
+        expect(saved).toHaveLength(1);
+    } finally {
+        await registry.close();
+    }
+});
+
 test("the list stops at its limit and counts the rest", async () => {
     const extensionTools = Array.from({ length: TOOL_SETTINGS_MAX_TOOLS }, (_, index) =>
         probeTool(`bulk_${index}`, { extensionId: "example.bulk" }));

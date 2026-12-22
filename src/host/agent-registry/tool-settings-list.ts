@@ -4,6 +4,8 @@ import type { ContextToolItem } from "../../core-extensions/context/context-data
 import { BUILT_IN_PERMISSION_MODE_NAMES } from "../../engine/permissions.ts";
 import { unavailableTools } from "../../tools/availability.ts";
 import { offerableTools } from "../../tools/execute.ts";
+import { canBeOnDemandGroup, onDemandTools } from "../../tools/on-demand.ts";
+import type { ToolLoadingValue } from "../../config/tool-loading.ts";
 import { NO_TOOL_LOADING, toolLoadingKey, type ToolLoadingEntries } from "../../tools/tool-loading.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
 import type { ToolSettings, ToolSettingsGroup, ToolSettingsTool, UnknownToolSetting } from "../tool-settings.ts";
@@ -39,6 +41,7 @@ export async function readToolSettings(reg: AgentRegistry): Promise<ToolSettings
         extensionTools,
         // A broken agent file leaves only the subagent tool's size short.
         agents: await subagentDefinitions(reg, undefined).catch(() => []),
+        onDemand: onDemandTools(offerableTools(extensionTools), toolLoading),
         conditions: {
             enabledEffects: new Set(reg.toolEffectsFor("interactive")),
             userCanAnswer: true,
@@ -72,7 +75,7 @@ export function groupToolSettings(
             group = settingsGroup(key, item.groupName, item.groupKind, true, loading);
             groups.set(key, group);
         }
-        group.tools.push(settingsTool(item, loading));
+        group.tools.push(settingsTool(item, key, loading));
     }
 
     const allKeys = new Set(inventory.map((item) => toolLoadingKey(item.groupKind, item.group)));
@@ -97,12 +100,19 @@ function settingsGroup(
     loading: ToolLoadingEntries,
 ): GroupInProgress {
     // hasOwn, so a server named "constructor" does not read a setting off the prototype.
-    const setting = Object.hasOwn(loading.groups, key) ? loading.groups[key] : undefined;
+    const entry = Object.hasOwn(loading.groups, key) ? loading.groups[key] : undefined;
+    const setting = shownSetting(entry, canBeOnDemandGroup(key));
     return { key, name, kind, connected, ...(setting === undefined ? {} : { setting }), tools: [] };
 }
 
-function settingsTool(item: ContextToolItem, loading: ToolLoadingEntries): ToolSettingsTool {
-    const setting = Object.hasOwn(loading.tools, item.name) ? loading.tools[item.name] : undefined;
+// An "on_demand" entry that cannot apply acts as "always", so it is shown that way.
+function shownSetting(entry: ToolLoadingValue | undefined, canBeOnDemand: boolean): ToolLoadingValue | undefined {
+    return entry === "on_demand" && !canBeOnDemand ? "always" : entry;
+}
+
+function settingsTool(item: ContextToolItem, groupKey: string, loading: ToolLoadingEntries): ToolSettingsTool {
+    const entry = Object.hasOwn(loading.tools, item.name) ? loading.tools[item.name] : undefined;
+    const setting = shownSetting(entry, canBeOnDemandGroup(groupKey));
     return {
         name: item.name,
         estimatedTokens: item.estimatedTokens,

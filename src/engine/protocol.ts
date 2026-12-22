@@ -3,6 +3,7 @@ export { summarizeSessionModelUsage } from "../model/session-usage.ts";
 export type { SessionModelUsage, SessionModelUsageRow } from "../model/session-usage.ts";
 import { isStopCause, type HookContextPhase, type ThreadBrief, type TurnTiming } from "../model/types.ts";
 import type { ForwardedPrompt } from "../model/forwarded-source.ts";
+import { realToolCall } from "../tools/on-demand.ts";
 import type { DeliveryFacts, NoticeFacts } from "./notice-facts.ts";
 import type {
     ConfigurationRequiredUiRequest,
@@ -2905,10 +2906,11 @@ export function projectTranscript(
                 push({ kind: "assistant", text: content.text });
             }
             if (content.type === "tool_call") {
+                const call = realToolCall(content);
                 push({
                     kind: "tool",
-                    tool: content.name,
-                    args: structuredClone(content.input),
+                    tool: call.name,
+                    args: structuredClone(call.input),
                 });
             }
         }

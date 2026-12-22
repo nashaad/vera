@@ -26,18 +26,18 @@ function refusalOf(tool_loading: unknown): string {
     throw new Error("expected the config to be refused");
 }
 
-test("@core tool_loading keeps groups and tools with always or off", () => {
+test("@core tool_loading keeps groups and tools with every value", () => {
     const config = loadVeraConfig({
-        path: writeConfig({ groups: { web: "off", "vera.arc": "always" }, tools: { web_fetch: "always" } }),
+        path: writeConfig({ groups: { web: "off", "vera.arc": "on_demand" }, tools: { web_fetch: "always" } }),
     });
     expect(config.tool_loading).toEqual({
-        groups: { web: "off", "vera.arc": "always" },
+        groups: { web: "off", "vera.arc": "on_demand" },
         tools: { web_fetch: "always" },
     });
 });
 
-test("@core tool_loading refuses on_demand and names the key", () => {
-    expect(refusalOf({ tools: { web_fetch: "on_demand" } })).toContain("tool_loading.tools.web_fetch");
+test("@core tool_loading refuses an unknown value and names the key", () => {
+    expect(refusalOf({ tools: { web_fetch: "sometimes" } })).toContain("tool_loading.tools.web_fetch");
 });
 
 test("@core tool_loading refuses a bad shape and names the key", () => {
@@ -53,7 +53,7 @@ test("@core tool_loading keeps an unknown name without refusing it", () => {
 
 test("@core a damaged tool_loading entry in a hand-edited file drops only that entry", () => {
     const effective = loadEffectiveVeraConfig({
-        path: writeConfig({ groups: { web: "on_demand", files_shell: "off" } }),
+        path: writeConfig({ groups: { web: "sometimes", files_shell: "off" } }),
     });
     expect(effective?.config.tool_loading).toEqual({ groups: { files_shell: "off" } });
     expect(effective?.diagnostics.map((item) => item.field)).toContain("tool_loading.groups.web");

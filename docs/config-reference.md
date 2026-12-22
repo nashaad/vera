@@ -48,7 +48,7 @@ limit in [Desktop](desktop.md).
 ### Tool availability
 
 Tool availability is set with `tool_loading` in Home config. It sets a group
-or a single tool to `always` or `off`:
+or a single tool to `always`, `on_demand` or `off`:
 
 ```json
 {
@@ -68,10 +68,31 @@ group's. A group set to `always` does not switch on a tool that ships off; only
 an entry for that tool does. A permission deny rule always wins, and the
 agent's tool list still applies after the setting. The setting decides only
 what is offered: it never changes permissions, approvals or modes, and an off
-tool cannot be called. `on_demand` is refused until on-demand loading exists.
+tool cannot be called.
 A bad value or shape is refused on save, and a damaged entry in a hand-edited
 file is dropped at startup with a config warning. A key that matches no
 installed tool or group is kept and does nothing.
+
+`on_demand` keeps a tool out of the session's tool list until it is needed. It
+works for the groups `vera.arc` (arc), `vera.artifacts` (artifacts), `peers`,
+`models`, `vera.feedback` (feedback), every MCP server, and the tools in them.
+For any other group or tool it is refused on save, and an entry already in the
+file acts as `always`. Nothing is on demand by default.
+Choosing Always or Off for the group in Desktop Settings > Tools, or resetting
+it, replaces the `on_demand` entry; add it back in the file.
+
+The two loading tools take about 200 to 330 tokens of each request, so a group
+smaller than that costs more on demand than listed.
+
+A session with such tools is offered `load_tools` and `call_tool` in their
+place. `load_tools` returns a group's tool definitions, and `call_tool` runs one
+of those tools. A call to an on-demand tool with missing or wrongly typed
+arguments does not run and returns the tool's definition. Permissions,
+approvals, deny rules, hooks and the transcript see the tool that runs, not
+`call_tool`. Loading needs no approval and grants none.
+The tool list does not change during the session. After a compaction, the
+definitions of the loaded groups are given to the model again. A tool that an
+agent definition names in `tools` is listed in full.
 
 `enabled_tools` is replaced by `tool_loading`. An existing `enabled_tools` list
 still works: each name reads as an `always` entry for that tool, unless

@@ -63,7 +63,7 @@ Ctrl+P after saving a change.
 
 ## Tool availability
 
-Set a group or a single tool to `always` or `off` with `tool_loading` in Home
+Set a group or a single tool to `always`, `on_demand` or `off` with `tool_loading` in Home
 config. The Notes tools `note_find`, `note_create` and `note_patch` ship off, so
 this switches one on:
 
@@ -78,6 +78,8 @@ this switches one on:
 A tool's own entry wins over its group's, and a permission deny always wins.
 Desktop Settings > Tools writes the same key.
 An MCP server's group key is `mcp:<server>`, for example `"mcp:linear": "off"`.
+`on_demand` lists a group's tools only when the session loads them; see [Tool
+availability](config-reference.md#tool-availability).
 `enabled_tools` is replaced by this setting; a list already in the file still
 works. The Notes tool `note_read` is on by default. To turn `note_read` off,
 add a whole-tool deny to `permission_rules`:

@@ -1,9 +1,10 @@
 import type { AgentDefinition } from "../../agents/definition.ts";
-import { sameToolGroup, type ContextToolItem } from "../../core-extensions/context/context-data.ts";
+import { sameToolGroup, type ContextToolItem, type ContextToolState } from "../../core-extensions/context/context-data.ts";
 import { estimateToolTokens } from "../../engine/context-measurement.ts";
 import type { ModelTool } from "../../model/types.ts";
 import { toolOffReason, type ToolOfferConditions, type ToolOffReason } from "../../tools/availability.ts";
 import { offerableTools } from "../../tools/execute.ts";
+import type { OnDemandTools } from "../../tools/on-demand.ts";
 import { mcpServerOf } from "../../tools/tool-loading.ts";
 import { withSubagentCatalog } from "../../tools/subagent-catalog.ts";
 import type { CoreToolGroup, RegisteredTool } from "../../tools/types.ts";
@@ -13,6 +14,8 @@ export interface ToolInventoryInput {
     /** Listed in the subagent tool's schema, so they count toward its size. */
     readonly agents: readonly AgentDefinition[];
     readonly conditions: ToolOfferConditions;
+    /** The session's on-demand tools. */
+    readonly onDemand?: OnDemandTools;
 }
 
 type ToolGroup = Pick<ContextToolItem, "group" | "groupName" | "groupKind">;
@@ -44,10 +47,17 @@ function toolItem(tool: RegisteredTool, schema: ModelTool, input: ToolInventoryI
         name: tool.definition.name,
         estimatedTokens: estimateToolTokens(schema),
         ...toolGroup(tool),
-        state: reason === undefined ? "always" : "off",
+        state: toolState(tool.definition.name, reason, input),
         ...(reason === undefined ? {} : { reason }),
         ...(agents === undefined ? {} : { agents }),
     };
+}
+
+function toolState(name: string, reason: ToolOffReason | undefined, input: ToolInventoryInput): ContextToolState {
+    if (reason !== undefined) return "off";
+    // An agent that names a tool gets it in full.
+    const onDemand = input.onDemand?.has(name) === true && input.conditions.agentTools?.includes(name) !== true;
+    return onDemand ? "on_demand" : "always";
 }
 
 function decidingAgents(

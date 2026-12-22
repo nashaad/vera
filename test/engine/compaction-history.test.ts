@@ -5,6 +5,7 @@ import { measureMessages } from "../../src/engine/context-measurement.ts";
 import { dropOldestStrategy } from "../../src/engine/compaction-drop-oldest.ts";
 import { validateProposal } from "../../src/engine/compaction.ts";
 import { emptyUsage, type ModelMessage } from "../../src/model/types.ts";
+import { stillLoadedText } from "../../src/tools/on-demand.ts";
 
 function user(text: string): ModelMessage {
     return { role: "user", content: [{ type: "text", text }] };
@@ -225,4 +226,35 @@ test("questions that share a call id keep their own answers", async () => {
     const history = blocks(proposal.projection[0]).join("\n");
     expect(history).toContain("Which flag?\nThe user answered:\nRed");
     expect(history).toContain("Which map?\nThe user answered:\nThe old one");
+});
+
+test("answered questions and touched files are read through call_tool", async () => {
+    const wrapped = (id: string, name: string, args: Record<string, unknown>) =>
+        ({ type: "tool_call" as const, id, name: "call_tool", input: { name, arguments: args } });
+    const messages: ModelMessage[] = [
+        user("first"),
+        { role: "assistant", stopReason: "tool_use", source: { provider: "faux", api: "scripted", model: "test" }, usage: emptyUsage(),
+            content: [wrapped("q", "ask_user", { question: "Which flag?" }), wrapped("e", "edit", { path: "src/sail.ts" })] },
+        { role: "tool_result", toolCallId: "q", toolName: "ask_user", content: [{ type: "text", text: '{"custom":true,"text":"The red one"}' }], isError: false },
+        { role: "tool_result", toolCallId: "e", toolName: "edit", content: [{ type: "text", text: "ok" }], isError: false },
+        assistant("Done."),
+    ];
+    const history = blocks((await compact(messages)).proposal.projection[0]).join("\n");
+    expect(history).toContain("You asked:\nWhich flag?\nThe user answered:\nThe red one");
+    const summary = JSON.stringify((await compact(messages)).proposal.projection[1]);
+    expect(summary).toContain("src/sail.ts");
+});
+
+test("tool definitions given back after a compaction are shortened for the next summary", async () => {
+    const tools = Array.from({ length: 60 }, (_, index) => ({
+        name: `gull_${index}`, description: "D".repeat(2_000), inputSchema: { type: "object" },
+    }));
+    const text = stillLoadedText([{ key: "mcp:gulls", name: "gulls", tools }], new Set(["gulls"]))!;
+    const definitions: ModelMessage = { role: "user", internal: true, content: [{ type: "text", text }] };
+    const typed = user(text);
+    const { prompt } = await compact([user("first"), definitions, assistant("Done.")]);
+    expect(prompt).toContain("These tool groups are still loaded.");
+    expect(prompt).toContain("characters omitted]");
+    expect(prompt).not.toContain("gull_30");
+    expect((await compact([typed, assistant("Done.")])).prompt).toContain("gull_30");
 });
