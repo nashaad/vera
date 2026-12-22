@@ -2,6 +2,7 @@ import type { ManagedProcessSnapshot } from "./process-runtime.ts";
 import type { RegisteredTool, ToolOutput } from "./types.ts";
 
 export const processTool: RegisteredTool = {
+    group: "files_shell",
     placement: "vm",
     definition: {
         name: "process",

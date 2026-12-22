@@ -1,4 +1,6 @@
+import type { HostOverrideSettingsPatch } from "./tool-settings-request.ts";
 import { ToolHooks } from "../engine/hooks.ts";
+import { offerableTools } from "../tools/execute.ts";
 import { clearCutHaltWhenIdle } from "./cut-release.ts";
 import { modelSelectionCleared } from "./model-catalog-settings.ts";
 import { randomUUID } from "node:crypto";
@@ -14,7 +16,7 @@ import { BUILT_IN_PERMISSION_MODE_NAMES, type ApprovalMode } from "../engine/per
 import { ProviderUnavailableError, UserFacingError } from "../user-facing-error.ts";
 import { applyCreateModelRequest } from "./agent-registry/create-model.ts";
 import { chatFolderPath } from "../store/chat-folder.ts";
-import { isModelReasoningEffort, startingReasoningEffort, type ModelSettingsPatch, type ModelTurnSettings, type OverrideSettingsPatch } from "../engine/model-settings.ts";
+import { isModelReasoningEffort, startingReasoningEffort, type ModelSettingsPatch, type ModelTurnSettings } from "../engine/model-settings.ts";
 import type { EffectiveCatalogOptions } from "../model/catalog.ts";
 import { runHeadlessLoop } from "../engine/run-turn.ts";
 import { sessionScratchDir } from "../session-scratch.ts";
@@ -38,9 +40,10 @@ import { admittedEffortIds, availableModelsWithLevels, knownReasoningEfforts, ty
 import { projectTranscript } from "../engine/protocol.ts";
 import type { AgentInboxEffect, AgentSendEffect, AppliedToolEffectOutput, ApplyCommittedToolEffect, ApplyToolEffect, CloseSubagentEffect, MessageSubagentEffect, NotifyParentEffect, RegisteredTool, SpawnAsyncSubagentEffect, ToolEffect, ToolEffectContext, ToolOutput } from "../tools/types.ts";
 import { toolOpenToAgent } from "../tools/agent-scope.ts";
-import { mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
+import { agentToolList, mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
+import { toolInventory } from "./agent-registry/tool-inventory.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
-import { SessionStore, defaultSessionPath, type SessionDeliveryEntry, type SessionSettingOrigin } from "../store/session-store.ts";
+import { SessionStore, defaultSessionPath, sessionIsSubagent, type SessionDeliveryEntry, type SessionSettingOrigin } from "../store/session-store.ts";
 import type { SessionProjectRole } from "../store/session-metadata.ts";
 import { findCatalogAgent, loadAgentCatalog, type AgentCatalog } from "../agents/catalog.ts";
 import { type AgentDefinition } from "../agents/definition.ts";
@@ -92,6 +95,8 @@ import { investigateSession, type SessionInvestigateCall } from "./agent-registr
 import * as registrySettings from "./agent-registry/settings.ts";
 import * as registrySelect from "./agent-registry/select.ts";
 import { listFolderCustomizations, type FolderCustomizations } from "./agent-registry/folder-customizations.ts";
+import { readToolSettings, subagentDefinitions } from "./agent-registry/tool-settings-list.ts";
+import type { ToolSettings } from "./tool-settings.ts";
 import * as registryRoster from "./agent-registry/roster.ts";
 import type { PeerCaller, PeerRosterEntry, PeerSessionServices, StoredPeerSessions } from "./agent-registry/peer-services.ts";
 import type { SubagentAdmission, SubagentSessionServices } from "./agent-registry/subagent-services.ts";
@@ -526,7 +531,7 @@ export class AgentRegistry {
     }
 
     async updateHostOverrides(
-        patch: OverrideSettingsPatch | null,
+        patch: HostOverrideSettingsPatch | null,
         workspace?: string,
         sessionId?: string,
     ): Promise<ModelTurnSettings | undefined> {
@@ -656,6 +661,10 @@ export class AgentRegistry {
         workspace: string | undefined,
     ): Promise<FolderCustomizations> {
         return listFolderCustomizations(this, workspace);
+    }
+
+    async readToolSettings(): Promise<ToolSettings> {
+        return readToolSettings(this);
     }
 
     async listSkillsFor(id: string): Promise<SkillCommandCatalog> {
@@ -1218,14 +1227,17 @@ export class AgentRegistry {
             ) ?? [...(this.options.extensionTools ?? [])]
             : [];
         const turnPolicy = this.options.readConfiguredTurnPolicy?.();
+        const sessionPermissionRules = turnPolicy?.permissionRules ?? this.options.permissionRules;
+        const enabledToolEffects = this.toolEffectsFor(kind);
+        const userCanAnswer = kind === "interactive";
         const unavailableForSession = mergeUnavailableTools(
             inheritedUnavailableTools === undefined
                 ? undefined
                 : new Set(inheritedUnavailableTools),
             unavailableTools(
-                extensionTools,
-                turnPolicy?.enabledTools,
-                turnPolicy?.permissionRules ?? this.options.permissionRules,
+                offerableTools(extensionTools),
+                turnPolicy?.toolLoading,
+                sessionPermissionRules,
             ),
         ) ?? new Set<string>();
         const trustNotices = this.options.trustNotices;
@@ -1280,35 +1292,40 @@ export class AgentRegistry {
         if (adapter === undefined) {
             throw new Error("Active resident agent has no model adapter");
         }
-        const loadAgents = async (): Promise<readonly AgentDefinition[]> => {
-            const catalog = await loadAgentCatalog({
-                repoRoot: store.header.cwd,
-                permissionModes: [
-                    ...BUILT_IN_PERMISSION_MODE_NAMES,
-                    ...Object.keys(this.options.permissionModes ?? {}),
-                ],
-                interactive: false,
-                registered: this.options.registeredAgents,
-            });
-            return catalog.agents.map((item) => item.definition)
-                .filter((definition) => definition.nudges === undefined && definition.hidden !== true);
-        };
+        const loadAgents = (): Promise<readonly AgentDefinition[]> =>
+            subagentDefinitions(this, store.header.cwd);
         agent.setContextInventorySource(async () => {
             const selected = entry.selectedAgent;
-            let customAgents;
+            let agents: readonly AgentDefinition[] | undefined;
             if (agentAllowsTool(selected, "subagent")) {
                 try {
-                    customAgents = [...(await loadAgents())]
-                        .sort((left, right) => left.name.localeCompare(right.name))
-                        .map((definition) => ({
-                            name: definition.name,
-                            ...(definition.description === undefined ? {} : { description: definition.description }),
-                        }));
+                    agents = await loadAgents();
                 } catch {
-                    customAgents = undefined;
+                    agents = undefined;
                 }
             }
+            const customAgents = agents === undefined ? undefined : [...agents]
+                .sort((left, right) => left.name.localeCompare(right.name))
+                .map((definition) => ({
+                    name: definition.name,
+                    ...(definition.description === undefined ? {} : { description: definition.description }),
+                }));
+            const tools = startupProfile === "prompt_only" ? undefined : toolInventory({
+                extensionTools,
+                agents: agents ?? [],
+                conditions: {
+                    enabledEffects: new Set(enabledToolEffects),
+                    userCanAnswer,
+                    invocation: sessionIsSubagent(store.header) ? "subagent" : "top_level",
+                    agentName: selected?.name,
+                    agentTools: agentToolList(selected),
+                    unavailable: unavailableForSession,
+                    ...(sessionPermissionRules === undefined ? {} : { permissionRules: sessionPermissionRules }),
+                    ...(turnPolicy?.toolLoading === undefined ? {} : { toolLoading: turnPolicy.toolLoading }),
+                },
+            });
             return {
+                ...(tools === undefined ? {} : { tools }),
                 extensionTools: extensionTools
                     .filter((tool) => agentAllowsTool(selected, tool.definition.name) && toolOpenToAgent(tool, selected?.name) && !unavailableForSession.has(tool.definition.name))
                     .map((tool) => ({
@@ -1378,9 +1395,9 @@ export class AgentRegistry {
                     ?? registry.options.readConfiguredTurnPolicy?.()
                         .promptContributionOrder;
             },
-            get enabledTools() {
+            get toolLoading() {
                 return registry.options.readConfiguredTurnPolicy?.()
-                    .enabledTools;
+                    .toolLoading;
             },
             extensionTools,
             ...(startupProfile !== "default"
@@ -1604,8 +1621,8 @@ export class AgentRegistry {
                 unavailableTools: [...unavailableForSession],
                 toolEnv: entry.identity?.env ?? {},
                 instructionRoot,
-                enabledToolEffects: this.toolEffectsFor(kind),
-                enableUserInteraction: kind === "interactive",
+                enabledToolEffects,
+                enableUserInteraction: userCanAnswer,
                 offerTools: startupProfile !== "prompt_only",
                 loadOptionalContext: startupProfile === "default",
         };

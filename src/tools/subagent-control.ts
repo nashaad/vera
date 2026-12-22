@@ -25,6 +25,7 @@ function positiveInteger(value: unknown): number | undefined | null {
 }
 
 export const listSubagentsTool: RegisteredTool = {
+    group: "subagents",
     parallel: true,
     effectType: "list_subagents",
     permissionOperation: "agent.roster",
@@ -55,6 +56,7 @@ export const listSubagentsTool: RegisteredTool = {
 };
 
 export const readSubagentTool: RegisteredTool = {
+    group: "subagents",
     parallel: true,
     effectType: "read_subagent",
     permissionOperation: "agent.roster",
@@ -115,6 +117,7 @@ export const readSubagentTool: RegisteredTool = {
 };
 
 export const interruptSubagentTool: RegisteredTool = {
+    group: "subagents",
     parallel: true,
     effectType: "interrupt_subagent",
     permissionOperation: "agent.close",
@@ -137,6 +140,7 @@ export const interruptSubagentTool: RegisteredTool = {
 };
 
 export const answerSubagentTool: RegisteredTool = {
+    group: "subagents",
     parallel: true,
     effectType: "answer_subagent",
     permissionOperation: "agent.message",
@@ -170,6 +174,7 @@ export const answerSubagentTool: RegisteredTool = {
 };
 
 export const askParentTool: RegisteredTool = {
+    group: "subagents",
     parallel: false,
     effectType: "ask_parent",
     permissionOperation: "agent.message",

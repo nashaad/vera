@@ -18,6 +18,7 @@ interface MatchResult {
 }
 
 export const editTool: RegisteredTool = {
+    group: "files_shell",
     placement: "vm",
     permissionInputs: [{ field: "path", kind: "path", verb: "write" }],
     definition: {

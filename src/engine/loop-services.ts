@@ -17,6 +17,7 @@ import type {
 } from "../tools/types.ts";
 import type { ManagedProcessRegistry } from "../tools/process-runtime.ts";
 import type { CheckSkillFile } from "../tools/runtime.ts";
+import type { ToolLoadingEntries } from "../tools/tool-loading.ts";
 import type { EngineEventBus, PoolAdmissionVerdict } from "./events.ts";
 import type { ToolHooks } from "./hooks.ts";
 import type { DeliveryDiscardReason } from "./host-protocol.ts";
@@ -62,7 +63,7 @@ export interface LoopPolicy {
     readonly reviewerFallbackLevels?: readonly ModelReasoningEffort[];
     readonly reviewers?: Readonly<Record<string, ToolReviewerSettings>>;
     readonly disabledPromptContributions?: readonly string[];
-    readonly enabledTools?: readonly string[];
+    readonly toolLoading?: ToolLoadingEntries;
     readonly promptContributionOrder?: readonly string[];
     readonly subagentPolicy?: SubagentPoolPolicy;
 }

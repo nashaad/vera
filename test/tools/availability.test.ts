@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import type { PermissionRule } from "../../src/engine/permissions.ts";
 import type { ToolCallContent } from "../../src/model/types.ts";
 import { unavailableTools, wholeToolDenial } from "../../src/tools/availability.ts";
+import type { ToolLoadingEntries } from "../../src/tools/tool-loading.ts";
 import { executeToolHandler, toolDefinitionsForCapabilities } from "../../src/tools/execute.ts";
 import { workerToolDefinition } from "../../src/host/worker/handle.ts";
 import { ToolRuntime } from "../../src/tools/runtime.ts";
@@ -32,6 +33,10 @@ function tool(name: string, enabledByDefault?: boolean): RegisteredTool {
     };
 }
 
+function toolEntries(tools: Record<string, "always" | "off">): ToolLoadingEntries {
+    return { groups: {}, tools };
+}
+
 function rule(when: PermissionRule["when"], then: PermissionRule["then"] = "deny"): PermissionRule {
     return { name: "test", when, then };
 }
@@ -51,12 +56,12 @@ test("@core a whole-tool deny removes the tool from the session offer", () => {
     expect(offered).not.toContain("note_patch");
 });
 
-test("@core a tool that ships off waits for enabled_tools", () => {
+test("@core a tool that ships off waits for an always entry", () => {
     const extensionTools = [tool("note_create", false), tool("note_find", false), tool("read_file")];
 
     expect([...unavailableTools(extensionTools, undefined, undefined)])
         .toEqual(["note_create", "note_find"]);
-    expect([...unavailableTools(extensionTools, ["note_create"], undefined)])
+    expect([...unavailableTools(extensionTools, toolEntries({ note_create: "always" }), undefined)])
         .toEqual(["note_find"]);
 });
 
@@ -65,9 +70,9 @@ test("@core the Notes tools offer note_read by default and keep the other three 
 
     expect([...unavailableTools(notesTools, undefined, undefined)])
         .toEqual(["note_find", "note_create", "note_patch"]);
-    expect([...unavailableTools(notesTools, ["note_create"], undefined)])
+    expect([...unavailableTools(notesTools, toolEntries({ note_create: "always" }), undefined)])
         .toEqual(["note_find", "note_patch"]);
-    expect(unavailableTools(notesTools, ["note_read"], undefined).has("note_read")).toBe(false);
+    expect(unavailableTools(notesTools, toolEntries({ note_read: "always" }), undefined).has("note_read")).toBe(false);
 });
 
 test("@core only a deny with no call condition removes a tool", () => {

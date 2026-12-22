@@ -26,6 +26,7 @@ import "./composer.css";
 import "./slash.css";
 import "./cards.css";
 import "./settings.css";
+import "./tools.css";
 import "./models.css";
 import "./models-browser.css";
 import "./session-tools.css";

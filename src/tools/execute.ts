@@ -25,6 +25,7 @@ import type {
     ToolOutput,
 } from "./types.ts";
 import { toolOpenToAgent } from "./agent-scope.ts";
+import { sessionOffReason, toolRequirementsMet, type ToolOfferConditions } from "./availability.ts";
 import { asyncSubagentTool } from "./async-subagent.ts";
 import { messageSubagentTool } from "./message-subagent.ts";
 import { closeSubagentTool } from "./close-subagent.ts";
@@ -185,28 +186,29 @@ export function toolDefinitionsForCapabilities(
     extensionTools: readonly RegisteredTool[] = [],
     invocation: ToolRuntime["invocation"] = "top_level",
     agentName?: string,
-    allowedTools?: readonly string[],
+    agentTools?: readonly string[],
     unavailable?: ReadonlySet<string>,
 ): readonly ModelTool[] {
-    const enabled = new Set(enabledEffects);
+    const conditions: ToolOfferConditions = {
+        enabledEffects: new Set(enabledEffects),
+        userCanAnswer: enableUserInteraction,
+        invocation,
+        agentName,
+        agentTools,
+        unavailable,
+    };
     return [...registeredTools, ...extensionTools]
-        .filter((tool) =>
-            unavailable?.has(tool.definition.name) !== true
-            && (tool.effectType === undefined || enabled.has(tool.effectType))
-            && (
-                tool.requiresUserInteraction !== true
-                || enableUserInteraction
-            )
-            && (tool.invocation !== "top_level" || invocation === "top_level")
-            && toolOpenToAgent(tool, agentName)
-            && toolRequirementsMet(tool, allowedTools)
-        )
+        .filter((tool) => sessionOffReason(tool, conditions) === undefined)
         .map((tool) => tool.definition);
 }
 
-function toolRequirementsMet(tool: RegisteredTool, allowedTools?: readonly string[]): boolean {
-    if (tool.requiresTools === undefined || allowedTools === undefined) return true;
-    return tool.requiresTools.some((name) => allowedTools.includes(name));
+export function builtInTools(): readonly RegisteredTool[] {
+    return registeredTools;
+}
+
+/** Every tool a session could offer: the built-in tools, then the extension tools. */
+export function offerableTools(extensionTools: readonly RegisteredTool[]): readonly RegisteredTool[] {
+    return [...registeredTools, ...extensionTools];
 }
 
 export function toolMayRunInParallel(

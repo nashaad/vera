@@ -10,6 +10,7 @@ import type { ToolRuntime } from "./runtime.ts";
 import type { RegisteredTool, ToolOutput } from "./types.ts";
 
 export const bashTool: RegisteredTool = {
+    group: "files_shell",
     placement: "vm",
     definition: {
         name: "bash",

@@ -27,7 +27,6 @@ import {
 } from "../model/types.ts";
 import { ProviderFailureError } from "../model/provider-failure.ts";
 import {
-    agentAllowsTool,
     type AgentSnapshot,
 } from "../agents/snapshot.ts";
 import type { ProviderFailure } from "../model/provider-failure.ts";
@@ -70,10 +69,11 @@ import {
     toolDefinitionsForCapabilities,
     toolMayRunInParallel,
     withIgnoredArgumentsNote,
+    offerableTools,
 } from "../tools/execute.ts";
 import { initBashParser } from "../tools/bash-parser.ts";
 import { ToolRuntime } from "../tools/runtime.ts";
-import { mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
+import { agentToolList, inAgentToolList, mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
 import { newStashingToolRuntime } from "./preimage.ts";
 import { resolveFileToolPermissionContext } from "../tools/files.ts";
@@ -799,7 +799,7 @@ export async function runHeadlessLoop(
             get disabledPromptContributions() {
                 return policy().disabledPromptContributions;
             },
-            get enabledTools() { return policy().enabledTools; },
+            get toolLoading() { return policy().toolLoading; },
             get promptContributionOrder() {
                 return policy().promptContributionOrder;
             },
@@ -996,8 +996,8 @@ export async function runHeadlessLoop(
                 ? undefined
                 : new Set(data.unavailableTools),
             unavailableTools(
-                owned.extensionTools ?? [],
-                policy().enabledTools,
+                offerableTools(owned.extensionTools ?? []),
+                policy().toolLoading,
                 policy().permissionRules,
             ),
         ) ?? new Set<string>(),
@@ -1209,7 +1209,7 @@ export async function runTurn(
         if (turn.triggeredByDelivery !== true) {
             state.contextualContributionsForTurn = undefined;
         }
-        state.toolRuntime.allowedTools = turnToolExecutionScope(selected);
+        state.toolRuntime.allowedTools = agentToolList(selected);
         state.toolRuntime.agentName = selected?.name;
         state.toolRuntime.allowedSkills = selected?.skills;
         state.toolRuntime.userInvokedSkill = turn.userInvokedSkill;
@@ -2781,7 +2781,7 @@ async function applyPreTurnHook(
         allowedTools: toolsChanged
             ? (next.tools.length === 0
                 ? []
-                : turnToolExecutionScope({ tools: next.tools }))
+                : agentToolList({ tools: next.tools }))
             : state.toolRuntime.allowedTools,
         contexts: outcome.contexts,
     };
@@ -2990,22 +2990,8 @@ interface PreparedAssistantToolCalls {
     readonly toolCalls: readonly PreparedToolCall[];
 }
 
-function turnAllowsTool(
-    selected: AgentSnapshot | undefined,
-    tool: string,
-): boolean {
-    return agentAllowsTool(selected, tool)
-        || (tool === "process" && selected?.tools?.includes("bash") === true);
-}
-
-function turnToolExecutionScope(
-    selected: { readonly tools?: readonly string[] } | undefined,
-): readonly string[] | undefined {
-    if (selected?.tools === undefined) return undefined;
-    if (!selected.tools.includes("bash") || selected.tools.includes("process")) {
-        return selected.tools;
-    }
-    return [...selected.tools, "process"];
+function turnAllowsTool(selected: AgentSnapshot | undefined, tool: string): boolean {
+    return inAgentToolList(tool, agentToolList(selected));
 }
 
 async function prepareAssistantToolCalls(

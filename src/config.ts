@@ -31,7 +31,7 @@ import {
     type ConfiguredOverrides,
     type OverrideKey,
 } from "./engine/override-keys.ts";
-import type { OverrideSettingsPatch } from "./engine/model-settings.ts";
+import type { HostOverrideSettingsPatch } from "./host/tool-settings-request.ts";
 import type { ModelFallbackPolicy } from "./engine/recovery.ts";
 import type { ToolReviewerSettings } from "./engine/reviewer.ts";
 import type { ModelReasoningEffort } from "./model/types.ts";
@@ -108,6 +108,8 @@ import {
     mergeExtensionConfigs,
 } from "./extensions/discovery.ts";
 import { selectedVeraHome, veraProfileDirectory } from "./profile-paths.ts";
+import { isToolLoadingValue, patchToolLoading, TOOL_LOADING_VALUES, type ToolLoadingValue } from "./config/tool-loading.ts";
+import type { ToolLoadingPatch } from "./host/tool-settings.ts";
 import {
     isFixedEndpointProvider,
     parseCache,
@@ -318,8 +320,10 @@ export interface VeraConfig {
     // Skill names; a trailing `*` matches a prefix, so `["*"]` turns skills off.
     readonly disabled_skills?: readonly string[];
     readonly disabled_prompt_contributions?: readonly string[];
-    // Tool names to offer; a tool that ships off waits until it is named here.
+    // Tool names to offer; a tool that ships off waits until it is named here. Replaced by `tool_loading`.
     readonly enabled_tools?: readonly string[];
+    // Only changes from defaults: a group or tool set to "always" or "off".
+    readonly tool_loading?: VeraToolLoadingConfig;
     /**
      * Which pieces of the system prompt render, and in what order. Absent
      * uses the order the build ships. Every piece must be named exactly once;
@@ -499,6 +503,8 @@ function requireWritableConfig(): void {
 
 export interface VeraConfigDefaultsPatch {
     readonly provider?: VeraProviderId;
+    /** Changes `tool_loading` entry by entry; null removes one. */
+    readonly tool_loading?: ToolLoadingPatch;
     /** Adds the id to `disabled_included_extensions`, or takes it off. */
     readonly included_extension?: {
         readonly id: string;
@@ -1068,6 +1074,7 @@ export function updateVeraConfigDefaults(
                     patch.compaction,
                 ),
             }),
+        ...(patch.tool_loading === undefined ? {} : patchToolLoading(current, patch.tool_loading)),
         ...(patch.provider !== undefined && patch.provider !== current.provider
             ? { fallback: undefined }
             : {}),
@@ -1589,6 +1596,8 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
     if (disabledPromptContributions === undefined) return undefined;
     const enabledTools = parseStringList(config.enabled_tools, "enabled_tools");
     if (enabledTools === undefined) return undefined;
+    const toolLoading = config.tool_loading === undefined ? undefined : parseToolLoading(config.tool_loading);
+    if (config.tool_loading !== undefined && toolLoading === undefined) return undefined;
     const promptContributionOrder = parseStringList(
         config.prompt_contribution_order,
         "prompt_contribution_order",
@@ -1790,6 +1799,7 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
                 disabled_prompt_contributions: disabledPromptContributions,
             }),
         ...(config.enabled_tools === undefined ? {} : { enabled_tools: enabledTools }),
+        ...(toolLoading === undefined ? {} : { tool_loading: toolLoading }),
         ...(config.prompt_contribution_order === undefined
             ? {}
             : { prompt_contribution_order: promptContributionOrder }),
@@ -1836,6 +1846,52 @@ function parseVeraConfigValue(value: unknown): VeraConfig | undefined {
             ? {}
             : { scratch_max_age_days: scratchMaxAgeDays }),
     };
+}
+
+export interface VeraToolLoadingConfig {
+    readonly groups?: Readonly<Record<string, ToolLoadingValue>>;
+    readonly tools?: Readonly<Record<string, ToolLoadingValue>>;
+}
+
+function parseToolLoading(value: unknown): VeraToolLoadingConfig | undefined {
+    if (!isPlainObject(value)) {
+        return configProblem("tool_loading", expectedValue("an object with groups and tools", value));
+    }
+    const extraKey = Object.keys(value).find((key) => key !== "groups" && key !== "tools");
+    if (extraKey !== undefined) {
+        return configProblem(`tool_loading.${extraKey}`, "expected groups or tools");
+    }
+    const groups = parseToolLoadingEntries("groups", value.groups);
+    if (groups === undefined) return undefined;
+    const tools = parseToolLoadingEntries("tools", value.tools);
+    if (tools === undefined) return undefined;
+    return {
+        ...(value.groups === undefined ? {} : { groups }),
+        ...(value.tools === undefined ? {} : { tools }),
+    };
+}
+
+function parseToolLoadingEntries(
+    field: "groups" | "tools",
+    value: unknown,
+): Record<string, ToolLoadingValue> | undefined {
+    if (value === undefined) return {};
+    if (!isPlainObject(value)) {
+        return configProblem(`tool_loading.${field}`, expectedValue("an object of names to always or off", value));
+    }
+    const entries: [string, ToolLoadingValue][] = [];
+    for (const [name, setting] of Object.entries(value)) {
+        if (name.trim().length === 0) return configProblem(`tool_loading.${field}`, "a name must not be empty");
+        if (!isToolLoadingValue(setting)) {
+            return configProblem(
+                `tool_loading.${field}.${name}`,
+                expectedValue(TOOL_LOADING_VALUES.join(" or "), setting),
+            );
+        }
+        entries.push([name, setting]);
+    }
+    // fromEntries keeps a name like "__proto__" as an ordinary entry.
+    return Object.fromEntries(entries);
 }
 
 function parseContextSizeEvents(value: unknown): readonly number[] | undefined {
@@ -3198,7 +3254,7 @@ export const OVERRIDE_CONFIG_KEYS: Readonly<
  * never rewrites the rest.
  */
 export function overridePatchDefaults(
-    patch: OverrideSettingsPatch,
+    patch: HostOverrideSettingsPatch,
 ): VeraConfigDefaultsPatch {
     const compaction: Record<string, number | null> = {};
     const toolResults: Record<string, number | string | null> = {};
@@ -3218,6 +3274,7 @@ export function overridePatchDefaults(
         }
     }
     return {
+        ...(patch.toolLoading === undefined ? {} : { tool_loading: patch.toolLoading }),
         ...(contextLimit === undefined ? {} : { context_limit: contextLimit }),
         ...(Object.keys(compaction).length === 0 ? {} : { compaction }),
         ...(Object.keys(toolResults).length === 0 ? {} : { tool_results: toolResults }),
