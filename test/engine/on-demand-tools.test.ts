@@ -22,9 +22,10 @@ import {
     type ModelMessage,
     type ModelRequest,
 } from "../../src/model/types.ts";
+import { estimateTextTokens } from "../../src/model/token-estimate.ts";
 import { SessionStore } from "../../src/store/session-store.ts";
 import { offerableTools } from "../../src/tools/execute.ts";
-import { onDemandTools } from "../../src/tools/on-demand.ts";
+import { onDemandTools, successfulLoads } from "../../src/tools/on-demand.ts";
 import { ToolRuntime } from "../../src/tools/runtime.ts";
 import type { ToolLoadingEntries } from "../../src/tools/tool-loading.ts";
 import type { RegisteredTool } from "../../src/tools/types.ts";
@@ -98,7 +99,7 @@ interface SessionOptions {
     readonly approve?: "allow_once" | "deny";
     readonly tools?: readonly RegisteredTool[];
     readonly toolResults?: RunTurnState["toolResults"];
-    readonly contextWindow?: number;
+    readonly contextWindow?: number | (() => number);
     /** A prompt sent while the first request streams, so it joins at the next step. */
     readonly arrives?: string;
 }
@@ -135,7 +136,11 @@ async function session(script: readonly AssistantMessage[], options: SessionOpti
         onDemandTools: onDemandTools(offerableTools(options.tools ?? tools), options.toolLoading),
         ...(options.toolResults === undefined ? {} : { toolResults: options.toolResults }),
         ...(options.contextWindow === undefined ? {} : {
-            readModelSettings: () => ({ provider: "faux", model: "test", contextWindow: options.contextWindow! }),
+            readModelSettings: () => ({
+                provider: "faux",
+                model: "test",
+                contextWindow: typeof options.contextWindow === "function" ? options.contextWindow() : options.contextWindow!,
+            }),
         }),
         ...(options.rules === undefined ? {} : { permissionRules: options.rules }),
         ...(options.unavailable === undefined ? {} : { unavailableTools: options.unavailable }),
@@ -225,7 +230,7 @@ test("@core the tool list and system prompt stay the same across a load, a call 
         "",
         "- arc: find, create, update and comment on the user's saved tasks, and manage the task queue",
         "",
-        "When a request may need one of these, load the group without asking the user. Check this list before you say you cannot do something. A loaded group stays loaded for the rest of the session.",
+        "When a request may need one of these, load the group without asking the user. Check this list before you say you cannot do something. A loaded group stays loaded for the rest of the session. A large group returns a list of its tools instead. Load one of them by giving its name as `tool`.",
     ].join("\n"));
 });
 
@@ -373,6 +378,7 @@ async function reopened(run: Session): Promise<{ state: RunTurnState; store: Ses
 test("@core after compaction a resumed session gets the loaded definitions once, at the end", async () => {
     const run = await session([load, done], { toolLoading: arcOnDemand });
     await run.prompt("go");
+    await compact(run);
     const { state, store } = await reopened(run);
     const before = [...store.messages()];
 
@@ -403,8 +409,9 @@ test("@core a rewind past the load drops the loaded group", async () => {
     const channel = createInProcessChannel();
 
     await rewindConversationBefore({ messages: state.messages, store }, createProtocolEncoder(channel.engine), second);
+    await compact(run);
 
-    expect(await restoreContextAfterCompaction(state)).toBe(false);
+    expect(await restoreContextAfterCompaction((await reopened(run)).state)).toBe(false);
 });
 
 async function secondPrompt(store: SessionStore): Promise<string> {
@@ -445,31 +452,49 @@ test("@core a subagent follows the same rules with its own tools", async () => {
     expect(ran).toEqual([{ name: "arc_create", input: { title: "child" } }]);
 });
 
-const mcpTools: readonly RegisteredTool[] = Array.from({ length: 200 }, (_, index) => ({
-    extensionId: "vera.mcp",
-    permissionOperation: "mcp.big",
-    definition: {
-        name: `big_tool_${index}`,
-        description: "d".repeat(900),
-        inputSchema: { type: "object", properties: {} },
-    },
-    async execute() {
-        return { kind: "output" as const, output: "ran", isError: false };
-    },
-}));
+function mcpTools(count: number, descriptionLength: number): readonly RegisteredTool[] {
+    return Array.from({ length: count }, (_, index) => ({
+        extensionId: "vera.mcp",
+        permissionOperation: "mcp.big",
+        definition: {
+            name: `big_tool_${index}`,
+            description: "d".repeat(descriptionLength),
+            inputSchema: { type: "object", properties: {} },
+        },
+        async execute() {
+            ran.push({ name: `big_tool_${index}`, input: {} });
+            return { kind: "output" as const, output: "ran", isError: false };
+        },
+    }));
+}
+
+const bigOnDemand: ToolLoadingEntries = { groups: { "mcp:big": "on_demand" }, tools: {} };
+const LIST_START = "big is too large to load whole. These are its tools. Load the ones you need with load_tools, giving the group and the tool's name.\n";
+
+function loadBig(id: string, tool?: string): AssistantMessage {
+    return calls(id, "load_tools", { group: "big", ...(tool === undefined ? {} : { tool }) });
+}
+
+function loadEach(...names: string[]): AssistantMessage {
+    return reply(...names.flatMap((name) => loadBig(`load-${name}`, name).content));
+}
+
+function notLoaded(name: string): string {
+    return `${name} was not loaded: the tools loaded in this session have reached their size limit. You can still run a tool with call_tool. If its arguments are wrong, the reply gives the tool's definition.`;
+}
 
 test("@core a large load is kept whole in a small window and never trimmed from history", async () => {
     const small = calls("small", "arc_list", {});
     const run = await session([
-        calls("load-big", "load_tools", { group: "big" }),
+        loadBig("load-big"),
         small,
         done,
         { ...small, content: [{ type: "tool_call", id: "small-2", name: "arc_list", input: {} }] },
         done,
         done,
     ], {
-        toolLoading: { groups: { "mcp:big": "on_demand" }, tools: {} },
-        tools: [...mcpTools, ...tools],
+        toolLoading: bigOnDemand,
+        tools: [...mcpTools(12, 900), ...tools],
         toolResults: { ceilingBytes: 4_096, totalBudgetBytes: 4_096, stubAfterTurns: 1 },
         contextWindow: 16_000,
     });
@@ -478,8 +503,9 @@ test("@core a large load is kept whole in a small window and never trimmed from 
     await run.prompt("and again");
 
     const loaded = results(run.state.messages)[0]!;
-    expect(loaded.text.split("\n")).toHaveLength(201);
-    expect(loaded.text).toContain('"name":"big_tool_199"');
+    expect(loaded.text).toStartWith("Loaded big.");
+    expect(loaded.text.length).toBeGreaterThan(8_000);
+    expect(loaded.text).toContain('"name":"big_tool_11"');
     const stored = run.state.messages.find((message) => message.role === "tool_result");
     expect(stored).not.toHaveProperty("toolResultSource");
     for (const [index, request] of run.requests.slice(1).entries()) {
@@ -487,6 +513,227 @@ test("@core a large load is kept whole in a small window and never trimmed from 
         expect(JSON.stringify(request.messages.slice(0, before.length))).toBe(JSON.stringify(before));
     }
     expect(JSON.stringify(run.requests.at(-1)!.messages)).toContain(JSON.stringify(loaded.text));
+});
+
+test.each([[60, 2_000], [200, 5_000]])(
+    "@core %i tools of %i characters load as a list that fits a small window",
+    async (count, length) => {
+        const run = await session([loadBig("1"), done], {
+            toolLoading: bigOnDemand,
+            tools: mcpTools(count, length),
+            contextWindow: 32_000,
+        });
+        await run.prompt("go");
+
+        const [listed] = results(run.state.messages);
+        expect(listed!.isError).toBe(false);
+        expect(listed!.text).toStartWith(LIST_START);
+        expect(estimateTextTokens(listed!.text)).toBeLessThanOrEqual(4_000);
+        expect(listed!.text.split("\n")).toHaveLength(count + 1);
+        expect(listed!.text).toContain(`- big_tool_${count - 1}`);
+        expect(run.requests).toHaveLength(2);
+        expect(estimateTextTokens(JSON.stringify(run.requests[1]))).toBeLessThan(32_000);
+        expect(run.state.messages.at(-1)).toMatchObject({ stopReason: "stop" });
+    },
+);
+
+test("@core one tool of a large group can be loaded and called", async () => {
+    const run = await session(
+        [loadBig("1"), loadBig("2", "big_tool_7"), callTool("3", "big_tool_7"), done],
+        { toolLoading: bigOnDemand, tools: mcpTools(60, 2_000), contextWindow: 32_000 },
+    );
+    await run.prompt("go");
+
+    const [, loaded] = results(run.state.messages);
+    expect(loaded!.text).toStartWith("Loaded big_tool_7. Run these tools with call_tool:\n{\"name\":\"big_tool_7\"");
+    expect(loaded!.text.split("\n")).toHaveLength(2);
+    expect(ran.map((call) => call.name)).toEqual(["big_tool_7"]);
+});
+
+test("loading a tool the group does not have says so", async () => {
+    const run = await session([loadBig("1", "nope"), done], { toolLoading: bigOnDemand, tools: mcpTools(2, 10) });
+    await run.prompt("go");
+
+    expect(results(run.state.messages)[0]).toEqual({
+        name: "load_tools",
+        isError: true,
+        text: "There is no tool called nope in big.",
+    });
+});
+
+// Each tool is about 2,000 tokens and a 32,000 window allows 8,000, so three fit.
+const roomForThree = { toolLoading: bigOnDemand, tools: mcpTools(6, 8_000), contextWindow: 32_000 };
+
+test("@core loads made in one reply share the room left", async () => {
+    const run = await session(
+        [loadEach("big_tool_0", "big_tool_1", "big_tool_2", "big_tool_3", "big_tool_4"), done],
+        roomForThree,
+    );
+    await run.prompt("go");
+
+    const found = results(run.state.messages);
+    expect(found.map((result) => result.isError)).toEqual([false, false, false, true, true]);
+    expect(found[3]!.text).toBe(notLoaded("big_tool_3"));
+});
+
+test("@core a resumed session still counts what was loaded, repeats included", async () => {
+    const run = await session(
+        [loadBig("1", "big_tool_0"), loadBig("2", "big_tool_0"), loadBig("3", "big_tool_1"), done],
+        roomForThree,
+    );
+    await run.prompt("go");
+
+    const store = await SessionStore.open(run.path);
+    const messages = [...store.messages()];
+    const again = await session([loadBig("4", "big_tool_2"), done], roomForThree);
+    Object.assign(again.state, { store, messages });
+    await again.prompt("more");
+
+    expect(results(again.state.messages).at(-1)!.text).toBe(notLoaded("big_tool_2"));
+});
+
+/** Replaces all but the last `kept` entries with a summary. */
+async function compact(run: Session, kept = 1): Promise<void> {
+    const { store } = await reopened(run);
+    const [boundary, retained] = store.activeEntries().slice(-kept - 1);
+    await store.appendCompaction({
+        boundaryMessageId: boundary!.id,
+        firstRetainedMessageId: retained!.id,
+        projection: [reply({ type: "text", text: "summary" })],
+        measured: { inputTokens: 20, estimated: true },
+    });
+}
+
+/** Compacts, then restores context as a compaction does. */
+async function compactAndRestore(run: Session, contextWindow: number, kept = 1): Promise<string | undefined> {
+    await compact(run, kept);
+    const { state } = await reopened(run);
+    if (!await restoreContextAfterCompaction(state, contextWindow)) return undefined;
+    return (state.messages.at(-1)!.content[0] as { text: string }).text;
+}
+
+function definedNames(text: string): readonly string[] {
+    return text.split("\n").slice(1).map((line) => (JSON.parse(line) as { name: string }).name);
+}
+
+test("@core after compaction the newest loads that fit are restored, each tool once", async () => {
+    const run = await session(
+        [
+            loadEach("big_tool_0", "big_tool_1", "big_tool_2"),
+            loadBig("again", "big_tool_1"),
+            loadBig("list"),
+            done,
+        ],
+        { toolLoading: bigOnDemand, tools: mcpTools(60, 8_000) },
+    );
+    await run.prompt("go");
+
+    // 20,000 tokens of window leaves room for two tools of about 2,000.
+    const restored = await compactAndRestore(run, 20_000);
+
+    expect(definedNames(restored!)).toEqual(["big_tool_1", "big_tool_2"]);
+    expect(estimateTextTokens(restored!)).toBeLessThanOrEqual(5_000);
+});
+
+test("@core after compaction only definitions the context lost are restored", async () => {
+    const script = [loadBig("1", "big_tool_0"), loadBig("2", "big_tool_1"), done];
+    const run = await session(script, roomForThree);
+    await run.prompt("go");
+
+    // The last three entries are the second load and the reply.
+    expect(definedNames((await compactAndRestore(run, 32_000, 3))!)).toEqual(["big_tool_0"]);
+    // Now only the message just added survives, so the second load is the one missing.
+    expect(definedNames((await compactAndRestore(run, 32_000))!)).toEqual(["big_tool_1"]);
+});
+
+test("nothing is restored when every load survived", async () => {
+    const run = await session([loadBig("1", "big_tool_0"), done], roomForThree);
+    await run.prompt("go");
+
+    expect(await compactAndRestore(run, 32_000, 3)).toBeUndefined();
+});
+
+test("@core a rewind past a load frees its room", async () => {
+    const run = await session(
+        [
+            loadEach("big_tool_0", "big_tool_1"),
+            done,
+            loadBig("third", "big_tool_2"),
+            done,
+            loadEach("big_tool_3", "big_tool_4"),
+            done,
+        ],
+        roomForThree,
+    );
+    await run.prompt("first");
+    await run.prompt("second");
+    const channel = createInProcessChannel();
+    const second = await secondPrompt(run.store);
+    await rewindConversationBefore(
+        { messages: run.state.messages, store: run.store },
+        createProtocolEncoder(channel.engine),
+        second,
+    );
+    await run.prompt("instead");
+
+    expect(results(run.state.messages).map((result) => result.isError)).toEqual([false, false, false, true]);
+});
+
+test("@core a `tool` that is not a name is refused, and an empty one is not given", async () => {
+    const asked = (id: string, tool: unknown) => calls(id, "load_tools", { group: "big", tool });
+    const run = await session(
+        [asked("1", 5), asked("2", { a: 1 }), asked("3", null), asked("4", ""), done],
+        { toolLoading: bigOnDemand, tools: mcpTools(2, 10) },
+    );
+    await run.prompt("go");
+
+    const found = results(run.state.messages);
+    expect(found.slice(0, 2).map((result) => [result.isError, result.text])).toEqual([
+        [true, "There is no tool called 5 in big."],
+        [true, "There is no tool called {\"a\":1} in big."],
+    ]);
+    for (const loaded of found.slice(2)) expect(loaded.text).toStartWith("Loaded big. ");
+    const { state } = await reopened(run);
+    expect(await successfulLoads(state.messages)).toEqual([{ group: "big" }, { group: "big" }]);
+});
+
+test("nothing is restored when no load fits", async () => {
+    const run = await session([loadBig("1", "big_tool_0"), done], { toolLoading: bigOnDemand, tools: mcpTools(2, 8_000) });
+    await run.prompt("go");
+
+    expect(await compactAndRestore(run, 4_000)).toBeUndefined();
+});
+
+test("@core a smaller window after a model switch limits later loads and keeps the requests' tools", async () => {
+    let window = 200_000;
+    const run = await session(
+        [loadBig("1"), done, loadBig("2", "big_tool_0"), loadBig("3"), done],
+        { toolLoading: bigOnDemand, tools: mcpTools(3, 8_000), contextWindow: () => window },
+    );
+    await run.prompt("go");
+    window = 16_000;
+    await run.prompt("switched");
+
+    const found = results(run.state.messages);
+    expect(found[0]!.text).toStartWith("Loaded big.");
+    expect(found.slice(1).map((result) => result.text)).toEqual([notLoaded("big_tool_0"), notLoaded("big")]);
+    expect(new Set(run.requests.map(prefix)).size).toBe(1);
+});
+
+test("@core a history from before single loads restores its whole group", async () => {
+    const run = await session([done], { toolLoading: arcOnDemand });
+    await run.prompt("go");
+    await run.store.appendMessage(load);
+    await run.store.appendMessage({
+        role: "tool_result",
+        toolCallId: "load-1",
+        toolName: "load_tools",
+        content: [{ type: "text", text: "Loaded arc. Run these tools with call_tool:\n{}" }],
+        isError: false,
+    });
+    await run.store.appendMessage(done);
+
+    expect(definedNames((await compactAndRestore(run, 200_000))!)).toEqual(["arc_create", "arc_list"]);
 });
 
 test("@core trimming the active turn and the byte budget both pass over a load", () => {

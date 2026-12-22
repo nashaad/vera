@@ -89,9 +89,19 @@ of those tools. A call to an on-demand tool with missing or wrongly typed
 arguments does not run and returns the tool's definition. Permissions,
 approvals, deny rules, hooks and the transcript see the tool that runs, not
 `call_tool`. Loading needs no approval and grants none.
-The tool list does not change during the session. After a compaction, the
-definitions of the loaded groups are given to the model again. A tool that an
-agent definition names in `tools` is listed in full.
+The tool list does not change during the session. A tool that an agent
+definition names in `tools` is listed in full.
+
+What `load_tools` returns is limited so that it cannot fill the context. One
+session can hold about 24,000 tokens of loaded definitions, or a quarter of the
+model's context window when that is smaller. A group larger than about 8,000
+tokens, or than the room left, returns a list of its tools with short
+descriptions, and the model loads single tools from it by name. When a server
+has so many tools that their names alone do not fit, the list ends with a count
+of the ones left out. When there is no
+room left, `load_tools` returns an error; `call_tool` still runs the tools. After
+a compaction, the loaded definitions are given to the model again within the same
+limit, the newest first.
 
 `enabled_tools` is replaced by `tool_loading`. An existing `enabled_tools` list
 still works: each name reads as an `always` entry for that tool, unless

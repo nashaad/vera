@@ -13,6 +13,7 @@ import {
 import type { ProjectedModelRequest } from "./model-request.ts";
 import type { PromptContribution } from "./prompt-contributions.ts";
 import { realToolCall } from "../tools/on-demand.ts";
+import { CHARACTERS_PER_TOKEN } from "../model/token-estimate.ts";
 
 export type {
     ContextPartScope,
@@ -48,8 +49,6 @@ export interface ContextCompactionMeasurement {
     readonly triggerFraction?: number;
     readonly triggerTokens?: number;
 }
-
-const CHARACTERS_PER_TOKEN = 4;
 
 const TOKENS_PER_MESSAGE = 4;
 
