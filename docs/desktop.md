@@ -353,9 +353,12 @@ A page an extension gives a pane adds a row under these, unless the page sets
 which has one sidebar row, shown when at least one page has that place. A page
 opens once per window: opening an address that is already open in either pane
 focuses its tab, including a drawing or note the page switched to after it
-opened. A page with a tab in one pane is never opened as a new tab in the other
-pane: the request focuses that tab and shows the requested address there. Several
-tabs of one page can sit in the same pane. The Library page has a heading, the sub-tabs, a "Make something
+opened. A page lives in one pane. When it has a tab there, a request for another
+address of the page opens a new tab in that pane, next to its existing tabs, and
+focuses it; the existing tabs keep the addresses they show. The exception is a
+page asking, from one of its tabs, to open another of its own addresses: its
+other tab, if it has one, switches to that address. If that pane has no
+room, the request opens no tab. The Library page has a heading, the sub-tabs, a "Make something
 new" row and a grid of cards. The sub-tabs are Recents, Starred (when a page
 supports stars) and one for each page, and the selected one is filled. The row
 has one tile for each page that offers a new item, each with its own fill, texture and shape by page order (six of each, with fills set for light and dark themes), so tiles stay distinct in any theme, such as Drawing; a

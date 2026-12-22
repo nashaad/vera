@@ -1,3 +1,12 @@
+// The page server transpiles this file alone and resolves no imports, so it stays one file.
+const UNTITLED_TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const UNTITLED_DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
+// The time comes first because a narrow tab cuts the end of its label.
+export function untitledName(now: Date): string {
+    return `Untitled · ${UNTITLED_TIME.format(now)}, ${UNTITLED_DATE.format(now)}`;
+}
+
 interface ContextItem {
     readonly label: string;
     readonly text: string;
@@ -57,7 +66,6 @@ interface BoardModule {
     mountBoard(root: HTMLElement, options: BoardOptions): () => void;
 }
 
-const NEW_TITLE = "Untitled drawing";
 const LIST_LIMIT = 200;
 const MINUTE_MS = 60_000;
 const CARD_CSS = "display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border-radius: 12px; background: var(--vera-surface-panel);";
@@ -486,11 +494,11 @@ export function madeBy(createdBy: string): string {
     return `Made by ${createdBy}`;
 }
 
-async function createDrawing(api: string): Promise<string> {
+export async function createDrawing(api: string): Promise<string> {
     const response = await fetch(`${api}boards`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: NEW_TITLE }),
+        body: JSON.stringify({ title: untitledName(new Date()) }),
     });
     if (!response.ok) {
         throw new Error(`could not create the drawing: ${response.status}`);

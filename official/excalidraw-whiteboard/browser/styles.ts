@@ -18,8 +18,7 @@ const LAYOUT_CSS = `
   background: #f4f4f4; color: #1e1e1e; cursor: pointer; white-space: nowrap;
 }
 .board-status {
-  position: absolute; left: 12px; bottom: 12px; margin: 0; z-index: 10;
-  font: 13px system-ui, sans-serif; color: #6b6b6b;
+  margin: 0; font: 13px system-ui, sans-serif; color: #6b6b6b;
 }
 [data-board-scheme="dark"] body { background: #121212; }
 [data-board-scheme="dark"] .board-notice { background: #232323; color: #e6e6e6; border-color: #3d3d3d; }

@@ -803,6 +803,12 @@ already current adds nothing. `replace: true` updates the current entry
 instead, as when the page restores where it was on start; a visit recorded
 before the desktop connects always replaces.
 
+In the desktop, a page's tab is labelled with the page's own `document.title`,
+trimmed and cut to 200 characters, and falls back to the page's label while the
+page sets none. The title Vera's page server sets before the page's code runs
+counts as none. A page needs no other call, and the same `document.title` names
+the tab when the page is opened in a browser.
+
 A change to the browser module shows when you reload the page. A change to
 the server module needs the host restarted.
 

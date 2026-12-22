@@ -9,6 +9,7 @@ import type {
 } from "../../src/sdk/page-context.ts";
 
 const CHANNEL = "vera-pane-context-v1";
+const MAX_TITLE_CHARS = 200;
 const MAX_OUTSTANDING = 8;
 const SAVE_CHANNEL = "vera-pane-save-v1";
 const SAVE_TIMEOUT_MS = 120_000;
@@ -59,6 +60,24 @@ export function setupDesktopPageContext(target: Window = window): {
         post({ channel: SAVE_CHANNEL, kind: "cancel", id: current.id });
         current.reject(error);
     };
+    // The page server sets a generic title before page code runs; only a change from it names the tab.
+    const titleDocument = target.document as Document | undefined;
+    const baselineTitle = titleDocument?.title ?? "";
+    // Unset until the desktop connects, so a document with no title of its own clears the one the last document left on the tab.
+    let sentTitle: string | undefined;
+    const currentTitle = (): string => {
+        const title = (titleDocument?.title ?? "").trim().slice(0, MAX_TITLE_CHARS);
+        return title === baselineTitle.trim() ? "" : title;
+    };
+    const sendTitle = (): void => {
+        if (token === undefined || titleDocument === undefined) return;
+        const title = currentTitle();
+        if (title === sentTitle) return;
+        sentTitle = title;
+        post({ channel: CHANNEL, kind: "title", token, title });
+    };
+    const titleObserver = titleDocument !== undefined && typeof MutationObserver === "function" ? new MutationObserver(sendTitle) : undefined;
+    titleObserver?.observe(titleDocument?.head ?? titleDocument!.documentElement, { childList: true, subtree: true, characterData: true });
     let openHandler: VeraPageOpenHandler | undefined;
     let waitingVisit: { readonly query: VeraPageOpenQuery; readonly replace: boolean } | undefined;
     // One request at most waits for a handler; a newer one replaces it.
@@ -182,6 +201,8 @@ export function setupDesktopPageContext(target: Window = window): {
                 post({ channel: CHANNEL, kind: "visit", token, ...waitingVisit });
                 waitingVisit = undefined;
             }
+            sentTitle = undefined;
+            sendTitle();
             for (const [id, pending] of pendingPages) sendPage(id, pending);
             return;
         }
@@ -394,6 +415,7 @@ export function setupDesktopPageContext(target: Window = window): {
             waitingOpen = undefined;
             waitingVisit = undefined;
             closeTabHandler = undefined;
+            titleObserver?.disconnect();
             target.removeEventListener("message", onMessage);
             target.removeEventListener("keydown", onKeyDown, true);
         },

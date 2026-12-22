@@ -281,6 +281,8 @@ The board follows Vera's light or dark theme, so a dark theme shows a dark board
 The page is labelled Whiteboard. Its home shows drawings as cards under Saved
 (starred drawings) and Recent. Each card has a star toggle and a Delete button;
 Delete removes the drawing and its history. In the desktop app the page sits in the Library, which lists drawings as cards with their previews and has a Drawing tile that starts a new one.
+A new drawing is named Untitled with the time and date it was made, and a drawing's tab shows its name.
+A drawing deleted while it is open stays open as view-only, says it was deleted, and its tab adds (deleted).
 Card data (update time, star, blank flag and SVG preview) is stored apart from the
 drawing, so listing the Library does not read any drawing. A drawing is blank when
 it has no drawable, non-deleted elements. The preview route is cached for a year

@@ -1,5 +1,5 @@
 // Library test for the desktop shell. Run with: node clients/desktop/test/library.e2e.mjs
-// Needs the built page files: bun run pack:web.
+// Needs the built page files: bun run pack:web. VERA_LIBRARY_SHOTS names a folder for its screenshots.
 // Artifacts and the Whiteboard are cards on the Library page, not sidebar rows. Opening a page twice
 // keeps one tab.
 
@@ -11,6 +11,7 @@ import { configureFauxHome } from "./faux-home.mjs";
 import { startTrial } from "./trial.mjs";
 
 const ARTIFACTS = "/x/vera.artifacts/artifacts";
+const SHOTS = process.env.VERA_LIBRARY_SHOTS;
 const provider = createServer((request, response) => {
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ data: [{ id: "crow-0" }] }));
@@ -93,7 +94,7 @@ try {
     await again.locator("[data-library-more]").click();
     await again.locator("[data-library-delete]").click();
     await page.getByText("This can't be undone.").waitFor({ timeout: 15_000 });
-    await page.screenshot({ path: "/Users/nash/Lab/library-trial-20261221/library-delete-confirm.png" });
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, "library-delete-confirm.png") });
     await page.getByRole("button", { name: "Cancel" }).click();
     check(await page.locator('[data-library-item^="excalidraw-whiteboard/"]').count() === 1, "Cancel removed the card.");
     await again.hover();
@@ -101,6 +102,17 @@ try {
     await again.locator("[data-library-delete]").click();
     await page.locator("[data-library-confirm-delete]").click();
     await page.locator('[data-library-item^="excalidraw-whiteboard/"]').waitFor({ state: "detached", timeout: 15_000 });
+    // The open drawing keeps its tab; shown again, the tab is marked deleted and the page says so.
+    const deletedTab = page.locator('[data-switcher="center"] [data-tab][data-container="page:/x/excalidraw-whiteboard/whiteboard"]').first();
+    await deletedTab.click();
+    for (let attempt = 0; attempt < 30 && !(await deletedTab.innerText()).includes("(deleted)"); attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    const deletedLabel = await deletedTab.innerText();
+    console.log("tab label after deleting its drawing:", deletedLabel);
+    check(deletedLabel.startsWith("Untitled · ") && deletedLabel.endsWith("(deleted)"), `The tab of a deleted drawing reads "${deletedLabel}".`);
+    await page.frameLocator("iframe").first().getByText("This drawing was deleted.").waitFor({ timeout: 15_000 });
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, "library-deleted-open.png") });
     await page.locator('[data-switcher="center"] [data-tab][data-container="page:/x/excalidraw-whiteboard/whiteboard"]').first().locator("xpath=..").locator(".switcher-close").click();
     await boardTabs.first().waitFor({ state: "detached", timeout: 15_000 });
     // The Drawing tile, a rectangle, back to the Library, then that drawing's card: still one Whiteboard tab.
@@ -156,6 +168,14 @@ try {
     const afterTile = await boardTabs.count();
     console.log("whiteboard tabs after the Drawing tile with a drawing open:", afterTile);
     check(afterTile === 2, "The Drawing tile did not open a new drawing next to the open one.");
+    const named = (labels) => labels.every((label) => label.startsWith("Untitled · "));
+    for (let attempt = 0; attempt < 30 && !named(await boardTabs.allInnerTexts()); attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    const labels = await boardTabs.allInnerTexts();
+    console.log("whiteboard tab labels:", labels.join(" | "));
+    check(named(labels) && labels[0] !== labels[1], "Each drawing tab is not named after its own drawing.");
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, "library-tab-names.png") });
     console.log("library e2e passed");
 } catch (error) {
     failed = true;

@@ -148,17 +148,17 @@ function focusShownTab(host: PageHost, path: string, reload = false): string | u
     return id;
 }
 
-// A page never has tabs in both panes: a request that would open it in the other pane goes to its tab there.
+// The pane that already holds one of the page's tabs, if any: a page lives in one pane.
+function paneOfPage(host: PageHost, page: ServedPage): ContentAreaId | undefined {
+    if (pageTabsIn(host, page, "center").length > 0) return "center";
+    if (pageTabsIn(host, page, "rightPane").length > 0) return "rightPane";
+    return undefined;
+}
+
+// A new tab goes next to the page's existing tabs, never into the other pane and never over a tab that shows another address.
 function openNewPageTab(host: PageHost, page: ServedPage, kind: string, path: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId): { readonly status: PageOpen; readonly tab?: string } {
-    const area = openArea(host, page, kind, preferredArea, forceArea);
+    const area = openArea(host, page, kind, preferredArea, paneOfPage(host, page) ?? forceArea);
     if (area === undefined) return { status: "full" };
-    const otherArea = area === "center" ? "rightPane" : "center";
-    const [elsewhere] = pageTabsIn(host, page, otherArea);
-    if (elsewhere !== undefined) {
-        pageTabs.show(elsewhere.id, path);
-        host.dispatch({ type: "activateTab", tab: elsewhere.id });
-        return { status: "shown", tab: elsewhere.id };
-    }
     const id = newPageTabId();
     pageTabs.show(id, path);
     host.dispatch({ type: "openTab", container: kind, tab: id, area, ...(kind === GENERIC_PAGE_KIND ? { pagePath: page.path } : {}) });

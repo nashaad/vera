@@ -6,6 +6,8 @@ The board follows Vera's light or dark theme, read from the page root's `data-co
 
 In the desktop app the whiteboard sits in the Library, which lists drawings as cards with their previews and has a Drawing tile that starts a new one.
 
+A new drawing is named `Untitled · <time>, <date>`, time first so a narrow tab still shows it. The board sets the page's document title to the drawing's name, so the desktop tab shows it, and adds ` (deleted)` once the drawing is deleted; the board then turns view-only and says the drawing was deleted. `extension/page.ts` is served transpiled but not bundled, so it imports nothing at run time.
+
 Each drawing's card data (update time, star, whether it is blank, and its SVG preview) is stored in the `board_cards` table, apart from the drawing's JSON, so the Library list and the preview route never read a drawing. A drawing is blank when it has no drawable, non-deleted elements. The preview route answers `Cache-Control: private, max-age=31536000, immutable` only when its `rev` query equals the drawing's current revision, and `Cache-Control: private, no-cache` otherwise. Opening a store adds a card to every drawing that lacks one; a drawing whose JSON cannot be read gets the empty card and still reports its own error when opened.
 
 ## Run it in Vera

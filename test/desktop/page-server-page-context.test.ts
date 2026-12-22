@@ -8,6 +8,20 @@ interface Posted {
     readonly origin: string;
 }
 
+interface FakeDocument { title: string; head: object; documentElement: object }
+
+function titledFrame(baseline: string) {
+    const made = frame();
+    const document: FakeDocument = { title: baseline, head: {}, documentElement: {} };
+    let notify: () => void = () => {};
+    const previous = globalThis.MutationObserver;
+    globalThis.MutationObserver = class { constructor(callback: () => void) { notify = callback; } observe() {} disconnect() {} } as unknown as typeof MutationObserver;
+    (made.target as unknown as { document: FakeDocument }).document = document;
+    const context = setupDesktopPageContext(made.target);
+    globalThis.MutationObserver = previous;
+    return { ...made, context, retitle: (title: string) => { document.title = title; notify(); } };
+}
+
 function frame() {
     const posts: Posted[] = [];
     const listeners = new Set<(event: MessageEvent) => void>();
@@ -264,6 +278,32 @@ describe("page server page context", () => {
         context.desktop.recordVisit({ bad: 1 } as unknown as Record<string, string>);
         expect(posts.filter((post) => post.data.kind === "visit").slice(1).map((post) => [post.data.query, post.data.replace]))
             .toEqual([[{ folder: "f1" }, false], [{}, false], [{ note: "n3" }, true]]);
+        context.dispose();
+    });
+
+    test("@core the newest title is sent when the desktop connects, then each change", () => {
+        const { posts, send, context, retitle } = titledFrame("Vera");
+        retitle("First");
+        retitle("  Second  ");
+        expect(posts.filter((post) => post.data.kind === "title")).toEqual([]);
+        send("hello", { token: "t1" });
+        const titles = () => posts.filter((post) => post.data.kind === "title").map((post) => post.data);
+        expect(titles()).toEqual([{ channel: "vera-pane-context-v1", kind: "title", token: "t1", title: "Second" }]);
+        retitle("Third");
+        retitle("Third");
+        retitle("");
+        retitle("x".repeat(300));
+        expect(titles().slice(1).map((data) => data.title)).toEqual(["Third", "", "x".repeat(200)]);
+        context.dispose();
+    });
+
+    test("@core the title the page server set counts as no title, and a new document clears the last one", () => {
+        const { posts, send, context, retitle } = titledFrame("Vera");
+        send("hello", { token: "t1" });
+        expect(posts.filter((post) => post.data.kind === "title").map((post) => post.data.title)).toEqual([""]);
+        retitle("Plan");
+        retitle("Vera");
+        expect(posts.filter((post) => post.data.kind === "title").map((post) => post.data.title)).toEqual(["", "Plan", ""]);
         context.dispose();
     });
 

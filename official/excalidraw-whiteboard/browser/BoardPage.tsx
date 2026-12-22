@@ -14,6 +14,7 @@ import type { ShownConflict } from "./conflictText";
 
 const SYNC_DELAY_MS = 150;
 const IMAGE_NOTE_MS = 3000;
+const UNTITLED_DRAWING = "Untitled drawing";
 const UI_OPTIONS = { tools: { image: false } };
 
 export type BoardHandle = {
@@ -35,6 +36,8 @@ export function BoardPage({ api, onReady }: Props) {
   const [conflicts, setConflicts] = useState<ShownConflict[]>([]);
   const [saved, setSaved] = useState(true);
   const [gone, setGone] = useState(false);
+  const [title, setTitle] = useState<string | null>(null);
+  useDocumentTitle(title, gone);
   const syncRef = useRef<BoardSync | null>(null);
   const scheduleRef = useRef<(() => void) | null>(null);
   const theme = useBoardTheme();
@@ -65,6 +68,7 @@ export function BoardPage({ api, onReady }: Props) {
       if (disposed) {
         return;
       }
+      setTitle(board.title.trim() === "" ? UNTITLED_DRAWING : board.title);
       const session = new BoardSession({ rev: board.rev, elements: board.elements });
       const sync = new BoardSync(session, api, host, board.conflicts);
       syncRef.current = sync;
@@ -126,12 +130,26 @@ export function BoardPage({ api, onReady }: Props) {
             </button>
           </div>
         ))}
+        {imageRefused ? <p className="board-status">Images are not supported yet.</p> : null}
+        {gone ? <p className="board-status" role="status">This drawing was deleted.</p> : null}
+        {saved || gone ? null : <p className="board-status board-status-retry">Not saved, retrying</p>}
       </div>
-      {imageRefused ? <p className="board-status">Images are not supported yet.</p> : null}
-      {gone ? <p className="board-status" role="status">This drawing was deleted.</p> : null}
-      {saved || gone ? null : <p className="board-status board-status-retry">Not saved, retrying</p>}
     </div>
   );
+}
+
+// Restores the previous title on unmount, so a page that replaces this one keeps its own name.
+function useDocumentTitle(title: string | null, deleted: boolean): void {
+  useEffect(() => {
+    if (title === null) {
+      return;
+    }
+    const previous = document.title;
+    document.title = deleted ? `${title} (deleted)` : title;
+    return () => {
+      document.title = previous;
+    };
+  }, [title, deleted]);
 }
 
 // The store keeps no image files yet, so pasted and dropped images are stopped
