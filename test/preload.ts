@@ -1,28 +1,14 @@
 import "./pin-home.ts";
 
 import { afterAll } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { HOST_PROTOCOL_VERSION } from "../src/host/protocol.ts";
 import { VERA_HOME_ENV, veraHomeDirectory } from "../src/profile-paths.ts";
-import {
-    packedReleaseRoot,
-    releaseManifestPath,
-} from "../src/release/layout.ts";
-import {
-    RELEASE_ARTIFACT_NAMES,
-    RELEASE_LAYOUT_VERSION,
-    VERA_PRODUCT_VERSION,
-    parseReleaseManifest,
-    serializeReleaseManifest,
-} from "../src/release/manifest.ts";
-import {
-    releaseSourceEntries,
-    writeExternalWrappers,
-} from "../src/release/wrappers.ts";
+import { packedReleaseRoot } from "../src/release/layout.ts";
+import { releaseSourceEntries } from "../src/release/wrappers.ts";
 import { TEST_TEMP_BASE, TEST_TEMP_ROOT, TEST_USER_HOME, TEST_VERA_HOME } from "./pin-home.ts";
+import { ensureTestReleaseStub } from "./support/release-stub.ts";
 import { sweepStaleTestRoots } from "./support/temp-root.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -54,29 +40,9 @@ if (!packedReleaseRoot().includes(".vera-test-user")) {
 
 mkdirSync(TEST_USER_HOME, { recursive: true, mode: 0o700 });
 
-try {
-    parseReleaseManifest(readFileSync(releaseManifestPath(), "utf8"));
-} catch {
-    const releaseRoot = packedReleaseRoot();
-    mkdirSync(releaseRoot, { recursive: true });
-    writeFileSync(
-        releaseManifestPath(),
-        serializeReleaseManifest({
-            layout_version: RELEASE_LAYOUT_VERSION,
-            product_version: VERA_PRODUCT_VERSION,
-            source_revision: "test",
-            build_id: "vera-test",
-            protocol_version: HOST_PROTOCOL_VERSION,
-            platform: process.platform,
-            arch: process.arch,
-            asset_digest: `sha256:${"00".repeat(32)}`,
-            built_at: "2026-08-31T00:00:00.000Z",
-            artifacts: [...RELEASE_ARTIFACT_NAMES],
-        }),
-    );
-    writeExternalWrappers(
-        releaseRoot,
-        process.execPath,
-        releaseSourceEntries(REPO_ROOT),
-    );
-}
+ensureTestReleaseStub({
+    releaseRoot: packedReleaseRoot(),
+    scratchDir: TEST_USER_HOME,
+    bunPath: process.execPath,
+    sources: releaseSourceEntries(REPO_ROOT),
+});
