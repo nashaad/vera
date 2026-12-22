@@ -603,6 +603,12 @@ address field. A person can move either kind of tab between the center and right
 pane. Generic page tabs are temporary and are not restored from the saved
 layout. Open in your browser opens the page in the system browser.
 
+A page may declare `"place": "library"`. The desktop then leaves its sidebar row
+out and lists it as a card on the Library page, which has its own sidebar row.
+Any other value is rejected. Opening a page address (including its query
+string) that is already open in either pane focuses that tab instead of opening
+a second one.
+
 A page may declare `"preferred_area": "center"` or `"rightPane"`, whether or
 not it has its own pane. An invalid value is rejected. When the sidebar, a page
 link or an `openPage` request opens a page, a matching open tab is focused where
@@ -611,12 +617,19 @@ of that page kind, then the call's `preferredArea`, then the manifest's
 `preferred_area`, then the right pane. The preference is for the extension and
 page ID, not a query. If the chosen pane cannot accept a new tab, the other pane
 is tried. If neither can accept it, the request fails. Reset Layout clears the
-saved page preferences. The tile and New tab launcher still create a new tab in
-the pane where they are used.
+saved page preferences. The New tab launcher creates a new tab in the pane where it is used, except
+for the tile of a page kind: it focuses the page's open tab in either pane when there is one, and otherwise opens the page in the pane the tile is in.
+
+A page may set `"layout": "full"` to fill the whole pane instead of the centered
+column. The only accepted value is `"full"`; any other value is rejected, and
+omitting the key keeps the column. A full page has no outer padding or width
+limit and fills the height below the page server header. In the desktop, where
+the header is hidden, it fills the frame.
 
 Pages can use the shell's `--vera-*` CSS variables to follow the desktop's
 chosen or previewed theme and Appearance settings without a page API. Outside
 that desktop, the shell uses light or dark values from the system color scheme.
+A page can read the scheme in effect from its root element's `color-scheme` style (or `data-color-scheme`), and watch that element's attributes for changes.
 The variables include:
 
 - Surfaces: `--vera-surface` and its `-sidebar`, `-panel`, `-raised`, `-menu`,
@@ -631,6 +644,9 @@ The variables include:
 - Syntax: `--vera-syntax-comment`, `--vera-syntax-keyword`,
   `--vera-syntax-string`, `--vera-syntax-number`, `--vera-syntax-function`,
   `--vera-syntax-type`, `--vera-syntax-property` and `--vera-syntax-tag`.
+- Library tiles: Vera sets the colors of the Library's "Make something new"
+  tiles for each color scheme. Themes do not define them and need no entry for
+  them.
 - Values: `--vera-shadow`, `--vera-shadow-knob`, `--vera-font-ui`,
   `--vera-font-code`, `--vera-font-size` and its `-code`, `-label`, `-body`
   and `-chat` variants, `--vera-radius` and its `-sm`, `-lg` and `-xl`
@@ -786,6 +802,12 @@ takes. The query has the same limits as `openPage`. Recording the place
 already current adds nothing. `replace: true` updates the current entry
 instead, as when the page restores where it was on start; a visit recorded
 before the desktop connects always replaces.
+
+In the desktop, a page's tab is labelled with the page's own `document.title`,
+trimmed and cut to 200 characters, and falls back to the page's label while the
+page sets none. The title Vera's page server sets before the page's code runs
+counts as none. A page needs no other call, and the same `document.title` names
+the tab when the page is opened in a browser.
 
 A change to the browser module shows when you reload the page. A change to
 the server module needs the host restarted.
@@ -991,6 +1013,78 @@ return {
 A notice may also have `action: "open_browser"`. The desktop offers Open Browser
 when the Browser is available; the action opens it without enabling its tools.
 The action and a page link may appear together. Other action values are refused.
+
+## Put items in the Library
+
+A page whose manifest entry sets `"place": "library"` can list its items in the
+desktop Library. Add a `library` object to that entry:
+
+```json
+{
+    "id": "artifacts",
+    "label": "Artifacts",
+    "server": "page-server.ts",
+    "browser": "page.ts",
+    "pane": true,
+    "place": "library",
+    "library": { "items": "library-items", "new": { "label": "Drawing", "query": { "new": "1" } } }
+}
+```
+
+`library` is refused unless `place` is `library`. `items` names a route on the
+page server and follows the same rules as route names. `new` is optional: its
+`label` is 1 to 40 characters once trimmed, and its `query` holds at most 8
+string values. `delete` and `star` are optional route names with the same rules.
+Any other field is refused.
+
+The items route answers `GET api/<items>?limit=N`, where `N` is 1 to 200, with
+the newest items first:
+
+```json
+{
+    "items": [
+        {
+            "id": "s1/plan",
+            "title": "Launch plan",
+            "updatedAt": "2026-12-21T10:00:00.000Z",
+            "query": { "session": "s1", "artifact": "plan" },
+            "preview": "preview?id=s1-plan",
+            "excerpt": "Ship the library view first."
+        }
+    ],
+    "total": 1
+}
+```
+
+Each item needs an `id` of 1 to 200 characters, a `title`, an `updatedAt` time
+and a `query` of string values. `starred` is optional and must be a boolean. `preview` is optional and is a path relative to
+the page's `api/` route: it must not start with `/`, contain `..` or `://`, and
+may be at most 300 characters. The preview is an SVG file. The desktop draws
+only basic shapes from it: `svg`, `g`, `path`, `rect`, `ellipse`, `circle`,
+`line`, `polyline` and `polygon`, with their geometry and plain stroke and fill
+attributes. Text, images, styling, links, scripts and any other element or
+attribute are dropped. An SVG over 100000 characters is not drawn. `excerpt` is optional and may be at most 300
+characters. Titles are cut to 200 characters, and an empty title shows as
+`Untitled`. An item with any invalid field is dropped, and the rest of its page
+still lists.
+
+The Library asks each library page for at most 200 items. A page whose route
+throws, takes longer than one second or answers in the wrong shape is skipped,
+and the other pages still list.
+
+A page that declares `star` also serves `api/<items>?limit=N&starred=1`, which
+must answer with only its starred items. The Library sends `starred=1` when it
+lists starred items, and reads only the pages that declare `star` for that.
+Under Starred only items with `starred: true` are shown, even when a page
+returns others.
+
+A page that declares `delete` or `star` gets item actions. The Library posts
+`{ "id": "<item id>" }` to the `delete` route to remove an item, and
+`{ "id": "<item id>", "starred": true }` or `"starred": false` to the `star`
+route to star or unstar it. The route answers with a 2xx status on success.
+A route that answers with another status or throws leaves the item as it was.
+A route that takes longer than one second answers 504; the route keeps running,
+so the outcome is unknown and the item may already have changed.
 
 ## Contribute skills
 

@@ -290,7 +290,10 @@ async function main(args: Args): Promise<void> {
   const person = remoteBoardService({ url: args.url, key: args.key, as: "person", fetch: fetchFaulty });
   const agent = remoteBoardService({ url: args.url, key: args.key, as: "agent", fetch: fetchFaulty });
   const page = await openPage(person, args.board);
-  person.watch(args.board, (rev) => page.sync.announce(rev));
+  person.watch(args.board, {
+    onRevision: (rev) => page.sync.announce(rev),
+    onGone: () => undefined,
+  });
   const personLedger = newLedger(args.name);
   const agentLedger = newLedger(`${args.name}'s agent`);
   const editRandom = mulberry32(args.seed * 104729 + args.name.charCodeAt(0));

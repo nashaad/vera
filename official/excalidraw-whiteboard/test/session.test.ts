@@ -96,6 +96,7 @@ function hostFor(page: Page): SyncHost {
     showSaveState: (saved) => {
       page.saved = saved;
     },
+    showGone: () => undefined,
   };
 }
 

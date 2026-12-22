@@ -33,6 +33,9 @@ export type BoardApi = {
   eventsUrl(): string;
 };
 
+// Thrown when the store no longer has the drawing, for example after it was deleted.
+export class BoardGoneError extends Error {}
+
 export function createBoardApi(prefix: string, boardId: string, author: string): BoardApi {
   const boardQuery = `id=${encodeURIComponent(boardId)}`;
 
@@ -40,7 +43,10 @@ export function createBoardApi(prefix: string, boardId: string, author: string):
     const headers = { "x-board-author": author, ...(init.headers ?? {}) };
     const response = await fetch(`${prefix}/${path}`, { ...init, headers });
     if (!response.ok) {
-      const body = (await response.json().catch(() => ({}))) as { error?: string };
+      const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
+      if (body.code === "unknown_board") {
+        throw new BoardGoneError(body.error ?? "no such drawing");
+      }
       throw new Error(`${response.status} ${body.error ?? "request failed"}`);
     }
     return (await response.json()) as T;

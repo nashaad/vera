@@ -10,6 +10,7 @@ import type { TaskPreviewTarget } from "./arc/use-task-opening.ts";
 import { previewedTaskId } from "../layout/preview.ts";
 import { useRouter } from "./router.tsx";
 import { CoveragePage } from "./CoveragePage.tsx";
+import { LibraryPage } from "./LibraryPage.tsx";
 import { PluginsPage } from "./PluginsPage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { ExtensionPage } from "./ExtensionPage.tsx";
@@ -69,6 +70,8 @@ function OtherPage({ route, renderContent, standaloneTask, visible, tabId }: { r
             return <DevicesPage />;
         case "customize":
             return <PluginsPage />;
+        case "library":
+            return <LibraryPage />;
         case "settings":
             return <SettingsPage visible={visible} />;
         case "tour":

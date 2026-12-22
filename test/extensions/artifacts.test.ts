@@ -338,7 +338,7 @@ test("artifact_read declares extension.storage.read; the tools that write declar
 test("@core the Artifacts page has its own pane and stays a page of the page server", () => {
     const { manifest } = loadExtensionManifest(join(import.meta.dir, "../../extensions/artifacts"));
     expect(manifest.contributes.pages).toEqual([
-        { id: "artifacts", label: "Artifacts", server: "page-server.ts", browser: "page.ts", pane: true },
+        { id: "artifacts", label: "Artifacts", server: "page-server.ts", browser: "page.ts", pane: true, place: "library", library: { items: "library-items" } },
     ]);
 });
 

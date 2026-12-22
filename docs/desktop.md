@@ -156,8 +156,9 @@ window.
 - Devices lists the machines this window can reach. Today that is only this
   machine, with the connection state and host build. Picking it shows the host's
   state, its home and the newest sessions on it.
-- A page an extension gives a pane, such as Artifacts, has its own row under
-  the page rows in the sidebar, labelled with the page's label. The row focuses
+- A page an extension gives a pane has its own row under the page rows in the
+  sidebar, labelled with the page's label. Pages that set `"place": "library"`
+  (Artifacts and the Whiteboard) are on the Library page instead. The row focuses
   a matching open tab, or opens a new tab using the page placement rules under
   Browser. A new Artifacts page lists the artifacts of every session in the
   home, newest first, in a group for each session, 50 at a time with Show more
@@ -349,7 +350,40 @@ window.
 
 The sidebar's top rows are the page rows: New Chat, Search, Work and Plugins.
 New Chat is always there; the others show when their part of the window is shown.
-A page an extension gives a pane adds a row under these. The Arc row follows
+A page an extension gives a pane adds a row under these, unless the page sets
+`"place": "library"`; those pages are listed as cards on the Library page,
+which has one sidebar row, shown when at least one page has that place. A page
+opens once per window: opening an address that is already open in either pane
+focuses its tab, including a drawing or note the page switched to after it
+opened. A page lives in one pane. When it has a tab there, a request for another
+address of the page opens a new tab in that pane, next to its existing tabs, and
+focuses it; the existing tabs keep the addresses they show. The exception is a
+page asking, from one of its tabs, to open another of its own addresses: its
+other tab, if it has one, switches to that address. If that pane has no
+room, the request opens no tab. The Library page has a heading, the sub-tabs, a "Make something
+new" row and a grid of cards. The sub-tabs are Recents, Starred (when a page
+supports stars) and one for each page, and the selected one is filled. The row
+has one tile for each page that offers a new item, each with its own fill, texture and shape by page order (six of each, with fills set for light and dark themes), so tiles stay distinct in any theme, such as Drawing; a
+tile opens that page with a new item, and the row shows only that page's tile on
+a page's own sub-tab. Each card shows a preview of the item, its title and
+"Edited <age>" (the date after a week). The preview sits on a framed card as a
+page: the item's drawn shapes, its title and first lines of text, or the page's icon
+when it has none. A drawing with no shapes shows the page's icon on a page in that page's tile fill and pattern. A card opens the
+item in its page, in that page's usual pane. The Library reads 48 items and
+Show more adds 48 at a time, up to the newest 96. Hover or focus a card for a
+star button and a menu with Delete; Delete asks you to confirm and, if it fails,
+shows a short error on the card. A page that does not list its items shows one
+card that opens the page. A sub-tab with no items says so, and a page that
+could not be read gets a Retry line. The sidebar row shows while at least one
+page has that place. The Library opens over the main area without a tab: the
+tab strip stays with no tab marked active, and the sidebar row is marked
+active. The main area's title is empty and its new-tab (+) button is hidden while the Library shows, and both come back when it is left; the new-tab shortcut and command still work. Picking a tab, opening a page or chat in the main area, or going to
+another page hides it, and Back closes it and returns to the previous page and
+its tab. A page that opens in the right pane leaves the Library showing. The
+command palette's Go to Library opens it
+too; with no page placed there it says "No pages are in the Library yet."
+
+The Arc row follows
 when Arc is shown, with the saved task filters under it. Select Arc to open its
 page, which holds Home, Tasks, Projects, Queue and Todos as tabs. From
 another page it goes back to the Arc tab used last. The window tab is named for the tab shown: Arc on
@@ -635,7 +669,8 @@ web address. Focus the field to see recent pages, use the arrow keys to select o
 and Enter to open it, or Escape to close the list. Other text filters without
 opening a web search. Recent pages stay in the desktop home between launches.
 A tile is disabled while its kind cannot take another tab. Picking a tile, or a
-kind in the launcher, always opens a new tab of that kind and shows it. `+`
+kind in the launcher, opens a new tab of that kind and shows it. The tile of a page
+kind focuses the page's tab instead when the page is already open in either pane, and otherwise opens it in the pane the tile is in. `+`
 opens the launcher, which has a filter field and a row for each kind with its
 shortcut. If the typed text is a web
 address, such as `example.com/docs`, `localhost:3000` or one that starts with
@@ -1235,7 +1270,7 @@ with the new choice.
 
 ### Add a right pane to context
 
-Choose `Add to context` in the right pane header to add the active tab to the
+Choose `Add to context` in the header of the center or right pane to add the active tab to the
 main conversation's composer, or to New Chat when no main conversation is open.
 Your draft stays in place and nothing is sent until you send it. The button is
 shown only when a visible view in the active tab can provide context, and is

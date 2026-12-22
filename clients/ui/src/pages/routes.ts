@@ -1,6 +1,6 @@
 import { folderName } from "../protocol/sessionGroups.ts";
 
-export type PageKind = "home" | "search" | "work" | "customize" | "settings" | "devices" | "tour" | "coverage" | "arcHome" | "arcTasks" | "arcTodos" | "arcProjects";
+export type PageKind = "home" | "search" | "work" | "customize" | "library" | "settings" | "devices" | "tour" | "coverage" | "arcHome" | "arcTasks" | "arcTodos" | "arcProjects";
 
 export interface PageRoute {
     readonly kind: Exclude<PageKind, "home" | "arcHome" | "arcTasks" | "arcProjects">;
@@ -135,6 +135,7 @@ export const PAGE_TITLES: Readonly<Record<PageKind, string>> = {
     search: "Search",
     work: "Work",
     customize: "Plugins",
+    library: "Library",
     settings: "Settings",
     devices: "Devices",
     tour: "Tour",

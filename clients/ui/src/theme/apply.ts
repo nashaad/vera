@@ -1,5 +1,6 @@
 import { BUILTIN_COLOR_SCHEME, BUILTIN_THEMES } from "./builtin.ts";
 import { importedFileById, importedSchemeById } from "./imported-registry.ts";
+import libraryTilePalette from "./library-tile-palette.json";
 import sessionTagPalette from "./session-tag-palette.json";
 import {
     COLOR_TOKENS,
@@ -31,6 +32,9 @@ function colorScheme(choice: ThemeChoice): "dark" | "light" {
     return importedSchemeById(choice) ?? BUILTIN_COLOR_SCHEME[DEFAULT_THEME];
 }
 
+const TILE_FILL = "library-tile";
+const TILE_INK = "library-tile-ink";
+
 // Returns the choice that was applied, which is the default when the one asked for is not loaded.
 export function applyTheme(
     choice: ThemeChoice,
@@ -54,6 +58,9 @@ export function applyTheme(
     for (const [color, value] of Object.entries(sessionTagPalette.dots[scheme])) {
         root.style.setProperty(`--session-tag-${color}`, value);
     }
+    // Themes do not carry the Library tile colors; each color scheme has one palette.
+    libraryTilePalette[scheme].fill.forEach((color, slot) => root.style.setProperty(`--vera-${TILE_FILL}-${slot}`, color));
+    libraryTilePalette[scheme].ink.forEach((color, slot) => root.style.setProperty(`--vera-${TILE_INK}-${slot}`, color));
     root.setAttribute("data-theme", applied);
     root.setAttribute("data-color-scheme", colorScheme(applied));
     root.style.setProperty("color-scheme", scheme);

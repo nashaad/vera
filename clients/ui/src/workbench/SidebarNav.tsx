@@ -4,6 +4,7 @@ import type { SavedFilter } from "../../../../packages/arc/src/types.ts";
 
 import { NAVIGATION_COMMANDS } from "../commands/navigation-commands.ts";
 import { BellIcon, BlocksIcon, ChevronRightIcon, ComposeIcon, ListIcon, PageIcon, SearchIcon, type IconProps } from "../components/Icons.tsx";
+import { libraryPages } from "../pagepane/library.ts";
 import { extensionPages } from "../pagepane/kinds.ts";
 import type { ServedPage } from "../protocol/bridge.ts";
 import { openPageWithRoom, pageTabFor } from "../pagepane/open.ts";
@@ -53,6 +54,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
     const flags = useDesktopFlags();
     const waiting = waitingCount(connection.sessionRows ?? []);
     // A saved search row is its own active row, so the Arc row steps aside while that row shows.
+    const hasLibrary = libraryPages(pageServer?.pages ?? []).length > 0;
     const arcActive = (isArcListRoute(route) || route.kind === "arcTask")
         && !(route.kind === "arcTasks" && route.savedFilterId !== undefined && !layout.arcGroupCollapsed);
     const [pendingFilterFocus, setPendingFilterFocus] = useState<PendingFilterFocus | null>(null);
@@ -103,7 +105,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                     ) : null}
                 </button>
             ))}
-            {extensionPages(pageServer?.pages ?? []).filter((page) => page.path !== DISCOVER_PAGE_PATH || flags.discover === "on").map((page) => {
+            {extensionPages(pageServer?.pages ?? []).filter((page) => page.place !== "library").filter((page) => page.path !== DISCOVER_PAGE_PATH || flags.discover === "on").map((page) => {
                 const active = route.kind === "extension" && route.path === page.path;
                 return (
                     <button
@@ -121,6 +123,14 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                     </button>
                 );
             })}
+            {hasLibrary ? (
+                <button type="button" className="nav-row" data-page="library"
+                    data-active={route.kind === "library"} aria-current={route.kind === "library" ? "page" : undefined}
+                    onClick={() => run(NAVIGATION_COMMANDS.library)}>
+                    <PageIcon className="nav-icon" />
+                    <span className="nav-title">Library</span>
+                </button>
+            ) : null}
             {visible.arc ? <div className="nav-group" role="group" aria-label="Arc">
                 <div className="arc-nav-head">
                     <button type="button" className="nav-row" data-page="arc"

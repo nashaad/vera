@@ -7,7 +7,8 @@ import { typedAddress } from "../browser/url.ts";
 import type { ContentAreaId } from "../layout/model.ts";
 import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../pages/pane-route.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
-import { GENERIC_PAGE_KIND, pageKindId } from "../pagepane/kinds.ts";
+import { GENERIC_PAGE_KIND, pageKindId, pagePathOfKind } from "../pagepane/kinds.ts";
+import { openPageTabIn, pageTabFor } from "../pagepane/open.ts";
 import { DISCOVER_PAGE_PATH } from "../../../../extensions/discover/placement.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { canOpenTab } from "../layout/resolve.ts";
@@ -34,6 +35,17 @@ export function PaneTiles({ area = "rightPane", platform: suppliedPlatform }: { 
     const pick = (item: RecentPage): void => {
         if (openPageServerAddress(workbench, pageServer, item.target, area)) return;
         if (item.kind === "browser") void openAddressInTab(dispatch, item.target, area);
+    };
+    // A page kind's tile focuses the page's open tab; other tiles open a new tab.
+    const pageOfTile = (container: string) => {
+        const path = pagePathOfKind(container);
+        return path === undefined ? undefined : (pageServer?.pages ?? []).find((page) => page.path === path);
+    };
+    const openTile = (container: string, command: string | undefined): void => {
+        const page = pageOfTile(container);
+        if (page !== undefined) openPageTabIn(workbench, page, page.path, area);
+        else if (command === undefined) dispatch({ type: "openTab", container, area });
+        else run(command, { area });
     };
     const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
         if (event.key === "Escape") {
@@ -96,14 +108,17 @@ export function PaneTiles({ area = "rightPane", platform: suppliedPlatform }: { 
                     {layout.locations.rightPane.containers.filter((container) => container.id !== GENERIC_PAGE_KIND && container.id !== ROUTE_PANE_KIND && container.id !== SETTINGS_PANE_KIND && (container.id !== pageKindId(DISCOVER_PAGE_PATH) || flags.discover === "on") && paneEntry(container.id, container).title.toLowerCase().includes(needle)).map((container) => {
                         const keys = containerShortcutKeys(container.id, platform);
                         const entry = paneEntry(container.id, container);
+                        const page = pageOfTile(container.id);
+                        const pageIsOpen = page !== undefined && pageTabFor(layout, page.path) !== undefined;
+                        const canOpen = canOpenTab(layout, container.id, area) || pageIsOpen;
                         return (
                             <button
                                 key={container.id}
                                 type="button"
                                 className="pane-tile"
                                 data-pane-tile={container.id}
-                                disabled={!canOpenTab(layout, container.id, area)}
-                                onClick={() => (entry.command === undefined ? dispatch({ type: "openTab", container: container.id, area }) : run(entry.command, { area }))}
+                                disabled={!canOpen}
+                                onClick={() => openTile(container.id, entry.command)}
                             >
                                 <ContainerIcon name={entry.icon} className="pane-tile-icon" />
                                 <span className="pane-tile-title">{entry.title}</span>

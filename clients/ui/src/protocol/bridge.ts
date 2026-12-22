@@ -347,7 +347,70 @@ export interface ServedPage {
     // True when the extension gave the page its own pane.
     readonly pane?: true;
     readonly preferredArea?: VeraPageArea;
+    // "library" lists the page on the Library page, not in the sidebar.
+    readonly place?: "library";
+    readonly library?: ServedPageLibrary;
 }
+
+export interface ServedPageLibrary {
+    // A page route that lists the page's items in the Library.
+    readonly items?: string;
+    readonly new?: ServedPageLibraryNew;
+    // A page route that deletes one item, posted `{ id }`.
+    readonly delete?: string;
+    // A page route that stars or unstars one item, posted `{ id, starred }`.
+    readonly star?: string;
+}
+
+export interface ServedPageLibraryNew {
+    readonly label: string;
+    readonly query: Readonly<Record<string, string>>;
+}
+
+export interface LibraryItemsRequest {
+    // 1 to 200.
+    readonly limit: number;
+    // `<extensionId>/<pageId>`; without it every library page is read.
+    readonly page?: string;
+    // Only starred items, read only from pages that declare `star`.
+    readonly starred?: boolean;
+}
+
+export interface LibraryItemActionRequest {
+    // `<extensionId>/<pageId>`.
+    readonly page: string;
+    readonly id: string;
+    readonly action: "delete" | "star" | "unstar";
+}
+
+export type LibraryItemActionResult = { readonly ok: true } | HostRequestFailure;
+
+export interface LibraryItem {
+    readonly extensionId: string;
+    readonly pageId: string;
+    readonly id: string;
+    readonly title: string;
+    readonly updatedAt: string;
+    // What opens the item in its page.
+    readonly query: Readonly<Record<string, string>>;
+    // Page-server path of an image, when the item has one.
+    readonly previewPath?: string;
+    readonly excerpt?: string;
+    readonly starred?: boolean;
+}
+
+export interface LibraryItemsAnswer {
+    readonly ok: true;
+    // The page server base URL, ending in a slash.
+    readonly url: string;
+    // Newest first.
+    readonly items: readonly LibraryItem[];
+    readonly total: number;
+    // Library pages whose items could not be read; they contribute no items.
+    readonly failed: readonly { readonly extensionId: string; readonly pageId: string }[];
+}
+
+export type LibraryItemsResult = LibraryItemsAnswer | HostRequestFailure;
 
 export interface ServedPagesAnswer {
     readonly ok: true;
@@ -555,6 +618,12 @@ export interface DesktopBridge {
     runStorageCleanup(area: StorageCleanupArea, maxAgeDays: number): Promise<StorageCleaned>;
     // The host's page server address and the pages it serves.
     readServedPages(): Promise<ServedPagesResult>;
+    // Items of the Library pages, read by the host from the page server.
+    readLibraryItems(request: LibraryItemsRequest): Promise<LibraryItemsResult>;
+    // Deletes, stars or unstars one Library item through its page's declared route.
+    libraryItemAction(request: LibraryItemActionRequest): Promise<LibraryItemActionResult>;
+    // The text of one item preview, from the path the item named; undefined when it cannot be read as a small SVG.
+    readLibraryPreview(previewPath: string): Promise<string | undefined>;
     verifyPageServerFrame(name: string, pagePath: string): Promise<{ readonly identity: string; readonly generation: number; readonly documentGeneration: number } | undefined>;
     beginPageServerFileSave(frameName: string, pagePath: string, name: string, bounds: { x: number; y: number; width: number; height: number }, focused: boolean): Promise<string | undefined>;
     completePageServerFileSave(ticket: string, url: string): Promise<void>;

@@ -178,6 +178,13 @@ html, body { margin: 0; background: var(--bg); color: var(--fg); font: var(--ver
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 :where(button, select, input, a):focus-visible { outline: thin solid var(--vera-focus); outline-offset: calc(var(--vera-space) / 2); }
 .page { max-width: 1120px; margin: 0 auto; padding: 20px 24px 64px; }
+.page-full {
+    max-width: none; margin: 0; padding: 0;
+    height: 100vh; height: 100dvh; display: flex; flex-direction: column;
+}
+.page.page-full { padding: 0; }
+.page-full > .page-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.page-full > .page-body > * { flex: 1 1 auto; min-height: 0; }
 .top {
     display: flex; align-items: center; gap: 10px; margin-bottom: 18px;
 }

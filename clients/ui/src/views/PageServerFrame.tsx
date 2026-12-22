@@ -11,6 +11,7 @@ import { recordRecent, RECENT_TITLE_LIMIT } from "../browser/recents.ts";
 import { usePageServerPaneContext } from "./usePageServerPaneContext.ts";
 import { usePageServerFileSave } from "./usePageServerFileSave.ts";
 import { usePageServerTheme } from "./usePageServerTheme.ts";
+import { usePublishTabTitle } from "../workbench/tab-context.tsx";
 import { listenForNotesSelection } from "./notes-return.ts";
 
 interface PageServerFrameProps {
@@ -34,6 +35,7 @@ export function PageServerFrame(props: PageServerFrameProps) {
 function RegularPageServerFrame({ pageServer, entry, title, round, path, visible, eligible, suspended = false, center = false }: PageServerFrameProps) {
     const ref = useRef<HTMLIFrameElement>(null);
     const context = usePageServerPaneContext(ref, pageServer.url, path, entry, visible, eligible, round, pageServer, center);
+    usePublishTabTitle(context.title);
     const save = usePageServerFileSave(ref, pageServer.url, path, entry, context.name, visible, round);
     const theme = usePageServerTheme(ref, pageServer.url, entry, visible, round);
     const placement = useRef(center);

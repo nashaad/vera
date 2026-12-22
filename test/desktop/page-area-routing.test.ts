@@ -183,3 +183,29 @@ test("@core a transient generic tab records its page identity without its query"
     host.dispatch({ type: "moveTabToPane", tab: id, area: "center" });
     expect(host.state().pageAreas).toEqual({ [inspector.path]: "center" });
 });
+
+test("@core a page address open in either area is focused, whatever its query order", () => {
+    const host = harness();
+    const first = openPageServerPath(host, board, `${board.path}?board=a&view=1`)!;
+    host.dispatch({ type: "openTab", container: CORE_CONTAINERS.files, area: "center" });
+    expect(openPageServerPath(host, board, `${board.path}?view=1&board=a`)).toBe(first);
+    expect(host.state().panes.center.tabs.filter((tab) => tab.container === pageKindId(board.path))).toHaveLength(1);
+    expect(host.state().panes.center.active).toBe(first);
+    const other = openPageServerPath(host, board, `${board.path}?board=b`)!;
+    expect(other).not.toBe(first);
+});
+
+test("@core page addresses compare repeated keys, an empty query and the fragment", () => {
+    const host = harness();
+    const repeated = openPageServerPath(host, board, `${board.path}?tag=a&tag=b`)!;
+    expect(openPageServerPath(host, board, `${board.path}?tag=a&tag=b`)).toBe(repeated);
+    expect(openPageServerPath(host, board, `${board.path}?tag=b&tag=a`)).not.toBe(repeated);
+    const second = harness();
+    const fragment = openPageServerPath(second, board, `${board.path}?x=1#top`)!;
+    expect(openPageServerPath(second, board, `${board.path}?x=1#top`)).toBe(fragment);
+    expect(openPageServerPath(second, board, `${board.path}?x=1#end`)).not.toBe(fragment);
+    const third = harness();
+    const bare = openPageServerPath(third, board, `${board.path}?`)!;
+    expect(openPageServerPath(third, board, `${board.path}?`)).toBe(bare);
+    expect(openPageServerPath(third, board, board.path)).toBe(bare);
+});

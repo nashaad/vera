@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { isPageRoutePath, type PageLibraryContribution } from "../extensions/contributions.ts";
 import { loadExtensionManifest, realFileWithin } from "../extensions/manifest.ts";
 import { extensionStorage } from "../extensions/storage.ts";
 import { callExtensionThroughHost, requestExtensionPageThroughHost } from "../host/extension-request-client.ts";
@@ -15,9 +16,11 @@ import type {
 } from "../sdk/pages.ts";
 import type { JsonValue } from "../sdk/hooks.ts";
 import { markdownBlocks } from "./markdown-blocks.ts";
+import { collectLibraryItems, parseLibraryLimit, type LibrarySource } from "./library-items.ts";
+import { libraryActionRoute, type LibraryActionPage } from "./library-actions.ts";
+import { isSafeMethod, isSameOrigin } from "./same-origin.ts";
 import { exactRoute, prefixRoute, type PageServerRoute } from "./routes.ts";
 
-const API_PATH_PATTERN = /^[a-z0-9][a-z0-9/_-]*$/i;
 const HOST_REQUEST_TIMEOUT_MS = 30_000;
 
 export interface ExtensionPageSummary {
@@ -27,6 +30,9 @@ export interface ExtensionPageSummary {
     readonly href: string;
     readonly pane?: true;
     readonly preferredArea?: VeraPageArea;
+    readonly place?: "library";
+    readonly layout?: "full";
+    readonly library?: PageLibraryContribution;
 }
 
 interface LoadedPage {
@@ -58,11 +64,14 @@ export async function extensionPageRoutes(
         }
     }
     const transpiler = new Bun.Transpiler({ loader: "ts" });
+    const actionRoute = libraryActionRoute((extensionId, pageId) => actionPage(pages, extensionId, pageId), log);
     return [
         exactRoute("/api/pages", () => Response.json(
             { pages: [...pages.values()].map((page) => page.summary) },
             { headers: { "cache-control": "no-store" } },
         )),
+        exactRoute("/api/library", ({ request, url }) => libraryRoute(pages, request, url, log)),
+        exactRoute("/api/library/action", ({ request, url }) => actionRoute(request, url)),
         prefixRoute("/x/", async ({ request, url }) => {
             const match = /^\/x\/([^/]+)\/([^/]+)(?:\/(.*))?$/.exec(url.pathname);
             const page = match === null
@@ -143,7 +152,7 @@ async function loadPages(
                     list: (options?: VeraEditorPageListOptions) => listEditors(pages, extensionId, options),
                 }),
                 route(path: string, handler: VeraPageRouteHandler): void {
-                    if (!API_PATH_PATTERN.test(path) || path.split("/").includes("..")) {
+                    if (!isPageRoutePath(path)) {
                         throw new Error(`Invalid page route path: ${path}`);
                     }
                     handlers.set(path, handler);
@@ -192,6 +201,9 @@ async function loadPages(
                     href: `/x/${encodeURIComponent(extensionId)}/${contribution.id}`,
                     ...(contribution.pane === true ? { pane: true as const } : {}),
                     ...(contribution.preferred_area === undefined ? {} : { preferredArea: contribution.preferred_area }),
+                    ...(contribution.place === undefined ? {} : { place: contribution.place }),
+                    ...(contribution.layout === undefined ? {} : { layout: contribution.layout }),
+                    ...(contribution.library === undefined ? {} : { library: contribution.library }),
                 },
                 ...(contribution.editor_for === undefined ? {} : { editorFor: contribution.editor_for }),
                 browserPath,
@@ -231,19 +243,70 @@ function listEditors(
     return { pages: result, nextOffset: null };
 }
 
+function libraryRoute(
+    pages: ReadonlyMap<string, LoadedPage>,
+    request: Request,
+    url: URL,
+    log: (message: string) => void,
+): Promise<Response> | Response {
+    if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+    const limit = parseLibraryLimit(url.searchParams.get("limit"));
+    if (limit === undefined) return Response.json({ error: "invalid limit" }, { status: 400 });
+    const starredOnly = url.searchParams.get("starred") === "1";
+    const sources = librarySources(pages, url.searchParams.get("page"), starredOnly);
+    if (sources === undefined) return Response.json({ error: "unknown page" }, { status: 404 });
+    return collectLibraryItems(sources, limit, log).then((answer) => Response.json(answer, {
+        headers: { "cache-control": "no-store" },
+    }));
+}
+
+// `page` is `<extensionId>/<pageId>`; without it every library page with items is read.
+// Starred reads cover only the pages that declare `star`; a named page without it is unknown.
+function librarySources(
+    pages: ReadonlyMap<string, LoadedPage>,
+    pageParam: string | null,
+    starredOnly: boolean,
+): readonly LibrarySource[] | undefined {
+    if (pageParam === null) {
+        return [...pages.values()].flatMap((page) => librarySource(page, starredOnly) ?? []);
+    }
+    const slash = pageParam.indexOf("/");
+    const page = slash < 0 ? undefined : pages.get(pageKey(pageParam.slice(0, slash), pageParam.slice(slash + 1)));
+    const source = page === undefined ? undefined : librarySource(page, starredOnly);
+    return source === undefined ? undefined : [source];
+}
+
+function librarySource(page: LoadedPage, starredOnly: boolean): LibrarySource | undefined {
+    const library = page.summary.library;
+    const route = library?.items;
+    if (route === undefined) return undefined;
+    if (starredOnly && library?.star === undefined) return undefined;
+    return {
+        extensionId: page.summary.extensionId,
+        pageId: page.summary.pageId,
+        route,
+        starred: starredOnly,
+        handler: page.handlers.get(route),
+    };
+}
+
+function actionPage(
+    pages: ReadonlyMap<string, LoadedPage>,
+    extensionId: string,
+    pageId: string,
+): LibraryActionPage | undefined {
+    const page = pages.get(pageKey(extensionId, pageId));
+    if (page === undefined) return undefined;
+    return {
+        extensionId: page.summary.extensionId,
+        pageId: page.summary.pageId,
+        library: page.summary.library,
+        handlers: page.handlers,
+    };
+}
+
 function pageKey(extensionId: string, pageId: string): string {
     return `${extensionId}\u0000${pageId}`;
-}
-
-function isSafeMethod(method: string): boolean {
-    return method === "GET" || method === "HEAD";
-}
-
-// A loopback port is reachable from any tab, so writes must come from the page.
-function isSameOrigin(request: Request, url: URL): boolean {
-    const origin = request.headers.get("origin");
-    if (origin !== null) return origin === url.origin;
-    return request.headers.get("sec-fetch-site") === "same-origin";
 }
 
 function errorMessage(error: unknown): string {

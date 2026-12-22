@@ -97,8 +97,9 @@ try {
 
     const input = () => page.locator(".composer-input:visible").first();
     await input().fill("Please WRITE map");
-    await page.locator('[data-extension-page="/x/vera.artifacts/artifacts"]').click();
-    await page.locator('main[data-page="extension"] iframe.browser-frame').waitFor({ timeout: 15_000 });
+    await page.locator('button[data-page="library"]').click();
+    await page.locator('[data-library-page="/x/vera.artifacts/artifacts"]').click();
+    await page.locator('.live-content-layer [data-placement="rightPane"] iframe.browser-frame').waitFor({ timeout: 15_000 });
     await until("browser context available", async () => await add.isEnabled());
     await add.click();
     await page.locator('main[data-page="home"]').waitFor();

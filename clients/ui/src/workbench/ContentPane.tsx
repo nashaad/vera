@@ -6,6 +6,9 @@ import { showToast } from "../overlays/toasts.ts";
 import { LOCATION_SIZES, type ContentAreaId } from "../layout/model.ts";
 import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
 import { HomePage } from "../pages/HomePage.tsx";
+import { LibraryPage } from "../pages/LibraryPage.tsx";
+import { useRouter } from "../pages/router.tsx";
+import { currentRoute } from "../pages/routes.ts";
 import { ProjectFollowBar, ProjectTabButtons } from "../projects/ProjectPane.tsx";
 import { ProjectPanelMount } from "../projects/ProjectPanelMount.tsx";
 import { setProjectThreadResolved, useProjectThreadResolved } from "../projects/record.ts";
@@ -23,6 +26,7 @@ import { PaneLauncher } from "./PaneLauncher.tsx";
 import { PaneTiles } from "./PaneTiles.tsx";
 import { useTabTitle } from "./tab-context.tsx";
 import { useWindowFill } from "./WindowFillButton.tsx";
+import { newTabButtonShown } from "./state.ts";
 
 export interface ContentPaneProps {
     readonly area: ContentAreaId;
@@ -61,6 +65,8 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
     const activeThreadTitle = activeThread === undefined
         ? ""
         : publishedTitle ?? chats.get(pane.activeTab?.id ?? "")?.title ?? shortProjectSessionId(activeThread.id);
+    const { workbench } = useRouter();
+    const libraryOverCenter = area === "center" && currentRoute(workbench.router).kind === "library";
     const panelOpen = area === "rightPane" && projectView !== undefined
         && projectPanelFits(panelState, pane.activeTab?.id);
     // A view tab follows the project; a chat belongs only when the project owns its session.
@@ -103,8 +109,8 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
         aria-label={area === "center" ? "Main area" : "Right Pane"} style={size}>
         <div className="pane-top" data-content-drop-region={area}
             data-content-drop-active={contentDrop?.active ? "true" : undefined} {...contentDrop?.props}>
-            {single ? null : <ContentTabs area={area} suppressActive={panelOpen} leading={projectTabs} />}
-            {single ? null : <PaneLauncher area={area} platform={platform} />}
+            {single ? null : <ContentTabs area={area} suppressActive={panelOpen || libraryOverCenter} leading={projectTabs} />}
+            {single || !newTabButtonShown(workbench, area) ? null : <PaneLauncher area={area} platform={platform} />}
             <span className="spacer" />
             <PaneContextAction area={area} />
             {area === "rightPane" && !filled ? <HeaderToggle location="rightPane" /> : null}
@@ -113,7 +119,8 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
         <div ref={bodyRef} className="location-body" aria-owns={pane.tabs.map((tab) => contentElementId(tab.id)).join(" ") || undefined}
             data-drop={bodyDrop?.over ? "over" : bodyDrop?.active ? "available" : undefined}
             data-content-drop-region={area} {...bodyDrop?.props}>
-            {pane.tabs.length === 0 && !panelOpen
+            {libraryOverCenter ? <LibraryPage /> : null}
+            {pane.tabs.length === 0 && !panelOpen && !libraryOverCenter
                 ? area === "center" ? <HomePage platform={platform ?? window.veraDesktop?.platform ?? ""} /> : <PaneTiles area={area} platform={platform} />
                 : null}
             {panelOpen && projectView !== undefined && panelState !== undefined

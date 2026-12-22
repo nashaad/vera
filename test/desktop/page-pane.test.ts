@@ -13,7 +13,7 @@ import { pageServerLink, splitAddresses } from "../../clients/ui/src/pagepane/li
 import { noticePage, noticeTarget } from "../../clients/ui/src/pagepane/notices.ts";
 import { openPageServerAddress } from "../../clients/ui/src/browser/page-server-address.ts";
 import { extensionPages, GENERIC_PAGE_KIND, PAGE_KIND_LIMIT, PAGE_TAB_LIMIT, pageKindId, pageKinds, pagePathOfKind, sameKinds } from "../../clients/ui/src/pagepane/kinds.ts";
-import { openPageServerPath, openListedPage, openPageTab, pageTabsFull, type PageHost } from "../../clients/ui/src/pagepane/open.ts";
+import { openPageServerPath, openListedPage, openPageTab, openPageTabIn, pageTabsFull, type PageHost } from "../../clients/ui/src/pagepane/open.ts";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import { PageLinksProvider } from "../../clients/ui/src/pagepane/PageLinks.tsx";
 import type { ServedPage, ServedPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts";
@@ -185,6 +185,100 @@ test("@core a page the center shows is not opened again in the right pane", () =
         expect(host.layout.tabTotal).toBe(before);
         expect(pageTabs.get("page")).toBe(`${page.path}?note=two`);
     }
+});
+
+test("@core a page tab that moved inside its page is found by the address it shows now", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = harness();
+        const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+        expect(openPageServerPath(host, page, page.path)).toBeDefined();
+        const [tab] = tabsOf(host, kind);
+        pageTabs.visit(tab!.id, `${page.path}?id=7`);
+        const before = host.layout.tabTotal;
+        openPageServerPath(host, page, `${page.path}?id=7`);
+        expect(openListedPage(host, page, `${page.path}?id=7`)).toBe(true);
+        expect(host.layout.tabTotal).toBe(before);
+    }
+});
+
+test("@core a page tab that moved is no longer matched by the address it opened with", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = harness();
+        const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+        expect(openPageServerPath(host, page, `${page.path}?new=1`)).toBeDefined();
+        const [tab] = tabsOf(host, kind);
+        pageTabs.visit(tab!.id, `${page.path}?id=7`);
+        const before = host.layout.tabTotal;
+        openPageServerPath(host, page, `${page.path}?new=1`);
+        expect(host.layout.tabTotal).toBe(before + 1);
+        expect(pageTabs.place(tab!.id)).toBe(`${page.path}?id=7`);
+    }
+});
+
+test("@core a moved tab asked for the address it opened with from the other pane opens a new tab in its pane", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = harness();
+        const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+        host.dispatch({ type: "openTab", area: "center", container: kind, tab: "page", ...(kind === GENERIC_PAGE_KIND ? { pagePath: page.path } : {}) });
+        pageTabs.show("page", `${page.path}?new=1`);
+        pageTabs.visit("page", `${page.path}?id=7`);
+        const before = host.layout.panes.center.tabs.length;
+        openPageServerPath(host, page, `${page.path}?new=1`, "rightPane", "rightPane");
+        expect(host.layout.panes.center.tabs).toHaveLength(before + 1);
+        expect(host.layout.panes.rightPane.tabs).toHaveLength(0);
+        expect(pageTabs.place("page")).toBe(`${page.path}?id=7`);
+        expect(pageTabs.get(host.layout.panes.center.activeTab!.id)).toBe(`${page.path}?new=1`);
+    }
+});
+
+test("pageTabs.show reloads a tab that moved away from the address it is shown again with", () => {
+    pageTabs.reset();
+    pageTabs.show("tab", "/x/vera.nests/nests?new=1");
+    pageTabs.visit("tab", "/x/vera.nests/nests?id=7");
+    const reloads = pageTabs.reloadCount("tab");
+    pageTabs.show("tab", "/x/vera.nests/nests?new=1");
+    expect(pageTabs.reloadCount("tab")).toBe(reloads + 1);
+    expect(pageTabs.get("tab")).toBe("/x/vera.nests/nests?new=1");
+});
+
+test("@core a page with a tab in one pane is never opened as a new tab in the other pane", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = harness();
+        const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+        host.dispatch({ type: "openTab", area: "center", container: kind, tab: "page", ...(kind === GENERIC_PAGE_KIND ? { pagePath: page.path } : {}) });
+        pageTabs.show("page", `${page.path}?id=1`);
+        const before = host.layout.panes.center.tabs.length;
+        expect(host.layout.panes.center.tabs.some((tab) => tab.id === "page")).toBe(true);
+
+        openPageServerPath(host, page, `${page.path}?id=2`, "rightPane", "rightPane");
+        expect(host.layout.panes.center.tabs).toHaveLength(before + 1);
+        expect(host.layout.panes.rightPane.tabs).toHaveLength(0);
+        expect(pageTabs.get("page")).toBe(`${page.path}?id=1`);
+        expect(pageTabs.get(host.layout.panes.center.activeTab!.id)).toBe(`${page.path}?id=2`);
+
+        if (page !== NEST) continue;
+        expect(openPageTab(host, page, `${page.path}?id=4`, false, "rightPane")).toBe("opened");
+        expect(openPageTabIn(host, page, page.path, "rightPane")).toBe("shown");
+        expect(host.layout.panes.rightPane.tabs).toHaveLength(0);
+        expect(host.layout.panes.center.tabs).toHaveLength(before + 2);
+        expect(pageTabs.get("page")).toBe(`${page.path}?id=1`);
+    }
+});
+
+test("@core a page tab in the center keeps its address when another address of the page is requested with the right pane", () => {
+    pageTabs.reset();
+    const host = harness();
+    host.dispatch({ type: "openTab", area: "center", container: NEST_KIND, tab: "page" });
+    pageTabs.show("page", `${NEST.path}?board=1`);
+    expect(openPageServerPath(host, NEST, `${NEST.path}?board=2`, "rightPane")).not.toBe("page");
+    expect(host.layout.panes.rightPane.tabs).toHaveLength(0);
+    const shown = host.layout.panes.center.tabs.map((tab) => pageTabs.get(tab.id)).filter((path) => path !== undefined).sort();
+    expect(shown).toEqual([`${NEST.path}?board=1`, `${NEST.path}?board=2`]);
+    expect(pageTabs.get(host.layout.panes.center.activeTab!.id)).toBe(`${NEST.path}?board=2`);
 });
 
 test("a stale center page route does not hide a page request behind Browser", () => {

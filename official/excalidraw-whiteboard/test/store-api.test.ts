@@ -10,11 +10,12 @@ describe("store list and save keys", () => {
   test("list returns id, title and rev for every board", () => {
     const store = openBoardStore(scratchPath("list"));
     const first = store.create("First", "person");
+    Bun.sleepSync(3);
     const second = store.create("Second", "vera");
-    const summaries = store.list();
-    expect(summaries).toEqual([
-      { id: first, title: "First", rev: 1 },
-      { id: second, title: "Second", rev: 1 },
+    const summaries = store.list(200).boards;
+    expect(summaries.map((summary) => [summary.id, summary.title, summary.rev, summary.created_by, summary.starred])).toEqual([
+      [second, "Second", 1, "vera", 0],
+      [first, "First", 1, "person", 0],
     ]);
     store.close();
   });

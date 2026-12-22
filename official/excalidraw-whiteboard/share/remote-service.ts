@@ -1,7 +1,8 @@
 import { BoardRefusal } from "../core/types";
 import type { BoardElement } from "../core/types";
-import type { BoardService, BoardSummary, ChangesAnswer } from "../service";
-import type { Board, OpenConflict, PatchInput, SaveInput, WriteResult } from "../store";
+import type { BoardService, ChangesAnswer, WatchListener } from "../service";
+import type { Board, BoardList, OpenConflict, PatchInput, SaveInput, WriteResult } from "../store";
+import type { LibraryAnswer } from "../library";
 
 export type Actor = "person" | "agent";
 export type RemoteOptions = { url: string; key: string; as: Actor; fetch?: typeof fetch };
@@ -41,18 +42,31 @@ export function remoteBoardService(options: RemoteOptions): RemoteBoardService {
   const fetchImpl = options.fetch ?? fetch;
   const headers = { authorization: `Bearer ${options.key}` };
 
-  async function call<T>(method: string, path: string, body?: Record<string, unknown>): Promise<T> {
+  async function exchange(method: string, path: string, body?: Record<string, unknown>): Promise<Response> {
     const init: RequestInit = { method, headers: { ...headers } };
     if (body !== undefined) {
       init.headers = { ...headers, "content-type": "application/json" };
       init.body = JSON.stringify(body);
     }
-    const response = await send(fetchImpl, `${options.url}${path}`, init);
+    return send(fetchImpl, `${options.url}${path}`, init);
+  }
+
+  async function call<T>(method: string, path: string, body?: Record<string, unknown>): Promise<T> {
+    const response = await exchange(method, path, body);
     const payload = await readPayload(response);
     if (!response.ok) {
       throw refusalOrStatus(response.status, payload);
     }
     return payload as T;
+  }
+
+  async function callPicture(path: string): Promise<{ svg: string; current: boolean }> {
+    const response = await exchange("GET", path);
+    if (!response.ok) {
+      throw refusalOrStatus(response.status, await readPayload(response));
+    }
+    const current = (response.headers.get("cache-control") ?? "").includes("immutable");
+    return { svg: await response.text(), current };
   }
 
   function actorBody(extra: Record<string, unknown>): Record<string, unknown> {
@@ -68,8 +82,21 @@ export function remoteBoardService(options: RemoteOptions): RemoteBoardService {
       }
       stops.clear();
     },
-    async list() {
-      return call<BoardSummary[]>("GET", "/v1/boards");
+    async list(limit) {
+      return call<BoardList>("GET", `/v1/boards?limit=${limit}`);
+    },
+    async listStarred(limit) {
+      return call<BoardList>("GET", `/v1/boards?starred=1&limit=${limit}`);
+    },
+    async libraryItems(limit, starredOnly) {
+      const starred = starredOnly ? "&starred=1" : "";
+      return call<LibraryAnswer>("GET", `/v1/library-items?limit=${limit}${starred}`);
+    },
+    async setStarred(id, starred) {
+      await call("POST", `/v1/boards/${encodeURIComponent(id)}/star`, actorBody({ starred }));
+    },
+    async deleteBoard(id) {
+      await call("POST", `/v1/boards/${encodeURIComponent(id)}/delete`, actorBody({}));
     },
     async create(title) {
       const answer = await call<{ id: string }>("POST", "/v1/boards", actorBody({ title }));
@@ -77,6 +104,10 @@ export function remoteBoardService(options: RemoteOptions): RemoteBoardService {
     },
     async read(id) {
       return call<Board>("GET", `/v1/boards/${encodeURIComponent(id)}`);
+    },
+    async preview(id, rev) {
+      const query = rev === null ? "" : `?rev=${rev}`;
+      return callPicture(`/v1/boards/${encodeURIComponent(id)}/preview${query}`);
     },
     async patch(id, input: PatchInput) {
       const key = input.key ?? crypto.randomUUID();
@@ -102,8 +133,8 @@ export function remoteBoardService(options: RemoteOptions): RemoteBoardService {
     async resolveConflict(conflictId, choice) {
       return call<{ rev: number }>("POST", `/v1/conflicts/${conflictId}/resolve`, actorBody({ choice }));
     },
-    watch(boardId, onRevision) {
-      const stop = watchEvents(fetchImpl, options, boardId, onRevision);
+    watch(boardId, listener) {
+      const stop = watchEvents(fetchImpl, options, boardId, listener);
       stops.add(stop);
       return () => {
         stops.delete(stop);
@@ -161,19 +192,23 @@ function isTransient(error: unknown): boolean {
   return error instanceof NetworkFailure || (error instanceof HttpStatusError && error.status >= 500);
 }
 
-function watchEvents(
-  fetchImpl: typeof fetch,
-  options: RemoteOptions,
-  boardId: string,
-  onRevision: (rev: number) => void,
-): () => void {
+function watchEvents(fetchImpl: typeof fetch, options: RemoteOptions, boardId: string, listener: WatchListener): () => void {
   let stopped = false;
   let current: AbortController | undefined;
+  // A deleted board ends the stream for good, so the loop must not reconnect.
+  const relay: WatchListener = {
+    onRevision: (rev) => listener.onRevision(rev),
+    onGone: () => {
+      stopped = true;
+      current?.abort();
+      listener.onGone();
+    },
+  };
   const loop = async () => {
     while (!stopped) {
       current = new AbortController();
       try {
-        await readEventStream(fetchImpl, options, boardId, current, onRevision);
+        await readEventStream(fetchImpl, options, boardId, current, relay);
       } catch {
         // A dropped or stalled stream is opened again below.
       }
@@ -194,7 +229,7 @@ async function readEventStream(
   options: RemoteOptions,
   boardId: string,
   controller: AbortController,
-  onRevision: (rev: number) => void,
+  listener: WatchListener,
 ): Promise<void> {
   const url = `${options.url}/v1/boards/${encodeURIComponent(boardId)}/events`;
   const response = await send(fetchImpl, url, { headers: { authorization: `Bearer ${options.key}` }, signal: controller.signal });
@@ -216,7 +251,7 @@ async function readEventStream(
       buffer += decoder.decode(value, { stream: true });
       let end = buffer.indexOf("\n\n");
       while (end >= 0) {
-        deliverEvent(buffer.slice(0, end), onRevision);
+        deliverEvent(buffer.slice(0, end), listener);
         buffer = buffer.slice(end + 2);
         end = buffer.indexOf("\n\n");
       }
@@ -226,14 +261,16 @@ async function readEventStream(
   }
 }
 
-function deliverEvent(block: string, onRevision: (rev: number) => void): void {
+function deliverEvent(block: string, listener: WatchListener): void {
   for (const line of block.split("\n")) {
     if (!line.startsWith("data:")) {
       continue;
     }
-    const payload = JSON.parse(line.slice("data:".length)) as { rev?: unknown };
-    if (typeof payload.rev === "number") {
-      onRevision(payload.rev);
+    const payload = JSON.parse(line.slice("data:".length)) as { rev?: unknown; gone?: unknown };
+    if (payload.gone === true) {
+      listener.onGone();
+    } else if (typeof payload.rev === "number") {
+      listener.onRevision(payload.rev);
     }
   }
 }

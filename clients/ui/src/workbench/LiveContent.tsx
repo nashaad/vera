@@ -182,7 +182,7 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
             const tab = stored.tabs.find((candidate) => candidate.id === resolved.id);
             if (tab === undefined) continue;
             items.push({ tab, container: resolved.container, placement: area,
-                visible: resolved.id === pane.activeTab?.id && (area === "center" || (shown && rightVisible))
+                visible: resolved.id === pane.activeTab?.id && (area === "center" ? current.kind !== "library" : shown && rightVisible)
                     && !(area === "rightPane" && projectPanelOpen) });
         }
     }

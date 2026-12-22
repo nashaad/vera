@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { agentPatch, elements, launchBrowser, LIVE_DIR, openPage, startServer, waitUntil } from "./harness";
 import * as cases from "./cases";
 import * as drawn from "./cases-drawn";
+import { caseHomeCards } from "./home-cards";
 
 const RUN_ID = `run-${new Date().toISOString().replace(/[:.]/g, "-")}`;
 const LATENCY_EDITS = 20;
@@ -78,6 +79,11 @@ async function main(): Promise<void> {
         rows.push({ status: "❌", name: `${name} threw`, value: (error as Error).message.split("\n")[0] });
         await ctx.shot(`error-${name}`);
       }
+    }
+    try {
+      rows.push(...(await caseHomeCards(browser, RUN_ID)));
+    } catch (error) {
+      rows.push({ status: "❌", name: "home cards threw", value: (error as Error).message.split("\n")[0] });
     }
     rows.push(await latencyRow(server, person));
   } finally {

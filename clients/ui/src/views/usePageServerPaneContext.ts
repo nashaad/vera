@@ -47,9 +47,13 @@ function sameFrame(a: FrameIdentity | undefined, b: FrameIdentity | undefined): 
     return sameDocument(a, b) && a?.generation === b?.generation;
 }
 
+const MAX_PAGE_TITLE_CHARS = 200;
+
 export interface PageServerPaneContext {
     readonly name: string;
     readonly loaded: () => void;
+    // The title the page set for itself, or undefined when it has none.
+    readonly title: string | undefined;
 }
 
 export function usePageServerPaneContext(
@@ -84,12 +88,17 @@ export function usePageServerPaneContext(
         return path === NOTES_PAGE_PATH ? `${base}-notes-${center ? "center" : "pane"}` : base;
     });
     const [ready, setReady] = useState(false);
+    const [pageTitle, setPageTitle] = useState<string | undefined>();
     const request = useRef<(() => Promise<{ readonly kind: "text"; readonly label: string; readonly text: string } | undefined>) | undefined>(undefined);
     const loaded = useRef<() => void>(() => {});
     const currentDraftAvailable = useRef(draftAvailable);
     currentDraftAvailable.current = draftAvailable;
     const updateDraft = useRef<() => void>(() => {});
     const endFocus = useRef<() => void>(() => {});
+    // A new document (another entry or a reload) starts without a title; a hidden frame keeps its.
+    useEffect(() => {
+        setPageTitle(undefined);
+    }, [pageServerUrl, entry, round]);
     usePaneContextProvider(ready ? () => request.current?.() : undefined);
 
     useEffect(() => {
@@ -291,6 +300,12 @@ export function usePageServerPaneContext(
                     pageTabs.visit(tab, target);
                     recordPageVisit.current({ tab, path: target, title, replace });
                 });
+            } else if (message.kind === "title" && typeof message.title === "string" && message.title.length <= MAX_PAGE_TITLE_CHARS) {
+                const title = message.title.trim();
+                void verify().then((current) => {
+                    if (!valid() || token !== expectedToken || !sameDocument(expectedIdentity, current)) return;
+                    setPageTitle(title === "" ? undefined : title);
+                });
             } else if (message.kind === "draft" && scope !== undefined && typeof message.text === "string"
                 && message.text.length > 0 && message.text.length <= CONTEXT_ITEM_SIZE_LIMIT
                 && encoder.encode(message.text).length <= CONTEXT_ITEM_SIZE_LIMIT) {
@@ -398,5 +413,5 @@ export function usePageServerPaneContext(
         if (workbench.layout !== undefined && pageFocusEnded(workbench)) endFocus.current();
     }, [sidebarShown, rightPaneShown]);
 
-    return { name, loaded: () => loaded.current() };
+    return { name, loaded: () => loaded.current(), title: pageTitle };
 }

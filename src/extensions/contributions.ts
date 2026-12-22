@@ -45,6 +45,24 @@ export interface PageContribution {
     readonly pane?: true;
     readonly editor_for?: string;
     readonly preferred_area?: "center" | "rightPane";
+    // "library" lists the page on the Library page instead of the sidebar.
+    readonly place?: "library";
+    readonly layout?: "full";
+    readonly library?: PageLibraryContribution;
+}
+
+export interface PageLibraryContribution {
+    // A route the page serves; it lists the page's items in the Library.
+    readonly items?: string;
+    readonly new?: PageLibraryNewContribution;
+    // Routes the page serves for one item: delete posts `{ id }`, star posts `{ id, starred }`.
+    readonly delete?: string;
+    readonly star?: string;
+}
+
+export interface PageLibraryNewContribution {
+    readonly label: string;
+    readonly query: Readonly<Record<string, string>>;
 }
 
 export interface ExtensionContributions {
@@ -117,6 +135,13 @@ export function parseExtensionContributions(
 
 const PAGE_ID_PATTERN = EXTENSION_PAGE_ID_PATTERN;
 const MAX_PAGE_LABEL_LENGTH = 40;
+const MAX_LIBRARY_QUERY_KEYS = 8;
+const PAGE_ROUTE_PATTERN = /^[a-z0-9][a-z0-9/_-]*$/i;
+
+/** A route name a page serves under its api/ path. */
+export function isPageRoutePath(path: string): boolean {
+    return PAGE_ROUTE_PATTERN.test(path) && !path.split("/").includes("..");
+}
 
 function parsePageContributions(
     value: unknown,
@@ -139,7 +164,18 @@ function parsePageContributions(
                 "a page contribution must be an object",
             );
         }
-        const { id, label, server, browser, pane, editor_for: editorFor, preferred_area: preferredArea } = entry;
+        const {
+            id,
+            label,
+            server,
+            browser,
+            pane,
+            editor_for: editorFor,
+            preferred_area: preferredArea,
+            place,
+            layout,
+            library: libraryValue,
+        } = entry;
         if (typeof id !== "string" || !PAGE_ID_PATTERN.test(id)) {
             throw new ExtensionContributionError(
                 extensionId,
@@ -177,6 +213,13 @@ function parsePageContributions(
         if (preferredArea !== undefined && preferredArea !== "center" && preferredArea !== "rightPane") {
             throw new ExtensionContributionError(extensionId, `page "${id}" preferred_area must be center or rightPane`);
         }
+        if (place !== undefined && place !== "library") {
+            throw new ExtensionContributionError(extensionId, `page "${id}" place must be library`);
+        }
+        if (layout !== undefined && layout !== "full") {
+            throw new ExtensionContributionError(extensionId, `page "${id}" layout must be full`);
+        }
+        const library = parseLibraryContribution(libraryValue, id, place, extensionId);
         pages.push(Object.freeze({
             id,
             label: label.trim(),
@@ -185,9 +228,105 @@ function parsePageContributions(
             ...(pane === true ? { pane: true as const } : {}),
             ...(editorFor === undefined ? {} : { editor_for: editorFor }),
             ...(preferredArea === undefined ? {} : { preferred_area: preferredArea }),
+            ...(place === undefined ? {} : { place }),
+            ...(layout === undefined ? {} : { layout }),
+            ...(library === undefined ? {} : { library }),
         }));
     }
     return Object.freeze(pages);
+}
+
+function parseLibraryContribution(
+    value: unknown,
+    pageId: string,
+    place: unknown,
+    extensionId: string,
+): PageLibraryContribution | undefined {
+    if (value === undefined) {
+        return undefined;
+    }
+    const fail = (detail: string): never => {
+        throw new ExtensionContributionError(extensionId, `page "${pageId}" ${detail}`);
+    };
+    if (place !== "library") {
+        return fail("library needs place library");
+    }
+    if (!isPlainObject(value)) {
+        return fail("library must be an object");
+    }
+    rejectUnknownLibraryKeys(value, ["items", "new", "delete", "star"], `page "${pageId}" library`, extensionId);
+    const { items, new: created, delete: removed, star } = value;
+    const itemsRoute = libraryRouteField(items, "items", fail);
+    const deleteRoute = libraryRouteField(removed, "delete", fail);
+    const starRoute = libraryRouteField(star, "star", fail);
+    const newItem = created === undefined ? undefined : parseLibraryNew(created, pageId, extensionId);
+    return Object.freeze({
+        ...(itemsRoute === undefined ? {} : { items: itemsRoute }),
+        ...(newItem === undefined ? {} : { new: newItem }),
+        ...(deleteRoute === undefined ? {} : { delete: deleteRoute }),
+        ...(starRoute === undefined ? {} : { star: starRoute }),
+    });
+}
+
+function libraryRouteField(
+    value: unknown,
+    field: string,
+    fail: (detail: string) => never,
+): string | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== "string" || !isPageRoutePath(value)) {
+        return fail(`library.${field} must be a route name`);
+    }
+    return value;
+}
+
+function parseLibraryNew(
+    value: unknown,
+    pageId: string,
+    extensionId: string,
+): PageLibraryNewContribution {
+    const fail = (detail: string): never => {
+        throw new ExtensionContributionError(extensionId, `page "${pageId}" ${detail}`);
+    };
+    if (!isPlainObject(value)) {
+        return fail("library.new must be an object");
+    }
+    rejectUnknownLibraryKeys(value, ["label", "query"], `page "${pageId}" library.new`, extensionId);
+    const { label, query } = value;
+    if (
+        typeof label !== "string"
+        || label.trim().length === 0
+        || label.trim().length > MAX_PAGE_LABEL_LENGTH
+    ) {
+        return fail(`library.new needs a label of 1 to ${MAX_PAGE_LABEL_LENGTH} characters`);
+    }
+    if (query !== undefined && !isPlainObject(query)) {
+        return fail("library.new.query must be an object of string values");
+    }
+    const entries = Object.entries(query ?? {});
+    if (entries.length > MAX_LIBRARY_QUERY_KEYS) {
+        return fail(`library.new.query takes at most ${MAX_LIBRARY_QUERY_KEYS} keys`);
+    }
+    if (entries.some(([, text]) => typeof text !== "string")) {
+        return fail("library.new.query must be an object of string values");
+    }
+    return Object.freeze({
+        label: label.trim(),
+        query: Object.freeze(Object.fromEntries(entries)) as Readonly<Record<string, string>>,
+    });
+}
+
+function rejectUnknownLibraryKeys(
+    value: Record<string, unknown>,
+    allowed: readonly string[],
+    where: string,
+    extensionId: string,
+): void {
+    for (const key of Object.keys(value)) {
+        if (!allowed.includes(key)) {
+            throw new ExtensionContributionError(extensionId, `${where} has an unknown field "${key}"`);
+        }
+    }
 }
 
 function pageModulePath(

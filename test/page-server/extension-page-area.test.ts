@@ -53,3 +53,14 @@ test("@core area wire manifest validation and page list round trip", async () =>
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+test("@core a page place accepts only library and reaches the page list", () => {
+    const placed = { ...page, place: "library" as const };
+    expect(parseExtensionContributions({ pages: [placed] }, "vera.notes").pages).toEqual([placed]);
+    for (const place of ["sidebar", "", null, true]) {
+        expect(() => parseExtensionContributions({ pages: [{ ...page, place }] }, "vera.notes")).toThrow();
+    }
+    const entry = { label: "A", href: "/x/vera.notes/editor", extensionId: "vera.notes", pageId: "editor", place: "library" };
+    expect(parseExtensionPages([entry])).toEqual([{ label: "A", path: entry.href, extensionId: "vera.notes", pageId: "editor", place: "library" }]);
+    expect(parseExtensionPages([{ ...entry, place: "x" }])).toBeUndefined();
+});
