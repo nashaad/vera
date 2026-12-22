@@ -283,7 +283,7 @@ function callTool(): RegisteredTool {
             description: CALL_DESCRIPTION,
             inputSchema: {
                 type: "object",
-                properties: { name: { type: "string" }, arguments: { type: "object" } },
+                properties: { name: { type: "string" }, arguments: { type: "object", additionalProperties: true } },
                 required: ["name", "arguments"],
                 additionalProperties: false,
             },
