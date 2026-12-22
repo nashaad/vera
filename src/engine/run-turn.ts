@@ -69,6 +69,7 @@ import {
     toolDefinitionsForCapabilities,
     toolMayRunInParallel,
     withIgnoredArgumentsNote,
+    offerableTools,
 } from "../tools/execute.ts";
 import { initBashParser } from "../tools/bash-parser.ts";
 import { ToolRuntime } from "../tools/runtime.ts";
@@ -798,7 +799,7 @@ export async function runHeadlessLoop(
             get disabledPromptContributions() {
                 return policy().disabledPromptContributions;
             },
-            get enabledTools() { return policy().enabledTools; },
+            get toolLoading() { return policy().toolLoading; },
             get promptContributionOrder() {
                 return policy().promptContributionOrder;
             },
@@ -995,8 +996,8 @@ export async function runHeadlessLoop(
                 ? undefined
                 : new Set(data.unavailableTools),
             unavailableTools(
-                owned.extensionTools ?? [],
-                policy().enabledTools,
+                offerableTools(owned.extensionTools ?? []),
+                policy().toolLoading,
                 policy().permissionRules,
             ),
         ) ?? new Set<string>(),

@@ -41,6 +41,8 @@ import {
 } from "./permissions.ts";
 import { sessionAttachmentName } from "../attachments/service.ts";
 import { mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
+import { offerableTools } from "../tools/execute.ts";
+import type { ToolLoadingEntries } from "../tools/tool-loading.ts";
 import {
     createProtocolEncoder,
     isToolApprovalUiRequestUpdate,
@@ -100,7 +102,7 @@ export interface CreateSubagentEffectApplierOptions {
     readonly scratchDir?: string;
     readonly processRegistry?: ManagedProcessRegistry;
     readonly disabledPromptContributions?: readonly string[];
-    readonly enabledTools?: readonly string[];
+    readonly toolLoading?: ToolLoadingEntries;
     readonly modelFallback?: ModelFallbackPolicy;
     readonly sessionPathForId?: (sessionId: string) => string;
     readonly relayToolApproval?: ChildToolApprovalRelay;
@@ -414,7 +416,7 @@ export interface RunSubagentOptions {
     readonly scratchDir?: string;
     readonly processRegistry?: ManagedProcessRegistry;
     readonly disabledPromptContributions?: readonly string[];
-    readonly enabledTools?: readonly string[];
+    readonly toolLoading?: ToolLoadingEntries;
     readonly approvalMode: ApprovalMode;
     readonly reasoningEffort?: ModelReasoningEffort;
     readonly modelFallback?: ModelFallbackPolicy;
@@ -648,7 +650,7 @@ export function createSubagentSpawner(
         const sessionId = randomUUID();
         const {
             disabledPromptContributions,
-            enabledTools,
+            toolLoading,
             reviewer,
             reviewers,
             permissionModes,
@@ -705,7 +707,7 @@ export function createSubagentSpawner(
                 ...(disabledPromptContributions === undefined ? {} : {
                     disabledPromptContributions,
                 }),
-                ...(enabledTools === undefined ? {} : { enabledTools }),
+                ...(toolLoading === undefined ? {} : { toolLoading }),
                 ...(inheritedUnavailable === undefined ? {} : { unavailableTools: inheritedUnavailable }),
                 ...(options.readPermissionRules === undefined
                     ? {}
@@ -988,8 +990,8 @@ export async function runSubagent(
             unavailableTools: mergeUnavailableTools(
                 options.unavailableTools,
                 unavailableTools(
-                    options.extensionTools ?? [],
-                    options.enabledTools,
+                    offerableTools(options.extensionTools ?? []),
+                    options.toolLoading,
                     readPermissionRules(),
                 ),
             ) ?? new Set<string>(),

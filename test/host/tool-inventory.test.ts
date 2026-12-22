@@ -7,13 +7,8 @@ import { HOST_CAPABILITY_AGENT_CONTEXT_REPORT } from "../../src/host/capabilitie
 import { contextReport, parseContextReportRequest, type ContextReportSource } from "../../src/host/context-report.ts";
 import { PROBE_TOOLS, toolOfferSession, type ToolOfferSession } from "../support/tool-offer-session.ts";
 
-const OWNERS = new Map(PROBE_TOOLS.map((tool) => [
-    tool.definition.name,
-    tool.definition.name.startsWith("mcp_") ? "vera.mcp" : "vera.arc",
-]));
-
 test("the report's offered tools are the ones the model is sent", async () => {
-    const session = await toolOfferSession({ extensionToolOwners: OWNERS });
+    const session = await toolOfferSession();
     try {
         for (const agent of [undefined, "reader", "probe"]) {
             const sent = await session.offered(agent);
@@ -30,7 +25,7 @@ test("the report's offered tools are the ones the model is sent", async () => {
 });
 
 test("the summary totals each group and says where its tools start", async () => {
-    const session = await toolOfferSession({ extensionToolOwners: OWNERS });
+    const session = await toolOfferSession();
     try {
         await session.offered();
         const tools = await toolsOf(session);
@@ -85,7 +80,7 @@ test("the summary stays in bounds, counts the groups it leaves out, and decodes 
 });
 
 test("tools are grouped by core group, extension and MCP server, with why each is off", async () => {
-    const session = await toolOfferSession({ extensionToolOwners: OWNERS });
+    const session = await toolOfferSession();
     try {
         await session.offered();
         const byName = new Map((await toolsOf(session)).map((tool) => [tool.name, tool]));

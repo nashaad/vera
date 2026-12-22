@@ -10,7 +10,7 @@ function configPath(): string {
     return join(mkdtempSync(join(tmpdir(), "vera-enabled-tools-")), "vera.json");
 }
 
-test("@core enabled_tools parses names that switch off-by-default tools on", () => {
+test("@core enabled_tools still reads as always entries for each name", () => {
     const path = configPath();
     writeFileSync(path, JSON.stringify({
         schema_version: 1,
@@ -20,8 +20,9 @@ test("@core enabled_tools parses names that switch off-by-default tools on", () 
 
     const config = loadVeraConfig({ path });
     expect(config.enabled_tools).toEqual(["note_read", "note_patch"]);
-    expect(configuredTurnPolicy(config)).toMatchObject({
-        enabledTools: ["note_read", "note_patch"],
+    expect(configuredTurnPolicy(config).toolLoading).toEqual({
+        groups: {},
+        tools: { note_read: "always", note_patch: "always" },
     });
 });
 

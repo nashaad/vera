@@ -20,6 +20,10 @@ const OPEN: ToolOfferConditions = {
 
 const CASES: readonly [ToolOffReason, RegisteredTool, Partial<ToolOfferConditions>][] = [
     ["ships_off", probeTool("probe", { enabledByDefault: false }), { unavailable: new Set(["probe"]) }],
+    ["turned_off", probeTool("probe"), {
+        unavailable: new Set(["probe"]),
+        toolLoading: { groups: {}, tools: { probe: "off" } },
+    }],
     ["denied_by_rule", probeTool("probe"), { unavailable: new Set(["probe"]) }],
     ["denied_by_rule", probeTool("probe", { enabledByDefault: false }), {
         unavailable: new Set(["probe"]),

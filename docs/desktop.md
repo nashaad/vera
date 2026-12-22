@@ -1887,12 +1887,13 @@ tokens they take. Collapsed, the Tools heading shows that total at its right. It
 names the agent when that agent is limited to some tools, and it lists the five
 largest tool groups with their tool counts and token estimates. Smaller groups
 are counted in one row that expands to list them; while that row is closed, it
-names the smaller group with the most tools off by default or blocked by a
-permission rule. Open a group to list its tools; one group is open at a time and
+names the smaller group with the most tools off by default, turned off in
+settings or blocked by a permission rule. Open a group to list its tools; one group is open at a time and
 opening another replaces it. Groups with no tools sent are listed under Off with
 the reason. Off opens by itself when a group is off for an agent reason, such as
 an agent's tool list, and otherwise stays closed until clicked. Tools that are
-off by default or blocked by a permission rule are noted on their group. The
+off by default, turned off in settings or blocked by a permission rule are noted
+on their group. The
 tool lists are paged, and a tool that is off shows its reason instead of a token
 estimate. Custom agents shows how many custom agents the selected agent can
 delegate to; it is an unmeasured inventory. On a host that does not send tool

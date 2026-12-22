@@ -206,6 +206,11 @@ export function builtInTools(): readonly RegisteredTool[] {
     return registeredTools;
 }
 
+/** Every tool a session could offer: the built-in tools, then the extension tools. */
+export function offerableTools(extensionTools: readonly RegisteredTool[]): readonly RegisteredTool[] {
+    return [...registeredTools, ...extensionTools];
+}
+
 export function toolMayRunInParallel(
     name: string,
     extensionTools: readonly RegisteredTool[] = [],

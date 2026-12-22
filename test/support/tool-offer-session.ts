@@ -19,11 +19,11 @@ export function probeTool(name: string, extra: Partial<RegisteredTool> = {}): Re
 }
 
 export const PROBE_TOOLS: readonly RegisteredTool[] = [
-    probeTool("arc_probe"),
-    probeTool("off_probe", { enabledByDefault: false }),
-    probeTool("restricted_probe", { agents: ["probe"] }),
-    probeTool("mcp_linear_search", { permissionOperation: "mcp.linear" }),
-    probeTool("mcp_resource", { permissionOperation: "mcp.resource" }),
+    probeTool("arc_probe", { extensionId: "vera.arc" }),
+    probeTool("off_probe", { enabledByDefault: false, extensionId: "vera.arc" }),
+    probeTool("restricted_probe", { agents: ["probe"], extensionId: "vera.arc" }),
+    probeTool("mcp_linear_search", { permissionOperation: "mcp.linear", extensionId: "vera.mcp" }),
+    probeTool("mcp_resource", { permissionOperation: "mcp.resource", extensionId: "vera.mcp" }),
 ];
 
 export interface ToolOfferSession {

@@ -56,6 +56,7 @@ function agentsPhrase(agents: readonly string[]): string {
 export function reasonLabel(reason: ToolOffReason, agents: readonly string[] = []): string {
     switch (reason) {
         case "denied_by_rule": return "Blocked by a permission rule";
+        case "turned_off": return "Turned off in settings";
         case "ships_off": return "Off by default";
         case "effect_not_enabled": return "Not available in this session";
         case "no_responder": return "Nobody can answer in this session";
@@ -68,7 +69,12 @@ export function reasonLabel(reason: ToolOffReason, agents: readonly string[] = [
     }
 }
 
-const ROW_REASONS: ReadonlySet<ToolOffReason> = new Set(["ships_off", "denied_by_rule"]);
+/** The reasons a partly off group's row may name, as its note words them. */
+const ROW_REASONS: Partial<Record<ToolOffReason, string>> = {
+    denied_by_rule: "blocked by a permission rule",
+    turned_off: "turned off in settings",
+    ships_off: "off by default",
+};
 
 /** The off entry with the largest count, from those the given set allows. */
 function largestOff(group: ContextToolGroup, allowed: (reason: ToolOffReason) => boolean): ContextToolGroupOff | undefined {
@@ -85,12 +91,11 @@ function largestOff(group: ContextToolGroup, allowed: (reason: ToolOffReason) =>
  * qualify; the others show next to each tool once the group is opened.
  */
 export function partlyOffNote(group: ContextToolGroup): string | undefined {
-    const entry = largestOff(group, (reason) => ROW_REASONS.has(reason));
+    const entry = largestOff(group, (reason) => ROW_REASONS[reason] !== undefined);
     if (entry === undefined) return undefined;
     const verb = entry.count === 1 ? "is" : "are";
     const tools = entry.count === 1 ? "tool" : "tools";
-    const why = entry.reason === "ships_off" ? "off by default" : "blocked by a permission rule";
-    return `${entry.count} other ${group.name} ${tools} ${verb} ${why}`;
+    return `${entry.count} other ${group.name} ${tools} ${verb} ${ROW_REASONS[entry.reason]}`;
 }
 
 /** The note a closed smaller-groups row shows: from the group with the most partly-off tools, first on a tie. */
@@ -98,7 +103,7 @@ export function smallerGroupsNote(groups: readonly ContextToolGroup[]): string |
     let best: ContextToolGroup | undefined;
     let bestCount = 0;
     for (const group of groups) {
-        const entry = largestOff(group, (reason) => ROW_REASONS.has(reason));
+        const entry = largestOff(group, (reason) => ROW_REASONS[reason] !== undefined);
         if (entry !== undefined && entry.count > bestCount) {
             best = group;
             bestCount = entry.count;
