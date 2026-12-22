@@ -23,6 +23,7 @@ import {
 import { defaultEventLogPath, eventLogRoot } from "../engine/events.ts";
 import { createReviewLogger, defaultReviewLogPath } from "../engine/review-log.ts";
 import { workerExtensionConfigs } from "../extensions/host-set.ts";
+import { configuredMcpServerNames } from "./session-host/mcp-server-names.ts";
 import { isIncludedExtensionOn, PROJECTS_EXTENSION_ID, PROJECTS_OFF_MESSAGE } from "../extensions/included-state.ts";
 import { readPluginSnapshot, workerPluginSnapshot } from "../plugins/catalog.ts";
 import { createExtensionConfigWatch } from "./extension-config-watch.ts";
@@ -416,6 +417,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
             return currentConfig().prompt_contribution_order;
         },
         readConfiguredTurnPolicy: () => configuredTurnPolicy(currentConfig()),
+        readMcpServerNames: () => configuredMcpServerNames(currentConfig(), pluginSnapshot),
         inboxDelivery: services.inboxDelivery,
         inboxActorForSession: () => options.inboxActorForSession(),
         sessionPathForId: (agentId) =>

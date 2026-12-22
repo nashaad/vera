@@ -21,6 +21,7 @@ import { SETTINGS_SECTIONS } from "../../clients/ui/src/pages/settings/sections.
 import { SearchProvidersSection } from "../../clients/ui/src/pages/settings/SearchProvidersSection.tsx";
 import { ShowSection } from "../../clients/ui/src/pages/settings/ShowSection.tsx";
 import { SettingRow } from "../../clients/ui/src/pages/settings/SettingRow.tsx";
+import { ToolsSection } from "../../clients/ui/src/pages/settings/ToolsSection.tsx";
 import { UpdatesSection } from "../../clients/ui/src/pages/settings/UpdatesSection.tsx";
 import { WorkspacesSection } from "../../clients/ui/src/pages/settings/WorkspacesSection.tsx";
 import type { DesktopBridge } from "../../clients/ui/src/protocol/bridge.ts";
@@ -185,6 +186,7 @@ describe("settings rows and their rendering", () => {
         browser: (rowId) => withHighlight(rowId, createElement(BrowserSection)),
         notes: (rowId) => withHighlight(rowId, createElement(NotesSection)),
         agents: (rowId) => withEnvironment(highlight(rowId, createElement(AgentsSection))),
+        tools: (rowId) => withHighlight(rowId, createElement(ToolsSection)),
         approvals: (rowId) => withEnvironment(highlight(rowId, createElement(ApprovalsSection))),
         providers: (rowId) => withHighlight(rowId, createElement("div", null, createElement(ProvidersSection), providerCards())),
         models: (rowId) => withHighlight(rowId, createElement(ModelsSection, { onProviders: () => undefined })),

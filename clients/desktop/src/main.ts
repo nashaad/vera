@@ -112,6 +112,8 @@ import {
     setProviderEnabled,
     workspaceArgument,
 } from "./model-requests.ts";
+import { readToolSettings, setToolLoading } from "./tool-settings-requests.ts";
+import { isToolLoadingPatch } from "../../../src/config/tool-loading.ts";
 import { pastedImageDirectory, savePastedImage } from "./pasted-image.ts";
 import { PinStore, pinsPath } from "./pin-store.ts";
 import { SessionTagStore, sessionTagsPath } from "./session-tag-store.ts";
@@ -1230,6 +1232,14 @@ ipcMain.handle(CHANNELS.contextLimitSet, (event, tokens: unknown, workspace: unk
     const valid = tokens === null || (typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens > 0);
     if (!fromWindow(event) || !valid) return { ok: false, reason: "That is not a context limit." };
     return setContextLimit(hostSocketPath, tokens as number | null, workspaceArgument(workspace), sessionIdArgument(sessionId));
+});
+ipcMain.handle(CHANNELS.toolSettingsRead, (event) => {
+    if (!fromWindow(event)) throw new Error("That window cannot read tool settings.");
+    return readToolSettings(hostSocketPath);
+});
+ipcMain.handle(CHANNELS.toolLoadingSet, (event, patch: unknown) => {
+    if (!fromWindow(event) || !isToolLoadingPatch(patch)) throw new Error("That is not a tool setting.");
+    return setToolLoading(hostSocketPath, patch);
 });
 ipcMain.handle(CHANNELS.assignmentsRead, (event) =>
     fromWindow(event) ? assignments.read() : { ok: false, reason: "That window cannot read assignments." });

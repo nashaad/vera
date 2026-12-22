@@ -1,3 +1,4 @@
+import type { HostOverrideSettingsPatch } from "../tool-settings-request.ts";
 import { DEFAULT_COORDINATOR_CONTEXT_LIMIT, isVeraProviderId } from "../../config.ts";
 import { modelSelectionCleared, type HostModelCatalogSettings } from "../model-catalog-settings.ts";
 import type { PoolAdmissionVerdict } from "../../engine/events.ts";
@@ -18,10 +19,9 @@ import { delegationAllows, reviewerDefaultOf, effortLevelsUnknown, settingsForCl
 import { samePair, type AgentRegistryOptions, type RegisteredAgentEntry } from "./support.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
 import { OVERRIDE_KEYS, type ConfiguredOverrides, type OverrideKey } from "../../engine/override-rows.ts";
-import type { OverrideSettingsPatch } from "../../engine/model-settings.ts";
 
 /** A patch that returns every lever to its shipped default. */
-function clearedOverrides(): OverrideSettingsPatch {
+function clearedOverrides(): HostOverrideSettingsPatch {
     const cleared: Record<OverrideKey, null> = {} as Record<OverrideKey, null>;
     for (const key of OVERRIDE_KEYS) {
         cleared[key] = null;
@@ -358,7 +358,7 @@ export async function readHostModelSettingsForSession(
 
 export async function updateHostOverrides(
     reg: AgentRegistry,
-    patch: OverrideSettingsPatch | null,
+    patch: HostOverrideSettingsPatch | null,
     workspace?: string,
     sessionId?: string,
 ): Promise<ModelTurnSettings | undefined> {
