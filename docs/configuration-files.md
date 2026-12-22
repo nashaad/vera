@@ -76,6 +76,7 @@ this switches one on:
 ```
 
 A tool's own entry wins over its group's, and a permission deny always wins.
+Desktop Settings > Tools writes the same key.
 An MCP server's group key is `mcp:<server>`, for example `"mcp:linear": "off"`.
 `enabled_tools` is replaced by this setting; a list already in the file still
 works. The Notes tool `note_read` is on by default. To turn `note_read` off,

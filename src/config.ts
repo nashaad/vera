@@ -31,7 +31,7 @@ import {
     type ConfiguredOverrides,
     type OverrideKey,
 } from "./engine/override-keys.ts";
-import type { OverrideSettingsPatch } from "./engine/model-settings.ts";
+import type { HostOverrideSettingsPatch } from "./host/tool-settings-request.ts";
 import type { ModelFallbackPolicy } from "./engine/recovery.ts";
 import type { ToolReviewerSettings } from "./engine/reviewer.ts";
 import type { ModelReasoningEffort } from "./model/types.ts";
@@ -108,7 +108,8 @@ import {
     mergeExtensionConfigs,
 } from "./extensions/discovery.ts";
 import { selectedVeraHome, veraProfileDirectory } from "./profile-paths.ts";
-import { isToolLoadingValue, TOOL_LOADING_VALUES, type ToolLoadingValue } from "./config/tool-loading.ts";
+import { isToolLoadingValue, patchToolLoading, TOOL_LOADING_VALUES, type ToolLoadingValue } from "./config/tool-loading.ts";
+import type { ToolLoadingPatch } from "./host/tool-settings.ts";
 import {
     isFixedEndpointProvider,
     parseCache,
@@ -502,6 +503,8 @@ function requireWritableConfig(): void {
 
 export interface VeraConfigDefaultsPatch {
     readonly provider?: VeraProviderId;
+    /** Changes `tool_loading` entry by entry; null removes one. */
+    readonly tool_loading?: ToolLoadingPatch;
     /** Adds the id to `disabled_included_extensions`, or takes it off. */
     readonly included_extension?: {
         readonly id: string;
@@ -1071,6 +1074,7 @@ export function updateVeraConfigDefaults(
                     patch.compaction,
                 ),
             }),
+        ...(patch.tool_loading === undefined ? {} : patchToolLoading(current, patch.tool_loading)),
         ...(patch.provider !== undefined && patch.provider !== current.provider
             ? { fallback: undefined }
             : {}),
@@ -1875,7 +1879,7 @@ function parseToolLoadingEntries(
     if (!isPlainObject(value)) {
         return configProblem(`tool_loading.${field}`, expectedValue("an object of names to always or off", value));
     }
-    const entries: Record<string, ToolLoadingValue> = {};
+    const entries: [string, ToolLoadingValue][] = [];
     for (const [name, setting] of Object.entries(value)) {
         if (name.trim().length === 0) return configProblem(`tool_loading.${field}`, "a name must not be empty");
         if (!isToolLoadingValue(setting)) {
@@ -1884,9 +1888,10 @@ function parseToolLoadingEntries(
                 expectedValue(TOOL_LOADING_VALUES.join(" or "), setting),
             );
         }
-        entries[name] = setting;
+        entries.push([name, setting]);
     }
-    return entries;
+    // fromEntries keeps a name like "__proto__" as an ordinary entry.
+    return Object.fromEntries(entries);
 }
 
 function parseContextSizeEvents(value: unknown): readonly number[] | undefined {
@@ -3249,7 +3254,7 @@ export const OVERRIDE_CONFIG_KEYS: Readonly<
  * never rewrites the rest.
  */
 export function overridePatchDefaults(
-    patch: OverrideSettingsPatch,
+    patch: HostOverrideSettingsPatch,
 ): VeraConfigDefaultsPatch {
     const compaction: Record<string, number | null> = {};
     const toolResults: Record<string, number | string | null> = {};
@@ -3269,6 +3274,7 @@ export function overridePatchDefaults(
         }
     }
     return {
+        ...(patch.toolLoading === undefined ? {} : { tool_loading: patch.toolLoading }),
         ...(contextLimit === undefined ? {} : { context_limit: contextLimit }),
         ...(Object.keys(compaction).length === 0 ? {} : { compaction }),
         ...(Object.keys(toolResults).length === 0 ? {} : { tool_results: toolResults }),

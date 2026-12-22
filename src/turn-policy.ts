@@ -49,8 +49,10 @@ export function configuredTurnPolicy(
  */
 export function configuredToolLoading(config: VeraConfig): ToolLoadingEntries | undefined {
     if (config.enabled_tools === undefined && config.tool_loading === undefined) return undefined;
-    const tools: Record<string, ToolLoadingValue> = {};
-    for (const name of config.enabled_tools ?? []) tools[name] = "always";
-    Object.assign(tools, config.tool_loading?.tools ?? {});
+    // fromEntries, not assignment, so a name like "__proto__" stays an ordinary entry. Later entries win.
+    const tools = Object.fromEntries<ToolLoadingValue>([
+        ...(config.enabled_tools ?? []).map((name) => [name, "always"] as const),
+        ...Object.entries(config.tool_loading?.tools ?? {}),
+    ]);
     return { groups: { ...(config.tool_loading?.groups ?? {}) }, tools };
 }

@@ -1,3 +1,4 @@
+import type { HostOverrideSettingsPatch } from "./tool-settings-request.ts";
 import { ToolHooks } from "../engine/hooks.ts";
 import { offerableTools } from "../tools/execute.ts";
 import { clearCutHaltWhenIdle } from "./cut-release.ts";
@@ -15,7 +16,7 @@ import { BUILT_IN_PERMISSION_MODE_NAMES, type ApprovalMode } from "../engine/per
 import { ProviderUnavailableError, UserFacingError } from "../user-facing-error.ts";
 import { applyCreateModelRequest } from "./agent-registry/create-model.ts";
 import { chatFolderPath } from "../store/chat-folder.ts";
-import { isModelReasoningEffort, startingReasoningEffort, type ModelSettingsPatch, type ModelTurnSettings, type OverrideSettingsPatch } from "../engine/model-settings.ts";
+import { isModelReasoningEffort, startingReasoningEffort, type ModelSettingsPatch, type ModelTurnSettings } from "../engine/model-settings.ts";
 import type { EffectiveCatalogOptions } from "../model/catalog.ts";
 import { runHeadlessLoop } from "../engine/run-turn.ts";
 import { sessionScratchDir } from "../session-scratch.ts";
@@ -94,6 +95,8 @@ import { investigateSession, type SessionInvestigateCall } from "./agent-registr
 import * as registrySettings from "./agent-registry/settings.ts";
 import * as registrySelect from "./agent-registry/select.ts";
 import { listFolderCustomizations, type FolderCustomizations } from "./agent-registry/folder-customizations.ts";
+import { readToolSettings, subagentDefinitions } from "./agent-registry/tool-settings-list.ts";
+import type { ToolSettings } from "./tool-settings.ts";
 import * as registryRoster from "./agent-registry/roster.ts";
 import type { PeerCaller, PeerRosterEntry, PeerSessionServices, StoredPeerSessions } from "./agent-registry/peer-services.ts";
 import type { SubagentAdmission, SubagentSessionServices } from "./agent-registry/subagent-services.ts";
@@ -528,7 +531,7 @@ export class AgentRegistry {
     }
 
     async updateHostOverrides(
-        patch: OverrideSettingsPatch | null,
+        patch: HostOverrideSettingsPatch | null,
         workspace?: string,
         sessionId?: string,
     ): Promise<ModelTurnSettings | undefined> {
@@ -658,6 +661,10 @@ export class AgentRegistry {
         workspace: string | undefined,
     ): Promise<FolderCustomizations> {
         return listFolderCustomizations(this, workspace);
+    }
+
+    async readToolSettings(): Promise<ToolSettings> {
+        return readToolSettings(this);
     }
 
     async listSkillsFor(id: string): Promise<SkillCommandCatalog> {
@@ -1285,19 +1292,8 @@ export class AgentRegistry {
         if (adapter === undefined) {
             throw new Error("Active resident agent has no model adapter");
         }
-        const loadAgents = async (): Promise<readonly AgentDefinition[]> => {
-            const catalog = await loadAgentCatalog({
-                repoRoot: store.header.cwd,
-                permissionModes: [
-                    ...BUILT_IN_PERMISSION_MODE_NAMES,
-                    ...Object.keys(this.options.permissionModes ?? {}),
-                ],
-                interactive: false,
-                registered: this.options.registeredAgents,
-            });
-            return catalog.agents.map((item) => item.definition)
-                .filter((definition) => definition.nudges === undefined && definition.hidden !== true);
-        };
+        const loadAgents = (): Promise<readonly AgentDefinition[]> =>
+            subagentDefinitions(this, store.header.cwd);
         agent.setContextInventorySource(async () => {
             const selected = entry.selectedAgent;
             let agents: readonly AgentDefinition[] | undefined;

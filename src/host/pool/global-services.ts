@@ -1,6 +1,7 @@
+import type { HostOverrideSettingsPatch } from "../tool-settings-request.ts";
 import { join } from "node:path";
 
-import type { ModelTurnSettings, OverrideSettingsPatch } from "../../engine/model-settings.ts";
+import type { ModelTurnSettings } from "../../engine/model-settings.ts";
 import type { PermissionPredicate } from "../../engine/permissions.ts";
 import type { ToolReviewerSettings } from "../../engine/reviewer.ts";
 import type { LearnedFact, LearnedFacts, PoolFileModel } from "../../model/pool-file.ts";
@@ -64,7 +65,7 @@ export function createHostGlobals(options: {
                     await registry.options.writeReviewer?.(args[0] as ToolReviewerSettings | null);
                     return;
                 case "globals.overrides":
-                    await registry.options.updateOverrides?.(args[0] as OverrideSettingsPatch);
+                    await registry.options.updateOverrides?.(args[0] as HostOverrideSettingsPatch);
                     return;
                 case "globals.poolRemove":
                     await registry.options.removeFromPool?.(args[0] as { provider: string; model: string });

@@ -13,6 +13,7 @@ import type {
     ScheduleListResult,
 } from "./palette-sources.ts";
 import type { HostArcOperationResults } from "../../../../src/host/arc-result-types.ts";
+import type { ToolLoadingPatch, ToolSettings } from "../../../../src/host/tool-settings.ts";
 import type { ProviderDeclarationProtocol } from "../../../../src/providers/definitions.ts";
 import type { LayoutState } from "../layout/model.ts";
 import type { MessageSessionsOrigin, MessageSessionsResult } from "./message-sessions.ts";
@@ -516,6 +517,10 @@ export interface DesktopBridge {
     // Sets the context limit in tokens, or removes the override with null. A project coordinator's
     // session writes its project's key; every other session and no session write the global key.
     setContextLimit(tokens: number | null, workspace?: string, sessionId?: string): Promise<HostModelsResult>;
+    // Every tool a new session could have, and the home's tool_loading setting. Needs no session.
+    readToolSettings(): Promise<ToolSettings>;
+    // Saves tool_loading entries, null removing one, and answers with the list as it reads afterwards.
+    setToolLoading(patch: ToolLoadingPatch): Promise<ToolSettings | undefined>;
     // The home's model assignments, read from its config.json by the shell rather than the host.
     readAssignments(): Promise<AssignmentsResult>;
     // Which included extensions config.json turns off. Each call runs one short task process.

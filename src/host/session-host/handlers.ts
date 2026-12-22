@@ -75,6 +75,7 @@ export interface SessionHandlers extends Required<Pick<StartHostServerOptions,
     | "readExtensionLoadFailures"
     | "readNewSessionAgents"
     | "readFolderCustomizations"
+    | "readToolSettings"
     | "listAgents"
     | "readSessionTitles"
     | "readSessionWorkspace"
@@ -350,6 +351,7 @@ export function createSessionHandlers(options: SessionHandlerOptions): SessionHa
             registry.listNewSessionAgents(workspace),
         readFolderCustomizations: (workspace) =>
             registry.listFolderCustomizations(workspace),
+        readToolSettings: () => registry.readToolSettings(),
         readSessionTitles: (ids) => titlesFromSessionIndex(ids, registry, storedSessionIndex, storedSessions),
         indexedWorkspace: (id) => workspaceFromSessionIndex(id, registry, storedSessionIndex, storedSessions),
         readSessionWorkspace: async (id) => (await workspaceFromSessionIndex(id, registry, storedSessionIndex, storedSessions))?.workspace ?? null,

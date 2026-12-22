@@ -1,3 +1,5 @@
+import type { HostOverrideSettingsPatch } from "./tool-settings-request.ts";
+import type { ToolSettings } from "./tool-settings.ts";
 import { AttachmentToolCalls } from "./attachment-tool-calls.ts";
 import { HOST_CAPABILITY_AGENT_OVERVIEW, HOST_CAPABILITY_AGENT_SESSION_PATH, HOST_CAPABILITY_CLIENT_TOOLS } from "./capabilities.ts";
 import { isArcRequest } from "./arc-wire.ts";
@@ -8,7 +10,7 @@ import type { ProviderSignInService } from "../providers/provider-sign-in.ts";
 import type { JsonValue, SessionEndReason } from "../sdk/hooks.ts";
 import { OVERVIEW_RESPONSE_MAX_BYTES, type ExtensionLoadFailure, type ModelOperationRequest } from "./protocol.ts";
 import type { ModelOperationResult, ModelOperationStep } from "../model/model-operations.ts";
-import type { ModelTurnSettings, OverrideSettingsPatch } from "../engine/model-settings.ts";
+import type { ModelTurnSettings } from "../engine/model-settings.ts";
 import { isCatalogRefreshRefusal, type CatalogRefreshRefusal } from "./catalog-refresh-refusal.ts";
 import { sessionScratchDir } from "../session-scratch.ts";
 import { createServer, type Server, type Socket } from "node:net";
@@ -265,6 +267,7 @@ function isHostOnlyRequest(request: HostRequest): boolean {
         case "storage_cleanup":
         case "new_session_agents":
         case "folder_customizations":
+        case "list_tool_settings":
         case "list_extension_commands":
         case "checkpoint_stores":
         case "search_sessions":
@@ -357,7 +360,7 @@ export interface StartHostServerOptions {
     readonly refreshCatalogs?: () => Promise<readonly CatalogRefreshOutcome[]>;
     /** Writes the override patch (null clears every lever) and answers with the settings after it; rejects when the write is refused. A sessionId routes a coordinator's contextLimit patch to its project key. */
     readonly updateOverrides?: (
-        patch: OverrideSettingsPatch | null,
+        patch: HostOverrideSettingsPatch | null,
         workspace?: string,
         sessionId?: string,
     ) => Promise<ModelTurnSettings | undefined>;
@@ -387,6 +390,8 @@ export interface StartHostServerOptions {
     ) => Promise<StorageCleanupResult>;
     readonly readNewSessionAgents?: (workspace: string | undefined) => Promise<NewSessionAgents>;
     readonly readFolderCustomizations?: (workspace: string | undefined) => Promise<FolderCustomizations>;
+    /** Every tool a new session could have; needs no session. */
+    readonly readToolSettings?: () => Promise<ToolSettings>;
     readonly checkpointStores?: (
         destination: string,
     ) => Promise<{
@@ -786,6 +791,7 @@ async function startListener(
             options.storageCleanup,
             options.readNewSessionAgents,
             options.readFolderCustomizations,
+            options.readToolSettings,
             options.readBackgroundCommandCount,
             options.checkpointStores,
             options.handleExtensionRequest,
@@ -1136,6 +1142,7 @@ function receiveConnection(
     storageCleanup: StartHostServerOptions["storageCleanup"],
     readNewSessionAgents: StartHostServerOptions["readNewSessionAgents"],
     readFolderCustomizations: StartHostServerOptions["readFolderCustomizations"],
+    readToolSettings: StartHostServerOptions["readToolSettings"],
     readBackgroundCommandCount: StartHostServerOptions["readBackgroundCommandCount"],
     checkpointStores: ((
         destination: string,
@@ -2402,6 +2409,21 @@ function receiveConnection(
                     notices: listing.notices,
                 }),
             ).then(() => socket.end(), () => socket.destroy());
+            return;
+        }
+        if (request?.type === "list_tool_settings") {
+            clearDeadline();
+            finished = true;
+            if (readToolSettings === undefined) {
+                void send({
+                    type: "protocol_error",
+                    reason: "unsupported_or_invalid_command",
+                }).then(() => socket.end(), () => socket.destroy());
+                return;
+            }
+            void readToolSettings()
+                .then((settings) => send({ type: "tool_settings", settings }))
+                .then(() => socket.end(), () => socket.destroy());
             return;
         }
         if (request?.type === "folder_customizations") {

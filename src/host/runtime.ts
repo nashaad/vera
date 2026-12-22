@@ -1,3 +1,4 @@
+import type { HostOverrideSettingsPatch } from "./tool-settings-request.ts";
 import { listedSelection, selectOnboardingModel } from "../providers/select-onboarding-model.ts";
 import { createProviderSignInService } from "../providers/provider-sign-in.ts";
 import { createConfiguredModelAdapter } from "../providers/configured.ts";
@@ -31,7 +32,7 @@ import { loadEffectiveVeraConfig } from "../config/effective.ts";
 import { createLiveEffectiveVeraConfigReader } from "../config/live-effective.ts";
 import { eventLogRoot } from "../engine/events.ts";
 import { canonicalPermissionPath } from "../engine/workspace-scope.ts";
-import type { ModelTurnSettings, OverrideSettingsPatch } from "../engine/model-settings.ts";
+import type { ModelTurnSettings } from "../engine/model-settings.ts";
 import type { ToolReviewerSettings } from "../engine/reviewer.ts";
 import type { ApprovalMode } from "../sdk/permissions.ts";
 import type { ManagedProcessObservationHandlers } from "../tools/process-runtime.ts";
@@ -1359,7 +1360,7 @@ async function startHostRuntime(
                         updateContextLimit: (limit: number | null) => workerGlobals.request<void>("contextLimit", limit),
                         updateApprovalDefault: (mode: ApprovalMode) => workerGlobals.request<void>("approvalDefault", mode),
                         writeReviewer: (settings: ToolReviewerSettings | null) => workerGlobals.request<void>("reviewer", settings),
-                        updateOverrides: (patch: OverrideSettingsPatch) => workerGlobals.request<void>("overrides", patch),
+                        updateOverrides: (patch: HostOverrideSettingsPatch) => workerGlobals.request<void>("overrides", patch),
                     }),
                 },
             };

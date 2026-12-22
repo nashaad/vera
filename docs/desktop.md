@@ -260,6 +260,20 @@ window.
     with, so changing the switch affects new sessions only. The switch is kept
     in the desktop's browser storage like the Appearance settings, so other clients do not use them. The
     terminal, `vera -p` and the web client never offer notes.
+  - Tools sets which tools new sessions send to the model, and works without an
+    open session. The top line gives the estimated tokens and the number of
+    tools sent with each request. Each group and each connected MCP server has
+    a row with its tool count, tokens and a menu with Always and Off. The menu
+    reads Mixed when only some of the group's tools are sent. The arrow opens
+    the group's tools, where a tool can be Same as group, Always or Off. A tool
+    blocked by a permission rule shows Off and cannot be changed here. A dot
+    marks a row with its own setting, and Reset removes it; on a group, Reset
+    also removes the settings of its tools. An MCP server that is not connected
+    is listed as Not connected and can still be set. Settings for names Vera
+    does not find are listed under Not found with a Remove button. Changes are
+    written to `tool_loading` in `config.json`; open sessions keep the tools
+    they started with. A row keeps its place while the page is open. See
+    [Configuration files](configuration-files.md).
   - Approvals is described under Approvals and questions. Providers and Models
     are described under Models.
   - Context has the Context limit control, the same global `context_limit` in

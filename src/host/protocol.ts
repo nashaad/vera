@@ -22,7 +22,9 @@ import {
     type HistoryPageInfo,
     type TranscriptEntry,
 } from "../engine/protocol.ts";
-import { isOverrideSettingsPatch, type ModelTurnSettings, type OverrideSettingsPatch } from "../engine/model-settings.ts";
+import { isOverrideSettingsPatch, type ModelTurnSettings } from "../engine/model-settings.ts";
+import { isToolLoadingPatch } from "../config/tool-loading.ts";
+import type { HostOverrideSettingsPatch, ToolSettingsListRequest, ToolSettingsResponse } from "./tool-settings-request.ts";
 import type { SessionFactName } from "../store/session-facts.ts";
 import type { SessionImportTool } from "../store/session-import-provenance.ts";
 import type { RegisteredAgentSummary } from "./agent-registry.ts";
@@ -183,7 +185,7 @@ export interface CatalogRefreshResponse {
  */
 export interface OverrideSettingsUpdateRequest {
     readonly type: "override_settings_update";
-    readonly patch: OverrideSettingsPatch | null;
+    readonly patch: HostOverrideSettingsPatch | null;
     readonly workspace?: string;
     /** A chat whose role routes a contextLimit patch to its project key. */
     readonly sessionId?: string;
@@ -1431,6 +1433,7 @@ export type HostRequest =
     | ExtensionLoadFailuresRequest
     | NewSessionAgentsRequest
     | FolderCustomizationsRequest
+    | ToolSettingsListRequest
     | CheckpointStoresRequest
     | LocateAgentRequest
     | StorageRequest
@@ -1544,6 +1547,7 @@ export type HostResponse =
     | ExtensionLoadFailuresResponse
     | NewSessionAgentsResponse
     | FolderCustomizationsResponse
+    | ToolSettingsResponse
     | CheckpointStoresFinishedResponse
     | CheckpointStoresFailedResponse
     | StorageMeasuredResponse
@@ -1628,6 +1632,12 @@ function validProviderId(value: unknown): value is string {
 }
 
 export const INVALID_ARC_ENVELOPE = Symbol("invalid Arc envelope");
+
+function isHostOverrideSettingsPatch(value: unknown): value is HostOverrideSettingsPatch {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+    const { toolLoading, ...levers } = value as Record<string, unknown>;
+    return isOverrideSettingsPatch(levers) && (toolLoading === undefined || isToolLoadingPatch(toolLoading));
+}
 
 export function parseHostRequest(source: string): HostRequest | undefined {
     const request = parseHostRequestFrame(source);
@@ -1764,12 +1774,12 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
     }
     if (
         value?.type === "override_settings_update"
-        && (value.patch === null || isOverrideSettingsPatch(value.patch))
+        && (value.patch === null || isHostOverrideSettingsPatch(value.patch))
     ) {
         const workspace = value.workspace;
         return {
             type: "override_settings_update",
-            patch: value.patch as OverrideSettingsPatch | null,
+            patch: value.patch as HostOverrideSettingsPatch | null,
             ...(typeof workspace === "string" && workspace.length > 0
                 ? { workspace }
                 : {}),
@@ -1857,6 +1867,9 @@ export function parseHostRequestFrame(source: string): HostRequest | typeof INVA
         && isStorageAgeDays(value.max_age_days)
     ) {
         return { type: value.type, area: value.area, max_age_days: value.max_age_days };
+    }
+    if (value?.type === "list_tool_settings") {
+        return { type: "list_tool_settings" };
     }
     if (value?.type === "new_session_agents" || value?.type === "folder_customizations") {
         const folder = parseOptionalFolder(value.workspace);

@@ -75,7 +75,12 @@ installed tool or group is kept and does nothing.
 
 `enabled_tools` is replaced by `tool_loading`. An existing `enabled_tools` list
 still works: each name reads as an `always` entry for that tool, unless
-`tool_loading` sets the tool. The file is not rewritten.
+`tool_loading` sets the tool. Loading the file does not rewrite it.
+
+Desktop Settings > Tools writes this key, with or without an open session. A save
+changes only the entries it names and keeps the others, including names that
+match nothing. Resetting a tool removes its entry and also removes its name from
+`enabled_tools`.
 
 Some tools ship off: the Notes tools `note_find`, `note_create` and
 `note_patch`. The Notes tool `note_read` is on by default, so an agent can read
