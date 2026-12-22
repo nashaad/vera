@@ -164,7 +164,10 @@ has a row of All tasks, Saved searches and Recent.
 A task created from Queue is not added to the queue. New task
 focuses the title field; New project focuses the name field. Tasks and projects
 can be viewed as a list or board, with Back and Next controls for
-list pages. Filter tasks by epic, comment kind or for tasks created by the user;
+list pages. On the Projects tab, drag the line under the project list to
+divide the height between projects and Epics, or focus it and use the up and
+down arrow keys. Double-click it to restore the default. The height is
+remembered. Filter tasks by epic, comment kind or for tasks created by the user;
 the task board can also group by epic. Task rows and cards show the epic name,
 and a top-level task's page can assign or clear its epic. Sub-tasks show their
 inherited epic. Expand Epics under a project to create, rename, complete, reopen,
