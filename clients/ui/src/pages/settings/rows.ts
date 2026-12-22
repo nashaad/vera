@@ -106,6 +106,13 @@ export const SETTINGS_ROWS: readonly SettingsRowEntry[] = [
         terms: "notes memory suggest offer",
     },
     {
+        sectionId: "tools",
+        rowId: "tools.tool-loading",
+        name: "Tools",
+        description: "Choose which tools Vera sends to the model. Changes apply to new and resumed sessions.",
+        terms: "tool loading always off send model request mcp server group",
+    },
+    {
         sectionId: "approvals",
         rowId: "approvals.offer-full-access",
         name: "Offer Full access",

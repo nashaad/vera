@@ -81,6 +81,8 @@ export const CHANNELS = {
     providerSetEnabled: "vera:provider-set-enabled",
     modelOperate: "vera:model-operate",
     contextLimitSet: "vera:context-limit-set",
+    toolSettingsRead: "vera:tool-settings-read",
+    toolLoadingSet: "vera:tool-loading-set",
     assignmentsRead: "vera:assignments-read",
     includedExtensionsRead: "vera:included-extensions-read",
     assignmentsEdit: "vera:assignments-edit",

@@ -1,3 +1,4 @@
+import type { InboundCommandRouter } from "../../src/engine/inbound-command-router.ts";
 import { TOOL_RESULT_TOTAL_BUDGET_BYTES } from "../../src/engine/tool-result-history.ts";
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -951,6 +952,69 @@ test("an abort during an automatic compaction stops the compaction, not the turn
             block.type === "text" && block.text.includes("all done")
         )
     )).toBe(true);
+});
+
+test("abortRunningTurn during an automatic compaction ends the turn with no further request", async () => {
+    const workspace = temporaryDirectory();
+    const store = await SessionStore.create(
+        join(workspace, "session.jsonl"),
+        { sessionId: "loop-stop-compaction", cwd: workspace },
+    );
+
+    const script: AssistantMessage[] = [];
+    for (let round = 1; round <= 3; round += 1) {
+        writeFileSync(
+            join(workspace, `notes-${round}.txt`),
+            `chunk ${round} `.repeat(6_000),
+        );
+        script.push(toolCall(`stop-call-${round}`, round));
+    }
+    script.push(assistantText("all done"));
+
+    const faux = new FauxAdapter(script);
+    let requests = 0;
+    let requestsAtStop: number | undefined;
+    const agent: ModelAdapter = {
+        stream(request: ModelRequest) {
+            // A provider given an already aborted signal sends nothing.
+            if (request.signal?.aborted !== true) requests += 1;
+            return faux.stream(request);
+        },
+    };
+    const channel = createInProcessChannel();
+    let router: InboundCommandRouter | undefined;
+    let stopped: boolean | undefined;
+    const compaction = cancellingCompactionOptions(
+        () => {
+            requestsAtStop = requests;
+            stopped = router!.abortRunningTurn();
+        },
+        { tokens: 20_000 },
+    );
+
+    void runHeadlessLoop(channel.engine, agent, "test", undefined, {
+        approvalMode: "auto",
+    },
+    {
+        sessionStore: store,
+        compaction,
+        readModelSettings: () => ({ model: "test", contextWindow: 40_000 }),
+        toolResults: { totalBudgetBytes: TOOL_RESULT_TOTAL_BUDGET_BYTES },
+        readApprovalMode: () => "auto",
+        updateApprovalMode: async () => undefined,
+        router: {
+            updateModelSettings: async () => undefined,
+            onInboundReady: (inbound) => { router = inbound; },
+        },
+    });
+
+    channel.client.send({ type: "prompt", content: "do the long job" });
+    const updates = await drain(channel);
+
+    expect(stopped).toBe(true);
+    expect(updates.some((update) => update.type === "turn_finished")).toBe(true);
+    expect(requests).toBe(requestsAtStop!);
+    expect(store.latestCompaction()).toBeUndefined();
 });
 
 test("an abort with no compaction running still stops the turn", async () => {

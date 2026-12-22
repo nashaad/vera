@@ -34,6 +34,13 @@ export function hostExtensionConfigs(
     return hostExtensionConfigSet(config, plugins).extensions;
 }
 
+/** The settings the included MCP extension would start with, or undefined when it would not start. */
+export function mcpExtensionSettings(config: HostExtensionSettings, plugins: PluginSnapshot): unknown {
+    return hostExtensionConfigs(config, plugins)
+        .find((extension) => extension.enabled && manifestId(extension.path) === "vera.mcp")
+        ?.config;
+}
+
 export function hostExtensionConfigSet(
     config: HostExtensionSettings,
     plugins: PluginSnapshot,

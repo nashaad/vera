@@ -12,6 +12,8 @@ import {
 } from "./context-parts.ts";
 import type { ProjectedModelRequest } from "./model-request.ts";
 import type { PromptContribution } from "./prompt-contributions.ts";
+import { realToolCall } from "../tools/on-demand.ts";
+import { CHARACTERS_PER_TOKEN } from "../model/token-estimate.ts";
 
 export type {
     ContextPartScope,
@@ -47,8 +49,6 @@ export interface ContextCompactionMeasurement {
     readonly triggerFraction?: number;
     readonly triggerTokens?: number;
 }
-
-const CHARACTERS_PER_TOKEN = 4;
 
 const TOKENS_PER_MESSAGE = 4;
 
@@ -436,6 +436,11 @@ function isCompaction(value: unknown): value is ContextCompactionMeasurement | u
                 && (compaction.triggerTokens as number) > 0));
 }
 
+/** A tool schema's size in the unit the context report shows. */
+export function estimateToolTokens(tool: ModelTool): number {
+    return Math.ceil(measureTool(tool) / CHARACTERS_PER_TOKEN);
+}
+
 function measureTool(tool: ModelTool): number {
     return tool.name.length
         + tool.description.length
@@ -462,7 +467,7 @@ function indexToolCalls(
         if (message.role !== "assistant") continue;
         for (const block of message.content) {
             if (block.type === "tool_call" && !calls.has(block.id)) {
-                calls.set(block.id, block);
+                calls.set(block.id, realToolCall(block));
             }
         }
     }

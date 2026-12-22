@@ -17,6 +17,7 @@ import { listTool } from "./list.ts";
 import type { ToolRuntime } from "./runtime.ts";
 import { subagentTool } from "./subagent.ts";
 import { askUserTool } from "./ask-user.ts";
+import { CALL_TOOL, keepsWholeResult, LOAD_TOOLS } from "./on-demand.ts";
 import type {
     PermissionInputSpec,
     RegisteredTool,
@@ -25,6 +26,7 @@ import type {
     ToolOutput,
 } from "./types.ts";
 import { toolOpenToAgent } from "./agent-scope.ts";
+import { sessionOffReason, toolRequirementsMet, type ToolOfferConditions } from "./availability.ts";
 import { asyncSubagentTool } from "./async-subagent.ts";
 import { messageSubagentTool } from "./message-subagent.ts";
 import { closeSubagentTool } from "./close-subagent.ts";
@@ -106,7 +108,7 @@ for (const tool of registeredTools) {
 const toolRegistry = new Map(
     registeredTools.map((tool) => [tool.definition.name, tool] as const),
 );
-const hostToolNames = new Set(["skill_script"]);
+const hostToolNames = new Set(["skill_script", LOAD_TOOLS, CALL_TOOL]);
 const workingFolderTools = new Set([
     "bash",
     "read",
@@ -185,28 +187,29 @@ export function toolDefinitionsForCapabilities(
     extensionTools: readonly RegisteredTool[] = [],
     invocation: ToolRuntime["invocation"] = "top_level",
     agentName?: string,
-    allowedTools?: readonly string[],
+    agentTools?: readonly string[],
     unavailable?: ReadonlySet<string>,
 ): readonly ModelTool[] {
-    const enabled = new Set(enabledEffects);
+    const conditions: ToolOfferConditions = {
+        enabledEffects: new Set(enabledEffects),
+        userCanAnswer: enableUserInteraction,
+        invocation,
+        agentName,
+        agentTools,
+        unavailable,
+    };
     return [...registeredTools, ...extensionTools]
-        .filter((tool) =>
-            unavailable?.has(tool.definition.name) !== true
-            && (tool.effectType === undefined || enabled.has(tool.effectType))
-            && (
-                tool.requiresUserInteraction !== true
-                || enableUserInteraction
-            )
-            && (tool.invocation !== "top_level" || invocation === "top_level")
-            && toolOpenToAgent(tool, agentName)
-            && toolRequirementsMet(tool, allowedTools)
-        )
+        .filter((tool) => sessionOffReason(tool, conditions) === undefined)
         .map((tool) => tool.definition);
 }
 
-function toolRequirementsMet(tool: RegisteredTool, allowedTools?: readonly string[]): boolean {
-    if (tool.requiresTools === undefined || allowedTools === undefined) return true;
-    return tool.requiresTools.some((name) => allowedTools.includes(name));
+export function builtInTools(): readonly RegisteredTool[] {
+    return registeredTools;
+}
+
+/** Every tool a session could offer: the built-in tools, then the extension tools. */
+export function offerableTools(extensionTools: readonly RegisteredTool[]): readonly RegisteredTool[] {
+    return [...registeredTools, ...extensionTools];
 }
 
 export function toolMayRunInParallel(
@@ -247,6 +250,7 @@ export async function boundToolResult(
 ): Promise<BoundToolResult> {
     // Before any cut or spill, so neither can carry part of a value.
     const output = redactOutput(unredacted);
+    if (keepsWholeResult(toolCall.name)) return { result: toolResultMessage(toolCall, output) };
     const originalBytes = Buffer.byteLength(output.output, "utf8");
     const limited = await limitToolResult(output.output, {
         toolName: toolCall.name,

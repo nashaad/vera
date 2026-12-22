@@ -261,6 +261,31 @@ window.
     with, so changing the switch affects new sessions only. The switch is kept
     in the desktop's browser storage like the Appearance settings, so other clients do not use them. The
     terminal, `vera -p` and the web client never offer notes.
+  - Tools sets which tools new sessions send to the model, and works without an
+    open session. The top line gives the estimated tokens and the number of
+    tools sent with each request; when anything is on demand, it includes the
+    two loading tools and says how many more tools are on demand. Under it, a
+    bar has one block per group, sized by its estimated tokens, largest first.
+    On-demand groups are striped at the end, with their total beside the bar.
+    Pointing at or focusing a block names the group, with its tools and tokens,
+    and highlights its row; clicking scrolls to the row. A Loading tools block
+    is the size of the two loading tools. With many MCP servers, the smallest
+    groups share one block. Each group and each connected MCP server has a row
+    with its tool count, tokens and a menu. The group menu offers Always, On
+    demand and Off. On demand is offered only for the Arc, Artifacts, Peers,
+    Models and Feedback groups, MCP servers and their tools; other groups keep
+    Always and Off. An on-demand row shows its tool count and, in place of
+    tokens, "Loaded when needed, about X tokens". The menu reads Mixed when
+    only some of the group's tools are sent. The arrow opens the group's tools,
+    where a tool can be Same as group, Always, On demand or Off. A tool blocked
+    by a permission rule shows Off and cannot be changed here. A dot marks a
+    row with its own setting, and Reset clears it; on a group, Reset also
+    removes the settings of its tools. An MCP server that is not connected is
+    listed as Not connected and can still be set. Settings for names Vera does
+    not find are listed under Not found with a Remove button. Changes are
+    written to `tool_loading` in `config.json`; open sessions keep the tools
+    they started with. A row keeps its place while the page is open. See
+    [Configuration files](configuration-files.md).
   - Approvals is described under Approvals and questions. Providers and Models
     are described under Models.
   - Context has the Context limit control, the same global `context_limit` in
@@ -1914,20 +1939,35 @@ reserve, with the check mark at their boundary until usage passes it. Category
 percentages are shares of the model window. Collapse or expand the Context
 section, or open a category, Instruction files or Large messages and reads to
 see available details. Use Next page to read more. Below the measured rows,
-Extension tools and Custom agents show how many extension tools the selected
-agent can use and how many custom agents it can delegate to. Open one to list
-the items; the lists are paged and their items carry no token estimates
-because they are not part of measured usage. Category and item counts
-are estimates even when the used total is measured. If the host cannot provide
-the full report, the tab and popover say the available breakdown is partial. A
-changed snapshot reloads page-one sections rather than combining pages from
-different measurements. While the newer measurement is read, the tab keeps the
-current summary and the open page's rows, then replaces each when that
-snapshot's answer lands, so an expanded section does not blank while a turn
-runs. A section you have paged past the first page keeps showing that page
-through these refreshes. Paging changes it as you ask, collapsing releases it,
-and the turn ending returns it to the first page. Context changes during a turn
-are read about once a second, with one more read when the turn ends.
+a Tools section lists the tools the selected agent always sends, with the total
+tokens they take. Collapsed, the Tools heading shows that total at its right. It
+names the agent when that agent is limited to some tools, and it lists the five
+largest tool groups with their tool counts and token estimates. Smaller groups
+are counted in one row that expands to list them; while that row is closed, it
+names the smaller group with the most tools off by default, turned off in
+settings or blocked by a permission rule. Open a group to list its tools; one group is open at a time and
+opening another replaces it. Groups whose tools are loaded only when needed are
+listed under On demand, and each such tool reads On demand instead of a token
+estimate. Other groups with no tools sent are listed under Off with
+the reason. Off opens by itself when a group is off for an agent reason, such as
+an agent's tool list, and otherwise stays closed until clicked. Tools that are
+off by default, turned off in settings or blocked by a permission rule are noted
+on their group. The
+tool lists are paged, and a tool that is off shows its reason instead of a token
+estimate. Custom agents shows how many custom agents the selected agent can
+delegate to; it is an unmeasured inventory. On a host that does not send tool
+groups, Extension tools shows how many extension tools the agent can use
+instead. Category and item counts are estimates even when the used total is
+measured. If the host cannot provide the full report, the tab and popover say
+the available breakdown is partial. A changed snapshot reloads page-one sections
+rather than combining pages from different measurements. While the newer
+measurement is read, the tab keeps the current summary and the open page's rows,
+then replaces each when that snapshot's answer lands, so an expanded section
+does not blank while a turn runs. A section you have paged past the first page
+keeps showing that page through these refreshes. Paging changes it as you ask,
+collapsing releases it, and the turn ending returns it to the first page.
+Context changes during a turn are read about once a second, with one more read
+when the turn ends.
 
 Below the Context section, Session lifetime shows the open session's Input
 tokens, Output tokens, Model calls and Compactions, read from its session file.

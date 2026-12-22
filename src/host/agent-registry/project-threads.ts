@@ -26,6 +26,7 @@ import type {
 import type { AgentRegistry } from "../agent-registry.ts";
 import { isPersonTurnStart, rememberProjectThreadHop } from "./project-thread-wake.ts";
 import type { RegisteredAgentSummary } from "./support.ts";
+import { SessionStoppedError } from "../resident-agent.ts";
 
 const RECENT_MESSAGE_LIMIT = 50;
 const RECENT_PROMPT_LIMIT = 50;
@@ -268,7 +269,8 @@ async function messageThread(
         }
     } catch (error) {
         return failure(
-            error instanceof Error && error.message === PERSON_MESSAGE_FAILURE
+            error instanceof SessionStoppedError
+                    || (error instanceof Error && error.message === PERSON_MESSAGE_FAILURE)
                 ? error.message
                 : "The message could not be sent.",
         );

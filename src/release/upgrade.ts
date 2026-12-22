@@ -716,8 +716,8 @@ export async function recoverInterruptedUpgrade(
     return { recovered: true, buildId: current };
 }
 
-// Activation points the rollback pin at the old current before it moves current. When that is undone
-// between the two writes, the pin names the release that stays current and the earlier pin is lost.
+// Activation moves known-good to the old current before it moves current. A rollback or install that died between
+// those two writes leaves known-good naming the release that stays current; this puts the earlier known-good back.
 function restoreRollbackPin(prefix: string, journal: UpgradeJournal): void {
     const pin = journal.previous_pin;
     if (pin === undefined || journal.phase !== "activating") return;
@@ -865,7 +865,7 @@ async function restorePreviousRelease(
 ): Promise<void> {
     const current = currentReleaseBuildId(prefix);
     if (fromBuildId !== null && current !== fromBuildId) {
-        activateRelease(releaseDirectory(fromBuildId, prefix), prefix);
+        activateRelease(releaseDirectory(fromBuildId, prefix), prefix, {}, { keepKnownGood: true });
     }
     // The journal stays, so the next install starts the host once the survivor is gone.
     if (options.startedHostSurvived) return;

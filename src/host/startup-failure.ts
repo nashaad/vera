@@ -154,9 +154,9 @@ export function recordHostStartupFailure(message: string, now: number = Date.now
     }
 }
 
-export function readHostStartupFailure(sinceMs: number): HostStartupFailure | undefined {
+export function readHostStartupFailure(sinceMs: number, home?: string): HostStartupFailure | undefined {
     try {
-        const record = JSON.parse(readFileSync(failurePath(), "utf8")) as Partial<HostStartupFailure>;
+        const record = JSON.parse(readFileSync(failurePath(home), "utf8")) as Partial<HostStartupFailure>;
         if (
             typeof record.at !== "number"
             || typeof record.pid !== "number"

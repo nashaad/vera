@@ -40,6 +40,7 @@ function copyTreeWithoutGit(from: string, to: string): void {
     for (const name of [
         "src",
         "clients",
+        "packages",
         "scripts",
         "extensions",
         "config",

@@ -96,6 +96,10 @@ export interface WorkerHandle {
     cutWait(reason: string, timeoutMs: number, stopCause?: StopCause): Promise<boolean>;
     offerTurnMessage?(message: { readonly text: string; readonly transcript: string }, timeoutMs: number): Promise<boolean>;
     interruptTurnMessage?(message: { readonly text: string; readonly transcript: string; readonly deadlineAt: number }, timeoutMs: number): Promise<boolean>;
+    /** How many turns the worker has reported finished. */
+    readonly turnsFinished: number;
+    /** Ends the running turn unless the worker has finished more turns than that. Rejects when the worker does not answer. */
+    stopTurn(turnsFinished: number, timeoutMs: number): Promise<boolean>;
     settleToolApproval(input: ChildToolApprovalSettlement): Promise<boolean>;
     kill(): void;
 }
@@ -267,6 +271,7 @@ export async function startWorker(
         },
     );
 
+    let turnsFinished = 0;
     const server = createWorkerBoundaryServer({
         pipe,
         store: options.store,
@@ -277,9 +282,10 @@ export async function startWorker(
         ...(options.toolRuntime === undefined
             ? {}
             : { toolRuntime: options.toolRuntime }),
-        ...(options.onUpdate === undefined
-            ? {}
-            : { onClientUpdate: options.onUpdate }),
+        onClientUpdate: (update, ownerId) => {
+            if (update.type === "turn_finished") turnsFinished += 1;
+            options.onUpdate?.(update, ownerId);
+        },
         onWorkerFinished: (error?: string): void => {
             reported = error ?? undefined;
         },
@@ -397,6 +403,13 @@ export async function startWorker(
             askCut(reason, timeoutMs, stopCause),
         offerTurnMessage: (message, timeoutMs) => askTurnMessage(message, timeoutMs, false),
         interruptTurnMessage: (message, timeoutMs) => askTurnMessage(message, timeoutMs, true),
+        get turnsFinished() {
+            return turnsFinished;
+        },
+        stopTurn: async (seen, timeoutMs) => await pipe.request(
+            { method: "session.stopTurn", turnsFinished: seen },
+            AbortSignal.timeout(timeoutMs),
+        ) === true,
         async settleToolApproval(input) {
             const result = await pipe.request({ method: "session.settleToolApproval", input });
             if (typeof result !== "boolean") throw new Error("Invalid approval settlement acknowledgment");
@@ -430,6 +443,7 @@ export function workerToolDefinition(tool: RegisteredTool): RegisteredToolDefini
         ...(tool.commandInput === undefined ? {} : { commandInput: tool.commandInput }),
         ...(tool.permissionOperation === undefined ? {} : { permissionOperation: tool.permissionOperation }),
         ...(tool.permissionInputs === undefined ? {} : { permissionInputs: tool.permissionInputs }),
+        ...(tool.extensionId === undefined ? {} : { extensionId: tool.extensionId }),
     };
 }
 

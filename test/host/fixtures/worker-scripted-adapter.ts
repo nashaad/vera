@@ -17,6 +17,8 @@ export default async function scriptedAdapter(
         readonly pidPath?: string;
         readonly startupDelayMs?: number;
         readonly requestLogPath?: string;
+        readonly messageLogPath?: string;
+        readonly toolLogPath?: string;
         readonly delayMs?: number;
         readonly chunkSize?: number;
     };
@@ -32,10 +34,19 @@ export default async function scriptedAdapter(
         ...(configured.delayMs === undefined ? {} : { delayMs: configured.delayMs }),
         ...(configured.chunkSize === undefined ? {} : { chunkSize: configured.chunkSize }),
     });
-    if (configured.requestLogPath === undefined) return adapter;
     const stream = adapter.stream.bind(adapter);
     adapter.stream = (request) => {
-        appendFileSync(configured.requestLogPath!, "request\n", "utf8");
+        if (configured.requestLogPath !== undefined) {
+            appendFileSync(configured.requestLogPath, "request\n", "utf8");
+        }
+        // One line a request a provider would send that offers tools, which leaves title requests out.
+        if (configured.messageLogPath !== undefined && request.tools !== undefined && request.signal?.aborted !== true) {
+            appendFileSync(configured.messageLogPath, `${JSON.stringify(request.messages)}\n`, "utf8");
+        }
+        if (configured.toolLogPath !== undefined) {
+            const names = (request.tools ?? []).map((tool) => tool.name).sort();
+            appendFileSync(configured.toolLogPath, `${JSON.stringify(names)}\n`, "utf8");
+        }
         return stream(request);
     };
     return adapter;

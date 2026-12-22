@@ -15,6 +15,7 @@ import { ModelsSection } from "./settings/ModelsSection.tsx";
 import { ProvidersSection } from "./settings/ProvidersSection.tsx";
 import { RowHighlightContext, useRowHighlight } from "./settings/RowHighlight.tsx";
 import { ShowSection } from "./settings/ShowSection.tsx";
+import { ToolsSection } from "./settings/ToolsSection.tsx";
 import { SearchProvidersSection } from "./settings/SearchProvidersSection.tsx";
 import { focusAndSelectSearch, settingsSearchFocus } from "./focusSearch.ts";
 import { subscribeRequestedSection, takeRequestedSection } from "./settings/requestedSection.ts";
@@ -196,6 +197,7 @@ export function SettingsPage({ visible = true }: { readonly visible?: boolean })
                         {current?.id === "appearance" ? <AppearanceSection /> : null}
                         {current?.id === "notes" ? <NotesSection visible={visible} /> : null}
                         {current?.id === "agents" ? <AgentsSection /> : null}
+                        {current?.id === "tools" ? <ToolsSection /> : null}
                         {current?.id === "approvals" ? <ApprovalsSection /> : null}
                         {current?.id === "providers" ? <ProvidersSection /> : null}
                         {current?.id === "models" ? <ModelsSection visible={visible} onProviders={() => pick("providers")} /> : null}

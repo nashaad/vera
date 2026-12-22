@@ -58,6 +58,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
         terms: "agent default persona subagent tools skills posture notes suggest offer keep",
     },
     {
+        id: "tools",
+        name: "Tools",
+        group: "Settings",
+        Icon: BoltIcon,
+        terms: "tools tool loading always off model send request token tokens mcp server group context permission blocked config",
+    },
+    {
         id: "approvals",
         name: "Approvals",
         group: "Settings",

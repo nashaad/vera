@@ -336,8 +336,14 @@ export interface PermissionInputSpec {
  */
 export type ToolPlacement = "vm" | "internal" | "host" | "host_approval";
 
+export type CoreToolGroup = "files_shell" | "web" | "subagents" | "peers" | "models" | "ask_user";
+
 export interface RegisteredTool {
     readonly definition: ModelTool;
+    /** The group a built-in tool is listed under. Extension tools are grouped by their extension. */
+    readonly group?: CoreToolGroup;
+    /** The extension that registered an extension tool. Absent for built-in tools. */
+    readonly extensionId?: string;
     /** Where the tool runs. See `ToolPlacement`; absent means `host`. */
     readonly placement?: ToolPlacement;
     /** Session provenance required before this tool may be offered or run. */
@@ -346,7 +352,7 @@ export interface RegisteredTool {
     readonly agents?: readonly string[];
     /** Offered only when the session may also run one of these tools. */
     readonly requiresTools?: readonly string[];
-    /** Absent or true offers the tool; false waits for `enabled_tools`. */
+    /** Absent or true offers the tool; false waits for a `tool_loading` entry set to always. */
     readonly enabledByDefault?: boolean;
     readonly parallel?: boolean;
     readonly effectType?: ToolEffect["type"];
@@ -366,5 +372,5 @@ export interface RegisteredTool {
 /** Plain metadata for carrying an extension tool across a worker boundary. */
 export type RegisteredToolDefinition = Pick<RegisteredTool,
     "definition" | "invocation" | "agents" | "enabledByDefault" | "commandInput"
-    | "permissionOperation" | "permissionInputs" | "placement"
+    | "permissionOperation" | "permissionInputs" | "placement" | "extensionId"
 >;

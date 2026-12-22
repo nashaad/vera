@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 
+import type { ToolLoadingPatch, ToolSettings } from "../../../src/host/tool-settings.ts";
 import type { CenterTabsConfig } from "../../ui/src/layout/center-config.ts";
 import type { LayoutState } from "../../ui/src/layout/model.ts";
 import type { MessageSessionsOrigin, MessageSessionsResult } from "../../ui/src/protocol/message-sessions.ts";
@@ -280,6 +281,8 @@ const bridge: DesktopBridge = {
         (await ipcRenderer.invoke(CHANNELS.modelOperate, operation, provider, model, workspace)) as ModelOperationResult,
     setContextLimit: async (tokens: number | null, workspace?: string, sessionId?: string) =>
         (await ipcRenderer.invoke(CHANNELS.contextLimitSet, tokens, workspace, sessionId)) as HostModelsResult,
+    readToolSettings: async () => (await ipcRenderer.invoke(CHANNELS.toolSettingsRead)) as ToolSettings,
+    setToolLoading: async (patch: ToolLoadingPatch) => (await ipcRenderer.invoke(CHANNELS.toolLoadingSet, patch)) as ToolSettings | undefined,
     readAssignments: async () => (await ipcRenderer.invoke(CHANNELS.assignmentsRead)) as AssignmentsResult,
     readIncludedExtensions: async () => (await ipcRenderer.invoke(CHANNELS.includedExtensionsRead)) as IncludedExtensionsResult,
     editAssignment: async (change: AssignmentChange) =>

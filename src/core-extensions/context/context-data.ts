@@ -1,16 +1,20 @@
 import type { ContextMeasurement, ContextProjectionComponent } from "../../engine/context-measurement.ts";
+import type { ToolOffReason } from "../../tools/availability.ts";
 
 export const CONTEXT_PAGE_MAX_ITEMS = 40;
 export const CONTEXT_PAGE_MAX_WIRE_BYTES = 32 * 1024;
 export const CONTEXT_PAGE_WIRE_RESERVE_BYTES = 2 * 1024;
 export const CONTEXT_PAGE_MAX_BYTES = CONTEXT_PAGE_MAX_WIRE_BYTES - CONTEXT_PAGE_WIRE_RESERVE_BYTES;
 export const CONTEXT_PAGE_MAX_STRING_LENGTH = 512;
+export const CONTEXT_PAGE_MAX_LIST_LENGTH = 8;
+export const CONTEXT_SUMMARY_MAX_GROUPS = 100;
+export const CONTEXT_SUMMARY_GROUPS_MAX_BYTES = 16 * 1024;
 
 export const CATEGORY_ORDER = [
     "Instructions", "Skills", "System tools", "Messages", "System prompt", "Extension tools", "Custom agents",
 ] as const;
 
-export const INVENTORY_PARTS = ["extension-tool-inventory", "custom-agent-inventory"] as const;
+export const INVENTORY_PARTS = ["extension-tool-inventory", "custom-agent-inventory", "tool-inventory"] as const;
 
 export type ContextCategory = typeof CATEGORY_ORDER[number];
 export type ContextInventoryPart = typeof INVENTORY_PARTS[number];
@@ -22,7 +26,46 @@ export interface ContextInventoryItem {
     readonly owner?: string;
 }
 
+export type ContextToolGroupKind = "core" | "extension" | "mcp";
+export type ContextToolState = "always" | "on_demand" | "off";
+
+/** One tool of the session, offered or not. A group is its kind and key together. */
+export interface ContextToolItem {
+    readonly name: string;
+    readonly estimatedTokens: number;
+    readonly group: string;
+    readonly groupName: string;
+    readonly groupKind: ContextToolGroupKind;
+    readonly state: ContextToolState;
+    readonly reason?: ToolOffReason;
+    /** The agents that decided the reason, when agents did. */
+    readonly agents?: readonly string[];
+}
+
+export interface ContextToolGroupOff {
+    readonly reason: ToolOffReason;
+    readonly count: number;
+    /** The agents that decided the reason, when agents did. */
+    readonly agents?: readonly string[];
+}
+
+/** A group's totals, so a client can list groups without reading their tools. */
+export interface ContextToolGroup {
+    readonly key: string;
+    readonly name: string;
+    readonly kind: ContextToolGroupKind;
+    /** Where the group's first tool sits in the `tool-inventory` list. */
+    readonly start: number;
+    /** Tools offered on every request, and their size. */
+    readonly always: number;
+    readonly estimatedTokens: number;
+    /** Tools listed only after the session loads their group. Absent when none. */
+    readonly onDemand?: number;
+    readonly off: readonly ContextToolGroupOff[];
+}
+
 export interface ContextInventory {
+    readonly tools?: readonly ContextToolItem[];
     readonly extensionTools?: readonly ContextInventoryItem[];
     readonly customAgents?: readonly ContextInventoryItem[];
 }
@@ -30,6 +73,9 @@ export interface ContextInventory {
 export interface ContextInventorySummary {
     readonly extension_tools?: number;
     readonly custom_agents?: number;
+    readonly tools?: number;
+    readonly tool_groups?: readonly ContextToolGroup[];
+    readonly tool_groups_omitted?: number;
 }
 
 export interface ContextCategorySummary {
@@ -57,6 +103,12 @@ export interface ContextPageItem {
     readonly source?: string;
     readonly count?: number;
     readonly truncated?: boolean;
+    readonly group?: string;
+    readonly groupName?: string;
+    readonly groupKind?: ContextToolGroupKind;
+    readonly state?: ContextToolState;
+    readonly reason?: ToolOffReason;
+    readonly agents?: readonly string[];
 }
 
 export interface ContextDataPage {
@@ -113,10 +165,13 @@ export function summarizeContext(measurement: ContextMeasurement): readonly Cont
 }
 
 export function summarizeInventory(inventory: ContextInventory | undefined): ContextInventorySummary | undefined {
-    if (inventory?.extensionTools === undefined && inventory?.customAgents === undefined) return undefined;
+    if (inventory?.extensionTools === undefined && inventory?.customAgents === undefined && inventory?.tools === undefined) {
+        return undefined;
+    }
     return {
         ...(inventory.extensionTools === undefined ? {} : { extension_tools: inventory.extensionTools.length }),
         ...(inventory.customAgents === undefined ? {} : { custom_agents: inventory.customAgents.length }),
+        ...(inventory.tools === undefined ? {} : { tools: inventory.tools.length, ...summarizeToolGroups(inventory.tools) }),
     };
 }
 
@@ -128,12 +183,15 @@ function boundedString(value: string): string {
 
 function boundedItem(item: ContextPageItem): ContextPageItem {
     let truncated = false;
-    const result: Record<string, string | number | boolean> = {};
+    const result: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(item)) {
         if (typeof value === "string") {
             const bounded = boundedString(value);
             truncated ||= bounded.length !== value.length;
             result[key] = bounded;
+        } else if (Array.isArray(value)) {
+            result[key] = value.slice(0, CONTEXT_PAGE_MAX_LIST_LENGTH).map(boundedString);
+            truncated ||= value.length > CONTEXT_PAGE_MAX_LIST_LENGTH;
         } else {
             result[key] = value;
         }
@@ -148,8 +206,9 @@ export function pageContext(
     cursor?: ContextPageCursor,
     inventory?: ContextInventory,
 ): ContextDataPage {
-    if (part === "extension-tool-inventory") return pageInventory(inventory?.extensionTools, cursor);
-    if (part === "custom-agent-inventory") return pageInventory(inventory?.customAgents, cursor);
+    if (part === "extension-tool-inventory") return pageInventory(inventory?.extensionTools?.map(listedItem), cursor);
+    if (part === "custom-agent-inventory") return pageInventory(inventory?.customAgents?.map(listedItem), cursor);
+    if (part === "tool-inventory") return pageInventory(inventory?.tools, cursor);
     const components = measurement.projection?.components ?? [];
     let componentIndex = cursor?.component ?? 0;
     let partIndex = cursor?.part ?? 0;
@@ -204,8 +263,73 @@ export function pageContext(
     return { items };
 }
 
+// The list arrives with each group's tools together, in the order groups are shown.
+function summarizeToolGroups(
+    tools: readonly ContextToolItem[],
+): Pick<ContextInventorySummary, "tool_groups" | "tool_groups_omitted"> {
+    const groups: ContextToolGroup[] = [];
+    let bytes = 0;
+    let omitted = 0;
+    let start = 0;
+    while (start < tools.length) {
+        let end = start + 1;
+        while (end < tools.length && sameToolGroup(tools[start]!, tools[end]!)) end += 1;
+        const group = summarizeToolGroup(tools.slice(start, end), start);
+        bytes += Buffer.byteLength(JSON.stringify(group), "utf8") + 1;
+        const fits = omitted === 0 && groups.length < CONTEXT_SUMMARY_MAX_GROUPS && bytes <= CONTEXT_SUMMARY_GROUPS_MAX_BYTES;
+        if (fits) groups.push(group);
+        else omitted += 1;
+        start = end;
+    }
+    return { tool_groups: groups, ...(omitted === 0 ? {} : { tool_groups_omitted: omitted }) };
+}
+
+export function sameToolGroup(left: ContextToolItem, right: ContextToolItem): boolean {
+    return left.groupKind === right.groupKind && left.group === right.group;
+}
+
+function summarizeToolGroup(tools: readonly ContextToolItem[], start: number): ContextToolGroup {
+    const first = tools[0]!;
+    const always = tools.filter((tool) => tool.state === "always");
+    const onDemand = tools.filter((tool) => tool.state === "on_demand").length;
+    return {
+        key: boundedString(first.group),
+        name: boundedString(first.groupName),
+        kind: first.groupKind,
+        start,
+        always: always.length,
+        estimatedTokens: always.reduce((total, tool) => total + tool.estimatedTokens, 0),
+        ...(onDemand === 0 ? {} : { onDemand }),
+        off: summarizeOffTools(tools),
+    };
+}
+
+function summarizeOffTools(tools: readonly ContextToolItem[]): readonly ContextToolGroupOff[] {
+    const reasons = new Map<ToolOffReason, { count: number; agents: Set<string> }>();
+    for (const tool of tools) {
+        if (tool.reason === undefined) continue;
+        const total = reasons.get(tool.reason) ?? { count: 0, agents: new Set<string>() };
+        total.count += 1;
+        for (const agent of tool.agents ?? []) total.agents.add(agent);
+        reasons.set(tool.reason, total);
+    }
+    return [...reasons].map(([reason, { count, agents }]) => ({
+        reason,
+        count,
+        ...(agents.size === 0 ? {} : { agents: [...agents].slice(0, CONTEXT_PAGE_MAX_LIST_LENGTH).map(boundedString) }),
+    }));
+}
+
+function listedItem(entry: ContextInventoryItem): ContextPageItem {
+    return {
+        name: entry.name, estimatedTokens: 0,
+        ...(entry.description === undefined ? {} : { description: entry.description }),
+        ...(entry.owner === undefined ? {} : { owner: entry.owner }),
+    };
+}
+
 function pageInventory(
-    source: readonly ContextInventoryItem[] | undefined,
+    source: readonly ContextPageItem[] | undefined,
     cursor?: ContextPageCursor,
 ): ContextDataPage {
     const items = source ?? [];
@@ -217,12 +341,7 @@ function pageInventory(
     const page: ContextPageItem[] = [];
     let current = index;
     while (current < items.length) {
-        const entry = items[current]!;
-        const item = boundedItem({
-            name: entry.name, estimatedTokens: 0,
-            ...(entry.description === undefined ? {} : { description: entry.description }),
-            ...(entry.owner === undefined ? {} : { owner: entry.owner }),
-        });
+        const item = boundedItem(items[current]!);
         const next = { component: current, part: 0 };
         if (page.length >= CONTEXT_PAGE_MAX_ITEMS
             || Buffer.byteLength(JSON.stringify({ items: [...page, item], next }), "utf8") > CONTEXT_PAGE_MAX_BYTES) {

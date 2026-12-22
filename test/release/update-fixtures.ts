@@ -100,6 +100,23 @@ export function streamedBody(bytes: Uint8Array, delayMs: number, stall = false):
     });
 }
 
+function writeFixtureLauncher(root: string): void {
+    const launcher = join(root, "vera");
+    writeFileSync(launcher, [
+        "#!/bin/sh",
+        "case \"$1\" in",
+        "  --version) exit 0 ;;",
+        // `vera self-check` is TypeScript in a real build; test/release/install-smoke.test.ts runs its body.
+        "  self-check) exit 0 ;;",
+        "  boot)",
+        "    echo '{\"type\":\"ready\"}' ;;",
+        "  host) exit 0 ;;",
+        "esac",
+        "",
+    ].join("\n"));
+    chmodSync(launcher, 0o755);
+}
+
 // "old" writes the layout of releases up to 0.1.0-alpha.4: vera-annex and src/annex/main.ts, no src/page-server.
 export function writeVerifiableRelease(
     root: string,
@@ -151,6 +168,7 @@ export function writeVerifiableRelease(
         built_at: "2026-11-10T00:00:00.000Z",
         artifacts: [...RELEASE_ARTIFACT_NAMES],
     };
+    writeFixtureLauncher(root);
     writeFileSync(join(root, "manifest.json"), serializeReleaseManifest(manifest));
     return manifest;
 }
@@ -172,7 +190,8 @@ export function fakeInstallerTarball(work: string, buildId: string): string {
     const release = join(stage, buildId);
     mkdirSync(release, { recursive: true });
     writeFileSync(join(release, "manifest.json"), `{"build_id":"${buildId}"}\n`);
-    writeFileSync(join(release, "vera"), "#!/bin/sh\nexit 0\n");
+    // install.sh runs `vera self-check` before it keeps a build.
+    writeFileSync(join(release, "vera"), `#!/bin/sh\nif [ "\${1-}" = self-check ]; then exit 0; fi\nexit 0\n`);
     chmodSync(join(release, "vera"), 0o755);
     const tarball = join(work, `install-${buildId}.tar.gz`);
     const tar = Bun.spawnSync(["tar", "-czf", tarball, "-C", stage, buildId]);

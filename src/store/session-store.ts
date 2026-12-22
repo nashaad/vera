@@ -105,6 +105,7 @@ import {
     isSessionImportProvenance,
     type SessionImportProvenance,
 } from "./session-import-provenance.ts";
+import { realToolCall } from "../tools/on-demand.ts";
 
 export const SESSION_FORMAT_VERSION = 1;
 
@@ -228,6 +229,8 @@ export interface PendingDelivery {
     readonly modelEnvelope?: { readonly prefix: string; readonly suffix: string };
     readonly reviewAsUser?: true;
     readonly deliverDuringTurn?: true;
+    /** Lifts the hold of a stop notice recorded before it. */
+    readonly restartsStopped?: true;
     /** The agent a background subagent ran as. Not part of the repeat comparison, so older entries still match. */
     readonly agentName?: string;
 }
@@ -1857,7 +1860,7 @@ export class SessionStore {
                 await this.commitMessage({
                     role: "tool_result",
                     toolCallId: call.id,
-                    toolName: call.name,
+                    toolName: realToolCall(call).name,
                     content: [{ type: "text", text: CRASHED_TOOL_RESULT }],
                     isError: true,
                 });
@@ -1908,7 +1911,7 @@ export class SessionStore {
             for (const entry of active.slice(start)) unanswered.observe(entry.message);
             for (const call of unanswered.list()) {
                 await this.commitMessage({
-                    role: "tool_result", toolCallId: call.id, toolName: call.name,
+                    role: "tool_result", toolCallId: call.id, toolName: realToolCall(call).name,
                     content: [{ type: "text", text: "Turn aborted" }], isError: true,
                 });
             }
@@ -5094,10 +5097,11 @@ function isDeliveryMetadata(value: Record<string, unknown> | PendingDelivery): b
         && (value.hop === undefined || (Number.isSafeInteger(value.hop) && (value.hop as number) >= 1))
         && (value.reviewAsUser === undefined || value.reviewAsUser === true)
         && (value.deliverDuringTurn === undefined || value.deliverDuringTurn === true)
+        && (value.restartsStopped === undefined || value.restartsStopped === true)
         && (value.agentName === undefined || (typeof value.agentName === "string" && value.agentName.length > 0));
 }
 
-function deliveryMetadata(value: PendingDelivery): Pick<PendingDelivery, "facts" | "modelEnvelope" | "hop" | "reviewAsUser" | "deliverDuringTurn"> {
+function deliveryMetadata(value: PendingDelivery): Pick<PendingDelivery, "facts" | "modelEnvelope" | "hop" | "reviewAsUser" | "deliverDuringTurn" | "restartsStopped"> {
     return {
         ...(value.facts === undefined ? {} : { facts: Object.fromEntries(
             Object.entries(value.facts).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0),
@@ -5106,6 +5110,7 @@ function deliveryMetadata(value: PendingDelivery): Pick<PendingDelivery, "facts"
         ...(value.hop === undefined ? {} : { hop: value.hop }),
         ...(value.reviewAsUser === true ? { reviewAsUser: true } : {}),
         ...(value.deliverDuringTurn === true ? { deliverDuringTurn: true } : {}),
+        ...(value.restartsStopped === true ? { restartsStopped: true } : {}),
     };
 }
 

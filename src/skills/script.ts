@@ -19,6 +19,7 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 120_000;
 
 export const skillScriptTool: RegisteredTool = {
+    group: "files_shell",
     invocation: "top_level",
     definition: {
         name: "skill_script",

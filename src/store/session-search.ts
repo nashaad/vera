@@ -5,6 +5,7 @@ import {
     isSessionImportProvenance,
     type SessionImportTool,
 } from "./session-import-provenance.ts";
+import { realToolCall } from "../tools/on-demand.ts";
 
 export type SessionSearchKind =
     | "user_message"
@@ -302,9 +303,15 @@ function blockHit(
     }
 
     if (value.type === "tool_call" && typeof value.name === "string") {
-        const input = typeof value.input === "object" && value.input !== null
+        const written = typeof value.input === "object" && value.input !== null
             ? value.input as Record<string, unknown>
             : {};
+        const { name, input } = realToolCall({
+            type: "tool_call",
+            id: String(value.id),
+            name: value.name,
+            input: written,
+        });
         const path = firstText(input, ["file_path", "path"]);
         if (path !== undefined
             && (query.kind === undefined || query.kind === "files")) {
@@ -316,8 +323,8 @@ function blockHit(
         if (query.kind !== undefined && query.kind !== "tools") return undefined;
         const command = firstText(input, ["command", "pattern", "query"]);
         const text = command === undefined
-            ? value.name
-            : `${value.name} ${command}`;
+            ? name
+            : `${name} ${command}`;
         const snippet = snippetAround(text, needle);
         return snippet === undefined ? undefined : {
             kind: "tool_command",

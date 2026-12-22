@@ -149,7 +149,7 @@ title, a card's reason, when it returns and a Restore button. An item comes back
 A hidden task that holds up open work gets a card in Things to do, so the work waiting on it stays
 visible. Hiding changes only Home: the queue, priorities, links and the other tabs stay as they are.
 
-The switch "Open tasks in right pane" shows when the Arc page is in the center. It is off by default,
+The switch "Open tasks in right pane" shows when the Arc page is in the center. It starts on,
 remembered on this machine and shared by every open Arc tab. When it is on, a task selected on any Arc
 tab in the center opens in a temporary tab in the right pane, and the list stays in place. The next
 task replaces it. The task on screen stays until the next one has loaded, for at most 200 ms. A task
@@ -164,7 +164,10 @@ has a row of All tasks, Saved searches and Recent.
 A task created from Queue is not added to the queue. New task
 focuses the title field; New project focuses the name field. Tasks and projects
 can be viewed as a list or board, with Back and Next controls for
-list pages. Filter tasks by epic, comment kind or for tasks created by the user;
+list pages. On the Projects tab, drag the line under the project list to
+divide the height between projects and Epics, or focus it and use the up and
+down arrow keys. Double-click it to restore the default. The height is
+remembered. Filter tasks by epic, comment kind or for tasks created by the user;
 the task board can also group by epic. Task rows and cards show the epic name,
 and a top-level task's page can assign or clear its epic. Sub-tasks show their
 inherited epic. Expand Epics under a project to create, rename, complete, reopen,

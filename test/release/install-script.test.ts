@@ -1,30 +1,22 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import {
-    chmodSync,
-    existsSync,
-    mkdirSync,
-    mkdtempSync,
-    readFileSync,
-    readlinkSync,
-    rmSync,
-    symlinkSync,
-    utimesSync,
-    writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { writeLauncher } from "../../src/release/activate.ts";
 import { copySleep } from "../support/copied-sleep.ts";
 
 const installer = resolve(import.meta.dir, "..", "..", "scripts", "install.sh");
 
-function fakeTarball(root: string, buildId: string): string {
+function fakeTarball(root: string, buildId: string, boots = true): string {
     const stage = join(root, `stage-${buildId}`);
     const release = join(stage, buildId);
     mkdirSync(release, { recursive: true });
     writeFileSync(join(release, "manifest.json"), `{"build_id":"${buildId}"}\n`);
-    writeFileSync(join(release, "vera"), `#!/bin/sh\necho ${buildId}\n`);
+    // Answers `vera self-check` the way install.sh and reset run it; the real check is TypeScript in the build.
+    const check = boots ? "exit 0" : "echo 'the page server did not answer on its port' >&2; exit 1";
+    writeFileSync(join(release, "vera"), `#!/bin/sh\nif [ "\${1-}" = self-check ]; then ${check}; fi\necho ${buildId}\n`);
     chmodSync(join(release, "vera"), 0o755);
     const tarball = join(root, `${buildId}.tar.gz`);
     const tar = Bun.spawnSync(["tar", "-czf", tarball, "-C", stage, buildId]);
@@ -113,7 +105,7 @@ function apiFixture(root: string, tag: string, prerelease = false): string {
     return file;
 }
 
-test("install.sh activates a release tarball and keeps the previous one as rollback", () => {
+test("install.sh activates a release tarball and keeps the previous one as known-good", () => {
     const root = mkdtempSync(join(tmpdir(), "vera-install-sh-"));
     try {
         const prefix = join(root, "prefix");
@@ -123,19 +115,117 @@ test("install.sh activates a release tarball and keeps the previous one as rollb
         expect(first.exitCode).toBe(0);
         expect(first.stdout.toString()).toContain(`Added ${prefix}/bin to PATH in ${prefix}/.zshrc`);
         expect(readlinkSync(join(share, "current"))).toBe("releases/vera-aaaa");
-        expect(existsSync(join(share, "rollback"))).toBe(false);
+        expect(existsSync(join(share, "known-good"))).toBe(false);
         const launcher = join(prefix, "bin", "vera");
         expect(Bun.spawnSync([launcher]).stdout.toString()).toBe("vera-aaaa\n");
 
         expect(install(prefix, fakeTarball(root, "vera-bbbb")).exitCode).toBe(0);
         expect(readlinkSync(join(share, "current"))).toBe("releases/vera-bbbb");
-        expect(readlinkSync(join(share, "rollback"))).toBe("releases/vera-aaaa");
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-aaaa");
         expect(Bun.spawnSync([launcher]).stdout.toString()).toBe("vera-bbbb\n");
 
         const again = install(prefix, fakeTarball(root, "vera-bbbb"));
         expect(again.exitCode).toBe(0);
         expect(again.stdout.toString()).toContain("already installed");
-        expect(readlinkSync(join(share, "rollback"))).toBe("releases/vera-aaaa");
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-aaaa");
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("installing the known-good build again leaves known-good off the build the user moved away from", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-install-sh-"));
+    try {
+        const prefix = join(root, "prefix");
+        const share = join(prefix, "share", "vera");
+        const good = fakeTarball(root, "vera-aaaa");
+        expect(install(prefix, good).exitCode).toBe(0);
+        expect(install(prefix, fakeTarball(root, "vera-bbbb")).exitCode).toBe(0);
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-aaaa");
+
+        expect(install(prefix, good).exitCode).toBe(0);
+
+        expect(readlinkSync(join(share, "current"))).toBe("releases/vera-aaaa");
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-aaaa");
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("install.sh turns an older install's rollback link into known-good, and cleanup keeps that build", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-install-sh-"));
+    try {
+        const prefix = join(root, "prefix");
+        const share = join(prefix, "share", "vera");
+        const current = fakeTarball(root, "vera-new");
+        expect(install(prefix, current).exitCode).toBe(0);
+        // The state an update by an older version leaves: the new build current, the old one named only by `rollback`,
+        // and enough newer builds that cleanup removes any old one no link names.
+        for (const [index, name] of ["vera-old", "vera-extra1", "vera-extra2", "vera-extra3"].entries()) {
+            const release = join(share, "releases", name);
+            mkdirSync(release);
+            const at = new Date(Date.UTC(2020, 0, 1 + index));
+            utimesSync(release, at, at);
+        }
+        symlinkSync("releases/vera-old", join(share, "rollback"));
+
+        expect(install(prefix, current).exitCode).toBe(0);
+
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-old");
+        expect(existsSync(join(share, "releases", "vera-old"))).toBe(true);
+        expect(existsSync(join(share, "releases", "vera-extra1"))).toBe(false);
+        expect(() => lstatSync(join(share, "rollback"))).toThrow();
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("install.sh writes the same launcher that vera update writes, and reset works through it", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-install-launcher-"));
+    try {
+        const prefix = join(root, "prefix");
+        const share = join(prefix, "share", "vera");
+        expect(install(prefix, fakeTarball(root, "vera-aaaa")).exitCode).toBe(0);
+        expect(install(prefix, fakeTarball(root, "vera-bbbb")).exitCode).toBe(0);
+        const launcher = join(prefix, "bin", "vera");
+        const fromInstaller = readFileSync(launcher, "utf8");
+        expect(fromInstaller).toContain("vera_reset()");
+        writeLauncher(prefix);
+        expect(readFileSync(launcher, "utf8")).toBe(fromInstaller);
+
+        // The current build cannot start: reset points current at known-good and keeps the data aside.
+        rmSync(join(share, "releases", "vera-bbbb", "vera"));
+        const home = join(root, "vera-home");
+        mkdirSync(home);
+        writeFileSync(join(home, "marker"), "data");
+        const reset = Bun.spawnSync([launcher, "reset", "--yes"], {
+            env: { ...process.env, VERA_HOME: home },
+        });
+        expect(reset.stderr.toString()).toBe("");
+        expect(reset.stdout.toString()).toContain("Vera now runs the known-good build");
+        expect(readlinkSync(join(share, "current"))).toBe("releases/vera-aaaa");
+        expect(existsSync(home)).toBe(false);
+        expect(readdirSync(root).some((name) => name.startsWith("vera-home.reset-"))).toBe(true);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("install.sh never makes current a build whose host cannot start", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-install-noboot-"));
+    try {
+        const prefix = join(root, "prefix");
+        const share = join(prefix, "share", "vera");
+        expect(install(prefix, fakeTarball(root, "vera-aaaa")).exitCode).toBe(0);
+        expect(install(prefix, fakeTarball(root, "vera-bbbb")).exitCode).toBe(0);
+        const launcherBefore = readFileSync(join(prefix, "bin", "vera"), "utf8");
+
+        const broken = install(prefix, fakeTarball(root, "vera-cccc", false));
+        expect(broken.exitCode).not.toBe(0);
+        expect(broken.stderr.toString()).toContain("vera-cccc did not start");
+        expect(readlinkSync(join(share, "current"))).toBe("releases/vera-bbbb");
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-aaaa");
+        expect(readFileSync(join(prefix, "bin", "vera"), "utf8")).toBe(launcherBefore);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
@@ -166,7 +256,7 @@ test("install.sh collects old releases but retains links, newest and running rel
         for (const name of ["current", "running", "new2", "new3", "installed"]) {
             expect(existsSync(join(releases, `vera-${name}`))).toBe(true);
         }
-        expect(readlinkSync(join(share, "rollback"))).toBe("releases/vera-current");
+        expect(readlinkSync(join(share, "known-good"))).toBe("releases/vera-current");
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
@@ -668,5 +758,53 @@ test("PATH setup: notice follows desktop skip and desktop failure", () => {
             expect(result.stdout.toString()).toEndWith(`Open a new terminal window, or run: source '${prefix}/.zshrc'\n`);
             expect(readFileSync(join(prefix, ".zshrc"), "utf8")).toContain(pathMarker);
         });
+    }
+});
+
+test("running install.sh again repairs a build that no longer starts, and keeps a broken download from replacing a working copy", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-install-sh-"));
+    try {
+        const prefix = join(root, "prefix");
+        const share = join(prefix, "share", "vera");
+        expect(install(prefix, fakeTarball(root, "vera-aaaa")).exitCode).toBe(0);
+        // The installed copy is damaged: it no longer passes its check.
+        const installed = join(share, "releases", "vera-aaaa", "vera");
+        writeFileSync(installed, "#!/bin/sh\nexit 3\n");
+        chmodSync(installed, 0o755);
+
+        const repaired = install(prefix, fakeTarball(root, "vera-aaaa"));
+        expect(repaired.exitCode).toBe(0);
+        expect(repaired.stdout.toString()).toContain("does not start. Replacing it with the downloaded copy");
+        expect(readlinkSync(join(share, "current"))).toBe("releases/vera-aaaa");
+        expect(Bun.spawnSync([join(prefix, "bin", "vera")]).stdout.toString()).toBe("vera-aaaa\n");
+        expect(readdirSync(join(share, "releases")).filter((name) => name.startsWith(".replaced-"))).toEqual([]);
+
+        // A download of the same build that cannot start never replaces the copy that works.
+        const broken = install(prefix, fakeTarball(root, "vera-aaaa", false));
+        expect(broken.exitCode).toBe(0);
+        expect(broken.stdout.toString()).toContain("already installed");
+        expect(Bun.spawnSync([join(prefix, "bin", "vera")]).stdout.toString()).toBe("vera-aaaa\n");
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("when the damaged copy and the download both fail, install.sh puts the old copy back and changes nothing", () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-install-sh-"));
+    try {
+        const prefix = join(root, "prefix");
+        const share = join(prefix, "share", "vera");
+        expect(install(prefix, fakeTarball(root, "vera-aaaa")).exitCode).toBe(0);
+        const installed = join(share, "releases", "vera-aaaa", "vera");
+        writeFileSync(installed, "#!/bin/sh\n# damaged\nexit 3\n");
+        chmodSync(installed, 0o755);
+
+        const failed = install(prefix, fakeTarball(root, "vera-aaaa", false));
+        expect(failed.exitCode).not.toBe(0);
+        expect(failed.stderr.toString()).toContain("did not start");
+        expect(readFileSync(installed, "utf8")).toContain("# damaged");
+        expect(readdirSync(join(share, "releases")).filter((name) => name.startsWith(".replaced-"))).toEqual([]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
     }
 });

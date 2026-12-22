@@ -1,4 +1,6 @@
+import type { HostOverrideSettingsPatch } from "./tool-settings-request.ts";
 import { ToolHooks } from "../engine/hooks.ts";
+import { offerableTools } from "../tools/execute.ts";
 import { clearCutHaltWhenIdle } from "./cut-release.ts";
 import { modelSelectionCleared } from "./model-catalog-settings.ts";
 import { randomUUID } from "node:crypto";
@@ -14,7 +16,7 @@ import { BUILT_IN_PERMISSION_MODE_NAMES, type ApprovalMode } from "../engine/per
 import { ProviderUnavailableError, UserFacingError } from "../user-facing-error.ts";
 import { applyCreateModelRequest } from "./agent-registry/create-model.ts";
 import { chatFolderPath } from "../store/chat-folder.ts";
-import { isModelReasoningEffort, startingReasoningEffort, type ModelSettingsPatch, type ModelTurnSettings, type OverrideSettingsPatch } from "../engine/model-settings.ts";
+import { isModelReasoningEffort, startingReasoningEffort, type ModelSettingsPatch, type ModelTurnSettings } from "../engine/model-settings.ts";
 import type { EffectiveCatalogOptions } from "../model/catalog.ts";
 import { runHeadlessLoop } from "../engine/run-turn.ts";
 import { sessionScratchDir } from "../session-scratch.ts";
@@ -38,9 +40,11 @@ import { admittedEffortIds, availableModelsWithLevels, knownReasoningEfforts, ty
 import { projectTranscript } from "../engine/protocol.ts";
 import type { AgentInboxEffect, AgentSendEffect, AppliedToolEffectOutput, ApplyCommittedToolEffect, ApplyToolEffect, CloseSubagentEffect, MessageSubagentEffect, NotifyParentEffect, RegisteredTool, SpawnAsyncSubagentEffect, ToolEffect, ToolEffectContext, ToolOutput } from "../tools/types.ts";
 import { toolOpenToAgent } from "../tools/agent-scope.ts";
-import { mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
+import { agentToolList, mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
+import { onDemandTools } from "../tools/on-demand.ts";
+import { toolInventory } from "./agent-registry/tool-inventory.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
-import { SessionStore, defaultSessionPath, type SessionDeliveryEntry, type SessionSettingOrigin } from "../store/session-store.ts";
+import { SessionStore, defaultSessionPath, sessionIsSubagent, type SessionDeliveryEntry, type SessionSettingOrigin } from "../store/session-store.ts";
 import type { SessionProjectRole } from "../store/session-metadata.ts";
 import { findCatalogAgent, loadAgentCatalog, type AgentCatalog } from "../agents/catalog.ts";
 import { type AgentDefinition } from "../agents/definition.ts";
@@ -58,7 +62,9 @@ import {
 } from "./extension-config-watch.ts";
 import { loadCustomizationCatalog } from "../customize/catalog.ts";
 import { readPluginCatalog, type PluginCatalog } from "../plugins/catalog.ts";
-import type { SessionIdentity, SessionIdentityProvider, VeraInvestigateResult, VeraSessionSendOutcome, VeraSessionTitleOutcome } from "../sdk/extensions.ts";
+import type { ExtensionMessageDelivery } from "../extensions/host-services.ts";
+import type { SessionCaller } from "../extensions/session-supervisor.ts";
+import type { SessionIdentity, SessionIdentityProvider, VeraInvestigateResult, VeraSessionSendOutcome, VeraSessionStopOutcome, VeraSessionTitleOutcome } from "../sdk/extensions.ts";
 import { preCompactPayload } from "./agent-registry/pre-compact.ts";
 import { applyProjectThreadEffect, isProjectThreadEffect } from "./agent-registry/project-threads.ts";
 import { onProjectThreadTurnFinished, type ProjectReportCarried } from "./agent-registry/project-thread-wake.ts";
@@ -92,6 +98,8 @@ import { investigateSession, type SessionInvestigateCall } from "./agent-registr
 import * as registrySettings from "./agent-registry/settings.ts";
 import * as registrySelect from "./agent-registry/select.ts";
 import { listFolderCustomizations, type FolderCustomizations } from "./agent-registry/folder-customizations.ts";
+import { readToolSettings, subagentDefinitions } from "./agent-registry/tool-settings-list.ts";
+import type { ToolSettings } from "./tool-settings.ts";
 import * as registryRoster from "./agent-registry/roster.ts";
 import type { PeerCaller, PeerRosterEntry, PeerSessionServices, StoredPeerSessions } from "./agent-registry/peer-services.ts";
 import type { SubagentAdmission, SubagentSessionServices } from "./agent-registry/subagent-services.ts";
@@ -526,7 +534,7 @@ export class AgentRegistry {
     }
 
     async updateHostOverrides(
-        patch: OverrideSettingsPatch | null,
+        patch: HostOverrideSettingsPatch | null,
         workspace?: string,
         sessionId?: string,
     ): Promise<ModelTurnSettings | undefined> {
@@ -656,6 +664,10 @@ export class AgentRegistry {
         workspace: string | undefined,
     ): Promise<FolderCustomizations> {
         return listFolderCustomizations(this, workspace);
+    }
+
+    async readToolSettings(): Promise<ToolSettings> {
+        return readToolSettings(this);
     }
 
     async listSkillsFor(id: string): Promise<SkillCommandCatalog> {
@@ -901,8 +913,17 @@ export class AgentRegistry {
         extensionId: string,
         id: string,
         text: string,
+        delivery: ExtensionMessageDelivery = { atNextStep: false },
     ): Promise<VeraSessionSendOutcome> {
-        return registryRoster.sendExtensionMessage(this, extensionId, id, text);
+        return registryRoster.sendExtensionMessage(this, extensionId, id, text, delivery);
+    }
+
+    async stopSessionForExtension(
+        caller: SessionCaller,
+        id: string,
+        reason: string,
+    ): Promise<VeraSessionStopOutcome> {
+        return registryRoster.stopSessionForExtension(this, caller, id, reason);
     }
 
     onRosterChanged(listener: () => void): () => void {
@@ -1128,14 +1149,32 @@ export class AgentRegistry {
             onClientPrompt: () => {
                 const woken = this.agents.get(store.header.id);
                 if (woken !== undefined) {
+                    woken.stopping = false;
+                    woken.userStopped = false;
+                    woken.userActedSinceStop = true;
                     woken.peerHop = 0;
                 }
+            },
+            onClientRelease: () => {
+                const released = this.agents.get(store.header.id);
+                if (released !== undefined && store.queuedPrompts().length > 0) {
+                    released.stopping = false;
+                    released.userStopped = false;
+                    released.userActedSinceStop = true;
+                    released.peerHop = 0;
+                }
+            },
+            onClientStop: () => {
+                const stopped = this.agents.get(store.header.id);
+                if (stopped !== undefined) stopped.userStopped = true;
             },
             clientPromptRefusal: () => this.options.turnsHeld?.() === true
                 ? TURNS_HELD_REFUSAL
                 : clientPromptRefusal ?? (modelSelectionCleared(this.agents.get(store.header.id)?.modelSettings)
                     ? "No model selected. Open Switch model before sending a request." : undefined),
             turnsHeld: () => this.options.turnsHeld?.() === true,
+            stopHold: () => registryRoster.stopHold(this.agents.get(store.header.id), store),
+            unreadStopNotices: () => registryRoster.unreadStopNotices(store),
         });
         const events = new EngineEventBus();
         events.subscribe((event) => agent.observeEngineEvent(event));
@@ -1218,16 +1257,20 @@ export class AgentRegistry {
             ) ?? [...(this.options.extensionTools ?? [])]
             : [];
         const turnPolicy = this.options.readConfiguredTurnPolicy?.();
+        const sessionPermissionRules = turnPolicy?.permissionRules ?? this.options.permissionRules;
+        const enabledToolEffects = this.toolEffectsFor(kind);
+        const userCanAnswer = kind === "interactive";
         const unavailableForSession = mergeUnavailableTools(
             inheritedUnavailableTools === undefined
                 ? undefined
                 : new Set(inheritedUnavailableTools),
             unavailableTools(
-                extensionTools,
-                turnPolicy?.enabledTools,
-                turnPolicy?.permissionRules ?? this.options.permissionRules,
+                offerableTools(extensionTools),
+                turnPolicy?.toolLoading,
+                sessionPermissionRules,
             ),
         ) ?? new Set<string>();
+        const onDemandForSession = onDemandTools(offerableTools(extensionTools), turnPolicy?.toolLoading);
         const trustNotices = this.options.trustNotices;
         if (trustNotices !== undefined && kind === "interactive" && startupProfile === "default") {
             events.subscribe(trustNoticeSubscriber({
@@ -1280,35 +1323,41 @@ export class AgentRegistry {
         if (adapter === undefined) {
             throw new Error("Active resident agent has no model adapter");
         }
-        const loadAgents = async (): Promise<readonly AgentDefinition[]> => {
-            const catalog = await loadAgentCatalog({
-                repoRoot: store.header.cwd,
-                permissionModes: [
-                    ...BUILT_IN_PERMISSION_MODE_NAMES,
-                    ...Object.keys(this.options.permissionModes ?? {}),
-                ],
-                interactive: false,
-                registered: this.options.registeredAgents,
-            });
-            return catalog.agents.map((item) => item.definition)
-                .filter((definition) => definition.nudges === undefined && definition.hidden !== true);
-        };
+        const loadAgents = (): Promise<readonly AgentDefinition[]> =>
+            subagentDefinitions(this, store.header.cwd);
         agent.setContextInventorySource(async () => {
             const selected = entry.selectedAgent;
-            let customAgents;
+            let agents: readonly AgentDefinition[] | undefined;
             if (agentAllowsTool(selected, "subagent")) {
                 try {
-                    customAgents = [...(await loadAgents())]
-                        .sort((left, right) => left.name.localeCompare(right.name))
-                        .map((definition) => ({
-                            name: definition.name,
-                            ...(definition.description === undefined ? {} : { description: definition.description }),
-                        }));
+                    agents = await loadAgents();
                 } catch {
-                    customAgents = undefined;
+                    agents = undefined;
                 }
             }
+            const customAgents = agents === undefined ? undefined : [...agents]
+                .sort((left, right) => left.name.localeCompare(right.name))
+                .map((definition) => ({
+                    name: definition.name,
+                    ...(definition.description === undefined ? {} : { description: definition.description }),
+                }));
+            const tools = startupProfile === "prompt_only" ? undefined : toolInventory({
+                extensionTools,
+                agents: agents ?? [],
+                onDemand: onDemandForSession,
+                conditions: {
+                    enabledEffects: new Set(enabledToolEffects),
+                    userCanAnswer,
+                    invocation: sessionIsSubagent(store.header) ? "subagent" : "top_level",
+                    agentName: selected?.name,
+                    agentTools: agentToolList(selected),
+                    unavailable: unavailableForSession,
+                    ...(sessionPermissionRules === undefined ? {} : { permissionRules: sessionPermissionRules }),
+                    ...(turnPolicy?.toolLoading === undefined ? {} : { toolLoading: turnPolicy.toolLoading }),
+                },
+            });
             return {
+                ...(tools === undefined ? {} : { tools }),
                 extensionTools: extensionTools
                     .filter((tool) => agentAllowsTool(selected, tool.definition.name) && toolOpenToAgent(tool, selected?.name) && !unavailableForSession.has(tool.definition.name))
                     .map((tool) => ({
@@ -1378,9 +1427,9 @@ export class AgentRegistry {
                     ?? registry.options.readConfiguredTurnPolicy?.()
                         .promptContributionOrder;
             },
-            get enabledTools() {
+            get toolLoading() {
                 return registry.options.readConfiguredTurnPolicy?.()
-                    .enabledTools;
+                    .toolLoading;
             },
             extensionTools,
             ...(startupProfile !== "default"
@@ -1604,8 +1653,8 @@ export class AgentRegistry {
                 unavailableTools: [...unavailableForSession],
                 toolEnv: entry.identity?.env ?? {},
                 instructionRoot,
-                enabledToolEffects: this.toolEffectsFor(kind),
-                enableUserInteraction: kind === "interactive",
+                enabledToolEffects,
+                enableUserInteraction: userCanAnswer,
                 offerTools: startupProfile !== "prompt_only",
                 loadOptionalContext: startupProfile === "default",
         };
@@ -1950,6 +1999,9 @@ export class AgentRegistry {
             this.trackDelivery(inbox.pump());
         }
         agent.onAttachmentChanged((attached) => {
+            if (attached) registryRoster.wakeForUnreadMessage(entry);
+        });
+        agent.onAttachmentChanged((attached) => {
             if (!attached || entry.inbound === undefined) return;
             // The attach replays its checkpoint and update window after this callback.
             queueMicrotask(() => {
@@ -1961,6 +2013,8 @@ export class AgentRegistry {
         });
         const pendingDeliveries = store.pendingDeliveries();
         for (const delivery of pendingDeliveries) {
+            // The history carries an unread stop notice, so announcing it too would show it twice.
+            if (registryRoster.isSessionStopNotice(delivery)) continue;
             events.emit({
                 type: "task_notification",
                 deliveryId: delivery.id,
@@ -1971,10 +2025,15 @@ export class AgentRegistry {
                 ...(delivery.facts === undefined ? {} : { facts: { ...delivery.facts } }),
             });
         }
-        if (
-            pendingDeliveries.some((delivery) => this.shouldWakeStoredDelivery?.(agent.id, delivery) !== false)
+        // A next-step message never starts a turn here.
+        const owesTurn = pendingDeliveries.some((delivery) =>
+            delivery.deliverDuringTurn !== true
+            && this.shouldWakeStoredDelivery?.(agent.id, delivery) !== false)
             || store.hasUnansweredDeliveryTurn()
-        ) {
+            || registryRoster.stopHold(entry, store) === "restarting";
+        // As before the restart, an unread next-step message wakes the session when a client attaches.
+        entry.messageAwaitingClient = pendingDeliveries.some((delivery) => delivery.deliverDuringTurn === true);
+        if (owesTurn) {
             agent.triggerDeliveryTurn();
         }
         return agent;

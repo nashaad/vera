@@ -18,6 +18,7 @@ import {
     type ModelFailure,
     type ModelMessage,
     type ModelRequest,
+    type ModelTool,
     type ModelReasoningEffort,
     type ModelSource,
     type ModelSubstitution,
@@ -27,7 +28,6 @@ import {
 } from "../model/types.ts";
 import { ProviderFailureError } from "../model/provider-failure.ts";
 import {
-    agentAllowsTool,
     type AgentSnapshot,
 } from "../agents/snapshot.ts";
 import type { ProviderFailure } from "../model/provider-failure.ts";
@@ -70,10 +70,15 @@ import {
     toolDefinitionsForCapabilities,
     toolMayRunInParallel,
     withIgnoredArgumentsNote,
+    offerableTools,
 } from "../tools/execute.ts";
 import { initBashParser } from "../tools/bash-parser.ts";
 import { ToolRuntime } from "../tools/runtime.ts";
-import { mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
+import { agentToolList, inAgentToolList, mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
+import {
+    heldGroups, onDemandTools, onDemandTurn, stillLoadedText, storedToolCall, successfulLoads, unwrapCallTool,
+    type OnDemandTools, type OnDemandTurn,
+} from "../tools/on-demand.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
 import { newStashingToolRuntime } from "./preimage.ts";
 import { resolveFileToolPermissionContext } from "../tools/files.ts";
@@ -243,6 +248,7 @@ const PRE_TOOL_HOOK_TIMEOUT_MS = 60_000;
 const PRE_TURN_HOOK_TIMEOUT_MS = 60_000;
 const TURN_ENDING_HOOK_TIMEOUT_MS = 60_000;
 const MAX_TURN_CONTINUATIONS = 1;
+const MAX_EXTENSION_MESSAGES_PER_TURN = 4;
 const OUTPUT_LIMIT_TOOL_CALL_MESSAGE =
     "The reply was longer than the model's output limit, so the tool call was cut off "
     + "and did not run. Ask for the work in smaller pieces, or switch to a model "
@@ -339,6 +345,10 @@ export interface RunTurnState {
     readonly enabledToolEffects?: readonly ToolEffect["type"][];
     readonly enableUserInteraction?: boolean;
     turnTools?: readonly RegisteredTool[];
+    /** The session's on-demand tools, read once like `unavailableTools`. */
+    readonly onDemandTools?: OnDemandTools;
+    /** Set while a turn holds some of those tools back. */
+    onDemandTurn?: OnDemandTurn;
     readonly clientTools?: ClientToolServices;
     readonly extensionTools?: readonly RegisteredTool[];
     readonly modelFallback?: ModelFallbackPolicy;
@@ -799,7 +809,7 @@ export async function runHeadlessLoop(
             get disabledPromptContributions() {
                 return policy().disabledPromptContributions;
             },
-            get enabledTools() { return policy().enabledTools; },
+            get toolLoading() { return policy().toolLoading; },
             get promptContributionOrder() {
                 return policy().promptContributionOrder;
             },
@@ -895,9 +905,9 @@ export async function runHeadlessLoop(
         ...(readModelSettings === undefined ? {} : { readModelSettings }),
         readAnnouncedCompaction: () => boundary.readState().compaction,
         inbound,
-        afterCompacted: async () => {
+        afterCompacted: async (contextWindow) => {
             dropMessagesBehindLiveContext(messages, store);
-            const contextAdded = await restoreContextAfterCompaction(state);
+            const contextAdded = await restoreContextAfterCompaction(state, contextWindow);
             if (contextAdded) {
                 protocol.checkpoint(messages, store.activeMessageStamps());
             }
@@ -996,11 +1006,12 @@ export async function runHeadlessLoop(
                 ? undefined
                 : new Set(data.unavailableTools),
             unavailableTools(
-                owned.extensionTools ?? [],
-                policy().enabledTools,
+                offerableTools(owned.extensionTools ?? []),
+                policy().toolLoading,
                 policy().permissionRules,
             ),
         ) ?? new Set<string>(),
+        onDemandTools: onDemandTools(offerableTools(owned.extensionTools ?? []), policy().toolLoading),
         reviewToolCall,
         ...(boundary.mediateReviewDecision === undefined ? {} : {
             mediateReviewDecision: boundary.mediateReviewDecision,
@@ -1209,30 +1220,16 @@ export async function runTurn(
         if (turn.triggeredByDelivery !== true) {
             state.contextualContributionsForTurn = undefined;
         }
-        state.toolRuntime.allowedTools = turnToolExecutionScope(selected);
+        state.toolRuntime.allowedTools = agentToolList(selected);
         state.toolRuntime.agentName = selected?.name;
         state.toolRuntime.allowedSkills = selected?.skills;
         state.toolRuntime.userInvokedSkill = turn.userInvokedSkill;
-        const offered = state.offerTools === false
-            ? []
-            : toolDefinitionsForCapabilities(
-                state.applyToolEffect === undefined
-                    ? []
-                    : state.enabledToolEffects ?? [],
-                state.enableUserInteraction === true,
-                state.turnTools,
-                state.toolRuntime.invocation,
-                state.toolRuntime.agentName,
-                state.toolRuntime.allowedTools,
-                state.unavailableTools,
-            );
-        let scopedTools = selected?.tools === undefined
-            ? offered
-            : offered.filter((tool) => turnAllowsTool(selected, tool.name));
+        let scopedTools = scopedToolDefinitions(state, state.turnTools, selected);
         if (state.loadAgents !== undefined
             && scopedTools.some((tool) => tool.name === "subagent")) {
             scopedTools = withSubagentCatalog(scopedTools, await state.loadAgents());
         }
+        offerOnDemand(state, scopedTools, selected);
         const turnPrompts = turn.triggeredByDelivery
             ? []
             : [turn.prompt, ...(turn.additionalPrompts ?? [])];
@@ -1383,6 +1380,7 @@ export async function runTurn(
                 );
                 state.toolRuntime.allowedTools = applied.allowedTools;
             }
+            offerOnDemand(state, scopedTools, selected);
             // The check above sized the turn for the configured model; a smaller one may not fit.
             if (activeModel !== turnSettings.model && !stepSignal.aborted) {
                 await compactDuringTurn(
@@ -1405,6 +1403,8 @@ export async function runTurn(
             );
             return budgetContextWindow(declared, turnSettings.contextLimit);
         };
+
+        const joinsAtThisStep = stepDeliveryFilter();
 
         while (true) {
             if (hasInterruptingTurnMessage(state.inbound)) {
@@ -1565,7 +1565,7 @@ export async function runTurn(
                     : { reasoningEffort: turnReasoningEffort }),
                 messages: state.modelContext?.(context)
                     ?? state.messages,
-                tools: scopedTools,
+                tools: state.onDemandTurn?.listed(scopedTools) ?? scopedTools,
                 workspace: state.toolRuntime.workspace,
                 ...(state.chatFolder === true ? { chatFolder: true } : {}),
                 ...(state.notesOffer === true ? { notesOffer: true } : {}),
@@ -1605,9 +1605,9 @@ export async function runTurn(
                     capacityForModel(activeModel),
                     {
                         promptContributions: built.promptContributions,
-                        extensionToolNames: state.turnTools?.map((tool) =>
-                            tool.definition.name
-                        ),
+                        extensionToolNames: state.turnTools
+                            ?.filter((tool) => !state.onDemandTurn?.loaders.includes(tool))
+                            .map((tool) => tool.definition.name),
                         contributionParts: contextContributionParts({
                             ...(userInstructions === undefined
                                 ? {}
@@ -2057,6 +2057,7 @@ export async function runTurn(
                         state,
                         assistantMessage,
                         stepSignal,
+                        new Set(scopedTools.map((tool) => tool.name)),
                     );
                     assistantMessage = prepared.message;
                     preparedToolCalls = prepared.toolCalls;
@@ -2152,6 +2153,7 @@ export async function runTurn(
             let interrupt: TurnInterrupt | undefined;
             const batchCompleted: CompletedToolCall[] = [];
             const toolCapacity = capacityForModel(activeModel);
+            state.onDemandTurn?.startToolStep(toolCapacity, currentContext(state));
             // Asked per call, so a halt that lands mid-batch stops the calls not yet started.
             const runToolCall = (
                 prepared: PreparedToolCall,
@@ -2375,10 +2377,9 @@ export async function runTurn(
                 );
                 state.toolRuntime.allowedTools = applied.allowedTools;
             }
+            offerOnDemand(state, scopedTools, selected);
             await drainPendingDeliveries(state, {
-                select: (delivery) => delivery.deliverDuringTurn === true
-                    || ((delivery.kind ?? "completion") === "completion"
-                        && delivery.sourceKind === undefined),
+                select: joinsAtThisStep,
                 canContinue: () => !stepSignal.aborted && state.haltCheck?.() === undefined,
             });
             const capacity = capacityForModel(activeModel);
@@ -2410,6 +2411,7 @@ export async function runTurn(
         }
         state.events.turnEnded();
         state.turnTools = undefined;
+        state.onDemandTurn = undefined;
         state.turnStartPending = false;
         // A denial srt's monitor dropped is read from the system log after the
         // turn, in the background: the query must not delay anything.
@@ -2781,7 +2783,7 @@ async function applyPreTurnHook(
         allowedTools: toolsChanged
             ? (next.tools.length === 0
                 ? []
-                : turnToolExecutionScope({ tools: next.tools }))
+                : agentToolList({ tools: next.tools }))
             : state.toolRuntime.allowedTools,
         contexts: outcome.contexts,
     };
@@ -2867,6 +2869,19 @@ function replyText(message: AssistantMessage): string {
     return message.content
         .map((block) => block.type === "text" ? block.text : "")
         .join("");
+}
+
+// Picks the deliveries a running turn reads between steps. The rest wait for the next turn.
+function stepDeliveryFilter(): (delivery: SessionDeliveryEntry) => boolean {
+    let extensionMessages = 0;
+    return (delivery) => {
+        if (delivery.deliverDuringTurn !== true) {
+            return (delivery.kind ?? "completion") === "completion" && delivery.sourceKind === undefined;
+        }
+        if (delivery.sourceKind !== "extension") return true;
+        extensionMessages += 1;
+        return extensionMessages <= MAX_EXTENSION_MESSAGES_PER_TURN;
+    };
 }
 
 async function drainPendingDeliveries(
@@ -2990,36 +3005,73 @@ interface PreparedAssistantToolCalls {
     readonly toolCalls: readonly PreparedToolCall[];
 }
 
-function turnAllowsTool(
-    selected: AgentSnapshot | undefined,
-    tool: string,
-): boolean {
-    return agentAllowsTool(selected, tool)
-        || (tool === "process" && selected?.tools?.includes("bash") === true);
+function turnAllowsTool(selected: AgentSnapshot | undefined, tool: string): boolean {
+    return inAgentToolList(tool, agentToolList(selected));
 }
 
-function turnToolExecutionScope(
-    selected: { readonly tools?: readonly string[] } | undefined,
-): readonly string[] | undefined {
-    if (selected?.tools === undefined) return undefined;
-    if (!selected.tools.includes("bash") || selected.tools.includes("process")) {
-        return selected.tools;
+/**
+ * Offers the loaders for the on-demand tools among those given, replacing any
+ * offered before. A turn that keeps no on-demand tool gets none.
+ */
+function offerOnDemand(
+    state: RunTurnState,
+    scopedTools: readonly ModelTool[],
+    selected: AgentSnapshot | undefined,
+): void {
+    const before = state.onDemandTurn?.loaders ?? [];
+    state.onDemandTurn = onDemandTurn(scopedTools, state.onDemandTools, agentToolList(selected));
+    const loaders = state.onDemandTurn?.loaders ?? [];
+    if (before.length === 0 && loaders.length === 0) return;
+    state.turnTools = [...(state.turnTools ?? []).filter((tool) => !before.includes(tool)), ...loaders];
+    const allowed = state.toolRuntime.allowedTools;
+    if (allowed !== undefined && loaders.length > 0) {
+        const names = loaders.map((tool) => tool.definition.name);
+        state.toolRuntime.allowedTools = [...new Set([...allowed, ...names])];
     }
-    return [...selected.tools, "process"];
+}
+
+/** A session with no on-demand tool has no call_tool to unwrap. */
+function unwrapOnDemandCall(state: RunTurnState, call: ToolCallContent): ToolCallContent | undefined {
+    return state.onDemandTools?.size ? unwrapCallTool(call) : undefined;
+}
+
+/** The tool definitions this session and agent may use, before any are held back on demand. */
+function scopedToolDefinitions(
+    state: RunTurnState,
+    tools: readonly RegisteredTool[] | undefined,
+    selected: AgentSnapshot | undefined,
+): readonly ModelTool[] {
+    if (state.offerTools === false) return [];
+    const offered = toolDefinitionsForCapabilities(
+        state.applyToolEffect === undefined ? [] : state.enabledToolEffects ?? [],
+        state.enableUserInteraction === true,
+        tools,
+        state.toolRuntime.invocation,
+        state.toolRuntime.agentName,
+        agentToolList(selected),
+        state.unavailableTools,
+    );
+    return selected?.tools === undefined
+        ? offered
+        : offered.filter((tool) => turnAllowsTool(selected, tool.name));
 }
 
 async function prepareAssistantToolCalls(
     state: RunTurnState,
     message: AssistantMessage,
     signal: AbortSignal,
+    offeredNames: ReadonlySet<string>,
 ): Promise<PreparedAssistantToolCalls> {
     // In call order. A provider may give two calls in one message the same id.
     const toolCalls: PreparedToolCall[] = [];
-    for (const block of message.content) {
+    for (const written of message.content) {
         if (signal.reason instanceof TurnMessageInterruptedError) throw signal.reason;
-        if (block.type !== "tool_call") {
+        if (written.type !== "tool_call") {
             continue;
         }
+        // call_tool is unwrapped here, so every check below sees the tool it names.
+        const unwrapped = unwrapOnDemandCall(state, written);
+        const block = unwrapped ?? written;
         const original = hookToolCall(block);
         if (!turnAllowsTool(state.readSelectedAgent?.(), block.name)) {
             toolCalls.push({
@@ -3049,6 +3101,22 @@ async function prepareAssistantToolCalls(
                 scopeDenial:
                     `The ${block.name} tool is not available in this session.`,
             });
+            continue;
+        }
+        if (unwrapped !== undefined && (state.onDemandTurn === undefined || !offeredNames.has(block.name))) {
+            // Without the loaders, a tool that is otherwise offered is refused as call_tool.
+            const refused = offeredNames.has(block.name) ? written.name : block.name;
+            toolCalls.push({
+                toolCall: block,
+                hookResult: { power: "observe" },
+                scopeDenial:
+                    `This turn does not offer the ${refused} tool.`,
+            });
+            continue;
+        }
+        const refusal = state.onDemandTurn?.refusal(written, block);
+        if (refusal !== undefined) {
+            toolCalls.push({ toolCall: block, hookResult: { power: "block", reason: refusal } });
             continue;
         }
         let outcome: PreToolUseOutcome;
@@ -3113,9 +3181,13 @@ async function prepareAssistantToolCalls(
         }
     }
     let position = 0;
-    const content = message.content.map((block) =>
-        block.type === "tool_call" ? toolCalls[position++]!.toolCall : block
-    );
+    const content = message.content.map((block) => {
+        if (block.type !== "tool_call") return block;
+        const { toolCall } = toolCalls[position++]!;
+        const call = unwrapOnDemandCall(state, block);
+        if (call === undefined) return toolCall;
+        return storedToolCall(block, toolCall, !sameJson(call.input, toolCall.input));
+    });
     return { message: { ...message, content }, toolCalls };
 }
 
@@ -4092,11 +4164,42 @@ export async function injectSessionStartContext(
 // True when it committed a message, so a caller holding a protocol checkpoint can refresh it.
 export async function restoreContextAfterCompaction(
     state: RunTurnState,
+    contextWindow?: number,
 ): Promise<boolean> {
     state.injectedRulePaths?.clear();
+    const loadedToolsAdded = await injectLoadedTools(state, contextWindow);
     const todoAdded = await injectScratchTodo(state);
     const hookContextAdded = await injectSessionStartContext(state, "compacted");
-    return todoAdded || hookContextAdded;
+    return loadedToolsAdded || todoAdded || hookContextAdded;
+}
+
+// The summary drops the definitions that load_tools returned.
+async function injectLoadedTools(state: RunTurnState, contextWindow: number | undefined): Promise<boolean> {
+    if (state.onDemandTools === undefined || state.onDemandTools.size === 0) return false;
+    const selected = state.readSelectedAgent?.();
+    const offered = scopedToolDefinitions(state, state.extensionTools, selected);
+    const groups = heldGroups(offered, state.onDemandTools, agentToolList(selected));
+    const loads = await successfulLoads(branchMessages(state));
+    const text = stillLoadedText(groups, loads, contextWindow, currentContext(state));
+    if (text === undefined) return false;
+    await commitMessage(state, { role: "user", internal: true, content: [{ type: "text", text }] });
+    return true;
+}
+
+// What the next request is built from, before old tool results are trimmed.
+function currentContext(state: RunTurnState): readonly ModelMessage[] {
+    return state.store instanceof SessionStore ? state.store.unprojectedModelContext() : state.messages;
+}
+
+// The stored branch, which keeps what compaction took out of the context.
+async function* branchMessages(state: RunTurnState): AsyncGenerator<ModelMessage> {
+    const store = state.store;
+    const head = store instanceof SessionStore ? store.activeHeadId() : null;
+    if (!(store instanceof SessionStore) || head === null) {
+        yield* state.messages;
+        return;
+    }
+    for await (const entry of store.walkMessageBranch(head)) yield entry.message;
 }
 
 // Only after compaction: the summary can drop the list, and the cache is already gone.

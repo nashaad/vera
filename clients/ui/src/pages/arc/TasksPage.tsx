@@ -318,7 +318,7 @@ export function ArcTasksPage<Key, Query>({
                 }}
             /> : null;
     return <div className="arc-page-scroll">
-        <main data-recent={navigation?.recent || undefined} className={workspace ? "arc-page arc-workspace arc-task-workspace" : "arc-page"}>
+        <main className={workspace ? "arc-page arc-workspace arc-task-workspace" : "arc-page"}>
             <ScreenHeading
                 title="Tasks"
                 crumb={scope && <div className="arc-work-crumb">{scope.projectName}{scope.epicName && <> / {scope.epicName}</>}</div>}

@@ -6,6 +6,7 @@ import type {
     ToolResultMessage,
 } from "../model/types.ts";
 import { TOOL_RESULT_VERBATIM_FLOOR_BYTES } from "../model/types.ts";
+import { keepsWholeResult, realToolCall } from "../tools/on-demand.ts";
 import { TOOL_RESULT_CEILING_BYTES } from "../tools/tool-result-limit.ts";
 import { startsTurn } from "./compaction.ts";
 import { measureMessages } from "./context-measurement.ts";
@@ -211,7 +212,7 @@ export function assembleAgedToolResults(
         if (message.role === "assistant") {
             for (const content of message.content) {
                 if (content.type === "tool_call") {
-                    latestCalls.set(content.id, content);
+                    latestCalls.set(content.id, realToolCall(content));
                 }
             }
         } else if (message.role === "tool_result") {
@@ -248,6 +249,7 @@ export function assembleAgedToolResults(
         const message = projected[index];
         if (
             message?.role !== "tool_result"
+            || keepsWholeResult(message.toolName)
             || message.toolResultSource?.spillPath === undefined
             || message.toolResultSource.originalBytes
                 <= TOOL_RESULT_VERBATIM_FLOOR_BYTES
@@ -378,7 +380,7 @@ function trimActiveSteps(
         const before = tokens;
         for (let index = trimmedThrough + 1; index < stepStart; index += 1) {
             const message = messages[index];
-            if (message?.role !== "tool_result") continue;
+            if (message?.role !== "tool_result" || keepsWholeResult(message.toolName)) continue;
             if (message !== entries[index]?.message) continue;
             if (readsSpill(callsByResult.get(index), policy.spillDirectory)) continue;
             const stub = stubbedToolResult(message);
@@ -456,7 +458,7 @@ function applyToolResultBudget(
     for (let index = 0; index < messages.length; index += 1) {
         if (startBytes - carriedBytes >= requiredBytes) break;
         const message = messages[index];
-        if (message?.role !== "tool_result") continue;
+        if (message?.role !== "tool_result" || keepsWholeResult(message.toolName)) continue;
         const age = cut.turn - (cut.turnsAt.get(index) ?? -1);
         if (age === 0 || age < cut.ageAfterTurns) {
             continue;
@@ -502,7 +504,7 @@ function replaceWhenSmaller(
 
 function totalToolResultBytes(messages: readonly ModelMessage[]): number {
     return messages.reduce(
-        (total, message) => total + (message.role === "tool_result"
+        (total, message) => total + (message.role === "tool_result" && !keepsWholeResult(message.toolName)
             ? toolResultBytes(message)
             : 0),
         0,

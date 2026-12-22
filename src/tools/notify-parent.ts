@@ -1,6 +1,7 @@
 import type { RegisteredTool } from "./types.ts";
 
 export const notifyParentTool: RegisteredTool = {
+    group: "subagents",
     placement: "internal",
     parallel: true,
     effectType: "notify_parent",
