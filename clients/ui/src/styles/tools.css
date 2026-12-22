@@ -138,6 +138,16 @@
     outline-offset: calc(var(--vera-space) / 2);
 }
 
+.tools-tip-heading {
+    display: block;
+    margin-top: calc(var(--vera-space) * 2);
+    font-weight: 600;
+}
+
+.tools-tip-paragraph {
+    display: block;
+}
+
 .tools-tip {
     position: fixed;
     z-index: 30;

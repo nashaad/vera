@@ -77,7 +77,9 @@ installed tool or group is kept and does nothing.
 works for the groups `vera.arc` (arc), `vera.artifacts` (artifacts), `peers`,
 `models`, `vera.feedback` (feedback), every MCP server, and the tools in them.
 For any other group or tool it is refused on save, and an entry already in the
-file acts as `always`. Nothing is on demand by default.
+file acts as `always`. Nothing is on demand by default. On demand is
+experimental: it works best with large MCP servers, some models have trouble
+running tools this way, and the setting may change between versions.
 Desktop Settings > Tools can set it too.
 
 The two loading tools take about 200 to 330 tokens of each request, so a group

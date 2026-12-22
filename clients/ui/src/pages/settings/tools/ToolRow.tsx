@@ -2,13 +2,13 @@ import type { ToolLoadingPatch, ToolSettingsTool } from "../../../../../../src/h
 import { tokenCount } from "../../../session/notices.ts";
 import { ToolValueMenu, type MenuChoice } from "./ToolValueMenu.tsx";
 import { focusRowMenu } from "./focus.ts";
-import { isBlocked, isSent, toolButtonValue, toolPickPatch, toolReason, valueLabel, type ToolMenuPick } from "./tool-settings-logic.ts";
+import { isBlocked, isSent, menuOptionLabel, toolButtonValue, toolPickPatch, toolReason, valueLabel, type ToolMenuPick } from "./tool-settings-logic.ts";
 
 const TOOL_CHOICES: readonly MenuChoice<ToolMenuPick>[] = [
-    { value: "group", label: valueLabel("group") },
-    { value: "always", label: valueLabel("always") },
-    { value: "on_demand", label: valueLabel("on_demand") },
-    { value: "off", label: valueLabel("off") },
+    { value: "group", label: menuOptionLabel("group") },
+    { value: "always", label: menuOptionLabel("always") },
+    { value: "on_demand", label: menuOptionLabel("on_demand") },
+    { value: "off", label: menuOptionLabel("off") },
 ];
 
 // On demand is offered only when the group's tools can load when needed.
