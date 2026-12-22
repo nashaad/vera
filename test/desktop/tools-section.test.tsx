@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 
 import type { ToolLoadingPatch, ToolSettings } from "../../src/host/tool-settings.ts";
 import { ToolsSection } from "../../clients/ui/src/pages/settings/ToolsSection.tsx";
-import { CACHE_TIP_TEXT } from "../../clients/ui/src/pages/settings/tools/CacheTip.tsx";
+import { CACHE_TIP_TEXT, ON_DEMAND_TIP_HEADING, ON_DEMAND_TIP_TEXT } from "../../clients/ui/src/pages/settings/tools/ToolsTip.tsx";
 
 interface Bridge {
     readToolSettings: () => Promise<ToolSettings>;
@@ -516,7 +516,7 @@ function partButton(harness: Harness, labelStart: string): HTMLElement {
 }
 
 function tipButton(harness: Harness): HTMLElement {
-    const found = harness.container.querySelector<HTMLElement>("button[aria-label=\"How changes affect the prompt cache\"]");
+    const found = harness.container.querySelector<HTMLElement>("button[aria-label=\"About these settings\"]");
     if (found === null) throw new Error("No tip button");
     return found;
 }
@@ -534,9 +534,30 @@ test("a group offers On demand only when its tools can load when needed", async 
     try {
         await other.render();
         await other.click(other.button("Setting for Notes"));
-        expect(menuLabels(other)).toEqual(["Always", "On demand", "Off"]);
+        expect(menuLabels(other)).toEqual(["Always", "On demand (experimental)", "Off"]);
     } finally {
         await other.close();
+    }
+});
+
+test("the on-demand menu option is experimental and the button keeps On demand", async () => {
+    const settings: ToolSettings = {
+        ...LOADING,
+        groups: LOADING.groups.map((group) => group.key !== "browser" ? group : {
+            ...group,
+            tools: group.tools.map((tool) => tool.name === "browser_click" ? { ...tool, setting: "on_demand" as const } : tool),
+        }),
+    };
+    const harness = mount({ readToolSettings: () => Promise.resolve(settings) });
+    try {
+        await harness.render();
+        await open(harness, "Browser");
+        expect(harness.button("Setting for browser_click").textContent).toBe("On demand");
+        await harness.click(harness.button("Setting for browser_click"));
+        expect(menuLabels(harness)).toContain("On demand (experimental)");
+        expect(menuLabels(harness)).not.toContain("On demand");
+    } finally {
+        await harness.close();
     }
 });
 
@@ -545,7 +566,7 @@ test("picking On demand sends the group's entry", async () => {
     try {
         await harness.render();
         await harness.click(harness.button("Setting for Notes"));
-        await pickMenuItem(harness, "On demand");
+        await pickMenuItem(harness, "On demand (experimental)");
         expect(harness.saves).toEqual([{ groups: { notes: "on_demand" } }]);
     } finally {
         await harness.close();
@@ -558,7 +579,7 @@ test("picking On demand for a tool sends the tool's entry", async () => {
         await harness.render();
         await open(harness, "Browser");
         await harness.click(harness.button("Setting for browser_open"));
-        await pickMenuItem(harness, "On demand");
+        await pickMenuItem(harness, "On demand (experimental)");
         expect(harness.saves).toEqual([{ tools: { browser_open: "on_demand" } }]);
     } finally {
         await harness.close();
@@ -607,7 +628,7 @@ test("focusing a block highlights its group row and blurring it clears the highl
     }
 });
 
-test("the cache tip opens on focus, closes on Escape without reaching the page, and closes on blur", async () => {
+test("the tip opens on focus, closes on Escape without reaching the page, and closes on blur", async () => {
     const harness = mount({ readToolSettings: () => Promise.resolve(LOADING) });
     try {
         await harness.render();
@@ -619,7 +640,10 @@ test("the cache tip opens on focus, closes on Escape without reaching the page, 
         };
         button.ownerDocument.addEventListener("keydown", onPageKey);
         await act(async () => button.focus());
-        expect(harness.container.querySelector("[role=\"tooltip\"]")?.textContent).toBe(CACHE_TIP_TEXT);
+        const tip = harness.container.querySelector("[role=\"tooltip\"]");
+        expect(tip?.textContent).toBe(`${CACHE_TIP_TEXT}${ON_DEMAND_TIP_HEADING}${ON_DEMAND_TIP_TEXT}`);
+        expect(tip?.querySelector(".tools-tip-heading")?.textContent).toBe("On demand");
+        expect(tip?.querySelector(".tools-tip-paragraph:last-child")?.textContent).toBe("Experimental. Works best with large MCP servers. Some models have trouble running tools this way.");
         expect(button.getAttribute("aria-describedby")).toBe(harness.container.querySelector("[role=\"tooltip\"]")?.id);
         await act(async () => {
             button.dispatchEvent(new view.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

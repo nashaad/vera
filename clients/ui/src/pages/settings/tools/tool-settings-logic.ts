@@ -53,6 +53,13 @@ export function valueLabel(value: MenuValue | ToolMenuPick): string {
     return VALUE_LABELS[value];
 }
 
+// Menu options name On demand as experimental; buttons keep valueLabel.
+export const ON_DEMAND_MENU_LABEL = "On demand (experimental)";
+
+export function menuOptionLabel(value: ToolLoadingValue | ToolMenuPick): string {
+    return value === "on_demand" ? ON_DEMAND_MENU_LABEL : valueLabel(value);
+}
+
 export function isSent(tool: ToolSettingsTool): boolean {
     return tool.state === "always";
 }

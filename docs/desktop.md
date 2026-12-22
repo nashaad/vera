@@ -273,9 +273,11 @@ window.
     with its tool count, tokens and a menu. The group menu offers Always, On
     demand and Off. On demand is offered only for the Arc, Artifacts, Peers,
     Models and Feedback groups, MCP servers and their tools; other groups keep
-    Always and Off. An on-demand row shows its tool count and, in place of
-    tokens, "Loaded when needed, about X tokens". The menu reads Mixed when
-    only some of the group's tools are sent. The arrow opens the group's tools,
+    Always and Off. The menu option reads "On demand (experimental)": it works
+    best with large MCP servers, some models have trouble running tools this
+    way, and the setting may change between versions. An on-demand row shows
+    its tool count and, in place of tokens, "Loaded when needed, about X
+    tokens". The menu reads Mixed when only some of the group's tools are sent. The arrow opens the group's tools,
     where a tool can be Same as group, Always, On demand or Off. A tool blocked
     by a permission rule shows Off and cannot be changed here. A dot marks a
     row with its own setting, and Reset clears it; on a group, Reset also

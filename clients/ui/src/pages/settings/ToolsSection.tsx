@@ -5,7 +5,7 @@ import type { DesktopBridge } from "../../protocol/bridge.ts";
 import type { ToolLoadingPatch, ToolSettings, ToolSettingsGroup } from "../../../../../src/host/tool-settings.ts";
 import { SettingRow } from "./SettingRow.tsx";
 import { ToolGroupRow } from "./tools/ToolGroupRow.tsx";
-import { CacheTip } from "./tools/CacheTip.tsx";
+import { ToolsTip } from "./tools/ToolsTip.tsx";
 import { ToolsSummary } from "./tools/ToolsSummary.tsx";
 import { UnknownTools } from "./tools/UnknownTools.tsx";
 import { filterGroup, inShownOrder, omittedLine, sentTotals } from "./tools/tool-settings-logic.ts";
@@ -142,7 +142,7 @@ export function ToolsSection() {
     return (
         <>
             <div className="tools-page-head">
-                <SettingRow id="tools.tool-loading" name="Tools" description={TOOLS_DESCRIPTION} descriptionExtra={<CacheTip />} />
+                <SettingRow id="tools.tool-loading" name="Tools" description={TOOLS_DESCRIPTION} descriptionExtra={<ToolsTip />} />
             </div>
             {bridge === undefined ? <p className="settings-muted">This window is not attached to a host right now.</p> : null}
             {settings === undefined && bridge !== undefined && problem === undefined ? <p className="settings-muted">Reading…</p> : null}

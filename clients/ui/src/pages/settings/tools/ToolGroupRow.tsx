@@ -15,14 +15,15 @@ import {
     sentTokens,
     sentTools,
     toolCountLabel,
+    menuOptionLabel,
     valueLabel,
     type MenuValue,
 } from "./tool-settings-logic.ts";
 
 const GROUP_CHOICES: readonly MenuChoice<ToolLoadingValue>[] = [
-    { value: "always", label: valueLabel("always") },
-    { value: "on_demand", label: valueLabel("on_demand") },
-    { value: "off", label: valueLabel("off") },
+    { value: "always", label: menuOptionLabel("always") },
+    { value: "on_demand", label: menuOptionLabel("on_demand") },
+    { value: "off", label: menuOptionLabel("off") },
 ];
 
 // On demand is offered only for groups whose tools can load when needed.
