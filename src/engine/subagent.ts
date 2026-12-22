@@ -908,8 +908,8 @@ export async function runSubagent(
             readToolResults: () => options.toolResults,
             readModelSettings,
             inbound,
-            afterCompacted: async () => {
-                const contextAdded = await restoreContextAfterCompaction(state);
+            afterCompacted: async (contextWindow) => {
+                const contextAdded = await restoreContextAfterCompaction(state, contextWindow);
                 if (contextAdded) {
                     protocol.checkpoint(state.messages, store.activeMessageStamps());
                 }

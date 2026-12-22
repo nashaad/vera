@@ -77,7 +77,7 @@ export interface CompactionControllerOptions {
         "beginAutomaticCompaction" | "endAutomaticCompaction"
     >;
     // Puts back context the summary may have dropped; true when it added a message.
-    readonly afterCompacted: () => Promise<boolean>;
+    readonly afterCompacted: (contextWindow: number | undefined) => Promise<boolean>;
 }
 
 export interface CompactionController {
@@ -387,7 +387,7 @@ export function createCompactionController(
         latchedModel = undefined;
         latchedProvider = undefined;
         latchedCapacity = undefined;
-        const contextAdded = await options.afterCompacted();
+        const contextAdded = await options.afterCompacted(compactionCapacity(context));
         const refreshedMeasurement: ContextMeasurement = {
             ...(contextAdded ? measureContextNow(pendingMessages, context) : {
                 tokens: landed.after,

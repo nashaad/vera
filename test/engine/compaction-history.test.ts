@@ -246,15 +246,15 @@ test("answered questions and touched files are read through call_tool", async ()
 });
 
 test("tool definitions given back after a compaction are shortened for the next summary", async () => {
-    const tools = Array.from({ length: 60 }, (_, index) => ({
+    const tools = Array.from({ length: 40 }, (_, index) => ({
         name: `gull_${index}`, description: "D".repeat(2_000), inputSchema: { type: "object" },
     }));
-    const text = stillLoadedText([{ key: "mcp:gulls", name: "gulls", tools }], new Set(["gulls"]))!;
+    const text = stillLoadedText([{ key: "mcp:gulls", name: "gulls", tools }], [{ group: "gulls" }], undefined, [])!;
     const definitions: ModelMessage = { role: "user", internal: true, content: [{ type: "text", text }] };
     const typed = user(text);
     const { prompt } = await compact([user("first"), definitions, assistant("Done.")]);
     expect(prompt).toContain("These tool groups are still loaded.");
     expect(prompt).toContain("characters omitted]");
-    expect(prompt).not.toContain("gull_30");
-    expect((await compact([typed, assistant("Done.")])).prompt).toContain("gull_30");
+    expect(prompt).not.toContain("gull_20");
+    expect((await compact([typed, assistant("Done.")])).prompt).toContain("gull_20");
 });

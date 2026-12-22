@@ -76,7 +76,7 @@ import { initBashParser } from "../tools/bash-parser.ts";
 import { ToolRuntime } from "../tools/runtime.ts";
 import { agentToolList, inAgentToolList, mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
 import {
-    heldGroups, loadedGroupNames, onDemandTools, onDemandTurn, stillLoadedText, storedToolCall, unwrapCallTool,
+    heldGroups, onDemandTools, onDemandTurn, stillLoadedText, storedToolCall, successfulLoads, unwrapCallTool,
     type OnDemandTools, type OnDemandTurn,
 } from "../tools/on-demand.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
@@ -905,9 +905,9 @@ export async function runHeadlessLoop(
         ...(readModelSettings === undefined ? {} : { readModelSettings }),
         readAnnouncedCompaction: () => boundary.readState().compaction,
         inbound,
-        afterCompacted: async () => {
+        afterCompacted: async (contextWindow) => {
             dropMessagesBehindLiveContext(messages, store);
-            const contextAdded = await restoreContextAfterCompaction(state);
+            const contextAdded = await restoreContextAfterCompaction(state, contextWindow);
             if (contextAdded) {
                 protocol.checkpoint(messages, store.activeMessageStamps());
             }
@@ -2153,6 +2153,7 @@ export async function runTurn(
             let interrupt: TurnInterrupt | undefined;
             const batchCompleted: CompletedToolCall[] = [];
             const toolCapacity = capacityForModel(activeModel);
+            state.onDemandTurn?.startToolStep(toolCapacity, currentContext(state));
             // Asked per call, so a halt that lands mid-batch stops the calls not yet started.
             const runToolCall = (
                 prepared: PreparedToolCall,
@@ -4163,24 +4164,31 @@ export async function injectSessionStartContext(
 // True when it committed a message, so a caller holding a protocol checkpoint can refresh it.
 export async function restoreContextAfterCompaction(
     state: RunTurnState,
+    contextWindow?: number,
 ): Promise<boolean> {
     state.injectedRulePaths?.clear();
-    const loadedToolsAdded = await injectLoadedTools(state);
+    const loadedToolsAdded = await injectLoadedTools(state, contextWindow);
     const todoAdded = await injectScratchTodo(state);
     const hookContextAdded = await injectSessionStartContext(state, "compacted");
     return loadedToolsAdded || todoAdded || hookContextAdded;
 }
 
 // The summary drops the definitions that load_tools returned.
-async function injectLoadedTools(state: RunTurnState): Promise<boolean> {
+async function injectLoadedTools(state: RunTurnState, contextWindow: number | undefined): Promise<boolean> {
     if (state.onDemandTools === undefined || state.onDemandTools.size === 0) return false;
     const selected = state.readSelectedAgent?.();
     const offered = scopedToolDefinitions(state, state.extensionTools, selected);
     const groups = heldGroups(offered, state.onDemandTools, agentToolList(selected));
-    const text = stillLoadedText(groups, await loadedGroupNames(branchMessages(state)));
+    const loads = await successfulLoads(branchMessages(state));
+    const text = stillLoadedText(groups, loads, contextWindow, currentContext(state));
     if (text === undefined) return false;
     await commitMessage(state, { role: "user", internal: true, content: [{ type: "text", text }] });
     return true;
+}
+
+// What the next request is built from, before old tool results are trimmed.
+function currentContext(state: RunTurnState): readonly ModelMessage[] {
+    return state.store instanceof SessionStore ? state.store.unprojectedModelContext() : state.messages;
 }
 
 // The stored branch, which keeps what compaction took out of the context.
