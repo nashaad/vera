@@ -31,8 +31,11 @@ export function createExtensionHostServices(
                 signal,
             );
         },
-        sendToSession(extensionId, sessionId, text, atNextStep) {
-            return options.registry.sendExtensionMessage(extensionId, sessionId, text, atNextStep);
+        sendToSession(extensionId, sessionId, text, delivery) {
+            return options.registry.sendExtensionMessage(extensionId, sessionId, text, delivery);
+        },
+        stopSession(caller, sessionId, reason) {
+            return options.registry.stopSessionForExtension(caller, sessionId, reason);
         },
         askSession(call, signal) {
             return options.registry.askSession(

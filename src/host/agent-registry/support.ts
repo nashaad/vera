@@ -1,3 +1,4 @@
+import type { IncludedExtension } from "../../extensions/included.ts";
 import type { HostModelCatalogSettings } from "../model-catalog-settings.ts";
 import type { HostLog } from "../host-log.ts";
 import type { CatalogRefreshRefusal } from "../catalog-refresh-refusal.ts";
@@ -483,6 +484,8 @@ export interface AgentRegistryOptions {
     readonly catalogOptions?: () => EffectiveCatalogOptions;
     readonly home?: string;
     readonly inboxDelivery?: InboxDeliveryCoordinator;
+    /** The extensions included with Vera. Only tests give it, to stand in an included session supervisor. */
+    readonly includedExtensions?: () => readonly IncludedExtension[];
     readonly inboxActorForSession?: (agentId: string) => string | null;
 }
 
@@ -910,6 +913,18 @@ export interface RegisteredAgentEntry {
     /** The role fixed when the session started or migrated on resume. */
     projectRole?: SessionProjectRole;
     inbound?: InboundCommandRouter;
+    /** A next-step message was stored for a running turn with no client; the next attach wakes for it if unread. */
+    messageAwaitingClient?: boolean;
+    /** Holds a stopped session until its stop notice is stored, or until a prompt if it never is. */
+    stopping?: boolean;
+    // The user pressed Stop after the supervisor did, so the supervisor's message no longer restarts.
+    userStopped?: boolean;
+    /** A prompt or release arrived after the running stop was requested. */
+    userActedSinceStop?: boolean;
+    /** A stop notice that no longer holds the session, because the user had already moved on. */
+    liftedStopNotice?: string;
+    /** The supervisor is stopping the session now. */
+    stopInProgress?: boolean;
     workerOwnerRouter?: InboundCommandRouter;
     /** Settles once the loop listens for events, so a question raised after it reaches the client. */
     readonly loopReady: Promise<void>;

@@ -228,6 +228,8 @@ export interface PendingDelivery {
     readonly modelEnvelope?: { readonly prefix: string; readonly suffix: string };
     readonly reviewAsUser?: true;
     readonly deliverDuringTurn?: true;
+    /** Lifts the hold of a stop notice recorded before it. */
+    readonly restartsStopped?: true;
     /** The agent a background subagent ran as. Not part of the repeat comparison, so older entries still match. */
     readonly agentName?: string;
 }
@@ -5112,10 +5114,11 @@ function isDeliveryMetadata(value: Record<string, unknown> | PendingDelivery): b
         && (value.hop === undefined || (Number.isSafeInteger(value.hop) && (value.hop as number) >= 1))
         && (value.reviewAsUser === undefined || value.reviewAsUser === true)
         && (value.deliverDuringTurn === undefined || value.deliverDuringTurn === true)
+        && (value.restartsStopped === undefined || value.restartsStopped === true)
         && (value.agentName === undefined || (typeof value.agentName === "string" && value.agentName.length > 0));
 }
 
-function deliveryMetadata(value: PendingDelivery): Pick<PendingDelivery, "facts" | "modelEnvelope" | "hop" | "reviewAsUser" | "deliverDuringTurn"> {
+function deliveryMetadata(value: PendingDelivery): Pick<PendingDelivery, "facts" | "modelEnvelope" | "hop" | "reviewAsUser" | "deliverDuringTurn" | "restartsStopped"> {
     return {
         ...(value.facts === undefined ? {} : { facts: Object.fromEntries(
             Object.entries(value.facts).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0),
@@ -5124,6 +5127,7 @@ function deliveryMetadata(value: PendingDelivery): Pick<PendingDelivery, "facts"
         ...(value.hop === undefined ? {} : { hop: value.hop }),
         ...(value.reviewAsUser === true ? { reviewAsUser: true } : {}),
         ...(value.deliverDuringTurn === true ? { deliverDuringTurn: true } : {}),
+        ...(value.restartsStopped === true ? { restartsStopped: true } : {}),
     };
 }
 

@@ -82,6 +82,13 @@ export class SessionBlockedError extends Error {
     }
 }
 
+export class SessionStoppedError extends SessionBlockedError {
+    constructor() {
+        super("The session was stopped and waits for the user, so the message was not sent.");
+        this.name = "SessionStoppedError";
+    }
+}
+
 export class AgentCommandQueueFullError extends Error {
     constructor() {
         super("Resident agent command queue is full");
@@ -108,7 +115,11 @@ export interface ResidentAgentOptions {
     readonly clientPromptRefusal?: string | (() => string | undefined);
     /** Holds turns: a prompt throws and a delivery wake is left for the next host. */
     readonly turnsHeld?: () => boolean;
+    /** A stopped session takes client prompts and starts no turn by itself. */
+    readonly stopHold?: () => "held" | "restarting" | undefined;
+    readonly onClientStop?: () => void;
     readonly onClientPrompt?: () => void;
+    readonly onClientRelease?: () => void;
     readonly createAttachmentId?: () => string;
     readonly attachImage?: (
         path: string,
@@ -364,8 +375,14 @@ export class ResidentAgent {
                     });
                     return;
                 }
-                if (command.type === "prompt") {
+                if (command.type === "prompt" || command.type === "invoke_skill") {
                     this.options.onClientPrompt?.();
+                }
+                if (command.type === "release_queued_prompts") {
+                    this.options.onClientRelease?.();
+                }
+                if (command.type === "abort") {
+                    this.options.onClientStop?.();
                 }
                 if (command.type === "attach_image") {
                     void this.attachImage(
@@ -478,6 +495,7 @@ export class ResidentAgent {
         }
     }
 
+    // For prompts written by the program. A user's own prompt arrives through an attachment.
     sendPrompt(
         content: string,
         releaseHeld = false,
@@ -495,6 +513,9 @@ export class ResidentAgent {
         if (this.options.turnsHeld?.() === true) {
             throw new ResidentAgentTurnsHeldError();
         }
+        if (this.options.stopHold?.() !== undefined) {
+            throw new SessionStoppedError();
+        }
         if (this.pendingCommandCount >= this.maxPendingCommands) {
             throw new AgentCommandQueueFullError();
         }
@@ -510,12 +531,13 @@ export class ResidentAgent {
                         : { forwarded: { ...forwarded } }),
                     ...(sourceAgentId === undefined ? {} : { sourceAgentId }),
                     ...(brief === undefined ? {} : { brief: { ...brief } }),
+                    byProgram: true,
                 },
                 countsTowardLimit: true,
             });
             if (releaseHeld) {
                 this.inbound.push({
-                    command: { type: "release_queued_prompts", mode: "all", ifHeld: true },
+                    command: { type: "release_queued_prompts", mode: "all", ifHeld: true, byProgram: true },
                     countsTowardLimit: false,
                 });
             }
@@ -548,19 +570,22 @@ export class ResidentAgent {
             throw new ResidentAgentClosedError();
         }
         // The deliveries stay in the store: a blocked session does not wake for them, and a held one is woken by the next host.
+        const hold = this.options.stopHold?.();
         if (
             this.options.turnStartRefusal?.() !== undefined
             || this.options.turnsHeld?.() === true
+            || hold === "held"
         ) {
             return;
         }
-        if (this.deliveryTurnQueued) {
+        // A wake sent before a stop may still be unread, and is then dropped; this one must still go.
+        if (this.deliveryTurnQueued && hold !== "restarting") {
             return;
         }
         this.deliveryTurnQueued = true;
         try {
             this.inbound.push({
-                command: { type: "trigger_delivery_turn" },
+                command: { type: "trigger_delivery_turn", ...(hold === "restarting" ? { afterStop: true } : {}) },
                 countsTowardLimit: false,
             });
         } catch (error) {

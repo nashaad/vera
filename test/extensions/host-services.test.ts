@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -217,6 +217,8 @@ test("title, ask, send, show and investigate calls are capability-gated, wait fo
     await expect(api.sessions.ask(ask)).rejects.toThrow("not ready");
     await expect(bareApi.sessions.send("session-1", "caw")).rejects.toThrow("sessions.send");
     await expect(api.sessions.send("session-1", "caw")).rejects.toThrow("not ready");
+    await expect(bareApi.sessions.stop("session-1", "caw")).rejects.toThrow("sessions.send");
+    await expect(api.sessions.stop("session-1", "caw")).rejects.toThrow("not ready");
     await expect(bareApi.sessions.show("session-1", "dialog.themes")).rejects.toThrow("sessions.show");
     await expect(api.sessions.show("session-1", "dialog.themes")).rejects.toThrow("not ready");
     const hunch = { sessionId: "session-1", question: "Is the map really missing from the chest?" };
@@ -241,9 +243,14 @@ test("title, ask, send, show and investigate calls are capability-gated, wait fo
             asks.push(call);
             return { text: "Under the lighthouse", model: "crow-large", provider: "rookery" };
         },
-        async sendToSession(extensionId, sessionId, text, atNextStep) {
-            sent.push(`${extensionId}>${sessionId}=${text}${atNextStep ? " (next step)" : ""}`);
+        async sendToSession(extensionId, sessionId, text, delivery) {
+            const atNextStep = delivery.atNextStep ? ` (next step from ${delivery.directory})` : "";
+            sent.push(`${extensionId}>${sessionId}=${text}${atNextStep}`);
             return "queued";
+        },
+        async stopSession(caller, sessionId, reason) {
+            sent.push(`${caller.extensionId} from ${caller.directory} stops ${sessionId}: ${reason}`);
+            return "stopped";
         },
         async investigate(call) {
             investigations.push(call);
@@ -265,8 +272,13 @@ test("title, ask, send, show and investigate calls are capability-gated, wait fo
     expect(await api.sessions.send("session-1", "Dig here", { deliver: "next_step" })).toBe("queued");
     expect(sent).toEqual([
         "host.extension>session-1=Bury it deeper",
-        "host.extension>session-1=Dig here (next step)",
+        `host.extension>session-1=Dig here (next step from ${realpathSync(extension)})`,
     ]);
+    expect(await api.sessions.stop("session-1", "  The nest is on fire  ")).toBe("stopped");
+    expect(sent.pop()).toBe(`host.extension from ${realpathSync(extension)} stops session-1:   The nest is on fire  `);
+    await expect(api.sessions.stop("", "caw")).rejects.toThrow("Invalid session ID");
+    await expect(api.sessions.stop("session-1", "  ")).rejects.toThrow("bytes of text");
+    await expect(api.sessions.stop("session-1", "x".repeat(16 * 1024 + 1))).rejects.toThrow("bytes of text");
     expect(await api.sessions.show("session-1", "dialog.themes")).toEqual({ window: 1, terminal: 0, terminalCannot: 1 });
     expect(shown).toEqual(["session-1=dialog.themes"]);
     await expect(api.sessions.show("", "dialog.themes")).rejects.toThrow("Invalid session ID");
@@ -294,6 +306,7 @@ test("title, ask, send, show and investigate calls are capability-gated, wait fo
     await expect(api.sessions.ask(ask)).rejects.toThrow("closed");
     await expect(api.sessions.send("session-1", "caw")).rejects.toThrow("closed");
     await expect(api.sessions.show("session-1", "dialog.themes")).rejects.toThrow("closed");
+    await expect(api.sessions.stop("session-1", "caw")).rejects.toThrow("closed");
     await expect(api.agents.investigate(hunch)).rejects.toThrow("closed");
 });
 
@@ -312,6 +325,7 @@ test("@core extension session handle cannot apply project context", async () => 
         async setSessionTitle() { return "set"; },
         async askSession() { return { text: "", model: "crow-large" }; },
         async sendToSession() { return "queued"; },
+        async stopSession() { return "idle"; },
         async investigate() { return { outcome: "answered", text: "" }; },
         async applyProjectContext() {
             reached += 1;
@@ -350,6 +364,10 @@ test("bad title, ask and investigate requests are refused before reaching the ho
         async sendToSession() {
             reached += 1;
             return "queued";
+        },
+        async stopSession() {
+            reached += 1;
+            return "idle";
         },
         async investigate() {
             reached += 1;
@@ -400,6 +418,9 @@ test("closing the registry cancels an ask in flight", async () => {
         async sendToSession() {
             return "queued";
         },
+        async stopSession() {
+            return "idle";
+        },
         async investigate() {
             return { outcome: "answered", text: "" };
         },
@@ -417,6 +438,7 @@ interface HostApi {
         ask(request: unknown): Promise<unknown>;
         send(sessionId: string, text: string, options?: unknown): Promise<unknown>;
         show(sessionId: string, target: string): Promise<unknown>;
+        stop(sessionId: string, reason: string): Promise<unknown>;
     };
     readonly agents: { investigate(request: unknown): Promise<unknown> };
 }

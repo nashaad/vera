@@ -225,6 +225,8 @@ export interface PromptCommand {
     readonly sourceAgentId?: string;
     /** Marks this prompt as a project thread's opening brief. */
     readonly brief?: ThreadBrief;
+    /** Set by the host on a prompt no person typed. */
+    readonly byProgram?: true;
 }
 
 export interface AppendHarnessMessageCommand {
@@ -287,6 +289,8 @@ export interface ReleaseQueuedPromptsCommand {
     readonly type: "release_queued_prompts";
     readonly mode: "one" | "all";
     readonly ifHeld?: boolean;
+    /** Set by the host on a release no person asked for. */
+    readonly byProgram?: true;
 }
 
 /**

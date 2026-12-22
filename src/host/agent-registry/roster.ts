@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 
 import type { EmittedScheduleRun } from "../../scheduler/types.ts";
@@ -15,10 +16,13 @@ import { UNCOUNTED_INBOX_KINDS, type InboxAdmissionCandidate, type InboxAdmissio
 import { PEER_MESSAGE_KIND, RETIRED_PEER_READ_KIND, VERA_INBOX_SOURCE, parsePeerMessage, type PeerMessagePayload } from "../local-participation.ts";
 import { EXTENSION_MESSAGE_KIND, extensionMessageFamily, extensionMessagePayload, parseExtensionMessage } from "../extension-messages.ts";
 import { durableNoticeText } from "../inbox-notices.ts";
+import type { WorkerHandle } from "../worker/handle.ts";
 import { MESSAGE_ALL_KIND, messageAllDelivery } from "../message-sessions.ts";
 import type { WorkAgentFacts, WorkScheduleFacts } from "../work-index.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
-import type { VeraSessionSendOutcome, VeraSessionTitleOutcome } from "../../sdk/extensions.ts";
+import type { ExtensionMessageDelivery } from "../../extensions/host-services.ts";
+import { maySuperviseSessions, SESSION_SUPERVISOR_ID, type SessionCaller } from "../../extensions/session-supervisor.ts";
+import type { VeraSessionSendOutcome, VeraSessionStopOutcome, VeraSessionTitleOutcome } from "../../sdk/extensions.ts";
 
 export { storedPeerRoster } from "./stored-peer.ts";
 
@@ -450,6 +454,13 @@ export async function startAdmittedInboxTurn(reg: AgentRegistry, recipient: Regi
             const recorded = await recordExtensionNotice(reg, recipient, candidate.seq);
             if (!recorded) return;
         }
+        // The inbox can reach a supervisor message first, and the user's Stop keeps it from waking.
+        if (
+            recipient.userStopped === true
+            && reg.options.inboxDelivery?.entry(candidate.seq)?.source === SESSION_SUPERVISOR_ID
+        ) {
+            return;
+        }
         try {
             recipient.agent.triggerDeliveryTurn();
         } catch {
@@ -462,8 +473,14 @@ export async function sendExtensionMessage(
         extensionId: string,
         id: string,
         text: string,
-        atNextStep: boolean,
+        delivery: ExtensionMessageDelivery,
     ): Promise<VeraSessionSendOutcome> {
+        const { directory, atNextStep } = delivery;
+        const fromSupervisor = directory !== undefined
+            && maySuperviseSessions({ extensionId, directory }, reg.options.includedExtensions?.());
+        if (atNextStep && !fromSupervisor) {
+            throw new Error(`Extension ${extensionId} may not send at the next step`);
+        }
         const entry = reg.agents.get(id);
         const coordinator = reg.options.inboxDelivery;
         if (
@@ -479,14 +496,149 @@ export async function sendExtensionMessage(
         if (extensionMessageFamily(extensionId) === undefined) {
             throw new Error(`Extension ${extensionId} cannot message sessions under a host source name`);
         }
+        // Only a message sent after the stop returned restarts the session it stopped.
+        const userStopped = fromSupervisor && entry.userStopped === true;
+        const restarts = fromSupervisor
+            && !userStopped
+            && entry.stopping !== true
+            && stopHold(entry, entry.store) !== undefined;
         // Installing an extension with sessions.send is the user's consent, so its messages skip the prompt.
-        await coordinator.appendAdmitted({
+        const stored = await coordinator.appendAdmitted({
             source: extensionId,
             kind: EXTENSION_MESSAGE_KIND,
             address: id,
-            payload: extensionMessagePayload(text, atNextStep),
+            payload: extensionMessagePayload(text, atNextStep, restarts),
         });
+        if (userStopped) {
+            // Recorded now, so the user's next turn reads it and nothing else starts one.
+            await recordExtensionNotice(reg, entry, stored.seq);
+            return "queued";
+        }
+        if (restarts) {
+            await recordExtensionNotice(reg, entry, stored.seq);
+            entry.agent.triggerDeliveryTurn();
+            return "queued";
+        }
+        // The inbox starts turns only for an attached client, so a running one without it is handed the message here.
+        const inboxWakes = entry.kind === "interactive" && entry.agent.attached;
+        if (atNextStep && !inboxWakes && entry.agent.status !== "idle") {
+            entry.messageAwaitingClient = true;
+            await recordExtensionNotice(reg, entry, stored.seq);
+        }
         return "queued";
+    }
+
+export function wakeForUnreadMessage(entry: RegisteredAgentEntry): void {
+        if (entry.messageAwaitingClient !== true || entry.kind !== "interactive") return;
+        entry.messageAwaitingClient = false;
+        const unread = entry.store.pendingDeliveries().some((delivery) => delivery.deliverDuringTurn === true);
+        if (!unread) return;
+        if (!entry.agent.closed && !entry.agent.failed) entry.agent.triggerDeliveryTurn();
+    }
+
+const SESSION_STOP_DELIVERY_PREFIX = "session-stop:";
+const WORKER_STOP_ACK_TIMEOUT_MS = 5_000;
+
+export function isSessionStopNotice(delivery: { readonly id: string }): boolean {
+        return delivery.id.startsWith(SESSION_STOP_DELIVERY_PREFIX);
+    }
+
+// "restarting" is a stopped session that the supervisor has since sent a message to.
+export function stopHold(
+        entry: RegisteredAgentEntry | undefined,
+        store: RegisteredAgentEntry["store"],
+    ): "held" | "restarting" | undefined {
+        if (entry?.stopping === true) return "held";
+        const pending = store.pendingDeliveries();
+        const stop = pending.findLastIndex(isSessionStopNotice);
+        if (stop < 0 || pending[stop]!.id === entry?.liftedStopNotice) return undefined;
+        const restarts = entry?.userStopped !== true
+            && pending.slice(stop + 1).some((delivery) => delivery.restartsStopped === true);
+        return restarts ? "restarting" : "held";
+    }
+
+export async function stopSessionForExtension(
+        reg: AgentRegistry,
+        caller: SessionCaller,
+        id: string,
+        reason: string,
+    ): Promise<VeraSessionStopOutcome> {
+        requireSupervisor(reg, caller, "stop a session");
+        const entry = reg.agents.get(id);
+        if (
+            entry === undefined
+            || entry.ephemeral
+            || entry.agent.closed
+            || entry.agent.failed
+        ) {
+            return "not_found";
+        }
+        if (entry.stopInProgress === true) return "idle";
+        entry.stopInProgress = true;
+        let stopped = false;
+        try {
+            stopped = await stopTurnAndRecordReason(entry, caller, reason);
+        } finally {
+            entry.stopInProgress = false;
+        }
+        return stopped ? "stopped" : "idle";
+    }
+
+/** False when no turn was running. */
+async function stopTurnAndRecordReason(
+        entry: RegisteredAgentEntry,
+        caller: SessionCaller,
+        reason: string,
+    ): Promise<boolean> {
+        entry.userActedSinceStop = false;
+        if (entry.worker === undefined) {
+            if (entry.inbound?.abortRunningTurn() !== true) return false;
+            entry.stopping = true;
+        } else if (!await stopWorkerTurn(entry, entry.worker)) {
+            return false;
+        }
+        entry.messageAwaitingClient = false;
+        // Not marked for the running turn, so the model reads it at the start of the next one.
+        const noticeId = `${SESSION_STOP_DELIVERY_PREFIX}${randomUUID()}`;
+        try {
+            await recordDeliveryAndNotify(entry.store, entry.events, {
+                id: noticeId,
+                sourceAgentId: caller.extensionId,
+                content: `${caller.extensionId} stopped this turn: ${reason}`,
+                kind: "attention",
+                sourceKind: "extension",
+            });
+        } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            throw new Error(`Stopped the turn, but could not record the reason: ${detail}`, { cause: error });
+        }
+        entry.stopping = false;
+        // The cast undoes narrowing: a prompt may have arrived during the awaits.
+        if (entry.userActedSinceStop as boolean) entry.liftedStopNotice = noticeId;
+        return true;
+    }
+
+// The hold starts before the request: the worker's turn can end before its answer is read here.
+async function stopWorkerTurn(entry: RegisteredAgentEntry, worker: WorkerHandle): Promise<boolean> {
+        const held = entry.stopping === true;
+        entry.stopping = true;
+        let stopped = false;
+        try {
+            stopped = await worker.stopTurn(worker.turnsFinished, WORKER_STOP_ACK_TIMEOUT_MS);
+        } catch (error) {
+            const id = entry.agent.id;
+            throw new Error(`Session ${id} did not answer, so it is unknown whether the turn stopped`, { cause: error });
+        } finally {
+            // A user prompt that arrived meanwhile has lifted the hold, and it stays lifted.
+            if (!stopped) entry.stopping &&= held;
+        }
+        return stopped;
+    }
+
+function requireSupervisor(reg: AgentRegistry, caller: SessionCaller, action: string): void {
+        if (!maySuperviseSessions(caller, reg.options.includedExtensions?.())) {
+            throw new Error(`Extension ${caller.extensionId} may not ${action}`);
+        }
     }
 
 // The extension's own text is the notice.
@@ -497,13 +649,15 @@ async function recordExtensionNotice(reg: AgentRegistry, recipient: RegisteredAg
             : message?.text ?? (reg.options.inboxDelivery?.isDurablyAdmitted(seq) === true
                 ? durableNoticeText(stored) : undefined);
         if (stored === undefined || text === undefined) return true;
+        const fromSupervisor = stored.source === SESSION_SUPERVISOR_ID;
         const recorded = await recordDeliveryAndNotify(recipient.store, recipient.events, {
             id: `inbox:${seq}`,
             sourceAgentId: stored.source,
             content: text,
             kind: "attention",
             sourceKind: "extension",
-            ...(message?.atNextStep === true ? { deliverDuringTurn: true } : {}),
+            ...(fromSupervisor && message?.atNextStep === true ? { deliverDuringTurn: true } : {}),
+            ...(fromSupervisor && message?.restartsStopped === true ? { restartsStopped: true } : {}),
         });
         const acknowledged = recipient.inbox?.noteDelivered(seq);
         if (acknowledged !== undefined) await acknowledged;

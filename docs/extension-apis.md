@@ -440,24 +440,6 @@ The model reads your text inside an agent message that names your extension.
 Vera adds no instructions, so say what you want done. An extension whose ID ends in a name Vera uses
 for its own messages, such as `peer` or `schedule`, cannot send.
 
-A message can instead join the turn that is already running:
-
-```ts
-await vera.sessions.send(
-    sessionId,
-    "The tide turned. Anchor on the east side.",
-    { deliver: "next_step" },
-);
-```
-
-The model reads it at its next step, after the results of the tools it was
-running. Earlier messages and tool definitions are unchanged. If the turn ends
-first, or no turn is running, the message is delivered as one sent without the
-option. A turn takes at most four such messages; the rest wait for the next
-turn. It is not the user's words: it approves nothing and invokes no skill.
-A running turn in a conversation with no window or terminal attached does not
-receive the message; it waits in the inbox as above.
-
 ### Investigate a question
 
 `agents.investigate` runs the explorer agent on a question, under an open

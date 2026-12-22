@@ -138,6 +138,7 @@ async function helpRegistry(shown: string[] = []) {
         async setSessionTitle() { return "set"; },
         async askSession() { return { text: "", model: "none" }; },
         async sendToSession() { return "queued"; },
+        async stopSession() { return "idle"; },
         async investigate() { return { outcome: "answered", text: "" }; },
     });
     return registry;
