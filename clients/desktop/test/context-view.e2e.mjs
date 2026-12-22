@@ -51,6 +51,7 @@ const provider = createServer((request, response) => {
 const trial = startTrial();
 let failed = false;
 const memorySamples = [];
+
 async function windowMemory(app, label) {
     const sample = await app.evaluate(async ({ BrowserWindow, app: electronApp, webContents: allWebContents }) => {
         const window = BrowserWindow.getAllWindows()[0];
@@ -96,9 +97,9 @@ try {
     await page.locator(".context-view").waitFor({ timeout: 15_000 });
     await page.getByText("Environment", { exact: true }).waitFor();
     await until("the full context report", async () => (await page.locator(".context-view-note").allTextContents()).some((text) => text.includes("category estimates") && !text.includes("partial")));
-    await page.locator(".context-section-toggle").click();
+    await page.locator(".context-section-toggle", { hasText: "Context window" }).click();
     if (await page.locator(".context-view-summary").count() !== 0) throw new Error("The Context section did not collapse.");
-    await page.locator(".context-section-toggle").click();
+    await page.locator(".context-section-toggle", { hasText: "Context window" }).click();
     await page.locator(".context-view-summary").waitFor();
     await page.getByRole("button", { name: /Skills/ }).first().click();
     await page.getByRole("button", { name: /Instruction files/ }).click();
@@ -180,6 +181,15 @@ try {
     await app.evaluate(({ ipcMain }) => {
         let generation = 1;
         let staleOnce = false;
+        const toolGroups = [
+            { key: "arc", kind: "core", name: "Arc", start: 0, always: 2, estimatedTokens: 200, off: [] },
+            { key: "web", kind: "mcp", name: "Web", start: 2, always: 0, estimatedTokens: 0, off: [{ reason: "not_in_agent_list", count: 1, agents: ["reviewer"] }] },
+        ];
+        const toolItems = [
+            { name: "arc_task_list", estimatedTokens: 120, group: "arc", groupName: "Arc", groupKind: "core", state: "always" },
+            { name: "arc_task_get", estimatedTokens: 80, group: "arc", groupName: "Arc", groupKind: "core", state: "always" },
+            { name: "web_fetch", estimatedTokens: 0, group: "web", groupName: "Web", groupKind: "mcp", state: "off", reason: "not_in_agent_list", agents: ["reviewer"] },
+        ];
         const fixture = { unsupported: false, projectionAvailable: true, snapshot: undefined, summaryReads: 0, pageReads: 0 };
         globalThis.contextReportFixture = fixture;
         const snapshot = () => fixture.snapshot ?? `fixture-${generation}`;
@@ -188,7 +198,7 @@ try {
             if (fixture.unsupported) return { ok: false, kind: "unsupported" };
             if (request.part === "summary") {
                 fixture.summaryReads += 1;
-                return { ok: true, part: "summary", snapshot: snapshot(), projection_available: fixture.projectionAvailable, inventory: { extension_tools: 2, custom_agents: 1 }, categories: fixture.projectionAvailable ? [
+                return { ok: true, part: "summary", snapshot: snapshot(), projection_available: fixture.projectionAvailable, inventory: { extension_tools: 2, custom_agents: 1, tools: 3, tool_groups: toolGroups, tool_groups_omitted: 0 }, categories: fixture.projectionAvailable ? [
                     { label: "Instructions", tokens: 8000, count: 4 },
                     { label: "Skills", tokens: 400, count: 1 },
                     { label: "System tools", tokens: 900, count: 10 },
@@ -198,13 +208,14 @@ try {
                     { label: "Custom agents", tokens: 600, count: 1 },
                 ] : [] };
             }
-            if (request.cursor !== undefined && !staleOnce) {
+            if (request.cursor !== undefined && !staleOnce && request.part !== "tool-inventory") {
                 staleOnce = true;
                 generation += 1;
                 return { ok: false, kind: "stale" };
             }
-            fixture.pageReads += 1;
+            if (request.part !== "tool-inventory") fixture.pageReads += 1;
             if (request.part === "extension-tool-inventory") return { ok: true, part: request.part, snapshot: snapshot(), items: [{ name: "arc_task_list", description: "List saved tasks", estimatedTokens: 0 }, { name: "skill_script", estimatedTokens: 0 }] };
+            if (request.part === "tool-inventory") return { ok: true, part: request.part, snapshot: snapshot(), items: toolItems.slice(request.cursor?.component ?? 0) };
             if (request.part === "custom-agent-inventory") return { ok: true, part: request.part, snapshot: snapshot(), items: [{ name: "explorer", description: "Read-only investigation", estimatedTokens: 0 }] };
             const label = fixture.snapshot ?? `snapshot ${generation}`;
             const name = request.cursor === undefined ? `${label} first` : `${label} next`;
@@ -216,21 +227,36 @@ try {
     promptTokens = 21_000;
     await page.locator(".composer-input:visible").first().fill("Compare the crow's context categories.");
     await page.locator(".composer-input:visible").first().press("Enter");
-    await until("seven context categories", async () => (await page.locator(".context-view-row").count()) >= 10);
+    await until("context categories and the Tools section", async () => (await page.locator(".context-tools").count()) === 1 && (await page.locator(".context-view-row").count()) >= 8);
     const inventory = page.locator(".context-view-inventory");
     await inventory.waitFor();
-    const extensionInventory = inventory.getByRole("button", { name: /Extension tools/ });
-    if (!(await extensionInventory.innerText()).includes("2")) throw new Error("The extension tool count is missing.");
-    await extensionInventory.click();
-    await inventory.getByText("arc_task_list", { exact: true }).waitFor();
-    const inventoryDetails = await inventory.locator(".context-inventory-detail").evaluateAll((rows) => rows.map((row) => row.children.length));
-    if (inventoryDetails.some((children) => children !== 1)) throw new Error(`Inventory rows showed token estimates: ${JSON.stringify(inventoryDetails)}`);
+    if (await inventory.getByRole("button", { name: /Extension tools/ }).count() !== 0) throw new Error("The Extension tools row still shows beside the Tools section.");
+    const tools = page.locator(".context-tools");
+    await tools.getByText("Always sent", { exact: true }).waitFor();
+    if (!(await tools.innerText()).includes("System tools plus Extension tools above")) throw new Error("The Tools section is missing its note.");
+    const arcGroup = tools.getByRole("button", { name: /Arc/ });
+    await windowMemory(app, "tools section before opening a group");
+    await arcGroup.click();
+    await tools.getByText("arc_task_list", { exact: true }).waitFor();
+    await windowMemory(app, "tools group open");
+    await screenshot("context-tools-group-open.png");
+    if (await arcGroup.getAttribute("aria-expanded") !== "true") throw new Error("The Arc group did not open.");
+    const offRow = tools.getByRole("button", { name: /Off/ });
+    if (await offRow.getAttribute("aria-expanded") !== "true") throw new Error("The Off group is not open for the reviewer fixture.");
+    const webGroup = tools.getByRole("button", { name: /Web/ });
+    await webGroup.click();
+    await tools.getByText("web_fetch", { exact: true }).waitFor();
+    if (await tools.getByText("arc_task_list", { exact: true }).count() !== 0) throw new Error("Opening Web kept the Arc group open.");
+    await tools.getByText("Not allowed for reviewer").first().waitFor();
+    await webGroup.click();
+    if (await tools.getByText("web_fetch", { exact: true }).count() !== 0) throw new Error("A closed group stayed mounted.");
+    await arcGroup.click();
+    await windowMemory(app, "tools groups closed");
     const customInventory = inventory.getByRole("button", { name: /Custom agents/ });
     await customInventory.click();
     await inventory.getByText("explorer", { exact: true }).waitFor();
     await customInventory.click();
     if (await inventory.getByText("explorer", { exact: true }).count() !== 0) throw new Error("A collapsed inventory list stayed mounted.");
-    await extensionInventory.click();
     promptTokens = undefined;
     await page.locator(".context-pill").click();
     const popover = page.locator(".context-pop");
@@ -354,7 +380,7 @@ try {
     await page.locator(".composer-input:visible").first().fill("Check a snapshot without a category split.");
     await page.locator(".composer-input:visible").first().press("Enter");
     await pane.getByText(/^Total (estimated|measured)\. No category split in this snapshot\.$/).waitFor();
-    const missingProjectionNotes = await pane.locator(".context-view-note").allTextContents();
+    const missingProjectionNotes = await pane.locator(".context-view-section:not(.context-tools) .context-view-note").allTextContents();
     if (missingProjectionNotes.length !== 1 || missingProjectionNotes[0].includes("category estimates")) throw new Error(`Unexpected missing projection notes: ${JSON.stringify(missingProjectionNotes)}`);
     await app.evaluate(() => { globalThis.contextReportFixture.unsupported = true; });
     await page.locator(".composer-input:visible").first().fill("Check an older host.");
@@ -503,7 +529,7 @@ try {
     await page.locator('.composer-inner:visible .chip-file[title="crow-two.png"][data-attaching="false"]').waitFor({ timeout: 15_000 });
     await page.locator('button[aria-label="Session overview"]:visible').last().click();
     await screenshot("context-source-staged.png");
-    await page.locator('[data-location="rightPane"] .switcher-item').getByText("Context", { exact: true }).click();
+    await page.locator('[data-location="rightPane"] .switcher-item').getByText("Context window", { exact: true }).click();
     await page.locator(".context-view").waitFor();
     await page.getByRole("button", { name: "New Chat", exact: true }).click();
     const plainFolder = join(trial.home, "crow-plain-folder");

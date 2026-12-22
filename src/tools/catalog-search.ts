@@ -5,6 +5,7 @@ import type { RegisteredTool, ToolOutput } from "./types.ts";
 const MAX_RESULTS = 20;
 
 export const catalogSearchTool: RegisteredTool = {
+    group: "models",
     placement: "internal",
     parallel: true,
     definition: {

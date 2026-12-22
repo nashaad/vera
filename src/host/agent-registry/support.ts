@@ -441,6 +441,8 @@ export interface AgentRegistryOptions {
     readonly updateApprovalDefault?: (mode: ApprovalMode) => unknown;
     readonly trashSessionArtifacts?: (artifacts: SessionArtifacts) => Promise<void>;
     readonly extensionTools?: readonly RegisteredTool[];
+    /** Tool name to the id of the extension that registered it. */
+    readonly extensionToolOwners?: ReadonlyMap<string, string>;
     /** Calls one of the projects extension's requests from the host that runs the session. */
     readonly projectRequest?: (
         name: string,

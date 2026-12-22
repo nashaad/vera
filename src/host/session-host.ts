@@ -380,6 +380,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
         },
         permissionPreferences,
         extensionTools,
+        extensionToolOwners: new Map(extensionEntries.map((entry) => [entry.tool.definition.name, entry.extensionId])),
         extensionToolsForSession: (sessionId, isActive) =>
             bindArcSessionTools(extensionTools, arcTools, sessionId, isActive),
         projectRequest: async (name, payload, signal) => {

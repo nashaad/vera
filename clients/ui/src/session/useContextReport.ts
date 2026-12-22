@@ -20,6 +20,12 @@ export interface ContextReportPageState {
     readonly snapshot?: string;
     // The snapshot this part was last asked for, so a settled reply is not requested again.
     readonly requested?: string;
+    // Set when the last request failed; the page above, if any, is the one from before it.
+    readonly failed?: boolean;
+    // A failure because the snapshot moved; a new summary is on its way.
+    readonly stale?: boolean;
+    // A request for this part is in flight. The page above stays on screen until it settles.
+    readonly pending?: boolean;
 }
 
 export interface ContextReportState {
@@ -68,6 +74,44 @@ export function useContextReport(session: ActiveSession, enabled: boolean) {
         commit(next);
     }, [cancelPending, commit]);
 
+    // Reads the summary now, outside the throttle. Resolves with the fresh summary, or undefined when none came back.
+    const readSummary = useCallback((): Promise<Summary | undefined> => {
+        if (typeof bridge.contextReport !== "function") return Promise.resolve(undefined);
+        pending.current = undefined;
+        lastReadAt.current = Date.now();
+        const token = ++summaryRequest.current;
+        summaryInFlight.current = token;
+        const epochAtStart = epoch.current;
+        const settle = (next: ContextReportState): void => {
+            if (epoch.current !== epochAtStart || summaryInFlight.current !== token) return;
+            summaryInFlight.current = undefined;
+            commit(next);
+        };
+        const keepPrevious = (): undefined => {
+            settle({
+                status: stateRef.current.summary === undefined ? "unavailable" : "ready",
+                summary: stateRef.current.summary,
+                pages: stateRef.current.pages,
+            });
+            return undefined;
+        };
+        return bridge.contextReport(agentId, { part: "summary" }).then((result) => {
+            if (result.ok && result.part === "summary") {
+                settle({ status: "ready", summary: result, pages: stateRef.current.pages });
+                return result;
+            }
+            if (!result.ok && result.kind === "unsupported") {
+                if (epoch.current !== epochAtStart || summaryInFlight.current !== token) return undefined;
+                epoch.current += 1;
+                summaryInFlight.current = undefined;
+                requests.current = {};
+                commit({ status: "unsupported", pages: {} });
+                return undefined;
+            }
+            return keepPrevious();
+        }, keepPrevious);
+    }, [agentId, bridge, commit]);
+
     // A different agent or bridge starts from nothing; the normal effect reads the summary next.
     useEffect(() => {
         reset(EMPTY);
@@ -96,58 +140,20 @@ export function useContextReport(session: ActiveSession, enabled: boolean) {
             return;
         }
 
-        const read = (): void => {
-            pending.current = undefined;
-            lastReadAt.current = Date.now();
-            const token = ++summaryRequest.current;
-            summaryInFlight.current = token;
-            const epochAtStart = epoch.current;
-            const settle = (next: ContextReportState): void => {
-                if (epoch.current !== epochAtStart || summaryInFlight.current !== token) return;
-                summaryInFlight.current = undefined;
-                commit(next);
-            };
-            void bridge.contextReport(agentId, { part: "summary" }).then((result) => {
-                if (result.ok && result.part === "summary") {
-                    settle({ status: "ready", summary: result, pages: stateRef.current.pages });
-                    return;
-                }
-                if (!result.ok && result.kind === "unsupported") {
-                    if (epoch.current !== epochAtStart || summaryInFlight.current !== token) return;
-                    epoch.current += 1;
-                    summaryInFlight.current = undefined;
-                    requests.current = {};
-                    commit({ status: "unsupported", pages: {} });
-                    return;
-                }
-                settle({
-                    status: stateRef.current.summary === undefined ? "unavailable" : "ready",
-                    summary: stateRef.current.summary,
-                    pages: stateRef.current.pages,
-                });
-            }, () => {
-                settle({
-                    status: stateRef.current.summary === undefined ? "unavailable" : "ready",
-                    summary: stateRef.current.summary,
-                    pages: stateRef.current.pages,
-                });
-            });
-        };
-
         if (turnEnded) {
             cancelPending();
-            read();
+            void readSummary();
             return;
         }
         if (summaryInFlight.current !== undefined) return;
         const remaining = CONTEXT_REPORT_REFRESH_MS - (Date.now() - lastReadAt.current);
         if (lastReadAt.current === 0 || remaining <= 0) {
             cancelPending();
-            read();
+            void readSummary();
         } else if (pending.current === undefined) {
-            pending.current = setTimeout(read, remaining);
+            pending.current = setTimeout(() => void readSummary(), remaining);
         }
-    }, [agentId, bridge, context, enabled, revision, status, cancelPending, commit, reset]);
+    }, [agentId, bridge, context, enabled, revision, status, cancelPending, commit, reset, readSummary]);
 
     const loadPage = useCallback((part: ContextPagePart, cursor?: ContextPageCursor) => {
         const summary = stateRef.current.summary;
@@ -163,6 +169,7 @@ export function useContextReport(session: ActiveSession, enabled: boolean) {
                 ...stateRef.current.pages,
                 [part]: {
                     status: previous?.page === undefined ? "loading" : "ready",
+                    pending: true,
                     page: previous?.page,
                     first: previous?.first,
                     snapshot: previous?.snapshot,
@@ -170,18 +177,21 @@ export function useContextReport(session: ActiveSession, enabled: boolean) {
                 },
             },
         });
-        const failed = (): ContextReportPageState => ({
+        const failed = (stale = false): ContextReportPageState => ({
             status: previous?.page === undefined ? "unavailable" : "ready",
             page: previous?.page,
             first: previous?.first,
             snapshot: previous?.snapshot,
             requested: requestedSnapshot,
+            failed: true,
+            stale,
+            pending: false,
         });
         const current = (): boolean => epoch.current === epochAtStart && requests.current[part] === request;
         void bridge.contextReport(agentId, { part, snapshot: requestedSnapshot, ...(cursor === undefined ? {} : { cursor }) }).then((result) => {
             if (!current()) return;
             if (!result.ok && result.kind === "stale") {
-                commit({ ...stateRef.current, pages: { ...stateRef.current.pages, [part]: failed() } });
+                commit({ ...stateRef.current, pages: { ...stateRef.current.pages, [part]: failed(true) } });
                 setRevision((value) => value + 1);
                 return;
             }
@@ -190,7 +200,7 @@ export function useContextReport(session: ActiveSession, enabled: boolean) {
                     ...stateRef.current,
                     pages: {
                         ...stateRef.current.pages,
-                        [part]: { status: "ready", page: result, first: cursor === undefined, snapshot: requestedSnapshot, requested: requestedSnapshot },
+                        [part]: { status: "ready", page: result, first: cursor === undefined, snapshot: requestedSnapshot, requested: requestedSnapshot, failed: false, pending: false },
                     },
                 });
             } else {
@@ -209,5 +219,5 @@ export function useContextReport(session: ActiveSession, enabled: boolean) {
         commit({ ...stateRef.current, pages });
     }, [commit]);
 
-    return { ...state, loadPage, releasePage };
+    return { ...state, loadPage, releasePage, refreshSummary: readSummary };
 }

@@ -336,8 +336,12 @@ export interface PermissionInputSpec {
  */
 export type ToolPlacement = "vm" | "internal" | "host" | "host_approval";
 
+export type CoreToolGroup = "files_shell" | "web" | "subagents" | "peers" | "models" | "ask_user";
+
 export interface RegisteredTool {
     readonly definition: ModelTool;
+    /** The group a built-in tool is listed under. Extension tools are grouped by their extension. */
+    readonly group?: CoreToolGroup;
     /** Where the tool runs. See `ToolPlacement`; absent means `host`. */
     readonly placement?: ToolPlacement;
     /** Session provenance required before this tool may be offered or run. */
