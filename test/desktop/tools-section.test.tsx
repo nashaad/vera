@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 
 import type { ToolLoadingPatch, ToolSettings } from "../../src/host/tool-settings.ts";
 import { ToolsSection } from "../../clients/ui/src/pages/settings/ToolsSection.tsx";
+import { CACHE_TIP_TEXT } from "../../clients/ui/src/pages/settings/tools/CacheTip.tsx";
 
 interface Bridge {
     readToolSettings: () => Promise<ToolSettings>;
@@ -18,6 +19,7 @@ const SETTINGS: ToolSettings = {
             name: "Arc",
             kind: "core",
             connected: true,
+            canBeOnDemand: false,
             tools: [
                 { name: "arc_task_list", estimatedTokens: 120, state: "always" },
                 { name: "arc_task_get", estimatedTokens: 80, state: "always" },
@@ -28,6 +30,7 @@ const SETTINGS: ToolSettings = {
             name: "Web",
             kind: "mcp",
             connected: true,
+            canBeOnDemand: false,
             tools: [
                 { name: "web_fetch", estimatedTokens: 185, state: "always" },
                 { name: "web_download", estimatedTokens: 0, state: "off", reason: "denied_by_rule" },
@@ -39,6 +42,7 @@ const SETTINGS: ToolSettings = {
             name: "Notes",
             kind: "core",
             connected: true,
+            canBeOnDemand: false,
             setting: "always",
             tools: [
                 { name: "notes_a", estimatedTokens: 0, state: "off", reason: "ships_off" },
@@ -46,9 +50,49 @@ const SETTINGS: ToolSettings = {
                 { name: "notes_c", estimatedTokens: 0, state: "off", reason: "ships_off" },
             ],
         },
-        { key: "linear", name: "linear", kind: "mcp", connected: false, tools: [] },
+        { key: "linear", name: "linear", kind: "mcp", connected: false, canBeOnDemand: false, tools: [] },
     ],
     unknown: [{ kind: "tool", name: "jira", setting: "always" }],
+    toolsOmitted: 0,
+};
+
+// Browser lists first in the host's order, but its on-demand tools rank it above Arc on first load; Notes is off.
+const LOADING: ToolSettings = {
+    groups: [
+        {
+            key: "arc",
+            name: "Arc",
+            kind: "core",
+            connected: true,
+            canBeOnDemand: false,
+            tools: [
+                { name: "arc_task_list", estimatedTokens: 120, state: "always" },
+                { name: "arc_task_get", estimatedTokens: 80, state: "always" },
+            ],
+        },
+        {
+            key: "notes",
+            name: "Notes",
+            kind: "core",
+            connected: true,
+            canBeOnDemand: true,
+            tools: [{ name: "notes_a", estimatedTokens: 0, state: "off", reason: "ships_off" }],
+        },
+        {
+            key: "browser",
+            name: "Browser",
+            kind: "extension",
+            connected: true,
+            canBeOnDemand: true,
+            tools: [
+                { name: "browser_open", estimatedTokens: 200, state: "always" },
+                { name: "browser_click", estimatedTokens: 300, state: "on_demand" },
+                { name: "browser_type", estimatedTokens: 150, state: "on_demand" },
+            ],
+        },
+    ],
+    unknown: [],
+    loaderTokens: 90,
     toolsOmitted: 0,
 };
 
@@ -119,7 +163,7 @@ function mount(bridgeOverrides: Partial<Bridge> = {}): Harness {
     };
     const button = (label: string): HTMLButtonElement => {
         const found = [...container.querySelectorAll("button")].find(
-            (candidate) => candidate.getAttribute("aria-label") === label || candidate.getAttribute("aria-label")?.startsWith(`${label}: `) || candidate.textContent?.includes(label),
+            (candidate) => candidate.getAttribute("aria-label") === label || candidate.getAttribute("aria-label")?.startsWith(`${label}: `) || (candidate.textContent?.includes(label) === true && candidate.closest(".tools-share-bar") === null),
         );
         if (found === undefined) throw new Error(`No button named ${label}`);
         return found as unknown as HTMLButtonElement;
@@ -451,6 +495,141 @@ test("a group's arrow works during a search, whether its name or a tool matched"
             await toggle();
             expect(expanded()).toBe(before === "true" ? "false" : "true");
         }
+    } finally {
+        await harness.close();
+    }
+});
+
+// The checked item's mark is text too, so it is left out of the label.
+function menuLabels(harness: Harness): string[] {
+    return menuItems(harness).map((item) => (item.textContent ?? "").replace("✓", ""));
+}
+
+function groupOrder(harness: Harness): string[] {
+    return [...harness.container.querySelectorAll<HTMLElement>(".tools-group")].map((row) => row.dataset.group ?? "");
+}
+
+function partButton(harness: Harness, labelStart: string): HTMLElement {
+    const found = [...harness.container.querySelectorAll<HTMLElement>(".tools-share-part")].find((part) => part.getAttribute("aria-label")?.startsWith(labelStart));
+    if (found === undefined) throw new Error(`No block starting ${labelStart}`);
+    return found;
+}
+
+function tipButton(harness: Harness): HTMLElement {
+    const found = harness.container.querySelector<HTMLElement>("button[aria-label=\"How changes affect the prompt cache\"]");
+    if (found === null) throw new Error("No tip button");
+    return found;
+}
+
+test("a group offers On demand only when its tools can load when needed", async () => {
+    const harness = mount({ readToolSettings: () => Promise.resolve(LOADING) });
+    try {
+        await harness.render();
+        await harness.click(harness.button("Setting for Arc"));
+        expect(menuLabels(harness)).toEqual(["Always", "Off"]);
+    } finally {
+        await harness.close();
+    }
+    const other = mount({ readToolSettings: () => Promise.resolve(LOADING) });
+    try {
+        await other.render();
+        await other.click(other.button("Setting for Notes"));
+        expect(menuLabels(other)).toEqual(["Always", "On demand", "Off"]);
+    } finally {
+        await other.close();
+    }
+});
+
+test("picking On demand sends the group's entry", async () => {
+    const harness = mount({ readToolSettings: () => Promise.resolve(LOADING) });
+    try {
+        await harness.render();
+        await harness.click(harness.button("Setting for Notes"));
+        await pickMenuItem(harness, "On demand");
+        expect(harness.saves).toEqual([{ groups: { notes: "on_demand" } }]);
+    } finally {
+        await harness.close();
+    }
+});
+
+test("picking On demand for a tool sends the tool's entry", async () => {
+    const harness = mount({ readToolSettings: () => Promise.resolve(LOADING) });
+    try {
+        await harness.render();
+        await open(harness, "Browser");
+        await harness.click(harness.button("Setting for browser_open"));
+        await pickMenuItem(harness, "On demand");
+        expect(harness.saves).toEqual([{ tools: { browser_open: "on_demand" } }]);
+    } finally {
+        await harness.close();
+    }
+});
+
+test("the summary counts on-demand tools, adds the loaders and says what is held back", async () => {
+    const harness = mount({ readToolSettings: () => Promise.resolve(LOADING) });
+    try {
+        await harness.render();
+        expect(harness.text()).toContain("About 490 tokens of tools sent with each request");
+        expect(harness.text()).toContain("5 tools, 2 more on demand");
+        expect(harness.text()).toContain("450 tokens held back until needed");
+        expect(partButton(harness, "Loading tools").getAttribute("aria-label")).toBe("Loading tools, 2 tools, about 90 tokens");
+    } finally {
+        await harness.close();
+    }
+});
+
+test("first load puts a group with tools on demand above Arc and the groups with neither last", async () => {
+    const harness = mount({ readToolSettings: () => Promise.resolve(LOADING) });
+    try {
+        await harness.render();
+        expect(groupOrder(harness)).toEqual(["browser", "arc", "notes"]);
+        expect(harness.text()).toContain("2 tools loaded when needed, about 450 tokens");
+    } finally {
+        await harness.close();
+    }
+});
+
+test("focusing a block highlights its group row and blurring it clears the highlight", async () => {
+    const harness = mount({ readToolSettings: () => Promise.resolve(LOADING) });
+    try {
+        await harness.render();
+        const block = partButton(harness, "Browser, 1 tool, about 200");
+        await act(async () => block.focus());
+        const row = harness.container.querySelector<HTMLElement>(".tools-group[data-group=\"browser\"]");
+        expect(row?.hasAttribute("data-highlighted")).toBe(true);
+        expect(harness.container.querySelector(".tools-group[data-group=\"arc\"]")?.hasAttribute("data-highlighted")).toBe(false);
+        expect(harness.text()).toContain("Browser, 1 tool, about 200 tokens");
+        await act(async () => block.blur());
+        expect(harness.container.querySelector(".tools-group[data-group=\"browser\"]")?.hasAttribute("data-highlighted")).toBe(false);
+        expect(harness.text()).toContain("5 tools, 2 more on demand");
+    } finally {
+        await harness.close();
+    }
+});
+
+test("the cache tip opens on focus, closes on Escape without reaching the page, and closes on blur", async () => {
+    const harness = mount({ readToolSettings: () => Promise.resolve(LOADING) });
+    try {
+        await harness.render();
+        const button = tipButton(harness);
+        const view = button.ownerDocument.defaultView!;
+        const pageKeys: string[] = [];
+        const onPageKey = (event: Event): void => {
+            pageKeys.push((event as KeyboardEvent).key);
+        };
+        button.ownerDocument.addEventListener("keydown", onPageKey);
+        await act(async () => button.focus());
+        expect(harness.container.querySelector("[role=\"tooltip\"]")?.textContent).toBe(CACHE_TIP_TEXT);
+        expect(button.getAttribute("aria-describedby")).toBe(harness.container.querySelector("[role=\"tooltip\"]")?.id);
+        await act(async () => {
+            button.dispatchEvent(new view.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        });
+        expect(harness.container.querySelector("[role=\"tooltip\"]")).toBeNull();
+        expect(pageKeys).toEqual([]);
+        await act(async () => button.focus());
+        await act(async () => button.blur());
+        expect(harness.container.querySelector("[role=\"tooltip\"]")).toBeNull();
+        button.ownerDocument.removeEventListener("keydown", onPageKey);
     } finally {
         await harness.close();
     }

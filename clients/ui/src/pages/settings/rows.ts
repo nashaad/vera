@@ -109,7 +109,7 @@ export const SETTINGS_ROWS: readonly SettingsRowEntry[] = [
         sectionId: "tools",
         rowId: "tools.tool-loading",
         name: "Tools",
-        description: "Choose which tools Vera sends to the model. Changes apply to new sessions.",
+        description: "Choose which tools Vera sends to the model. Changes apply to new and resumed sessions.",
         terms: "tool loading always off send model request mcp server group",
     },
     {

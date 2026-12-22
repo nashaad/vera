@@ -11,6 +11,7 @@ import {
     groupNotes,
     groupPickPatch,
     groupResetPatch,
+    onDemandTools,
     sentTokens,
     sentTools,
     toolCountLabel,
@@ -20,23 +21,39 @@ import {
 
 const GROUP_CHOICES: readonly MenuChoice<ToolLoadingValue>[] = [
     { value: "always", label: valueLabel("always") },
+    { value: "on_demand", label: valueLabel("on_demand") },
     { value: "off", label: valueLabel("off") },
 ];
+
+// On demand is offered only for groups whose tools can load when needed.
+function groupChoices(canBeOnDemand: boolean): readonly MenuChoice<ToolLoadingValue>[] {
+    return canBeOnDemand ? GROUP_CHOICES : GROUP_CHOICES.filter((choice) => choice.value !== "on_demand");
+}
 
 export interface ToolGroupRowProps {
     readonly group: ToolSettingsGroup;
     /** The tools to list when open; the whole group unless a search narrows it. */
     readonly tools: readonly ToolSettingsTool[];
     readonly open: boolean;
+    /** Lit by a pick on the summary bar. */
+    readonly highlighted: boolean;
+    readonly rowRef: (row: HTMLElement | null) => void;
     readonly onToggle: () => void;
     readonly onSave: (patch: ToolLoadingPatch) => void;
 }
 
+// "mixed" is shown only, so no choice is marked.
 function checkedValue(value: MenuValue): ToolLoadingValue | undefined {
-    return value === "always" || value === "off" ? value : undefined;
+    return value === "mixed" ? undefined : value;
 }
 
-export function ToolGroupRow({ group, tools, open, onToggle, onSave }: ToolGroupRowProps) {
+// A group with tools only on demand has no sent tokens, so its token cell stays empty.
+function sentTokenText(group: ToolSettingsGroup): string {
+    if (sentTools(group).length === 0 && onDemandTools(group).length > 0) return "";
+    return tokenCount(sentTokens(group));
+}
+
+export function ToolGroupRow({ group, tools, open, highlighted, rowRef, onToggle, onSave }: ToolGroupRowProps) {
     const value = groupMenuValue(group);
     const notes = groupNotes(group);
     const hasSetting = groupHasSetting(group);
@@ -49,7 +66,7 @@ export function ToolGroupRow({ group, tools, open, onToggle, onSave }: ToolGroup
         <span className="tools-name tools-name-without-arrow">{group.name}</span>
     );
     return (
-        <div className="tools-group" data-group={group.key}>
+        <div className="tools-group" data-group={group.key} data-highlighted={highlighted ? "" : undefined} ref={rowRef}>
             <div className="tools-row tools-group-row">
                 <div className="tools-name-cell">
                     {name}
@@ -59,8 +76,8 @@ export function ToolGroupRow({ group, tools, open, onToggle, onSave }: ToolGroup
                 </div>
                 {group.connected ? (
                     <>
-                        <span className="tools-count">{toolCountLabel(sentTools(group).length)}</span>
-                        <span className="tools-tokens">{tokenCount(sentTokens(group))}</span>
+                        <span className="tools-count">{toolCountLabel(sentTools(group).length + onDemandTools(group).length)}</span>
+                        <span className="tools-tokens">{sentTokenText(group)}</span>
                     </>
                 ) : (
                     <span className="tools-unconnected">Not connected</span>
@@ -82,13 +99,13 @@ export function ToolGroupRow({ group, tools, open, onToggle, onSave }: ToolGroup
                     <ToolValueMenu
                         label={`Setting for ${group.name}`}
                         buttonText={valueLabel(value)}
-                        choices={GROUP_CHOICES}
+                        choices={groupChoices(group.canBeOnDemand)}
                         checked={checkedValue(value)}
                         onPick={(pick) => onSave(groupPickPatch(group.key, pick))}
                     />
                 </div>
             </div>
-            {open && group.connected ? <ToolTools groupName={group.name} tools={tools} onSave={onSave} /> : null}
+            {open && group.connected ? <ToolTools groupName={group.name} tools={tools} canBeOnDemand={group.canBeOnDemand} onSave={onSave} /> : null}
         </div>
     );
 }

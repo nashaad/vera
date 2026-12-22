@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ToolSettingsGroup, ToolSettingsTool, UnknownToolSetting } from "../../src/host/tool-settings.ts";
+import type { ToolSettings, ToolSettingsGroup, ToolSettingsTool, UnknownToolSetting } from "../../src/host/tool-settings.ts";
 import {
     differentToolCount,
     filterGroup,
     groupMenuValue,
     groupNotes,
     groupResetPatch,
+    inShownOrder,
     omittedLine,
     partlyOffNote,
     sentTotals,
@@ -17,13 +18,14 @@ import {
     unknownDescription,
     unknownRemovePatch,
 } from "../../clients/ui/src/pages/settings/tools/tool-settings-logic.ts";
+import { barParts, BAR_BLOCK_CAP, partLabel, shadeDepth, showsName } from "../../clients/ui/src/pages/settings/tools/tool-share.ts";
 
 function tool(name: string, overrides: Partial<ToolSettingsTool> = {}): ToolSettingsTool {
     return { name, estimatedTokens: 100, state: "always", ...overrides };
 }
 
 function group(name: string, tools: ToolSettingsTool[], overrides: Partial<ToolSettingsGroup> = {}): ToolSettingsGroup {
-    return { key: name.toLowerCase(), name, kind: "core", connected: true, tools, ...overrides };
+    return { key: name.toLowerCase(), name, kind: "core", connected: true, canBeOnDemand: false, tools, ...overrides };
 }
 
 describe("sentTotals", () => {
@@ -33,19 +35,19 @@ describe("sentTotals", () => {
             group("Notes", [tool("c", { state: "off", reason: "ships_off" })]),
             group("Web", [tool("d", { estimatedTokens: 50 }), tool("e", { state: "off", reason: "turned_off" })]),
         ];
-        expect(sentTotals(groups)).toEqual({ tools: 3, groups: 2, tokens: 250 });
+        expect(sentTotals(groups)).toEqual({ tools: 3, groups: 2, tokens: 250, onDemand: 0, heldTokens: 0 });
     });
 
     test("an empty list has no tools and no groups", () => {
-        expect(sentTotals([])).toEqual({ tools: 0, groups: 0, tokens: 0 });
+        expect(sentTotals([])).toEqual({ tools: 0, groups: 0, tokens: 0, onDemand: 0, heldTokens: 0 });
     });
 });
 
 describe("summary lines", () => {
     test("reads the token total with a unit and the counts with plurals", () => {
         expect(summaryTokensLine(2_500)).toBe("About 2.5K tokens of tools sent with each request");
-        expect(summaryCountsLine({ tools: 31, groups: 12, tokens: 0 })).toBe("31 tools in 12 groups");
-        expect(summaryCountsLine({ tools: 1, groups: 1, tokens: 0 })).toBe("1 tool in 1 group");
+        expect(summaryCountsLine({ tools: 31, groups: 12, tokens: 0, onDemand: 0, heldTokens: 0 })).toBe("31 tools in 12 groups");
+        expect(summaryCountsLine({ tools: 1, groups: 1, tokens: 0, onDemand: 0, heldTokens: 0 })).toBe("1 tool in 1 group");
     });
 });
 
@@ -174,5 +176,105 @@ describe("patches", () => {
     test("removing an unknown entry clears it under its own kind", () => {
         expect(unknownRemovePatch({ kind: "group", name: "old", setting: "off" })).toEqual({ groups: { old: null } });
         expect(unknownRemovePatch({ kind: "tool", name: "jira", setting: "always" })).toEqual({ tools: { jira: null } });
+    });
+});
+
+const onDemand = (name: string, estimatedTokens: number): ToolSettingsTool => tool(name, { estimatedTokens, state: "on_demand" });
+
+describe("on-demand totals and notes", () => {
+    const loading = [
+        group("Arc", [tool("a", { estimatedTokens: 120 }), tool("b", { estimatedTokens: 80 })]),
+        group("Browser", [tool("c", { estimatedTokens: 200 }), onDemand("d", 300), onDemand("e", 150)], { canBeOnDemand: true }),
+    ];
+
+    test("loaders add 2 tools and their tokens; on-demand tools are counted and held back", () => {
+        expect(sentTotals(loading, 90)).toEqual({ tools: 5, groups: 2, tokens: 490, onDemand: 2, heldTokens: 450 });
+    });
+
+    test("without loaders the sent totals are unchanged", () => {
+        expect(sentTotals(loading)).toEqual({ tools: 3, groups: 2, tokens: 400, onDemand: 2, heldTokens: 450 });
+    });
+
+    test("the counts line names the tools on demand when there are any", () => {
+        const totals = sentTotals(loading, 90);
+        expect(summaryCountsLine(totals)).toBe("5 tools, 2 more on demand");
+        expect(summaryCountsLine(sentTotals(loading.slice(0, 1)))).toBe("2 tools in 1 group");
+    });
+
+    test("a group with all tools on demand says so, and a mixed group says how many", () => {
+        const allWaiting = group("Docs", [onDemand("x", 400)], { canBeOnDemand: true });
+        expect(groupNotes(allWaiting)).toEqual(["Loaded when needed, about 400 tokens"]);
+        expect(groupNotes(loading[1]!)).toEqual(["2 tools loaded when needed, about 450 tokens"]);
+    });
+
+    test("the partly-off note counts on-demand tools as other tools", () => {
+        const web = group("Web", [onDemand("a", 100), tool("b", { state: "off", reason: "turned_off" })]);
+        expect(partlyOffNote(web)).toBe("1 other Web tool is turned off in settings");
+    });
+
+    test("a group on demand reads as on demand, and a mixed group reads as mixed", () => {
+        expect(groupMenuValue(group("Docs", [onDemand("x", 1)], { canBeOnDemand: true }))).toBe("on_demand");
+        expect(groupMenuValue(group("Docs", [tool("x"), onDemand("y", 1)], { canBeOnDemand: true }))).toBe("mixed");
+    });
+});
+
+describe("barParts", () => {
+    test("sent blocks largest first with the loaders among them, then the on-demand blocks", () => {
+        const groups = [
+            group("Arc", [tool("a", { estimatedTokens: 100 })]),
+            group("Browser", [tool("b", { estimatedTokens: 200 }), onDemand("c", 300)], { canBeOnDemand: true }),
+        ];
+        const parts = barParts(groups, 150);
+        expect(parts.map((part) => part.key)).toEqual(["sent:browser", "loading", "sent:arc", "waiting:browser"]);
+        expect(parts.at(-1)).toMatchObject({ waiting: true, tokens: 300, groupKey: "browser" });
+    });
+
+    test("a group with both kinds has two blocks, and zero-token parts draw nothing", () => {
+        const groups = [
+            group("Mixed", [tool("a", { estimatedTokens: 0 }), onDemand("b", 40)], { canBeOnDemand: true }),
+            group("Empty", [tool("c", { state: "off", reason: "ships_off" })]),
+        ];
+        expect(barParts(groups).map((part) => part.key)).toEqual(["waiting:mixed"]);
+    });
+
+    test("more than the cap per kind folds the rest into one block with no row", () => {
+        const groups = Array.from({ length: BAR_BLOCK_CAP + 6 }, (_, index) => group(`G${index}`, [tool(`t${index}`, { estimatedTokens: 1000 - index })]));
+        const parts = barParts(groups);
+        expect(parts).toHaveLength(BAR_BLOCK_CAP);
+        expect(parts.at(-1)).toMatchObject({ name: "7 more groups", tools: 7 });
+        expect(parts.at(-1)?.groupKey).toBeUndefined();
+    });
+
+    test("labels say when loaded for on-demand blocks, and names show above a tenth of the bar", () => {
+        const [sent, waiting] = barParts([group("Browser", [tool("a", { estimatedTokens: 200 }), onDemand("b", 300)], { canBeOnDemand: true })]);
+        expect(partLabel(sent!)).toBe("Browser, 1 tool, about 200 tokens");
+        expect(partLabel(waiting!)).toBe("Browser, 1 tool, about 300 tokens when loaded");
+        expect(showsName(sent!, 500)).toBe(true);
+        expect(showsName(sent!, 5_000)).toBe(false);
+    });
+
+    test("the shade fades by position and never goes below 38 percent", () => {
+        expect(shadeDepth(0)).toBe(100);
+        expect(shadeDepth(3)).toBe(73);
+        expect(shadeDepth(60)).toBe(38);
+    });
+});
+
+describe("first-load order", () => {
+    const host = (groups: ToolSettingsGroup[]): ToolSettings => ({ groups, unknown: [], toolsOmitted: 0 });
+
+    test("a group with tools on demand comes before an off group, largest first; groups with neither keep the host's order", () => {
+        const off = group("Notes", [tool("n", { state: "off", reason: "ships_off" })]);
+        const waiting = group("Browser", [onDemand("b", 300)], { canBeOnDemand: true });
+        const sent = group("Arc", [tool("a", { estimatedTokens: 120 })]);
+        const idle = group("Idle", []);
+        const shown = inShownOrder(host([off, waiting, idle, sent]), undefined);
+        expect(shown.groups.map((item) => item.key)).toEqual(["browser", "arc", "notes", "idle"]);
+    });
+
+    test("later lists keep the rows where they were", () => {
+        const shown = host([group("Arc", [tool("a")]), group("Web", [tool("b")])]);
+        const next = host([group("Web", [tool("b")]), group("Arc", [tool("a")])]);
+        expect(inShownOrder(next, shown).groups.map((item) => item.key)).toEqual(["arc", "web"]);
     });
 });
