@@ -262,17 +262,26 @@ window.
     terminal, `vera -p` and the web client never offer notes.
   - Tools sets which tools new sessions send to the model, and works without an
     open session. The top line gives the estimated tokens and the number of
-    tools sent with each request. Each group and each connected MCP server has
-    a row with its tool count, tokens and a menu with Always and Off. The menu
-    reads Mixed when only some of the group's tools are sent, and On demand when
-    all of them are loaded only when needed; that is set in `config.json`, not
-    chosen here. The arrow opens
-    the group's tools, where a tool can be Same as group, Always or Off. A tool
-    blocked by a permission rule shows Off and cannot be changed here. A dot
-    marks a row with its own setting, and Reset removes it; on a group, Reset
-    also removes the settings of its tools. An MCP server that is not connected
-    is listed as Not connected and can still be set. Settings for names Vera
-    does not find are listed under Not found with a Remove button. Changes are
+    tools sent with each request; when anything is on demand, it includes the
+    two loading tools and says how many more tools are on demand. Under it, a
+    bar has one block per group, sized by its estimated tokens, largest first.
+    On-demand groups are striped at the end, with their total beside the bar.
+    Pointing at or focusing a block names the group, with its tools and tokens,
+    and highlights its row; clicking scrolls to the row. A Loading tools block
+    is the size of the two loading tools. With many MCP servers, the smallest
+    groups share one block. Each group and each connected MCP server has a row
+    with its tool count, tokens and a menu. The group menu offers Always, On
+    demand and Off. On demand is offered only for the Arc, Artifacts, Peers,
+    Models and Feedback groups, MCP servers and their tools; other groups keep
+    Always and Off. An on-demand row shows its tool count and, in place of
+    tokens, "Loaded when needed, about X tokens". The menu reads Mixed when
+    only some of the group's tools are sent. The arrow opens the group's tools,
+    where a tool can be Same as group, Always, On demand or Off. A tool blocked
+    by a permission rule shows Off and cannot be changed here. A dot marks a
+    row with its own setting, and Reset clears it; on a group, Reset also
+    removes the settings of its tools. An MCP server that is not connected is
+    listed as Not connected and can still be set. Settings for names Vera does
+    not find are listed under Not found with a Remove button. Changes are
     written to `tool_loading` in `config.json`; open sessions keep the tools
     they started with. A row keeps its place while the page is open. See
     [Configuration files](configuration-files.md).

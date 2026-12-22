@@ -7,15 +7,22 @@ import { isBlocked, isSent, toolButtonValue, toolPickPatch, toolReason, valueLab
 const TOOL_CHOICES: readonly MenuChoice<ToolMenuPick>[] = [
     { value: "group", label: valueLabel("group") },
     { value: "always", label: valueLabel("always") },
+    { value: "on_demand", label: valueLabel("on_demand") },
     { value: "off", label: valueLabel("off") },
 ];
 
+// On demand is offered only when the group's tools can load when needed.
+function toolChoices(canBeOnDemand: boolean): readonly MenuChoice<ToolMenuPick>[] {
+    return canBeOnDemand ? TOOL_CHOICES : TOOL_CHOICES.filter((choice) => choice.value !== "on_demand");
+}
+
 export interface ToolRowProps {
     readonly tool: ToolSettingsTool;
+    readonly canBeOnDemand: boolean;
     readonly onSave: (patch: ToolLoadingPatch) => void;
 }
 
-export function ToolRow({ tool, onSave }: ToolRowProps) {
+export function ToolRow({ tool, canBeOnDemand, onSave }: ToolRowProps) {
     const blocked = isBlocked(tool);
     const reason = toolReason(tool);
     const hasSetting = tool.setting !== undefined;
@@ -45,7 +52,7 @@ export function ToolRow({ tool, onSave }: ToolRowProps) {
                 <ToolValueMenu
                     label={`Setting for ${tool.name}`}
                     buttonText={valueLabel(toolButtonValue(tool))}
-                    choices={TOOL_CHOICES}
+                    choices={toolChoices(canBeOnDemand)}
                     checked={tool.setting ?? "group"}
                     disabled={blocked}
                     onPick={(pick) => onSave(toolPickPatch(tool, pick))}

@@ -5,11 +5,13 @@ import type { DesktopBridge } from "../../protocol/bridge.ts";
 import type { ToolLoadingPatch, ToolSettings, ToolSettingsGroup } from "../../../../../src/host/tool-settings.ts";
 import { SettingRow } from "./SettingRow.tsx";
 import { ToolGroupRow } from "./tools/ToolGroupRow.tsx";
+import { CacheTip } from "./tools/CacheTip.tsx";
 import { ToolsSummary } from "./tools/ToolsSummary.tsx";
 import { UnknownTools } from "./tools/UnknownTools.tsx";
 import { filterGroup, inShownOrder, omittedLine, sentTotals } from "./tools/tool-settings-logic.ts";
+import { barParts } from "./tools/tool-share.ts";
 
-export const TOOLS_DESCRIPTION = "Choose which tools Vera sends to the model. Changes apply to new sessions.";
+export const TOOLS_DESCRIPTION = "Choose which tools Vera sends to the model. Changes apply to new and resumed sessions.";
 
 const NO_GROUPS: readonly ToolSettingsGroup[] = [];
 
@@ -27,6 +29,12 @@ function problemText(problem: Problem): string {
     return problem.kind === "read"
         ? `Could not read the tool settings: ${problem.reason}`
         : `Could not save the setting: ${problem.reason}`;
+}
+
+// The bar's jump to a row: centred, and instant when the system asks for less motion.
+function revealRow(row: HTMLElement): void {
+    const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
 }
 
 function toggled(keys: ReadonlySet<string>, key: string): ReadonlySet<string> {
@@ -49,6 +57,10 @@ export function ToolsSection() {
     const [closedInSearch, setClosedInSearch] = useState<ReadonlySet<string>>(() => new Set());
     // Each read or save takes the next number; an answer applies only if no newer request was made since.
     const latest = useRef(0);
+    // The block under the pointer or focus. Its group row is highlighted.
+    const [pickedKey, setPickedKey] = useState<string | undefined>(undefined);
+    // Group rows by key, so a block can scroll its row into view.
+    const rowElements = useRef(new Map<string, HTMLElement>());
 
     const read = useCallback((): void => {
         // A save answers with the list as it stands afterwards, so a read beside it could only be older.
@@ -106,22 +118,37 @@ export function ToolsSection() {
     };
 
     const groups = settings?.groups ?? NO_GROUPS;
-    const totals = useMemo(() => sentTotals(groups), [groups]);
+    const loaderTokens = settings?.loaderTokens;
+    const totals = useMemo(() => sentTotals(groups, loaderTokens), [groups, loaderTokens]);
+    const parts = useMemo(() => barParts(groups, loaderTokens), [groups, loaderTokens]);
     const searching = query.trim() !== "";
     const rows = useMemo(
         () => groups.map((group) => ({ group, filter: filterGroup(group, query) })).filter((row) => row.filter.visible),
         [groups, query],
     );
     const omitted = settings === undefined ? undefined : omittedLine(settings.toolsOmitted);
+    const picked = parts.find((part) => part.key === pickedKey);
+    const highlighted = picked?.groupKey;
+
+    const rememberRow = (key: string, row: HTMLElement | null): void => {
+        if (row === null) rowElements.current.delete(key);
+        else rowElements.current.set(key, row);
+    };
+    const revealGroup = (key: string): void => {
+        const row = rowElements.current.get(key);
+        if (row !== undefined) revealRow(row);
+    };
 
     return (
         <>
             <div className="tools-page-head">
-                <SettingRow id="tools.tool-loading" name="Tools" description={TOOLS_DESCRIPTION} />
+                <SettingRow id="tools.tool-loading" name="Tools" description={TOOLS_DESCRIPTION} descriptionExtra={<CacheTip />} />
             </div>
             {bridge === undefined ? <p className="settings-muted">This window is not attached to a host right now.</p> : null}
             {settings === undefined && bridge !== undefined && problem === undefined ? <p className="settings-muted">Reading…</p> : null}
-            {settings === undefined ? null : <ToolsSummary totals={totals} />}
+            {settings === undefined ? null : (
+                <ToolsSummary totals={totals} parts={parts} picked={picked} onPick={setPickedKey} onReveal={revealGroup} />
+            )}
             {settings === undefined ? null : (
                 <input
                     type="search"
@@ -145,6 +172,8 @@ export function ToolsSection() {
                             tools={filter.tools}
                             open={filter.toolsMatch ? !closedInSearch.has(group.key) : openKeys.has(group.key)}
                             onToggle={() => toggle(group.key, filter.toolsMatch)}
+                            highlighted={group.key === highlighted}
+                            rowRef={(row) => rememberRow(group.key, row)}
                             onSave={save}
                         />
                     ))}

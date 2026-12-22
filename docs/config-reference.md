@@ -78,8 +78,7 @@ works for the groups `vera.arc` (arc), `vera.artifacts` (artifacts), `peers`,
 `models`, `vera.feedback` (feedback), every MCP server, and the tools in them.
 For any other group or tool it is refused on save, and an entry already in the
 file acts as `always`. Nothing is on demand by default.
-Choosing Always or Off for the group in Desktop Settings > Tools, or resetting
-it, replaces the `on_demand` entry; add it back in the file.
+Desktop Settings > Tools can set it too.
 
 The two loading tools take about 200 to 330 tokens of each request, so a group
 smaller than that costs more on demand than listed.

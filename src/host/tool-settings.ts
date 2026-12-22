@@ -19,6 +19,8 @@ export interface ToolSettingsGroup {
     readonly kind: "core" | "extension" | "mcp";
     /** False for a configured MCP server that has offered no tools. */
     readonly connected: boolean;
+    /** Whether the group and its tools can be set to "on_demand". */
+    readonly canBeOnDemand: boolean;
     /** The group's own entry in the config. */
     readonly setting?: ToolLoadingValue;
     readonly tools: readonly ToolSettingsTool[];
@@ -34,6 +36,8 @@ export interface UnknownToolSetting {
 export interface ToolSettings {
     readonly groups: readonly ToolSettingsGroup[];
     readonly unknown: readonly UnknownToolSetting[];
+    /** The size of load_tools and call_tool together. Absent when no tool is on demand. */
+    readonly loaderTokens?: number;
     /** How many tools the size limit left out. */
     readonly toolsOmitted: number;
 }

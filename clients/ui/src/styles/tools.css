@@ -14,25 +14,10 @@
 }
 
 .tools-summary {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--vera-space) * 3);
     padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 3.5);
     margin-bottom: calc(var(--vera-space) * 3);
     background: var(--vera-surface-panel);
     border-radius: var(--vera-radius);
-}
-
-.tools-summary-icon {
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    width: calc(var(--vera-space) * 7);
-    height: calc(var(--vera-space) * 7);
-    color: var(--vera-text-muted);
-    background: var(--vera-surface-hover);
-    border-radius: 50%;
 }
 
 .tools-summary-title {
@@ -43,6 +28,129 @@
 .tools-summary-sub {
     color: var(--vera-text-muted);
     font-size: var(--vera-font-size-label);
+}
+
+/* One block per group: its width is its share of the tokens sent or held back. */
+.tools-share-bar {
+    display: flex;
+    gap: calc(var(--vera-space) / 2);
+    height: calc(var(--vera-space) * 7);
+    margin: calc(var(--vera-space) * 3) 0 calc(var(--vera-space) * 2.5);
+}
+
+.tools-share-part {
+    flex: 0 1 0;
+    min-width: var(--vera-space);
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    border-radius: var(--vera-radius);
+    --share-fill: color-mix(in srgb, var(--vera-link) var(--share-depth), var(--vera-surface-panel));
+    background: var(--share-fill);
+    cursor: pointer;
+    transition: flex-grow var(--vera-motion), opacity var(--vera-motion);
+}
+
+/* Black on a light fill, white on a dark one. At a luminance (y) of 0.179 both have the same contrast, 4.58:1. */
+.tools-share-part span {
+    padding: 0 calc(var(--vera-space) * 2);
+    overflow: hidden;
+    color: color(from var(--share-fill) xyz-d65
+        clamp(0, (0.179 - y) * 1000, 0.95)
+        clamp(0, (0.179 - y) * 1000, 1)
+        clamp(0, (0.179 - y) * 1000, 1.089));
+    font-size: var(--vera-font-size-label);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Tokens that load only when needed: striped, with the name in muted text. */
+.tools-share-part[data-waiting] {
+    background: repeating-linear-gradient(135deg, var(--vera-surface-selected) 0 var(--vera-space), transparent var(--vera-space) calc(var(--vera-space) * 2));
+    border: thin solid var(--vera-border-input);
+}
+
+.tools-share-part[data-waiting] span {
+    color: var(--vera-text-muted);
+}
+
+.tools-share-bar[data-picking] .tools-share-part:not([data-on]) {
+    opacity: 0.4;
+}
+
+.tools-share-part:focus-visible {
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) / 2);
+}
+
+.tools-share-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--vera-space) calc(var(--vera-space) * 4);
+}
+
+.tools-share-held {
+    display: inline-flex;
+    align-items: center;
+}
+
+.tools-share-key {
+    display: inline-block;
+    width: calc(var(--vera-space) * 3);
+    height: calc(var(--vera-space) * 3);
+    margin-right: calc(var(--vera-space) * 1.5);
+    border-radius: var(--vera-radius-sm);
+    background: repeating-linear-gradient(135deg, var(--vera-surface-selected) 0 calc(var(--vera-space) * 0.75), transparent calc(var(--vera-space) * 0.75) calc(var(--vera-space) * 1.5));
+    border: thin solid var(--vera-border-input);
+}
+
+.tools-group[data-highlighted] > .tools-group-row {
+    background: var(--vera-surface-selected);
+}
+
+.tools-tip-anchor {
+    position: relative;
+    display: inline-flex;
+    margin-left: calc(var(--vera-space) * 1.5);
+    vertical-align: middle;
+}
+
+.tools-tip-button {
+    display: inline-flex;
+    padding: 0;
+    color: var(--vera-text-muted);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+
+.tools-tip-button svg {
+    width: calc(var(--vera-font-size) * 1.1);
+    height: calc(var(--vera-font-size) * 1.1);
+}
+
+.tools-tip-button:focus-visible {
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) / 2);
+}
+
+.tools-tip {
+    position: fixed;
+    z-index: 30;
+    width: calc(var(--vera-space) * 62);
+    padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 3);
+    color: var(--vera-text);
+    background: var(--vera-surface-menu);
+    border-radius: var(--vera-radius);
+    box-shadow: var(--vera-shadow);
+    font-size: var(--vera-font-size-label);
+    font-weight: 400;
+    line-height: 1.45;
+    text-align: left;
 }
 
 .tools-search {
@@ -58,6 +166,7 @@
 }
 
 .tools-list {
+    container-type: inline-size;
     background: var(--vera-surface-panel);
     border-radius: var(--vera-radius);
     overflow: hidden;
@@ -65,7 +174,7 @@
 
 .tools-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) calc(var(--vera-space) * 13) calc(var(--vera-space) * 9) calc(var(--vera-space) * 38);
+    grid-template-columns: minmax(0, 1fr) calc(var(--vera-space) * 13) calc(var(--vera-space) * 9) calc(var(--vera-space) * 44);
     align-items: center;
     gap: calc(var(--vera-space) * 2);
     min-height: calc(var(--vera-space) * 10);
@@ -311,4 +420,35 @@
 .tools-unknown-row {
     background: var(--vera-surface-panel);
     border-radius: var(--vera-radius);
+}
+
+/* On a narrow page the name takes its own line, above the counts and the menu. */
+@container (max-width: 25lh) {
+    .tools-row {
+        grid-template-columns: auto auto minmax(0, 1fr);
+        row-gap: var(--vera-space);
+    }
+
+    .tools-name-cell {
+        grid-column: 1 / -1;
+    }
+
+    .tools-group-row .tools-count,
+    .tools-unconnected {
+        padding-left: calc(var(--vera-font-size) * 0.8 + var(--vera-space) * 1.5);
+    }
+
+    .tools-unconnected {
+        grid-column: 1 / span 2;
+    }
+
+    .tools-actions {
+        grid-column: 3;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tools-share-part {
+        transition: none;
+    }
 }

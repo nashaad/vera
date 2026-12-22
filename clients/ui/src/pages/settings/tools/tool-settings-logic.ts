@@ -13,10 +13,18 @@ export type MenuValue = ToolLoadingValue | "mixed";
 /** What a tool menu can pick: its own value, or "group" to drop its entry. */
 export type ToolMenuPick = ToolLoadingValue | "group";
 
+/** The tools a loader adds to the sent list: load_tools and call_tool. */
+export const LOADER_TOOL_COUNT = 2;
+
 export interface ToolTotals {
     readonly tools: number;
     readonly groups: number;
+    /** Sent tokens, loaders included. */
     readonly tokens: number;
+    /** Tools set to load when needed. */
+    readonly onDemand: number;
+    /** Tokens those tools add once loaded. */
+    readonly heldTokens: number;
 }
 
 export interface GroupFilter {
@@ -62,23 +70,39 @@ export function sentTools(group: ToolSettingsGroup): readonly ToolSettingsTool[]
     return group.tools.filter(isSent);
 }
 
-export function sentTokens(group: ToolSettingsGroup): number {
-    return sentTools(group).reduce((total, tool) => total + tool.estimatedTokens, 0);
+export function onDemandTools(group: ToolSettingsGroup): readonly ToolSettingsTool[] {
+    return group.tools.filter((tool) => tool.state === "on_demand");
 }
 
-/** The summary's totals: tools sent, groups with at least one, and their tokens. */
-export function sentTotals(groups: readonly ToolSettingsGroup[]): ToolTotals {
-    let tools = 0;
+function tokensOf(tools: readonly ToolSettingsTool[]): number {
+    return tools.reduce((total, tool) => total + tool.estimatedTokens, 0);
+}
+
+export function sentTokens(group: ToolSettingsGroup): number {
+    return tokensOf(sentTools(group));
+}
+
+export function onDemandTokens(group: ToolSettingsGroup): number {
+    return tokensOf(onDemandTools(group));
+}
+
+/** The summary's totals. Loaders count as sent when present, and each group's on-demand tools are held back. */
+export function sentTotals(groups: readonly ToolSettingsGroup[], loaderTokens?: number): ToolTotals {
+    let tools = loaderTokens === undefined ? 0 : LOADER_TOOL_COUNT;
     let withSent = 0;
-    let tokens = 0;
+    let tokens = loaderTokens ?? 0;
+    let onDemand = 0;
+    let heldTokens = 0;
     for (const group of groups) {
+        onDemand += onDemandTools(group).length;
+        heldTokens += onDemandTokens(group);
         const sent = sentTools(group);
         if (sent.length === 0) continue;
         withSent++;
         tools += sent.length;
         tokens += sentTokens(group);
     }
-    return { tools, groups: withSent, tokens };
+    return { tools, groups: withSent, tokens, onDemand, heldTokens };
 }
 
 export function toolCountLabel(count: number): string {
@@ -90,6 +114,7 @@ export function summaryTokensLine(tokens: number): string {
 }
 
 export function summaryCountsLine(totals: ToolTotals): string {
+    if (totals.onDemand > 0) return `${toolCountLabel(totals.tools)}, ${totals.onDemand} more on demand`;
     return `${toolCountLabel(totals.tools)} in ${totals.groups} ${totals.groups === 1 ? "group" : "groups"}`;
 }
 
@@ -128,14 +153,21 @@ export function partlyOffNote(group: ToolSettingsGroup): string | undefined {
     if (best === undefined) return undefined;
     const verb = best.count === 1 ? "is" : "are";
     const noun = best.count === 1 ? "tool" : "tools";
-    const other = sentTools(group).length > 0 ? "other " : "";
+    const other = sentTools(group).length > 0 || onDemandTools(group).length > 0 ? "other " : "";
     return `${best.count} ${other}${group.name} ${noun} ${verb} ${NOTE_PHRASES[best.reason] ?? ""}`;
+}
+
+function loadedWhenNeededNote(group: ToolSettingsGroup, waiting: number): string {
+    const lead = sentTools(group).length > 0 ? `${toolCountLabel(waiting)} loaded` : "Loaded";
+    return `${lead} when needed, about ${tokenCount(onDemandTokens(group))} tokens`;
 }
 
 export function groupNotes(group: ToolSettingsGroup): readonly string[] {
     const notes: string[] = [];
     const differing = differentToolCount(group);
     if (differing > 0) notes.push(`${differing === 1 ? "1 tool" : `${differing} tools`} set differently`);
+    const waiting = onDemandTools(group);
+    if (waiting.length > 0) notes.push(loadedWhenNeededNote(group, waiting.length));
     const partly = partlyOffNote(group);
     if (partly !== undefined) notes.push(partly);
     return notes;
@@ -193,9 +225,17 @@ export function unknownRemovePatch(entry: UnknownToolSetting): ToolLoadingPatch 
     return entry.kind === "group" ? { groups: { [entry.name]: null } } : { tools: { [entry.name]: null } };
 }
 
-/** The new list with its groups where they already are on screen, so a row does not move when its size changes. New groups go last. */
+/** Groups with tools sent or on demand come first, largest first. Groups with neither keep the host's order, after them. */
+function firstLoadWeight(group: ToolSettingsGroup): number {
+    const active = sentTools(group).length + onDemandTools(group).length > 0;
+    return active ? 1 + sentTokens(group) + onDemandTokens(group) : 0;
+}
+
+/** The new list with its groups where they already are on screen, so a row does not move when its size changes. The first list is ordered by weight. New groups go last. */
 export function inShownOrder(next: ToolSettings, shown: ToolSettings | undefined): ToolSettings {
-    if (shown === undefined) return next;
+    if (shown === undefined) {
+        return { ...next, groups: [...next.groups].sort((left, right) => firstLoadWeight(right) - firstLoadWeight(left)) };
+    }
     const places = new Map(shown.groups.map((group, index) => [group.key, index]));
     const place = (group: ToolSettingsGroup): number => places.get(group.key) ?? places.size;
     return { ...next, groups: [...next.groups].sort((left, right) => place(left) - place(right)) };

@@ -1,10 +1,12 @@
 import { loadAgentCatalog } from "../../agents/catalog.ts";
 import type { AgentDefinition } from "../../agents/definition.ts";
 import type { ContextToolItem } from "../../core-extensions/context/context-data.ts";
+import { estimateToolTokens } from "../../engine/context-measurement.ts";
 import { BUILT_IN_PERMISSION_MODE_NAMES } from "../../engine/permissions.ts";
 import { unavailableTools } from "../../tools/availability.ts";
 import { offerableTools } from "../../tools/execute.ts";
-import { canBeOnDemandGroup, onDemandTools } from "../../tools/on-demand.ts";
+import { canBeOnDemandGroup, onDemandTools, onDemandTurn, type OnDemandTools } from "../../tools/on-demand.ts";
+import type { RegisteredTool } from "../../tools/types.ts";
 import type { ToolLoadingValue } from "../../config/tool-loading.ts";
 import { NO_TOOL_LOADING, toolLoadingKey, type ToolLoadingEntries } from "../../tools/tool-loading.ts";
 import type { AgentRegistry } from "../agent-registry.ts";
@@ -37,23 +39,45 @@ export async function readToolSettings(reg: AgentRegistry): Promise<ToolSettings
     const permissionRules = policy?.permissionRules ?? reg.options.permissionRules;
     const toolLoading = policy?.toolLoading;
     const extensionTools = reg.options.extensionTools ?? [];
+    const offered = offerableTools(extensionTools);
+    const onDemand = onDemandTools(offered, toolLoading);
     const inventory = toolInventory({
         extensionTools,
         // A broken agent file leaves only the subagent tool's size short.
         agents: await subagentDefinitions(reg, undefined).catch(() => []),
-        onDemand: onDemandTools(offerableTools(extensionTools), toolLoading),
+        onDemand,
         conditions: {
             enabledEffects: new Set(reg.toolEffectsFor("interactive")),
             userCanAnswer: true,
             invocation: "top_level",
             agentName: undefined,
             agentTools: undefined,
-            unavailable: unavailableTools(offerableTools(extensionTools), toolLoading, permissionRules),
+            unavailable: unavailableTools(offered, toolLoading, permissionRules),
             ...(permissionRules === undefined ? {} : { permissionRules }),
             ...(toolLoading === undefined ? {} : { toolLoading }),
         },
     });
-    return groupToolSettings(inventory, reg.options.readMcpServerNames?.() ?? [], toolLoading ?? NO_TOOL_LOADING);
+    const settings = groupToolSettings(inventory, reg.options.readMcpServerNames?.() ?? [], toolLoading ?? NO_TOOL_LOADING);
+    const loaderTokens = loaderTokensFor(offered, inventory, onDemand);
+    return loaderTokens === undefined ? settings : { ...settings, loaderTokens };
+}
+
+/**
+ * The size of the loader tools a new session would send, or undefined when no
+ * offered tool is on demand. A tool that is off is left out of the turn.
+ */
+function loaderTokensFor(
+    offered: readonly RegisteredTool[],
+    inventory: readonly ContextToolItem[],
+    onDemand: OnDemandTools,
+): number | undefined {
+    const states = new Map(inventory.map((item) => [item.name, item.state]));
+    const listed = offered
+        .map((tool) => tool.definition)
+        .filter((definition) => states.get(definition.name) !== "off");
+    const turn = onDemandTurn(listed, onDemand, undefined);
+    if (turn === undefined) return undefined;
+    return turn.loaders.reduce((total, loader) => total + estimateToolTokens(loader.definition), 0);
 }
 
 interface GroupInProgress extends ToolSettingsGroup {
@@ -101,8 +125,9 @@ function settingsGroup(
 ): GroupInProgress {
     // hasOwn, so a server named "constructor" does not read a setting off the prototype.
     const entry = Object.hasOwn(loading.groups, key) ? loading.groups[key] : undefined;
-    const setting = shownSetting(entry, canBeOnDemandGroup(key));
-    return { key, name, kind, connected, ...(setting === undefined ? {} : { setting }), tools: [] };
+    const canBeOnDemand = canBeOnDemandGroup(key);
+    const setting = shownSetting(entry, canBeOnDemand);
+    return { key, name, kind, connected, canBeOnDemand, ...(setting === undefined ? {} : { setting }), tools: [] };
 }
 
 // An "on_demand" entry that cannot apply acts as "always", so it is shown that way.

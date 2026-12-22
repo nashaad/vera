@@ -66,14 +66,79 @@ test("@core the list reports each tool's state, reason and setting", async () =>
         expect(group("vera.arc")).toMatchObject({ kind: "extension", name: "Arc", connected: true });
         expect(group("mcp:linear")).toMatchObject({ kind: "mcp", name: "linear", connected: true });
         expect(settings.groups.slice(-2)).toEqual([
-            { key: "mcp:constructor", name: "constructor", kind: "mcp", connected: false, tools: [] },
-            { key: "mcp:notes", name: "notes", kind: "mcp", connected: false, setting: "off", tools: [] },
+            { key: "mcp:constructor", name: "constructor", kind: "mcp", connected: false, canBeOnDemand: true, tools: [] },
+            { key: "mcp:notes", name: "notes", kind: "mcp", connected: false, canBeOnDemand: true, setting: "off", tools: [] },
         ]);
         expect(settings.unknown).toEqual([
             { kind: "group", name: "gone", setting: "off" },
             { kind: "tool", name: "missing_tool", setting: "always" },
         ]);
         expect(settings.toolsOmitted).toBe(0);
+    } finally {
+        await registry.close();
+    }
+});
+
+test("@core a group reports whether it can be set to on demand", async () => {
+    const registry = registryWith({
+        extensionTools: [probeTool("arc_probe", { extensionId: "vera.arc" })],
+        readMcpServerNames: () => ["notes"],
+    });
+    try {
+        const settings = await registry.readToolSettings();
+        const group = (key: string) => settings.groups.find((candidate) => candidate.key === key)!;
+        expect(group("web")).toMatchObject({ canBeOnDemand: false });
+        expect(group("vera.arc")).toMatchObject({ canBeOnDemand: true });
+        expect(group("mcp:notes")).toMatchObject({ canBeOnDemand: true, connected: false });
+    } finally {
+        await registry.close();
+    }
+});
+
+test("@core loaderTokens is absent when no tool is on demand", async () => {
+    const registry = registryWith({ extensionTools: [probeTool("arc_probe", { extensionId: "vera.arc" })] });
+    try {
+        const settings = await registry.readToolSettings();
+        expect(settings).not.toHaveProperty("loaderTokens");
+    } finally {
+        await registry.close();
+    }
+});
+
+test("@core loaderTokens is the size of the loader tools when a group is on demand", async () => {
+    const policy = configuredTurnPolicy({
+        schema_version: 1,
+        model: "stub/example-model",
+        tool_loading: { groups: { "vera.arc": "on_demand" }, tools: {} },
+    } as never);
+    const registry = registryWith({
+        extensionTools: [probeTool("arc_probe", { extensionId: "vera.arc" })],
+        readConfiguredTurnPolicy: () => policy,
+    });
+    try {
+        const settings = await registry.readToolSettings();
+        expect(settings.loaderTokens).toBeGreaterThan(0);
+        expect(toolsByName(settings).get("arc_probe")).toMatchObject({ state: "on_demand" });
+    } finally {
+        await registry.close();
+    }
+});
+
+test("@core loaderTokens is absent when the only on-demand group is denied by a permission rule", async () => {
+    const policy = configuredTurnPolicy({
+        schema_version: 1,
+        model: "stub/example-model",
+        tool_loading: { groups: { "vera.arc": "on_demand" }, tools: {} },
+    } as never);
+    const registry = registryWith({
+        extensionTools: [probeTool("arc_probe", { extensionId: "vera.arc" })],
+        permissionRules: [{ name: "no-arc", when: { tool: "arc_probe" }, then: "deny" }],
+        readConfiguredTurnPolicy: () => policy,
+    });
+    try {
+        const settings = await registry.readToolSettings();
+        expect(toolsByName(settings).get("arc_probe")).toMatchObject({ state: "off", reason: "denied_by_rule" });
+        expect(settings).not.toHaveProperty("loaderTokens");
     } finally {
         await registry.close();
     }
