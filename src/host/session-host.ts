@@ -23,6 +23,7 @@ import {
 import { defaultEventLogPath, eventLogRoot } from "../engine/events.ts";
 import { createReviewLogger, defaultReviewLogPath } from "../engine/review-log.ts";
 import { workerExtensionConfigs } from "../extensions/host-set.ts";
+import { configuredMcpServerNames } from "./session-host/mcp-server-names.ts";
 import { isIncludedExtensionOn, PROJECTS_EXTENSION_ID, PROJECTS_OFF_MESSAGE } from "../extensions/included-state.ts";
 import { readPluginSnapshot, workerPluginSnapshot } from "../plugins/catalog.ts";
 import { createExtensionConfigWatch } from "./extension-config-watch.ts";
@@ -230,10 +231,11 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
                 : join(eventLogDirectory, `${agentId}.jsonl`)
         : undefined;
     const storedSessionIndex = new Map<string, RegisteredAgentSummary>();
-    const extensionEntries = options.remoteExtensions === undefined
+    const extensionEntries = (options.remoteExtensions === undefined
         ? extensions.toolsByExtension()
         : orderByExtension(options.remoteExtensions.catalog.extensionOrder,
-            [...extensions.toolsByExtension(), ...options.remoteExtensions.tools], (entry) => entry.extensionId);
+            [...extensions.toolsByExtension(), ...options.remoteExtensions.tools], (entry) => entry.extensionId))
+        .map((entry) => ({ ...entry, tool: { ...entry.tool, extensionId: entry.extensionId } }));
     const extensionTools = [...extensionEntries.map((entry) => entry.tool), skillScriptTool];
     const arcTools = new Set(extensionEntries.filter((entry) => entry.extensionId === "vera.arc").map((entry) => entry.tool));
     const sandbox = new SandboxManager({
@@ -415,6 +417,7 @@ export async function startSessionHost(options: StartSessionHostOptions): Promis
             return currentConfig().prompt_contribution_order;
         },
         readConfiguredTurnPolicy: () => configuredTurnPolicy(currentConfig()),
+        readMcpServerNames: () => configuredMcpServerNames(currentConfig(), pluginSnapshot),
         inboxDelivery: services.inboxDelivery,
         inboxActorForSession: () => options.inboxActorForSession(),
         sessionPathForId: (agentId) =>

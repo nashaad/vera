@@ -1,4 +1,4 @@
-import type { OverrideSettingsPatch } from "../engine/model-settings.ts";
+import type { HostOverrideSettingsPatch } from "./tool-settings-request.ts";
 import type { HostModelCatalogSettings } from "./model-catalog-settings.ts";
 import { connectHost } from "./connection.ts";
 
@@ -69,7 +69,7 @@ export async function refreshCatalogThroughHost(
 /** Undefined when the host refuses the patch or cannot write it. */
 export async function updateOverridesThroughHost(
     socketPath: string,
-    patch: OverrideSettingsPatch | null,
+    patch: HostOverrideSettingsPatch | null,
     workspace?: string,
     sessionId?: string,
     responseTimeoutMs = 10_000,

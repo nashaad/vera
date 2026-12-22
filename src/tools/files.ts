@@ -12,6 +12,7 @@ export const READ_MAX_LINES = 1000;
 const BINARY_PROBE_BYTES = 8 * 1024;
 
 export const readTool: RegisteredTool = {
+    group: "files_shell",
     placement: "vm",
     permissionInputs: [{ field: "path", kind: "path", verb: "read" }],
     definition: {
@@ -198,6 +199,7 @@ export function optionalInteger(
 }
 
 export const writeTool: RegisteredTool = {
+    group: "files_shell",
     placement: "vm",
     permissionInputs: [{ field: "path", kind: "path", verb: "write" }],
     definition: {

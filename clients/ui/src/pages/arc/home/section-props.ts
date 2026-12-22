@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { HealthMark, HealthReport, LaterTask } from "../../../../../../packages/arc/src/health/report-types.ts";
+import type { HealthMark, HealthReport, LaterTask, NamedTask } from "../../../../../../packages/arc/src/health/report-types.ts";
 import type { HomeWrites } from "./use-home-writes.ts";
 
 export interface HomeSectionProps {
@@ -8,8 +8,8 @@ export interface HomeSectionProps {
     readonly marks: readonly HealthMark[];
     readonly later: readonly LaterTask[];
     readonly now: Date;
-    // Titles of tasks by id, for the rows that name a task.
-    readonly taskTitles: ReadonlyMap<string, string>;
+    // The tasks the report names, by id.
+    readonly tasks: ReadonlyMap<string, NamedTask>;
     // Ids of the suggested tasks that are open, not queued, and neither in progress nor in review.
     readonly available: ReadonlySet<string>;
     readonly openTask: (id: string) => void;

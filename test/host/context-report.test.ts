@@ -113,3 +113,19 @@ test("desktop report rejects malformed input and forwards stale responses", asyn
     expect(await requestContextReport(exchange, "crow", { part: "Messages", snapshot: "s", cursor: { component: -1, part: 0 } })).toEqual({ ok: false, kind: "invalid" });
     expect(await requestContextReport(exchange, "crow", { part: "Messages", snapshot: "s" })).toEqual({ ok: false, kind: "stale" });
 });
+
+test("desktop report accepts the turned_off reason and refuses an unknown one", async () => {
+    const group = (reason: string) => ({
+        key: "web", name: "Web", kind: "core", start: 0, always: 0, estimatedTokens: 0,
+        off: [{ reason, count: 1 }],
+    });
+    const reply = (reason: string) => ({
+        type: "context_report", part: "summary", snapshot: "s", projection_available: true,
+        categories: [], inventory: { tool_groups: [group(reason)] },
+    });
+    const exchange = (summary: Record<string, unknown>) => async (request: Record<string, unknown>) => request.type === "host_identity"
+        ? { type: "host_identity", capabilities: ["agent.context-report.v1"] }
+        : summary;
+    expect(await requestContextReport(exchange(reply("turned_off")), "crow", { part: "summary" })).toMatchObject({ ok: true });
+    expect(await requestContextReport(exchange(reply("switched_off")), "crow", { part: "summary" })).toEqual({ ok: false, kind: "unavailable" });
+});

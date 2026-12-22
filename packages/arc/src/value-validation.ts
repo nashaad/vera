@@ -1,6 +1,6 @@
 import type { HealthCounts } from "./health/facts.ts";
-import type { HealthChain, HealthOutside } from "./health/types.ts";
-import type { HealthMark, HealthReport, HealthSources, SavedHealth } from "./health/report-types.ts";
+import type { HealthOutside, HealthRankedChain } from "./health/types.ts";
+import type { HealthMark, HealthReport, HealthSources, NamedTaskState, SavedHealth } from "./health/report-types.ts";
 import type { ArcTaskDetail, ArcTaskSummary, Epic, EpicProgress, TaskPrerequisite, TaskStatus } from "./types.ts";
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -135,8 +135,9 @@ function isHealthWarning(value: unknown): boolean {
         && isString(item.title) && isString(item.explanation) && isStringArray(item.taskIds) && isCount(item.moreTasks);
 }
 
-function isChain(value: unknown): value is HealthChain {
-    return isStringArray(record(value)?.tasks);
+function isRankedChain(value: unknown): value is HealthRankedChain {
+    const item = record(value);
+    return item !== undefined && isStringArray(item.tasks) && isStringArray(item.others) && isCount(item.waiting);
 }
 
 function isOutside(value: unknown): value is HealthOutside {
@@ -170,7 +171,7 @@ export function isHealthReport(value: unknown): value is HealthReport {
     const item = record(value);
     return item !== undefined && isString(item.assessedAt) && isString(item.provider) && isString(item.model)
         && HEALTH_STATUSES.includes(String(item.status)) && isString(item.summary) && isHealthCounts(item.counts)
-        && isArrayOf(item.warnings, isHealthWarning) && isArrayOf(item.chains, isChain)
+        && isArrayOf(item.warnings, isHealthWarning) && isArrayOf(item.chains, isRankedChain)
         && isArrayOf(item.outside, isOutside) && isArrayOf(item.possibleLinks, isReportedLink)
         && isArrayOf(item.related, isRelated) && isArrayOf(item.suggestions, isSuggestion)
         && isArrayOf(item.proposedPriorities, isProposedPriority) && isHealthSources(item.sources);
@@ -193,9 +194,16 @@ function isTaskTitle(value: unknown): boolean {
     return item !== undefined && isString(item.taskId) && isString(item.title);
 }
 
+const NAMED_TASK_STATES: readonly string[] = ["open", "started", "done", "dropped"] satisfies NamedTaskState[];
+
+function isNamedTask(value: unknown): boolean {
+    const item = record(value);
+    return isTaskTitle(value) && NAMED_TASK_STATES.includes(String(item?.state));
+}
+
 export function isSavedHealth(value: unknown): value is SavedHealth {
     const item = record(value);
     return item !== undefined && (item.report === null || isHealthReport(item.report))
         && isArrayOf(item.marks, isHealthMark) && isArrayOf(item.later, isLaterTask) && isArrayOf(item.unrated, isTaskTitle)
-        && isArrayOf(item.titles, isTaskTitle) && isStringArray(item.available);
+        && isArrayOf(item.tasks, isNamedTask) && isStringArray(item.available);
 }

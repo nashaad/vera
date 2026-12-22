@@ -1,6 +1,6 @@
 import type { HealthCounts } from "./facts.ts";
 import type { HealthTaskSource } from "./gather.ts";
-import type { HealthChain, HealthFinding, HealthOutside } from "./types.ts";
+import type { HealthFinding, HealthOutside, HealthRankedChain } from "./types.ts";
 
 export interface HealthNote {
     id: string;
@@ -77,7 +77,7 @@ export type HealthStatus = "needs_attention" | "watch" | "clear";
 export interface HealthWarning {
     // Stays the same while the kind and the set of tasks stay the same.
     key: string;
-    kind: HealthFinding["kind"] | InferredWarningKind;
+    kind: HealthFinding["kind"] | InferredWarningKind | "chain";
     basis: "recorded" | "inferred";
     title: string;
     explanation: string;
@@ -113,7 +113,8 @@ export interface HealthReport {
     summary: string;
     counts: HealthCounts;
     warnings: HealthWarning[];
-    chains: HealthChain[];
+    // Largest first, at most 50.
+    chains: HealthRankedChain[];
     outside: HealthOutside[];
     possibleLinks: ReportedLink[];
     related: HealthRelated[];
@@ -152,6 +153,13 @@ export interface TaskTitle {
     title: string;
 }
 
+// "started" is in progress or in review. "dropped" is failed or archived.
+export type NamedTaskState = "open" | "started" | "done" | "dropped";
+
+export interface NamedTask extends TaskTitle {
+    state: NamedTaskState;
+}
+
 // An open task without a priority.
 export type UnratedTask = TaskTitle;
 
@@ -161,8 +169,8 @@ export interface SavedHealth {
     later: LaterTask[];
     // Every task with a proposed priority, then the newest 100 others.
     unrated: UnratedTask[];
-    // Today's titles of the tasks that the report's chains, possible links and related tasks name.
-    titles: TaskTitle[];
+    // The tasks that the report's warnings, chains, possible links and related tasks name, as they are now.
+    tasks: NamedTask[];
     // Suggested tasks that someone can still start: open, not queued, not in progress or in review.
     available: string[];
 }

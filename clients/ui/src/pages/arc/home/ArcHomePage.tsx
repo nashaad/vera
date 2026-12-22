@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { HealthMark, HealthReport, LaterTask, UnratedTask } from "../../../../../../packages/arc/src/health/report-types.ts";
+import type { HealthMark, HealthReport, LaterTask, NamedTask, UnratedTask } from "../../../../../../packages/arc/src/health/report-types.ts";
 import { ARC_HOME_SECTIONS, DEFAULT_ARC_HOME_SETTINGS, type ArcHomeNote, type ArcHomeSection } from "../../../protocol/arcHomeSettings.ts";
 import type { ArcTaskListOptions } from "../TaskFilters.tsx";
 import { useArcPageVisibility } from "../live-controls.tsx";
@@ -8,9 +8,9 @@ import type { ArcPageVisibility } from "../page-controller.ts";
 import { ConfigureNotes } from "./ConfigureNotes.tsx";
 import { HomeSections } from "./HomeSections.tsx";
 import { HomeSummary } from "./HomeSummary.tsx";
-import { LaterView } from "./LaterView.tsx";
+import { HiddenList } from "./HiddenList.tsx";
 import { rateableProposals } from "./home-lists.ts";
-import { sectionHeads, snoozedWarnings } from "./section-counts.ts";
+import { sectionHeads } from "./section-counts.ts";
 import { moveSection, isDefaultOrder, ARC_HOME_TITLES, type SectionPlacement } from "./section-order.ts";
 import type { HighPriorityCounts, PriorityCounts } from "./section-props.ts";
 import type { HomeSettingsState } from "./use-home-settings.ts";
@@ -18,11 +18,11 @@ import { TriageDialog } from "./TriageDialog.tsx";
 import { cancelAssessment, runAssessment, useAssessment } from "./use-assessment.ts";
 import { withNoteTitles } from "./note-titles.ts";
 import { useHomeData, type HomeSnapshot } from "./use-home-data.ts";
+import { snoozedCards, thingsToDo, type SnoozedCard, type ThingsToDo } from "./things-to-do.ts";
 import { useHomeWrites } from "./use-home-writes.ts";
 import { WriteNotice } from "./WriteNotice.tsx";
 
 export interface ArcHomePageProps {
-    readonly view: "home" | "later";
     readonly homeSettings: HomeSettingsState;
     // Decides whether the task opens in the center pane or the right pane.
     readonly onOpenTask: (id: string) => void;
@@ -50,7 +50,7 @@ function useNow(): Date {
     return now;
 }
 
-function HomeView({ view, homeSettings, onOpenTask, onOpenTasks, onNewTask, visibility }: ArcHomePageProps & { readonly visibility: ArcPageVisibility }) {
+function HomeView({ homeSettings, onOpenTask, onOpenTasks, onNewTask, visibility }: ArcHomePageProps & { readonly visibility: ArcPageVisibility }) {
     const bridge = window.veraDesktop;
     const data = useHomeData(bridge, visibility);
     const assessment = useAssessment();
@@ -87,13 +87,15 @@ function HomeView({ view, homeSettings, onOpenTask, onOpenTasks, onNewTask, visi
     const marks: readonly HealthMark[] = snapshot?.saved.marks ?? [];
     const priorityCounts: PriorityCounts | null = snapshot?.priorityCounts ?? null;
     const highPriority: HighPriorityCounts | null = snapshot?.highPriority ?? null;
-    const taskTitles: ReadonlyMap<string, string> = new Map((snapshot?.saved.titles ?? []).map((task) => [task.taskId, task.title]));
+    const tasks: ReadonlyMap<string, NamedTask> = new Map((snapshot?.saved.tasks ?? []).map((task) => [task.taskId, task]));
     const available: ReadonlySet<string> = new Set(snapshot?.saved.available ?? []);
     const stale = report !== null && snapshot !== null && snapshot.eventSequence > report.sources.eventSequence;
     const visible = visibleSections(snapshot, report);
     const later: readonly LaterTask[] = snapshot?.saved.later ?? [];
     const unrated: readonly UnratedTask[] = snapshot?.saved.unrated ?? [];
-    const heads = sectionHeads({ report, marks, later, available, now, priorityCounts });
+    const things: ThingsToDo | null = report === null ? null : thingsToDo({ report, marks, later, tasks, now });
+    const snoozed: readonly SnoozedCard[] = report === null ? [] : snoozedCards({ report, marks, tasks, now });
+    const heads = sectionHeads({ report, things, priorityCounts });
 
     const place = (section: ArcHomeSection, target: ArcHomeSection, placement: SectionPlacement) => {
         const order = moveSection(settings.order, section, target, placement);
@@ -135,18 +137,9 @@ function HomeView({ view, homeSettings, onOpenTask, onOpenTasks, onNewTask, visi
         void writes.ratePriorities("priorities", ratings);
     };
     // The result shows beside the button that opened the dialog.
-    const triageNotice = <WriteNotice section="priorities" writes={writes} />;
+    const triageNotice = <WriteNotice place="priorities" writes={writes} />;
     const shownError = assessment.error === null ? null : withNoteTitles(assessment.error, settings.notes);
     const openPriority = (priority: number) => onOpenTasks?.(undefined, { priority, openOnly: true });
-
-    if (view === "later") {
-        const snoozed = report === null ? [] : snoozedWarnings(report, marks, now);
-        return <div className="arc-page-scroll">
-            <main className="arc-home-page" data-popover-bound ref={root}>
-                <LaterView later={later} snoozed={snoozed} writes={writes} openTask={onOpenTask} />
-            </main>
-        </div>;
-    }
 
     return <div className="arc-page-scroll">
         <main className="arc-home-page" data-popover-bound ref={root}>
@@ -157,11 +150,12 @@ function HomeView({ view, homeSettings, onOpenTask, onOpenTasks, onNewTask, visi
                 onOpenPriority={openPriority} onTriage={() => openTriage("summary")}
                 triageNotice={triageOpener === "summary" ? triageNotice : null} />
             <HomeSections order={settings.order} open={settings.open} visible={visible} titles={heads.titles} tails={heads.tails}
-                report={report} marks={marks} later={later} now={now} priorityCounts={priorityCounts ?? new Map()}
-                highPriority={highPriority} taskTitles={taskTitles} available={available}
+                report={report} things={things} marks={marks} later={later} now={now} priorityCounts={priorityCounts ?? new Map()}
+                highPriority={highPriority} tasks={tasks} available={available}
                 writes={writes} openTask={onOpenTask} openPriority={openPriority} onTriage={() => openTriage("priorities")}
                 triageNotice={triageOpener === "priorities" ? triageNotice : null}
                 onNewTask={onNewTask} onToggle={toggle} onMove={place} />
+            <HiddenList later={later} snoozed={snoozed} writes={writes} openTask={onOpenTask} />
             {isDefaultOrder(settings.order) ? null : <button type="button" className="arc-home-link arc-home-reset" onClick={resetOrder}>Reset order</button>}
             <p className="arc-visually-hidden" role="status" aria-live="polite">{announcement}</p>
         </main>

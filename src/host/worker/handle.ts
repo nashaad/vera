@@ -443,6 +443,7 @@ export function workerToolDefinition(tool: RegisteredTool): RegisteredToolDefini
         ...(tool.commandInput === undefined ? {} : { commandInput: tool.commandInput }),
         ...(tool.permissionOperation === undefined ? {} : { permissionOperation: tool.permissionOperation }),
         ...(tool.permissionInputs === undefined ? {} : { permissionInputs: tool.permissionInputs }),
+        ...(tool.extensionId === undefined ? {} : { extensionId: tool.extensionId }),
     };
 }
 

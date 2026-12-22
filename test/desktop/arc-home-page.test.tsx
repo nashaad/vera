@@ -227,19 +227,18 @@ describe("home page", () => {
         const ctx = await setup();
         await ctx.render();
         const titles = Array.from(body(ctx).querySelectorAll(".arc-home-section-title")).map((node) => node.textContent);
-        expect(titles).toEqual(["0 warnings", "Dependencies", "Suggested next", "Priorities"]);
+        expect(titles).toEqual(["Things to do", "Dependencies", "Suggested next", "Priorities"]);
     });
 
-    test("the summary counts only P1, P2 and tasks without a priority", async () => {
+    test("the priority bar legend counts every priority and tasks without one", async () => {
         const ctx = await setup();
         ctx.store.createTask({ title: "One", priority: 1 });
         ctx.store.createTask({ title: "Three", priority: 3 });
         ctx.store.createTask({ title: "Bare" });
         await ctx.render();
-        const chips = body(ctx).querySelector(".arc-home-chips")?.textContent ?? "";
-        expect(chips).toContain("P1 1");
-        expect(chips).toContain("P2 0");
-        expect(chips).not.toContain("P3");
+        const legend = Array.from(body(ctx).querySelectorAll(".arc-home-priority-legend li")).map((node) => node.textContent);
+        expect(legend).toEqual(["P11", "P20", "P31", "P40", "P50", "Not rated1"]);
+        expect(body(ctx).querySelector(".arc-home-chips")).toBeNull();
         expect(body(ctx).textContent).toContain("Triage 1 task");
     });
 
@@ -418,9 +417,9 @@ describe("home page", () => {
         const ctx = await setup();
         ctx.store.createTask({ title: "Newer than the report" });
         await ctx.render();
-        const top = body(ctx).querySelector(".arc-home-card-top")?.textContent ?? "";
-        expect(top).toContain("Reassess to update");
-        expect(top).not.toContain("Sources");
+        const card = body(ctx).querySelector(".arc-home-card")?.textContent ?? "";
+        expect(card).toContain("Reassess to update");
+        expect(card).not.toContain("Sources");
         const buttonLabels = Array.from(body(ctx).querySelectorAll("button")).map((button) => button.textContent?.trim());
         expect(buttonLabels).not.toContain("Sources");
     });

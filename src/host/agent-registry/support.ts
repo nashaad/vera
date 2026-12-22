@@ -1,4 +1,5 @@
 import type { IncludedExtension } from "../../extensions/included.ts";
+import type { HostOverrideSettingsPatch } from "../tool-settings-request.ts";
 import type { HostModelCatalogSettings } from "../model-catalog-settings.ts";
 import type { HostLog } from "../host-log.ts";
 import type { CatalogRefreshRefusal } from "../catalog-refresh-refusal.ts";
@@ -57,7 +58,6 @@ import {
     publishedReasoningLevels,
     type ModelSettingsPatch,
     type ModelTurnSettings,
-    type OverrideSettingsPatch,
 } from "../../engine/model-settings.ts";
 import { inferReasoningSelection } from "../../model/reasoning-effort.ts";
 import type { EffectiveCatalogOptions } from "../../model/catalog.ts";
@@ -411,7 +411,9 @@ export interface AgentRegistryOptions {
     /** Writes `projects.coordinator_context_limit`; used when a coordinator session's Context row changes. */
     readonly updateCoordinatorContextLimit?: (limit: number | null) => unknown;
     readonly configuredOverrides?: () => ConfiguredOverrides;
-    readonly updateOverrides?: (patch: OverrideSettingsPatch) => unknown;
+    /** Names of the MCP servers the config declares, connected or not. */
+    readonly readMcpServerNames?: () => readonly string[];
+    readonly updateOverrides?: (patch: HostOverrideSettingsPatch) => unknown;
     readonly admitToPool?: (
         entry: { readonly provider: string; readonly model: string },
         onStep: (step: {

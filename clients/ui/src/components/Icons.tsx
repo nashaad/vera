@@ -629,6 +629,45 @@ export function ClockIcon({ className }: IconProps) {
     );
 }
 
+export function RepeatIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="m17 2 4 4-4 4" />
+            <path d="M3 11V9a3 3 0 0 1 3-3h15" />
+            <path d="m7 22-4-4 4-4" />
+            <path d="M21 13v2a3 3 0 0 1-3 3H3" />
+        </Icon>
+    );
+}
+
+export function ChecklistIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="M4 7l1.5 1.5L8 6" />
+            <path d="M4 16l1.5 1.5L8 15" />
+            <path d="M12 7.5h8M12 16.5h8" />
+        </Icon>
+    );
+}
+
+export function HalfCircleIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" />
+        </Icon>
+    );
+}
+
+export function CheckCircleIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="m8.5 12.5 2.5 2.5 4.5-5" />
+        </Icon>
+    );
+}
+
 export function ColumnsIcon({ className }: IconProps) {
     return (
         <Icon className={className}>

@@ -1,0 +1,39 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`the model is offered the same tools in the same order 1`] = `
+{
+  "none": [
+    "bash",
+    "process",
+    "read",
+    "write",
+    "edit",
+    "list",
+    "web_fetch",
+    "web_download",
+    "catalog_search",
+    "ask_user",
+    "subagent",
+    "async_subagent",
+    "message_subagent",
+    "close_subagent",
+    "pool_add",
+    "agent_roster",
+    "list_subagents",
+    "read_subagent",
+    "interrupt_subagent",
+    "answer_subagent",
+    "arc_probe",
+    "mcp_linear_search",
+    "mcp_resource",
+  ],
+  "probe": [
+    "restricted_probe",
+  ],
+  "reader": [
+    "bash",
+    "process",
+    "read",
+  ],
+}
+`;

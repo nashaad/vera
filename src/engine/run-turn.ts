@@ -27,7 +27,6 @@ import {
 } from "../model/types.ts";
 import { ProviderFailureError } from "../model/provider-failure.ts";
 import {
-    agentAllowsTool,
     type AgentSnapshot,
 } from "../agents/snapshot.ts";
 import type { ProviderFailure } from "../model/provider-failure.ts";
@@ -70,10 +69,11 @@ import {
     toolDefinitionsForCapabilities,
     toolMayRunInParallel,
     withIgnoredArgumentsNote,
+    offerableTools,
 } from "../tools/execute.ts";
 import { initBashParser } from "../tools/bash-parser.ts";
 import { ToolRuntime } from "../tools/runtime.ts";
-import { mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
+import { agentToolList, inAgentToolList, mergeUnavailableTools, unavailableTools } from "../tools/availability.ts";
 import { ManagedProcessRegistry } from "../tools/process-runtime.ts";
 import { newStashingToolRuntime } from "./preimage.ts";
 import { resolveFileToolPermissionContext } from "../tools/files.ts";
@@ -800,7 +800,7 @@ export async function runHeadlessLoop(
             get disabledPromptContributions() {
                 return policy().disabledPromptContributions;
             },
-            get enabledTools() { return policy().enabledTools; },
+            get toolLoading() { return policy().toolLoading; },
             get promptContributionOrder() {
                 return policy().promptContributionOrder;
             },
@@ -997,8 +997,8 @@ export async function runHeadlessLoop(
                 ? undefined
                 : new Set(data.unavailableTools),
             unavailableTools(
-                owned.extensionTools ?? [],
-                policy().enabledTools,
+                offerableTools(owned.extensionTools ?? []),
+                policy().toolLoading,
                 policy().permissionRules,
             ),
         ) ?? new Set<string>(),
@@ -1210,7 +1210,7 @@ export async function runTurn(
         if (turn.triggeredByDelivery !== true) {
             state.contextualContributionsForTurn = undefined;
         }
-        state.toolRuntime.allowedTools = turnToolExecutionScope(selected);
+        state.toolRuntime.allowedTools = agentToolList(selected);
         state.toolRuntime.agentName = selected?.name;
         state.toolRuntime.allowedSkills = selected?.skills;
         state.toolRuntime.userInvokedSkill = turn.userInvokedSkill;
@@ -2782,7 +2782,7 @@ async function applyPreTurnHook(
         allowedTools: toolsChanged
             ? (next.tools.length === 0
                 ? []
-                : turnToolExecutionScope({ tools: next.tools }))
+                : agentToolList({ tools: next.tools }))
             : state.toolRuntime.allowedTools,
         contexts: outcome.contexts,
     };
@@ -3004,22 +3004,8 @@ interface PreparedAssistantToolCalls {
     readonly toolCalls: readonly PreparedToolCall[];
 }
 
-function turnAllowsTool(
-    selected: AgentSnapshot | undefined,
-    tool: string,
-): boolean {
-    return agentAllowsTool(selected, tool)
-        || (tool === "process" && selected?.tools?.includes("bash") === true);
-}
-
-function turnToolExecutionScope(
-    selected: { readonly tools?: readonly string[] } | undefined,
-): readonly string[] | undefined {
-    if (selected?.tools === undefined) return undefined;
-    if (!selected.tools.includes("bash") || selected.tools.includes("process")) {
-        return selected.tools;
-    }
-    return [...selected.tools, "process"];
+function turnAllowsTool(selected: AgentSnapshot | undefined, tool: string): boolean {
+    return inAgentToolList(tool, agentToolList(selected));
 }
 
 async function prepareAssistantToolCalls(
@@ -3027,7 +3013,8 @@ async function prepareAssistantToolCalls(
     message: AssistantMessage,
     signal: AbortSignal,
 ): Promise<PreparedAssistantToolCalls> {
-    const preparedById = new Map<string, PreparedToolCall>();
+    // In call order. A provider may give two calls in one message the same id.
+    const toolCalls: PreparedToolCall[] = [];
     for (const block of message.content) {
         if (signal.reason instanceof TurnMessageInterruptedError) throw signal.reason;
         if (block.type !== "tool_call") {
@@ -3035,7 +3022,7 @@ async function prepareAssistantToolCalls(
         }
         const original = hookToolCall(block);
         if (!turnAllowsTool(state.readSelectedAgent?.(), block.name)) {
-            preparedById.set(block.id, {
+            toolCalls.push({
                 toolCall: block,
                 hookResult: { power: "observe" },
                 scopeDenial:
@@ -3047,7 +3034,7 @@ async function prepareAssistantToolCalls(
             state.toolRuntime.allowedTools !== undefined
             && !state.toolRuntime.allowedTools.includes(block.name)
         ) {
-            preparedById.set(block.id, {
+            toolCalls.push({
                 toolCall: block,
                 hookResult: { power: "observe" },
                 scopeDenial:
@@ -3056,7 +3043,7 @@ async function prepareAssistantToolCalls(
             continue;
         }
         if (state.unavailableTools?.has(block.name) === true) {
-            preparedById.set(block.id, {
+            toolCalls.push({
                 toolCall: block,
                 hookResult: { power: "observe" },
                 scopeDenial:
@@ -3116,7 +3103,7 @@ async function prepareAssistantToolCalls(
             toolCall: effective,
             hookResult: outcome.result,
         };
-        preparedById.set(block.id, prepared);
+        toolCalls.push(prepared);
         if (inputChanged) {
             state.events.emit({
                 type: "tool_input_changed",
@@ -3125,21 +3112,11 @@ async function prepareAssistantToolCalls(
             });
         }
     }
-    return {
-        message: {
-            ...message,
-            content: message.content.map((block) =>
-                block.type === "tool_call"
-                    ? preparedById.get(block.id)!.toolCall
-                    : block
-            ),
-        },
-        toolCalls: message.content.flatMap((block) =>
-            block.type === "tool_call"
-                ? [preparedById.get(block.id)!]
-                : []
-        ),
-    };
+    let position = 0;
+    const content = message.content.map((block) =>
+        block.type === "tool_call" ? toolCalls[position++]!.toolCall : block
+    );
+    return { message: { ...message, content }, toolCalls };
 }
 
 async function executePreparedTool(

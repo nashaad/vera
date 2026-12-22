@@ -77,6 +77,7 @@ import { UPDATE_TASK_FILE, UPDATE_TASK_SERVICE, parseUpdateTaskReply, type Updat
 import { UPDATE_CHECK_TASK_TIMEOUT_MS, UPDATE_RUN_TASK_TIMEOUT_MS, UpdateService } from "./updates.ts";
 import { registerUpdateHandlers } from "./updates-ipc.ts";
 import { resolveUpdateCommand } from "./vera-command.ts";
+import { RESET_STEPS_DIALOG } from "./reset.ts";
 import { migrateSavedThemes } from "./extensions/migrate.ts";
 import { extensionsDirectory, extensionStatePath, includedExtensionsDirectory } from "./extensions/paths.ts";
 import { ExtensionService } from "./extensions/service.ts";
@@ -111,6 +112,8 @@ import {
     setProviderEnabled,
     workspaceArgument,
 } from "./model-requests.ts";
+import { readToolSettings, setToolLoading } from "./tool-settings-requests.ts";
+import { isToolLoadingPatch } from "../../../src/config/tool-loading.ts";
 import { pastedImageDirectory, savePastedImage } from "./pasted-image.ts";
 import { PinStore, pinsPath } from "./pin-store.ts";
 import { SessionTagStore, sessionTagsPath } from "./session-tag-store.ts";
@@ -371,7 +374,15 @@ function followBrowserFind(contents: WebContents | undefined): void {
     browserFind.setTarget(contents);
 }
 
+function showResetSteps(): void {
+    void dialog.showMessageBox({ ...RESET_STEPS_DIALOG, buttons: [...RESET_STEPS_DIALOG.buttons] });
+}
+
 function sendCommand(id: string, source?: WebContents, forceWindow = false): void {
+    if (id === "vera.reset") {
+        showResetSteps();
+        return;
+    }
     if (id === FILES_SAVE_COMMAND) {
         const focused = source ?? webContents.getFocusedWebContents();
         if (filesEditorFocused && focused === window?.webContents) sendEvent({ type: "command", id });
@@ -1221,6 +1232,14 @@ ipcMain.handle(CHANNELS.contextLimitSet, (event, tokens: unknown, workspace: unk
     const valid = tokens === null || (typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens > 0);
     if (!fromWindow(event) || !valid) return { ok: false, reason: "That is not a context limit." };
     return setContextLimit(hostSocketPath, tokens as number | null, workspaceArgument(workspace), sessionIdArgument(sessionId));
+});
+ipcMain.handle(CHANNELS.toolSettingsRead, (event) => {
+    if (!fromWindow(event)) throw new Error("That window cannot read tool settings.");
+    return readToolSettings(hostSocketPath);
+});
+ipcMain.handle(CHANNELS.toolLoadingSet, (event, patch: unknown) => {
+    if (!fromWindow(event) || !isToolLoadingPatch(patch)) throw new Error("That is not a tool setting.");
+    return setToolLoading(hostSocketPath, patch);
 });
 ipcMain.handle(CHANNELS.assignmentsRead, (event) =>
     fromWindow(event) ? assignments.read() : { ok: false, reason: "That window cannot read assignments." });

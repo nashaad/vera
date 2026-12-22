@@ -436,6 +436,11 @@ function isCompaction(value: unknown): value is ContextCompactionMeasurement | u
                 && (compaction.triggerTokens as number) > 0));
 }
 
+/** A tool schema's size in the unit the context report shows. */
+export function estimateToolTokens(tool: ModelTool): number {
+    return Math.ceil(measureTool(tool) / CHARACTERS_PER_TOKEN);
+}
+
 function measureTool(tool: ModelTool): number {
     return tool.name.length
         + tool.description.length

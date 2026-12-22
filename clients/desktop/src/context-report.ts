@@ -1,6 +1,7 @@
 import { HOST_CAPABILITY_AGENT_CONTEXT_REPORT } from "../../../src/host/capabilities.ts";
 import { parseContextReportRequest } from "../../../src/host/context-report.ts";
-import { CATEGORY_ORDER } from "../../../src/core-extensions/context/context-data.ts";
+import { CATEGORY_ORDER, CONTEXT_PAGE_MAX_LIST_LENGTH, CONTEXT_SUMMARY_MAX_GROUPS } from "../../../src/core-extensions/context/context-data.ts";
+import { TOOL_OFF_REASONS } from "../../../src/tools/availability.ts";
 import type { ContextReportResult } from "../../ui/src/protocol/context-report.ts";
 import type { Exchange } from "./message-sessions.ts";
 
@@ -54,17 +55,43 @@ function validCategory(value: unknown): boolean {
 function validInventory(value: unknown): boolean {
     if (value === undefined) return true;
     if (!record(value)) return false;
-    for (const key of ["extension_tools", "custom_agents"]) {
-        if (value[key] !== undefined && (!Number.isSafeInteger(value[key]) || (value[key] as number) < 0)) return false;
+    for (const key of ["extension_tools", "custom_agents", "tools", "tool_groups_omitted"]) {
+        if (value[key] !== undefined && !wholeNumber(value[key])) return false;
     }
-    return true;
+    return value.tool_groups === undefined || (Array.isArray(value.tool_groups)
+        && value.tool_groups.length <= CONTEXT_SUMMARY_MAX_GROUPS && value.tool_groups.every(validToolGroup));
+}
+
+function wholeNumber(value: unknown): boolean {
+    return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
+function boundedText(value: unknown): boolean {
+    return typeof value === "string" && value.length <= 512;
+}
+
+function agentNames(value: unknown): boolean {
+    return Array.isArray(value) && value.length <= CONTEXT_PAGE_MAX_LIST_LENGTH && value.every(boundedText);
+}
+
+function validToolGroup(value: unknown): boolean {
+    return record(value) && boundedText(value.key) && boundedText(value.name)
+        && (value.kind === "core" || value.kind === "extension" || value.kind === "mcp")
+        && wholeNumber(value.start) && wholeNumber(value.always) && wholeNumber(value.estimatedTokens)
+        && Array.isArray(value.off) && value.off.length <= TOOL_OFF_REASONS.length && value.off.every(validOffTools);
+}
+
+function validOffTools(value: unknown): boolean {
+    return record(value) && (TOOL_OFF_REASONS as readonly unknown[]).includes(value.reason)
+        && wholeNumber(value.count) && (value.agents === undefined || agentNames(value.agents));
 }
 
 function validItem(value: unknown): boolean {
     if (!record(value) || typeof value.name !== "string" || value.name.length > 512 || !nonnegative(value.estimatedTokens)) return false;
-    for (const key of ["scope", "path", "kind", "id", "owner", "source", "description"]) {
+    for (const key of ["scope", "path", "kind", "id", "owner", "source", "description", "group", "groupName", "groupKind", "state", "reason"]) {
         if (value[key] !== undefined && (typeof value[key] !== "string" || (value[key] as string).length > 512)) return false;
     }
+    if (value.agents !== undefined && !agentNames(value.agents)) return false;
     for (const key of ["bytes", "count"]) {
         if (value[key] !== undefined && !nonnegative(value[key])) return false;
     }

@@ -376,8 +376,8 @@ export interface VeraExtensionToolSpec {
     /** Offer and run this tool only while one of these agents is selected. */
     readonly agents?: readonly string[];
     /**
-     * False leaves the tool out of every session until the user names it in
-     * `enabled_tools`. Absent means on.
+     * False leaves the tool out of every session until the user sets it to
+     * `always` in the `tool_loading` setting. Absent means on.
      */
     readonly enabledByDefault?: boolean;
     /** Per-call deadline. Omitted uses the registry default. */

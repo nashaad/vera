@@ -1,6 +1,7 @@
 import type { RegisteredTool, ToolOutput } from "./types.ts";
 
 export const webFetchTool: RegisteredTool = {
+    group: "web",
     placement: "vm",
     parallel: true,
     permissionOperation: "web.fetch",

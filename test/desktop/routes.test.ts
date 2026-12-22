@@ -56,7 +56,9 @@ test("Arc routes retain task identity in navigation and titles", () => {
     expect(routeTitle({ kind: "arcHome" })).toBe("Arc");
     expect(routeTitle({ kind: "arcProjects" })).toBe("Arc projects");
     expect(routeTitle({ kind: "arcTasks", queue: true })).toBe("Queue");
-    expect(routeTitle({ kind: "arcHome", view: "later" })).toBe("Later");
+    const savedHome = { kind: "arcHome", view: "later" } as const;
+    expect(routeTitle(savedHome)).toBe("Arc");
+    expect(sameRoute({ kind: "arcHome" }, savedHome)).toBe(true);
     let state = reduceRouter(INITIAL_ROUTER, { type: "navigate", route: first });
     state = reduceRouter(state, { type: "navigate", route: second });
     expect(currentRoute(reduceRouter(state, { type: "back" }))).toEqual(first);

@@ -28,9 +28,9 @@ export const CONFIG_EXAMPLES: readonly ConfigExample[] = [
         snippet: "\"host\": { \"workers\": 0 }",
     },
     {
-        title: "Enable Notes tools",
-        description: "Switches on tools that ship off. A new session reads the list when it starts.",
-        snippet: "\"enabled_tools\": [\"note_find\", \"note_create\"]",
+        title: "Set tool loading",
+        description: "Turns a tool group off, or switches one tool on. A new session reads the setting when it starts.",
+        snippet: "\"tool_loading\": { \"groups\": { \"web\": \"off\" }, \"tools\": { \"note_find\": \"always\" } }",
     },
     {
         title: "Turn off Projects",

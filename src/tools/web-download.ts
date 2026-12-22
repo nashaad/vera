@@ -10,6 +10,7 @@ export function downloadDirectory(workspace: string): string {
 }
 
 export const webDownloadTool: RegisteredTool = {
+    group: "web",
     placement: "vm",
     parallel: true,
     permissionOperation: "web.download",

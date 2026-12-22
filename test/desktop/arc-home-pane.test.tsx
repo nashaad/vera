@@ -157,7 +157,7 @@ function suggestionTitle(ctx: PaneContext): HTMLButtonElement {
 
 describe("arc home opens tasks in the right pane", () => {
     test("with the switch off a task link opens in the center and no preview is asked", async () => {
-        const ctx = await setup();
+        const ctx = await setup({ ...DEFAULT_ARC_HOME_SETTINGS, openInRightPane: false });
         await ctx.render();
         expect(paneSwitch(ctx).getAttribute("aria-checked")).toBe("false");
         await act(async () => { taskLink(ctx, "mbp-1").click(); });
@@ -166,10 +166,19 @@ describe("arc home opens tasks in the right pane", () => {
     });
 
     test("the switch saves its choice and a task link then previews", async () => {
-        const ctx = await setup();
+        const ctx = await setup({ ...DEFAULT_ARC_HOME_SETTINGS, openInRightPane: false });
         await ctx.render();
         await act(async () => { paneSwitch(ctx).click(); });
         expect(ctx.saved.at(-1)?.openInRightPane).toBe(true);
+        expect(paneSwitch(ctx).getAttribute("aria-checked")).toBe("true");
+        await act(async () => { taskLink(ctx, "mbp-1").click(); });
+        expect(ctx.previews).toEqual(["mbp-1"]);
+        expect(ctx.centerOpens).toEqual([]);
+    });
+
+    test("the default settings start with the switch on and a task link previews", async () => {
+        const ctx = await setup();
+        await ctx.render();
         expect(paneSwitch(ctx).getAttribute("aria-checked")).toBe("true");
         await act(async () => { taskLink(ctx, "mbp-1").click(); });
         expect(ctx.previews).toEqual(["mbp-1"]);
@@ -184,7 +193,7 @@ describe("arc home opens tasks in the right pane", () => {
 
     test("dependency steps follow the switch too", async () => {
         const ctx = await setup({ ...DEFAULT_ARC_HOME_SETTINGS, open: ARC_HOME_SECTIONS, openInRightPane: true }, {
-            chains: [{ tasks: ["mbp-2", "mbp-3"], total: 2 }],
+            chains: [{ tasks: ["mbp-2", "mbp-3"], others: [], waiting: 1 }],
         });
         await ctx.render();
         for (const id of ["mbp-1", "mbp-2"]) {
@@ -242,14 +251,14 @@ describe("arc home opens tasks in the right pane", () => {
         expect(ctx.centerOpens).toEqual([]);
     });
 
-    test("queueing a suggestion shows the next one and moves focus to its title", async () => {
+    test("setting a suggestion aside shows the next one and moves focus to its title", async () => {
         const ctx = await suggestionsOnTheRight();
         await ctx.render();
-        const queue = Array.from(ctx.window.document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Add to queue")!;
-        queue.focus();
-        await act(async () => { queue.click(); });
+        const notNow = Array.from(ctx.window.document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Not now")!;
+        await act(async () => { notNow.click(); });
+        const confirm = Array.from(ctx.window.document.querySelectorAll<HTMLButtonElement>(".session-button-primary")).find((button) => button.textContent?.trim() === "Hide")!;
+        await act(async () => { confirm.click(); });
         await ctx.render();
-        expect(ctx.store.listQueue().items.map((task) => task.title)).toEqual(["First pick"]);
         expect(suggestionTitle(ctx).textContent).toBe("Second pick");
         expect(ctx.window.document.activeElement).toBe(suggestionTitle(ctx));
     });

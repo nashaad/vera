@@ -1,3 +1,4 @@
+import type { HostOverrideSettingsPatch } from "./tool-settings-request.ts";
 import { listedSelection, selectOnboardingModel } from "../providers/select-onboarding-model.ts";
 import { createProviderSignInService } from "../providers/provider-sign-in.ts";
 import { createConfiguredModelAdapter } from "../providers/configured.ts";
@@ -31,7 +32,7 @@ import { loadEffectiveVeraConfig } from "../config/effective.ts";
 import { createLiveEffectiveVeraConfigReader } from "../config/live-effective.ts";
 import { eventLogRoot } from "../engine/events.ts";
 import { canonicalPermissionPath } from "../engine/workspace-scope.ts";
-import type { ModelTurnSettings, OverrideSettingsPatch } from "../engine/model-settings.ts";
+import type { ModelTurnSettings } from "../engine/model-settings.ts";
 import type { ToolReviewerSettings } from "../engine/reviewer.ts";
 import type { ApprovalMode } from "../sdk/permissions.ts";
 import type { ManagedProcessObservationHandlers } from "../tools/process-runtime.ts";
@@ -1359,7 +1360,7 @@ async function startHostRuntime(
                         updateContextLimit: (limit: number | null) => workerGlobals.request<void>("contextLimit", limit),
                         updateApprovalDefault: (mode: ApprovalMode) => workerGlobals.request<void>("approvalDefault", mode),
                         writeReviewer: (settings: ToolReviewerSettings | null) => workerGlobals.request<void>("reviewer", settings),
-                        updateOverrides: (patch: OverrideSettingsPatch) => workerGlobals.request<void>("overrides", patch),
+                        updateOverrides: (patch: HostOverrideSettingsPatch) => workerGlobals.request<void>("overrides", patch),
                     }),
                 },
             };
@@ -1489,6 +1490,8 @@ async function startHostRuntime(
     let shutdownCause: HostShutdownCause = { reason: "shutdown_requested" };
     let logPruneTimer: ReturnType<typeof setInterval> | undefined;
     let scratchPruneTimer: ReturnType<typeof setInterval> | undefined;
+    // A pending page server restart. Cleared when the host closes, so a waiting restart never delays its exit.
+    let pageServerRestartTimer: ReturnType<typeof setTimeout> | undefined;
     let scratchPruneStopped = false;
     let scratchPruning: Promise<void> | undefined;
     let clientWatchdog: ClientWatchdog | undefined;
@@ -1512,6 +1515,10 @@ async function startHostRuntime(
         if (scratchPruneTimer !== undefined) {
             clearInterval(scratchPruneTimer);
             scratchPruneTimer = undefined;
+        }
+        if (pageServerRestartTimer !== undefined) {
+            clearTimeout(pageServerRestartTimer);
+            pageServerRestartTimer = undefined;
         }
         if (closing === undefined) {
             if (cause !== undefined) shutdownCause = cause;
@@ -2246,49 +2253,82 @@ async function startHostRuntime(
         if (workerSocket !== undefined) {
             await timed("scheduler", () => scheduler!.start());
         }
-        try {
-            pageServer = await (options.startPageServer ?? startPageServerProcess)({
-                home,
-                hostSocketPath: server.socketPath,
-                extensionCallCredential: pageServerCredential,
-                extensionDirectories: [
-                    ...new Set(
-                        extensions.contributions().pages().map(
-                            (page) => page.extensionDirectory,
+        // The page server can die while the host runs. It is started again a few times, with growing waits, before the host
+        // gives up and says so. A host that is closing never restarts it.
+        const PAGE_SERVER_RESTART_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
+        // A page server that ran this long counts as healthy, so the next crash starts the backoff again from the first wait.
+        const PAGE_SERVER_STABLE_MS = 60_000;
+        let pageServerStartedAt = 0;
+        const schedulePageServerRestart = (failures: number): void => {
+            const delay = PAGE_SERVER_RESTART_DELAYS_MS[failures];
+            if (delay === undefined) return;
+            if (pageServerRestartTimer !== undefined) clearTimeout(pageServerRestartTimer);
+            pageServerRestartTimer = setTimeout(() => {
+                pageServerRestartTimer = undefined;
+                if (closing !== undefined || scratchPruneStopped) return;
+                void launchPageServer(failures + 1);
+            }, delay);
+            // The restart alone never keeps the host process alive.
+            pageServerRestartTimer.unref?.();
+        };
+        const launchPageServer = async (attempt: number): Promise<void> => {
+            try {
+                const started = await (options.startPageServer ?? startPageServerProcess)({
+                    home,
+                    hostSocketPath: server.socketPath,
+                    extensionCallCredential: pageServerCredential,
+                    extensionDirectories: [
+                        ...new Set(
+                            extensions.contributions().pages().map(
+                                (page) => page.extensionDirectory,
+                            ),
                         ),
-                    ),
-                ],
-                ...(options.webRoot === undefined
-                    ? {}
-                    : { assets: options.webRoot }),
-                onExit: (reason) => {
-                    markPageServerFailed(reason);
-                    hostLog({
-                        type: "page_server_exited",
-                        health: "page server: failed",
-                        message: reason,
-                    });
-                },
-            });
-            await markPageServerOk(pageServer.url);
-            if (pageServer.busyPort !== undefined) {
-                hostLog({
-                    type: "page_server_port_busy",
-                    wanted_port: pageServer.busyPort,
-                    port: pageServer.port,
+                    ],
+                    ...(options.webRoot === undefined
+                        ? {}
+                        : { assets: options.webRoot }),
+                    onExit: (reason) => {
+                        markPageServerFailed(reason);
+                        hostLog({
+                            type: "page_server_exited",
+                            health: "page server: failed",
+                            message: reason,
+                        });
+                        if (closing !== undefined || scratchPruneStopped) return;
+                        const failures = Date.now() - pageServerStartedAt >= PAGE_SERVER_STABLE_MS ? 0 : attempt;
+                        schedulePageServerRestart(failures);
+                    },
                 });
+                // The host began closing while this page server was starting. Close it here: closeHost saw no page server to close.
+                if (closing !== undefined || scratchPruneStopped) {
+                    await started.close();
+                    return;
+                }
+                pageServer = started;
+                pageServerStartedAt = Date.now();
+                await markPageServerOk(pageServer.url);
+                if (pageServer.busyPort !== undefined) {
+                    hostLog({
+                        type: "page_server_port_busy",
+                        wanted_port: pageServer.busyPort,
+                        port: pageServer.port,
+                    });
+                }
+            } catch (error) {
+                const reason = error instanceof Error ? error.message : String(error);
+                markPageServerFailed(reason);
+                const entry = {
+                    type: "page_server_failed",
+                    health: "page server: failed",
+                    ...hostErrorFields(error),
+                };
+                hostLog(entry);
+                if (startupLog !== hostLog) startupLog(entry);
+                // A start that throws is retried too, so a bad start does not leave the page server down for good.
+                if (closing === undefined && !scratchPruneStopped) schedulePageServerRestart(attempt);
             }
-        } catch (error) {
-            const reason = error instanceof Error ? error.message : String(error);
-            markPageServerFailed(reason);
-            const entry = {
-                type: "page_server_failed",
-                health: "page server: failed",
-                ...hostErrorFields(error),
-            };
-            hostLog(entry);
-            if (startupLog !== hostLog) startupLog(entry);
-        }
+        };
+        await launchPageServer(0);
         publishedSocketPath = server.socketPath;
         sidecars = startSidecarRuntimeIfNeeded({
             sidecars: extensions.contributions().sidecars(),

@@ -1,0 +1,313 @@
+/* Settings > Tools. Areas are separated by space and fill, not rules. */
+
+.tools-page-head .setting {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    margin-bottom: calc(var(--vera-space) * 3);
+}
+
+.tools-page-head .setting-name {
+    font-size: var(--vera-font-size-body);
+    font-weight: 600;
+}
+
+.tools-summary {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 3);
+    padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 3.5);
+    margin-bottom: calc(var(--vera-space) * 3);
+    background: var(--vera-surface-panel);
+    border-radius: var(--vera-radius);
+}
+
+.tools-summary-icon {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--vera-space) * 7);
+    height: calc(var(--vera-space) * 7);
+    color: var(--vera-text-muted);
+    background: var(--vera-surface-hover);
+    border-radius: 50%;
+}
+
+.tools-summary-title {
+    color: var(--vera-text);
+    font-size: var(--vera-font-size-body);
+}
+
+.tools-summary-sub {
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+}
+
+.tools-search {
+    width: 55%;
+    height: calc(var(--vera-row-height) * 0.8);
+    margin-bottom: calc(var(--vera-space) * 3);
+    padding: 0 calc(var(--vera-space) * 3);
+    color: var(--vera-text);
+    background: var(--vera-surface-panel);
+    border: thin solid var(--vera-border-input);
+    border-radius: var(--vera-radius);
+    font: inherit;
+}
+
+.tools-list {
+    background: var(--vera-surface-panel);
+    border-radius: var(--vera-radius);
+    overflow: hidden;
+}
+
+.tools-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) calc(var(--vera-space) * 13) calc(var(--vera-space) * 9) calc(var(--vera-space) * 38);
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+    min-height: calc(var(--vera-space) * 10);
+    padding: calc(var(--vera-space) * 2) calc(var(--vera-space) * 3);
+}
+
+.tools-tool-row {
+    padding-left: calc(var(--vera-space) * 9);
+    background: var(--vera-surface-hover);
+}
+
+.tools-name-cell {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 calc(var(--vera-space) * 2);
+}
+
+.tools-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 1.5);
+    padding: 0;
+    color: var(--vera-text);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    font: inherit;
+}
+
+.tools-chevron {
+    width: calc(var(--vera-font-size) * 0.8);
+    height: calc(var(--vera-font-size) * 0.8);
+    transform: rotate(90deg);
+    transition: transform var(--vera-motion);
+}
+
+.tools-chevron-closed {
+    transform: none;
+}
+
+.tools-name,
+.tools-tool-name {
+    color: var(--vera-text);
+    font-size: var(--vera-font-size-body);
+}
+
+.tools-name-muted {
+    color: var(--vera-text-muted);
+}
+
+.tools-subtitle {
+    flex-basis: 100%;
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+}
+
+/* Group names and the notes under them line up, with or without an arrow. */
+.tools-name-without-arrow,
+.tools-group-row .tools-subtitle {
+    padding-left: calc(var(--vera-font-size) * 0.8 + var(--vera-space) * 1.5);
+}
+
+.tools-dot {
+    display: inline-block;
+    width: calc(var(--vera-space) * 1.5);
+    height: calc(var(--vera-space) * 1.5);
+    background: var(--vera-link);
+    border-radius: 50%;
+}
+
+.tools-count,
+.tools-tokens,
+.tools-unconnected {
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.tools-unconnected {
+    grid-column: 2 / span 2;
+    text-align: right;
+}
+
+.tools-actions {
+    display: flex;
+    grid-column: 4;
+    justify-content: flex-end;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+}
+
+.tools-reset,
+.tools-remove,
+.tools-show-more,
+.tools-config-link {
+    padding: 0;
+    color: var(--vera-text-muted);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    font: inherit;
+    font-size: var(--vera-font-size-label);
+    text-decoration: underline;
+}
+
+.tools-remove {
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 3);
+    color: var(--vera-text);
+    border: thin solid var(--vera-border-input);
+    border-radius: var(--vera-radius);
+    text-decoration: none;
+}
+
+.tools-config-link {
+    display: inline-block;
+    margin-top: calc(var(--vera-space) * 3);
+    color: var(--vera-link);
+}
+
+.tools-group-tools {
+    background: var(--vera-surface-hover);
+}
+
+.tools-show-more {
+    display: block;
+    margin: calc(var(--vera-space) * 2) calc(var(--vera-space) * 9);
+    color: var(--vera-link);
+}
+
+.tools-menu-anchor {
+    position: relative;
+    display: inline-flex;
+}
+
+.tools-menu-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--vera-space) * 2);
+    min-width: calc(var(--vera-space) * 26);
+    height: calc(var(--vera-row-height) * 0.8);
+    padding: 0 calc(var(--vera-space) * 3);
+    color: var(--vera-text);
+    background: var(--vera-surface);
+    border: thin solid var(--vera-border-input);
+    border-radius: calc(var(--vera-radius) * 2);
+    cursor: pointer;
+    font: inherit;
+    font-size: var(--vera-font-size-label);
+}
+
+.tools-menu-button:hover:not(:disabled) {
+    background: var(--vera-surface-hover);
+}
+
+.tools-menu-button:focus-visible,
+.tools-menu-item:focus-visible,
+.tools-reset:focus-visible,
+.tools-remove:focus-visible,
+.tools-toggle:focus-visible,
+.tools-show-more:focus-visible,
+.tools-config-link:focus-visible {
+    outline: thin solid var(--vera-focus);
+    outline-offset: calc(var(--vera-space) / 2);
+}
+
+.tools-menu-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.tools-menu {
+    position: fixed;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    min-width: calc(var(--vera-space) * 26);
+    max-height: min(calc(var(--vera-space) * 60), var(--popover-room));
+    padding: calc(var(--vera-space) * 1.5);
+    overflow-y: auto;
+    background: var(--vera-surface-panel);
+    border-radius: var(--vera-radius);
+    box-shadow: var(--vera-shadow);
+}
+
+.tools-menu-item {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--vera-space) * 2);
+    height: calc(var(--vera-row-height) * 0.8);
+    padding: 0 calc(var(--vera-space) * 2);
+    color: var(--vera-text);
+    background: transparent;
+    border: 0;
+    border-radius: var(--vera-radius);
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+    font-size: var(--vera-font-size-label);
+}
+
+.tools-menu-item:hover,
+.tools-menu-item:focus-visible {
+    background: var(--vera-surface-selected);
+}
+
+.tools-menu-item:disabled {
+    opacity: 0.5;
+}
+
+.tools-menu-check {
+    width: calc(var(--vera-space) * 2);
+    color: var(--vera-link);
+}
+
+.tools-omitted {
+    margin-top: calc(var(--vera-space) * 2);
+}
+
+.tools-unknown {
+    margin-top: calc(var(--vera-space) * 4);
+}
+
+.tools-section-label {
+    margin: 0 0 calc(var(--vera-space) * 2);
+    color: var(--vera-text-muted);
+    font-size: var(--vera-font-size-label);
+    font-weight: 400;
+}
+
+.tools-unknown-row + .tools-unknown-row {
+    margin-top: var(--vera-space);
+}
+
+.tools-unknown-row .tools-name-cell {
+    grid-column: 1 / span 3;
+}
+
+.tools-unknown-row {
+    background: var(--vera-surface-panel);
+    border-radius: var(--vera-radius);
+}

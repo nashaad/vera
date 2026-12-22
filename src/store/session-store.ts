@@ -55,7 +55,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import type { AgentSnapshot } from "../agents/snapshot.ts";
 import type { AssistantMessage, ModelMessage, ModelUsage, StopCause, ThreadBrief } from "../model/types.ts";
 import type { ForwardedPrompt } from "../model/forwarded-source.ts";
-import { assertToolCallsPaired } from "../model/tool-pairing.ts";
+import { assertToolCallsPaired, UnansweredToolCalls } from "../model/tool-pairing.ts";
 import {
     assembleAgedToolResults,
     type ToolResultAgingPolicy,
@@ -1847,24 +1847,15 @@ export class SessionStore {
                 ...unansweredPrompts.map((entry) => entry.prompt),
                 ...queuedPrompts,
             ];
-            const unanswered = new Map<string, { readonly id: string; readonly name: string }>();
+            const unanswered = new UnansweredToolCalls();
             if (active.at(-1)?.message.role !== "user") {
                 const callIndex = turnEntries.findLastIndex((entry) =>
                     entry.message.role === "assistant"
                     && entry.message.content.some((part) => part.type === "tool_call")
                 );
-                for (const entry of turnEntries.slice(Math.max(callIndex, 0))) {
-                    const message = entry.message;
-                    if (message.role === "assistant") {
-                        for (const part of message.content) {
-                            if (part.type === "tool_call") unanswered.set(part.id, part);
-                        }
-                    } else if (message.role === "tool_result") {
-                        unanswered.delete(message.toolCallId);
-                    }
-                }
+                for (const entry of turnEntries.slice(Math.max(callIndex, 0))) unanswered.observe(entry.message);
             }
-            for (const call of unanswered.values()) {
+            for (const call of unanswered.list()) {
                 await this.commitMessage({
                     role: "tool_result",
                     toolCallId: call.id,
@@ -1915,18 +1906,9 @@ export class SessionStore {
             const headId = this.projection.leafId;
             const start = active.findIndex((entry) => entry.id === startId);
             if (start < 0) return false;
-            const unanswered = new Map<string, { readonly id: string; readonly name: string }>();
-            for (const entry of active.slice(start)) {
-                const message = entry.message;
-                if (message.role === "assistant") {
-                    for (const part of message.content) {
-                        if (part.type === "tool_call") unanswered.set(part.id, part);
-                    }
-                } else if (message.role === "tool_result") {
-                    unanswered.delete(message.toolCallId);
-                }
-            }
-            for (const call of unanswered.values()) {
+            const unanswered = new UnansweredToolCalls();
+            for (const entry of active.slice(start)) unanswered.observe(entry.message);
+            for (const call of unanswered.list()) {
                 await this.commitMessage({
                     role: "tool_result", toolCallId: call.id, toolName: call.name,
                     content: [{ type: "text", text: "Turn aborted" }], isError: true,

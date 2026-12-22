@@ -78,6 +78,8 @@ test("an install waits for the running turn, then moves current and the host", a
     const reports: string[] = [];
     const install = installRelease({
         hotHandOff: true,
+        // This test is about the hand-off; the start check before it is covered in install-smoke.test.ts.
+        selfCheck: async () => undefined,
         prefix: env.prefix,
         pack: async () => ({ releaseRoot: build2Root, manifest }),
         report: (line) => reports.push(line),
@@ -123,6 +125,8 @@ test("handoff moves from a source release to an executable and back", async () =
     const compiledManifest = JSON.parse(readFileSync(join(compiledRoot, "manifest.json"), "utf8"));
     const forward = await installRelease({
         hotHandOff: true,
+        // This test is about the hand-off; the start check before it is covered in install-smoke.test.ts.
+        selfCheck: async () => undefined,
         prefix: env.prefix,
         pack: async () => ({ releaseRoot: compiledRoot, manifest: compiledManifest }),
         report: () => {},
@@ -134,6 +138,8 @@ test("handoff moves from a source release to an executable and back", async () =
     const sourceManifest = JSON.parse(readFileSync(join(sourceRoot, "manifest.json"), "utf8"));
     const backward = await installRelease({
         hotHandOff: true,
+        // This test is about the hand-off; the start check before it is covered in install-smoke.test.ts.
+        selfCheck: async () => undefined,
         prefix: env.prefix,
         pack: async () => ({ releaseRoot: sourceRoot, manifest: sourceManifest }),
         report: () => {},

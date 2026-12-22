@@ -15,13 +15,13 @@ export interface AgentRunToolCall {
     readonly durationMs?: number;
 }
 
-/** Tool calls in the order they started; parallel calls pair by call id. */
+/** Tool calls in the order they started. A finished call pairs with the first unfinished one that has its id. */
 export class ToolCallRecord {
-    private readonly calls = new Map<string, AgentRunToolCall>();
+    private readonly calls: AgentRunToolCall[] = [];
 
     observe(event: EngineEvent): void {
         if (event.type === "tool_execution_started") {
-            this.calls.set(event.toolCall.id, {
+            this.calls.push({
                 id: event.toolCall.id,
                 name: event.toolCall.name,
                 args: event.toolCall.input,
@@ -29,22 +29,26 @@ export class ToolCallRecord {
             return;
         }
         if (event.type !== "tool_execution_finished") return;
-        const started = this.calls.get(event.toolCall.id);
-        this.calls.set(event.toolCall.id, {
+        const position = this.calls.findIndex((call) =>
+            call.id === event.toolCall.id && call.output === undefined
+        );
+        const finished: AgentRunToolCall = {
             id: event.toolCall.id,
-            name: started?.name ?? event.toolCall.name,
-            args: started?.args ?? event.toolCall.input,
+            name: event.toolCall.name,
+            args: event.toolCall.input,
             output: event.result.content.map((part) => part.text).join(""),
             isError: event.result.isError,
             ...(event.result.exitCode === undefined
                 ? {}
                 : { exitCode: event.result.exitCode }),
             durationMs: event.durationMs,
-        });
+        };
+        if (position === -1) this.calls.push(finished);
+        else this.calls[position] = finished;
     }
 
     list(): readonly AgentRunToolCall[] {
-        return [...this.calls.values()];
+        return [...this.calls];
     }
 }
 

@@ -19,6 +19,7 @@ export interface ResidentHostProcessOptions {
     readonly waitForSignal?: () => ShutdownSignalWait<void | HostShutdownSignal>;
     readonly waitForCheckoutRemoval?: () => ShutdownSignalWait;
     readonly waitForSocketLoss?: () => ShutdownSignalWait;
+    readonly waitForParentClose?: () => ShutdownSignalWait;
     readonly exit?: (code: number) => void;
     readonly stopAbsorbingFaults?: () => void;
     readonly closeDeadlineMs?: number;
@@ -65,6 +66,7 @@ export async function runResidentHostProcess(
     const signal = (options.waitForSignal ?? waitForShutdownSignal)();
     const checkout = options.waitForCheckoutRemoval?.();
     const socket = options.waitForSocketLoss?.();
+    const parent = options.waitForParentClose?.();
     let exitCode = 0;
     try {
         const cause = await Promise.race([
@@ -72,6 +74,7 @@ export async function runResidentHostProcess(
             host.shutdownRequested.then(() => host.shutdownCause?.() ?? { reason: "shutdown_requested" }),
             ...(checkout === undefined ? [] : [checkout.promise.then(() => ({ reason: "checkout_removed" }))]),
             ...(socket === undefined ? [] : [socket.promise.then(() => ({ reason: "socket_lost" }))]),
+            ...(parent === undefined ? [] : [parent.promise.then(() => ({ reason: "parent_closed" }))]),
         ]);
         (options.log ?? createHostLogger())({
             type: "host_stopping",
@@ -82,6 +85,7 @@ export async function runResidentHostProcess(
         signal.dispose();
         checkout?.dispose();
         socket?.dispose();
+        parent?.dispose();
         options.stopAbsorbingFaults?.();
         const deadlineMs = options.closeDeadlineMs ?? HOST_CLOSE_DEADLINE_MS;
         const outcome = await closeBeforeDeadline(host, deadlineMs);

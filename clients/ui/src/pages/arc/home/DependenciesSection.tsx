@@ -1,57 +1,23 @@
-import type { HealthChain, HealthOutside } from "../../../../../../packages/arc/src/health/types.ts";
-import type { HealthRelated, ReportedLink } from "../../../../../../packages/arc/src/health/report-types.ts";
-import { ArrowUpIcon, ChevronRightIcon } from "../../../components/Icons.tsx";
+import type { HealthOutside } from "../../../../../../packages/arc/src/health/types.ts";
+import type { HealthRelated, NamedTask, ReportedLink } from "../../../../../../packages/arc/src/health/report-types.ts";
 import { dependencyCount } from "./section-counts.ts";
 import type { HomeSectionProps } from "./section-props.ts";
+import { LargestChains } from "./LargestChains.tsx";
 import { ShortList } from "./ShortList.tsx";
 import { TaskIdLinks } from "./TaskIdLinks.tsx";
 
-type Props = Pick<HomeSectionProps, "openTask"> & { readonly taskTitles: ReadonlyMap<string, string> };
+type Props = Pick<HomeSectionProps, "openTask"> & { readonly tasks: ReadonlyMap<string, NamedTask> };
 
-export function DependenciesSection({ report, taskTitles, openTask }: HomeSectionProps) {
+export function DependenciesSection({ report, tasks, openTask }: HomeSectionProps) {
     if (dependencyCount(report) === 0) return <p className="arc-home-muted">No open dependencies.</p>;
-    const shared: Props = { taskTitles, openTask };
+    const shared: Props = { tasks, openTask };
     return (
         <div className="arc-home-content">
-            <ChainGroup chains={report.chains} {...shared} />
+            <LargestChains key={report.assessedAt} chains={report.chains} tasks={tasks} openTask={openTask} />
             <PossibleGroup links={report.possibleLinks} {...shared} />
             <OutsideGroup outside={report.outside} openTask={openTask} />
             <RelatedGroup related={report.related} {...shared} />
         </div>
-    );
-}
-
-// Each chain has its own label, then its steps in work order. Each step after the first says what it waits on.
-function ChainGroup({ chains, ...shared }: Props & { readonly chains: readonly HealthChain[] }) {
-    if (chains.length === 0) return null;
-    return <ShortList items={chains} keyOf={(chain) => chain.tasks.join(" ")}
-        renderItem={(chain) => <ChainRow chain={chain} {...shared} />} />;
-}
-
-function ChainRow({ chain, ...shared }: Props & { readonly chain: HealthChain }) {
-    const downstream = chain.tasks.length - 1;
-    const spoken = chain.tasks.map((id, index) => (index === 0 ? `First ${id}` : `then ${id}`)).join(", ");
-    return (
-        <div className="arc-home-chain" role="group" aria-label={spoken}>
-            <p className="arc-home-group">{`Recorded in Arc · ${downstream} downstream`}</p>
-            {chain.tasks.map((id, index) => (
-                <ChainStep key={id} id={id} waitsOn={index === 0 ? null : chain.tasks[index - 1]!} {...shared} />
-            ))}
-        </div>
-    );
-}
-
-function ChainStep({ id, waitsOn, taskTitles, openTask }: Props & { readonly id: string; readonly waitsOn: string | null }) {
-    const title = taskTitles.get(id);
-    return (
-        <>
-            {waitsOn !== null && <p className="arc-home-waits"><ArrowUpIcon />{`Waits on ${waitsOn}`}</p>}
-            <button type="button" className="arc-home-step" onClick={() => openTask(id)}>
-                <span className="arc-home-step-id">{id}</span>
-                {title === undefined ? null : <span className="arc-home-step-title">{title}</span>}
-                <ChevronRightIcon />
-            </button>
-        </>
     );
 }
 
@@ -62,11 +28,11 @@ function PossibleGroup({ links, ...shared }: Props & { readonly links: readonly 
         renderItem={(link) => <PossibleRow link={link} {...shared} />} />;
 }
 
-function PossibleRow({ link, taskTitles, openTask }: Props & { readonly link: ReportedLink }) {
+function PossibleRow({ link, tasks, openTask }: Props & { readonly link: ReportedLink }) {
     return (
         <div className="arc-home-panel">
             <h3 className="arc-home-title">Possible dependency</h3>
-            <p className="arc-home-desc">{possibleLinkSentence(link, taskTitles)}</p>
+            <p className="arc-home-desc">{possibleLinkSentence(link, tasks)}</p>
             <p className="arc-home-desc">{`"${link.quote}"`}</p>
             {link.reason !== null && <p className="arc-home-desc">{link.reason}</p>}
             <TaskIdLinks ids={[link.task, link.waitsOn]} openTask={openTask} />
@@ -75,14 +41,14 @@ function PossibleRow({ link, taskTitles, openTask }: Props & { readonly link: Re
     );
 }
 
-function namedTask(id: string, taskTitles: ReadonlyMap<string, string>): string {
-    const title = taskTitles.get(id);
+function namedTask(id: string, tasks: ReadonlyMap<string, NamedTask>): string {
+    const title = tasks.get(id)?.title;
     return title === undefined ? id : `${id} "${title}"`;
 }
 
-function possibleLinkSentence(link: ReportedLink, taskTitles: ReadonlyMap<string, string>): string {
-    const task = namedTask(link.task, taskTitles);
-    const waitsOn = namedTask(link.waitsOn, taskTitles);
+function possibleLinkSentence(link: ReportedLink, tasks: ReadonlyMap<string, NamedTask>): string {
+    const task = namedTask(link.task, tasks);
+    const waitsOn = namedTask(link.waitsOn, tasks);
     return link.verdict === "waits" ? `${task} may wait on ${waitsOn}.` : `${task} and ${waitsOn} may be linked.`;
 }
 
@@ -121,7 +87,7 @@ function RelatedGroup({ related, ...shared }: Props & { readonly related: readon
     );
 }
 
-function RelatedRow({ item, taskTitles, openTask }: Props & { readonly item: HealthRelated }) {
+function RelatedRow({ item, tasks, openTask }: Props & { readonly item: HealthRelated }) {
     return (
         <div className="arc-home-row">
             <div className="arc-home-row-text">
@@ -129,7 +95,7 @@ function RelatedRow({ item, taskTitles, openTask }: Props & { readonly item: Hea
                     {item.taskIds.map((id) => (
                         <span key={id} className="arc-home-related-task">
                             <TaskIdLinks ids={[id]} openTask={openTask} />
-                            {taskTitles.has(id) && <span className="arc-home-related-title">{taskTitles.get(id)}</span>}
+                            {tasks.has(id) && <span className="arc-home-related-title">{tasks.get(id)?.title}</span>}
                         </span>
                     ))}
                 </p>

@@ -13,12 +13,14 @@ import {
 import {
     currentReleaseBuildId,
     defaultInstallPrefix,
+    factoryReleaseBuildId,
     rollbackReleaseBuildId,
     veraShareRoot,
 } from "./layout.ts";
 
 export type ReleaseReferenceReason =
     | "activated"
+    | "factory"
     | "host-build-unknown"
     | "host-lock-damaged"
     | "live-host"
@@ -34,6 +36,11 @@ export function rollbackProtectedBuildIds(
     prefix = defaultInstallPrefix(),
 ): readonly string[] {
     const buildId = rollbackReleaseBuildId(prefix);
+    return buildId === undefined ? [] : [buildId];
+}
+
+export function factoryProtectedBuildIds(prefix = defaultInstallPrefix()): readonly string[] {
+    const buildId = factoryReleaseBuildId(prefix);
     return buildId === undefined ? [] : [buildId];
 }
 
@@ -55,6 +62,9 @@ export function listReleaseReferences(
     add(liveHostBuildId(), "live-host");
     for (const buildId of rollbackProtectedBuildIds(prefix)) {
         add(buildId, "rollback");
+    }
+    for (const buildId of factoryProtectedBuildIds(prefix)) {
+        add(buildId, "factory");
     }
     for (const buildId of upgradeJournalBuildIds(prefix)) {
         add(buildId, "upgrade");

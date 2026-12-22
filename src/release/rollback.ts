@@ -144,7 +144,7 @@ function resolveRollbackTarget(prefix: string): {
     const current = currentReleaseBuildId(prefix);
     if (current === pin) {
         throw new RollbackUnavailableError(
-            `Already on rollback pin ${pin}.`,
+            `Already on the known-good build ${pin}. Run 'vera update' to return to the newest release.`,
         );
     }
     const releaseRoot = releaseDirectory(pin, prefix);

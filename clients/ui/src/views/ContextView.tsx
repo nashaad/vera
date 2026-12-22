@@ -17,7 +17,9 @@ import { StartSessionButton } from "../session/StartSession.tsx";
 import { useContextReport, type ContextReportPageState } from "../session/useContextReport.ts";
 import { uiPlatform } from "../session/windows-paths.ts";
 import { contextBreakdown, contextRows, type ContextCategory } from "./context-data.ts";
+import { ContextToolsSection } from "./ContextToolsSection.tsx";
 import type { ViewProps } from "./env.tsx";
+import { useOpenToolGroup } from "./useOpenToolGroup.ts";
 
 const DETAIL_LIMIT = 30;
 
@@ -117,8 +119,18 @@ function ContextBody({ session, visible }: { readonly session: ActiveSession; re
     const width = (tokens: number): number => capacity === undefined || capacity <= 0 ? 0 : Math.max(0, Math.min(100, tokens / capacity * 100));
     const rows = breakdown === undefined ? [] : contextRows(breakdown);
     const inventory = report.summary?.inventory;
+    const toolGroups = inventory?.tool_groups;
+    const openTools = useOpenToolGroup({
+        summary: report.summary,
+        page: report.pages["tool-inventory"],
+        loadPage: report.loadPage,
+        releasePage: report.releasePage,
+        refreshSummary: report.refreshSummary,
+        turnEnd,
+    });
     const inventoryRows = [
-        { part: "extension-tool-inventory" as const, label: "Extension tools", count: inventory?.extension_tools },
+        // The Tools section counts extension tools itself when the host sends its groups.
+        { part: "extension-tool-inventory" as const, label: "Extension tools", count: toolGroups === undefined ? inventory?.extension_tools : undefined },
         { part: "custom-agent-inventory" as const, label: "Custom agents", count: inventory?.custom_agents },
     ].flatMap((row) => row.count === undefined || row.count <= 0 ? [] : [{ ...row, count: row.count }]);
     let usedRemaining = context?.tokens ?? 0;
@@ -165,6 +177,7 @@ function ContextBody({ session, visible }: { readonly session: ActiveSession; re
                 </>}
             </> : null}
             </section>
+            {toolGroups === undefined ? null : <ContextToolsSection groups={toolGroups} omitted={inventory?.tool_groups_omitted ?? 0} tools={openTools} />}
             <section className="context-view-section">
                 <h3>Session lifetime</h3>
                 <div className="context-lifetime-rows">

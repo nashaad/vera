@@ -1,4 +1,4 @@
-import type { HealthMark, HealthReport, HealthStatus, HealthWarning } from "../../packages/arc/src/index.ts";
+import type { HealthMark, HealthRankedChain, HealthReport, HealthStatus, HealthWarning } from "../../packages/arc/src/index.ts";
 import { leftOutLines } from "../../packages/arc/src/health/left-out.ts";
 import { plainField } from "./arc-format.ts";
 import { capped, idList, LIST_LIMIT } from "./arc-health.ts";
@@ -62,7 +62,11 @@ function warningLines(warning: HealthWarning): string[] {
 
 function dependencyBlock(report: HealthReport): string[] {
     if (report.chains.length === 0) return [];
-    return ["Dependencies", ...capped(report.chains.map((chain) => idList(chain.tasks, " -> ")))];
+    return ["Dependencies", ...capped(report.chains.map(chainLine))];
+}
+
+function chainLine(chain: HealthRankedChain): string {
+    return `${idList(chain.tasks, " -> ")} (${chain.waiting} waiting)`;
 }
 
 function outsideBlock(report: HealthReport): string[] {
