@@ -10,7 +10,7 @@ import { ConsumerRegistry } from "../../src/host/consumers.ts";
 import { EXTENSION_MESSAGE_KIND, extensionMessagePayload } from "../../src/host/extension-messages.ts";
 import { InboxAdmissionPolicy } from "../../src/host/inbox-admission.ts";
 import { InboxDeliveryCoordinator } from "../../src/host/inbox-delivery.ts";
-import type { AgentAttachment } from "../../src/host/resident-agent.ts";
+import type { AgentAttachment, ResidentAgent } from "../../src/host/resident-agent.ts";
 import { ProviderFailureError } from "../../src/model/provider-failure.ts";
 import { ModelEventStream } from "../../src/model/stream.ts";
 import { emptyUsage, type AssistantMessage, type ModelAdapter, type ModelRequest } from "../../src/model/types.ts";
@@ -323,6 +323,51 @@ for (const deliver of ["next_step", "plain"] as const) {
         });
     }
 }
+
+test("@core a stop notice stays on screen until a turn reads it, and shows once after", async () => {
+    const session = await openSession([textResponse("on it"), textResponse("done")]);
+    const notice = "vera.activmem stopped this turn: the reef is ahead";
+    session.onRequest(0, async () => {
+        expect(await session.stop("the reef is ahead")).toBe("stopped");
+    });
+    session.attachment.send({ type: "prompt", content: "read the chart" });
+    await session.nextTurn();
+    await session.expectQuiet();
+
+    expect(session.rows()).toEqual([notice]);
+    expect(await rowsOnAttach(session.agent)).toEqual([notice]);
+
+    await session.prompt("carry on");
+    await session.expectQuiet();
+    expect(session.rows()).toEqual([notice]);
+    expect(await rowsOnAttach(session.agent)).toEqual([notice]);
+});
+
+test("@core an unread stop notice is shown after a host restart and leaves history paging alone", async () => {
+    const stopped = await openSession([textResponse("on it")]);
+    const notice = "vera.activmem stopped this turn: the reef is ahead";
+    stopped.onRequest(0, async () => {
+        expect(await stopped.stop("the reef is ahead")).toBe("stopped");
+    });
+    stopped.attachment.send({ type: "prompt", content: "read the chart" });
+    await stopped.nextTurn();
+    await stopped.expectQuiet();
+    await stopped.close();
+
+    const session = await openSession([textResponse("done")], { root: stopped.root });
+    const history = await session.receive("history");
+
+    expect(session.rows()).toEqual([notice]);
+    expect(history.entries.at(-1)).toMatchObject({ kind: "delivery", content: notice });
+    expect(history.page?.tailId).toBe(history.entries.findLast((entry) => entry.id !== undefined)?.id);
+    const older = await session.agent.historyPage(history.page!.tailId!);
+    expect(older.kind === "page" && older.entries.some((entry) => entry.kind === "delivery")).toBe(false);
+
+    await session.prompt("carry on");
+    await session.expectQuiet();
+    expect(session.rows()).toEqual([notice]);
+    expect(await rowsOnAttach(session.agent)).toEqual([notice]);
+});
 
 test("a supervisor message sent while the stopped turn is still ending restarts the session", async () => {
     const session = await openSession([textResponse("on it"), textResponse("unused")]);
@@ -973,6 +1018,31 @@ for (const releaseHeld of [false, true]) {
     });
 }
 
+// The delivery rows a client shows: a history replaces them, a live notice adds one.
+function rowsOf(seen: readonly AgentUpdate[]): string[] {
+    return seen.reduce<string[]>((rows, update) => {
+        if (update.type === "task_notification") return [...rows, update.content];
+        if (update.type !== "history") return rows;
+        return update.entries.flatMap((entry) => entry.kind === "delivery" ? [entry.content] : []);
+    }, []);
+}
+
+// Attaches a client now and returns what it shows once its replay has arrived.
+async function rowsOnAttach(agent: ResidentAgent): Promise<string[]> {
+    const attachment = agent.attach();
+    const seen: AgentUpdate[] = [];
+    void (async () => {
+        try {
+            while (true) seen.push(await attachment.receive());
+        } catch {
+            // Detached below.
+        }
+    })();
+    await Bun.sleep(100);
+    attachment.detach();
+    return rowsOf(seen);
+}
+
 async function openSession(script: readonly AssistantMessage[], settings: SessionSettings = {}) {
     const resuming = settings.root !== undefined;
     const root = settings.root ?? await mkdtemp(join(tmpdir(), "vera-next-step-"));
@@ -1072,6 +1142,7 @@ async function openSession(script: readonly AssistantMessage[], settings: Sessio
         root,
         requests,
         abortedCalls: () => abortedCalls,
+        rows: () => rowsOf(seen),
         registry,
         agent,
         attachment,

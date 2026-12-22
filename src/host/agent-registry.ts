@@ -1173,6 +1173,7 @@ export class AgentRegistry {
                     ? "No model selected. Open Switch model before sending a request." : undefined),
             turnsHeld: () => this.options.turnsHeld?.() === true,
             stopHold: () => registryRoster.stopHold(this.agents.get(store.header.id), store),
+            unreadStopNotices: () => registryRoster.unreadStopNotices(store),
         });
         const events = new EngineEventBus();
         events.subscribe((event) => agent.observeEngineEvent(event));
@@ -2009,6 +2010,8 @@ export class AgentRegistry {
         });
         const pendingDeliveries = store.pendingDeliveries();
         for (const delivery of pendingDeliveries) {
+            // The history carries an unread stop notice, so announcing it too would show it twice.
+            if (registryRoster.isSessionStopNotice(delivery)) continue;
             events.emit({
                 type: "task_notification",
                 deliveryId: delivery.id,

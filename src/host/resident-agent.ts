@@ -20,6 +20,7 @@ import type {
     OneshotRejectedUpdate,
     OneshotResultUpdate,
     HistoryUpdate,
+    TranscriptEntry,
     ImageAttachedUpdate,
     SessionNameReplyUpdate,
     TimelineReplyUpdate,
@@ -143,6 +144,8 @@ export interface ResidentAgentOptions {
     readonly onTurnDeadline?: (reason: string) => void;
     /** Names the agent a recorded delivery's subagent ran as, looked up by delivery ID. */
     readonly deliveryAgentName?: (deliveryId: string) => string | undefined;
+    /** Stop notices no turn has read yet. The engine's history leaves them out. */
+    readonly unreadStopNotices?: () => readonly StopNoticeEntry[];
 }
 
 const SESSION_FACT_UPDATES: ReadonlySet<AgentUpdate["type"]> = new Set([
@@ -171,6 +174,8 @@ export interface AgentAttachment
     receivePending(signal?: AbortSignal): Promise<PendingAttachmentUpdate>;
     detach(): void;
 }
+
+export type StopNoticeEntry = Extract<TranscriptEntry, { readonly kind: "delivery" }>;
 
 export class ResidentAgent {
     readonly id: string;
@@ -206,6 +211,8 @@ export class ResidentAgent {
         entries: [],
         seq: 0,
     });
+    // Unread stop notices that clients are shown, by delivery ID.
+    private readonly shownStopNotices = new Set<string>();
     private lastContext: ContextMeasurement | undefined;
     private contextInventorySource: (() => ContextInventory | undefined | Promise<ContextInventory | undefined>) | undefined;
     private updatesAfterCheckpoint: AgentUpdate[] = [];
@@ -249,6 +256,8 @@ export class ResidentAgent {
             "maximum pending commands",
         );
         this.createAttachmentId = options.createAttachmentId ?? randomUUID;
+        // Notices recorded before this host loaded the session reach clients through history alone.
+        for (const notice of options.unreadStopNotices?.() ?? []) this.shownStopNotices.add(notice.deliveryId);
         this.unattendedAnswers = options.unattended === undefined
             ? undefined
             : new UnattendedAnswers(options.unattended, (requestId, response) => this.answerUnattended(requestId, response));
@@ -725,7 +734,7 @@ export class ResidentAgent {
         if (this.isClosed || this.terminalFailure !== undefined) {
             throw new ResidentAgentClosedError();
         }
-        this.checkpoint = cloneHistory(this.latestPage(history));
+        this.checkpoint = this.withUnreadStopNotices(cloneHistory(this.latestPage(history)));
         this.updatesAfterCheckpoint = [];
         this.lastSequence = history.seq;
         this.fail(failureId, detail);
@@ -840,6 +849,9 @@ export class ResidentAgent {
             this.requestIds.reset();
         }
         this.lastSequence = snapshot.seq;
+        if (snapshot.type === "task_notification" && this.isUnreadStopNotice(snapshot.deliveryId)) {
+            this.shownStopNotices.add(snapshot.deliveryId);
+        }
         if (snapshot.type === "user_prompt"
             || (snapshot.type === "status" && snapshot.state === "working")) {
             const { unsentPrompts: _unsentPrompts, ...checkpoint } = this.checkpoint;
@@ -945,7 +957,7 @@ export class ResidentAgent {
             if (snapshot.context?.projection !== undefined) {
                 this.lastContext = snapshot.context;
             }
-            this.checkpoint = withLastContextRecipe(snapshot, this.lastContext);
+            this.checkpoint = this.withUnreadStopNotices(withLastContextRecipe(snapshot, this.lastContext));
             if (this.checkpoint.context !== undefined) this.lastContext = this.checkpoint.context;
             this.updatesAfterCheckpoint = [];
         } else {
@@ -1033,6 +1045,18 @@ export class ResidentAgent {
             return tail;
         }
         return { ...tail, page: { ...tail.page!, hasMore: true, olderBefore: first } };
+    }
+
+    private isUnreadStopNotice(deliveryId: string): boolean {
+        return this.options.unreadStopNotices?.().some((notice) => notice.deliveryId === deliveryId) === true;
+    }
+
+    // A history replaces a client's transcript, so it has to carry the notices the client was shown.
+    // One recorded but not yet announced is left to its own update, or it would show twice.
+    private withUnreadStopNotices(history: HistoryUpdate): HistoryUpdate {
+        const shown = this.options.unreadStopNotices?.()
+            .filter((notice) => this.shownStopNotices.has(notice.deliveryId)) ?? [];
+        return shown.length === 0 ? history : { ...history, entries: [...history.entries, ...shown] };
     }
 
     private notifyRunStateChanged(): void {

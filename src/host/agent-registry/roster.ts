@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 
 import type { EmittedScheduleRun } from "../../scheduler/types.ts";
+import type { StopNoticeEntry } from "../resident-agent.ts";
 import { SessionChangedFileCounts } from "../../store/preimage-stash.ts";
 import { readSessionHeader } from "../../store/session-store.ts";
 import { readFinalSessionFailure, rememberStoredPeerFacts, sessionPeerMetadata, storedPeerFacts } from "../../store/session-peer-metadata.ts";
@@ -541,6 +542,18 @@ const WORKER_STOP_ACK_TIMEOUT_MS = 5_000;
 
 export function isSessionStopNotice(delivery: { readonly id: string }): boolean {
         return delivery.id.startsWith(SESSION_STOP_DELIVERY_PREFIX);
+    }
+
+// The rows for stop notices no turn has read, shaped as the history shows them once read.
+export function unreadStopNotices(store: RegisteredAgentEntry["store"]): StopNoticeEntry[] {
+        return store.pendingDeliveries().filter(isSessionStopNotice).map((delivery) => ({
+            kind: "delivery",
+            deliveryId: delivery.id,
+            sourceAgentId: delivery.sourceAgentId,
+            deliveryKind: delivery.kind ?? "completion",
+            content: delivery.content,
+            ...(delivery.sourceKind === undefined ? {} : { sourceKind: delivery.sourceKind }),
+        }));
     }
 
 // "restarting" is a stopped session that the supervisor has since sent a message to.

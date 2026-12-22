@@ -624,13 +624,45 @@ test("@core stopping a session ends the blocking subagent running inside its wor
     expect(host.requests()).toHaveLength(2);
 }, 30_000);
 
+test("@core a worker's stop notice stays on screen until a turn reads it, across reattach and restart", async () => {
+    const host = await workerHost([LONG_COMMAND, textResponse("unused")]);
+    const notice = "vera.activmem stopped this turn: too slow";
+    const session = await host.open("deck");
+    session.send("wait");
+    await session.receive("tool_started");
+    expect(await host.stop("deck", "too slow")).toBe("stopped");
+    await session.receive("turn_finished");
+    await quiet();
+    expect(session.rows()).toEqual([notice]);
+
+    session.detach();
+    const returned = client(host.registry.agents.get("deck")!.agent);
+    await quiet();
+    expect(returned.rows()).toEqual([notice]);
+    await host.registry.close();
+
+    const restarted = await workerHost([textResponse("done")], [], {}, host.root);
+    const resumed = await restarted.resume("deck");
+    await quiet();
+    expect(resumed.rows()).toEqual([notice]);
+
+    resumed.send("carry on");
+    await resumed.receive("turn_finished");
+    await quiet();
+    expect(resumed.rows()).toEqual([notice]);
+    const later = client(restarted.registry.agents.get("deck")!.agent);
+    await quiet();
+    expect(later.rows()).toEqual([notice]);
+}, 30_000);
+
 /** Every session runs in a real worker process; a subagent reads `childScript`. */
 async function workerHost(
     script: readonly AssistantMessage[],
     childScript: readonly AssistantMessage[] = [],
     hostOptions: Partial<AgentRegistryOptions> = {},
+    resumedRoot?: string,
 ) {
-    const root = await mkdtemp(join(tmpdir(), "vera-worker-stop-"));
+    const root = resumedRoot ?? await mkdtemp(join(tmpdir(), "vera-worker-stop-"));
     const inbox = Inbox.open(join(root, "inbox.db"));
     const coordinator = new InboxDeliveryCoordinator(new ConsumerRegistry(inbox, "node-a"), {
         admission: new InboxAdmissionPolicy({ user: [], userConfigPath: join(root, "user-config.json") }),
@@ -659,7 +691,9 @@ async function workerHost(
         await rm(root, { recursive: true, force: true });
     });
     return {
+        root,
         registry,
+        resume: async (id: string) => client(await registry.resume({ sessionPath: join(root, `${id}.jsonl`) })),
         requests: (): string[] => existsSync(messageLog) ? readFileSync(messageLog, "utf8").trim().split("\n") : [],
         workerPid: (sessionId: string): number => Number(readFileSync(pidPath(sessionId), "utf8")),
         stop: (sessionId: string, reason: string) => registry.stopSessionForExtension(supervisor, sessionId, reason),
@@ -696,6 +730,13 @@ function client(agent: ResidentAgent) {
         }
     })();
     return {
+        detach: (): void => attachment.detach(),
+        // The delivery rows a client shows: a history replaces them, a live notice adds one.
+        rows: (): string[] => seen.reduce<string[]>((rows, update) => {
+            if (update.type === "task_notification") return [...rows, update.content];
+            if (update.type !== "history") return rows;
+            return update.entries.flatMap((entry) => entry.kind === "delivery" ? [entry.content] : []);
+        }, []),
         send: (content: string): void => attachment.send({ type: "prompt", content }),
         abort: (): void => attachment.send({ type: "abort" }),
         release: (): void => attachment.send({ type: "release_queued_prompts", mode: "all" }),
