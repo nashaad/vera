@@ -10,11 +10,19 @@
         "pages": [
             {
                 "id": "whiteboard",
-                "label": "Excalidraw Whiteboard",
+                "label": "Whiteboard",
                 "server": "page-server.ts",
                 "browser": "page.ts",
                 "pane": true,
-                "preferred_area": "center"
+                "preferred_area": "center",
+                "place": "library",
+                "library": {
+                    "items": "library-items",
+                    "delete": "delete",
+                    "star": "star",
+                    "new": { "label": "Drawing", "query": { "new": "1" } }
+                },
+                "layout": "full"
             }
         ]
     }

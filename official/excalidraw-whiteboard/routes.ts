@@ -1,7 +1,10 @@
 import { BUNDLE_PATH } from "./build";
 import { BoardRefusal } from "./core/types";
 import type { BoardElement } from "./core/types";
-import type { BoardService } from "./service";
+import type { BoardService, WatchListener } from "./service";
+import { previewHeaders } from "./preview";
+import { HttpError, readListLimit, readPreviewRev, requireFlag, wantsStarredOnly } from "./board-params";
+import { readLibraryLimit } from "./library";
 
 export type AuthorFor = (request: Request) => string | undefined;
 export type RouteHandler = (request: Request, url: URL) => Promise<Response>;
@@ -10,15 +13,6 @@ export type BoardRoutes = Record<string, RouteHandler>;
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const KEEP_ALIVE_MS = 4000;
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
-
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 export function boardRoutes(service: BoardService, options: { authorFor: AuthorFor }): BoardRoutes {
   const author = (request: Request): string => {
@@ -31,14 +25,42 @@ export function boardRoutes(service: BoardService, options: { authorFor: AuthorF
 
   return {
     bundle: (request) => bundleResponse(request),
-    boards: (request) =>
+    boards: (request, url) =>
       handle(async () => {
         if (request.method === "POST") {
           const body = await readJson(request);
           const id = await service.create(requireString(body, "title"), author(request));
           return json({ id }, 201);
         }
-        return json(await service.list());
+        const starredOnly = wantsStarredOnly(url);
+        const limit = readListLimit(url);
+        return json(starredOnly ? await service.listStarred(limit) : await service.list(limit));
+      }),
+    "library-items": (request, url) =>
+      handle(async () => {
+        if (request.method !== "GET") {
+          throw new HttpError(405, "library-items only accepts GET");
+        }
+        return json(await service.libraryItems(readLibraryLimit(url), wantsStarredOnly(url)));
+      }),
+    star: (request) =>
+      handle(async () => {
+        requirePost(request, "star");
+        author(request);
+        const body = await readJson(request);
+        const id = requireString(body, "id");
+        const starred = requireFlag(body, "starred");
+        await service.setStarred(id, starred);
+        return json({ id, starred });
+      }),
+    delete: (request) =>
+      handle(async () => {
+        requirePost(request, "delete");
+        author(request);
+        const body = await readJson(request);
+        const id = requireString(body, "id");
+        await service.deleteBoard(id);
+        return json({ id });
       }),
     board: (request, url) =>
       handle(async () => {
@@ -59,6 +81,12 @@ export function boardRoutes(service: BoardService, options: { authorFor: AuthorF
         const key = requireString(body, "key");
         await service.save(id, { baseRev, author: who, changed, base, key });
         return json(await changesAnswer(service, id, baseRev, changed.map((element) => element.id)));
+      }),
+    preview: (request, url) =>
+      handle(async () => {
+        const id = requireParam(url, "id");
+        const picture = await service.preview(id, readPreviewRev(url));
+        return new Response(picture.svg, { headers: previewHeaders(picture.current) });
       }),
     changes: (request, url) =>
       handle(async () => {
@@ -87,6 +115,12 @@ export function boardRoutes(service: BoardService, options: { authorFor: AuthorF
         return eventStream(service, requireParam(url, "id"), request);
       }),
   };
+}
+
+function requirePost(request: Request, name: string): void {
+  if (request.method !== "POST") {
+    throw new HttpError(405, `${name} only accepts POST`);
+  }
 }
 
 async function changesAnswer(service: BoardService, id: string, since: number, alsoIds?: readonly string[]) {
@@ -199,10 +233,21 @@ async function bundleResponse(request: Request): Promise<Response> {
 
 function eventStream(service: BoardService, boardId: string, request: Request): Response {
   const encoder = new TextEncoder();
+  let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
   let stopWatching: (() => void) | undefined;
   let keepAlive: ReturnType<typeof setInterval> | undefined;
   let closed = false;
 
+  const send = (text: string) => {
+    if (closed) {
+      return;
+    }
+    try {
+      streamController?.enqueue(encoder.encode(text));
+    } catch {
+      close();
+    }
+  };
   const close = () => {
     if (closed) {
       return;
@@ -211,21 +256,29 @@ function eventStream(service: BoardService, boardId: string, request: Request): 
     stopWatching?.();
     clearInterval(keepAlive);
   };
+  const listener: WatchListener = {
+    onRevision: (rev) => send(`data: ${JSON.stringify({ rev })}\n\n`),
+    onGone: () => {
+      send(`data: ${JSON.stringify({ gone: true })}\n\n`);
+      close();
+      endStream();
+    },
+  };
+  const endStream = () => {
+    try {
+      streamController?.close();
+    } catch {
+      // The reader already left.
+    }
+  };
 
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      const send = (text: string) => {
-        if (closed) {
-          return;
-        }
-        try {
-          controller.enqueue(encoder.encode(text));
-        } catch {
-          close();
-        }
-      };
-      stopWatching = service.watch(boardId, (rev) => send(`data: ${JSON.stringify({ rev })}\n\n`));
-      keepAlive = setInterval(() => send(": keep-alive\n\n"), KEEP_ALIVE_MS);
+      streamController = controller;
+      stopWatching = service.watch(boardId, listener);
+      if (!closed) {
+        keepAlive = setInterval(() => send(": keep-alive\n\n"), KEEP_ALIVE_MS);
+      }
     },
     cancel() {
       close();

@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 
+import libraryTilePalette from "../theme/library-tile-palette.json";
 import { ALL_TOKENS } from "../theme/tokens.ts";
 
 export interface ThemeViolation {
@@ -82,6 +83,10 @@ export function themeViolations(
     scanRoots: readonly string[] = SCAN_ROOTS,
 ): readonly ThemeViolation[] {
     const knownTokens = new Set<string>(ALL_TOKENS);
+    libraryTilePalette.dark.fill.forEach((_color, slot) => {
+        knownTokens.add(`library-tile-${slot}`);
+        knownTokens.add(`library-tile-ink-${slot}`);
+    });
     const violations: ThemeViolation[] = [];
     for (const scanRoot of scanRoots) {
         for (const file of filesUnder(resolve(root, scanRoot))) {

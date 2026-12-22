@@ -232,8 +232,17 @@ export interface ArtifactPage {
     readonly total: number;
 }
 
-/** The newest artifacts across all sessions, at most `limit`. Only the ones returned are read. */
-export function listArtifacts(root: string, limit = ARTIFACT_PAGE_SIZE): ArtifactPage {
+export interface NewestArtifact extends StoredArtifact {
+    readonly ref: ArtifactRef;
+}
+
+export interface NewestArtifactPage {
+    readonly artifacts: readonly NewestArtifact[];
+    readonly total: number;
+}
+
+/** The newest artifacts across all sessions, at most `limit`, with their markdown. Only the ones returned are read. */
+export function newestArtifacts(root: string, limit = ARTIFACT_PAGE_SIZE): NewestArtifactPage {
     const directory = join(root, "artifacts");
     if (!existsSync(directory)) return { artifacts: [], total: 0 };
     const found: { readonly ref: ArtifactRef; readonly modified: number }[] = [];
@@ -245,18 +254,25 @@ export function listArtifacts(root: string, limit = ARTIFACT_PAGE_SIZE): Artifac
     }
     found.sort((left, right) => right.modified - left.modified);
     const count = Math.min(Math.max(Math.floor(limit) || ARTIFACT_PAGE_SIZE, 1), ARTIFACT_LIST_LIMIT);
-    const artifacts: ArtifactSummary[] = [];
+    const artifacts: NewestArtifact[] = [];
     for (const { ref } of found.slice(0, count)) {
         const artifact = readArtifact(root, ref);
         if (artifact === undefined) continue;
-        artifacts.push({
-            ...ref,
-            title: artifactTitle(artifact.markdown, ref.name),
-            updatedAt: artifact.updatedAt,
-            openComments: listComments(root, ref).filter((comment) => comment.status === "open").length,
-        });
+        artifacts.push({ ref, markdown: artifact.markdown, updatedAt: artifact.updatedAt });
     }
     return { artifacts, total: found.length };
+}
+
+/** The newest artifacts across all sessions, at most `limit`. Only the ones returned are read. */
+export function listArtifacts(root: string, limit = ARTIFACT_PAGE_SIZE): ArtifactPage {
+    const page = newestArtifacts(root, limit);
+    const artifacts: ArtifactSummary[] = page.artifacts.map(({ ref, markdown, updatedAt }) => ({
+        ...ref,
+        title: artifactTitle(markdown, ref.name),
+        updatedAt,
+        openComments: listComments(root, ref).filter((comment) => comment.status === "open").length,
+    }));
+    return { artifacts, total: page.total };
 }
 
 export function artifactTitle(markdown: string, fallback: string): string {

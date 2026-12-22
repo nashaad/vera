@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activate } from "../extension/extension";
 import { activatePage } from "../extension/page-server";
-import { boardOptions, fillHeight, heightChain } from "../extension/page";
+import { boardOptions, describeDrawing, fillHeight, heightChain, mount } from "../extension/page";
 import { conflictLine } from "../extension/tools";
 import type { ToolRequest, ToolResult, ToolSpec } from "../extension/tools";
 
@@ -93,6 +93,7 @@ describe("whiteboard tools", () => {
     test("list is newest first and read describes shapes, labels and arrows", async () => {
         activate(fakeHost(undefined));
         const first = await call("whiteboard_create", { title: "First" });
+        Bun.sleepSync(3);
         const second = await call("whiteboard_create", { title: "Second" });
         const firstId = createdId(first.output);
         const secondId = createdId(second.output);
@@ -157,14 +158,57 @@ describe("board page options", () => {
         const saved = scope.window;
         scope.window = {};
         try {
-            const options = boardOptions("/x/excalidraw-whiteboard/whiteboard/api", "b1");
+            const options = boardOptions("/x/excalidraw-whiteboard/whiteboard/api", "b1", () => {});
             expect(options).toMatchObject({ api: "/x/excalidraw-whiteboard/whiteboard/api", boardId: "b1", author: "person" });
-            const handle = { elements: () => [] };
+            const handle = { elements: () => [], appState: () => ({ selectedElementIds: {} }) };
             options.onReady(handle);
             expect((scope.window as { board?: unknown }).board).toBe(handle);
         } finally {
             scope.window = saved;
         }
+    });
+});
+
+describe("drawing context text", () => {
+    const line = (id: string, x: number, text?: string) => ({ id, type: "rectangle", x, y: 2, width: 10, height: 20, ...(text === undefined ? {} : { type: "text", text }) });
+
+    test("an empty drawing names the drawing and counts no elements", () => {
+        const item = describeDrawing({ id: "b1", title: "Plan", elements: [], selected: {} });
+        expect(item.label).toBe("Whiteboard: Plan");
+        expect(item.text).toBe('Whiteboard drawing "Plan" (id b1), 0 elements, 0 selected.');
+    });
+
+    test("selected elements come first, with integer geometry and text", () => {
+        const item = describeDrawing({
+            id: "b1",
+            title: "Plan",
+            elements: [line("a", 1.4), line("b", 5.6, "Billing"), line("c", 9)],
+            selected: { c: true },
+        });
+        const lines = item.text.split("\n");
+        expect(lines[1]).toBe("- selected rectangle at (9, 2), size 10 x 20");
+        expect(lines[2]).toBe("- rectangle at (1, 2), size 10 x 20");
+        expect(lines[3]).toBe("- text at (6, 2), size 10 x 20: \"Billing\"");
+    });
+
+    test("deleted elements are left out", () => {
+        const item = describeDrawing({
+            id: "b1",
+            title: "Plan",
+            elements: [{ ...line("a", 1), isDeleted: true }, line("b", 2)],
+            selected: {},
+        });
+        expect(item.text).toBe('Whiteboard drawing "Plan" (id b1), 1 elements, 0 selected.\n- rectangle at (2, 2), size 10 x 20');
+    });
+
+    test("the size cap stops early and says how many elements were left out", () => {
+        const many = Array.from({ length: 4000 }, (_, index) => line(`e${index}`, index, "x".repeat(40)));
+        const item = describeDrawing({ id: "b1", title: "Plan", elements: many, selected: {} });
+        expect(new TextEncoder().encode(item.text).length).toBeLessThanOrEqual(60 * 1024 + 200);
+        const last = item.text.split("\n").at(-1) ?? "";
+        expect(last).toMatch(/^\d+ elements left out to keep this under 60 KiB\.$/);
+        const left = Number(last.split(" ")[0]);
+        expect(item.text.split("\n").length - 2 + left).toBe(4000);
     });
 });
 
@@ -189,13 +233,13 @@ describe("conflict lines", () => {
 describe("whiteboard page server", () => {
     test("serves list and create under the same route names as the prototype", async () => {
         activatePage(fakePage());
-        expect([...routes.keys()].sort()).toEqual(["board", "boards", "bundle", "changes", "events", "resolve", "save"]);
+        expect([...routes.keys()].sort()).toEqual(["board", "boards", "bundle", "changes", "delete", "events", "library-items", "preview", "resolve", "save", "star"]);
         const created = await routes.get("boards")!(jsonRequest("POST", { title: "Untitled drawing" }), new URL("http://127.0.0.1/api/boards"));
         expect(created.status).toBe(201);
         const { id } = (await created.json()) as { id: string };
         const listed = await routes.get("boards")!(jsonRequest("GET"), new URL("http://127.0.0.1/api/boards"));
-        const rows = (await listed.json()) as Array<{ id: string; title: string }>;
-        expect(rows.map((row) => row.id)).toContain(id);
+        const { boards } = (await listed.json()) as { boards: Array<{ id: string; title: string }> };
+        expect(boards.map((row) => row.id)).toContain(id);
     });
 
     test("the bundle route answers with the built script", async () => {
@@ -209,3 +253,42 @@ describe("whiteboard page server", () => {
 function createdId(output: string): string {
     return output.match(/^Created drawing (\S+)\.$/m)![1]!;
 }
+
+describe("drawing address reported to the desktop", () => {
+  const scope = globalThis as unknown as Record<string, unknown>;
+  const names = ["location", "history", "fetch"];
+
+  function run(search: string, fetcher?: () => Promise<unknown>) {
+    const saved = names.map((name) => scope[name]);
+    const visits: unknown[] = [];
+    scope.location = { href: `http://x/page${search}` };
+    scope.history = { state: null, replaceState: () => {} };
+    scope.fetch = fetcher ?? (() => Promise.resolve({ ok: true, json: () => Promise.resolve({ id: "b9" }) }));
+    const root = { style: {}, parentElement: null, replaceChildren: () => {} } as unknown as HTMLElement;
+    const desktop = { setContextProvider: () => {}, recordVisit: (query: unknown) => visits.push(query) };
+    const stop = mount(root, { api: "/api/", page: "/page", desktop } as never);
+    const restore = () => names.forEach((name, i) => { scope[name] = saved[i]; });
+    return { visits, stop, restore };
+  }
+
+  test("a drawing created from ?new=1 reports its board address", async () => {
+    const run1 = run("?new=1");
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(run1.visits).toEqual([{ board: "b9" }]);
+    } finally {
+      run1.stop();
+      run1.restore();
+    }
+  });
+
+  test("a drawing opened by board id reports its board address", () => {
+    const run2 = run("?board=b3");
+    try {
+      expect(run2.visits).toEqual([{ board: "b3" }]);
+    } finally {
+      run2.stop();
+      run2.restore();
+    }
+  });
+});

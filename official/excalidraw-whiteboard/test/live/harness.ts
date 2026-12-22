@@ -47,7 +47,7 @@ export async function startServer(runId: string): Promise<Server> {
   const origin = `http://127.0.0.1:${port}`;
   await waitUntil(async () => (await fetch(`${origin}/api/boards`).then((r) => r.ok).catch(() => false)), 30000, "server up");
   await fetch(`${origin}/`);
-  const boardId = (await (await fetch(`${origin}/api/boards`)).json())[0]?.id ?? "";
+  const boardId = ((await (await fetch(`${origin}/api/boards`)).json()) as { boards: Array<{ id: string }> }).boards[0]?.id ?? "";
   const store = openBoardStore(dbPath);
   const agent = localBoardService(store, dbPath);
   return {

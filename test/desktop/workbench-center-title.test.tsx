@@ -137,6 +137,17 @@ test("@core center Chat title publishes, drags, and moves by context menu", asyn
     });
 });
 
+test("@core the center title is blank while the Library covers the center tab", async () => {
+    await fixture(async ({ window, router }) => {
+        await act(async () => router().navigate(session("chat-a")));
+        const title = () => window.document.querySelector(".titlebar-title")!;
+        expect(title().textContent).toBe("chat-a");
+        await act(async () => router().navigate({ kind: "library" }));
+        expect(title().textContent).toBe("");
+        expect(title().getAttribute("draggable")).toBeNull();
+    });
+});
+
 test("@core generic page swaps with a shown movable page through its context menu", async () => {
     await fixture(async ({ window, router, publish }) => {
         await act(async () => router().navigate(page));

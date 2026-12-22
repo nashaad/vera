@@ -13,7 +13,7 @@ import { pageServerLink, splitAddresses } from "../../clients/ui/src/pagepane/li
 import { noticePage, noticeTarget } from "../../clients/ui/src/pagepane/notices.ts";
 import { openPageServerAddress } from "../../clients/ui/src/browser/page-server-address.ts";
 import { extensionPages, GENERIC_PAGE_KIND, PAGE_KIND_LIMIT, PAGE_TAB_LIMIT, pageKindId, pageKinds, pagePathOfKind, sameKinds } from "../../clients/ui/src/pagepane/kinds.ts";
-import { openPageServerPath, openListedPage, openPageTab, pageTabsFull, type PageHost } from "../../clients/ui/src/pagepane/open.ts";
+import { openPageServerPath, openListedPage, openPageTab, openPageTabIn, pageTabsFull, type PageHost } from "../../clients/ui/src/pagepane/open.ts";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import { PageLinksProvider } from "../../clients/ui/src/pagepane/PageLinks.tsx";
 import type { ServedPage, ServedPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts";
@@ -184,6 +184,77 @@ test("@core a page the center shows is not opened again in the right pane", () =
         expect(openListedPage(host, page, `${page.path}?note=two`)).toBe(true);
         expect(host.layout.tabTotal).toBe(before);
         expect(pageTabs.get("page")).toBe(`${page.path}?note=two`);
+    }
+});
+
+test("@core a page tab that moved inside its page is found by the address it shows now", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = harness();
+        const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+        expect(openPageServerPath(host, page, page.path)).toBeDefined();
+        const [tab] = tabsOf(host, kind);
+        pageTabs.visit(tab!.id, `${page.path}?id=7`);
+        const before = host.layout.tabTotal;
+        openPageServerPath(host, page, `${page.path}?id=7`);
+        expect(openListedPage(host, page, `${page.path}?id=7`)).toBe(true);
+        expect(host.layout.tabTotal).toBe(before);
+    }
+});
+
+test("@core a page tab that moved is no longer matched by the address it opened with", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = harness();
+        const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+        expect(openPageServerPath(host, page, `${page.path}?new=1`)).toBeDefined();
+        const [tab] = tabsOf(host, kind);
+        pageTabs.visit(tab!.id, `${page.path}?id=7`);
+        const before = host.layout.tabTotal;
+        openPageServerPath(host, page, `${page.path}?new=1`);
+        expect(host.layout.tabTotal).toBe(before + 1);
+        expect(pageTabs.place(tab!.id)).toBe(`${page.path}?id=7`);
+    }
+});
+
+test("@core a moved tab asked for the address it opened with from the other pane reloads", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = harness();
+        const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+        host.dispatch({ type: "openTab", area: "center", container: kind, tab: "page", ...(kind === GENERIC_PAGE_KIND ? { pagePath: page.path } : {}) });
+        pageTabs.show("page", `${page.path}?new=1`);
+        pageTabs.visit("page", `${page.path}?id=7`);
+        const before = host.layout.tabTotal;
+        const reloads = pageTabs.reloadCount("page");
+        openPageServerPath(host, page, `${page.path}?new=1`, "rightPane", "rightPane");
+        expect(host.layout.tabTotal).toBe(before);
+        expect(pageTabs.place("page")).toBe(`${page.path}?new=1`);
+        expect(pageTabs.reloadCount("page")).toBe(reloads + 1);
+    }
+});
+
+test("@core a page with a tab in one pane is never opened as a new tab in the other pane", () => {
+    for (const page of [NEST, PLAIN]) {
+        pageTabs.reset();
+        const host = harness();
+        const kind = page === NEST ? NEST_KIND : GENERIC_PAGE_KIND;
+        host.dispatch({ type: "openTab", area: "center", container: kind, tab: "page", ...(kind === GENERIC_PAGE_KIND ? { pagePath: page.path } : {}) });
+        pageTabs.show("page", `${page.path}?id=1`);
+        const before = host.layout.tabTotal;
+        expect(host.layout.panes.center.tabs.some((tab) => tab.id === "page")).toBe(true);
+
+        openPageServerPath(host, page, `${page.path}?id=2`, "rightPane", "rightPane");
+        expect(host.layout.tabTotal).toBe(before);
+        expect(pageTabs.get("page")).toBe(`${page.path}?id=2`);
+
+        expect(openListedPage(host, page, `${page.path}?id=3`, undefined, "rightPane")).toBe(true);
+        expect(host.layout.tabTotal).toBe(before);
+        if (page !== NEST) continue;
+        expect(openPageTab(host, page, `${page.path}?id=4`, false, "rightPane")).toBe("shown");
+        expect(openPageTabIn(host, page, page.path, "rightPane")).toBe("shown");
+        expect(host.layout.tabTotal).toBe(before);
+        expect(pageTabs.get("page")).toBe(`${page.path}?id=4`);
     }
 });
 

@@ -29,6 +29,8 @@ import type {
     FileEditSave,
     FilePreview,
     FolderListing,
+    LibraryItemActionResult,
+    LibraryItemsResult,
     OpenSidekickResult,
     PluginInstallPreviewResult,
     PluginInstallResult,
@@ -46,7 +48,15 @@ import { BROWSER_STATE_CHANGED } from "../../ui/src/browser/native-types.ts";
 import { hiddenCommandsFor, parseHiddenIds } from "../../ui/src/state/surfaces.ts";
 import { FILES_SAVE_COMMAND } from "../../ui/src/commands/keys.ts";
 import { DEFAULT_THEME, importedThemeSlug, isThemeChoice, type ThemeChoice } from "../../ui/src/theme/tokens.ts";
-import { pageServerAddress, readServedPages } from "./page-server-requests.ts";
+import {
+    libraryItemAction,
+    pageServerAddress,
+    parseLibraryActionRequest,
+    parseLibraryRequest,
+    readLibraryItems,
+    readLibraryPreview,
+    readServedPages,
+} from "./page-server-requests.ts";
 import { FrameGenerations, isPageServerFrameName, isPageServerFrameUrl } from "./page-server-frame.ts";
 import { PageServerSave, PageServerSaveWorker } from "./page-server-save.ts";
 import { PageServerGate } from "./page-server-gate.ts";
@@ -1350,6 +1360,24 @@ ipcMain.handle(CHANNELS.servedPages, async (event) => {
     pageServerUrl = result.ok ? result.url : undefined;
     browserPane?.setPageServerUrl(pageServerUrl);
     return result;
+});
+ipcMain.handle(CHANNELS.libraryItems, async (event, request: unknown): Promise<LibraryItemsResult> => {
+    if (!fromWindow(event)) return { ok: false, reason: "The host is not running." };
+    const parsed = parseLibraryRequest(request);
+    if (parsed === undefined) return { ok: false, reason: "The library request is not valid." };
+    if (pageServerUrl === undefined) return { ok: false, reason: "The host is not running." };
+    return readLibraryItems(pageServerUrl, parsed);
+});
+ipcMain.handle(CHANNELS.libraryPreview, async (event, previewPath: unknown): Promise<string | undefined> => {
+    if (!fromWindow(event) || pageServerUrl === undefined) return undefined;
+    return readLibraryPreview(pageServerUrl, previewPath);
+});
+ipcMain.handle(CHANNELS.libraryItemAction, async (event, request: unknown): Promise<LibraryItemActionResult> => {
+    if (!fromWindow(event)) return { ok: false, reason: "The host is not running." };
+    const parsed = parseLibraryActionRequest(request);
+    if (parsed === undefined) return { ok: false, reason: "The library action is not valid." };
+    if (pageServerUrl === undefined) return { ok: false, reason: "The host is not running." };
+    return libraryItemAction(pageServerUrl, parsed);
 });
 function verifyPageServerFrame(sender: WebContents, name: unknown, pagePath: unknown) {
     if (!fromWindow({ sender }) || !isPageServerFrameName(name)) return undefined;

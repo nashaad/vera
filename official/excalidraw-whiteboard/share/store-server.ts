@@ -1,11 +1,10 @@
 import type { BoardElement, Op } from "../core/types";
 import { BoardRefusal } from "../core/types";
 import { localBoardService } from "../service";
-import type { BoardService } from "../service";
+import type { BoardService, WatchListener } from "../service";
 import { openBoardStore } from "../store";
 import type { PatchInput } from "../store";
 import {
-  HttpError,
   optionalElements,
   optionalKey,
   readJsonBody,
@@ -18,6 +17,9 @@ import {
   requireWholeNumber,
 } from "./requests";
 import type { Body } from "./requests";
+import { HttpError, readListLimit, readPreviewRev, requireFlag, wantsStarredOnly } from "../board-params";
+import { previewHeaders } from "../preview";
+import { readLibraryLimit } from "../library";
 
 export type Person = { name: string; canEdit: boolean };
 export type People = Record<string, Person>;
@@ -34,10 +36,14 @@ type Route = { method: string; segments: string[]; write: boolean; run: Handler 
 
 const ROUTES: Route[] = [
   route("GET", "/v1/boards", false, listBoards),
+  route("GET", "/v1/library-items", false, libraryItems),
   route("POST", "/v1/boards", true, createBoard),
+  route("POST", "/v1/boards/:id/star", true, starBoard),
+  route("POST", "/v1/boards/:id/delete", true, deleteBoardRoute),
   route("GET", "/v1/boards/:id", false, readBoard),
   route("POST", "/v1/boards/:id/patch", true, patchBoard),
   route("POST", "/v1/boards/:id/save", true, saveBoard),
+  route("GET", "/v1/boards/:id/preview", false, previewOf),
   route("GET", "/v1/boards/:id/changes", false, changesOf),
   route("GET", "/v1/boards/:id/conflicts", false, conflictsOf),
   route("GET", "/v1/boards/:id/events", false, watchBoard),
@@ -72,6 +78,9 @@ async function handle(request: Request, service: BoardService, people: Map<strin
   const url = new URL(request.url);
   const match = matchRoute(request.method, url.pathname);
   if (!match) {
+    if (ROUTES.some((candidate) => matchesPath(candidate, url.pathname))) {
+      return json({ error: "method not allowed" }, 405);
+    }
     return json({ error: "no such route" }, 404);
   }
   const person = personFor(request, people);
@@ -85,24 +94,33 @@ async function handle(request: Request, service: BoardService, people: Map<strin
 }
 
 function matchRoute(method: string, pathname: string): { route: Route; params: Record<string, string> } | undefined {
-  const parts = pathname.split("/").slice(1);
   for (const candidate of ROUTES) {
-    if (candidate.method !== method || candidate.segments.length !== parts.length) {
-      continue;
-    }
-    const params: Record<string, string> = {};
-    const fits = candidate.segments.every((segment, index) => {
-      if (segment.startsWith(":")) {
-        params[segment.slice(1)] = decodeURIComponent(parts[index]);
-        return true;
-      }
-      return segment === parts[index];
-    });
-    if (fits) {
+    const params = candidate.method === method ? pathParams(candidate, pathname) : null;
+    if (params) {
       return { route: candidate, params };
     }
   }
   return undefined;
+}
+
+function matchesPath(route: Route, pathname: string): boolean {
+  return pathParams(route, pathname) !== null;
+}
+
+function pathParams(route: Route, pathname: string): Record<string, string> | null {
+  const parts = pathname.split("/").slice(1);
+  if (route.segments.length !== parts.length) {
+    return null;
+  }
+  const params: Record<string, string> = {};
+  const fits = route.segments.every((segment, index) => {
+    if (segment.startsWith(":")) {
+      params[segment.slice(1)] = decodeURIComponent(parts[index]);
+      return true;
+    }
+    return segment === parts[index];
+  });
+  return fits ? params : null;
 }
 
 function personFor(request: Request, people: Map<string, Person>): Person | undefined {
@@ -131,7 +149,25 @@ async function runSafely(work: () => Response | Promise<Response>): Promise<Resp
 }
 
 async function listBoards(scope: Scope): Promise<Response> {
-  return json(await scope.service.list());
+  const starredOnly = wantsStarredOnly(scope.url);
+  const limit = readListLimit(scope.url);
+  return json(starredOnly ? await scope.service.listStarred(limit) : await scope.service.list(limit));
+}
+
+async function libraryItems(scope: Scope): Promise<Response> {
+  return json(await scope.service.libraryItems(readLibraryLimit(scope.url), wantsStarredOnly(scope.url)));
+}
+
+async function starBoard(scope: Scope): Promise<Response> {
+  const body = await readJsonBody(scope.request);
+  const starred = requireFlag(body, "starred");
+  await scope.service.setStarred(scope.params.id, starred);
+  return json({ id: scope.params.id, starred });
+}
+
+async function deleteBoardRoute(scope: Scope): Promise<Response> {
+  await scope.service.deleteBoard(scope.params.id);
+  return json({ id: scope.params.id });
 }
 
 async function createBoard(scope: Scope): Promise<Response> {
@@ -179,6 +215,11 @@ async function saveBoard(scope: Scope): Promise<Response> {
   return json({ rev: changes.rev, createdIds: result.createdIds, elements: changes.elements, conflicts });
 }
 
+async function previewOf(scope: Scope): Promise<Response> {
+  const picture = await scope.service.preview(scope.params.id, readPreviewRev(scope.url));
+  return new Response(picture.svg, { headers: previewHeaders(picture.current) });
+}
+
 async function changesOf(scope: Scope): Promise<Response> {
   const since = requireWholeNumber(scope.url.searchParams.get("since"), "since");
   const also = scope.url.searchParams.getAll("also");
@@ -200,9 +241,21 @@ async function resolveConflict(scope: Scope): Promise<Response> {
 function watchBoard(scope: Scope): Response {
   const encoder = new TextEncoder();
   const boardId = scope.params.id;
+  let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
   let stopWatching: (() => void) | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let closed = false;
+
+  const send = (text: string) => {
+    if (closed) {
+      return;
+    }
+    try {
+      streamController?.enqueue(encoder.encode(text));
+    } catch {
+      close();
+    }
+  };
   const close = () => {
     if (closed) {
       return;
@@ -211,22 +264,35 @@ function watchBoard(scope: Scope): Response {
     stopWatching?.();
     clearInterval(heartbeat);
   };
+  const endStream = () => {
+    try {
+      streamController?.close();
+    } catch {
+      // The reader already left.
+    }
+  };
+  const listener: WatchListener = {
+    onRevision: (rev) => send(`data: ${JSON.stringify({ rev })}\n\n`),
+    onGone: () => {
+      send(`data: ${JSON.stringify({ gone: true })}\n\n`);
+      close();
+      endStream();
+    },
+  };
+
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const send = (text: string) => {
-        if (closed) {
-          return;
-        }
-        try {
-          controller.enqueue(encoder.encode(text));
-        } catch {
-          close();
-        }
-      };
-      stopWatching = scope.service.watch(boardId, (rev) => send(`data: ${JSON.stringify({ rev })}\n\n`));
+      streamController = controller;
+      stopWatching = scope.service.watch(boardId, listener);
+      if (closed) {
+        return;
+      }
       heartbeat = setInterval(() => send(": heartbeat\n\n"), HEARTBEAT_MS);
-      const board = await scope.service.read(boardId);
-      send(`data: ${JSON.stringify({ rev: board.rev })}\n\n`);
+      // A board deleted just now is reported as gone by the watcher, so a failed read is not an error here.
+      const board = await scope.service.read(boardId).catch(() => undefined);
+      if (board) {
+        send(`data: ${JSON.stringify({ rev: board.rev })}\n\n`);
+      }
     },
     cancel() {
       close();

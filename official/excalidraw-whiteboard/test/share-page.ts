@@ -75,5 +75,6 @@ function hostFor(page: Page): SyncHost {
       page.conflicts = conflicts;
     },
     showSaveState: () => undefined,
+    showGone: () => undefined,
   };
 }

@@ -523,6 +523,21 @@ export function PageIcon({ className }: IconProps) {
     );
 }
 
+// The simple shape a Library page gets when it has no icon of its own, by page order.
+export function LibraryShapeIcon({ className, slot }: IconProps & { readonly slot: number }) {
+    const shape = slot % 6;
+    if (shape === 0) return <PageIcon className={className} />;
+    return (
+        <Icon className={className}>
+            {shape === 1 ? <circle cx="12" cy="12" r="8" /> : null}
+            {shape === 2 ? <path d="M12 4l9 16H3z" /> : null}
+            {shape === 3 ? <path d="M12 3l9 9-9 9-9-9z" /> : null}
+            {shape === 4 ? <path d="M8 4h8l5 8-5 8H8l-5-8z" /> : null}
+            {shape === 5 ? <path d="M12 3l2.6 6.4 6.4.6-4.9 4.3 1.5 6.7L12 17.6 6.4 21l1.5-6.7L3 10l6.4-.6z" /> : null}
+        </Icon>
+    );
+}
+
 export function EyeIcon({ className }: IconProps) {
     return (
         <Icon className={className}>

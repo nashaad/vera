@@ -36,7 +36,7 @@ export interface ToolHost {
 const STORAGE_READ = "extension.storage.read";
 const STORAGE_WRITE = "extension.storage.write";
 const PAGE_ID = "whiteboard";
-const LIST_LIMIT = 50;
+const AGENT_LIST_LIMIT = 50;
 const READ_ELEMENT_LIMIT = 400;
 const TITLE_LIMIT = 120;
 const VALUE_LIMIT = 80;
@@ -131,12 +131,10 @@ async function readBoard(service: BoardService, request: ToolRequest): Promise<T
 }
 
 async function listText(service: BoardService): Promise<string> {
-    const all = await service.list();
-    const newest = all.slice().reverse();
-    const shown = newest.slice(0, LIST_LIMIT);
-    const lines = shown.map((board) => `${board.id} "${board.title}" rev ${board.rev}`);
-    if (all.length > shown.length) {
-        lines.push(`... ${all.length - shown.length} more drawings not shown`);
+    const list = await service.list(AGENT_LIST_LIMIT);
+    const lines = list.boards.map((board) => `${board.id} "${board.title}" rev ${board.rev}`);
+    if (list.total > list.boards.length) {
+        lines.push(`... ${list.total - list.boards.length} more drawings not shown`);
     }
     return lines.length === 0 ? "No drawings." : lines.join("\n");
 }

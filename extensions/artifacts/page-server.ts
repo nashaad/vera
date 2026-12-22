@@ -22,6 +22,7 @@ import {
     type ArtifactComment,
     type ArtifactRef,
 } from "./artifact-store.ts";
+import { libraryItems } from "./library-items.ts";
 
 const MAX_COMMENT_LENGTH = 4000;
 
@@ -46,6 +47,11 @@ export function activatePage(page: VeraPageApi): void {
     page.route("artifacts", (_request, url) => {
         const limit = Number(url.searchParams.get("limit") ?? ARTIFACT_PAGE_SIZE);
         return json({ ...listArtifacts(root(), limit), limit: ARTIFACT_LIST_LIMIT });
+    });
+
+    page.route("library-items", (_request, url) => {
+        const limit = Number(url.searchParams.get("limit") ?? ARTIFACT_PAGE_SIZE);
+        return json(libraryItems(root(), limit));
     });
 
     page.route("artifact", (_request, url) => {

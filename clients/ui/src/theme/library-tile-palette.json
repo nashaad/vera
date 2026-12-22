@@ -1,0 +1,10 @@
+{
+    "dark": {
+        "fill": ["#1e3a8a", "#7c2d12", "#1a4d1a", "#3b1f9e", "#7f1d1d", "#6b1d3f"],
+        "ink": ["#c7d7ff", "#ffd9c2", "#c9eec9", "#dcd2ff", "#ffcdcd", "#ffcfe4"]
+    },
+    "light": {
+        "fill": ["#c7d6f7", "#f3d3c4", "#cfe6cf", "#d9cef5", "#f3c9c9", "#f1c9dc"],
+        "ink": ["#1e3a8a", "#7c2d12", "#1a4d1a", "#3b1f9e", "#7f1d1d", "#6b1d3f"]
+    }
+}

@@ -3,14 +3,16 @@ import { CaptureUpdateAction, Excalidraw } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { BoardElement } from "../core/types";
 import { BoardSession } from "../core/session";
+import { BoardGoneError } from "./api";
 import type { BoardApi, ConflictView } from "./api";
+import { DARK_QUERY, readScheme, watchScheme } from "./scheme";
+import type { Scheme } from "./scheme";
 import { BoardSync } from "./sync";
 import type { SyncHost } from "./sync";
 import { choiceLabels, conflictSentence } from "./conflictText";
 import type { ShownConflict } from "./conflictText";
 
 const SYNC_DELAY_MS = 150;
-const DARK_QUERY = "(prefers-color-scheme: dark)";
 const IMAGE_NOTE_MS = 3000;
 const UI_OPTIONS = { tools: { image: false } };
 
@@ -22,14 +24,9 @@ export type BoardHandle = {
 
 type Props = { api: BoardApi; onReady?: (handle: BoardHandle) => void };
 
-function useSystemTheme(): "light" | "dark" {
-  const [theme, setTheme] = useState<"light" | "dark">(() => (matchMedia(DARK_QUERY).matches ? "dark" : "light"));
-  useEffect(() => {
-    const query = matchMedia(DARK_QUERY);
-    const listen = () => setTheme(query.matches ? "dark" : "light");
-    query.addEventListener("change", listen);
-    return () => query.removeEventListener("change", listen);
-  }, []);
+function useBoardTheme(): Scheme {
+  const [theme, setTheme] = useState<Scheme>(() => readScheme(document.documentElement, matchMedia(DARK_QUERY).matches));
+  useEffect(() => watchScheme(document.documentElement, setTheme), []);
   return theme;
 }
 
@@ -37,9 +34,10 @@ export function BoardPage({ api, onReady }: Props) {
   const [excalidraw, setExcalidraw] = useState<ExcalidrawImperativeAPI | null>(null);
   const [conflicts, setConflicts] = useState<ShownConflict[]>([]);
   const [saved, setSaved] = useState(true);
+  const [gone, setGone] = useState(false);
   const syncRef = useRef<BoardSync | null>(null);
   const scheduleRef = useRef<(() => void) | null>(null);
-  const theme = useSystemTheme();
+  const theme = useBoardTheme();
   const [imageRefused, setImageRefused] = useState(false);
   useRefusedImages(setImageRefused);
 
@@ -59,6 +57,7 @@ export function BoardPage({ api, onReady }: Props) {
       applyScene: (elements) => editor.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER }),
       showConflicts: (list, ownIds) => setConflicts(list.map((conflict) => shown(conflict, ownIds))),
       showSaveState: setSaved,
+      showGone: () => setGone(true),
     };
 
     async function start() {
@@ -82,7 +81,13 @@ export function BoardPage({ api, onReady }: Props) {
       });
     }
 
-    start().catch((error: unknown) => console.error("board did not load", error));
+    start().catch((error: unknown) => {
+      if (error instanceof BoardGoneError) {
+        setGone(true);
+        return;
+      }
+      console.error("board did not load", error);
+    });
     return () => {
       disposed = true;
       clearTimeout(changeTimer);
@@ -107,6 +112,7 @@ export function BoardPage({ api, onReady }: Props) {
         onChange={() => scheduleRef.current?.()}
         theme={theme}
         UIOptions={UI_OPTIONS}
+        viewModeEnabled={gone}
       />
       <div className="board-notices">
         {conflicts.map((conflict) => (
@@ -122,7 +128,8 @@ export function BoardPage({ api, onReady }: Props) {
         ))}
       </div>
       {imageRefused ? <p className="board-status">Images are not supported yet.</p> : null}
-      {saved ? null : <p className="board-status board-status-retry">Not saved, retrying</p>}
+      {gone ? <p className="board-status" role="status">This drawing was deleted.</p> : null}
+      {saved || gone ? null : <p className="board-status board-status-retry">Not saved, retrying</p>}
     </div>
   );
 }
@@ -181,8 +188,15 @@ function openEvents(api: BoardApi, sync: BoardSync): EventSource {
     connectedBefore = true;
   };
   source.onmessage = (event: MessageEvent<string>) => {
-    const message = JSON.parse(event.data) as { rev: number };
-    sync.announce(message.rev);
+    const message = JSON.parse(event.data) as { rev?: number; gone?: boolean };
+    if (message.gone === true) {
+      source.close();
+      sync.markGone();
+      return;
+    }
+    if (typeof message.rev === "number") {
+      sync.announce(message.rev);
+    }
   };
   return source;
 }

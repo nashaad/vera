@@ -16,8 +16,35 @@ export interface PageHost {
     readonly centerPage?: string;
 }
 
+function withoutFragment(path: string): string {
+    const hash = path.indexOf("#");
+    return hash < 0 ? path : path.slice(0, hash);
+}
+
+function fragmentOf(path: string): string {
+    const hash = path.indexOf("#");
+    return hash < 0 ? "" : path.slice(hash + 1);
+}
+
+// The query with its parameters sorted, so their order does not matter. Repeated keys keep their value order.
+function queryOf(path: string): string {
+    const address = withoutFragment(path);
+    const mark = address.indexOf("?");
+    const params = new URLSearchParams(mark < 0 ? "" : address.slice(mark + 1));
+    params.sort();
+    return params.toString();
+}
+
+// The same page address: same frame, same query in any order, same fragment.
+function sameQuery(shown: string, requested: string): boolean {
+    return pageFramePath(withoutFragment(shown)) === pageFramePath(withoutFragment(requested))
+        && queryOf(shown) === queryOf(requested)
+        && fragmentOf(shown) === fragmentOf(requested);
+}
+
+// A request for the bare page path also matches that page shown with a query.
 function matchesPagePath(shown: string, path: string): boolean {
-    return shown === path || (path === pageFramePath(path) && pageFramePath(shown) === path);
+    return sameQuery(shown, path) || (path === pageFramePath(path) && pageFramePath(shown) === path);
 }
 
 function itemPath(tab: ResolvedTab): string | undefined {
@@ -29,16 +56,16 @@ function itemPath(tab: ResolvedTab): string | undefined {
 }
 
 function sameItemPath(shown: string, requested: string): boolean {
-    if (pageFramePath(shown) !== pageFramePath(requested) || !shown.includes("?") || !requested.includes("?")) return false;
-    const left = new URLSearchParams(shown.slice(shown.indexOf("?") + 1));
-    const right = new URLSearchParams(requested.slice(requested.indexOf("?") + 1));
-    left.sort();
-    right.sort();
-    return left.toString() === right.toString();
+    return shown.includes("?") && requested.includes("?") && sameQuery(shown, requested);
 }
 
 function shownPath(tab: ResolvedTab): string | undefined {
     return pageTabs.get(tab.id) ?? pagePathOfKind(tab.container.id);
+}
+
+// Once a page moves inside its tab, the address it opened with no longer counts: a tab opened by ?new=1 shows a saved drawing.
+function currentPath(tab: ResolvedTab): string | undefined {
+    return pageTabs.place(tab.id) ?? shownPath(tab);
 }
 
 function matchingTab(host: PageHost, path: string): ResolvedTab | undefined {
@@ -48,7 +75,7 @@ function matchingTab(host: PageHost, path: string): ResolvedTab | undefined {
             const shown = itemPath(tab);
             return shown !== undefined && sameItemPath(shown, path);
         }
-        const shown = shownPath(tab);
+        const shown = currentPath(tab);
         return shown !== undefined && matchesPagePath(shown, path);
     });
 }
@@ -80,7 +107,7 @@ function centerTab(host: PageHost, path: string): string | undefined {
     const center = host.centerPage;
     const tab = host.layout.panes.center.activeTab;
     if (center === undefined || tab === undefined || tab.item !== undefined) return undefined;
-    const shown = pageTabs.get(tab.id) ?? center;
+    const shown = pageTabs.place(tab.id) ?? center;
     if (tab.container.id !== GENERIC_PAGE_KIND && tab.container.id !== pageKindId(pageFramePath(shown))) return undefined;
     return matchesPagePath(shown, path) ? tab.id : undefined;
 }
@@ -102,50 +129,63 @@ export function newPageTabId(): string {
 
 export type PageOpen = "opened" | "shown" | "full";
 
+function pageTabsIn(host: PageHost, page: ServedPage, area: ContentAreaId): ResolvedTab[] {
+    return host.layout.panes[area].tabs.filter((tab) => {
+        const shown = shownPath(tab);
+        return tab.item === undefined && shown !== undefined && pageFramePath(shown) === page.path;
+    });
+}
+
+// Focuses the tab that already shows the path, in either pane.
+function focusShownTab(host: PageHost, path: string, reload = false): string | undefined {
+    const id = centerTab(host, path) ?? matchingTab(host, path)?.id;
+    if (id === undefined) return undefined;
+    if (reload) {
+        pageTabs.show(id, path);
+        pageTabs.reload(id);
+    }
+    host.dispatch({ type: "activateTab", tab: id });
+    return id;
+}
+
+// A page never has tabs in both panes: a request that would open it in the other pane goes to its tab there.
+function openNewPageTab(host: PageHost, page: ServedPage, kind: string, path: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId): { readonly status: PageOpen; readonly tab?: string } {
+    const area = openArea(host, page, kind, preferredArea, forceArea);
+    if (area === undefined) return { status: "full" };
+    const otherArea = area === "center" ? "rightPane" : "center";
+    const [elsewhere] = pageTabsIn(host, page, otherArea);
+    if (elsewhere !== undefined) {
+        pageTabs.show(elsewhere.id, path);
+        host.dispatch({ type: "activateTab", tab: elsewhere.id });
+        return { status: "shown", tab: elsewhere.id };
+    }
+    const id = newPageTabId();
+    pageTabs.show(id, path);
+    host.dispatch({ type: "openTab", container: kind, tab: id, area, ...(kind === GENERIC_PAGE_KIND ? { pagePath: page.path } : {}) });
+    return { status: "opened", tab: id };
+}
+
 // Shows a path in its existing tab or opens a tab when there is room.
 function openPageTabTarget(host: PageHost, page: ServedPage, path: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId): { readonly status: PageOpen; readonly tab?: string } {
-    const center = centerTab(host, path);
-    if (center !== undefined) {
-        host.dispatch({ type: "activateTab", tab: center });
-        return { status: "shown", tab: center };
+    const shown = focusShownTab(host, path) ?? singleTab(host, page, path);
+    if (shown !== undefined) {
+        host.dispatch({ type: "activateTab", tab: shown });
+        return { status: "shown", tab: shown };
     }
-    const same = matchingTab(host, path);
-    if (same !== undefined) {
-        host.dispatch({ type: "activateTab", tab: same.id });
-        return { status: "shown", tab: same.id };
-    }
-    const only = singleTab(host, page, path);
-    if (only !== undefined) {
-        host.dispatch({ type: "activateTab", tab: only });
-        return { status: "shown", tab: only };
-    }
-    const kind = pageKindId(page.path);
-    const area = openArea(host, page, kind, preferredArea, forceArea);
-    if (area !== undefined) {
-        const id = newPageTabId();
-        pageTabs.show(id, path);
-        host.dispatch({ type: "openTab", container: kind, tab: id, area });
-        return { status: "opened", tab: id };
-    }
-    return { status: "full" };
+    return openNewPageTab(host, page, pageKindId(page.path), path, preferredArea, forceArea);
 }
 
 export function openPageTab(host: PageHost, page: ServedPage, path: string, _preserveTabs = false, area?: ContentAreaId): PageOpen {
     return openPageTabTarget(host, page, path, area).status;
 }
 
+// Focuses the page's open tab, or opens it in exactly the given area.
+export function openPageTabIn(host: PageHost, page: ServedPage, path: string, area: ContentAreaId): PageOpen {
+    return openPageTabTarget(host, page, path, undefined, area).status;
+}
+
 export function openListedPage(host: PageHost, page: ServedPage, path: string, callerTab?: string, preferredArea?: ContentAreaId): boolean {
-    const center = centerTab(host, path);
-    if (center !== undefined) {
-        host.dispatch({ type: "activateTab", tab: center });
-        return true;
-    }
-    const same = matchingTab(host, path);
-    if (same !== undefined) {
-        host.dispatch({ type: "activateTab", tab: same.id });
-        return true;
-    }
-    if (singleTab(host, page, path) !== undefined) return true;
+    if (focusShownTab(host, path) !== undefined || singleTab(host, page, path) !== undefined) return true;
     const tabs = [...host.layout.panes.center.tabs, ...host.layout.panes.rightPane.tabs];
     const reusable = tabs.find((tab) => {
         const shown = shownPath(tab);
@@ -156,34 +196,12 @@ export function openListedPage(host: PageHost, page: ServedPage, path: string, c
         host.dispatch({ type: "activateTab", tab: reusable.id });
         return true;
     }
-    const kind = pageTabKind(host.layout, page);
-    const area = openArea(host, page, kind, preferredArea);
-    if (area === undefined) return false;
-    const id = newPageTabId();
-    pageTabs.show(id, path);
-    host.dispatch({ type: "openTab", container: kind, tab: id, area, ...(kind === GENERIC_PAGE_KIND ? { pagePath: page.path } : {}) });
-    return true;
+    return openNewPageTab(host, page, pageTabKind(host.layout, page), path, preferredArea).status !== "full";
 }
 
 export function openPageServerPath(host: PageHost, page: ServedPage, path: string, preferredArea?: ContentAreaId, forceArea?: ContentAreaId, reload = false): string | undefined {
-    const center = centerTab(host, path);
-    if (center !== undefined) {
-        if (reload) {
-            pageTabs.show(center, path);
-            pageTabs.reload(center);
-        }
-        host.dispatch({ type: "activateTab", tab: center });
-        return center;
-    }
-    const same = matchingTab(host, path);
-    if (same !== undefined) {
-        if (reload) {
-            pageTabs.show(same.id, path);
-            pageTabs.reload(same.id);
-        }
-        host.dispatch({ type: "activateTab", tab: same.id });
-        return same.id;
-    }
+    const shown = focusShownTab(host, path, reload);
+    if (shown !== undefined) return shown;
     const only = singleTab(host, page, path);
     if (only !== undefined) {
         if (reload) pageTabs.reload(only);
@@ -191,8 +209,8 @@ export function openPageServerPath(host: PageHost, page: ServedPage, path: strin
     }
     if (reload) {
         const reusable = [...host.layout.panes.center.tabs, ...host.layout.panes.rightPane.tabs].find((tab) => {
-            const shown = shownPath(tab);
-            return tab.item === undefined && shown !== undefined && pageFramePath(shown) === page.path;
+            const current = shownPath(tab);
+            return tab.item === undefined && current !== undefined && pageFramePath(current) === page.path;
         });
         if (reusable !== undefined) {
             pageTabs.show(reusable.id, path);
@@ -201,20 +219,9 @@ export function openPageServerPath(host: PageHost, page: ServedPage, path: strin
             return reusable.id;
         }
     }
-    if (pageTabKind(host.layout, page) !== GENERIC_PAGE_KIND) {
-        const result = openPageTabTarget(host, page, path, preferredArea, forceArea);
-        if (result.status === "full") showToast(pageTabsFull(page.label), "danger");
-        return result.tab;
-    }
-    const area = openArea(host, page, GENERIC_PAGE_KIND, preferredArea, forceArea);
-    if (area !== undefined) {
-        const id = newPageTabId();
-        pageTabs.show(id, path);
-        host.dispatch({ type: "openTab", container: GENERIC_PAGE_KIND, tab: id, area, pagePath: page.path });
-        return id;
-    }
-    showToast(pageTabsFull(page.label), "danger");
-    return undefined;
+    const opened = openNewPageTab(host, page, pageTabKind(host.layout, page), path, preferredArea, forceArea);
+    if (opened.status === "full") showToast(pageTabsFull(page.label), "danger");
+    return opened.tab;
 }
 
 // The page's tab in either pane, whatever it shows inside the page.

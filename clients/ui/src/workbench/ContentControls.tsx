@@ -7,7 +7,7 @@ import { CORE_CONTAINERS } from "../registry/core.ts";
 import { useWorkbench } from "./context.tsx";
 import { moveToSide } from "./content-moves.ts";
 import { useDrag } from "./drag.tsx";
-import { isMovableContent } from "./state.ts";
+import { isMovableContent, libraryShown } from "./state.ts";
 import { useTabTitle } from "./tab-context.tsx";
 
 export function ContentMoveCommands() {
@@ -60,6 +60,8 @@ export function CenterContentTitle({ title }: { readonly title: string }) {
     const fallback = center?.route === undefined && center?.container !== CORE_CONTAINERS.chat && !isPage
         ? layout.panes.center.activeTab?.container.title ?? title : title;
     const movable = center !== undefined && isMovableContent(center.container);
+    // The Library covers the center tab and shows its own heading, so the tab's title would name what is hidden.
+    if (libraryShown(workbench)) return <span className="titlebar-title" />;
     return (
         <span className="titlebar-title"
             {...(movable && center !== undefined ? {

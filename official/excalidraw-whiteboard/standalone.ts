@@ -35,9 +35,9 @@ function authorFromRequest(request: Request): string | undefined {
 }
 
 async function firstBoardId(service: BoardService): Promise<string> {
-  const boards = await service.list();
-  if (boards.length > 0) {
-    return boards[0].id;
+  const list = await service.list(1);
+  if (list.boards.length > 0) {
+    return list.boards[0].id;
   }
   return service.create(DEFAULT_BOARD_TITLE, DEFAULT_AUTHOR);
 }

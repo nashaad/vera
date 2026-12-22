@@ -29,9 +29,16 @@ export const pageTabs = {
     revision: (): number => revision,
     get: (tab: string): string | undefined => entries.get(tab),
     show: (tab: string, path: string): void => {
-        const moved = places.delete(tab);
-        if (entries.get(tab) !== path) set(new Map(entries).set(tab, path));
-        else if (moved) notify();
+        const place = places.get(tab);
+        places.delete(tab);
+        if (entries.get(tab) !== path) {
+            set(new Map(entries).set(tab, path));
+            return;
+        }
+        if (place === undefined) return;
+        // The frame still shows where the page moved to, so going back to the address it opened with needs a fresh frame.
+        if (place !== path) reloads.set(tab, (reloads.get(tab) ?? 0) + 1);
+        notify();
     },
     // A page can change its own view without moving the tab, so opening its exact address again asks for a fresh frame.
     reload: (tab: string): void => {

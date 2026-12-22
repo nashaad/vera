@@ -1,15 +1,8 @@
+import { HttpError } from "../board-params";
+
 export const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const MAX_KEY_LENGTH = 200;
 const OP_NAMES = new Set(["add", "change", "remove"]);
-
-export class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 export type Body = Record<string, unknown>;
 

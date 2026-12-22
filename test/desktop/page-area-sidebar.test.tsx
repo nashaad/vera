@@ -13,10 +13,12 @@ import type { ServedPagesAnswer } from "../../clients/ui/src/protocol/bridge.ts"
 import { CORE_CONTAINERS } from "../../clients/ui/src/registry/core.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { WorkbenchContext } from "../../clients/ui/src/workbench/context.tsx";
+import { PaneTiles } from "../../clients/ui/src/workbench/PaneTiles.tsx";
 import { SidebarNav } from "../../clients/ui/src/workbench/SidebarNav.tsx";
 
 const pageServer: ServedPagesAnswer = { ok: true, url: "http://127.0.0.1:8372/", pages: [
     { extensionId: "vera.crow", pageId: "board", label: "Board", path: "/x/vera.crow/board", pane: true, preferredArea: "rightPane" },
+    { extensionId: "vera.artifacts", pageId: "artifacts", label: "Artifacts", path: "/x/vera.artifacts/artifacts", pane: true, place: "library" },
 ] };
 const kinds = pageKinds(pageServer.pages);
 const unavailable = new Set<string>();
@@ -33,6 +35,7 @@ function Shell({ capture }: { readonly capture: (controller: LayoutController) =
             <PageLinksProvider pageServer={pageServer}>
                 <ViewEnvContext.Provider value={{ connection: { phase: "starting" } } as ViewEnvironment}>
                     <SidebarNav />
+                    <PaneTiles />
                 </ViewEnvContext.Provider>
             </PageLinksProvider>
         </WorkbenchContext.Provider>
@@ -68,6 +71,14 @@ test("@core a sidebar page follows placement preferences, reuses tabs, and takes
         await act(async () => { root!.render(<Shell capture={(next) => { controller = next; }} />); });
         const row = container.querySelector('[data-extension-page="/x/vera.crow/board"]') as HTMLButtonElement;
         expect(row).not.toBeNull();
+        expect(container.querySelector('[data-extension-page="/x/vera.artifacts/artifacts"]')).toBeNull();
+        expect(container.querySelector('[data-page="library"]')).not.toBeNull();
+        const tile = container.querySelector('[data-pane-tile="page:/x/vera.crow/board"]') as HTMLButtonElement;
+        expect(tile).not.toBeNull();
+        await act(async () => { tile.click(); });
+        await act(async () => { tile.click(); });
+        expect(controller.workbench.layout.panes.rightPane.tabs).toHaveLength(1);
+        await act(async () => { controller.dispatch({ type: "closeTab", tab: controller.workbench.layout.panes.rightPane.active! }); });
         await act(async () => { row.click(); });
         const first = controller.workbench.layout.panes.rightPane.active!;
         expect(controller.workbench.layout.panes.rightPane.tabs.map((tab) => tab.id)).toEqual([first]);
@@ -82,6 +93,12 @@ test("@core a sidebar page follows placement preferences, reuses tabs, and takes
         expect(second).not.toBe(first);
         expect(controller.workbench.layout.panes.center.tabs.some((tab) => tab.id === second)).toBe(true);
         await act(async () => { controller.dispatch({ type: "closeTab", tab: second }); });
+        // A tile opens the page in the pane it was clicked in, even when the page was last kept elsewhere.
+        await act(async () => { tile.click(); });
+        const forced = controller.workbench.layout.panes.rightPane;
+        expect(forced.tabs.map((tab) => tab.container)).toEqual(["page:/x/vera.crow/board"]);
+        await act(async () => { controller.dispatch({ type: "closeTab", tab: forced.active! }); });
+        expect(controller.workbench.layout.pageAreas["/x/vera.crow/board"]).toBe("center");
         await act(async () => {
             while (controller.getWorkbench().layout.panes.center.tabs.length < MAX_TABS) {
                 controller.dispatch({ type: "openTab", container: CORE_CONTAINERS.files, area: "center" });
@@ -102,4 +119,14 @@ test("@core a sidebar page follows placement preferences, reuses tabs, and takes
             else Reflect.deleteProperty(globalThis, key);
         }
     }
+});
+
+test("@core library pages leave the sidebar list and the Library entry shows only when one exists", async () => {
+    const { libraryPages } = await import("../../clients/ui/src/pagepane/library.ts");
+    const pages = [
+        { extensionId: "vera.crow", pageId: "board", label: "Board", path: "/x/vera.crow/board", pane: true as const },
+        { extensionId: "vera.artifacts", pageId: "artifacts", label: "Artifacts", path: "/x/vera.artifacts/artifacts", pane: true as const, place: "library" as const },
+    ];
+    expect(libraryPages(pages).map((page) => page.label)).toEqual(["Artifacts"]);
+    expect(libraryPages([pages[0]!])).toEqual([]);
 });

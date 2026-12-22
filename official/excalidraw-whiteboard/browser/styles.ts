@@ -21,12 +21,10 @@ const LAYOUT_CSS = `
   position: absolute; left: 12px; bottom: 12px; margin: 0; z-index: 10;
   font: 13px system-ui, sans-serif; color: #6b6b6b;
 }
-@media (prefers-color-scheme: dark) {
-  body { background: #121212; }
-  .board-notice { background: #232323; color: #e6e6e6; border-color: #3d3d3d; }
-  .board-notice button { background: #2e2e2e; color: #e6e6e6; border-color: #5a5a5a; }
-  .board-status { color: #9a9a9a; }
-}
+[data-board-scheme="dark"] body { background: #121212; }
+[data-board-scheme="dark"] .board-notice { background: #232323; color: #e6e6e6; border-color: #3d3d3d; }
+[data-board-scheme="dark"] .board-notice button { background: #2e2e2e; color: #e6e6e6; border-color: #5a5a5a; }
+[data-board-scheme="dark"] .board-status { color: #9a9a9a; }
 `;
 
 export const BOARD_CSS = `${excalidrawCss}\n${LAYOUT_CSS}`;

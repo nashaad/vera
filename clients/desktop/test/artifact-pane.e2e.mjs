@@ -1,6 +1,6 @@
 // Artifact pane test for the desktop shell. Run with: node clients/desktop/test/artifact-pane.e2e.mjs
 // Needs the built page files: bun run pack:web.
-// The Artifacts page has a sidebar entry that opens it in the main area. An artifact written in the shown
+// The Artifacts page has a Library card that opens it in the right pane. An artifact written in the shown
 // session adds the page's tab to the right pane without switching tabs or opening a hidden pane, marks the
 // tab (and the pane's toggle while the pane is hidden) until it is viewed, and draws a card under the tool run
 // that opens the artifact in that tab.
@@ -74,7 +74,9 @@ const frame = () => page.locator(FRAME);
 const inFrame = () => page.frameLocator(FRAME);
 // The pane's own header has a second toggle while the pane is open; the title bar's is the one that stays.
 const toggle = () => page.getByRole("banner").locator('[data-header-toggle="rightPane"]');
-const entry = () => page.locator(`[data-extension-page="${PATH}"]`);
+// The Artifacts sub-tab holds a button that opens the page itself.
+const entry = () => page.locator(`[data-library-open-page="${PATH}"]`);
+const showArtifactsTab = () => page.locator('[data-library-tab="vera.artifacts/artifacts"]').click();
 
 function check(condition, message) {
     if (!condition) throw new Error(message);
@@ -117,28 +119,34 @@ try {
     await page.waitForSelector(".app[data-sessions=\"0\"]", { timeout: 45_000 });
     await trial.waitForHost();
 
-    // The page has its own entry in the sidebar, which opens it full size without a query.
+    // The page is a card on the Library page, which opens it full size without a query.
+    await page.locator('button[data-page="library"]').click();
+    await page.locator('[data-library-tab="vera.artifacts/artifacts"]').waitFor({ timeout: 30_000 });
+    await showArtifactsTab();
     await entry().waitFor({ timeout: 30_000 });
-    check((await entry().innerText()).trim() === "Artifacts", "The sidebar entry is not labelled Artifacts.");
+    check(await page.locator('button[data-page="library"]').getAttribute("data-active") === "true", "The Library row is not marked as the page shown.");
+    check((await entry().innerText()).trim() === "Open Artifacts", "The Library button is not labelled Open Artifacts.");
     await entry().click();
-    await page.locator('.live-content-layer [data-placement="center"] iframe.browser-frame').waitFor({ timeout: 15_000 });
-    const mainSrc = await page.locator('.live-content-layer [data-placement="center"] iframe.browser-frame').getAttribute("src");
-    check(mainSrc !== null && mainSrc.endsWith(PATH) && !mainSrc.includes("?"), `The main area frame loads ${mainSrc}.`);
-    check(await entry().getAttribute("data-active") === "true", "The entry is not marked as the page shown.");
-    await page.frameLocator('.live-content-layer [data-placement="center"] iframe.browser-frame').getByText("No artifacts yet").waitFor({ timeout: 30_000 });
-    const mainFrame = page.locator('.live-content-layer [data-placement="center"] iframe.browser-frame');
+    await page.locator('.live-content-layer [data-placement="rightPane"] iframe.browser-frame').waitFor({ timeout: 15_000 });
+    const mainSrc = await page.locator('.live-content-layer [data-placement="rightPane"] iframe.browser-frame').getAttribute("src");
+    check(mainSrc !== null && mainSrc.endsWith(PATH) && !mainSrc.includes("?"), `The right pane frame loads ${mainSrc}.`);
+    await page.frameLocator('.live-content-layer [data-placement="rightPane"] iframe.browser-frame').getByText("No artifacts yet").waitFor({ timeout: 30_000 });
+    const mainFrame = page.locator('.live-content-layer [data-placement="rightPane"] iframe.browser-frame');
     await mainFrame.evaluate((element) => { element.dataset.reloadProof = "before"; });
-    await page.locator('.live-content-layer [data-placement="center"] button[data-page-reload]').focus();
+    await page.locator('.live-content-layer [data-placement="rightPane"] button[data-page-reload]').focus();
     await press(app, "R", [MODIFIER]);
     await until("main page shortcut reload", async () => await mainFrame.getAttribute("data-reload-proof") === null);
-    check(await page.locator('[data-switcher="rightPane"] [data-tab]').count() === 0, "Opening the page from the sidebar opened a pane tab.");
+    check(await page.locator(`[data-switcher="rightPane"] [data-tab][data-container="${KIND}"]`).count() === 1, "Opening the page from Library did not open one pane tab.");
+    await page.locator('[data-switcher="rightPane"] [data-close]').first().click();
+    check(await page.locator('[data-switcher="rightPane"] [data-tab]').count() === 0, "Closing the Artifacts tab left a pane tab.");
     await page.locator('[data-page="home"]').click();
 
     // The page has its own entry in the pane's launcher and its own tile, before any artifact exists.
-    await press(app, "B", [MODIFIER, "alt"]);
+    // Closing the last tab left the pane open on its tiles.
+    if (await page.locator(`[data-pane-tile="${KIND}"]`).count() === 0) await press(app, "B", [MODIFIER, "alt"]);
     await page.locator(`[data-pane-tile="${KIND}"]`).waitFor({ timeout: 30_000 });
     check((await page.locator(`[data-pane-tile="${KIND}"]`).innerText()).trim().includes("Artifacts"), "The Artifacts tile is not labelled Artifacts.");
-    await page.locator("[data-pane-launcher]").click();
+    await page.getByRole("region", { name: "Right Pane" }).locator("[data-pane-launcher]").click();
     const option = page.locator(`[data-pane-option="${KIND}"] .pane-launcher-title`);
     await option.waitFor({ timeout: 5_000 });
     check((await option.innerText()).trim() === "Artifacts", "The launcher entry is not labelled Artifacts.");
@@ -210,9 +218,13 @@ try {
     check(await tabs().count() === 2, "A link added another Artifacts tab.");
     check(await page.locator(`${strip} [data-tab][data-container="core.browser"]`).count() === 1, "A link opened a second Browser tab.");
 
-    // The sidebar entry now lists what was written, grouped under the session.
+    // The Library card now lists what was written, grouped under the session.
+    // A card focuses an open Artifacts tab, so the tabs close first and the card opens the bare listing.
+    while (await tabs().count() > 0) await page.locator(`${strip} .switcher-pill:has([data-tab][data-container="${KIND}"]) [data-close]`).first().click();
+    await page.locator('button[data-page="library"]').click();
+    await showArtifactsTab();
     await entry().click();
-    const listing = page.frameLocator('.live-content-layer [data-placement="center"] iframe.browser-frame');
+    const listing = page.frameLocator('.live-content-layer [data-placement="rightPane"] iframe.browser-frame:visible');
     await listing.getByText("moat").first().waitFor({ timeout: 30_000 });
     check(await listing.locator(".artifacts-group").count() === 1, "The listing is not one group for the one session.");
     check(await listing.locator(".artifacts-row").count() === 3, "The listing does not hold the three artifacts.");

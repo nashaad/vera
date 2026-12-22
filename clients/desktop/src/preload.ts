@@ -41,6 +41,10 @@ import type {
     ProviderListResult,
     ProviderResult,
     ProviderSave,
+    LibraryItemActionRequest,
+    LibraryItemActionResult,
+    LibraryItemsRequest,
+    LibraryItemsResult,
     SessionSearchRequest,
     SessionSearchResult,
     SessionPane,
@@ -317,6 +321,12 @@ const bridge: DesktopBridge = {
     verifySearchProvider: async (id: string) =>
         (await ipcRenderer.invoke(CHANNELS.searchProviderVerify, id)) as SearchProviderVerifyResult,
     readServedPages: async () => (await ipcRenderer.invoke(CHANNELS.servedPages)) as ServedPagesResult,
+    readLibraryItems: async (request: LibraryItemsRequest) =>
+        (await ipcRenderer.invoke(CHANNELS.libraryItems, request)) as LibraryItemsResult,
+    readLibraryPreview: async (previewPath: string) =>
+        (await ipcRenderer.invoke(CHANNELS.libraryPreview, previewPath)) as string | undefined,
+    libraryItemAction: async (request: LibraryItemActionRequest) =>
+        (await ipcRenderer.invoke(CHANNELS.libraryItemAction, request)) as LibraryItemActionResult,
     verifyPageServerFrame: async (name: string, pagePath: string) => {
         if (typeof name !== "string" || typeof pagePath !== "string") return undefined;
         const value: unknown = await ipcRenderer.invoke(CHANNELS.pageServerFrameVerify, name, pagePath);

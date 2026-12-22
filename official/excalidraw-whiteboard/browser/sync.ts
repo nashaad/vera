@@ -1,6 +1,7 @@
 import type { BoardElement } from "../core/types";
 import { BoardSession, sceneChanged } from "../core/session";
 import type { Batch } from "../core/session";
+import { BoardGoneError } from "./api";
 import type { BoardApi, ChangesAnswer, ConflictView } from "./api";
 
 const RETRY_MS = 2000;
@@ -12,6 +13,7 @@ export type SyncHost = {
   applyScene(elements: BoardElement[]): void;
   showConflicts(conflicts: ConflictView[], ownIds: ReadonlySet<number>): void;
   showSaveState(saved: boolean): void;
+  showGone(): void;
 };
 
 export class BoardSync {
@@ -19,6 +21,7 @@ export class BoardSync {
   private again = false;
   private current: Promise<void> = Promise.resolve();
   private pendingPull = false;
+  private stopped = false;
   private unanswered: Batch[] = [];
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly seenConflictIds = new Set<number>();
@@ -37,6 +40,9 @@ export class BoardSync {
   }
 
   request(): void {
+    if (this.stopped) {
+      return;
+    }
     if (this.running) {
       this.again = true;
       return;
@@ -46,6 +52,13 @@ export class BoardSync {
 
   done(): Promise<void> {
     return this.current;
+  }
+
+  // The drawing is gone for good: nothing more is sent or pulled, and the page is told.
+  markGone(): void {
+    this.stopped = true;
+    clearTimeout(this.retryTimer);
+    this.host.showGone();
   }
 
   announce(rev: number): void {
@@ -78,7 +91,11 @@ export class BoardSync {
         await this.pull();
       }
       this.host.showSaveState(true);
-    } catch {
+    } catch (error) {
+      if (error instanceof BoardGoneError) {
+        this.markGone();
+        return;
+      }
       this.host.showSaveState(false);
       this.scheduleRetry();
     }

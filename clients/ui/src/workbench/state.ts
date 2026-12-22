@@ -299,6 +299,24 @@ function syncCenter(state: WorkbenchState, layout: LayoutState, registry: Regist
     return { ...state, layout, router };
 }
 
+// The Library is a route shown over the center. It is never a tab: no tab holds, matches or is replaced by it.
+export function libraryShown(state: WorkbenchState): boolean {
+    return currentRoute(state.router).kind === "library";
+}
+
+// The center's new-tab button is hidden while the Library covers the center.
+export function newTabButtonShown(state: WorkbenchState, area: ContentAreaId): boolean {
+    return !(area === "center" && libraryShown(state));
+}
+
+// Picking a center tab, even the one already active, takes the center back from the Library.
+function leaveLibrary(state: WorkbenchState, registry: RegistrySnapshot, entries: SessionTabEntries): WorkbenchState {
+    const active = activeTab(state.layout, "center");
+    const route = active === undefined ? INITIAL_ROUTER.history[0] : tabRoute(active, registry, entries);
+    if (route === undefined) return state;
+    return { ...state, router: reduceRouter(state.router, { type: "navigate", route }) };
+}
+
 // A page in the center tab moved somewhere inside itself; replace updates the current entry instead.
 function visitPage(state: WorkbenchState, action: PageVisit): WorkbenchState {
     if (state.layout.panes.center.active !== action.tab || !isPageServerPath(action.path)) return state;
@@ -332,11 +350,15 @@ function reduceWorkbenchChange(
         const focusTab = action.action.type === "activateTab" || action.action.type === "openWithRoom" ? action.action.tab : undefined;
         if (layout === state.layout) {
             if (focusTab === undefined) return state;
+            if (libraryShown(state) && state.layout.panes.center.active === focusTab) {
+                return { ...leaveLibrary(state, registry, entries), focus: { tab: focusTab } };
+            }
             const visible = resolveLayout(layout, registry).panes;
             if (!CONTENT_AREAS.some((area) => visible[area].activeTab?.id === focusTab)) return state;
             return { ...state, focus: { tab: focusTab } };
         }
-        const next = syncCenter(state, layout, registry, entries);
+        // Closing a tab does not take the center back from the Library.
+        const next = action.action.type === "closeTab" && libraryShown(state) ? { ...state, layout } : syncCenter(state, layout, registry, entries);
         if (focusTab !== undefined) return { ...next, focus: { tab: focusTab } };
         if (action.action.type === "restoreTab") return { ...next, focus: { tab: action.action.tab.id, ...(action.action.tab.item === undefined ? {} : { item: true as const }) } };
         if (action.action.type === "cycleTab" && layout.recentTabs[0] !== undefined) return { ...next, focus: { tab: layout.recentTabs[0] } };
@@ -346,6 +368,7 @@ function reduceWorkbenchChange(
     if (action.type === "arcVisit") return reduceArcVisit(state, action, registry, entries);
     if (action.type === "router") {
         let router = reduceRouter(state.router, action.action);
+        if (currentRoute(router).kind === "library") return router === state.router ? state : { ...state, router };
         if (action.action.type === "back" || action.action.type === "forward") {
             while (router !== state.router && matchingTab(state.layout, currentRoute(router), registry, entries)?.area === "rightPane") {
                 const next = reduceRouter(router, action.action);

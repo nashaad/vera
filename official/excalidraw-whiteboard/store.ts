@@ -6,6 +6,7 @@ import { applyPatch } from "./core/patch";
 import { mergeBoards, sameValue, settleAndVersion } from "./core/merge";
 import { sortByIndex } from "./core/arrows";
 import { markDeleted, setTextContent } from "./core/create";
+import { drawPreview, emptyPreview } from "./preview";
 
 export const REVISION_LIMIT = 500;
 export const SAVE_KEY_LIMIT = 500;
@@ -17,6 +18,13 @@ CREATE TABLE IF NOT EXISTS boards (
   created_by TEXT NOT NULL,
   rev INTEGER NOT NULL,
   elements TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS board_cards (
+  board_id TEXT PRIMARY KEY REFERENCES boards(id) ON DELETE CASCADE,
+  updated_at INTEGER NOT NULL,
+  starred INTEGER NOT NULL DEFAULT 0,
+  blank INTEGER NOT NULL DEFAULT 0,
+  preview TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS revisions (
   board_id TEXT NOT NULL,
@@ -48,6 +56,19 @@ CREATE TABLE IF NOT EXISTS save_keys (
 );
 `;
 
+// What a Library card shows lives in board_cards, away from boards.elements. A column stored after a
+// large elements value is only reachable by reading through every overflow page of that value.
+const INDEXES = `
+CREATE INDEX IF NOT EXISTS board_cards_recent ON board_cards (updated_at DESC, board_id);
+CREATE INDEX IF NOT EXISTS board_cards_starred_recent ON board_cards (starred, updated_at DESC, board_id);
+CREATE INDEX IF NOT EXISTS conflicts_board ON conflicts (board_id, resolved);
+`;
+
+const CARD_JOIN = " FROM board_cards JOIN boards ON boards.id = board_cards.board_id";
+const LIST_COLUMNS = `SELECT board_cards.board_id AS id, boards.title, boards.rev, boards.created_by, board_cards.updated_at, board_cards.starred${CARD_JOIN}`;
+const LIBRARY_COLUMNS = `SELECT board_cards.board_id AS id, boards.title, boards.rev, boards.created_by, board_cards.updated_at, board_cards.starred, board_cards.blank${CARD_JOIN}`;
+const LIST_ORDER = " ORDER BY board_cards.updated_at DESC, board_cards.board_id";
+
 type BoardRow = { id: string; title: string; rev: number; elements: string };
 type RevisionChange = { id: string; before: BoardElement | null; after: BoardElement | null };
 type ConflictRow = {
@@ -63,7 +84,17 @@ type ConflictRow = {
 };
 
 export type Board = { id: string; title: string; rev: number; elements: BoardElement[] };
-export type BoardSummary = { id: string; title: string; rev: number };
+export type BoardSummary = {
+  id: string;
+  title: string;
+  rev: number;
+  created_by: string;
+  updated_at: number;
+  starred: number;
+  blank?: number;
+};
+export const BOARD_LIST_MAX = 200;
+export type BoardList = { boards: BoardSummary[]; total: number };
 export type OpenConflict = {
   id: number;
   elementId: string;
@@ -81,8 +112,12 @@ export type WriteResult = { rev: number; createdIds: string[]; conflicts: OpenCo
 
 export type BoardStore = {
   create(title: string, author: string): string;
-  list(): BoardSummary[];
+  list(limit: number): BoardList;
+  listStarred(limit: number): BoardList;
+  setStarred(id: string, starred: boolean): void;
+  deleteBoard(id: string): void;
   read(id: string): Board;
+  preview(id: string): { svg: string; rev: number };
   readAt(id: string, rev: number): Board;
   patch(id: string, input: PatchInput): WriteResult;
   save(id: string, input: SaveInput): WriteResult;
@@ -96,19 +131,40 @@ export function openBoardStore(path: string): BoardStore {
   const db = new Database(path, { create: true });
   db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;");
   db.exec(SCHEMA);
+  db.transaction(() => migrateBoardCards(db)).immediate();
+  db.exec(INDEXES);
   const runWrite = <T>(work: () => T): T => db.transaction(work).immediate();
 
   return {
     create(title, author) {
       const id = randomUUID();
-      db.query("INSERT INTO boards (id, title, created_by, rev, elements) VALUES (?, ?, ?, 1, '[]')").run(id, title, author);
+      runWrite(() => {
+        db.query("INSERT INTO boards (id, title, created_by, rev, elements) VALUES (?, ?, ?, 1, '[]')").run(id, title, author);
+        db.query("INSERT INTO board_cards (board_id, updated_at, starred, blank, preview) VALUES (?, ?, 0, 1, ?)").run(
+          id,
+          Date.now(),
+          emptyPreview(),
+        );
+      });
       return id;
     },
-    list() {
-      return db.query<BoardSummary, []>("SELECT id, title, rev FROM boards ORDER BY rowid").all();
+    list(limit) {
+      return listSummaries(db, false, limit);
+    },
+    listStarred(limit) {
+      return listSummaries(db, true, limit);
+    },
+    setStarred(id, starred) {
+      runWrite(() => setStarred(db, id, starred));
+    },
+    deleteBoard(id) {
+      runWrite(() => deleteBoard(db, id));
     },
     read(id) {
       return loadBoard(db, id);
+    },
+    preview(id) {
+      return loadPreview(db, id);
     },
     readAt(id, rev) {
       const board = loadBoard(db, id);
@@ -137,6 +193,106 @@ export function openBoardStore(path: string): BoardStore {
       db.close();
     },
   };
+}
+
+// Runs in one write transaction, so two processes opening an old store cannot both migrate it.
+// A corrupt drawing gets the empty card instead of failing the open; the board itself is left untouched.
+const BACKFILL_PAGE = 100;
+type UncardedRow = { id: string; elements: string; stored_updated_at: number; starred: number };
+function migrateBoardCards(db: Database): void {
+  db.exec("DROP INDEX IF EXISTS boards_recent; DROP INDEX IF EXISTS boards_starred_recent;");
+  const columns = new Set(db.query<{ name: string }, []>("PRAGMA table_info(boards)").all().map((column) => column.name));
+  const storedUpdatedAt = columns.has("updated_at") ? "boards.updated_at" : "0";
+  const storedStarred = columns.has("starred") ? "boards.starred" : "0";
+  const page = db.query<UncardedRow, [string, number]>(
+    `SELECT id, elements, ${storedUpdatedAt} AS stored_updated_at, ${storedStarred} AS starred FROM boards
+     WHERE id > ? AND NOT EXISTS (SELECT 1 FROM board_cards WHERE board_cards.board_id = boards.id)
+     ORDER BY id LIMIT ?`,
+  );
+  const newestRevision = db.query<{ created_at: number }, [string]>(
+    "SELECT created_at FROM revisions WHERE board_id = ? ORDER BY rev DESC LIMIT 1",
+  );
+  const insert = db.query("INSERT INTO board_cards (board_id, updated_at, starred, blank, preview) VALUES (?, ?, ?, ?, ?)");
+  let after = "";
+  for (;;) {
+    const rows = page.all(after, BACKFILL_PAGE);
+    if (rows.length === 0) {
+      return;
+    }
+    for (const row of rows) {
+      const updatedAt = row.stored_updated_at > 0 ? row.stored_updated_at : (newestRevision.get(row.id)?.created_at ?? Date.now());
+      const card = cardFromStoredJson(row.elements);
+      insert.run(row.id, updatedAt, row.starred, card.blank, card.preview);
+    }
+    after = rows[rows.length - 1].id;
+  }
+}
+
+function cardFromStoredJson(json: string): Card {
+  try {
+    return drawCard(JSON.parse(json));
+  } catch {
+    return { preview: emptyPreview(), blank: 1 };
+  }
+}
+
+type Card = { preview: string; blank: number };
+
+// A drawing is blank when nothing in it is drawable, which is when drawPreview returns the placeholder.
+function drawCard(elements: readonly BoardElement[]): Card {
+  const preview = drawPreview(elements);
+  return { preview, blank: preview === emptyPreview() ? 1 : 0 };
+}
+
+function starredFilter(starredOnly: boolean): string {
+  return starredOnly ? " WHERE board_cards.starred = 1" : "";
+}
+
+export function boardSummaryQuery(starredOnly: boolean, withBlank = false): string {
+  return `${withBlank ? LIBRARY_COLUMNS : LIST_COLUMNS}${starredFilter(starredOnly)}${LIST_ORDER} LIMIT ?`;
+}
+
+export function boardCountQuery(starredOnly: boolean): string {
+  return `SELECT COUNT(*) AS total FROM board_cards${starredFilter(starredOnly)}`;
+}
+
+// One page of summaries plus the size of the whole list, so callers can say how many were left out.
+export function listSummaries(db: Database, starredOnly: boolean, limit: number, withBlank = false): BoardList {
+  return db.transaction((): BoardList => {
+    const boards = db.query<BoardSummary, [number]>(boardSummaryQuery(starredOnly, withBlank)).all(limit);
+    const counted = db.query<{ total: number }, []>(boardCountQuery(starredOnly)).get();
+    return { boards, total: counted?.total ?? 0 };
+  })();
+}
+
+function setStarred(db: Database, id: string, starred: boolean): void {
+  const result = db.query("UPDATE board_cards SET starred = ? WHERE board_id = ?").run(starred ? 1 : 0, id);
+  if (result.changes === 0) {
+    refuse("unknown_board", `no board with id ${id}`);
+  }
+}
+
+// Removes the board with its revisions, conflicts and save keys. The caller runs it in one transaction.
+function deleteBoard(db: Database, id: string): void {
+  loadBoard(db, id);
+  db.query("DELETE FROM revisions WHERE board_id = ?").run(id);
+  db.query("DELETE FROM conflicts WHERE board_id = ?").run(id);
+  db.query("DELETE FROM save_keys WHERE board_id = ?").run(id);
+  db.query("DELETE FROM board_cards WHERE board_id = ?").run(id);
+  db.query("DELETE FROM boards WHERE id = ?").run(id);
+}
+
+// boards.rev sits before elements in the row, so reading it does not touch the drawing.
+function loadPreview(db: Database, id: string): { svg: string; rev: number } {
+  const row = db
+    .query<{ preview: string; rev: number }, [string]>(
+      "SELECT board_cards.preview, boards.rev FROM board_cards JOIN boards ON boards.id = board_cards.board_id WHERE board_cards.board_id = ?",
+    )
+    .get(id);
+  if (!row) {
+    refuse("unknown_board", `no board with id ${id}`);
+  }
+  return { svg: row.preview, rev: row.rev };
 }
 
 function loadBoard(db: Database, id: string): Board {
@@ -250,6 +406,13 @@ function writeHead(db: Database, board: Board, next: BoardElement[], author: str
   );
   db.query("DELETE FROM revisions WHERE board_id = ? AND rev <= ?").run(board.id, rev - REVISION_LIMIT);
   db.query("UPDATE boards SET rev = ?, elements = ? WHERE id = ?").run(rev, JSON.stringify(next), board.id);
+  const card = drawCard(next);
+  db.query("UPDATE board_cards SET updated_at = ?, blank = ?, preview = ? WHERE board_id = ?").run(
+    Date.now(),
+    card.blank,
+    card.preview,
+    board.id,
+  );
   return rev;
 }
 
