@@ -143,11 +143,13 @@ vera plugin install <path>
 vera plugin install <path> --dry-run
 ```
 
-The desktop Plugins page installs the plugins this build carries: Slack and
-DeepWiki. Their packages ship beside the app, so no checkout is needed. DeepWiki needs no sign-in and no client ID: its
-hosted MCP server carries the documentation tools directly. The page can also
+The desktop Plugins page installs the plugin this build carries: Slack. Its
+package ships beside the app, so no checkout is needed. The page can also
 install a plugin from a folder; see
-[Customize](customize.md#the-desktop-page).
+[Customize](customize.md#the-desktop-page). The DeepWiki plugin is not carried
+by the app; install it from `examples/plugins/deepwiki` with the commands above.
+DeepWiki needs no sign-in and no client ID: its hosted MCP server carries the
+documentation tools directly.
 In the TUI, use `/plugins install <path>`. The preview lists the skills,
 agents, MCP servers with their transport, extension capabilities, ignored
 parts, and each skipped MCP server with its reason. With

@@ -10,18 +10,17 @@ no sign-in and no client ID. The plugin package holds no secret or token.
     vera plugin install examples/plugins/deepwiki --dry-run
     vera plugin install examples/plugins/deepwiki
 
-The desktop Plugins page installs the package this build carries. The plugin
-has one MCP server and no host extension; installing it on the desktop
-reconnects the host once its turns end so the DeepWiki tools load without a
-manual restart.
+The plugin has one MCP server and no host extension. Installing it from a folder
+on the desktop app's Plugins page (Add > Install from folder) reconnects the
+host once its turns end, so the DeepWiki tools load without a restart.
 
 ## Tools
 
-The server exposes three read-only tools, bridged as:
+The server exposes three tools that read DeepWiki's documentation, bridged as:
 
-- `mcp_deepwiki_read_wiki_structure` — list the documentation topics for a repository
-- `mcp_deepwiki_read_wiki_contents` — read the full generated documentation
-- `mcp_deepwiki_ask_wiki_question` — ask a question about a codebase
+- `mcp_deepwiki_read_wiki_structure` lists the documentation topics for a repository
+- `mcp_deepwiki_read_wiki_contents` reads the full generated documentation
+- `mcp_deepwiki_ask_wiki_question` asks a question about a codebase
 
 DeepWiki does not mark its tools read-only in the MCP tool list, so Vera asks
 for approval on each call. The tools never modify a repository.

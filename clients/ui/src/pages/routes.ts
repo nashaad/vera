@@ -1,3 +1,4 @@
+import { catalogListing } from "../plugins/catalog.ts";
 import { folderName } from "../protocol/sessionGroups.ts";
 
 export type PageKind = "home" | "search" | "work" | "customize" | "library" | "settings" | "devices" | "tour" | "coverage" | "arcHome" | "arcTasks" | "arcTodos" | "arcProjects";
@@ -234,6 +235,6 @@ export function routeTitle(route: Route, liveSession?: { readonly agentId: strin
     if (route.kind === "workspace") return folderName(route.folder);
     if (route.kind === "extension") return route.title;
     if (route.kind === "arcTasks" && route.queue === true) return "Queue";
-    if (route.kind === "plugin") return route.id === "slack" ? "Slack" : "Plugin";
+    if (route.kind === "plugin") return catalogListing(route.id)?.name ?? "Plugin";
     return PAGE_TITLES[route.kind];
 }

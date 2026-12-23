@@ -318,8 +318,7 @@ const PLUGIN_INSTALL_TOKEN_TTL_MS = 10 * 60_000;
 // Where a catalog plugin can be: the built package first, then a checkout.
 const PLUGIN_ROOTS = [
     join(import.meta.dirname, "plugins"),
-    join(process.cwd(), "examples", "plugins"),
-    join(import.meta.dirname, "..", "..", "..", "examples", "plugins"),
+    join(import.meta.dirname, "..", "..", "..", "official"),
 ];
 const extensionService = new ExtensionService(extensionStore, themeService, (task) => installTasks.run(task), () => installMenu());
 const catalogTasks = new TaskRunner(() => startTaskProcess<CatalogTask>(CATALOG_TASK_FILE, CATALOG_TASK_SERVICE), parseCatalogReply);

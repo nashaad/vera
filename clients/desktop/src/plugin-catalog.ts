@@ -1,17 +1,18 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-// The packages this build can install. A catalog id never becomes an
-// arbitrary path, so a malformed id cannot reach the filesystem.
+// The plugin packages this build carries, by catalog id, each as its folder
+// name under `official`. Each one is bundled by the desktop build and listed
+// in the app. A catalog id never becomes an arbitrary path, so a malformed id
+// cannot reach the filesystem.
 export const PLUGIN_CATALOG: Readonly<Record<string, string>> = {
     slack: "slack",
-    deepwiki: "deepwiki",
 };
 
 /**
  * The folder holding a catalog plugin, from the first root that carries it.
  * A packaged app ships the plugin beside the build; a checkout has it under
- * `examples/plugins`.
+ * `official`.
  */
 export function catalogPluginFolder(
     id: string,

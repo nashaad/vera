@@ -191,7 +191,7 @@ cpSync(join(root, "..", "..", "src", "providers", "definitions"), join(out, "def
 // with no checkout around it.
 for (const folder of Object.values(PLUGIN_CATALOG)) {
     cpSync(
-        join(root, "..", "..", "examples", "plugins", folder),
+        join(root, "..", "..", "official", folder),
         join(out, "plugins", folder),
         { recursive: true },
     );

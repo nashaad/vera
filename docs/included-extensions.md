@@ -15,7 +15,7 @@ two on its own:
 ```text
 src/core-extensions/   core extensions: part of Vera, can be switched off
 extensions/            optional extensions: on by default, delete a folder to remove one
-official/              official extensions: made by Vera, not included, never loaded unless added by path
+official/              official extensions and plugins: built by Vera's project, never loaded unless added by path
 examples/extensions/   example extensions: never loaded unless added by path
 src/extensions/        the extension host: discovery, manifests, registry, manager
 ```

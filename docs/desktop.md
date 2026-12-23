@@ -198,7 +198,8 @@ window.
   it.
   Extensions included with Vera are not listed; their skills are. An
   extension the host could not load shows its error. The Plugins kind lists
-  installed plugin packages. Packages and their skills are read-only.
+  installed plugin packages and the catalog plugin this build carries, Slack.
+  Packages and their skills are read-only.
   The Extensions kind lists the desktop
   extensions you installed, and a disabled one shows Off with a dimmed icon.
   An extension's sheet has a switch that turns it on or off and an Uninstall

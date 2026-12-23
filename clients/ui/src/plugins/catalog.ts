@@ -1,6 +1,4 @@
-import type { PluginCatalogId } from "../protocol/bridge.ts";
-import slackListing from "../../../../examples/plugins/slack/listing.json";
-import deepwikiListing from "../../../../examples/plugins/deepwiki/listing.json";
+import slackListing from "../../../../official/slack/listing.json";
 
 export interface CatalogMcpServer {
     readonly name: string;
@@ -25,7 +23,7 @@ export interface CatalogLinks {
 }
 
 export interface PluginListing {
-    readonly id: PluginCatalogId;
+    readonly id: string;
     readonly name: string;
     readonly publisher: string;
     readonly tagline: string;
@@ -44,18 +42,15 @@ export interface PluginListing {
     readonly notice: string;
 }
 
-export const PLUGIN_CATALOG: Readonly<Record<PluginCatalogId, PluginListing>> = {
-    slack: slackListing as PluginListing,
-    deepwiki: deepwikiListing as PluginListing,
-};
-
+// The plugins this build lists. Each one needs a folder under `official` with a
+// matching plugin.json, which the desktop build bundles (see
+// clients/desktop/src/plugin-catalog.ts).
 export const PLUGIN_LISTINGS: readonly PluginListing[] = [
-    PLUGIN_CATALOG.slack,
-    PLUGIN_CATALOG.deepwiki,
+    slackListing as PluginListing,
 ];
 
 export function catalogListing(id: string): PluginListing | undefined {
-    return (PLUGIN_CATALOG as Readonly<Record<string, PluginListing | undefined>>)[id];
+    return PLUGIN_LISTINGS.find((listing) => listing.id === id);
 }
 
 export function listingSkills(listing: PluginListing): readonly CatalogSkill[] {

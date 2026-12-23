@@ -489,7 +489,8 @@ export type PluginInstallResult =
     | { readonly ok: true; readonly result: InstalledPluginResult }
     | { readonly ok: false; readonly reason: string };
 
-export type PluginCatalogId = "slack" | "deepwiki";
+// An id from the catalog in clients/ui/src/plugins/catalog.ts.
+export type PluginCatalogId = string;
 
 export interface PluginRecordState {
     readonly name: string;
