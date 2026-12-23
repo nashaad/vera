@@ -17,6 +17,8 @@ const ANSWER: FolderCustomizationsAnswer = {
         { id: "instructions:/nest/AGENTS.md", category: "instructions", name: "AGENTS.md", description: "Repo instructions and imports", scope: "project", content: "Caw", editable: true },
     ],
     warnings: ["Skipped broken.md"],
+    skillWarnings: [],
+    folderMissing: false,
 };
 
 test("@core an answer from the host is a ready reading and a failure keeps its reason for the page", () => {

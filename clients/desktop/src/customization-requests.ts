@@ -1,3 +1,5 @@
+import { stat } from "node:fs/promises";
+
 import { connectHost, HostConnectionClosedError, type HostConnection } from "../../../src/host/connection.ts";
 import { parseAgents, parseSkills, parseSources } from "../../ui/src/customize/wire.ts";
 import type { FolderCustomizationsResult } from "../../ui/src/protocol/bridge.ts";
@@ -21,7 +23,7 @@ export async function readFolderCustomizations(
         connection = await connectHost({ socketPath });
         await connection.send({ type: "folder_customizations", ...(workspace === undefined ? {} : { workspace }) });
         const reply = await connection.receiveWithin(READ_TIMEOUT_MS, "The host did not list customizations in time.");
-        return parseFolderCustomizations(reply) ?? { ok: false, reason: RESTART_TO_READ };
+        return parseFolderCustomizations(reply, await isMissingFolder(workspace)) ?? { ok: false, reason: RESTART_TO_READ };
     } catch (error) {
         if (error instanceof HostConnectionClosedError) return { ok: false, reason: RESTART_TO_READ };
         return { ok: false, reason: error instanceof Error && error.message.length > 0 ? error.message : "The host did not answer." };
@@ -30,7 +32,18 @@ export async function readFolderCustomizations(
     }
 }
 
-export function parseFolderCustomizations(reply: unknown): FolderCustomizationsResult | undefined {
+// Only a missing path or a path that is not a folder counts; any other stat failure leaves the folder as it was.
+async function isMissingFolder(workspace: string | undefined): Promise<boolean> {
+    if (workspace === undefined) return false;
+    try {
+        return !(await stat(workspace)).isDirectory();
+    } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        return code === "ENOENT" || code === "ENOTDIR";
+    }
+}
+
+export function parseFolderCustomizations(reply: unknown, folderMissing: boolean): FolderCustomizationsResult | undefined {
     if (!isFields(reply) || reply.type !== "folder_customizations") return undefined;
     const { skills, agents, sources } = reply;
     if (!isFields(skills) || !isFields(agents) || !isFields(sources)) return undefined;
@@ -43,6 +56,8 @@ export function parseFolderCustomizations(reply: unknown): FolderCustomizationsR
         agents: parseAgents(agents.agents),
         sources: parseSources(sources.sources),
         warnings: warningsOf([skills.warnings, agents.notices, sources.warnings]),
+        skillWarnings: warningsOf([skills.warnings]),
+        folderMissing,
     };
 }
 

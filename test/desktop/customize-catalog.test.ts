@@ -27,7 +27,7 @@ function source(overrides: Partial<SourceInfo> & Pick<SourceInfo, "id" | "catego
 }
 
 function reading(overrides: Partial<FolderCustomizationsAnswer> = {}): FolderCustomizationsAnswer {
-    return { ok: true, skills: [], startsOn: "", agents: [], sources: [], warnings: [], ...overrides };
+    return { ok: true, skills: [], startsOn: "", agents: [], sources: [], warnings: [], skillWarnings: [], folderMissing: false, ...overrides };
 }
 
 function row(id: string, workspace: string, updatedAt?: number): SessionRow {

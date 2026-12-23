@@ -332,6 +332,10 @@ export interface FolderCustomizationsAnswer {
     readonly sources: readonly SourceInfo[];
     // What the skills, agents and sources each warned about, without repeats.
     readonly warnings: readonly string[];
+    // What the skills loader warned about, without repeats.
+    readonly skillWarnings: readonly string[];
+    // True when the requested folder no longer exists or is not a folder.
+    readonly folderMissing: boolean;
 }
 
 export type FolderCustomizationsResult = FolderCustomizationsAnswer | HostRequestFailure;

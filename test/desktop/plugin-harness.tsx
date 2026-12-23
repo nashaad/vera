@@ -53,7 +53,7 @@ export function bridgeFor(host: Fake) {
         saveLayout: () => {},
         onEvent: () => () => {},
         readFolderCustomizations: async () => ({
-            ok: true, skills: [], agents: [], startsOn: "vera", warnings: [],
+            ok: true, skills: [], agents: [], startsOn: "vera", warnings: [], skillWarnings: [], folderMissing: false,
             sources: host.installed.map((name) => ({
                 id: `plugins:${name}`, category: "plugins", name, description: `The ${name} plugin`, scope: "user",
                 path: `/plugins/${name}/plugin.json`, content: "{}", editable: false,
