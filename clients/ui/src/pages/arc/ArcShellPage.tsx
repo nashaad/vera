@@ -191,7 +191,7 @@ function ArcView({ visit, ...page }: ArcViewProps) {
     const navigation = route.kind === "arcTasks" && onOpenTasks ? {
         recent: route.recent ?? (route.savedFilterId === undefined && !route.scope && !route.criteria && !route.showSaved),
         savedId: route.savedFilterId,
-        showSaved: !route.recent && (route.criteria !== undefined || route.showSaved),
+        showSaved: !route.recent && route.showSaved,
         scope: route.scope,
         open: onOpenTasks,
     } : undefined;
