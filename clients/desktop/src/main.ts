@@ -94,6 +94,7 @@ import { QuitRequestTracker } from "./quit-request-tracker.ts";
 import { CATALOG_TASK_FILE, CATALOG_TASK_SERVICE, parseCatalogReply, type CatalogTask } from "./extension-catalog/task-protocol.ts";
 import { EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE, parseInstallReply, type InstallTask } from "./extension-install/task-protocol.ts";
 import { PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE, parsePluginInstallTaskReply, type PluginInstallTask } from "./plugin-install/task-protocol.ts";
+import { createSignInSlot } from "./mcp-sign-in-slot.ts";
 import { MCP_LOGIN_TASK_DEADLINE_MS, MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE, parseMcpLoginTaskReply, type McpLoginTask } from "./mcp-login/task-protocol.ts";
 import { catalogAddress } from "./extensions/catalog-address.ts";
 import { ExtensionCatalogService } from "./extensions/catalog-service.ts";
@@ -312,7 +313,7 @@ const pluginInstallTasks = new TaskRunner(() => startTaskProcess<PluginInstallTa
 const mcpLoginTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE), parseMcpLoginTaskReply, MCP_LOGIN_TASK_DEADLINE_MS);
 // A separate runner, so signing out does not wait behind an open sign-in.
 const mcpSignOutTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE), parseMcpLoginTaskReply);
-let mcpLoginAbort: AbortController | undefined;
+const mcpSignIn = createSignInSlot();
 const pluginInstallSources = new Map<string, { readonly source: string; readonly expiresAt: number }>();
 const PLUGIN_INSTALL_TOKEN_TTL_MS = 10 * 60_000;
 // Where a catalog plugin can be: the built package first, then a checkout.
@@ -1053,8 +1054,8 @@ ipcMain.handle(CHANNELS.mcpLogin, async (event, server: unknown): Promise<McpLog
     if (!fromWindow(event) || typeof server !== "string" || server.length === 0 || server.length > 256) {
         return { ok: false, reason: "That is not an MCP server." };
     }
-    const controller = new AbortController();
-    mcpLoginAbort = controller;
+    const controller = mcpSignIn.open();
+    if (controller === undefined) return { ok: false, reason: "Another sign-in is already open. Finish or cancel it first." };
     try {
         return await mcpLoginTasks.run(
             { kind: "login", server },
@@ -1063,11 +1064,11 @@ ipcMain.handle(CHANNELS.mcpLogin, async (event, server: unknown): Promise<McpLog
     } catch {
         return { ok: false, reason: "Sign-in failed." };
     } finally {
-        if (mcpLoginAbort === controller) mcpLoginAbort = undefined;
+        mcpSignIn.close(controller);
     }
 });
 ipcMain.on(CHANNELS.mcpLoginCancel, (event) => {
-    if (fromWindow(event)) mcpLoginAbort?.abort();
+    if (fromWindow(event)) mcpSignIn.cancel();
 });
 ipcMain.handle(CHANNELS.mcpLoginState, async (event, server: unknown): Promise<McpLoginState> => {
     if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) return { signedIn: false };
