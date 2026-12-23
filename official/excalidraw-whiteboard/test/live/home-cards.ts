@@ -15,7 +15,11 @@ const HOME_HTML = `<!doctype html>
 <html><head><meta charset="utf-8"><title>Whiteboard</title>
 <style>:root { --vera-text: #e6e6e6; --vera-text-muted: #b4b4b4; --vera-surface-panel: #1b1b1b; --vera-border: #262626; --vera-link: #7f9ff0; --vera-danger: #d16b5e; --vera-font-ui: system-ui; } body { margin: 0; background: #131313; }</style>
 </head><body><div id="root" style="height: 100vh;"></div>
-<script type="module">import { mount } from "/home.js"; mount(document.getElementById("root"), { api: "/api/", page: "/" });</script>
+<script type="module">
+import { mount } from "/home.js";
+const desktop = { recordVisit() {}, setContextProvider() {} };
+mount(document.getElementById("root"), { api: "/api/", page: "/", desktop });
+</script>
 </body></html>`;
 
 // The Vera page server serves these routes in production. This stands in for it with the same route table.
