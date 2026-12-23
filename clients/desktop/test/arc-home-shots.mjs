@@ -1,4 +1,6 @@
 // Pictures of Arc Home in the desktop shell, with the design prototype's example data.
+// Home shows the assessment only when homeAssessment is true: change its default in
+// clients/ui/src/pages/arc/ArcShellPage.tsx and build before running this.
 // Run with: HOME_SHOTS=<folder> node clients/desktop/test/arc-home-shots.mjs
 
 import assert from "node:assert/strict";

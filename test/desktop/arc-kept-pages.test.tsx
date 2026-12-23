@@ -33,7 +33,7 @@ interface RoutedShellProps {
 // Holds the route the way the window does, so the page can move itself with its own tabs and buttons.
 function RoutedShell({ initial, onOpenTask }: RoutedShellProps) {
     const [route, setRoute] = useState<Route>(initial);
-    return <ArcShellPage route={route} visit={setRoute} onOpenTask={onOpenTask} onOpenTasks={() => setRoute({ kind: "arcTasks" })} />;
+    return <ArcShellPage route={route} homeAssessment visit={setRoute} onOpenTask={onOpenTask} onOpenTasks={() => setRoute({ kind: "arcTasks" })} />;
 }
 
 async function setup() {

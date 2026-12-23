@@ -14,8 +14,11 @@ export function dependencyCount(report: HealthReport): number {
     return report.chains.length + report.possibleLinks.length + report.outside.length + report.related.length;
 }
 
+// The dependencies recorded in Arc, from a saved report or read from the open tasks.
+export type DependencyLists = Pick<HealthReport, "chains" | "outside">;
+
 // Open tasks waiting on another open task in a chain or on outside work.
-export function waitingCount(report: HealthReport): number {
+export function waitingCount(report: DependencyLists): number {
     const waiting = new Set<string>(report.chains.flatMap((chain) => chain.tasks.slice(1)));
     for (const chain of report.chains) for (const id of chain.others) waiting.add(id);
     for (const link of report.outside) for (const id of link.waiting) waiting.add(id);
@@ -23,7 +26,7 @@ export function waitingCount(report: HealthReport): number {
 }
 
 export interface SectionHeadInput {
-    readonly report: HealthReport | null;
+    readonly dependencies: DependencyLists | null;
     readonly things: ThingsToDo | null;
     readonly priorityCounts: PriorityCounts | null;
 }
@@ -51,9 +54,9 @@ function warningsTail(things: ThingsToDo | null): SectionTail | null {
 }
 
 // Such as "4 things to do" with "1 of 5 done". A tail is null when there is nothing to say.
-export function sectionHeads({ report, things, priorityCounts }: SectionHeadInput): SectionHeads {
+export function sectionHeads({ dependencies, things, priorityCounts }: SectionHeadInput): SectionHeads {
     const openTotal = priorityCounts === null ? null : [...priorityCounts.values()].reduce((sum, count) => sum + count, 0);
-    const waiting = report === null ? 0 : waitingCount(report);
+    const waiting = dependencies === null ? 0 : waitingCount(dependencies);
     return {
         titles: {
             ...ARC_HOME_TITLES,

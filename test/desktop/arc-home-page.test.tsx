@@ -13,6 +13,7 @@ import { DEFAULT_ARC_HOME_SETTINGS, type ArcHomeSettings } from "../../clients/u
 import type { ArcAssessResult, DesktopBridge, DesktopEvent } from "../../clients/ui/src/protocol/bridge.ts";
 import type { NotesPreviewResult, NotesSearchNote, NotesSearchRequest, NotesSearchResult } from "../../clients/ui/src/protocol/palette-sources.ts";
 import { resetAssessmentForTests } from "../../clients/ui/src/pages/arc/home/use-assessment.ts";
+import { SHORT_LIST_STEP } from "../../clients/ui/src/pages/arc/home/ShortList.tsx";
 import { ViewEnvContext } from "../../clients/ui/src/views/env.tsx";
 import { openArcStore, runArcOperation, type ArcOperationPorts } from "../../packages/arc/src/index.ts";
 import { editorGlobals } from "./editor-dom.ts";
@@ -77,7 +78,7 @@ afterEach(async () => {
     resetAssessmentForTests();
 });
 
-async function setup(options: { withReport?: boolean; savedHome?: ArcHomeSettings; sourcesExtra?: Parameters<typeof sources>[0] } = {}): Promise<PageContext> {
+async function setup(options: { assessment?: boolean; withReport?: boolean; savedHome?: ArcHomeSettings; sourcesExtra?: Parameters<typeof sources>[0] } = {}): Promise<PageContext> {
     const dir = mkdtempSync(join(tmpdir(), "arc-home-page-"));
     const store = openArcStore({ path: join(dir, "store.sqlite"), account: "crow", place: "ship" });
     if (options.withReport !== false) store.saveHealthReport(report({ sources: sources({ eventSequence: store.getEventTail().sequence, ...options.sourcesExtra }) }));
@@ -161,7 +162,7 @@ async function setup(options: { withReport?: boolean; savedHome?: ArcHomeSetting
         await act(async () => {
             root.render(<ViewEnvContext.Provider value={null}>
                 <ArcSourcesProvider sources={{ arc: source, todos: source, savedFilters: source }}>
-                    <ArcShellPage route={{ kind: "arcHome" }} onOpenTask={() => {}} />
+                    <ArcShellPage route={{ kind: "arcHome" }} homeAssessment={options.assessment ?? true} onOpenTask={() => {}} />
                 </ArcSourcesProvider>
             </ViewEnvContext.Provider>);
         });
@@ -430,6 +431,118 @@ describe("home page", () => {
         expect(ctx.countCalls).toContainEqual({ options: { openOnly: true }, groupBy: "priority" });
         expect(ctx.countCalls).toContainEqual({ options: { openOnly: true, maxPriority: 2, status: "draft" }, groupBy: "priority" });
         expect(ctx.countCalls).toContainEqual({ options: { openOnly: true, maxPriority: 2, status: "in_progress" }, groupBy: "priority" });
+    });
+});
+
+function recordedHome(open: ArcHomeSettings["open"] = ["dependencies", "priorities"]): Promise<PageContext> {
+    return setup({ assessment: false, savedHome: { ...DEFAULT_ARC_HOME_SETTINGS, open } });
+}
+
+// Three tasks in a row: each waits on the one before it.
+function createChain(ctx: PageContext): void {
+    const [first, second, third] = ["Lay the keel", "Raise the mast", "Hoist the sail"].map((title) => ctx.store.createTask({ title, priority: 2 }));
+    ctx.store.addDependency(second!.id, first!.id);
+    ctx.store.addDependency(third!.id, second!.id);
+}
+
+function sectionTitles(ctx: PageContext): (string | null)[] {
+    return Array.from(body(ctx).querySelectorAll(".arc-home-section-title")).map((node) => node.textContent);
+}
+
+async function readAgain(ctx: PageContext): Promise<void> {
+    await act(async () => { ctx.window.document.dispatchEvent(new ctx.window.Event("arc-record-closed")); });
+    await ctx.settle();
+}
+
+describe("home page without the assessment", () => {
+    test("@core shows the open tasks, dependencies and priorities, and nothing from a saved report", async () => {
+        const ctx = await recordedHome();
+        createChain(ctx);
+        await ctx.render();
+        expect(sectionTitles(ctx)).toEqual(["Dependencies", "Priorities"]);
+        const text = body(ctx).textContent!;
+        expect(text).toContain("Open tasks");
+        for (const hidden of ["Assess", "Configure", "Things to do", "Suggested next", "ossible dependencies", "Reassess"]) {
+            expect(text).not.toContain(hidden);
+        }
+        expect(ctx.assessments).toHaveLength(0);
+    });
+
+    test("@core lists the recorded chain with its tasks in work order", async () => {
+        const ctx = await recordedHome();
+        createChain(ctx);
+        await ctx.render();
+        const steps = Array.from(body(ctx).querySelectorAll(".arc-home-step-title")).map((node) => node.textContent);
+        expect(steps).toEqual(["Lay the keel", "Raise the mast", "Hoist the sail"]);
+    });
+
+    test("says so when no open task has two waiting behind it", async () => {
+        const ctx = await recordedHome();
+        await ctx.render();
+        expect(body(ctx).textContent).toContain("No open task has two or more tasks waiting behind it.");
+    });
+
+    test("@core reads the open tasks again only after Arc has changed", async () => {
+        const ctx = await recordedHome();
+        createChain(ctx);
+        await ctx.render();
+        const reads = count(ctx.calls, "get_event_tail");
+        expect(count(ctx.calls, "list_task_details")).toBe(1);
+        await readAgain(ctx);
+        expect(count(ctx.calls, "get_event_tail")).toBe(reads + 1);
+        expect(count(ctx.calls, "list_task_details")).toBe(1);
+        ctx.store.createTask({ title: "Swab the deck" });
+        await readAgain(ctx);
+        expect(count(ctx.calls, "list_task_details")).toBe(2);
+    });
+
+    test("Triage rates a task and shows its result on the card", async () => {
+        const ctx = await recordedHome();
+        const task = ctx.store.createTask({ title: "Bare" });
+        await ctx.render();
+        await rateInTriage(ctx, buttonByText(body(ctx), "Triage 1 task"), task.shortId, 4);
+        expect(ctx.store.getTask(task.id)!.priority).toBe(4);
+        expect(body(ctx).querySelector(".arc-home-card [role=status]")?.textContent).toBeTruthy();
+    });
+
+    test("Triage opens with the focus on the first task's priority", async () => {
+        const ctx = await recordedHome();
+        const task = ctx.store.createTask({ title: "Bare" });
+        await ctx.render();
+        await clickButton(ctx, buttonByText(body(ctx), "Triage 1 task"));
+        expect(document.activeElement?.getAttribute("aria-label")).toBe(`Priority for ${task.shortId}`);
+    });
+
+    test("the last Show more button gives its focus to the first row it revealed", async () => {
+        const ctx = await recordedHome();
+        for (let index = 0; index < SHORT_LIST_STEP + 2; index++) createChain(ctx);
+        await ctx.render();
+        await clickButton(ctx, buttonByText(body(ctx), "Show 2 more"));
+        const rows = Array.from(body(ctx).querySelectorAll(".arc-home-chain-toggle"));
+        expect(rows).toHaveLength(SHORT_LIST_STEP + 2);
+        expect(document.activeElement).toBe(rows[SHORT_LIST_STEP]!);
+    });
+
+    test("a later read that fails keeps the last values and says so", async () => {
+        const ctx = await recordedHome();
+        createChain(ctx);
+        await ctx.render();
+        ctx.state.failReads = true;
+        await readAgain(ctx);
+        expect(body(ctx).textContent).toContain("Home could not be read. The last values are shown.");
+        expect(sectionTitles(ctx)).toEqual(["Dependencies", "Priorities"]);
+    });
+
+    test("Reset order ignores the sections that are not shown", async () => {
+        const hiddenMoved = await setup({ assessment: false, savedHome: { ...DEFAULT_ARC_HOME_SETTINGS, order: ["suggested", "warnings", "dependencies", "priorities"] } });
+        await hiddenMoved.render();
+        expect(body(hiddenMoved).textContent).not.toContain("Reset order");
+        await cleanup?.();
+        const shownMoved = await setup({ assessment: false, savedHome: { ...DEFAULT_ARC_HOME_SETTINGS, order: ["priorities", "warnings", "dependencies", "suggested"] } });
+        await shownMoved.render();
+        await clickButton(shownMoved, buttonByText(body(shownMoved), "Reset order"));
+        expect(sectionTitles(shownMoved)).toEqual(["Dependencies", "Priorities"]);
+        expect(body(shownMoved).textContent).not.toContain("Reset order");
     });
 });
 

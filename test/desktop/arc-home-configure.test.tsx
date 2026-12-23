@@ -140,7 +140,7 @@ async function setup(options: { savedHome?: ArcHomeSettings } = {}): Promise<Pag
         await act(async () => {
             root.render(<ViewEnvContext.Provider value={null}>
                 <ArcSourcesProvider sources={{ arc: source, todos: source, savedFilters: source }}>
-                    <ArcShellPage route={{ kind: "arcHome" }} onOpenTask={() => {}} />
+                    <ArcShellPage route={{ kind: "arcHome" }} homeAssessment onOpenTask={() => {}} />
                 </ArcSourcesProvider>
             </ViewEnvContext.Provider>);
         });

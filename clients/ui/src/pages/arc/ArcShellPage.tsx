@@ -149,14 +149,15 @@ interface ArcRoutesProps {
     readonly onOpenTask: (id: string) => void;
     readonly onOpenTasks?: ArcOpenTasks;
     readonly homeSettings: HomeSettingsState;
+    readonly homeAssessment: boolean;
     readonly onNewTask?: (title?: string) => void;
 }
 
-function ArcRoutes({ route, sources, openRow, onOpenTask, onOpenTasks, homeSettings, onNewTask }: ArcRoutesProps) {
+function ArcRoutes({ route, sources, openRow, onOpenTask, onOpenTasks, homeSettings, homeAssessment, onNewTask }: ArcRoutesProps) {
     const catalog = useContext(CatalogNavigation);
     if (route.kind === "arcHome") {
         if (sources.arc === undefined) return <div className="arc-empty" role="status">Task data is not loaded.</div>;
-        return <ArcHomePage homeSettings={homeSettings} onOpenTask={openRow}
+        return <ArcHomePage homeSettings={homeSettings} assessment={homeAssessment} onOpenTask={openRow}
             {...(onOpenTasks ? { onOpenTasks } : {})} {...(onNewTask ? { onNewTask } : {})} />;
     }
     if (route.kind === "arcTasks") {
@@ -249,9 +250,11 @@ export interface ArcShellPageProps {
     readonly taskListRevision?: number;
     // Moves the current window tab to an Arc list route.
     readonly visit?: (route: ArcListRoute) => void;
+    // Shows the health assessment and its controls on Home. Off unless given.
+    readonly homeAssessment?: boolean;
 }
 
-export function ArcShellPage({ route, onOpenTask, onOpenTasks, taskPreview, taskListRevision = 0, visit }: ArcShellPageProps) {
+export function ArcShellPage({ route, onOpenTask, onOpenTasks, taskPreview, taskListRevision = 0, visit, homeAssessment = false }: ArcShellPageProps) {
     const sources = useArcSources();
     const availability = sources.availability;
     const starting = useContext(ViewEnvContext)?.connection.phase === "starting";
@@ -305,7 +308,7 @@ export function ArcShellPage({ route, onOpenTask, onOpenTasks, taskPreview, task
         </div>
     </main></div> : null;
     const view = (shown: Route, onNewTask?: (title?: string) => void) => <ArcView route={shown} savedFocus={savedFocus} sources={sources} openRow={openRow} onOpenTask={onOpenTask}
-        homeSettings={homeSettings} {...(onOpenTasks ? { onOpenTasks } : {})} {...(openFromHome ? { openFromHome } : {})} {...(onNewTask ? { onNewTask } : {})} />;
+        homeSettings={homeSettings} homeAssessment={homeAssessment} {...(onOpenTasks ? { onOpenTasks } : {})} {...(openFromHome ? { openFromHome } : {})} {...(onNewTask ? { onNewTask } : {})} />;
     const pageInstance = (page: ArcPageKey, kept: ArcListRoute) => {
         if (page === "Filtered tasks") return `${page}/${taskListRevision}/${filteredRevision}`;
         return kept.kind === "arcTasks" ? `${page}/${taskListRevision}` : page;
