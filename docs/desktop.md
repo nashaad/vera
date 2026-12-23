@@ -379,7 +379,10 @@ page has that place. The Library opens over the main area without a tab: the
 tab strip stays with no tab marked active, and the sidebar row is marked
 active. The main area's title is empty and its new-tab (+) button is hidden while the Library shows, and both come back when it is left; the new-tab shortcut and command still work. Picking a tab, opening a page or chat in the main area, or going to
 another page hides it, and Back closes it and returns to the previous page and
-its tab. A page that opens in the right pane leaves the Library showing. The
+its tab. A page that opens in the right pane leaves the Library showing. From an open
+project, the Library also closes the right pane and hides the project's fixed
+tabs and the chat's buttons in the title bar; Back or the project's row brings
+them back. The
 command palette's Go to Library opens it
 too; with no page placed there it says "No pages are in the Library yet."
 

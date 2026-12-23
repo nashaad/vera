@@ -8,7 +8,6 @@ import { GENERIC_PAGE_KIND } from "../pagepane/kinds.ts";
 import { HomePage } from "../pages/HomePage.tsx";
 import { LibraryPage } from "../pages/LibraryPage.tsx";
 import { useRouter } from "../pages/router.tsx";
-import { currentRoute } from "../pages/routes.ts";
 import { ProjectFollowBar, ProjectTabButtons } from "../projects/ProjectPane.tsx";
 import { ProjectPanelMount } from "../projects/ProjectPanelMount.tsx";
 import { setProjectThreadResolved, useProjectThreadResolved } from "../projects/record.ts";
@@ -26,7 +25,7 @@ import { PaneLauncher } from "./PaneLauncher.tsx";
 import { PaneTiles } from "./PaneTiles.tsx";
 import { useTabTitle } from "./tab-context.tsx";
 import { useWindowFill } from "./WindowFillButton.tsx";
-import { newTabButtonShown } from "./state.ts";
+import { libraryShown, newTabButtonShown } from "./state.ts";
 
 export interface ContentPaneProps {
     readonly area: ContentAreaId;
@@ -41,7 +40,11 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
     const filled = useWindowFill();
     const pane = layout.panes[area];
     const active = pane.activeTab?.container;
-    const projectView = useProjectView();
+    const { workbench } = useRouter();
+    const libraryShowing = libraryShown(workbench);
+    const openProject = useProjectView();
+    // The Library covers the project's chat, so the project's tabs and panel wait until the chat is back.
+    const projectView = libraryShowing ? undefined : openProject;
     const panelState = useProjectPanel(projectView?.coordinatorId);
     const followed = useFollowedProjectThread();
     const chats = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
@@ -65,8 +68,7 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
     const activeThreadTitle = activeThread === undefined
         ? ""
         : publishedTitle ?? chats.get(pane.activeTab?.id ?? "")?.title ?? shortProjectSessionId(activeThread.id);
-    const { workbench } = useRouter();
-    const libraryOverCenter = area === "center" && currentRoute(workbench.router).kind === "library";
+    const libraryOverCenter = area === "center" && libraryShowing;
     const panelOpen = area === "rightPane" && projectView !== undefined
         && projectPanelFits(panelState, pane.activeTab?.id);
     // A view tab follows the project; a chat belongs only when the project owns its session.

@@ -11,7 +11,9 @@ import { RouterProvider } from "../../clients/ui/src/pages/router.tsx";
 import type { ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
 import { openProjectThread } from "../../clients/ui/src/projects/open.ts";
+import { ProjectViewSync } from "../../clients/ui/src/projects/ProjectViewSync.tsx";
 import { clearProjectView, projectPanelState } from "../../clients/ui/src/projects/selection.ts";
+import { loadProjects, resetProjects } from "../../clients/ui/src/projects/store.ts";
 import { resetPins } from "../../clients/ui/src/state/usePins.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { ContentPane } from "../../clients/ui/src/workbench/ContentPane.tsx";
@@ -47,7 +49,7 @@ interface Fixture {
     readonly node: (selector: string) => HTMLElement;
 }
 
-async function fixture(run: (fixture: Fixture) => Promise<void>): Promise<void> {
+async function fixture(run: (fixture: Fixture) => Promise<void>, sync = false): Promise<void> {
     const window = new Window({ url: "https://example.test/" });
     const globals: Record<string, unknown> = {
         window, document: window.document, navigator: window.navigator, Node: window.Node,
@@ -67,6 +69,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>): Promise<void> 
             loadSidebarSettings: async () => undefined, saveSidebarSettings: async () => {},
             loadPins: async () => ({ sessions: [], projects: [] }), savePins: async () => {},
             loadSessionTags: async () => ({ sessions: {}, recent: [], order: [] }), updateState: async () => undefined,
+            projects: async () => ({ ok: true, value: { projects: [project()], total: 1, next_cursor: null } }),
             listArtifacts: async () => ({ ok: true, artifacts: [] }),
             onEvent: () => () => {},
         },
@@ -97,6 +100,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>): Promise<void> 
                 restoredSessionId={controller.restoredSessionId} dispatchWorkbench={controller.dispatchWorkbench}
                 getWorkbench={controller.getWorkbench} proposeWorkbench={controller.proposeWorkbench}>
                 <ViewEnvContext.Provider value={environment}>
+                    {sync ? <ProjectViewSync /> : null}
                     <DragProvider><ContentPane area="center" /><ContentPane area="rightPane" /></DragProvider>
                 </ViewEnvContext.Provider>
             </RouterProvider>
@@ -123,6 +127,10 @@ async function fixture(run: (fixture: Fixture) => Promise<void>): Promise<void> 
         clearProjectView();
         await act(async () => { root.render(<Harness />); await Promise.resolve(); await Promise.resolve(); });
         expect(controller.loaded).toBe(true);
+        if (sync) {
+            await act(async () => loadProjects());
+            await flush();
+        }
         await run({
             document: window.document,
             controller: () => controller,
@@ -135,6 +143,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>): Promise<void> 
         });
     } finally {
         await act(async () => root.unmount());
+        resetProjects();
         chatTabs.reset();
         clearProjectView();
         await window.happyDOM.close();
@@ -234,4 +243,42 @@ test("@core the coordinator chat in the right pane keeps the Following line", as
         expect(f.document.querySelector(".project-breadcrumb")).toBeNull();
         expect(f.node(".project-following").textContent).toContain("Following:");
     });
+});
+
+test("@core the Library puts the project's right pane away and Back brings it back", async () => {
+    await fixture(async (f) => {
+        const route = async (action: { type: "navigate"; route: { kind: "library" } } | { type: "back" }): Promise<void> => {
+            await act(async () => {
+                f.controller().dispatchWorkbench({ type: "router", action });
+                await new Promise((resolve) => setTimeout(resolve, 0));
+            });
+        };
+        const paneShown = (): boolean => f.controller().layout.locations.rightPane.visible;
+        await f.openThread();
+        const tab = rightPaneThreadTab(f);
+        expect(paneShown()).toBe(true);
+        expect(f.document.querySelector(".project-breadcrumb")).not.toBeNull();
+        expect(f.document.querySelector("[data-project-tab]")).not.toBeNull();
+
+        await route({ type: "navigate", route: { kind: "library" } });
+        expect(paneShown()).toBe(false);
+
+        // A pane opened again beside the Library stays open and carries nothing fixed to the project.
+        await act(async () => {
+            f.controller().dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(paneShown()).toBe(true);
+        expect(f.document.querySelector(".project-breadcrumb")).toBeNull();
+        expect(f.document.querySelector("[data-project-tab]")).toBeNull();
+        await act(async () => {
+            f.controller().dispatch({ type: "setLocationVisible", location: "rightPane", visible: false });
+        });
+
+        await route({ type: "back" });
+        expect(paneShown()).toBe(true);
+        expect(f.controller().layout.panes.rightPane.activeTab?.id).toBe(tab);
+        expect(f.document.querySelector(".project-breadcrumb")).not.toBeNull();
+        expect(f.document.querySelector("[data-project-tab]")).not.toBeNull();
+    }, true);
 });

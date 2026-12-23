@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { defaultLayout, type RegistrySnapshot } from "../../clients/ui/src/layout/model.ts";
+import type { LayoutAction } from "../../clients/ui/src/layout/reducer.ts";
 import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../../clients/ui/src/pages/pane-route.ts";
 import { currentRoute, type Route } from "../../clients/ui/src/pages/routes.ts";
 import { initialWorkbenchState, libraryShown, newTabButtonShown, reduceWorkbench, type WorkbenchState } from "../../clients/ui/src/workbench/state.ts";
@@ -99,4 +100,22 @@ test("@core opening a page with the right pane closed leaves the Library, even w
     expect(libraryShown(opened)).toBe(false);
     expect(opened.layout.panes.center.active).toBe(tab);
     expect(opened.layout.locations.rightPane.visible).toBe(false);
+});
+
+test("@core leaving the Library for Home over an empty center ignores a New Chat in the right pane", () => {
+    let state = start();
+    const chatTab = state.layout.panes.center.active!;
+    const layout = (action: LayoutAction) => { state = reduceWorkbench(state, { type: "layout", action }, registry); };
+    state = go(state, { kind: "home" });
+    layout({ type: "moveTabToPane", tab: state.layout.panes.center.active!, area: "rightPane" });
+    layout({ type: "closeTab", tab: chatTab });
+    expect(tabIds(state)).toEqual([]);
+    expect(state.layout.panes.rightPane.tabs.map((tab) => tab.route?.kind)).toEqual(["home"]);
+    expect(currentRoute(state.router)).toEqual({ kind: "home" });
+
+    const shown = go(state, library);
+    for (const left of [step(shown, "back"), go(shown, { kind: "home" })]) {
+        expect(currentRoute(left.router)).toEqual({ kind: "home" });
+        expect(left.layout).toBe(state.layout);
+    }
 });
