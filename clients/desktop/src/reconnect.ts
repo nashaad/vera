@@ -1,4 +1,4 @@
-import type { HostIdentity, HostStopResult } from "../../../src/host/protocol.ts";
+import type { HostIdentity, HostStopResult } from "../../../src/host/host-control.ts";
 import type { StopWaitTarget } from "../../../src/host/stop-when-idle.ts";
 
 export interface IdleReconnectDeps {

@@ -7,7 +7,7 @@ import { extname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { requestExtensionThroughHost } from "../../../src/host/extension-request-client.ts";
-import { requestHostIdentity, requestHostStop } from "../../../src/host/protocol.ts";
+import { requestHostIdentity, requestHostStop } from "../../../src/host/host-control.ts";
 import { reconnectWhenIdle } from "./reconnect.ts";
 import { probeMcpServer } from "./mcp-login/probe.ts";
 import { revokeStoredToken } from "./mcp-login/revoke.ts";
