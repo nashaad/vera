@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { DesktopBridge } from "../protocol/bridge.ts";
-import type { DesktopExtensionEntry, ExtensionChangeResult, ExtensionPreview } from "../protocol/extensions.ts";
+import type { DesktopExtensionEntry, ExtensionChangeResult, ExtensionPreview, ExtensionPreviewResult } from "../protocol/extensions.ts";
 import { installExtension, previewExtension, readExtensions, removeExtension, toggleExtension } from "./desktop-extensions.ts";
 
 export type ExtensionList =
@@ -21,6 +21,8 @@ export interface DesktopExtensionsState {
     readonly busy: boolean;
     readonly refresh: () => void;
     readonly choose: () => void;
+    // Shows a preview chosen elsewhere, such as from the install picker.
+    readonly show: (result: ExtensionPreviewResult) => void;
     readonly confirm: () => void;
     readonly cancel: () => void;
     readonly toggle: (id: string, enabled: boolean) => void;
@@ -80,23 +82,32 @@ export function useDesktopExtensions(bridge: DesktopBridge | undefined): Desktop
         }
     }
 
+    function accept(result: ExtensionPreviewResult): void {
+        if (!live.current) {
+            if (result.ok && result.preview !== undefined) bridge?.cancelDesktopExtension(result.preview.token);
+            return;
+        }
+        setBusy(false);
+        if (!result.ok) setReport({ ok: false, message: result.reason });
+        else if (result.preview !== undefined) {
+            pending.current = result.preview;
+            setPreview(result.preview);
+        }
+    }
+
     function choose(): void {
         if (bridge === undefined) return;
         drop();
         setBusy(true);
         setReport(undefined);
-        void previewExtension(bridge).then((result) => {
-            if (!live.current) {
-                if (result.ok && result.preview !== undefined) bridge.cancelDesktopExtension(result.preview.token);
-                return;
-            }
-            setBusy(false);
-            if (!result.ok) setReport({ ok: false, message: result.reason });
-            else if (result.preview !== undefined) {
-                pending.current = result.preview;
-                setPreview(result.preview);
-            }
-        });
+        void previewExtension(bridge).then(accept);
+    }
+
+    function show(result: ExtensionPreviewResult): void {
+        if (bridge === undefined) return;
+        drop();
+        setReport(undefined);
+        accept(result);
     }
 
     function confirm(): void {
@@ -115,5 +126,5 @@ export function useDesktopExtensions(bridge: DesktopBridge | undefined): Desktop
         if (bridge !== undefined) void change(() => removeExtension(bridge, id), `Removed "${id}".`);
     }
 
-    return { list, preview, report, busy, refresh, choose, confirm, cancel: drop, toggle, remove };
+    return { list, preview, report, busy, refresh, choose, show, confirm, cancel: drop, toggle, remove };
 }

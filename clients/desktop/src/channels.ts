@@ -27,6 +27,8 @@ export const CHANNELS = {
     desktopExtensionRemove: "vera:desktop-extension-remove",
     pluginInstallPreview: "vera:plugin-install-preview",
     pluginInstallConfirm: "vera:plugin-install-confirm",
+    choosePluginToInstall: "vera:plugin-choose-to-install",
+    pluginsNeedingSignIn: "vera:plugins-needing-sign-in",
     pluginState: "vera:plugin-state",
     pluginSetEnabled: "vera:plugin-set-enabled",
     pluginRemove: "vera:plugin-remove",

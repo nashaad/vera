@@ -4,11 +4,11 @@ import {
     removePlugin,
     revocationWarning,
     setPluginEnabled,
-    showPlugin,
 } from "../../../../src/plugins/manager.ts";
 import { needsDesktopRestart, needsHostRestart, summarizePluginComponents } from "../../../../src/plugins/components.ts";
 import { previewMcpServer } from "./mcp-preview.ts";
 import { pluginRecordState } from "./state-record.ts";
+import { pluginsNeedingSignIn, signInServers } from "./sign-in-needed.ts";
 import type { PluginInstallPreviewDto, PluginInstallTask, PluginInstallTaskReply } from "./task-protocol.ts";
 
 function previewDto(preview: ReturnType<typeof installPlugin>["preview"]): PluginInstallPreviewDto {
@@ -36,17 +36,6 @@ function previewDto(preview: ReturnType<typeof installPlugin>["preview"]): Plugi
     };
 }
 
-// A package that cannot be read offers no sign-in; the rest of its state still shows.
-function signInServers(name: string): string[] {
-    try {
-        return showPlugin(name).mcp.servers
-            .filter((server) => server.transport === "http" && server.config.auth === "oauth")
-            .map((server) => server.name);
-    } catch {
-        return [];
-    }
-}
-
 export function runPluginInstallTask(task: PluginInstallTask): PluginInstallTaskReply {
     try {
         if (task.kind === "preview" || task.kind === "install") {
@@ -65,6 +54,7 @@ export function runPluginInstallTask(task: PluginInstallTask): PluginInstallTask
             if (entry === undefined) return { ok: true, state: null };
             return { ok: true, state: pluginRecordState(entry, signInServers(task.name)) };
         }
+        if (task.kind === "needs-sign-in") return { ok: true, names: pluginsNeedingSignIn() };
         if (task.kind === "enable") {
             const record = setPluginEnabled(task.name, task.enabled);
             return { ok: true, action: { enabled: record.enabled } };

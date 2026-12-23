@@ -7,7 +7,7 @@ import { useLayout } from "../../clients/ui/src/layout/useLayout.ts";
 import { PluginDetailPage } from "../../clients/ui/src/pages/PluginDetailPage.tsx";
 import { PluginsPage } from "../../clients/ui/src/pages/PluginsPage.tsx";
 import { RouterProvider, useRouter } from "../../clients/ui/src/pages/router.tsx";
-import type { IdleReconnectResult, McpLoginResult, McpLoginState, PluginRecordState, PluginStateResult } from "../../clients/ui/src/protocol/bridge.ts";
+import type { IdleReconnectResult, InstallChooserSource, McpLoginResult, McpLoginState, PluginInstallChoice, PluginRecordState, PluginStateResult } from "../../clients/ui/src/protocol/bridge.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { WorkbenchContext } from "../../clients/ui/src/workbench/context.tsx";
 
@@ -30,6 +30,10 @@ export interface Fake {
     status?: McpLoginState["status"];
     reconnect: Promise<IdleReconnectResult>;
     removeWarning?: string;
+    // What the install picker answers; a cancelled picker when unset.
+    choice?: PluginInstallChoice;
+    // The plugins the sign-in check names.
+    needingSignIn?: string[];
 }
 
 export const record = (extra: Partial<PluginRecordState> = {}): PluginStateResult => ({
@@ -98,6 +102,14 @@ export function bridgeFor(host: Fake) {
             host.installed = [...host.installed, "tern-pack"];
             const answer = await this.previewPluginInstall();
             return { ok: true, result: { preview: answer.preview } };
+        },
+        choosePluginToInstall: async (from: InstallChooserSource): Promise<PluginInstallChoice> => {
+            host.calls.push(["choosePluginToInstall", from]);
+            return host.choice ?? { kind: "cancelled" };
+        },
+        pluginsNeedingSignIn: async (): Promise<readonly string[]> => {
+            host.calls.push(["pluginsNeedingSignIn"]);
+            return host.needingSignIn ?? [];
         },
         mcpLoginCancel: () => { host.calls.push(["mcpLoginCancel"]); },
         mcpSignOut: async (server: string) => {

@@ -1,7 +1,6 @@
 import { listProvidersThroughHost, loginProviderThroughHost, saveProviderThroughHost, selectProviderModelThroughHost } from "../../../src/host/provider-sign-in-client.ts";
 import { searchProviderDirectoryThroughHost } from "../../../src/host/provider-directory-client.ts";
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, webContents, type IpcMainInvokeEvent, type WebContents } from "electron";
-import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,6 +9,7 @@ import { requestExtensionThroughHost } from "../../../src/host/extension-request
 import { requestHostIdentity, requestHostStop } from "../../../src/host/host-control.ts";
 import { reconnectWhenIdle } from "./reconnect.ts";
 import { probeMcpServer } from "./mcp-login/probe.ts";
+import { storedSignIn } from "./mcp-login/stored-sign-in.ts";
 import { catalogPluginFolder } from "./plugin-catalog.ts";
 import { AgentStartError, createAgentThroughHost } from "../../../src/host/agent-start-client.ts";
 import { moveSessionThroughHost } from "../../../src/host/session-move-client.ts";
@@ -95,6 +95,8 @@ import { CATALOG_TASK_FILE, CATALOG_TASK_SERVICE, parseCatalogReply, type Catalo
 import { EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE, parseInstallReply, type InstallTask } from "./extension-install/task-protocol.ts";
 import { PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE, parsePluginInstallTaskReply, type PluginInstallTask } from "./plugin-install/task-protocol.ts";
 import { createInstallSources } from "./plugin-install-sources.ts";
+import { registerPluginInstallHandlers } from "./plugin-install/ipc.ts";
+import { previewPluginFolder, type FolderPreviewWiring } from "./plugin-install/preview-folder.ts";
 import { createSignInSlot } from "./mcp-sign-in-slot.ts";
 import { MCP_LOGIN_TASK_DEADLINE_MS, MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE, parseMcpLoginTaskReply, type McpLoginTask } from "./mcp-login/task-protocol.ts";
 import { catalogAddress } from "./extensions/catalog-address.ts";
@@ -317,6 +319,7 @@ const mcpSignOutTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_
 const mcpSignIn = createSignInSlot();
 const PLUGIN_INSTALL_TOKEN_TTL_MS = 10 * 60_000;
 const pluginInstallSources = createInstallSources({ ttlMs: PLUGIN_INSTALL_TOKEN_TTL_MS });
+const pluginFolderWiring: FolderPreviewWiring = { run: (task) => pluginInstallTasks.run(task), sources: pluginInstallSources };
 // Where a catalog plugin can be: the built package first, then a checkout.
 const PLUGIN_ROOTS = [
     join(import.meta.dirname, "plugins"),
@@ -962,6 +965,13 @@ ipcMain.handle(CHANNELS.extensionCommand, async (event, command: unknown, pick: 
     return extensionCommands.run(command, pick);
 });
 registerExtensionHandlers({ service: extensionService, catalog: extensionCatalog, window: () => window, fromWindow });
+registerPluginInstallHandlers({
+    window: () => window,
+    fromWindow,
+    run: pluginFolderWiring.run,
+    sources: pluginInstallSources,
+    extensions: extensionService,
+});
 registerProjectHandlers({ socketPath: () => hostSocketPath, fromWindow, enabled: projectsEnabled });
 registerSearchProviderHandlers({
     home: () => selectedVeraHome(),
@@ -986,16 +996,7 @@ ipcMain.handle(CHANNELS.pluginInstallPreview, async (event, catalogId: unknown):
         source = picked.filePaths[0];
         if (picked.canceled || source === undefined) return { ok: false, cancelled: true };
     }
-    try {
-        const reply = await pluginInstallTasks.run({ kind: "preview", source });
-        if (!reply.ok) return reply;
-        if (reply.preview === undefined) return { ok: false, reason: "Vera could not read that plugin folder." };
-        const token = randomUUID();
-        pluginInstallSources.add(token, catalog === undefined ? { source } : { source, catalog });
-        return { ok: true, token, preview: reply.preview };
-    } catch {
-        return { ok: false, reason: "Vera could not read that plugin folder." };
-    }
+    return previewPluginFolder(pluginFolderWiring, source, catalog);
 });
 ipcMain.handle(CHANNELS.pluginInstallConfirm, async (event, token: unknown): Promise<PluginInstallResult> => {
     if (!fromWindow(event) || typeof token !== "string" || token.length !== 36) return { ok: false, reason: "That plugin preview is no longer available. Choose the folder again." };
@@ -1070,19 +1071,10 @@ ipcMain.on(CHANNELS.mcpLoginCancel, (event) => {
 });
 ipcMain.handle(CHANNELS.mcpLoginState, async (event, server: unknown): Promise<McpLoginState> => {
     if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) return { signedIn: false };
-    const token = mcpTokenStore().read(server);
-    if (token === undefined || token.accessToken.length === 0 || token.serverUrl === undefined) return { signedIn: false };
-    if (token.expiresAt !== undefined && token.expiresAt <= Date.now()) {
-        // A stored refresh token renews at the next use; without one the
-        // sign-in is simply over.
-        return token.refreshToken === undefined
-            ? { signedIn: false, status: "expired" }
-            : { signedIn: true, status: "renewing" };
-    }
-    const status = await probeMcpServer({
-        url: token.serverUrl,
-        accessToken: token.accessToken,
-    });
+    const stored = storedSignIn(mcpTokenStore().read(server), Date.now());
+    if (!stored.signedIn) return stored.expired ? { signedIn: false, status: "expired" } : { signedIn: false };
+    if (stored.renewing) return { signedIn: true, status: "renewing" };
+    const status = await probeMcpServer({ url: stored.serverUrl, accessToken: stored.accessToken });
     return { signedIn: true, status };
 });
 ipcMain.handle(CHANNELS.mcpSignOut, async (event, server: unknown): Promise<McpSignOutResult> => {

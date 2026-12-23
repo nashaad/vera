@@ -489,6 +489,15 @@ export type PluginInstallPreviewResult =
     | { readonly ok: false; readonly cancelled: true }
     | { readonly ok: false; readonly reason: string };
 
+// What the one install picker may hand back: a folder, a package file, or either. Outside macOS "any" is a folder.
+export type InstallChooserSource = "any" | "folder" | "file";
+
+// The preview of whatever the picker held, tagged with the flow it goes to; cancelling gives `cancelled` only.
+export type PluginInstallChoice =
+    | ({ readonly kind: "plugin" } & PluginInstallPreviewResult)
+    | ({ readonly kind: "extension" } & ExtensionPreviewResult)
+    | { readonly kind: "cancelled" };
+
 export type PluginInstallResult =
     | { readonly ok: true; readonly result: InstalledPluginResult }
     | { readonly ok: false; readonly reason: string };
@@ -759,8 +768,14 @@ export interface DesktopBridge {
     // Opens a native folder picker and previews the chosen plugin; the token cannot select another path.
     // A catalog id previews that build's own package instead, without a picker.
     previewPluginInstall(source?: PluginCatalogId): Promise<PluginInstallPreviewResult>;
+    // Opens one picker for a plugin folder or a desktop extension package and previews what was chosen. Nothing is
+    // installed yet; the existing confirm and cancel calls finish it. The renderer never supplies a path.
+    choosePluginToInstall(from: InstallChooserSource): Promise<PluginInstallChoice>;
     // Installs only the source folder retained for the preview token.
     installPlugin(token: string): Promise<PluginInstallResult>;
+    // Names of installed, turned-on plugins with an OAuth server that has no usable stored sign-in. Reads the stored
+    // tokens only and makes no network request.
+    pluginsNeedingSignIn(): Promise<readonly string[]>;
     // The installed record the shell holds for a plugin, or null when it is not installed.
     readPluginState(name: string): Promise<PluginStateResult>;
     // The same registry change `vera plugin enable` and `disable` make.

@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { DesktopBridge } from "../protocol/bridge.ts";
+import type { DesktopBridge, PluginInstallPreviewResult } from "../protocol/bridge.ts";
 import type { PluginInstallPreview } from "../protocol/plugin-install.ts";
 import { listingNeedsSignIn, type PluginListing } from "./catalog.ts";
 import { pluginRestartNotes } from "./PluginInstallPreview.tsx";
@@ -22,6 +22,8 @@ export interface PluginInstall {
     readonly busy: boolean;
     // No listing asks the person to choose a folder.
     readonly open: (listing?: PluginListing) => void;
+    // Shows a preview chosen elsewhere, such as from the install picker; a folder the person chose has no listing.
+    readonly show: (result: PluginInstallPreviewResult) => void;
     readonly confirm: () => void;
     readonly cancel: () => void;
     readonly dismissRefusal: () => void;
@@ -62,6 +64,21 @@ async function finishInstall(
     }
 }
 
+async function accept(
+    bridge: DesktopBridge,
+    result: PluginInstallPreviewResult,
+    listing: PluginListing | undefined,
+    setSheet: (sheet: PluginInstallSheet) => void,
+    setRefusal: (reason: string) => void,
+): Promise<void> {
+    if (result.ok) {
+        const signIn = await needsSignInStep(bridge, listing);
+        setSheet({ token: result.token, preview: result.preview, listing, signIn });
+    } else if ("reason" in result) {
+        setRefusal(result.reason);
+    }
+}
+
 export function usePluginInstall(
     bridge: DesktopBridge | undefined,
     beginReport: () => ShowReport,
@@ -77,13 +94,7 @@ export function usePluginInstall(
         setRefusal(undefined);
         beginReport();
         try {
-            const result = await bridge.previewPluginInstall(listing?.id);
-            if (result.ok) {
-                const signIn = await needsSignInStep(bridge, listing);
-                setSheet({ token: result.token, preview: result.preview, listing, signIn });
-            } else if ("reason" in result) {
-                setRefusal(result.reason);
-            }
+            await accept(bridge, await bridge.previewPluginInstall(listing?.id), listing, setSheet, setRefusal);
         } catch {
             setRefusal(listing === undefined ? "Vera could not read that plugin folder." : `Vera could not read the ${listing.name} package.`);
         } finally {
@@ -113,6 +124,11 @@ export function usePluginInstall(
         busy,
         open: (listing) => { void open(listing); },
         confirm: () => { void confirm(); },
+        show: (result) => {
+            if (bridge === undefined) return;
+            setRefusal(undefined);
+            void accept(bridge, result, undefined, setSheet, setRefusal);
+        },
         cancel: () => setSheet(undefined),
         dismissRefusal: () => setRefusal(undefined),
     };

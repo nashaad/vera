@@ -33,7 +33,8 @@ export type PluginInstallTask =
     | { readonly kind: "install"; readonly source: string; readonly catalog?: string }
     | { readonly kind: "state"; readonly name: string }
     | { readonly kind: "enable"; readonly name: string; readonly enabled: boolean }
-    | { readonly kind: "remove"; readonly name: string };
+    | { readonly kind: "remove"; readonly name: string }
+    | { readonly kind: "needs-sign-in" };
 
 export type PluginInstallResultDto = PluginInstallResult;
 
@@ -44,6 +45,7 @@ export type PluginInstallTaskReply =
         readonly result?: PluginInstallResultDto;
         readonly state?: PluginRecordDto | null;
         readonly action?: PluginActionDto;
+        readonly names?: readonly string[];
     }
     | { readonly ok: false; readonly reason: string };
 
@@ -159,6 +161,7 @@ export function parsePluginInstallTask(value: unknown): PluginInstallTask | unde
             ? { kind: "install", source: fields.source, catalog: fields.catalog }
             : undefined;
     }
+    if (fields.kind === "needs-sign-in") return { kind: "needs-sign-in" };
     if (typeof fields.name !== "string" || fields.name.length === 0 || fields.name.length > 256) return undefined;
     if (fields.kind === "state") return { kind: "state", name: fields.name };
     if (fields.kind === "remove") return { kind: fields.kind, name: fields.name };
@@ -211,12 +214,18 @@ export function parsePluginInstallTaskReply(value: unknown): PluginInstallTaskRe
             ...(entry.warning === undefined ? {} : { warning: entry.warning }),
         };
     }
-    if (preview === undefined && state === undefined && action === undefined) return undefined;
+    let names: string[] | undefined;
+    if (fields.names !== undefined) {
+        if (!strings(fields.names, 2_000, 256)) return undefined;
+        names = fields.names;
+    }
+    if (preview === undefined && state === undefined && action === undefined && names === undefined) return undefined;
     return {
         ok: true,
         ...(preview === undefined ? {} : { preview }),
         ...(result === undefined ? {} : { result }),
         ...(state === undefined ? {} : { state }),
         ...(action === undefined ? {} : { action }),
+        ...(names === undefined ? {} : { names }),
     };
 }
