@@ -162,3 +162,14 @@ test("lookups stay cheap with 300 tools and 300 entries", () => {
     expect(unavailable.size).toBe(100);
     expect(elapsed).toBeLessThan(50);
 });
+
+test("@core turning off mcp:slack turns off its read and write tools and leaves other servers alone", () => {
+    const read = probeTool("mcp_slack_search", { permissionOperation: "mcp.slack", extensionId: "vera.mcp" });
+    const write = probeTool("mcp_slack_post", { permissionOperation: "mcp.slack.write", extensionId: "vera.mcp" });
+    const other = probeTool("mcp_linear_search", { permissionOperation: "mcp.linear", extensionId: "vera.mcp" });
+    const toolLoading = entries({}, { "mcp:slack": "off" });
+
+    expect(toolLoadingGroup(write)).toBe("mcp:slack");
+    expect([...unavailableTools([read, write, other], toolLoading, undefined)].sort())
+        .toEqual(["mcp_slack_post", "mcp_slack_search"]);
+});

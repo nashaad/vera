@@ -45,7 +45,16 @@ export function toolLoadingGroup(tool: RegisteredTool): string | undefined {
 export function mcpServerOf(tool: RegisteredTool): string | undefined {
     if (tool.definition.name === "mcp_resource") return undefined;
     const operation = tool.permissionOperation;
-    return operation?.startsWith("mcp.") === true ? operation.slice("mcp.".length) : undefined;
+    if (operation === undefined || !operation.startsWith("mcp.")) return undefined;
+    return stripWriteSuffix(operation.slice("mcp.".length));
+}
+
+// Write tools ask for `mcp.<server>.write`; the group is the server either way.
+// Server names never contain a dot, so one trailing suffix is the whole suffix.
+const WRITE_SUFFIX = ".write";
+
+function stripWriteSuffix(name: string): string {
+    return name.endsWith(WRITE_SUFFIX) ? name.slice(0, -WRITE_SUFFIX.length) : name;
 }
 
 /**
