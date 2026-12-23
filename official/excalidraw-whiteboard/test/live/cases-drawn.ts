@@ -128,7 +128,7 @@ export async function caseDeleteUndo(ctx: Ctx): Promise<Row[]> {
   await page.keyboard.press("Delete");
   await waitUntil(async () => live(await storedElements(ctx.server)).every((item) => item.id !== box.id), 10000, "delete saved");
   await focusCanvas(page);
-  await page.keyboard.press("Meta+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await waitUntil(async () => live(await storedElements(ctx.server)).some((item) => item.id === box.id), 10000, "undo saved");
   await Bun.sleep(600);
   await ctx.shot("15-delete-undo");

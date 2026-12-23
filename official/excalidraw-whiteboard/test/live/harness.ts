@@ -9,7 +9,6 @@ import type { Op } from "../../core/types";
 
 export const ROOT = join(import.meta.dir, "../..");
 export const LIVE_DIR = join(ROOT, "out/live");
-const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const EXPECTED_CONSOLE = [/Permissions policy violation: unload/, /status of 404/];
 const TOOL_KEYS: Record<string, string> = { selection: "v", rectangle: "r", ellipse: "o", arrow: "a", line: "l", freedraw: "p" };
 
@@ -64,8 +63,12 @@ export async function startServer(runId: string): Promise<Server> {
   };
 }
 
+// Playwright finds the installed Chrome on macOS, Windows and Linux; CHROME_PATH overrides it.
 export async function launchBrowser(): Promise<Browser> {
-  return chromium.launch({ executablePath: CHROME, headless: true });
+  const executablePath = process.env.CHROME_PATH;
+  return executablePath === undefined
+    ? chromium.launch({ channel: "chrome", headless: true })
+    : chromium.launch({ executablePath, headless: true });
 }
 
 export async function openPage(browser: Browser, url: string): Promise<PageHandle> {

@@ -100,7 +100,7 @@ export async function caseUndo(ctx: Ctx): Promise<Row[]> {
   const personId = newIds(await storedElements(ctx.server), known, "rectangle")[0];
   await agentPatch(ctx.server, [{ op: "add", element: { type: "box", x: 1000, y: 560, width: 120, height: 60, text: "Kept box" } }]);
   await sceneWaitFor(page, (list) => list.some((item) => item.text === "Kept box"), "agent box visible before undo");
-  await page.keyboard.press("Meta+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await storeWaitFor(ctx.server, (list) => byId(list, personId)?.isDeleted === true, "undo saved");
   const stored = await storedElements(ctx.server);
   const kept = texts(stored, "Kept box").length === 1;
@@ -116,7 +116,7 @@ export async function caseTypingHeld(ctx: Ctx): Promise<Row[]> {
     throw new Error(`expected e1 selected, got ${selected.join() || "nothing"}`);
   }
   await page.keyboard.press("Enter");
-  await page.keyboard.press("Meta+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("Worker");
   await agentPatch(ctx.server, [{ op: "change", id: "e1", set: { text: "Assistant" } }]);
   await Bun.sleep(1200);
