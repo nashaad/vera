@@ -3032,7 +3032,9 @@ function offerOnDemand(
 
 /** A session with no on-demand tool has no call_tool to unwrap. */
 function unwrapOnDemandCall(state: RunTurnState, call: ToolCallContent): ToolCallContent | undefined {
-    return state.onDemandTools?.size ? unwrapCallTool(call) : undefined;
+    if (!state.onDemandTools?.size) return undefined;
+    const unwrapped = unwrapCallTool(call);
+    return unwrapped === undefined ? undefined : state.onDemandTurn?.typed(unwrapped) ?? unwrapped;
 }
 
 /** The tool definitions this session and agent may use, before any are held back on demand. */

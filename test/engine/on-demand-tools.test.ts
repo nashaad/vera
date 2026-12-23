@@ -789,7 +789,8 @@ const good = { title: "t", project: "p" };
 test.each([
     ["call_tool", {}, "missing title, project"],
     ["call_tool", { titel: "t", project: "p" }, "missing title"],
-    ["call_tool", { ...good, count: "2" }, "count must be integer"],
+    ["call_tool", { ...good, count: "about 2" }, "count must be integer"],
+    ["its own name", { ...good, count: "2" }, "count must be integer"],
     ["call_tool", { ...good, tags: {} }, "tags must be array"],
     ["call_tool", "not json", "arguments must be an object"],
     ["call_tool", [1], "arguments must be an object"],
@@ -807,6 +808,26 @@ test.each([
     expect(result!.text).toStartWith(`arc_typed did not run: ${reason}. Its definition is:\n{"name":"arc_typed"`);
     expect(run.updates.some((update) => update.type === "ui_request")).toBe(false);
     expect(ran).toEqual([]);
+});
+
+test("@core call_tool turns a number sent as text into a number, and history keeps the text", async () => {
+    const seen: unknown[] = [];
+    const hooks = new ToolHooks();
+    hooks.registerPreToolUse((call) => {
+        seen.push(call.toolCall.input);
+        return { power: "observe" };
+    });
+    const written = { name: "arc_typed", arguments: { ...good, count: "20" } };
+    const run = await session(
+        [calls("1", "call_tool", written), done],
+        { toolLoading: arcOnDemand, tools: [typed], hooks },
+    );
+    await run.prompt("go");
+
+    expect(seen).toEqual([{ ...good, count: 20 }]);
+    expect(ran).toEqual([{ name: "arc_typed", input: { ...good, count: 20 } }]);
+    const stored = run.state.messages.flatMap((message) => message.role === "assistant" ? message.content : []);
+    expect(stored[0]).toMatchObject({ name: "call_tool", input: written });
 });
 
 test("a call the check cannot judge, or with an extra argument, runs", async () => {
