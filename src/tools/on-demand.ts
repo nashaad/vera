@@ -4,8 +4,7 @@
  */
 import { estimateTextTokens } from "../model/token-estimate.ts";
 import type { ModelMessage, ModelTool, ToolCallContent } from "../model/types.ts";
-import { argumentsProblem } from "./argument-check.ts";
-import { withDeclaredTypes } from "./argument-types.ts";
+import { readArguments } from "./argument-reader.ts";
 import { loadLimits } from "./load-limits.ts";
 import { listedName, TOO_LARGE, toolList } from "./tool-list.ts";
 import { toolLoadingGroup, type ToolLoadingEntries } from "./tool-loading.ts";
@@ -177,7 +176,9 @@ export function onDemandTurn(
         },
         typed(call) {
             const tool = hidden.has(call.name) ? offered.find((candidate) => candidate.name === call.name) : undefined;
-            return tool === undefined ? call : { ...call, input: withDeclaredTypes(tool.inputSchema, call.input) };
+            if (tool === undefined) return call;
+            const { values } = readArguments(tool.inputSchema, call.input, { convertText: true });
+            return { ...call, input: values as Readonly<Record<string, unknown>> };
         },
         // Only on-demand tools are checked, and arguments call_tool cannot pass on.
         refusal(written, call) {
@@ -185,8 +186,12 @@ export function onDemandTurn(
             if (usable && !hidden.has(call.name)) return undefined;
             const tool = offered.find((candidate) => candidate.name === call.name);
             if (tool === undefined) return undefined;
-            const reason = argumentsProblem(tool.inputSchema, usable ? call.input : undefined);
-            return reason === undefined
+            const args = usable ? call.input : undefined;
+            const { problem: reason } = readArguments(tool.inputSchema, args, { convertText: false });
+            if (reason === undefined) return undefined;
+            // Past the limit the text was never converted, so the problem is not certain.
+            const converted = readArguments(tool.inputSchema, args, { convertText: true });
+            return converted.overLimit
                 ? undefined
                 : `${tool.name} did not run: ${reason}. Its definition is:\n${definitionLines([tool])}`;
         },

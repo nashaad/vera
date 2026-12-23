@@ -89,10 +89,12 @@ A session with such tools is offered `load_tools` and `call_tool` in their
 place. `load_tools` returns a group's tool definitions, and `call_tool` runs one
 of those tools. When a tool asks for a number, boolean, list or object and
 `call_tool` gets exactly that value as text, such as `"20"`, it is converted
-first, including inside lists and objects. A call to an on-demand tool with
-missing or wrongly typed arguments does not run and returns the tool's
-definition. Permissions, approvals, deny rules, hooks and the transcript see the
-tool that runs, not `call_tool`. Loading needs no approval and grants none.
+first, including inside lists and objects. A call to an on-demand tool does not
+run, and returns the tool's definition, when a required field is missing or a
+value has the wrong type, is not one of the listed choices, or fits none of the
+allowed forms. This is checked inside lists and objects too. Permissions,
+approvals, deny rules, hooks and the transcript see the tool that runs, not
+`call_tool`. Loading needs no approval and grants none.
 The tool list does not change during the session. A tool that an agent
 definition names in `tools` is listed in full.
 
