@@ -86,6 +86,14 @@ test("this build lists and bundles no plugin", () => {
     expect(catalogPluginFolder("gull-plugin", [FIXTURES])).toBeUndefined();
 });
 
+test("the Slack package is valid, unlisted and not bundled", () => {
+    const folder = join(OFFICIAL, "slack");
+    const listing = JSON.parse(readFileSync(join(folder, "listing.json"), "utf8")) as PluginListing;
+    expectListingMatchesPackage(listing, folder);
+    expect(pluginListings().map((listed) => listed.id)).not.toContain("slack");
+    expect(Object.values(PLUGIN_CATALOG)).not.toContain("slack");
+});
+
 test("the fixture listing agrees with its package", () => {
     expectListingMatchesPackage(gullListing as PluginListing, join(FIXTURES, "gull-plugin"));
 });
