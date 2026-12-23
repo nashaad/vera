@@ -8,10 +8,14 @@ interface PageServerApi {
     route(path: string, handler: RouteHandler): void;
 }
 
-export function activatePage(page: PageServerApi): void {
-    const { service } = openBoards(page.storage.profile);
+export function activatePage(page: PageServerApi): () => void {
+    const { store, service } = openBoards(page.storage.profile);
     const routes = boardRoutes(service, { authorFor: () => PAGE_AUTHOR });
     for (const [name, handler] of Object.entries(routes)) {
         page.route(name, handler);
     }
+    return () => {
+        service.close();
+        store.close();
+    };
 }

@@ -188,7 +188,7 @@ describe("conflict lines", () => {
 
 describe("whiteboard page server", () => {
     test("serves list and create under the same route names as the prototype", async () => {
-        activatePage(fakePage());
+        disposers.push(activatePage(fakePage()));
         expect([...routes.keys()].sort()).toEqual(["board", "boards", "bundle", "changes", "events", "resolve", "save"]);
         const created = await routes.get("boards")!(jsonRequest("POST", { title: "Untitled drawing" }), new URL("http://127.0.0.1/api/boards"));
         expect(created.status).toBe(201);
@@ -199,7 +199,7 @@ describe("whiteboard page server", () => {
     });
 
     test("the bundle route answers with the built script", async () => {
-        activatePage(fakePage());
+        disposers.push(activatePage(fakePage()));
         const response = await routes.get("bundle")!(jsonRequest("GET"), new URL("http://127.0.0.1/api/bundle"));
         expect(response.status).toBe(200);
         expect(response.headers.get("content-type")).toContain("text/javascript");

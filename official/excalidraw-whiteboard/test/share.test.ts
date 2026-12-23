@@ -263,6 +263,7 @@ async function runSeed(seed: number): Promise<SeedResult> {
   const computers = keys.map(({ name, key }) =>
     spawnProcess(["test/share-computer.ts", "--url", url, "--board", boardId, "--key", key, "--name", name, "--seed", String(seed), "--rounds", String(ROUNDS)]),
   );
+  let removeScratch = false;
   try {
     for (const computer of computers) {
       await computer.expect("ready");
@@ -297,9 +298,7 @@ async function runSeed(seed: number): Promise<SeedResult> {
       problems.push(`authors recorded are ${authors.join(", ")}`);
     }
     const faults = sumFaults(reports.map((report) => report.faults));
-    if (problems.length === 0) {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    removeScratch = problems.length === 0;
     return {
       seed,
       problems,
@@ -311,6 +310,9 @@ async function runSeed(seed: number): Promise<SeedResult> {
     };
   } finally {
     await Promise.all([...computers, server].map((process) => process.stop()));
+    if (removeScratch) {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 }
 
