@@ -839,7 +839,7 @@ main[data-page="customize"] .plugin-section {
     font-size: calc(var(--vera-font-size) * 28 / 13);
     font-weight: 500;
     line-height: 1.15;
-    letter-spacing: -0.01em;
+    letter-spacing: calc(var(--vera-font-size) * -0.01);
 }
 
 .catalog-lede {
@@ -1175,7 +1175,7 @@ main[data-page="customize"] .plugin-section {
     font-size: calc(var(--vera-font-size) * 30 / 13);
     font-weight: 500;
     line-height: 1.1;
-    letter-spacing: -0.01em;
+    letter-spacing: calc(var(--vera-font-size) * -0.01);
 }
 
 .plugin-detail-title p {
@@ -1222,11 +1222,8 @@ main[data-page="customize"] .plugin-section {
     gap: calc(var(--vera-space) * 2.5);
     margin: calc(var(--vera-space) * 2) 0 calc(var(--vera-space) * 7);
     padding: calc(var(--vera-space) * 4.5);
-    background:
-        radial-gradient(120% 140% at 0% 0%, rgba(88, 123, 255, 0.5), transparent 55%),
-        radial-gradient(120% 140% at 100% 15%, rgba(190, 110, 255, 0.4), transparent 60%),
-        linear-gradient(135deg, #1e2a4a 0%, #2a2340 55%, #3a2440 100%);
-    border: thin solid rgba(255, 255, 255, 0.08);
+    background: var(--vera-surface-raised);
+    border: thin solid var(--vera-border);
     border-radius: calc(var(--vera-space) * 4);
 }
 
@@ -1235,9 +1232,9 @@ main[data-page="customize"] .plugin-section {
     gap: calc(var(--vera-space) * 3);
     align-items: center;
     padding: calc(var(--vera-space) * 2.5) calc(var(--vera-space) * 3);
-    color: #f2f2f2;
-    background: rgba(0, 0, 0, 0.32);
-    border: thin solid rgba(255, 255, 255, 0.08);
+    color: var(--vera-text);
+    background: var(--vera-surface-input);
+    border: thin solid var(--vera-border);
     border-radius: calc(var(--vera-space) * 3);
 }
 
@@ -1270,15 +1267,15 @@ main[data-page="customize"] .plugin-section {
     width: calc(var(--vera-space) * 7);
     height: calc(var(--vera-space) * 7);
     padding: 0;
-    color: #f2f2f2;
-    background: rgba(255, 255, 255, 0.12);
+    color: var(--vera-text);
+    background: var(--vera-surface-hover);
     border: 0;
     border-radius: 50%;
     cursor: pointer;
 }
 
 .plugin-prompt-go:hover {
-    background: rgba(255, 255, 255, 0.2);
+    background: var(--vera-surface-selected);
 }
 
 .plugin-prompt-go svg {
@@ -1462,54 +1459,4 @@ main[data-page="customize"] .plugin-section {
         width: 100%;
         justify-content: flex-end;
     }
-}
-
-
-
-/* Vera bot setup inside the Slack plugin page. */
-.plugin-bot-row {
-    display: flex;
-    gap: calc(var(--vera-space) * 3.5);
-    align-items: center;
-    min-width: 0;
-    padding: calc(var(--vera-space) * 2) 0;
-}
-
-.plugin-bot-row .plugin-detail-row-body {
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
-.plugin-bot-row .ghost-btn,
-.plugin-bot-row .catalog-add {
-    flex: 0 0 auto;
-}
-
-.plugin-bot-field {
-    display: flex;
-    flex-direction: column;
-    gap: calc(var(--vera-space) * 1);
-    margin-top: calc(var(--vera-space) * 3);
-    color: var(--vera-text);
-    font-size: var(--vera-font-size);
-}
-
-.plugin-bot-field span {
-    color: var(--vera-text-muted);
-}
-
-.plugin-bot-field input {
-    height: calc(var(--vera-space) * 9);
-    padding: 0 calc(var(--vera-space) * 2.5);
-    color: var(--vera-text);
-    font: inherit;
-    font-size: var(--vera-font-size);
-    background: transparent;
-    border: thin solid var(--vera-border-input);
-    border-radius: var(--vera-radius-lg);
-    outline: 0;
-}
-
-.plugin-bot-field input:focus {
-    border-color: var(--vera-text-muted);
 }
