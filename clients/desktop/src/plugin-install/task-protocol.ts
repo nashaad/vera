@@ -19,6 +19,7 @@ export interface PluginRecordDto {
     readonly enabled: boolean;
     readonly installed_path?: string;
     readonly from_catalog: boolean;
+    readonly sign_in_servers: readonly string[];
 }
 
 export interface PluginActionDto {
@@ -188,7 +189,7 @@ export function parsePluginInstallTaskReply(value: unknown): PluginInstallTaskRe
             || (entry.version !== undefined && !string(entry.version, 256))
             || (entry.description !== undefined && !string(entry.description, 8_192))
             || (entry.installed_path !== undefined && !string(entry.installed_path, 8_192))
-            || typeof entry.from_catalog !== "boolean") return undefined;
+            || typeof entry.from_catalog !== "boolean" || !strings(entry.sign_in_servers, 2_000, 256)) return undefined;
         state = {
             name: entry.name,
             ...(entry.version === undefined ? {} : { version: entry.version }),
@@ -196,6 +197,7 @@ export function parsePluginInstallTaskReply(value: unknown): PluginInstallTaskRe
             enabled: entry.enabled,
             ...(entry.installed_path === undefined ? {} : { installed_path: entry.installed_path }),
             from_catalog: entry.from_catalog,
+            sign_in_servers: entry.sign_in_servers,
         };
     }
     let action: PluginActionDto | undefined;

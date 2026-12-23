@@ -5,6 +5,7 @@ import type { PluginInstallPreview } from "../protocol/plugin-install.ts";
 import { listingNeedsSignIn, type PluginListing } from "./catalog.ts";
 import { pluginRestartNotes } from "./PluginInstallPreview.tsx";
 import { doneSentence, reconnectAndReport, type ShowReport } from "./report.ts";
+import { signInHint } from "./signInHint.ts";
 
 export interface PluginInstallSheet {
     readonly token: string;
@@ -33,6 +34,12 @@ async function needsSignInStep(bridge: DesktopBridge, listing: PluginListing | u
     return login?.signedIn !== true;
 }
 
+function oauthServers(preview: PluginInstallPreview): string[] {
+    return preview.mcp.servers
+        .filter((server) => server.transport === "http" && server.auth === "oauth")
+        .map((server) => server.name);
+}
+
 async function finishInstall(
     bridge: DesktopBridge,
     sheet: PluginInstallSheet,
@@ -44,10 +51,14 @@ async function finishInstall(
     const done = [doneSentence("installed", name), ...desktopNotes].join(" ");
     if (sheet.signIn) {
         show({ ok: true, message: `${done} Sign in to ${name} to finish setup.` });
-    } else if (preview.needs_host_restart) {
-        await reconnectAndReport(bridge, done, show);
+        return;
+    }
+    // A listed plugin without a sign-in step is already signed in, or needs none.
+    const hint = sheet.listing === undefined ? await signInHint(bridge, name, oauthServers(preview)) : "";
+    if (preview.needs_host_restart) {
+        await reconnectAndReport(bridge, `${done}${hint}`, show);
     } else {
-        show({ ok: true, message: done });
+        show({ ok: true, message: `${done}${hint}` });
     }
 }
 

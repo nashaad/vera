@@ -57,8 +57,8 @@ edits. Extension data stays under the extension's ID, which may differ from the
 plugin's install name.
 
 Installing a plugin is not enough for its host extension or MCP servers to run:
-the host reads them at startup. On the desktop, signing in from a listed plugin's page
-folds both steps into one reconnect. Vera asks the host to stop once its running
+the host reads them at startup. On the desktop, signing in from the plugin's sheet in
+Yours, or from a listed plugin's page, folds both steps into one reconnect. Vera asks the host to stop once its running
 turns end and starts it again, so the plugin and its tools arrive together.
 From the TUI, `/mcp-login` reconnects the host once the sign-in finishes.
 
@@ -92,7 +92,7 @@ an OAuth sign-in with `auth: "oauth"` and, optionally, `clientId`,
 token, and registration endpoints must use https unless they are on this
 computer, and `authorizationEndpoint` must share an origin with the
 authorization and token endpoints the server reports. The browser login runs
-from a listed plugin's page or `/mcp-login`. On the desktop, only one sign-in can be
+from the plugin's sheet in Yours, a listed plugin's page, or `/mcp-login`. On the desktop, only one sign-in can be
 open at a time; a second one is refused until the first finishes or is
 cancelled. The token stays under
 `machine/extension-data/vera.mcp/`. OAuth on a stdio server is refused. `sse`
@@ -153,11 +153,13 @@ DeepWiki plugin is in `examples/plugins/deepwiki`.
 DeepWiki needs no sign-in and no client ID: its hosted MCP server carries the
 documentation tools directly.
 
-To sign in to an MCP server that asks for it, run `/mcp-login <server>` in a
-chat once the host has loaded the plugin, where `<server>` is the server's name
-in the plugin's `mcp.json`. The TUI reconnects the host once the sign-in
-finishes. In the desktop app, use **Reconnect host** (Ctrl+P) afterwards to load
-the server's tools.
+In the desktop app, sign in to an MCP server that asks for it from the plugin's
+sheet in Yours, which has one sign-in for each such server, named after it. In a
+chat, `/mcp-login <server>` does the same once the host has loaded the plugin,
+where `<server>` is the server's name in the plugin's `mcp.json`. The server's
+tools load when the host reconnects. The plugin sheet and the TUI reconnect it
+once the sign-in finishes. After `/mcp-login` in a desktop chat, use
+**Reconnect host** (Ctrl+P).
 
 In the TUI, use `/plugins install <path>`. The preview lists the skills,
 agents, MCP servers with their transport, extension capabilities, ignored

@@ -181,7 +181,7 @@ function registerLoginCommand(
             return {
                 kind: "notice",
                 level: "info",
-                text: `Signed in to ${server.name}. Reconnecting the host to load its tools.`,
+                text: `Signed in to ${server.name}. Its tools load when the host reconnects.`,
             };
         },
     });

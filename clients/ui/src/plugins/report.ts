@@ -9,8 +9,8 @@ export interface PluginReport {
     readonly message: string;
     // Set while the host has still to reconnect.
     readonly waiting?: boolean;
-    // Set on the message that ends a wait for the host to reconnect.
-    readonly endsReconnect?: boolean;
+    // Set on the message that ends a wait, for the browser or the host.
+    readonly endsWait?: boolean;
 }
 
 export type PluginAction = "installed" | "turnedOn" | "turnedOff" | "removed" | "signedIn" | "signedOut";
@@ -34,11 +34,11 @@ export function waitingReport(done: string): PluginReport {
 
 // `warned` marks a change that succeeded with something left to tell the person.
 export function reconnectedReport(done: string, result: IdleReconnectResult, warned = false): PluginReport {
-    if (result.ok) return { ok: !warned, message: `${done} Vera reconnected.`, endsReconnect: true };
+    if (result.ok) return { ok: !warned, message: `${done} Vera reconnected.`, endsWait: true };
     const reason = `${result.reason.replace(/\.+$/, "")}.`;
     // A host that restarted but did not answer in time is no longer the connected one.
     const state = result.restarted ? reason : `Vera is still connected: ${reason}`;
-    return { ok: false, message: `${done} ${state} Use Reconnect host (Ctrl+P).`, endsReconnect: true };
+    return { ok: false, message: `${done} ${state} Use Reconnect host (Ctrl+P).`, endsWait: true };
 }
 
 // Restarts the host once no turn is running, saying so while it waits.
@@ -53,13 +53,14 @@ export async function reconnectAndReport(bridge: DesktopBridge, done: string, sh
 export interface PagePluginReport {
     readonly report: PluginReport | undefined;
     // Clears the line and returns the writer for one action, which goes quiet once a later action begins.
-    readonly begin: () => ShowReport;
+    // `keep` is for an action the person must hear the end of, even after a later one began.
+    readonly begin: (keep?: boolean) => ShowReport;
     // Tells every mounted page that this one changed a plugin.
     readonly changed: () => void;
 }
 
 // The page's one status line. It is dropped when another page changes a plugin.
-// A reconnect that ends while the page is hidden or gone is also announced as a toast.
+// A wait that ends while the line cannot show it is also announced as a toast.
 export function usePluginReport(visible: boolean): PagePluginReport {
     const [report, setReport] = useState<PluginReport | undefined>(undefined);
     const [page] = useState(() => ({}));
@@ -75,12 +76,14 @@ export function usePluginReport(visible: boolean): PagePluginReport {
         if (source === undefined || source === page) return;
         setReport((current) => current?.waiting ? current : undefined);
     }, [page]));
-    const begin = useCallback((): ShowReport => {
+    const begin = useCallback((keep = false): ShowReport => {
         const action = ++latest.current;
         setReport(undefined);
         return (next) => {
-            if (next.endsReconnect && !onScreen.current) showToast(next.message, next.ok ? "success" : "warning");
-            if (action === latest.current) setReport(next);
+            const current = action === latest.current;
+            const unseen = !onScreen.current || (keep && !current);
+            if (next.endsWait && unseen) showToast(next.message, next.ok ? "success" : "warning");
+            if (current) setReport(next);
         };
     }, []);
     const changed = useCallback(() => announcePluginsChanged(page), [page]);

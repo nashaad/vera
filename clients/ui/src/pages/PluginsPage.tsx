@@ -30,6 +30,7 @@ import { PluginInstallDialogs } from "../plugins/PluginInstallDialogs.tsx";
 import { PluginMenu } from "../plugins/PluginMenu.tsx";
 import { PluginSectionBlock } from "../plugins/PluginSections.tsx";
 import { PluginSheet } from "../plugins/PluginSheet.tsx";
+import { PluginSheetSignIn } from "../plugins/PluginSheetSignIn.tsx";
 import { RemovePluginSheet } from "../plugins/RemovePluginSheet.tsx";
 import { usePluginReport } from "../plugins/report.ts";
 import { useExtensionFailures } from "../plugins/useExtensionFailures.ts";
@@ -90,7 +91,9 @@ export function PluginsPage({ visible = true }: { readonly visible?: boolean }) 
     const [rowMenu, setRowMenu] = useState<{ readonly item: PluginItem; readonly x: number; readonly y: number } | undefined>(undefined);
     const [mode, setMode] = useState<PluginsMode>(returning?.mode ?? "yours");
     const [removing, setRemoving] = useState<{ readonly id: string; readonly name: string } | undefined>(undefined);
-    const { report: pluginReport, begin: beginPluginReport, changed: pluginsChanged } = usePluginReport(visible);
+    // The plugin status line shows on Discover and on the Plugins kind.
+    const reportShown = visible && (mode === "discover" || kind === "plugins");
+    const { report: pluginReport, begin: beginPluginReport, changed: pluginsChanged } = usePluginReport(reportShown);
     const [skillsReport, setSkillsReport] = useState<string | undefined>(undefined);
     const yours = mode === "yours";
 
@@ -184,6 +187,11 @@ export function PluginsPage({ visible = true }: { readonly visible?: boolean }) 
             onToggle: () => { setPicked(undefined); actions.onToggle(); },
             onRemove: () => { setPicked(undefined); actions.onRemove(); },
         };
+    }
+
+    function sheetSignIn(item: PluginItem) {
+        if (item.kind !== "plugins" || bridge === undefined) return undefined;
+        return <PluginSheetSignIn plugin={item.name} bridge={bridge} beginReport={beginPluginReport} changed={pluginsChanged} />;
     }
 
     function confirmRemove(): void {
@@ -362,6 +370,7 @@ export function PluginsPage({ visible = true }: { readonly visible?: boolean }) 
                     folderLabel={folderLabel}
                     extensions={extensions}
                     installed={sheetActions(picked)}
+                    signIn={sheetSignIn(picked)}
                     onClose={() => setPicked(undefined)}
                     onTryNow={tryNow}
                 />

@@ -74,6 +74,17 @@ test("plugin task previews and installs skills and agents in the Node runtime", 
     expect(requirePluginRegistry(home)).toBe(true);
 });
 
+test("a state read names the installed package's OAuth servers", () => {
+    setup();
+    const source = join(import.meta.dir, "..", "fixtures", "gull-plugin");
+    expect(runPluginInstallTask({ kind: "install", source }).ok).toBe(true);
+
+    const reply = runPluginInstallTask({ kind: "state", name: "gull" });
+
+    expect(reply.ok && reply.state?.sign_in_servers).toEqual(["gull"]);
+    expect(parsePluginInstallTaskReply(structuredClone(reply))).toEqual(reply);
+});
+
 test("plugin task and reply survive structuredClone and JSON, malformed data is rejected", () => {
     const { source } = setup();
     const task: PluginInstallTask = { kind: "preview", source };

@@ -2,8 +2,17 @@ import { useEffect, useState } from "react";
 
 import { showToast } from "../overlays/toasts.ts";
 import type { DesktopBridge, McpLoginState } from "../protocol/bridge.ts";
-import { listingNeedsSignIn, type PluginListing } from "./catalog.ts";
+import { isSignInOpen, markSignIn, useSignInOpen } from "./openSignIns.ts";
 import { doneSentence, reconnectAndReport, type ShowReport } from "./report.ts";
+
+// The MCP server a sign-in is for.
+export interface SignInTarget {
+    readonly server: string;
+    // The name the person reads.
+    readonly name: string;
+    // False when nothing needs a sign-in, so none is read.
+    readonly needed: boolean;
+}
 
 export interface PluginSignIn {
     readonly needed: boolean;
@@ -37,7 +46,7 @@ function toastConnection(name: string, checked: McpLoginState | undefined): void
         case "expired": showToast(`${name} rejected the saved sign-in. Sign in again.`, "warning"); return;
         case "unreachable": showToast(`${name} is signed in, but ${name} could not be reached.`, "warning"); return;
         case "renewing": showToast(`${name} sign-in expired; Vera renews it when it next uses ${name}.`, "warning"); return;
-        default: showToast(`${name} is still connecting. Check the plugin page.`, "warning");
+        default: showToast(`${name} is still connecting. Check it again in Plugins.`, "warning");
     }
 }
 
@@ -51,16 +60,13 @@ function signedOutSentence(name: string, revoked: boolean): string {
 // `revision` changes when the sign-in should be read again.
 export function usePluginSignIn(
     bridge: DesktopBridge | undefined,
-    listing: PluginListing,
+    { server, name, needed }: SignInTarget,
     revision: number,
-    beginReport: () => ShowReport,
+    beginReport: (keep?: boolean) => ShowReport,
     changed: () => void,
 ): PluginSignIn {
-    const needed = listingNeedsSignIn(listing);
-    const server = listing.mcp[0]?.name ?? listing.id;
-    const name = listing.name;
     const [login, setLogin] = useState<McpLoginState | undefined>(undefined);
-    const [signingIn, setSigningIn] = useState(false);
+    const signingIn = useSignInOpen(server);
     const [signingOut, setSigningOut] = useState(false);
 
     useEffect(() => {
@@ -76,15 +82,15 @@ export function usePluginSignIn(
     }, [bridge, needed, server, revision]);
 
     async function signIn(): Promise<void> {
-        if (bridge === undefined || signingIn) return;
-        setSigningIn(true);
-        const show = beginReport();
+        if (bridge === undefined || isSignInOpen(server)) return;
+        markSignIn(server, true);
+        const show = beginReport(true);
         const result = await bridge.mcpLogin(server)
             .catch(() => ({ ok: false as const, reason: `${name} sign-in failed.` }));
-        setSigningIn(false);
+        markSignIn(server, false);
         if (!result.ok) {
             const cancelled = result.reason === "login cancelled";
-            show({ ok: cancelled, message: cancelled ? "Sign-in cancelled." : result.reason });
+            show({ ok: cancelled, message: cancelled ? "Sign-in cancelled." : result.reason, endsWait: true });
             return;
         }
         setLogin({ signedIn: true });
@@ -103,7 +109,7 @@ export function usePluginSignIn(
             .catch(() => ({ ok: false as const, reason: `Vera could not sign out of ${name}.` }));
         setSigningOut(false);
         if (!result.ok) {
-            show({ ok: false, message: result.reason });
+            show({ ok: false, message: result.reason, endsWait: true });
             return;
         }
         setLogin({ signedIn: false });

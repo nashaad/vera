@@ -1,181 +1,19 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { Window } from "happy-dom";
 import { act, useState } from "react";
-import type { Root } from "react-dom/client";
 
 import gullListing from "../fixtures/gull-plugin/listing.json";
-import { useLayout } from "../../clients/ui/src/layout/useLayout.ts";
 import { currentToasts, dismissToast } from "../../clients/ui/src/overlays/toasts.ts";
 import { PluginDetailPage } from "../../clients/ui/src/pages/PluginDetailPage.tsx";
 import { PluginsPage } from "../../clients/ui/src/pages/PluginsPage.tsx";
 import { setPluginListings, type PluginListing } from "../../clients/ui/src/plugins/catalog.ts";
-import { RouterProvider, useRouter } from "../../clients/ui/src/pages/router.tsx";
 import { PluginInstallPreview } from "../../clients/ui/src/plugins/PluginInstallPreview.tsx";
-import type { IdleReconnectResult, PluginRecordState, PluginStateResult } from "../../clients/ui/src/protocol/bridge.ts";
+import type { IdleReconnectResult } from "../../clients/ui/src/protocol/bridge.ts";
 import type { PluginInstallPreview as Preview } from "../../clients/ui/src/protocol/plugin-install.ts";
-import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
-import { WorkbenchContext } from "../../clients/ui/src/workbench/context.tsx";
+import { record, fake, Shell, Switch, flip, render, settle, click, button, text, openDiscover, openPlugins, openDetail, backToPlugins } from "./plugin-harness.tsx";
 
 const gull = gullListing as PluginListing;
 beforeEach(() => setPluginListings([gull]));
 afterEach(() => setPluginListings());
-
-const none = new Set<string>();
-const connection = { phase: "attached", sessionRows: [], ready: { home: "/home/person" } };
-
-interface Fake {
-    states: Record<string, PluginStateResult | "pending" | "rejected">;
-    // The names the host lists under Plugins.
-    installed: string[];
-    calls: unknown[][];
-    // The names whose install record was asked for.
-    reads: string[];
-    hostDown?: boolean;
-    reconnect: Promise<IdleReconnectResult>;
-    removeWarning?: string;
-}
-
-const record = (extra: Partial<PluginRecordState> = {}): PluginStateResult => ({
-    ok: true,
-    record: { name: "gull", enabled: true, from_catalog: true, installed_path: "/plugins/gull", ...extra },
-});
-
-const fake = (extra: Partial<Fake> = {}): Fake => ({
-    states: { gull: { ok: true, record: null } },
-    installed: [],
-    calls: [],
-    reads: [],
-    reconnect: Promise.resolve({ ok: true } as IdleReconnectResult),
-    ...extra,
-});
-
-function bridgeFor(host: Fake) {
-    return {
-        centerTabs: { max: 8, projectMax: 1 },
-        loadLayout: async () => undefined,
-        saveLayout: () => {},
-        onEvent: () => () => {},
-        readFolderCustomizations: async () => ({
-            ok: true, skills: [], agents: [], startsOn: "vera", warnings: [],
-            sources: host.installed.map((name) => ({
-                id: `plugins:${name}`, category: "plugins", name, description: `The ${name} plugin`, scope: "user",
-                path: `/plugins/${name}/plugin.json`, content: "{}", editable: false,
-            })),
-        }),
-        readExtensionCatalog: async () => ({ ok: true, themes: [] }),
-        closeExtensionCatalog: () => {},
-        cancelDesktopExtension: () => {},
-        readExtensionFailures: async () => host.hostDown
-            ? { ok: false, reason: "The host is not running." }
-            : { ok: true, failures: [] },
-        listDesktopExtensions: async () => ({ ok: true, extensions: [], themes: [], diagnostics: [], truncated: false }),
-        readPluginState: async (name: string) => {
-            host.reads.push(name);
-            const state = host.states[name];
-            if (state === "pending") return new Promise<never>(() => {});
-            if (state === "rejected") throw new Error("gone");
-            return state;
-        },
-        readMcpLogin: async () => ({ signedIn: false }),
-        setPluginEnabled: async (name: string, enabled: boolean) => {
-            host.calls.push(["setPluginEnabled", name, enabled]);
-            return { ok: true };
-        },
-        removePlugin: async (name: string) => {
-            host.calls.push(["removePlugin", name]);
-            host.installed = host.installed.filter((entry) => entry !== name);
-            host.states[name] = { ok: true, record: null };
-            return { ok: true, ...(host.removeWarning === undefined ? {} : { warning: host.removeWarning }) };
-        },
-        reconnectWhenIdle: (...args: unknown[]) => {
-            host.calls.push(["reconnectWhenIdle", ...args]);
-            return host.reconnect;
-        },
-    };
-}
-
-function Route() {
-    const { route } = useRouter();
-    return route.kind === "plugin" ? <PluginDetailPage id={route.id} /> : <PluginsPage />;
-}
-
-function Shell({ children = <Route />, phase = "attached" }: { readonly children?: React.ReactNode; readonly phase?: string }) {
-    const controller = useLayout(none);
-    const { loaded, layout, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, dispatch, run, commands } = controller;
-    if (!loaded) return null;
-    return <RouterProvider commands={commands} loaded={loaded} workbench={workbench} restoredSessionId={restoredSessionId}
-        dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
-        <WorkbenchContext.Provider value={{ layout, dispatch, run, hidden: none, openMenu: () => {} }}>
-            <ViewEnvContext.Provider value={{ connection: { ...connection, phase } } as unknown as ViewEnvironment}>
-                {children}
-            </ViewEnvContext.Provider>
-        </WorkbenchContext.Provider>
-    </RouterProvider>;
-}
-
-// Lets a test change what is mounted without remounting it.
-let change!: (value: boolean) => void;
-function Switch({ show }: { readonly show: (on: boolean) => React.ReactNode }) {
-    const [on, setOn] = useState(false);
-    change = setOn;
-    return show(on);
-}
-const flip = async () => {
-    await act(async () => { change(true); });
-    await settle();
-};
-
-async function render(node: React.ReactNode, host: Fake | undefined, run: (body: HTMLElement) => Promise<void>) {
-    const window = new Window({ url: "https://example.test" });
-    const previous = new Map<string, PropertyDescriptor | undefined>();
-    const globals = {
-        window, document: window.document, navigator: window.navigator,
-        HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event,
-        CustomEvent: window.CustomEvent, getComputedStyle: window.getComputedStyle.bind(window),
-        IS_REACT_ACT_ENVIRONMENT: true,
-    };
-    for (const [key, value] of Object.entries(globals)) {
-        previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-        Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    }
-    if (host !== undefined) Object.defineProperty(window, "veraDesktop", { value: bridgeFor(host) });
-    const container = window.document.createElement("div");
-    window.document.body.appendChild(container);
-    const { createRoot } = await import("react-dom/client");
-    let root: Root | undefined;
-    try {
-        root = createRoot(container as unknown as HTMLElement);
-        await act(async () => { root!.render(node); });
-        await settle();
-        await run(window.document.body as unknown as HTMLElement);
-    } finally {
-        await act(async () => { root?.unmount(); });
-        await window.happyDOM.close();
-        for (const [key, descriptor] of previous) {
-            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-            else Reflect.deleteProperty(globalThis, key);
-        }
-    }
-}
-
-const settle = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
-const click = async (element: Element | null | undefined) => {
-    expect(element).toBeTruthy();
-    await act(async () => { (element as HTMLElement).click(); });
-    await settle();
-};
-const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button, [role=menuitem]")].find((entry) => entry.textContent?.trim() === label);
-const text = (root: Element | null) => root?.textContent ?? "";
-const openDiscover = async (body: HTMLElement) => click(button(body, "Discover"));
-const openPlugins = async (body: HTMLElement) => {
-    await click(button(body, "Yours"));
-    await click(body.querySelector('.plugins-kinds [data-kind="plugins"]'));
-};
-const openDetail = async (body: HTMLElement) => {
-    await openDiscover(body);
-    await click(body.querySelector('[data-plugin-listing="gull"] .plugin-row-main'));
-};
-const backToPlugins = async (body: HTMLElement) => click(body.querySelector("[data-plugin-breadcrumb]"));
 
 test("@core Discover lists Gull above themes, with an install action that opens nothing by itself", async () => {
     await render(<Shell />, fake(), async (body) => {
@@ -236,12 +74,14 @@ test("@core with nothing listed, Discover has no plugin section and reads no ins
         expect(body.querySelector('[data-section="catalog"]')).toBeNull();
         expect([...body.querySelectorAll("h2")].map((heading) => heading.textContent)).not.toContain("Plugins");
         await openPlugins(body);
+        expect(host.reads).toEqual([]);
         expect(text(body.querySelector('.plugin-row[data-name="gull"] .plugin-row-meta'))).not.toContain("Vera");
         await click(body.querySelector('.plugin-row[data-name="gull"] .plugin-row-main'));
         const sheet = body.querySelector('[data-overlay="plugin-detail"]');
         expect(sheet?.querySelector("[data-plugin-toggle]")).not.toBeNull();
         expect(sheet?.querySelector("[data-plugin-remove]")).not.toBeNull();
-        expect(host.reads).toEqual([]);
+        // The sheet reads the record to offer the package's sign-ins.
+        expect(host.reads).toEqual(["gull"]);
     });
 });
 

@@ -501,6 +501,8 @@ export interface PluginRecordState {
     readonly installed_path?: string;
     /** True only when the install was opened from the catalog id that matches this plugin's name. */
     readonly from_catalog: boolean;
+    /** Names of the OAuth HTTP servers the package declares. */
+    readonly sign_in_servers: readonly string[];
 }
 
 export type PluginStateResult =

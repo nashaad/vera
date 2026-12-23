@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 
 import type { DesktopBridge } from "../protocol/bridge.ts";
-import type { PluginListing } from "./catalog.ts";
+import { listingNeedsSignIn, type PluginListing } from "./catalog.ts";
 import { removeInstalledPlugin, turnPlugin } from "./installedActions.ts";
 import { useInstallStates } from "./installState.ts";
 import { usePluginReport } from "./report.ts";
@@ -15,7 +15,8 @@ export function usePluginDetail(bridge: DesktopBridge | undefined, listing: Plug
     const state = states.stateOf(listing.id);
     const { report, begin, changed } = usePluginReport(visible);
     const install = usePluginInstall(bridge, begin, changed);
-    const signIn = usePluginSignIn(bridge, listing, states.revision, begin, changed);
+    const target = { server: listing.mcp[0]?.name ?? listing.id, name: listing.name, needed: listingNeedsSignIn(listing) };
+    const signIn = usePluginSignIn(bridge, target, states.revision, begin, changed);
     const [removing, setRemoving] = useState(false);
     const record = state.phase === "installed" ? state.record : undefined;
     const plugin = { id: listing.id, name: listing.name };

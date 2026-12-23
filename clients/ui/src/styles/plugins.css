@@ -829,6 +829,10 @@
     font-size: var(--vera-font-size);
 }
 
+.catalog-lede + .catalog-add {
+    margin-top: calc(var(--vera-space) * 4);
+}
+
 .catalog-add {
     display: inline-flex;
     flex: 0 0 auto;
@@ -1120,6 +1124,11 @@
 
 .plugin-login[data-signed-in="true"] span {
     color: var(--vera-success);
+}
+
+.plugins-sheet .plugin-login,
+.plugins-sheet .catalog-note {
+    margin-bottom: calc(var(--vera-space) * 3);
 }
 
 .plugin-detail-section {

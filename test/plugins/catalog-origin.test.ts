@@ -34,7 +34,7 @@ function pluginFolder(parent: string): string {
 function stateOf(home: string) {
     const entry = listPlugins({ home }).plugins.find((plugin) => plugin.record.name === "sea-chest");
     if (entry === undefined) throw new Error("sea-chest is not installed");
-    return { entry, state: pluginRecordState(entry) };
+    return { entry, state: pluginRecordState(entry, []) };
 }
 
 test("a catalog install keeps its origin across reload, disable and enable", () => {

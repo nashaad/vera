@@ -13,7 +13,7 @@ export interface InstalledPluginLocation {
 }
 
 /** A plugin counts as from the catalog only when its install recorded that catalog id. */
-export function pluginRecordState(entry: InstalledPluginLocation): PluginRecordDto {
+export function pluginRecordState(entry: InstalledPluginLocation, signInServers: readonly string[]): PluginRecordDto {
     const record = entry.record;
     return {
         name: record.name,
@@ -22,5 +22,6 @@ export function pluginRecordState(entry: InstalledPluginLocation): PluginRecordD
         enabled: record.enabled,
         installed_path: entry.path,
         from_catalog: record.source.catalog === record.name,
+        sign_in_servers: signInServers,
     };
 }

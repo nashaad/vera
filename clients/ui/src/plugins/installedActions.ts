@@ -1,5 +1,7 @@
 import type { DesktopBridge, PluginActionAnswer } from "../protocol/bridge.ts";
+import { catalogListing } from "./catalog.ts";
 import { doneSentence, reconnectAndReport, type ShowReport } from "./report.ts";
+import { signInHint } from "./signInHint.ts";
 
 interface InstalledPlugin {
     // The registry name the change is made under.
@@ -14,6 +16,7 @@ async function changeThenReconnect(
     done: string,
     show: ShowReport,
     changed: () => void,
+    hint: () => Promise<string> = async () => "",
 ): Promise<void> {
     const result = await change.catch(() => ({ ok: false as const, reason: "Vera could not change that plugin." }));
     if (!result.ok) {
@@ -22,9 +25,18 @@ async function changeThenReconnect(
     }
     changed();
     const { warning } = result;
-    const said = warning === undefined ? done : `${done} ${warning.replace(/\.*$/, ".")}`;
+    const warned = warning === undefined ? done : `${done} ${warning.replace(/\.*$/, ".")}`;
+    const said = `${warned}${await hint()}`;
     // The running host still holds what the plugin registered before the change.
     await reconnectAndReport(bridge, said, show, warning !== undefined);
+}
+
+// A listed plugin is signed in from its own page, so only the others are sent to the sheet.
+async function turnedOnHint(bridge: DesktopBridge, plugin: InstalledPlugin): Promise<string> {
+    if (catalogListing(plugin.id) !== undefined) return "";
+    const state = await bridge.readPluginState(plugin.id).catch(() => undefined);
+    if (state?.ok !== true || state.record === null) return "";
+    return signInHint(bridge, plugin.name, state.record.sign_in_servers);
 }
 
 export async function turnPlugin(
@@ -35,7 +47,8 @@ export async function turnPlugin(
     changed: () => void,
 ): Promise<void> {
     const done = doneSentence(on ? "turnedOn" : "turnedOff", plugin.name);
-    await changeThenReconnect(bridge, bridge.setPluginEnabled(plugin.id, on), done, show, changed);
+    const hint = async (): Promise<string> => on ? turnedOnHint(bridge, plugin) : "";
+    await changeThenReconnect(bridge, bridge.setPluginEnabled(plugin.id, on), done, show, changed, hint);
 }
 
 export async function removeInstalledPlugin(

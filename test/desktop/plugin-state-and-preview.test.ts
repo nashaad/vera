@@ -43,7 +43,7 @@ test("a stdio server previews without a URL or sign-in", () => {
 });
 
 test("a state reply keeps installed_path and from_catalog and refuses a missing from_catalog", () => {
-    const reply = { ok: true as const, state: { name: "gull", enabled: true, installed_path: "/home/plugins/gull", from_catalog: true } };
+    const reply = { ok: true as const, state: { name: "gull", enabled: true, installed_path: "/home/plugins/gull", sign_in_servers: ["gull"], from_catalog: true } };
     expect(parsePluginInstallTaskReply(structuredClone(reply))).toEqual(reply);
     expect(parsePluginInstallTaskReply({ ok: true, state: { name: "gull", enabled: true } })).toBeUndefined();
 });
@@ -52,11 +52,12 @@ test("a plugin whose install recorded its catalog id, matching its name, reports
     const state = pluginRecordState({
         path: "/home/plugins/gull",
         record: { name: "gull", enabled: true, source: { path: "/Applications/Vera 1/plugins/gull", catalog: "gull" } },
-    });
+    }, []);
     expect(state).toEqual({
         name: "gull",
         enabled: true,
         installed_path: "/home/plugins/gull",
+        sign_in_servers: [],
         from_catalog: true,
     });
 });
@@ -65,7 +66,7 @@ test("a folder install of the same name does not report from_catalog", () => {
     const state = pluginRecordState({
         path: "/home/plugins/gull",
         record: { name: "gull", enabled: true, source: { path: "/Users/me/Downloads/gull" } },
-    });
+    }, []);
     expect(state.from_catalog).toBe(false);
 });
 
@@ -73,7 +74,7 @@ test("a catalog id that differs from the plugin name does not report from_catalo
     const state = pluginRecordState({
         path: "/home/plugins/notes",
         record: { name: "notes", enabled: true, source: { path: "/plugins/notes", catalog: "gull" } },
-    });
+    }, []);
     expect(state.from_catalog).toBe(false);
 });
 

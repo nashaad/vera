@@ -199,7 +199,8 @@ window.
   Extensions included with Vera are not listed; their skills are. An
   extension the host could not load shows its error. The Plugins kind lists
   installed plugin packages. A package's skills are read-only. A package row's
-  menu turns the package on or off and removes it; Remove asks first.
+  menu turns the package on or off and removes it; Remove asks first. A
+  package's sheet also signs in and out of its servers that need it.
   The Extensions kind lists the desktop
   extensions you installed, and a disabled one shows Off with a dimmed icon.
   An extension's sheet has a switch that turns it on or off and an Uninstall

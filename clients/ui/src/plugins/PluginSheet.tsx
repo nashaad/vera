@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 
 import { CodeIcon, EyeIcon, MoreIcon } from "../components/Icons.tsx";
 import { KindIcon } from "./KindIcon.tsx";
@@ -22,6 +22,8 @@ export interface PluginSheetProps {
     readonly extensions: DesktopExtensionsState;
     // Set for an installed plugin package the window can change.
     readonly installed?: InstalledPluginActions;
+    // The sign-ins of an installed plugin's servers.
+    readonly signIn?: ReactNode;
     readonly onClose: () => void;
     readonly onTryNow: (item: PluginItem) => void;
 }
@@ -29,7 +31,7 @@ export interface PluginSheetProps {
 type Tab = "overview" | "files";
 type FileView = "rendered" | "source";
 
-export function PluginSheet({ item, folderLabel, extensions, installed, onClose, onTryNow }: PluginSheetProps) {
+export function PluginSheet({ item, folderLabel, extensions, installed, signIn, onClose, onTryNow }: PluginSheetProps) {
     const [tab, setTab] = useState<Tab>("overview");
     const [fileView, setFileView] = useState<FileView>("rendered");
     const [menu, setMenu] = useState<{ readonly x: number; readonly y: number } | undefined>(undefined);
@@ -114,6 +116,7 @@ export function PluginSheet({ item, folderLabel, extensions, installed, onClose,
         >
             <p className="plugin-sheet-meta">{pluginSheetMeta(item, folderLabel).join(" · ")}</p>
             <p className="plugin-sheet-description">{item.description}</p>
+            {signIn}
             {item.kind === "plugins" ? (
                 <div className="plugin-overview">
                     <div className="plugin-markdown" data-plugin-contents>

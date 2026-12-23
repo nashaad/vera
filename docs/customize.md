@@ -85,8 +85,14 @@ manager refuses the preview, the sheet shows the reason and only offers Close.
 Install reports the result, then refreshes the list so the plugin and its items
 appear. When the plugin's host parts need a restart, Vera reconnects once its
 running turns end. If the package includes a desktop extension, the report says
-to reload desktop extensions or restart the app. Preview and install run in a
-separate task process, not the desktop main process. See [Plugins](plugins.md)
+to reload desktop extensions or restart the app. When a server needs a sign-in,
+the report says to open the plugin in Yours; turning on a plugin that is not
+signed in says the same. Preview and install run in a separate task process, not
+the desktop main process.
+
+A plugin's sheet shows a sign-in for each of its servers that needs one, with
+Sign in, Cancel while the browser sign-in is open, and Sign out. The sign-in
+continues when the sheet is closed, and the result still appears. See [Plugins](plugins.md)
 for package details.
 
 Discover lists the plugins the build carries, above the theme catalog. This
