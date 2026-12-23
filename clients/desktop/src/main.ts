@@ -10,7 +10,6 @@ import { requestExtensionThroughHost } from "../../../src/host/extension-request
 import { requestHostIdentity, requestHostStop } from "../../../src/host/host-control.ts";
 import { reconnectWhenIdle } from "./reconnect.ts";
 import { probeMcpServer } from "./mcp-login/probe.ts";
-import { revokeStoredToken } from "./mcp-login/revoke.ts";
 import { catalogPluginFolder } from "./plugin-catalog.ts";
 import { AgentStartError, createAgentThroughHost } from "../../../src/host/agent-start-client.ts";
 import { moveSessionThroughHost } from "../../../src/host/session-move-client.ts";
@@ -95,7 +94,7 @@ import { QuitRequestTracker } from "./quit-request-tracker.ts";
 import { CATALOG_TASK_FILE, CATALOG_TASK_SERVICE, parseCatalogReply, type CatalogTask } from "./extension-catalog/task-protocol.ts";
 import { EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE, parseInstallReply, type InstallTask } from "./extension-install/task-protocol.ts";
 import { PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE, parsePluginInstallTaskReply, type PluginInstallTask } from "./plugin-install/task-protocol.ts";
-import { MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE, parseMcpLoginTaskReply, type McpLoginTask } from "./mcp-login/task-protocol.ts";
+import { MCP_LOGIN_TASK_DEADLINE_MS, MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE, parseMcpLoginTaskReply, type McpLoginTask } from "./mcp-login/task-protocol.ts";
 import { catalogAddress } from "./extensions/catalog-address.ts";
 import { ExtensionCatalogService } from "./extensions/catalog-service.ts";
 import { registerExtensionHandlers } from "./extensions/ipc.ts";
@@ -310,7 +309,9 @@ const MAX_EXTENSION_LOG_CHARS = 8_192;
 const themeService = new ThemeService(extensionStore, themesDirectory(selectedVeraHome()), () => installMenu());
 const installTasks = new TaskRunner(() => startTaskProcess<InstallTask>(EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE), parseInstallReply);
 const pluginInstallTasks = new TaskRunner(() => startTaskProcess<PluginInstallTask>(PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE), parsePluginInstallTaskReply);
-const mcpLoginTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE), parseMcpLoginTaskReply, 120_000);
+const mcpLoginTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE), parseMcpLoginTaskReply, MCP_LOGIN_TASK_DEADLINE_MS);
+// A separate runner, so signing out does not wait behind an open sign-in.
+const mcpSignOutTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE), parseMcpLoginTaskReply);
 let mcpLoginAbort: AbortController | undefined;
 const pluginInstallSources = new Map<string, { readonly source: string; readonly expiresAt: number }>();
 const PLUGIN_INSTALL_TOKEN_TTL_MS = 10 * 60_000;
@@ -1072,7 +1073,7 @@ ipcMain.on(CHANNELS.mcpLoginCancel, (event) => {
 ipcMain.handle(CHANNELS.mcpLoginState, async (event, server: unknown): Promise<McpLoginState> => {
     if (!fromWindow(event) || typeof server !== "string" || !/^[a-z0-9_-]{1,32}$/.test(server)) return { signedIn: false };
     const token = mcpTokenStore().read(server);
-    if (token === undefined || token.accessToken.length === 0) return { signedIn: false };
+    if (token === undefined || token.accessToken.length === 0 || token.serverUrl === undefined) return { signedIn: false };
     if (token.expiresAt !== undefined && token.expiresAt <= Date.now()) {
         // A stored refresh token renews at the next use; without one the
         // sign-in is simply over.
@@ -1080,7 +1081,6 @@ ipcMain.handle(CHANNELS.mcpLoginState, async (event, server: unknown): Promise<M
             ? { signedIn: false, status: "expired" }
             : { signedIn: true, status: "renewing" };
     }
-    if (token.serverUrl === undefined) return { signedIn: true, status: "ok" };
     const status = await probeMcpServer({
         url: token.serverUrl,
         accessToken: token.accessToken,
@@ -1092,12 +1092,7 @@ ipcMain.handle(CHANNELS.mcpSignOut, async (event, server: unknown): Promise<McpS
         return { ok: false, reason: "That is not an MCP server." };
     }
     try {
-        const store = mcpTokenStore();
-        const token = store.read(server);
-        const revoked = token === undefined ? false : await revokeStoredToken(token);
-        return store.delete(server)
-            ? { ok: true, revoked }
-            : { ok: false, reason: `No saved sign-in for ${server}.` };
+        return await mcpSignOutTasks.run({ kind: "sign-out", server });
     } catch {
         return { ok: false, reason: "Vera could not remove the saved sign-in." };
     }

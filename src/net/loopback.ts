@@ -24,3 +24,15 @@ export function isLoopbackHostname(hostname: string): boolean {
     const host = bareHostname(hostname).toLowerCase();
     return host === "localhost" || isNumericLoopbackHostname(host);
 }
+
+/** HTTPS, or plain HTTP to this machine: the only URLs a credential is sent to. */
+export function isSecureCredentialUrl(value: string): boolean {
+    let url: URL;
+    try {
+        url = new URL(value);
+    } catch {
+        return false;
+    }
+    return url.protocol === "https:"
+        || (url.protocol === "http:" && isLoopbackHostname(url.hostname));
+}

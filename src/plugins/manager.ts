@@ -35,6 +35,7 @@ import {
     type PluginComponentSummary,
     type PluginComponents,
 } from "./components.ts";
+import { revokeStoredToken } from "../../extensions/mcp/revoke.ts";
 import {
     mcpTokenStoreDirectory,
     TokenStore,
@@ -143,53 +144,11 @@ export interface PluginRemoval {
     readonly data_kept: boolean;
     readonly data_bytes: number;
     readonly legacy_removed?: readonly string[];
-}
-
-const REVOKE_TIMEOUT_MS = 3_000;
-
-/**
- * Revokes the MCP tokens a plugin owns, before its removal deletes them. Best
- * effort: a server that offers no revoke URL, or cannot be reached within the
- * timeout, leaves the local delete as the only effect.
- */
-export async function revokePluginMcpTokens(
-    name: string,
-    options: PluginManagerOptions = {},
-): Promise<void> {
-    let record: PluginRecord | undefined;
-    try {
-        const paths = pluginStorePaths(options);
-        record = readPluginRegistry(paths.registry_path)
-            .plugins.find((plugin) => plugin.name === name);
-        if (record === undefined || record.components.mcp_servers.length === 0) {
-            return;
-        }
-        const store = new TokenStore(mcpTokenStoreDirectory(paths.vera_home));
-        for (const server of record.components.mcp_servers) {
-            const token = store.read(server);
-            if (token?.revokeUrl === undefined) continue;
-            await revokeToken(token);
-        }
-    } catch {
-        // Removal must not fail on a token or network problem.
-    }
-}
-
-async function revokeToken(token: StoredToken): Promise<void> {
-    if (token.revokeUrl === undefined) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REVOKE_TIMEOUT_MS);
-    try {
-        await fetch(token.revokeUrl, {
-            method: "POST",
-            headers: { authorization: `Bearer ${token.accessToken}` },
-            signal: controller.signal,
-        });
-    } catch {
-        // Ignored: removal proceeds without the revoke.
-    } finally {
-        clearTimeout(timer);
-    }
+    /**
+     * Present when sign-ins were deleted. Resolves to the servers that did not
+     * confirm the revoke.
+     */
+    readonly revocation?: Promise<readonly string[]>;
 }
 
 export interface PluginManagerOperations {
@@ -495,15 +454,11 @@ export function removePlugin(
             return removedPaths;
         });
         rmSync(tombstone, { recursive: true, force: true });
-        try {
-            removePluginMcpTokens(
-                paths,
-                record,
-                registry.plugins.filter((entry) => entry.name !== name),
-            );
-        } catch {
-            // A token store that cannot be read must not fail the removal.
-        }
+        const signedOut = deleteOwnedMcpTokens(
+            paths,
+            record,
+            registry.plugins.filter((entry) => entry.name !== name),
+        );
 
         if (options.purge === true) {
             rmSync(dataDirectory, { recursive: true, force: true });
@@ -514,20 +469,23 @@ export function removePlugin(
             data_kept: options.purge !== true,
             data_bytes: dataBytes,
             ...(legacyRemoved.length === 0 ? {} : { legacy_removed: legacyRemoved }),
+            ...(signedOut.length === 0 ? {} : { revocation: revokeSignIns(signedOut) }),
         };
     }, pluginError);
 }
 
-// A removed plugin takes its MCP tokens with it, unless another plugin or the
-// home config still owns a server with the same name.
-function removePluginMcpTokens(
+interface SignedOutServer {
+    readonly server: string;
+    readonly token: StoredToken;
+}
+
+/** The server names no other plugin and no home config also defines. */
+function serversOwnedOnlyBy(
     paths: PluginStorePaths,
     record: PluginRecord,
     remaining: readonly PluginRecord[],
-): void {
-    const names = record.components.mcp_servers;
-    if (names.length === 0) return;
-    const owned = new Set(
+): readonly string[] {
+    const shared = new Set(
         remaining.flatMap((entry) => entry.components.mcp_servers),
     );
     const config = loadOptionalVeraConfig({
@@ -541,13 +499,51 @@ function removePluginMcpTokens(
             && servers !== null
             && !Array.isArray(servers)
         ) {
-            for (const server of Object.keys(servers)) owned.add(server);
+            for (const server of Object.keys(servers)) shared.add(server);
         }
     }
-    const store = new TokenStore(mcpTokenStoreDirectory(paths.vera_home));
-    for (const server of names) {
-        if (!owned.has(server)) store.delete(server);
+    return record.components.mcp_servers.filter((server) => !shared.has(server));
+}
+
+// A removed plugin takes the MCP tokens it alone owns with it.
+function deleteOwnedMcpTokens(
+    paths: PluginStorePaths,
+    record: PluginRecord,
+    remaining: readonly PluginRecord[],
+): readonly SignedOutServer[] {
+    const signedOut: SignedOutServer[] = [];
+    try {
+        if (record.components.mcp_servers.length === 0) return signedOut;
+        const store = new TokenStore(mcpTokenStoreDirectory(paths.vera_home));
+        for (const server of serversOwnedOnlyBy(paths, record, remaining)) {
+            const token = store.remove(server);
+            if (token !== undefined) signedOut.push({ server, token });
+        }
+    } catch {
+        // A token store that cannot be read must not fail the removal.
     }
+    return signedOut;
+}
+
+async function revokeSignIns(
+    signedOut: readonly SignedOutServer[],
+): Promise<readonly string[]> {
+    const unrevoked: string[] = [];
+    for (const { server, token } of signedOut) {
+        if (token.revokeUrl === undefined) continue;
+        if (!(await revokeStoredToken(token))) unrevoked.push(server);
+    }
+    return unrevoked;
+}
+
+/** What to tell the person about a removal's revokes, once they finish. */
+export async function revocationWarning(
+    removal: PluginRemoval,
+): Promise<string | undefined> {
+    const unrevoked = await removal.revocation ?? [];
+    if (unrevoked.length === 0) return undefined;
+    return `The sign-in for ${unrevoked.join(", ")} was deleted here, but the server did not `
+        + "confirm revoking it. Remove Vera's access in that account's settings.";
 }
 
 export function removePluginForExtension(

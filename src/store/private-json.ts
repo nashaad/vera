@@ -3,26 +3,30 @@ import { randomUUID } from "node:crypto";
 import {
     chmodSync,
     mkdirSync,
+    readdirSync,
     readFileSync,
     renameSync,
+    rmSync,
     unlinkSync,
     writeFileSync,
 } from "node:fs";
 import { userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-import { withFileLock } from "./managed-directory.ts";
+import { takeFileLock, withFileLock } from "./managed-directory.ts";
 
 const LOCK_WAIT_MS = 2_000;
 const LOCK_POLL_MS = 15;
 const BUSY_PREFIX = "Another operation is using ";
 const restrictedDirectories = new Set<string>();
+const heldLocks = new Set<string>();
 
 /**
  * Serialises read-modify-write on one private JSON file. The host and a
  * desktop task can touch the same file, so the lock covers the whole action.
  */
 export function withPrivateFileLock<T>(path: string, action: () => T): T {
+    if (heldLocks.has(path)) return action();
     const lockPath = `${path}.lock`;
     const busyMessage = `${BUSY_PREFIX}${path}`;
     const deadline = Date.now() + LOCK_WAIT_MS;
@@ -30,7 +34,7 @@ export function withPrivateFileLock<T>(path: string, action: () => T): T {
         try {
             return withFileLock(
                 lockPath,
-                action,
+                () => markedHeld(path, action),
                 (message) => new Error(message),
                 busyMessage,
             );
@@ -48,9 +52,55 @@ export function withPrivateFileLock<T>(path: string, action: () => T): T {
     }
 }
 
+function markedHeld<T>(path: string, action: () => T): T {
+    heldLocks.add(path);
+    try {
+        return action();
+    } finally {
+        heldLocks.delete(path);
+    }
+}
+
+/**
+ * Holds a lock across asynchronous work without blocking the thread while
+ * waiting for it. A lock left by a process that died is taken over; a live
+ * holder is waited on for `waitMs`, so it must bound its own work below that.
+ */
+export async function withPrivateAsyncLock<T>(
+    path: string,
+    waitMs: number,
+    action: () => Promise<T>,
+): Promise<T> {
+    const release = await takePrivateLock(path, waitMs);
+    try {
+        return await action();
+    } finally {
+        release();
+    }
+}
+
+async function takePrivateLock(path: string, waitMs: number): Promise<() => void> {
+    const busyMessage = `${BUSY_PREFIX}${path}`;
+    const deadline = Date.now() + waitMs;
+    for (;;) {
+        try {
+            return takeFileLock(
+                `${path}.lock`,
+                (message) => new Error(message),
+                busyMessage,
+            );
+        } catch (error) {
+            const busy = error instanceof Error
+                && error.message === busyMessage;
+            if (!busy || Date.now() >= deadline) throw error;
+            await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
+        }
+    }
+}
+
 /**
  * Reads one JSON object from a file only the current user should see. A
- * corrupt file is moved aside; the last valid copy is read instead so one bad
+ * corrupt file is moved aside and replaced by the last valid copy, so one bad
  * write does not drop every stored token.
  */
 export function readPrivateJson<T>(path: string): T | undefined {
@@ -65,12 +115,22 @@ export function readPrivateJson<T>(path: string): T | undefined {
         restrictWindowsFile(path);
         return parsed as T;
     }
+    return withPrivateFileLock(path, () => restoreFromBackup(path)) as T | undefined;
+}
+
+function restoreFromBackup(path: string): Record<string, unknown> | undefined {
+    // Another process may have repaired the file before the lock was free.
+    const current = readJsonObjectFile(path);
+    if (current !== undefined) return current;
     quarantinePrivateFile(path);
+    const backup = readJsonObjectFile(backupPath(path));
+    if (backup !== undefined) writePrivateJsonFile(path, backup);
+    return backup;
+}
+
+function readJsonObjectFile(path: string): Record<string, unknown> | undefined {
     try {
-        const backup = parsePrivateJson(
-            readFileSync(backupPath(path), "utf8"),
-        );
-        return backup as T | undefined;
+        return parsePrivateJson(readFileSync(path, "utf8"));
     } catch {
         return undefined;
     }
@@ -87,11 +147,12 @@ export function writePrivateJson(path: string, value: unknown): void {
     try {
         writePrivateJsonFile(backupPath(path), value);
     } catch {
-        // The primary file is written; a backup failure must not fail the save.
+        // An old backup may hold what this write removed.
+        rmSync(backupPath(path), { force: true });
     }
 }
 
-/** Removes a private JSON file and its backup copy. */
+/** Removes a private JSON file and every copy of it. */
 export function deletePrivateJson(path: string): boolean {
     let removed = false;
     for (const file of [path, backupPath(path)]) {
@@ -102,7 +163,28 @@ export function deletePrivateJson(path: string): boolean {
             // The file is already gone.
         }
     }
+    removeStrayCopies(path);
     return removed;
+}
+
+/**
+ * Removes quarantined and half-written copies, which may hold values since
+ * deleted from the file. Call under the file's lock.
+ */
+export function removeStrayCopies(path: string): void {
+    const directory = dirname(path);
+    const name = basename(path);
+    let entries: string[];
+    try {
+        entries = readdirSync(directory);
+    } catch {
+        return;
+    }
+    for (const entry of entries) {
+        const stray = entry.startsWith(`${name}.corrupt-`)
+            || (entry.startsWith(`.${name}.`) && entry.endsWith(".tmp"));
+        if (stray) rmSync(join(directory, entry), { force: true });
+    }
 }
 
 function backupPath(path: string): string {

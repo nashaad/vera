@@ -90,13 +90,13 @@ test("freshAccessToken refreshes an expired token silently", async () => {
         timeoutMs: 5_000,
     });
     store.write("fx", { ...token, expiresAt: Date.now() - 1_000 });
-    const refreshed = await freshAccessToken(store, "fx");
+    const refreshed = await freshAccessToken(store, "fx", fixture.url);
     expect(refreshed).toBeDefined();
     expect(refreshed).not.toBe(token.accessToken);
     expect(fixture.issued.refreshGrants).toBe(1);
     expect(store.read("fx")?.accessToken).toBe(refreshed!);
 
-    expect(await freshAccessToken(store, "absent")).toBeUndefined();
+    expect(await freshAccessToken(store, "absent", fixture.url)).toBeUndefined();
 });
 
 test("loginServer records the server URL and revoke URL with the token", async () => {
@@ -141,7 +141,7 @@ test("renewAccessToken exchanges the refresh token even when the access token lo
         openUrl: headlessBrowser,
         timeoutMs: 5_000,
     });
-    const renewed = await renewAccessToken(store, "fx");
+    const renewed = await renewAccessToken(store, "fx", fixture.url);
     expect(renewed).toBeDefined();
     expect(renewed).not.toBe(token.accessToken);
     expect(fixture.issued.refreshGrants).toBe(1);

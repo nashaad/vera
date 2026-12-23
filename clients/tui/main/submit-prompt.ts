@@ -341,6 +341,11 @@ export function submitPrompt(rt: TuiRuntime,
             }
             renderState(rt);
             focusActiveSurface(rt);
+            void outcome.followUp?.then((text) => {
+                if (text === undefined) return;
+                rt.state = appendTuiNotice(rt.state, text);
+                renderState(rt);
+            });
         } catch (error) {
             rt.state = appendTuiError(
                 rt.state,

@@ -1,9 +1,13 @@
 import { spawn } from "node:child_process";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
-import { isLoopbackHostname } from "../../src/net/loopback.ts";
+import { isLoopbackHostname, isSecureCredentialUrl } from "../../src/net/loopback.ts";
 import { urlOpenerCommand } from "../../src/url-opener.ts";
-import { TokenStore, type StoredToken } from "./tokens.ts";
+import {
+    REFRESH_TIMEOUT_MS,
+    TokenStore,
+    type StoredToken,
+} from "./tokens.ts";
 
 export { TokenStore } from "./tokens.ts";
 export type { StoredToken } from "./tokens.ts";
@@ -68,6 +72,11 @@ export async function discoverAuthorization(
             `authorization server ${authorizationServer} has no usable metadata`,
         );
     }
+    assertSecureEndpoint("authorization", serverMetadata.authorization_endpoint);
+    assertSecureEndpoint("token", serverMetadata.token_endpoint);
+    if (typeof serverMetadata.registration_endpoint === "string") {
+        assertSecureEndpoint("registration", serverMetadata.registration_endpoint);
+    }
     return {
         authorizationEndpoint: serverMetadata.authorization_endpoint,
         tokenEndpoint: serverMetadata.token_endpoint,
@@ -112,6 +121,9 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
             endpoints.authorizationEndpoint,
             endpoints.tokenEndpoint,
         ]);
+    }
+    if (options.authorizationEndpoint !== undefined) {
+        assertOverrideOrigin(options.authorizationEndpoint, endpoints);
     }
     const { servers, redirectUri, code } = await waitForCallback(
         options.timeoutMs ?? 300_000,
@@ -170,18 +182,17 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
 export async function freshAccessToken(
     store: TokenStore,
     serverName: string,
+    serverUrl: string,
     signal?: AbortSignal,
 ): Promise<string | undefined> {
-    const token = store.read(serverName);
+    const token = readServerToken(store, serverName, serverUrl);
     if (token === undefined) {
         return undefined;
     }
-    const expired = token.expiresAt !== undefined
-        && token.expiresAt <= Date.now() + 30_000;
-    if (!expired) {
+    if (!expiresSoon(token)) {
         return token.accessToken;
     }
-    return await refreshStoredToken(store, serverName, token, signal);
+    return await refreshStoredToken(store, serverName, token, serverUrl, signal);
 }
 
 /**
@@ -191,45 +202,75 @@ export async function freshAccessToken(
 export async function renewAccessToken(
     store: TokenStore,
     serverName: string,
+    serverUrl: string,
     signal?: AbortSignal,
 ): Promise<string | undefined> {
-    const token = store.read(serverName);
+    const token = readServerToken(store, serverName, serverUrl);
     if (token === undefined) {
         return undefined;
     }
-    return await refreshStoredToken(store, serverName, token, signal);
+    return await refreshStoredToken(store, serverName, token, serverUrl, signal);
+}
+
+/** A token is only usable for the server it was issued for. */
+function readServerToken(
+    store: TokenStore,
+    serverName: string,
+    serverUrl: string,
+): StoredToken | undefined {
+    const token = store.read(serverName);
+    return token?.serverUrl === serverUrl ? token : undefined;
+}
+
+function expiresSoon(token: StoredToken): boolean {
+    return token.expiresAt !== undefined
+        && token.expiresAt <= Date.now() + 30_000;
 }
 
 async function refreshStoredToken(
     store: TokenStore,
     serverName: string,
-    token: StoredToken,
+    seen: StoredToken,
+    serverUrl: string,
     signal?: AbortSignal,
 ): Promise<string | undefined> {
-    if (token.refreshToken === undefined) {
-        return undefined;
-    }
     try {
-        const refreshed = await exchangeToken(token.tokenEndpoint, {
-            grant_type: "refresh_token",
-            refresh_token: token.refreshToken,
-            client_id: token.clientId,
-            resource: token.resource,
-        }, token.clientId, token.resource, signal);
-        store.write(serverName, {
-            ...refreshed,
-            refreshToken: refreshed.refreshToken ?? token.refreshToken,
-            ...(token.serverUrl === undefined
-                ? {}
-                : { serverUrl: token.serverUrl }),
-            ...(token.revokeUrl === undefined
-                ? {}
-                : { revokeUrl: token.revokeUrl }),
+        return await store.withRefreshLock(serverName, async () => {
+            const current = readServerToken(store, serverName, serverUrl);
+            if (current === undefined) return undefined;
+            // Another process refreshed or signed in while this one waited.
+            if (current.accessToken !== seen.accessToken && !expiresSoon(current)) {
+                return current.accessToken;
+            }
+            if (current.refreshToken === undefined) return undefined;
+            const refreshed = await requestRefresh(current, current.refreshToken, signal);
+            const stored = store.replace(serverName, current, refreshed);
+            return stored?.serverUrl === serverUrl ? stored.accessToken : undefined;
         });
-        return refreshed.accessToken;
     } catch {
         return undefined;
     }
+}
+
+async function requestRefresh(
+    token: StoredToken,
+    refreshToken: string,
+    signal?: AbortSignal,
+): Promise<StoredToken> {
+    const timeout = AbortSignal.timeout(REFRESH_TIMEOUT_MS);
+    const refreshed = await exchangeToken(token.tokenEndpoint, {
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: token.clientId,
+        resource: token.resource,
+    }, token.clientId, token.resource,
+    signal === undefined ? timeout : AbortSignal.any([signal, timeout]));
+    return {
+        ...refreshed,
+        refreshToken: refreshed.refreshToken ?? refreshToken,
+        ...(token.serverUrl === undefined ? {} : { serverUrl: token.serverUrl }),
+        ...(token.revokeUrl === undefined ? {} : { revokeUrl: token.revokeUrl }),
+    };
 }
 
 async function registerClient(
@@ -273,6 +314,7 @@ async function exchangeToken(
     resource: string,
     signal?: AbortSignal,
 ): Promise<StoredToken> {
+    assertSecureEndpoint("token", tokenEndpoint);
     const response = await fetch(tokenEndpoint, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -363,13 +405,12 @@ async function waitForCallback(
         }
         const authCode = url.searchParams.get("code");
         const state = url.searchParams.get("state");
+        const refusal = url.searchParams.get("error_description")
+            ?? url.searchParams.get("error");
         if (authCode === null || state === null) {
             response.writeHead(400).end("Missing code or state.");
-            fail(new McpOAuthError(
-                url.searchParams.get("error_description")
-                    ?? url.searchParams.get("error")
-                    ?? "authorization was denied",
-            ));
+            // A request that reports nothing is not the provider's answer.
+            if (refusal !== null) fail(new McpOAuthError(refusal));
             return;
         }
         response
@@ -432,6 +473,29 @@ async function waitForCallback(
         throw new McpOAuthError(`could not listen on ${configured}`);
     }
     return { servers, redirectUri: configured, code };
+}
+
+function assertSecureEndpoint(kind: string, endpoint: string): void {
+    if (!isSecureCredentialUrl(endpoint)) {
+        throw new McpOAuthError(`${kind} endpoint ${endpoint} must use https`);
+    }
+}
+
+// The code and its verifier go to the discovered token endpoint, so a page on
+// any other origin could collect a sign-in for someone else.
+function assertOverrideOrigin(
+    override: string,
+    endpoints: AuthorizationEndpoints,
+): void {
+    const origin = new URL(override).origin;
+    if (
+        origin !== new URL(endpoints.authorizationEndpoint).origin
+        || origin !== new URL(endpoints.tokenEndpoint).origin
+    ) {
+        throw new McpOAuthError(
+            `authorizationEndpoint ${override} must share an origin with the server's authorization and token endpoints`,
+        );
+    }
 }
 
 // A revoke URL the server did not name could send the token somewhere else.

@@ -7,9 +7,9 @@ import {
     readdirSync,
     rmSync,
     symlinkSync,
+    chmodSync,
     writeFileSync,
 } from "node:fs";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -18,7 +18,7 @@ import {
     listPlugins,
     pluginStorePaths,
     removePlugin,
-    revokePluginMcpTokens,
+    pluginManager,
     setPluginEnabled,
     showPlugin,
 } from "../../src/plugins/manager.ts";
@@ -27,6 +27,7 @@ import {
     AGENT_PLUGIN_SCHEMA,
 } from "../../src/plugins/naming.ts";
 import { TokenStore } from "../../extensions/mcp/tokens.ts";
+import { runPluginCommand } from "../../clients/tui/main/plugin-ops.ts";
 import { PluginManagerError } from "../../src/plugins/registry.ts";
 import {
     pluginDataDirectoryIn,
@@ -773,51 +774,112 @@ test("removing a plugin drops its MCP tokens unless another plugin keeps the nam
     }
 });
 
-test("revoking a plugin's MCP tokens calls its revoke URL", async () => {
+function revokeServer(status = 200) {
+    const authorizations: (string | null)[] = [];
+    const server = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch: (request) => {
+            authorizations.push(request.headers.get("authorization"));
+            return new Response(null, { status });
+        },
+    });
+    return { url: `${server.url}revoke`, authorizations, stop: () => server.stop(true) };
+}
+
+function signedInPlugin(root: string, home: string, veraHome: string, revokeUrl: string) {
+    const source = agentPluginSource(root, "revocable-plugin");
+    writeFileSync(join(source, "mcp.json"), JSON.stringify({
+        $schema: AGENT_MCP_SCHEMA,
+        mcpServers: { revocable: { type: "http", url: "https://example.test/mcp" } },
+    }));
+    installPlugin(source, { home });
+    const store = new TokenStore(join(veraHome, "machine", "extension-data", "vera.mcp"));
+    store.write("revocable", {
+        accessToken: "abc",
+        tokenEndpoint: "https://example.test/token",
+        clientId: "client",
+        resource: "https://example.test/mcp",
+        serverUrl: "https://example.test/mcp",
+        revokeUrl,
+    });
+    return { store, source };
+}
+
+test("removing a plugin revokes the tokens it alone owns", async () => {
     const { root, home, veraHome } = temporaryHome();
-    const authorizations: (string | undefined)[] = [];
-    const server = createServer((request, response) => {
-        authorizations.push(request.headers.authorization);
-        request.resume();
-        request.on("end", () => {
-            response.writeHead(200, { "content-type": "application/json" })
-                .end("{}");
-        });
-    });
-    await new Promise<void>((resolve) => {
-        server.listen(0, "127.0.0.1", () => resolve());
-    });
-    const { port } = server.address() as { port: number };
+    const server = revokeServer();
     try {
-        const source = agentPluginSource(root, "revocable-plugin");
-        writeFileSync(join(source, "mcp.json"), JSON.stringify({
-            $schema: AGENT_MCP_SCHEMA,
-            mcpServers: {
-                revocable: {
-                    type: "http",
-                    url: "https://example.test/mcp",
-                    revokeUrl: `http://127.0.0.1:${port}/revoke`,
-                },
-            },
-        }));
-        installPlugin(source, { home });
-        const store = new TokenStore(
-            join(veraHome, "machine", "extension-data", "vera.mcp"),
-        );
-        store.write("revocable", {
-            accessToken: "abc",
-            tokenEndpoint: "https://example.test/token",
-            clientId: "client",
-            resource: "https://example.test/mcp",
-            revokeUrl: `http://127.0.0.1:${port}/revoke`,
-        });
+        const { store } = signedInPlugin(root, home, veraHome, server.url);
+        const removal = removePlugin("revocable-plugin", { home });
 
-        await revokePluginMcpTokens("revocable-plugin", { home });
-
-        expect(authorizations).toEqual(["Bearer abc"]);
+        expect(store.read("revocable")).toBeUndefined();
+        expect(await removal.revocation).toEqual([]);
+        expect(server.authorizations).toEqual(["Bearer abc"]);
     } finally {
-        server.closeAllConnections?.();
-        server.close();
+        server.stop();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("a token another owner still uses is neither revoked nor deleted", async () => {
+    const { root, home, veraHome } = temporaryHome();
+    const server = revokeServer();
+    try {
+        const { store } = signedInPlugin(root, home, veraHome, server.url);
+        writeFileSync(join(veraHome, "config.json"), JSON.stringify({
+            extensions: [{
+                path: "/unused",
+                config: { servers: { revocable: { url: "https://example.test/mcp" } } },
+            }],
+        }));
+        const removal = removePlugin("revocable-plugin", { home });
+
+        await removal.revocation;
+        expect(store.read("revocable")).toBeDefined();
+        expect(server.authorizations).toEqual([]);
+    } finally {
+        server.stop();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test.skipIf(process.platform === "win32")("a removal that fails revokes nothing", async () => {
+    const { root, home, veraHome } = temporaryHome();
+    const server = revokeServer();
+    try {
+        const { store } = signedInPlugin(root, home, veraHome, server.url);
+        // The installed folder cannot be moved out of a read-only directory.
+        chmodSync(join(veraHome, "plugins"), 0o500);
+        try {
+            expect(() => removePlugin("revocable-plugin", { home })).toThrow();
+        } finally {
+            chmodSync(join(veraHome, "plugins"), 0o700);
+        }
+        await Bun.sleep(50);
+        expect(store.read("revocable")).toBeDefined();
+        expect(server.authorizations).toEqual([]);
+    } finally {
+        server.stop();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("a refused revoke is reported and the plugin is still removed", async () => {
+    const { root, home, veraHome } = temporaryHome();
+    const server = revokeServer(500);
+    try {
+        signedInPlugin(root, home, veraHome, server.url);
+        const outcome = runPluginCommand(
+            { operation: "remove", name: "revocable-plugin", purge: false },
+            { ...pluginManager, remove: (name, options) => removePlugin(name, { ...options, home }) },
+        );
+
+        expect(outcome.text).toContain("Removed revocable-plugin.");
+        expect(await outcome.followUp).toContain("revocable");
+        expect(listPlugins({ home }).plugins).toEqual([]);
+    } finally {
+        server.stop();
         rmSync(root, { recursive: true, force: true });
     }
 });

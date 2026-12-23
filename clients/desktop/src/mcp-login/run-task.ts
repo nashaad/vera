@@ -1,11 +1,16 @@
 import { selectedVeraHome } from "../../../../src/profile-paths.ts";
 import { findPluginMcpServer } from "../../../../src/plugins/manager.ts";
 import { loginServer } from "../../../../extensions/mcp/oauth.ts";
+import { signOutServer } from "../../../../extensions/mcp/revoke.ts";
 import {
     mcpTokenStoreDirectory,
     TokenStore,
 } from "../../../../extensions/mcp/tokens.ts";
-import type { McpLoginTask, McpLoginTaskReply } from "./task-protocol.ts";
+import {
+    MCP_LOGIN_TIMEOUT_MS,
+    type McpLoginTask,
+    type McpLoginTaskReply,
+} from "./task-protocol.ts";
 
 function reasonOf(error: unknown): string {
     if (!(error instanceof Error)) return "Sign-in failed.";
@@ -15,10 +20,26 @@ function reasonOf(error: unknown): string {
         : error.message;
 }
 
+function tokenStore(): TokenStore {
+    return new TokenStore(mcpTokenStoreDirectory(selectedVeraHome()));
+}
+
+async function signOut(server: string): Promise<McpLoginTaskReply> {
+    try {
+        const signedOut = await signOutServer(tokenStore(), server);
+        return signedOut === undefined
+            ? { ok: false, reason: `No saved sign-in for ${server}.` }
+            : { ok: true, revoked: signedOut.revoked };
+    } catch {
+        return { ok: false, reason: "Vera could not remove the saved sign-in." };
+    }
+}
+
 export async function runMcpLoginTask(
     task: McpLoginTask,
     report?: { onCancel(listener: () => void): void },
 ): Promise<McpLoginTaskReply> {
+    if (task.kind === "sign-out") return await signOut(task.server);
     const controller = new AbortController();
     report?.onCancel(() => controller.abort());
     try {
@@ -34,7 +55,6 @@ export async function runMcpLoginTask(
         if (typeof config.url !== "string") {
             return { ok: false, reason: `${task.server} has no URL.` };
         }
-        const store = new TokenStore(mcpTokenStoreDirectory(selectedVeraHome()));
         const userScope = Array.isArray(config.userScope)
             && config.userScope.every((scope) => typeof scope === "string")
             ? config.userScope as string[]
@@ -42,8 +62,8 @@ export async function runMcpLoginTask(
         await loginServer({
             serverName: server.name,
             serverUrl: config.url,
-            store,
-            timeoutMs: 120_000,
+            store: tokenStore(),
+            timeoutMs: MCP_LOGIN_TIMEOUT_MS,
             signal: controller.signal,
             ...(typeof config.clientId === "string" ? { clientId: config.clientId } : {}),
             ...(typeof config.authorizationEndpoint === "string"

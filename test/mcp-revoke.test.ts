@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createServer } from "node:http";
 
-import { revokeStoredToken } from "../clients/desktop/src/mcp-login/revoke.ts";
+import { revokeStoredToken } from "../extensions/mcp/revoke.ts";
 
 test("a revoke URL is called with the bearer token", async () => {
     let authorization: string | undefined;
@@ -59,4 +59,45 @@ test("an unreachable revoke reads as not revoked", async () => {
         }) as unknown as typeof fetch,
     );
     expect(revoked).toBe(false);
+});
+
+const revocable = { accessToken: "abc", revokeUrl: "https://example.test/revoke" };
+
+test("a 200 answer that says ok false reads as not revoked", async () => {
+    const revoked = await revokeStoredToken(
+        revocable,
+        (async () => Response.json({ ok: false, error: "invalid_auth" })) as unknown as typeof fetch,
+    );
+    expect(revoked).toBe(false);
+});
+
+test("a revoke that never answers is given up on", async () => {
+    const server = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch: () => new Promise<Response>(() => {}),
+    });
+    try {
+        const revoked = await revokeStoredToken(
+            { accessToken: "abc", revokeUrl: `${server.url}revoke` },
+            fetch,
+            50,
+        );
+        expect(revoked).toBe(false);
+    } finally {
+        server.stop(true);
+    }
+}, 2_000);
+
+test("the token is not sent to a plain http revoke URL", async () => {
+    let called = false;
+    const revoked = await revokeStoredToken(
+        { accessToken: "abc", revokeUrl: "http://example.test/revoke" },
+        (async () => {
+            called = true;
+            return new Response(null, { status: 200 });
+        }) as unknown as typeof fetch,
+    );
+    expect(revoked).toBe(false);
+    expect(called).toBe(false);
 });

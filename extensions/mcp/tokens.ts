@@ -6,6 +6,8 @@ import {
 } from "../../src/profile-paths.ts";
 import {
     readPrivateJson,
+    removeStrayCopies,
+    withPrivateAsyncLock,
     withPrivateFileLock,
     writePrivateJson,
 } from "../../src/store/private-json.ts";
@@ -39,6 +41,10 @@ export interface StoredToken {
 
 const TOKENS_FILE = "tokens.json";
 
+/** How long one refresh request may take while holding the refresh lock. */
+export const REFRESH_TIMEOUT_MS = 10_000;
+const REFRESH_LOCK_WAIT_MS = REFRESH_TIMEOUT_MS + 2_000;
+
 /**
  * One JSON file per Vera home, mode 0600, replaced atomically. A corrupt file
  * is moved aside instead of being emptied, so one bad write cannot drop every
@@ -63,14 +69,51 @@ export class TokenStore {
         });
     }
 
-    /** Removes one server's token; false when there was nothing to remove. */
-    delete(server: string): boolean {
+    /** Lets one process at a time spend a server's refresh token. */
+    withRefreshLock<T>(server: string, action: () => Promise<T>): Promise<T> {
+        return withPrivateAsyncLock(
+            `${this.path}.refresh-${encodeURIComponent(server)}`,
+            REFRESH_LOCK_WAIT_MS,
+            action,
+        );
+    }
+
+    /**
+     * Stores a refreshed token only over the one that was spent, so a sign-out
+     * or a new sign-in made meanwhile stands. Returns what is stored after.
+     */
+    replace(
+        server: string,
+        spent: StoredToken,
+        refreshed: StoredToken,
+    ): StoredToken | undefined {
         return this.withLock(() => {
             const all = this.readAll();
-            if (!Object.hasOwn(all, server)) return false;
-            delete all[server];
+            const current = all[server];
+            if (current === undefined) return undefined;
+            if (current.refreshToken !== spent.refreshToken) return current;
+            all[server] = refreshed;
             this.writeAll(all);
-            return true;
+            return refreshed;
+        });
+    }
+
+    /** Removes one server's token; false when there was nothing to remove. */
+    delete(server: string): boolean {
+        return this.remove(server) !== undefined;
+    }
+
+    /** Removes one server's token and returns it, so it can be revoked. */
+    remove(server: string): StoredToken | undefined {
+        return this.withLock(() => {
+            const all = this.readAll();
+            const removed = Object.hasOwn(all, server) ? all[server] : undefined;
+            if (removed !== undefined) {
+                delete all[server];
+                this.writeAll(all);
+            }
+            removeStrayCopies(this.path);
+            return removed;
         });
     }
 

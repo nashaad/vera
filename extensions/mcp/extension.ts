@@ -42,20 +42,20 @@ export async function activate(vera: VeraExtensionApiShape): Promise<void> {
         if (disposed) return undefined;
         if (authorized === undefined) {
             console.error(
-                `[vera.mcp] server ${config.name} has no login yet; `
+                `[vera.mcp] server ${config.name} ${signInProblem(config.name, store)}; `
                 + `sign in from its plugin page or run /mcp-login ${config.name}`,
             );
             return undefined;
         }
         const client = new McpServerClient(authorized, {
-            ...(authorized.kind === "http" && authorized.auth === "oauth"
+            ...(config.kind === "http" && config.auth === "oauth"
                 ? {
                     refreshHeaders: async () => {
-                        const token = await renewAccessToken(store, config.name);
+                        const token = await renewAccessToken(store, config.name, config.url);
                         return token === undefined
                             ? undefined
                             : {
-                                ...authorized.headers,
+                                ...config.headers,
                                 authorization: `Bearer ${token}`,
                             };
                     },
@@ -106,13 +106,7 @@ async function withStoredToken(
     if (config.kind !== "http" || config.auth !== "oauth") {
         return config;
     }
-    const stored = store.read(config.name);
-    if (stored?.serverUrl !== undefined && stored.serverUrl !== config.url) {
-        // The same server name now points somewhere else; the old credential
-        // belongs to the old endpoint.
-        return undefined;
-    }
-    const accessToken = await freshAccessToken(store, config.name, signal);
+    const accessToken = await freshAccessToken(store, config.name, config.url, signal);
     if (accessToken === undefined) {
         return undefined;
     }
@@ -120,6 +114,15 @@ async function withStoredToken(
         ...config,
         headers: { ...config.headers, authorization: `Bearer ${accessToken}` },
     };
+}
+
+function signInProblem(server: string, store: TokenStore): string {
+    const stored = store.read(server);
+    if (stored === undefined) return "has no login yet";
+    if (stored.serverUrl === undefined) {
+        return "has a saved sign-in from an earlier version that names no server, sign in again";
+    }
+    return "has no usable login, sign in again";
 }
 
 function registerLoginCommand(

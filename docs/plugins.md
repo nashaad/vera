@@ -88,7 +88,10 @@ A plugin can declare a stdio server with `command`, `args`, `env`, and `cwd`,
 or an HTTP server with `url` and `headers`; plain `http` is allowed only to
 `localhost`, `::1`, or an address in `127.0.0.0/8`. An HTTP server can ask for
 an OAuth sign-in with `auth: "oauth"` and, optionally, `clientId`,
-`authorizationEndpoint`, `userScope`, and `redirectUri`. The browser login runs
+`authorizationEndpoint`, `userScope`, and `redirectUri`. The authorization,
+token, and registration endpoints must use https unless they are on this
+computer, and `authorizationEndpoint` must share an origin with the
+authorization and token endpoints the server reports. The browser login runs
 from the plugin page or `/mcp-login`, and the token stays under
 `machine/extension-data/vera.mcp/`. OAuth on a stdio server is refused. `sse`
 servers, servers that try to override `PLUGIN_ROOT` or `PLUGIN_DATA`, servers
@@ -103,8 +106,8 @@ that marks nothing read-only exposes no tools under this setting. Without it
 every tool is offered. Reads answer to `mcp.<server>` and tools the server does
 not mark read-only answer to `mcp.<server>.write`, so approval treats a post
 differently from a read. Permission rules cannot name these operations yet.
-`revokeUrl` names an endpoint that **Sign out** calls to revoke the token at the
-server; without it, Sign out only deletes the local copy.
+`revokeUrl` names an endpoint that **Sign out** and plugin removal call to revoke
+the token at the server; without it, only the local copy is deleted.
 
 `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` expand in `command`, `args`, `env`, and
 `cwd`. A command or `cwd` that names a path must stay inside the plugin folder
@@ -124,7 +127,9 @@ name, the later tool is skipped and the host logs it. A later prompt whose
 bridged command name is already taken is skipped and logged.
 
 An OAuth token is stored with mode 0600 (on Windows, a best-effort ACL grants
-only the current user), with a `.bak` copy used if the file becomes corrupt. It
+only the current user), with a `.bak` copy used if the file becomes corrupt. It is
+used only for the server URL it was issued for; a stored token with no server
+URL counts as signed out. It
 is renewed at startup when it is close to expiring, and renewed again if the
 server answers 401, so a host left running keeps its tools. **Sign out** on the
 plugin page deletes the token and reconnects the host. Removing a plugin
@@ -208,7 +213,8 @@ vera plugin remove <name> --purge
 
 Remove deletes the installed package and its record. It also deletes the MCP
 sign-ins the plugin owned, unless another plugin or the home `vera.mcp` config
-still defines a server with the same name. For a plugin installed from a local
+still defines a server with the same name, and asks each server with a
+`revokeUrl` to revoke them. If a server does not confirm, Vera says so. For a plugin installed from a local
 folder, the source folder is not touched. Plugin data in
 `plugins/.data/<name>/` is kept so a reinstall finds it; `--purge` deletes that
 data too. In the TUI, use `/plugins remove <name>`.

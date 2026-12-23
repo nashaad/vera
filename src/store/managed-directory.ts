@@ -191,6 +191,23 @@ export function withFileLock<T>(
     createError: ErrorFactory = (message) => new Error(message),
     busyMessage?: string,
 ): T {
+    const release = takeFileLock(lockPath, createError, busyMessage);
+    try {
+        return action();
+    } finally {
+        release();
+    }
+}
+
+/**
+ * Takes a lock for work that outlives one call stack, such as a network
+ * request. The caller must call the returned release.
+ */
+export function takeFileLock(
+    lockPath: string,
+    createError: ErrorFactory = (message) => new Error(message),
+    busyMessage?: string,
+): () => void {
     mkdirSync(dirname(lockPath), { recursive: true, mode: 0o700 });
     let descriptor: number;
     while (true) {
@@ -215,14 +232,18 @@ export function withFileLock<T>(
             }
         }
     }
+    const release = (): void => {
+        closeSync(descriptor);
+        rmSync(lockPath, { force: true });
+    };
     try {
         const owner = Buffer.from(`${JSON.stringify({ pid: process.pid })}\n`);
         writeSync(descriptor, owner, 0, owner.byteLength, 0);
-        return action();
-    } finally {
-        closeSync(descriptor);
-        rmSync(lockPath, { force: true });
+    } catch (error) {
+        release();
+        throw error;
     }
+    return release;
 }
 
 function reclaimDeadLock(path: string): boolean {

@@ -1,4 +1,10 @@
-import { installPlugin, listPlugins, removePlugin, setPluginEnabled } from "../../../../src/plugins/manager.ts";
+import {
+    installPlugin,
+    listPlugins,
+    removePlugin,
+    revocationWarning,
+    setPluginEnabled,
+} from "../../../../src/plugins/manager.ts";
 import { needsDesktopRestart, needsHostRestart, summarizePluginComponents } from "../../../../src/plugins/components.ts";
 import type { PluginInstallPreviewDto, PluginInstallTask, PluginInstallTaskReply } from "./task-protocol.ts";
 
@@ -64,12 +70,29 @@ export function runPluginInstallTask(task: PluginInstallTask): PluginInstallTask
             };
         }
         removePlugin(task.name);
-        return {
-            ok: true,
-            action: { message: `Removed ${task.name}. Restart the host to unload its tools.` },
-        };
+        return removedReply(task.name);
     } catch (error) {
-        if (error instanceof Error) return { ok: false, reason: error.message };
-        return { ok: false, reason: "Vera could not change that plugin." };
+        return failedReply(error);
     }
+}
+
+/** A removal also waits for its sign-ins to be revoked, to report a refusal. */
+export async function runPluginTask(task: PluginInstallTask): Promise<PluginInstallTaskReply> {
+    if (task.kind !== "remove") return runPluginInstallTask(task);
+    try {
+        const warning = await revocationWarning(removePlugin(task.name));
+        return removedReply(task.name, warning);
+    } catch (error) {
+        return failedReply(error);
+    }
+}
+
+function removedReply(name: string, warning?: string): PluginInstallTaskReply {
+    const message = `Removed ${name}. Restart the host to unload its tools.`;
+    return { ok: true, action: { message: warning === undefined ? message : `${message} ${warning}` } };
+}
+
+function failedReply(error: unknown): PluginInstallTaskReply {
+    if (error instanceof Error) return { ok: false, reason: error.message };
+    return { ok: false, reason: "Vera could not change that plugin." };
 }
