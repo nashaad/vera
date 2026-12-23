@@ -1,5 +1,6 @@
 import type { DesktopBridge, PluginActionAnswer } from "../protocol/bridge.ts";
 import { catalogListing } from "./catalog.ts";
+import { isAnySignInOpen, stopSignIn } from "./openSignIns.ts";
 import { doneSentence, reconnectAndReport, type ShowReport } from "./report.ts";
 import { signInHint } from "./signInHint.ts";
 
@@ -39,6 +40,14 @@ async function turnedOnHint(bridge: DesktopBridge, plugin: InstalledPlugin): Pro
     return signInHint(bridge, plugin.name, state.record.sign_in_servers);
 }
 
+// A sign-in left open would save a token for a plugin that is off or gone.
+async function stopOwnSignIn(bridge: DesktopBridge, plugin: InstalledPlugin): Promise<void> {
+    if (!isAnySignInOpen()) return;
+    const state = await bridge.readPluginState(plugin.id).catch(() => undefined);
+    const servers = state?.ok === true ? state.record?.sign_in_servers ?? [] : [];
+    await stopSignIn(servers, () => bridge.mcpLoginCancel());
+}
+
 export async function turnPlugin(
     bridge: DesktopBridge,
     plugin: InstalledPlugin,
@@ -48,6 +57,7 @@ export async function turnPlugin(
 ): Promise<void> {
     const done = doneSentence(on ? "turnedOn" : "turnedOff", plugin.name);
     const hint = async (): Promise<string> => on ? turnedOnHint(bridge, plugin) : "";
+    if (!on) await stopOwnSignIn(bridge, plugin);
     await changeThenReconnect(bridge, bridge.setPluginEnabled(plugin.id, on), done, show, changed, hint);
 }
 
@@ -58,5 +68,6 @@ export async function removeInstalledPlugin(
     changed: () => void,
 ): Promise<void> {
     const done = doneSentence("removed", plugin.name);
+    await stopOwnSignIn(bridge, plugin);
     await changeThenReconnect(bridge, bridge.removePlugin(plugin.id), done, show, changed);
 }

@@ -21,6 +21,21 @@ export interface AuthorizationEndpoints {
 
 export class McpOAuthError extends Error {}
 
+// Its message is a whole sentence that names the server.
+export class McpSignInRefused extends McpOAuthError {}
+
+function refusalSentence(serverName: string, code: string | null, description: string | null): string {
+    const refused = code === "access_denied";
+    const what = `${serverName} sign-in ${refused ? "was refused" : "failed"} in the browser`;
+    if (description !== null) return `${what}: ${description.replace(/\.+$/, "")}.`;
+    return refused ? `${what}.` : `${what} with the error "${code}".`;
+}
+
+export function describeSignInFailure(serverName: string, error: unknown): string {
+    if (error instanceof McpSignInRefused) return error.message;
+    return `Sign-in for ${serverName} failed: ${error instanceof Error ? error.message : String(error)}`;
+}
+
 export async function discoverAuthorization(
     url: string,
     signal?: AbortSignal,
@@ -126,6 +141,7 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
         assertOverrideOrigin(options.authorizationEndpoint, endpoints);
     }
     const { servers, redirectUri, code } = await waitForCallback(
+        options.serverName,
         options.timeoutMs ?? 300_000,
         options.redirectUri,
         options.signal,
@@ -373,6 +389,7 @@ interface CallbackWaiter {
 }
 
 async function waitForCallback(
+    serverName: string,
     timeoutMs: number,
     configured?: string,
     signal?: AbortSignal,
@@ -405,12 +422,14 @@ async function waitForCallback(
         }
         const authCode = url.searchParams.get("code");
         const state = url.searchParams.get("state");
-        const refusal = url.searchParams.get("error_description")
-            ?? url.searchParams.get("error");
+        const error = url.searchParams.get("error");
+        const description = url.searchParams.get("error_description");
         if (authCode === null || state === null) {
             response.writeHead(400).end("Missing code or state.");
             // A request that reports nothing is not the provider's answer.
-            if (refusal !== null) fail(new McpOAuthError(refusal));
+            if (error !== null || description !== null) {
+                fail(new McpSignInRefused(refusalSentence(serverName, error, description)));
+            }
             return;
         }
         response

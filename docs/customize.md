@@ -91,9 +91,11 @@ signed in says the same. Preview and install run in a separate task process, not
 the desktop main process.
 
 A plugin's sheet shows a sign-in for each of its servers that needs one, with
-Sign in, Cancel while the browser sign-in is open, and Sign out. The sign-in
-continues when the sheet is closed, and the result still appears. See [Plugins](plugins.md)
-for package details.
+Sign in and Sign out. While the browser sign-in is open it reads
+`Finish signing in to <name> in your browser.` with Cancel. The sign-in
+continues when the sheet is closed, and the result still appears. Turning off or
+removing the plugin cancels it first. See [Plugins](plugins.md) for package
+details.
 
 Discover lists the plugins the build carries, above the theme catalog. This
 build carries none. Yours shows the list above.

@@ -1,6 +1,6 @@
 import { McpServerClient, type McpToolDefinition, type McpToolResult } from "./client.ts";
 import { parseMcpConfig, type McpServerConfig } from "./config.ts";
-import { freshAccessToken, loginServer, renewAccessToken, TokenStore } from "./oauth.ts";
+import { describeSignInFailure, freshAccessToken, loginServer, renewAccessToken, TokenStore } from "./oauth.ts";
 
 const CONNECT_TIMEOUT_MS = 3_500;
 
@@ -175,7 +175,7 @@ function registerLoginCommand(
                 return {
                     kind: "notice",
                     level: "error",
-                    text: `Sign-in for ${server.name} failed: ${message(error)}`,
+                    text: describeSignInFailure(server.name, error),
                 };
             }
             return {

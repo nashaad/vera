@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { showToast } from "../overlays/toasts.ts";
 import type { DesktopBridge, McpLoginState } from "../protocol/bridge.ts";
-import { isSignInOpen, markSignIn, useSignInOpen } from "./openSignIns.ts";
+import { isSignInOpen, openSignIn, useSignInOpen } from "./openSignIns.ts";
 import { doneSentence, reconnectAndReport, type ShowReport } from "./report.ts";
 
 // The MCP server a sign-in is for.
@@ -42,7 +42,8 @@ async function waitForConnection(bridge: DesktopBridge, server: string): Promise
 
 function toastConnection(name: string, checked: McpLoginState | undefined): void {
     switch (checked?.status) {
-        case "ok": showToast(`Connected to ${name}.`, "success"); return;
+        // The report already says it.
+        case "ok": return;
         case "expired": showToast(`${name} rejected the saved sign-in. Sign in again.`, "warning"); return;
         case "unreachable": showToast(`${name} is signed in, but ${name} could not be reached.`, "warning"); return;
         case "renewing": showToast(`${name} sign-in expired; Vera renews it when it next uses ${name}.`, "warning"); return;
@@ -83,11 +84,12 @@ export function usePluginSignIn(
 
     async function signIn(): Promise<void> {
         if (bridge === undefined || isSignInOpen(server)) return;
-        markSignIn(server, true);
+        const endWait = openSignIn(server);
         const show = beginReport(true);
         const result = await bridge.mcpLogin(server)
             .catch(() => ({ ok: false as const, reason: `${name} sign-in failed.` }));
-        markSignIn(server, false);
+        // A plugin being turned off or removed ended it, and reports that itself.
+        if (endWait()) return;
         if (!result.ok) {
             const cancelled = result.reason === "login cancelled";
             show({ ok: cancelled, message: cancelled ? "Sign-in cancelled." : result.reason, endsWait: true });

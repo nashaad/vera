@@ -26,6 +26,8 @@ export interface Fake {
     // The servers with a stored sign-in, and how the next browser sign-in answers.
     signedIn?: string[];
     login?: Promise<McpLoginResult>;
+    // What the check of a stored sign-in says; "ok" when unset.
+    status?: McpLoginState["status"];
     reconnect: Promise<IdleReconnectResult>;
     removeWarning?: string;
 }
@@ -74,7 +76,7 @@ export function bridgeFor(host: Fake) {
         },
         // A signed-in server answers as connected, so nothing keeps polling after a test ends.
         readMcpLogin: async (server: string): Promise<McpLoginState> => host.signedIn?.includes(server) === true
-            ? { signedIn: true, status: "ok" }
+            ? { signedIn: true, status: host.status ?? "ok" }
             : { signedIn: false },
         mcpLogin: async (server: string): Promise<McpLoginResult> => {
             host.calls.push(["mcpLogin", server]);

@@ -28,6 +28,12 @@ const pending = () => {
     };
     return { login, finish };
 };
+const removeFromSheet = async (body: HTMLElement) => {
+    await click(body.querySelector("[data-plugin-remove]"));
+    await click(body.querySelector("[data-plugin-remove-confirm]"));
+};
+const made = (host: Fake, call: string) => host.calls.some((entry) => entry[0] === call);
+const reportLine = (body: HTMLElement) => text(body.querySelector("[data-plugin-install-report]"));
 const toasts = () => currentToasts().map((toast) => toast.text);
 const clearToasts = () => { for (const toast of [...currentToasts()]) dismissToast(toast.id); };
 afterEach(clearToasts);
@@ -54,7 +60,7 @@ test("@core a waiting sign-in can be cancelled, and a failure says why in the sh
     await render(<Shell />, host, async (body) => {
         await openSheet(body);
         await click(button(body, "Sign in to gull"));
-        expect(button(body, "Waiting for gull...")?.hasAttribute("disabled")).toBe(true);
+        expect(text(panels(body)[0] ?? null)).toBe("Finish signing in to gull in your browser.Cancel");
         await click(button(body, "Cancel"));
         expect(host.calls).toContainEqual(["mcpLoginCancel"]);
         await wait.finish({ ok: false, reason: "login cancelled" });
@@ -75,8 +81,7 @@ test("@core a sheet closed mid sign-in still shows the wait when reopened, then 
         await closeSheet(body);
         expect(sheet(body)).toBeNull();
         await click(body.querySelector('.plugin-row[data-name="tern-pack"] .plugin-row-main'));
-        expect(button(body, "Waiting for gull...")).toBeTruthy();
-        expect(button(body, "Cancel")).toBeTruthy();
+        expect(text(panels(body)[0] ?? null)).toBe("Finish signing in to gull in your browser.Cancel");
         await closeSheet(body);
         await wait.finish({ ok: true });
         expect(host.calls).toContainEqual(["reconnectWhenIdle"]);
@@ -100,13 +105,79 @@ test("@core a sign-in that ends while another kind is shown is a toast", async (
 
 test("@core a sign-in's result is not lost to a later change", async () => {
     const wait = pending();
-    await render(<Shell />, folderPlugin(["gull"], { login: wait.login }), async (body) => {
+    const host = folderPlugin(["gull"], { login: wait.login, installed: ["tern-pack", "other"] });
+    host.states.other = record({ name: "other", from_catalog: false });
+    await render(<Shell />, host, async (body) => {
         await openSheet(body);
         await click(button(body, "Sign in to gull"));
+        await closeSheet(body);
+        await click(body.querySelector('.plugin-row[data-name="other"] .plugin-row-main'));
         await click(button(body, "Turn off"));
+        expect(made(host, "mcpLoginCancel")).toBe(false);
         await wait.finish({ ok: true });
         expect(toasts()).toContain("Signed in to gull. Vera reconnected.");
     });
+});
+
+for (const [change, act_, call, done] of [
+    ["turning off", (body: HTMLElement) => click(button(body, "Turn off")), "setPluginEnabled", "tern-pack is off. Vera reconnected."],
+    ["removing", removeFromSheet, "removePlugin", "tern-pack is removed. Vera reconnected."],
+] as const) {
+    test(`@core ${change} a plugin ends its own open sign-in before the change`, async () => {
+        const wait = pending();
+        const host = folderPlugin(["gull"], { login: wait.login });
+        await render(<Shell />, host, async (body) => {
+            await openSheet(body);
+            await click(button(body, "Sign in to gull"));
+            await act_(body);
+            expect(made(host, "mcpLoginCancel")).toBe(true);
+            expect(made(host, call)).toBe(false);
+            await wait.finish({ ok: false, reason: "login cancelled" });
+            expect(made(host, call)).toBe(true);
+            expect(reportLine(body)).toBe(done);
+            expect(toasts().join()).not.toContain("Sign-in cancelled.");
+        });
+    });
+}
+
+test("@core a sign-in that was approved while being ended says nothing over the change", async () => {
+    const wait = pending();
+    const host = folderPlugin(["gull"], { login: wait.login });
+    await render(<Shell />, host, async (body) => {
+        await openSheet(body);
+        await click(button(body, "Sign in to gull"));
+        await removeFromSheet(body);
+        await wait.finish({ ok: true });
+        expect(reportLine(body)).toBe("tern-pack is removed. Vera reconnected.");
+        expect(toasts().join()).not.toContain("Signed in");
+    });
+});
+
+test("@core only a sign-in the check does not confirm is also a toast", async () => {
+    for (const [status, said] of [
+        ["ok", []],
+        ["unreachable", ["gull is signed in, but gull could not be reached."]],
+    ] as const) {
+        clearToasts();
+        await render(<Shell />, folderPlugin(["gull"], { status }), async (body) => {
+            await openSheet(body);
+            await click(button(body, "Sign in to gull"));
+            expect(toasts()).toEqual([...said]);
+        });
+    }
+});
+
+test("@core only an enabled, connected sign-in is marked connected", async () => {
+    for (const [status, enabled, connected] of [
+        ["ok", true, "true"], ["ok", false, "false"], ["expired", true, "false"],
+        ["renewing", true, "false"], ["unreachable", true, "false"],
+    ] as const) {
+        await render(<Shell />, folderPlugin(["gull"], { signedIn: ["gull"], status }, enabled), async (body) => {
+            await openSheet(body);
+            expect(panels(body)[0]?.getAttribute("data-connected")).toBe(connected);
+            expect(button(body, "Sign out")?.className).toBe("ghost-btn");
+        });
+    }
 });
 
 test("@core two OAuth servers have a panel each", async () => {

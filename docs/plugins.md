@@ -94,7 +94,9 @@ computer, and `authorizationEndpoint` must share an origin with the
 authorization and token endpoints the server reports. The browser login runs
 from the plugin's sheet in Yours, a listed plugin's page, or `/mcp-login`. On the desktop, only one sign-in can be
 open at a time; a second one is refused until the first finishes or is
-cancelled. The token stays under
+cancelled. On the desktop, turning off or removing a plugin cancels its open
+sign-in first. A sign-in refused in the browser reads
+`<server> sign-in was refused in the browser.` The token stays under
 `machine/extension-data/vera.mcp/`. OAuth on a stdio server is refused. `sse`
 servers, servers that try to override `PLUGIN_ROOT` or `PLUGIN_DATA`, servers
 named `__proto__`, `constructor`, or `prototype`, and servers with `{env:`

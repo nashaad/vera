@@ -20,26 +20,37 @@ function loginStatusText(name: string, login: McpLoginState | undefined): string
     }
 }
 
+function saysConnected(login: McpLoginState | undefined): boolean {
+    return login?.signedIn === true
+        && login.status !== "renewing" && login.status !== "expired" && login.status !== "unreachable";
+}
+
+// While the browser sign-in is open, the only thing to do here is cancel it.
+function WaitingPanel({ name, signIn }: { readonly name: string; readonly signIn: PluginSignIn }) {
+    return (
+        <div className="plugin-login" data-signed-in={signIn.login?.signedIn === true}>
+            <span>{`Finish signing in to ${name} in your browser.`}</span>
+            <button type="button" className="ghost-btn" data-plugin-sign-in-cancel onClick={signIn.cancel}>Cancel</button>
+        </div>
+    );
+}
+
 export function PluginSignInPanel({ name, enabled, signIn }: {
     readonly name: string;
     readonly enabled: boolean;
     readonly signIn: PluginSignIn;
 }) {
     const { login, signingIn, signingOut } = signIn;
+    if (signingIn) return <WaitingPanel name={name} signIn={signIn} />;
     const canSignIn = enabled && (login === undefined || !login.signedIn || login.status === "expired");
     return (
-        <div className="plugin-login" data-signed-in={login?.signedIn === true}>
+        <div className="plugin-login" data-signed-in={login?.signedIn === true} data-connected={enabled && saysConnected(login)}>
             <span>{enabled ? loginStatusText(name, login) : `${name} is turned off.`}</span>
             {canSignIn ? (
-                <button type="button" className="catalog-add" data-plugin-sign-in disabled={signingIn} onClick={signIn.signIn}>
-                    {signingIn ? `Waiting for ${name}...` : `Sign in to ${name}`}
-                </button>
-            ) : null}
-            {signingIn ? (
-                <button type="button" className="ghost-btn" data-plugin-sign-in-cancel onClick={signIn.cancel}>Cancel</button>
+                <button type="button" className="catalog-add" data-plugin-sign-in onClick={signIn.signIn}>{`Sign in to ${name}`}</button>
             ) : null}
             {login?.signedIn === true ? (
-                <button type="button" className="catalog-add" data-plugin-sign-out disabled={signingOut} onClick={signIn.signOut}>
+                <button type="button" className="ghost-btn" data-plugin-sign-out disabled={signingOut} onClick={signIn.signOut}>
                     {signingOut ? "Signing out..." : "Sign out"}
                 </button>
             ) : null}

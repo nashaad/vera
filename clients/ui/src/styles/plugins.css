@@ -1122,7 +1122,14 @@
     border-radius: var(--vera-radius-lg);
 }
 
-.plugin-login[data-signed-in="true"] span {
+/* The status takes the free space, so the buttons stay together at the end. */
+.plugin-login span {
+    min-width: 0;
+    margin-right: auto;
+    overflow-wrap: anywhere;
+}
+
+.plugin-login[data-connected="true"] span {
     color: var(--vera-success);
 }
 

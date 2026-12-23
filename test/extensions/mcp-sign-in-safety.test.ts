@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { loginServer, TokenStore } from "../../extensions/mcp/oauth.ts";
+import { describeSignInFailure, loginServer, McpSignInRefused, TokenStore } from "../../extensions/mcp/oauth.ts";
 import { temporaryDirectory } from "./fixtures/mcp-token-directory.ts";
 
 const realFetch = globalThis.fetch;
@@ -137,4 +137,38 @@ test("a callback with no code and no error leaves the login waiting", async () =
     });
     expect(stray).toEqual([400]);
     expect(token.accessToken).toBe("issued");
+});
+
+/** Stands in for a provider or person refusing: calls the loopback with an error. */
+async function refusedWith(query: Record<string, string>): Promise<unknown> {
+    fakeProvider(PLUGIN);
+    return await loginServer({
+        serverName: "fx",
+        serverUrl: PLUGIN.serverUrl,
+        clientId: "client",
+        store: new TokenStore(temporaryDirectory()),
+        timeoutMs: 2_000,
+        openUrl: async (url) => {
+            const callback = new URL(new URL(url).searchParams.get("redirect_uri")!);
+            callback.search = new URLSearchParams(query).toString();
+            await realFetch(callback);
+        },
+    }).catch((error: unknown) => error);
+}
+
+test("a refusal in the browser is a sentence that names the server", async () => {
+    for (const [query, sentence] of [
+        [{ error: "access_denied" }, "fx sign-in was refused in the browser."],
+        [{ error: "server_error" }, `fx sign-in failed in the browser with the error "server_error".`],
+        [{ error: "access_denied", error_description: "Ask an admin." }, "fx sign-in was refused in the browser: Ask an admin."],
+        [{ error: "server_error", error_description: "Try later" }, "fx sign-in failed in the browser: Try later."],
+    ] as const) {
+        const error = await refusedWith(query);
+        expect(error).toBeInstanceOf(McpSignInRefused);
+        expect(describeSignInFailure("fx", error)).toBe(sentence);
+    }
+});
+
+test("any other failure says which sign-in failed", () => {
+    expect(describeSignInFailure("fx", new Error("login timed out"))).toBe("Sign-in for fx failed: login timed out");
 });
