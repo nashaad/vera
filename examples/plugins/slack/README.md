@@ -42,18 +42,6 @@ Slack's hosted server marks its read tools with `readOnlyHint`, so Vera asks for
 OAuth grant includes `chat:write` because the write tools and `slack-post-update`
 post as you; dropping that scope makes the plugin read-only.
 
-## Vera bot
-
-The plugin page also has a **Vera bot** section for the bot identity. It saves
-Slack's Bot User OAuth Token (`xoxb-`) and an app-level token (`xapp-`) under
-`machine/extension-data/slack-bot/tokens.json`, never in this package. The
-bot side needs the same Slack app to have a bot user, Socket Mode, and the
-`message.im` event; `slack-app-manifest.json` in this folder lists both sets of
-scopes. Once saved, the plugin's host extension adds the
-`slack_bot_post_message` tool, which posts to a channel or user as the Vera bot
-(after the normal write approval). Saving the tokens does not start a listener
-or receive messages yet: the channel connection is a later step.
-
 ## Skills
 
 If the Slack tools are not in the chat toolset, reconnect the host. Do not read the token store or call Slack's API directly.

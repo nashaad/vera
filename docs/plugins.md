@@ -139,10 +139,7 @@ vera plugin install <path> --dry-run
 ```
 
 The desktop Plugins page installs the plugins this build carries: Slack and
-DeepWiki. Their packages ship beside the app, so no checkout is needed. Slack's
-host extension adds `slack_bot_post_message`, which posts as Vera's Slack bot
-after the bot tokens are saved under the plugin page's **Vera bot** section (the
-normal write approval applies). DeepWiki needs no sign-in and no client ID: its
+DeepWiki. Their packages ship beside the app, so no checkout is needed. DeepWiki needs no sign-in and no client ID: its
 hosted MCP server carries the documentation tools directly. The page can also
 install a plugin from a folder; see
 [Customize](customize.md#the-desktop-page).
@@ -271,4 +268,3 @@ The TUI command `/plugin` remains an alias for `/plugins`.
 - `plugins/.data/<name>/` holds the plugin's data.
 - `machine/plugins.json` records the installed plugins and their state.
 - `machine/extension-data/vera.mcp/tokens.json` holds MCP OAuth tokens.
-- `machine/extension-data/slack-bot/tokens.json` holds Vera's Slack bot tokens.

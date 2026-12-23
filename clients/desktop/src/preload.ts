@@ -57,9 +57,6 @@ import type {
     SessionSearchResult,
     SessionPane,
     TrashSessionResult,
-    SlackBotClearResult,
-    SlackBotSaveResult,
-    SlackBotState,
     UsageLifetimeResult,
     ArcAssessResult,
 } from "../../ui/src/protocol/bridge.ts";
@@ -175,9 +172,6 @@ const bridge: DesktopBridge = {
     mcpLogin: async (server: string) => (await ipcRenderer.invoke(CHANNELS.mcpLogin, server)) as McpLoginResult,
     mcpLoginCancel: () => ipcRenderer.send(CHANNELS.mcpLoginCancel),
     mcpSignOut: async (server: string) => (await ipcRenderer.invoke(CHANNELS.mcpSignOut, server)) as McpSignOutResult,
-    readSlackBot: async () => (await ipcRenderer.invoke(CHANNELS.slackBotState)) as SlackBotState,
-    saveSlackBot: async (botToken: string, appToken: string) => (await ipcRenderer.invoke(CHANNELS.slackBotSave, botToken, appToken)) as SlackBotSaveResult,
-    clearSlackBot: async () => (await ipcRenderer.invoke(CHANNELS.slackBotClear)) as SlackBotClearResult,
     setDesktopExtensionEnabled: async (id: string, enabled: boolean) =>
         (await ipcRenderer.invoke(CHANNELS.desktopExtensionEnable, id, enabled)) as ExtensionChangeResult,
     removeDesktopExtension: async (id: string) =>

@@ -525,18 +525,6 @@ export type IdleReconnectResult =
     | { readonly ok: true }
     | { readonly ok: false; readonly reason: string };
 
-export interface SlackBotState {
-    readonly configured: boolean;
-    readonly botTokenHint?: string;
-    readonly savedAt?: string;
-}
-export type SlackBotSaveResult =
-    | { readonly ok: true }
-    | { readonly ok: false; readonly reason: string };
-export type SlackBotClearResult =
-    | { readonly ok: true; readonly cleared: boolean }
-    | { readonly ok: false; readonly reason: string };
-
 export interface CutShortRecord {
     readonly session_id: string;
     readonly cause: "stop" | "update" | "crash";
@@ -772,10 +760,6 @@ export interface DesktopBridge {
     mcpLoginCancel(): void;
     // Deletes the stored token; the host drops the server's tools at its next start.
     mcpSignOut(server: string): Promise<McpSignOutResult>;
-    // Vera's own Slack bot identity (bot + app tokens), stored privately for the later channel connection.
-    readSlackBot(): Promise<SlackBotState>;
-    saveSlackBot(botToken: string, appToken: string): Promise<SlackBotSaveResult>;
-    clearSlackBot(): Promise<SlackBotClearResult>;
     setDesktopExtensionEnabled(id: string, enabled: boolean): Promise<ExtensionChangeResult>;
     // Deletes an installed extension. An extension included with Vera is refused.
     removeDesktopExtension(id: string): Promise<ExtensionChangeResult>;

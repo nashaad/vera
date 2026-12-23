@@ -19,7 +19,6 @@ import {
     type PluginListing,
 } from "../plugins/catalog.ts";
 import { seeMoreLabel } from "../plugins/items.ts";
-import { SlackBotSection } from "../plugins/SlackBotSetup.tsx";
 import type {
     DesktopBridge,
     McpLoginState,
@@ -473,8 +472,6 @@ export function PluginDetailPage({ id }: { readonly id: string }) {
                             ) : null}
                         </div>
                     ) : null}
-
-                    {installed && listing.id === "slack" ? <SlackBotSection bridge={bridge} /> : null}
 
                     <Section title="Apps" count={1}>
                         <Row name={listing.app.name} description={listing.app.description} />

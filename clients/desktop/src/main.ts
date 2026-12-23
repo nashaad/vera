@@ -12,11 +12,6 @@ import { reconnectWhenIdle } from "./reconnect.ts";
 import { probeMcpServer } from "./mcp-login/probe.ts";
 import { revokeStoredToken } from "./mcp-login/revoke.ts";
 import { catalogPluginFolder } from "./plugin-catalog.ts";
-import {
-    clearSlackBotTokens,
-    slackBotStatus,
-    writeSlackBotTokens,
-} from "../../../src/plugins/slack-bot.ts";
 import { AgentStartError, createAgentThroughHost } from "../../../src/host/agent-start-client.ts";
 import { moveSessionThroughHost } from "../../../src/host/session-move-client.ts";
 import { setSessionArchivedThroughHost } from "../../../src/host/session-archive-client.ts";
@@ -54,9 +49,6 @@ import type {
     PluginInstallPreviewResult,
     PluginInstallResult,
     PluginStateResult,
-    SlackBotClearResult,
-    SlackBotSaveResult,
-    SlackBotState,
     SyncSidekickResult,
     UsageLifetimeResult,
 } from "../../ui/src/protocol/bridge.ts";
@@ -1110,18 +1102,6 @@ ipcMain.handle(CHANNELS.mcpSignOut, async (event, server: unknown): Promise<McpS
         return { ok: false, reason: "Vera could not remove the saved sign-in." };
     }
 });
-
-ipcMain.handle(CHANNELS.slackBotState, (event): SlackBotState =>
-    fromWindow(event) ? slackBotStatus(selectedVeraHome()) : { configured: false });
-ipcMain.handle(CHANNELS.slackBotSave, async (event, botToken: unknown, appToken: unknown): Promise<SlackBotSaveResult> => {
-    if (!fromWindow(event)) return { ok: false, reason: "That window cannot save bot tokens." };
-    const result = writeSlackBotTokens(selectedVeraHome(), { botToken, appToken });
-    return result.ok ? { ok: true } : { ok: false, reason: result.reason };
-});
-ipcMain.handle(CHANNELS.slackBotClear, (event): SlackBotClearResult =>
-    fromWindow(event)
-        ? { ok: true, cleared: clearSlackBotTokens(selectedVeraHome()) }
-        : { ok: false, reason: "That window cannot change bot tokens." });
 
 function mcpTokenStore(): TokenStore {
     return new TokenStore(mcpTokenStoreDirectory(selectedVeraHome()));

@@ -25,23 +25,11 @@
         "users:read",
         "emoji:read",
         "chat:write"
-      ],
-      "bot": [
-        "im:history",
-        "im:read",
-        "chat:write",
-        "users:read"
       ]
     },
     "pkce_enabled": true
   },
   "settings": {
-    "event_subscriptions": {
-      "bot_events": [
-        "message.im"
-      ]
-    },
-    "socket_mode_enabled": true,
     "is_mcp_enabled": true,
     "token_rotation_enabled": false,
     "app_level_token_rotation_enabled": false

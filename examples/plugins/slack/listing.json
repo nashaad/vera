@@ -9,8 +9,7 @@
   "capabilities": [
     "Read channels and threads",
     "Search messages",
-    "Send messages",
-    "Post as Vera bot"
+    "Send messages"
   ],
   "app": {
     "name": "Slack",
