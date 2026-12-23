@@ -1,4 +1,4 @@
-import { DEFINITION_KEYWORDS, isRecord, JSON_TYPES, jsonType, resolveRef, shortPath } from "../json-schema.ts";
+import { isRecord, JSON_TYPES, jsonType, shortPath } from "../json-schema.ts";
 
 export type OutputSchema = Readonly<Record<string, unknown>>;
 
@@ -15,6 +15,7 @@ const MAX_CHECK_STEPS = 200_000;
 const ANNOTATIONS = new Set([
     "$schema", "$comment", "title", "description", "default", "examples", "deprecated", "readOnly", "writeOnly", "format",
 ]);
+const DEFINITION_KEYWORDS: readonly string[] = ["$defs", "definitions"];
 const COUNT_KEYWORDS = new Set(["minItems", "maxItems", "minLength", "maxLength"]);
 const NUMBER_KEYWORDS = new Set(["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]);
 const COMBINATORS = new Set(["allOf", "anyOf", "oneOf"]);
@@ -288,3 +289,14 @@ function numberMismatch(schema: OutputSchema, value: number, at: string): string
         : undefined;
 }
 
+function resolveRef(root: OutputSchema, ref: string): unknown {
+    if (ref === "#") return root;
+    for (const keyword of DEFINITION_KEYWORDS) {
+        const prefix = `#/${keyword}/`;
+        if (!ref.startsWith(prefix)) continue;
+        const name = ref.slice(prefix.length).replaceAll("~1", "/").replaceAll("~0", "~");
+        const definitions = root[keyword];
+        return isRecord(definitions) && Object.hasOwn(definitions, name) ? definitions[name] : undefined;
+    }
+    return undefined;
+}

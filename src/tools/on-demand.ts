@@ -186,8 +186,12 @@ export function onDemandTurn(
             if (usable && !hidden.has(call.name)) return undefined;
             const tool = offered.find((candidate) => candidate.name === call.name);
             if (tool === undefined) return undefined;
-            const { problem: reason } = readArguments(tool.inputSchema, usable ? call.input : undefined, { convertText: false });
-            return reason === undefined
+            const args = usable ? call.input : undefined;
+            const { problem: reason } = readArguments(tool.inputSchema, args, { convertText: false });
+            if (reason === undefined) return undefined;
+            // Past the limit the text was never converted, so the problem is not certain.
+            const converted = readArguments(tool.inputSchema, args, { convertText: true });
+            return converted.overLimit
                 ? undefined
                 : `${tool.name} did not run: ${reason}. Its definition is:\n${definitionLines([tool])}`;
         },

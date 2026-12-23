@@ -108,7 +108,7 @@ test.each([
 test("the enum list is cut at 200 characters", () => {
     const long = Array.from({ length: 10 }, (_v, index) => "x".repeat(40) + index);
     const message = problemOf(objectSchema({ code: { enum: long } }), { code: "" });
-    expect(message!.length).toBeLessThanOrEqual("code must be one of ".length + 200);
+    expect(message!.length).toBeLessThanOrEqual("code must be one of ...".length + 200);
 });
 
 test("an enum of integers accepts text that converts to one", () => {
@@ -186,7 +186,7 @@ test("a self-referencing $ref loop ends with the original arguments", () => {
         $defs: { loop: { allOf: [{ $ref: "#/$defs/loop" }] } },
     };
     const args = { anything: "1" };
-    expect(readArguments(schema, args, convert)).toEqual({ values: args });
+    expect(readArguments(schema, args, convert)).toEqual({ values: args, overLimit: true });
 });
 
 test("Pydantic optional: anyOf of a type and null, in a property and nested", () => {
@@ -309,7 +309,7 @@ test("a deep nesting past the depth limit returns the original arguments", () =>
         nested = { child: nested };
         schema = objectSchema({ child: schema });
     }
-    expect(readArguments(schema, nested, convert)).toEqual({ values: nested });
+    expect(readArguments(schema, nested, convert)).toEqual({ values: nested, overLimit: true });
 });
 
 test("a walk past the work limit over a wide argument returns the original arguments quickly", () => {
@@ -353,4 +353,51 @@ test("@core a list past the work limit is let through unread", () => {
     const args = { rows: Array.from({ length: 300_000 }, () => "1") };
     const schema = { properties: { rows: { type: "array", items: { type: "integer" } } } };
     expect(readArguments(schema, args, { convertText: true }).values).toBe(args);
+});
+
+const pet = (extra: string) => ({
+    type: "object",
+    properties: { name: { type: "string" }, [extra]: { type: "integer" } },
+    required: ["name"],
+});
+
+test.each([
+    ["a whole number or a decimal", { anyOf: [{ type: "integer" }, { type: "number" }] }, "5", 5],
+    ["two objects that both fit", { anyOf: [pet("lives"), pet("age")] }, '{"name":"m"}', { name: "m" }],
+    ["a reference to another property", { $ref: "#/properties/from" }, { x: "3" }, { x: 3 }],
+] as [string, object, unknown, unknown][])("@core text is converted and accepted: %s", (_name, property, sent, expected) => {
+    const from = { type: "object", properties: { x: { type: "integer" } } };
+    const schema = { type: "object", properties: { from, value: property } };
+    const { values, problem } = readArguments(schema, { value: sent }, { convertText: true });
+    expect(problem).toBeUndefined();
+    expect(values).toEqual({ value: expected });
+    expect(readArguments(schema, values, { convertText: false }).problem).toBeUndefined();
+});
+
+test.each([
+    ["allOf", { nullable: true, allOf: [{ $ref: "#/$defs/U" }] }],
+    ["$ref", { nullable: true, $ref: "#/$defs/U" }],
+    ["anyOf", { nullable: true, anyOf: [{ $ref: "#/$defs/U" }] }],
+] as [string, object][])("@core nullable beside %s allows null", (_name, u) => {
+    const schema = { required: ["u"], properties: { u }, $defs: { U: { type: "object" } } };
+    expect(readArguments(schema, { u: null }, { convertText: false }).problem).toBeUndefined();
+});
+
+test("@core a nested schema with its own $id is not judged", () => {
+    const u = { $id: "https://x.test/u", properties: { v: { $ref: "#/$defs/T" } }, $defs: { T: { type: "string" } } };
+    const schema = { properties: { u }, $defs: { T: { type: "integer" } } };
+    expect(readArguments(schema, { u: { v: "seven" } }, { convertText: false }).problem).toBeUndefined();
+});
+
+test("@core a reading past the work limit says so", () => {
+    const schema = { properties: { x: { type: "array", items: { type: "integer" } } } };
+    const args = { x: JSON.stringify(Array(60_000).fill(1)) };
+    expect(readArguments(schema, args, { convertText: true })).toEqual({ values: args, overLimit: true });
+});
+
+test("@core long names and values are cut in a problem", () => {
+    const required = Array.from({ length: 1_000 }, (_, index) => `field_${index}`);
+    expect(readArguments({ required }, {}, { convertText: false }).problem!.length).toBeLessThan(250);
+    const schema = { properties: { kind: { const: "x".repeat(10_000) } } };
+    expect(readArguments(schema, { kind: "y" }, { convertText: false }).problem!.length).toBeLessThan(250);
 });

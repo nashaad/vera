@@ -1,9 +1,11 @@
 /** One walk over a tool's arguments: converts sent text when asked, and reports only certain mismatches. */
-import { isRecord, JSON_TYPES, jsonType, resolveRef, shortPath } from "../json-schema.ts";
+import { isRecord, JSON_TYPES, jsonType, shortPath } from "../json-schema.ts";
 
 export interface ArgumentReading {
     readonly values: unknown;
     readonly problem?: string;
+    /** The walk stopped early, so nothing was converted or judged. */
+    readonly overLimit?: true;
 }
 
 /** Where a value sits: its path for messages, its nesting, and whether text converts here. */
@@ -39,7 +41,7 @@ export function readArguments(
     try {
         return new Reader(isRecord(schema) ? schema : {}).read(schema, args, place);
     } catch (error) {
-        if (error instanceof WorkLimit) return { values: args };
+        if (error instanceof WorkLimit) return { values: args, overLimit: true };
         throw error;
     }
 }
@@ -52,9 +54,11 @@ class Reader {
     read(schema: unknown, value: unknown, place: Place): ArgumentReading {
         this.spend(place.depth);
         if (!isRecord(schema)) return { values: value };
+        if (value === null && schema.nullable === true) return { values: value };
+        // References under a nested $id start from that schema, so it is not judged.
+        if (schema !== this.root && schema.$id !== undefined) return { values: value };
         if (typeof schema.$ref === "string") {
-            const target = resolveRef(this.root, schema.$ref);
-            return target === undefined ? { values: value } : this.read(target, value, deeper(place));
+            return this.read(schemaAt(this.root, schema.$ref), value, deeper(place));
         }
         const own = this.own(schema, value, place);
         return this.combine(schema, this.allOf(schema.allOf, own, place), place);
@@ -87,25 +91,25 @@ class Reader {
     }
 
     private fields(schema: Schema, object: Schema, place: Place): ArgumentReading {
-        const required = Array.isArray(schema.required)
+        const required = new Set(Array.isArray(schema.required)
             ? schema.required.filter((name): name is string => typeof name === "string")
-            : [];
+            : []);
         const properties = isRecord(schema.properties) ? schema.properties : {};
         // A name that patternProperties may describe is not judged by additionalProperties.
         const otherFields = schema.patternProperties === undefined ? schema.additionalProperties : undefined;
-        const missing = required.filter((name) => !Object.hasOwn(object, name)).map((name) => joinPath(place.path, name));
+        const missing = [...required].filter((name) => !Object.hasOwn(object, name)).map((name) => joinPath(place.path, name));
         const names = Object.keys(object);
         const readings = names.map((name) => {
             const child = object[name];
             // An optional null is not judged, at any depth.
-            if (child === null && !required.includes(name)) return { values: child };
+            if (child === null && !required.has(name)) return { values: child };
             const fieldSchema = Object.hasOwn(properties, name) ? properties[name] : otherFields;
             return this.read(fieldSchema, child, { ...deeper(place), path: joinPath(place.path, name) });
         });
         const values = readings.every((reading, index) => reading.values === object[names[index]!])
             ? object
             : Object.fromEntries(names.map((name, index) => [name, readings[index]!.values]));
-        const missingProblem = missing.length > 0 ? `missing ${missing.map(shortPath).join(", ")}` : undefined;
+        const missingProblem = missing.length > 0 ? `missing ${shortText(missing.map(shortPath).join(", "))}` : undefined;
         return { values, problem: missingProblem ?? firstProblem(readings) };
     }
 
@@ -131,14 +135,14 @@ class Reader {
     }
 
     private chooseFit(choices: readonly unknown[], value: unknown, place: Place): ArgumentReading {
-        const plain = { ...place, convert: false };
+        const plain = { ...deeper(place), convert: false };
         if (choices.some((choice) => this.read(choice, value, plain).problem === undefined)) {
             return { values: value };
         }
         const converted = choices.map((choice) => this.read(choice, value, deeper(place)));
-        const fitting = converted.filter((reading) => reading.problem === undefined);
-        if (fitting.length === 1) return fitting[0]!;
-        if (fitting.length > 1) return { values: value };
+        const fitting = converted.find((reading) => reading.problem === undefined);
+        if (fitting !== undefined) return fitting;
+        // An optional value has one choice beside null, and that choice's own problem says more.
         const real = converted.filter((_reading, index) => !isNullOnly(choices[index]));
         return real.length === 1
             ? real[0]!
@@ -146,9 +150,8 @@ class Reader {
     }
 
     private valueProblem(schema: Schema, value: unknown, path: string): string | undefined {
-        if (value === null && schema.nullable === true) return undefined;
         if (Object.hasOwn(schema, "const") && !this.equal(schema.const, value)) {
-            return `${placeName(path)} must be ${JSON.stringify(schema.const)}`;
+            return `${placeName(path)} must be ${shortText(JSON.stringify(schema.const))}`;
         }
         if (Array.isArray(schema.enum) && !schema.enum.some((entry) => this.equal(entry, value))) {
             return `${placeName(path)} must be one of ${listedValues(schema.enum)}`;
@@ -211,7 +214,6 @@ function typeProblem(schema: Schema, value: unknown, path: string): string | und
     const types = typeNames(schema);
     // A type this reader does not know could accept the value, so nothing is refused.
     if (types.length === 0 || !types.every((type) => JSON_TYPES.includes(type))) return undefined;
-    if (value === null && schema.nullable === true) return undefined;
     if (types.some((type) => jsonType(value) === type || (type === "integer" && Number.isInteger(value)))) {
         return undefined;
     }
@@ -226,20 +228,35 @@ function isNullOnly(choice: unknown): boolean {
 
 function listedValues(values: readonly unknown[]): string {
     const shown = values.slice(0, MAX_LISTED_VALUES).map((value) => JSON.stringify(value)).join(", ");
-    const text = values.length > MAX_LISTED_VALUES ? `${shown}, ...` : shown;
-    return text.slice(0, MAX_LIST_CHARACTERS);
+    return shortText(values.length > MAX_LISTED_VALUES ? `${shown}, ...` : shown);
+}
+
+function shortText(text: string): string {
+    return text.length <= MAX_LIST_CHARACTERS ? text : `${text.slice(0, MAX_LIST_CHARACTERS)}...`;
+}
+
+/** The schema a local reference such as "#/$defs/name" points to. Undefined when it names nothing here. */
+function schemaAt(root: Schema, ref: string): unknown {
+    if (ref !== "#" && !ref.startsWith("#/")) return undefined;
+    let found: unknown = root;
+    for (const part of ref.split("/").slice(1)) {
+        const name = part.replaceAll("~1", "/").replaceAll("~0", "~");
+        if (typeof found !== "object" || found === null || !Object.hasOwn(found, name)) return undefined;
+        found = (found as Schema)[name];
+    }
+    return found;
 }
 
 function fromText(text: string, types: readonly unknown[]): unknown {
-    if (types.includes("string")) return text;
+    if (types.includes("string") || !types.every((type) => JSON_TYPES.includes(type))) return text;
     if (types.includes("boolean") && (text === "true" || text === "false")) return text === "true";
-    if (LONG_NUMBER.test(text.replace(QUOTED_TEXT, ""))) return text;
     const isNumber = (types.includes("integer") && WHOLE_NUMBER.test(text))
         || (types.includes("number") && DECIMAL_NUMBER.test(text));
-    if (isNumber) return Number(text);
+    if (isNumber) return LONG_NUMBER.test(text) ? text : Number(text);
+    if (!types.includes("array") && !types.includes("object")) return text;
     const parsed = parseJson(text);
-    const fits = (types.includes("array") && Array.isArray(parsed)) || (types.includes("object") && isRecord(parsed));
-    return fits ? parsed : text;
+    const fits = types.includes(jsonType(parsed)) && typeof parsed === "object" && parsed !== null;
+    return fits && !LONG_NUMBER.test(text.replace(QUOTED_TEXT, "")) ? parsed : text;
 }
 
 function parseJson(text: string): unknown {
