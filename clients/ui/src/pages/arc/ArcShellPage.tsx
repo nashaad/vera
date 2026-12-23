@@ -1,5 +1,5 @@
 import { CatalogNavigation, CatalogPage } from "./CatalogPage.tsx";
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { ViewEnvContext } from "../../views/env.tsx";
 
@@ -49,7 +49,8 @@ function TasksView({ onOpenTask, source, arc, saved, scope, criteria }: TasksVie
         const savedFilter = await source.createSavedFilter(input, true);
         document.dispatchEvent(new CustomEvent("arc-saved-filter-created", { detail: { source, savedFilter } }));
         notifySavedFilters(source);
-        navigation?.open(savedFilter.id, undefined, true);
+        if (navigation?.savedFocus) navigation.savedFocus.current = true;
+        navigation?.open(savedFilter.id);
     };
     return <>
         {arc ? <LiveTasks
@@ -79,7 +80,7 @@ interface SavedTasksProps {
 
 function SavedTasks({ id, source, arc, onOpenTask }: SavedTasksProps) {
     const navigation = useContext(TaskViewNavigationContext);
-    const [state, setState] = useState<{ value?: OpenedSavedTaskView; name?: string; error?: string }>({});
+    const [state, setState] = useState<{ value?: OpenedSavedTaskView; name?: string; missing?: boolean; error?: string }>({});
     useEffect(() => {
         let current = true;
         if (source === undefined) {
@@ -89,7 +90,7 @@ function SavedTasks({ id, source, arc, onOpenTask }: SavedTasksProps) {
             void source.getSavedFilter(id).then((saved) => {
                 if (!current) return;
                 if (saved === null) {
-                    setState({ error: "Saved filter not found." });
+                    setState({ missing: true, error: "Saved search not found." });
                     notifySavedFilters(source, id);
                     return;
                 }
@@ -110,9 +111,12 @@ function SavedTasks({ id, source, arc, onOpenTask }: SavedTasksProps) {
     if (state.value !== undefined) {
         return <TaskViewNavigationContext.Provider value={navigation && { ...navigation, savedName: state.name }}><TasksView onOpenTask={onOpenTask} source={source} arc={arc} saved={state.value} /></TaskViewNavigationContext.Provider>;
     }
+    if (state.missing && navigation) {
+        return <TaskViewNavigationContext.Provider value={{ ...navigation, savedMissing: true }}><TasksView onOpenTask={onOpenTask} source={source} arc={arc} /></TaskViewNavigationContext.Provider>;
+    }
     return <div className="arc-page-scroll">
-        <main className="arc-page">
-            <TaskViewNavigation />
+        <main className={navigation ? "arc-page arc-workspace arc-task-workspace" : "arc-page"}>
+            {navigation && <div className="arc-work-toolbar"><TaskViewNavigation /></div>}
             <div className="arc-empty" role={state.error === undefined ? "status" : "alert"}>
                 {state.error ?? "Loading saved filter..."}
             </div>
@@ -178,14 +182,15 @@ function ArcRoutes({ route, sources, openRow, onOpenTask, onOpenTasks, homeSetti
 
 interface ArcViewProps extends ArcRoutesProps {
     readonly visit?: (route: ArcListRoute) => void;
+    readonly openFromHome?: ArcOpenTasks;
+    readonly savedFocus: RefObject<boolean>;
 }
 
 // One Arc page, with the task view links that belong to its route.
-function ArcView({ visit, ...page }: ArcViewProps) {
+function ArcView({ openFromHome, savedFocus, ...page }: ArcViewProps) {
     const { route, sources, openRow, onOpenTasks } = page;
     if (route.kind === "arcHome") {
-        const openTasks = visit && ((id?: number, criteria?: ArcTaskListOptions) => visit({ kind: "arcTasks", savedFilterId: id, criteria }));
-        return <ArcRoutes {...page} {...(openTasks ? { onOpenTasks: openTasks } : {})} />;
+        return <ArcRoutes {...page} {...(openFromHome ? { onOpenTasks: openFromHome } : {})} />;
     }
     const queue = route.kind === "arcTasks" && route.queue === true;
     const navigation = route.kind === "arcTasks" && onOpenTasks ? {
@@ -193,6 +198,7 @@ function ArcView({ visit, ...page }: ArcViewProps) {
         savedId: route.savedFilterId,
         showSaved: !route.recent && route.showSaved,
         scope: route.scope,
+        savedFocus,
         open: onOpenTasks,
     } : undefined;
     return <TaskViewNavigationContext.Provider value={navigation}>
@@ -253,6 +259,13 @@ export function ArcShellPage({ route, onOpenTask, onOpenTasks, taskPreview, task
     const homeSettings = useHomeSettings(window.veraDesktop);
     const openRow = useTaskOpening({ onOpenTask, ...(taskPreview ? { taskPreview } : {}), openInRightPane: homeSettings.settings.openInRightPane });
     const pendingFocus = useRef<{ id: string; active: Element | null } | null>(null);
+    const savedFocus = useRef(false);
+    const [filteredRevision, setFilteredRevision] = useState(0);
+    // Home restarts the filtered list, since its filter may have been changed or cleared after an earlier visit.
+    const openFromHome: ArcOpenTasks | undefined = visit && ((id, criteria) => {
+        setFilteredRevision((value) => value + 1);
+        visit({ kind: "arcTasks", savedFilterId: id, criteria });
+    });
     const destination = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
         const pending = pendingFocus.current;
@@ -291,8 +304,12 @@ export function ArcShellPage({ route, onOpenTask, onOpenTasks, taskPreview, task
             {starting ? "Starting the host..." : reason ?? pending}
         </div>
     </main></div> : null;
-    const view = (shown: Route, onNewTask?: (title?: string) => void) => <ArcView route={shown} sources={sources} openRow={openRow} onOpenTask={onOpenTask}
-        homeSettings={homeSettings} {...(onOpenTasks ? { onOpenTasks } : {})} {...(visit ? { visit } : {})} {...(onNewTask ? { onNewTask } : {})} />;
+    const view = (shown: Route, onNewTask?: (title?: string) => void) => <ArcView route={shown} savedFocus={savedFocus} sources={sources} openRow={openRow} onOpenTask={onOpenTask}
+        homeSettings={homeSettings} {...(onOpenTasks ? { onOpenTasks } : {})} {...(openFromHome ? { openFromHome } : {})} {...(onNewTask ? { onNewTask } : {})} />;
+    const pageInstance = (page: ArcPageKey, kept: ArcListRoute) => {
+        if (page === "Filtered tasks") return `${page}/${taskListRevision}/${filteredRevision}`;
+        return kept.kind === "arcTasks" ? `${page}/${taskListRevision}` : page;
+    };
     return <ArcDesktopProvider><ArcCreatedTaskContext.Provider value={(id, focus) => {
         pendingFocus.current = focus ? { id, active: document.activeElement } : null;
         onOpenTask(id);
@@ -305,7 +322,7 @@ export function ArcShellPage({ route, onOpenTask, onOpenTasks, taskPreview, task
             {...(paneSwitch ? { paneSwitch } : {})}>
             {(openNewTask, slot) => <>
                 {waitingPage}
-                {retainRoute ? keptRoutes.map(([page, kept]) => <KeptPage key={kept.kind === "arcTasks" ? `${page}/${taskListRevision}` : page} shown={!waiting && page === pageKey(listRoute)} slot={slot}>
+                {retainRoute ? keptRoutes.map(([page, kept]) => <KeptPage key={pageInstance(page, kept)} shown={!waiting && page === pageKey(listRoute)} slot={slot}>
                     {view(kept, openNewTask)}
                 </KeptPage>) : null}
             </>}

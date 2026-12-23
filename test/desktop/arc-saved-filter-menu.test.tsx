@@ -40,7 +40,7 @@ test("filter dialogs restore focus and saved rows receive async focus", async ()
         : { items: [], nextCursor: "next" } };
     const button = (label: string) => Array.from(container.querySelectorAll("button")).find((item) => item.textContent?.trim() === label)!;
     try {
-        await act(async () => root.render(<><SavedFilterNav source={testSource} route={{ kind: "arcTasks" }} navigate={() => {}} /><ArcTasksPage
+        await act(async () => root.render(<><SavedFilterNav source={testSource} route={{ kind: "arcTasks" }} visit={() => {}} /><ArcTasksPage
             rows={{ state: "unknown" }} display={defaultArcDisplay("tasks")} onDisplayChange={() => {}} onOpenTask={() => {}}
             createSource={{ createTask: async () => ({ ok: false, code: "unavailable", message: "Unavailable" }), listProjects: async () => ({ ok: true, result: { items: [], nextCursor: null } }) }}
             onRefreshTasks={() => {}}
@@ -144,7 +144,7 @@ test("More follows focus in both directions and keeps portal menus usable", asyn
     };
     const button = (label: string) => Array.from(container.querySelectorAll("button")).find((item) => item.textContent?.trim() === label)!;
     try {
-        await act(async () => { root.render(<><button>Before</button><SavedFilterNav source={testSource} route={{ kind: "arcTasks" }} navigate={() => {}} /><div hidden><button>Hidden</button></div><div style={{ display: "none" }}><button>Not rendered</button></div><button>After</button></>); });
+        await act(async () => { root.render(<><button>Before</button><SavedFilterNav source={testSource} route={{ kind: "arcTasks" }} visit={() => {}} /><div hidden><button>Hidden</button></div><div style={{ display: "none" }}><button>Not rendered</button></div><button>After</button></>); });
         let more = button("More");
         await act(async () => { more.click(); });
         const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
@@ -226,7 +226,7 @@ test("saved filter menu moves and restores focus and dismisses outside", async (
     const routes: unknown[] = [];
     const testSource: ArcSavedFilterSource = { ...source, deleteSavedFilter: async (id) => { deleted = id; } };
     try {
-        await act(async () => { root.render(<SavedFilterNav source={testSource} route={{ kind: "arcTasks", savedFilterId: filter.id }} navigate={(route) => { routes.push(route); }} />); });
+        await act(async () => { root.render(<SavedFilterNav source={testSource} route={{ kind: "arcTasks", savedFilterId: filter.id }} visit={(route) => { routes.push(route); }} />); });
         const trigger = container.querySelector('button[aria-label="Options for Crow charts"]') as HTMLButtonElement;
         await act(async () => { trigger.click(); });
         const menu = window.document.querySelector('[role="menu"]') as HTMLElement;
@@ -332,7 +332,7 @@ for (const focus of ["inside", "body"] as const) {
         };
         const button = (name: string) => [...container.querySelectorAll("button")].find((item) => item.textContent?.trim() === name) as unknown as HTMLButtonElement;
         try {
-            await act(async () => { root.render(<SavedFilterNav source={filteredSource} route={{ kind: "arcTasks" }} navigate={() => {}} />); });
+            await act(async () => { root.render(<SavedFilterNav source={filteredSource} route={{ kind: "arcTasks" }} visit={() => {}} />); });
             await act(async () => { button("More").click(); });
             const dialog = container.querySelector('[role="dialog"]');
             const close = button("Close");
@@ -377,7 +377,7 @@ test("opening an externally deleted filter removes its sidebar row", async () =>
         function Fixture() {
             const [route, setRoute] = useState<Route>({ kind: "arcTasks" });
             return <ArcSourcesProvider sources={{ savedFilters: testSource }}>
-                <SavedFilterNav source={testSource} route={route} navigate={setRoute} />
+                <SavedFilterNav source={testSource} route={route} visit={setRoute} />
                 <ArcShellPage route={route} onOpenTask={() => {}} />
             </ArcSourcesProvider>;
         }
@@ -392,7 +392,7 @@ test("opening an externally deleted filter removes its sidebar row", async () =>
             expect(row).toBeDefined();
             exists = false;
             await act(async () => { row.click(); });
-            expect(container.querySelector('[role="alert"]')?.textContent).toContain("Saved filter not found.");
+            expect(container.querySelector('[role="alert"]')?.textContent).toContain("Saved search not found.");
             expect(Array.from(container.querySelectorAll("button")).some((item) => item.textContent?.trim() === filter.name)).toBe(false);
         } finally {
             await act(async () => { root.unmount(); });
