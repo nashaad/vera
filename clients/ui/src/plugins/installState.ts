@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type { DesktopBridge, PluginRecordState, PluginStateResult } from "../protocol/bridge.ts";
+import { usePluginsChanged } from "./changes.ts";
 
 export type InstallState =
     | { readonly phase: "unavailable" }
@@ -33,6 +34,7 @@ export function useInstallStates(bridge: DesktopBridge | undefined, ids: readonl
     const [states, setStates] = useState<Readonly<Record<string, InstallState>>>({});
     const [revision, setRevision] = useState(0);
     const reread = useCallback(() => setRevision((current) => current + 1), []);
+    usePluginsChanged(reread);
 
     useEffect(() => {
         if (bridge === undefined) return undefined;

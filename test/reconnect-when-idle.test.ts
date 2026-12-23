@@ -1,9 +1,26 @@
 import { expect, test } from "bun:test";
 
-import type { HostStopResult } from "../src/host/host-control.ts";
-import { reconnectWhenIdle } from "../clients/desktop/src/reconnect.ts";
+import type { HostIdentity, HostStopResult } from "../src/host/host-control.ts";
+import { isNewHost, reconnectWhenIdle, waitForNewHost } from "../clients/desktop/src/reconnect.ts";
 
 const hostIdentity = { pid: 7, started_at: "2026-12-09T00:00:00.000Z" };
+const newHostIdentity = { pid: 8, started_at: "2026-12-23T00:00:00.000Z" };
+
+/** A fake clock whose sleep advances time, so polling runs without real waits. */
+function fakeClock(stepMs = 100) {
+    let at = 0;
+    let sleeps = 0;
+    return {
+        now: () => at,
+        sleep: async (ms: number) => {
+            sleeps += 1;
+            at += Math.max(ms, stepMs);
+        },
+        get sleeps() {
+            return sleeps;
+        },
+    };
+}
 
 test("reconnects at once when no host socket is known", async () => {
     let restarts = 0;
@@ -15,6 +32,9 @@ test("reconnects at once when no host socket is known", async () => {
         stop: async () => {
             throw new Error("the host is not asked to stop");
         },
+        waitUp: async () => {
+            throw new Error("there is nothing to poll without a socket");
+        },
         restart: () => {
             restarts += 1;
         },
@@ -23,7 +43,7 @@ test("reconnects at once when no host socket is known", async () => {
     expect(restarts).toBe(1);
 });
 
-test("waits for the host to stop and to release its socket", async () => {
+test("waits for the host to stop and to release its socket, then for the new host", async () => {
     const events: string[] = [];
     const outcome = await reconnectWhenIdle({
         socketPath: "/tmp/vera-host.sock",
@@ -38,23 +58,63 @@ test("waits for the host to stop and to release its socket", async () => {
             return true;
         },
         restart: () => events.push("restart"),
+        waitUp: async () => {
+            events.push("up");
+            return true;
+        },
     });
     expect(outcome).toEqual({ restarted: true, waited: true });
-    expect(events).toEqual(["stop", "gone", "restart"]);
+    expect(events).toEqual(["stop", "gone", "restart", "up"]);
 });
 
-test("restarts anyway when the host does not answer", async () => {
-    let restarts = 0;
+test("restarts and waits for a new host when the host does not answer, comparing with the old identity", async () => {
+    const seen: (HostIdentity | undefined)[] = [];
     const outcome = await reconnectWhenIdle({
         socketPath: "/tmp/vera-host.sock",
         identity: async () => hostIdentity,
         stop: async () => ({ type: "no_answer" }),
-        restart: () => {
-            restarts += 1;
+        restart: () => undefined,
+        waitUp: async (_path, previous) => {
+            seen.push(previous);
+            return true;
         },
     });
     expect(outcome).toEqual({ restarted: true, waited: false });
-    expect(restarts).toBe(1);
+    expect(seen).toEqual([hostIdentity]);
+});
+
+test("a host that stopped is replaced only after the new host answers, and a host that never comes up gives the reason", async () => {
+    const outcome = await reconnectWhenIdle({
+        socketPath: "/tmp/vera-host.sock",
+        identity: async () => hostIdentity,
+        stop: async () => ({ type: "stopped" }),
+        waitGone: async () => true,
+        restart: () => undefined,
+        waitUp: async () => false,
+    });
+    expect(outcome).toEqual({
+        restarted: true,
+        waited: false,
+        reason: "Vera did not start again in time.",
+    });
+});
+
+test("with no host known before the restart, any host that answers counts as up", async () => {
+    const seen: (HostIdentity | undefined)[] = [];
+    const outcome = await reconnectWhenIdle({
+        socketPath: "/tmp/vera-host.sock",
+        identity: async () => undefined,
+        stop: async () => {
+            throw new Error("no host is asked to stop");
+        },
+        restart: () => undefined,
+        waitUp: async (_path, previous) => {
+            seen.push(previous);
+            return true;
+        },
+    });
+    expect(outcome).toEqual({ restarted: true, waited: false });
+    expect(seen).toEqual([undefined]);
 });
 
 test("leaves a host that refused the stop running and restarts nothing", async () => {
@@ -130,4 +190,47 @@ test("leaves a host that is already stopping to that stop", async () => {
         reason: "A stop is already pending.",
     });
     expect(restarts).toBe(0);
+});
+
+test("a new host resolves the wait only once it answers", async () => {
+    const answers: (HostIdentity | undefined)[] = [hostIdentity, undefined, newHostIdentity];
+    const clock = fakeClock();
+    const up = await waitForNewHost(
+        "/tmp/vera-host.sock",
+        hostIdentity,
+        async () => answers.shift(),
+        clock,
+    );
+    expect(up).toBe(true);
+    expect(clock.sleeps).toBe(2);
+});
+
+test("an old host that still answers does not count as up", async () => {
+    const clock = fakeClock();
+    const up = await waitForNewHost(
+        "/tmp/vera-host.sock",
+        hostIdentity,
+        async () => hostIdentity,
+        { ...clock, timeoutMs: 1_000 },
+    );
+    expect(up).toBe(false);
+});
+
+test("the wait gives up at its deadline", async () => {
+    const clock = fakeClock();
+    const up = await waitForNewHost(
+        "/tmp/vera-host.sock",
+        hostIdentity,
+        async () => undefined,
+        { ...clock, timeoutMs: 20_000 },
+    );
+    expect(up).toBe(false);
+    expect(clock.now()).toBeGreaterThanOrEqual(20_000);
+});
+
+test("a new identity differs by pid or start time, and any identity counts with no previous one", () => {
+    expect(isNewHost(hostIdentity, newHostIdentity)).toBe(true);
+    expect(isNewHost(hostIdentity, { pid: 7, started_at: "2026-12-23T00:00:00.000Z" })).toBe(true);
+    expect(isNewHost(hostIdentity, hostIdentity)).toBe(false);
+    expect(isNewHost(undefined, hostIdentity)).toBe(true);
 });

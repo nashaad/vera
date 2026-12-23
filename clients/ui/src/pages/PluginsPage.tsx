@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { RefreshIcon, SearchIcon, WarningIcon } from "../components/Icons.tsx";
 import { requestNewChatPrefill } from "../composer/newChatPrefill.ts";
@@ -13,6 +13,7 @@ import { useDesktopExtensions } from "../customize/useDesktopExtensions.ts";
 import { useFolderCustomizations } from "../customize/useFolderCustomizations.ts";
 import { AddMenu } from "../plugins/AddMenu.tsx";
 import { catalogListing, PLUGIN_LISTINGS, type PluginListing } from "../plugins/catalog.ts";
+import { usePluginsChanged } from "../plugins/changes.ts";
 import { DiscoverPlugins } from "../plugins/DiscoverPlugins.tsx";
 import { ExtensionPreview } from "../plugins/ExtensionPreview.tsx";
 import { removeInstalledPlugin, turnPlugin } from "../plugins/installedActions.ts";
@@ -44,6 +45,7 @@ type PluginsMode = "yours" | "discover";
 
 const KIND_TABS: readonly CustomizeKind[] = ["plugins", "extensions", "skills"];
 const CATALOG_IDS: readonly string[] = PLUGIN_LISTINGS.map((listing) => listing.id);
+const NO_IDS: readonly string[] = [];
 
 interface Place {
     readonly mode: PluginsMode;
@@ -64,7 +66,7 @@ function desktopBridge(): DesktopBridge | undefined {
     return typeof window === "undefined" ? undefined : window.veraDesktop;
 }
 
-export function PluginsPage() {
+export function PluginsPage({ visible = true }: { readonly visible?: boolean }) {
     const { connection } = useViewEnvironment();
     const { navigate } = useRouter();
     const active = useActiveSession();
@@ -89,24 +91,18 @@ export function PluginsPage() {
     const [rowMenu, setRowMenu] = useState<{ readonly item: PluginItem; readonly x: number; readonly y: number } | undefined>(undefined);
     const [mode, setMode] = useState<PluginsMode>(returning?.mode ?? "yours");
     const [removing, setRemoving] = useState<{ readonly id: string; readonly name: string } | undefined>(undefined);
-    const [pluginReport, beginPluginReport] = usePluginReport();
+    const { report: pluginReport, begin: beginPluginReport, changed: pluginsChanged } = usePluginReport(visible);
     const [skillsReport, setSkillsReport] = useState<string | undefined>(undefined);
     const yours = mode === "yours";
 
     const attached = connection.phase === "attached";
     const reading = useFolderCustomizations(bridge, folder, attached, reload);
-    const failures = useExtensionFailures(bridge, reload);
+    const failures = useExtensionFailures(bridge, attached, reload);
     const extensions = useDesktopExtensions(bridge);
     const refreshExtensions = extensions.refresh;
     const folderLabel = folder === undefined ? undefined : folderName(folder);
     const home = connection.ready?.home;
     const searching = query.trim().length > 0;
-    const installStates = useInstallStates(bridge, CATALOG_IDS);
-    const refreshPlugins = (): void => {
-        setReload((current) => current + 1);
-        installStates.reread();
-    };
-    const install = usePluginInstall(bridge, beginPluginReport, refreshPlugins);
 
     // Discover installs extensions outside this hook, so read the list again when the kind is opened.
     useEffect(() => {
@@ -121,6 +117,19 @@ export function PluginsPage() {
             extensions.list.phase === "ready" ? extensions.list.extensions : [],
         );
     }, [reading, failures, extensions.list]);
+    // Install records are read only for what is on screen: all of Discover, or the catalog names among the installed plugins.
+    const installedCatalogIds = useMemo(
+        () => CATALOG_IDS.filter((id) => items.some((item) => item.kind === "plugins" && item.name === id)),
+        [items],
+    );
+    const installStates = useInstallStates(bridge, !yours ? CATALOG_IDS : kind === "plugins" ? installedCatalogIds : NO_IDS);
+    const readFilesAgain = useCallback(() => setReload((current) => current + 1), []);
+    usePluginsChanged(readFilesAgain);
+    const refreshPlugins = (): void => {
+        readFilesAgain();
+        installStates.reread();
+    };
+    const install = usePluginInstall(bridge, beginPluginReport, pluginsChanged);
     const sections = useMemo(() => pluginSections(items, kind, query), [items, kind, query]);
 
     useEffect(() => {
@@ -161,7 +170,7 @@ export function PluginsPage() {
         const off = pluginOff(item);
         return {
             off,
-            onToggle: () => { void turnPlugin(bridge, plugin, off, beginPluginReport(), refreshPlugins); },
+            onToggle: () => { void turnPlugin(bridge, plugin, off, beginPluginReport(), pluginsChanged); },
             onRemove: () => setRemoving(plugin),
         };
     }
@@ -180,7 +189,7 @@ export function PluginsPage() {
     function confirmRemove(): void {
         if (bridge === undefined || removing === undefined) return;
         setRemoving(undefined);
-        void removeInstalledPlugin(bridge, removing, beginPluginReport(), refreshPlugins);
+        void removeInstalledPlugin(bridge, removing, beginPluginReport(), pluginsChanged);
     }
 
     function tryNow(item: PluginItem): void {
@@ -286,7 +295,7 @@ export function PluginsPage() {
 
     return (
         <div className="page-scroll">
-            <div className="page">
+            <div className="page plugins-frame">
                 <div className="page-inner plugins-page" data-wide="true">
                     <div className="plugins-heading">
                         <h1 className="page-title">Plugins</h1>
@@ -340,6 +349,8 @@ export function PluginsPage() {
                 </p>
             ) : null}
             {yours ? listBody() : discoverBody()}
+                </div>
+            </div>
             <PluginInstallDialogs install={install} />
             {removing === undefined ? null : (
                 <RemovePluginSheet name={removing.name} onCancel={() => setRemoving(undefined)} onConfirm={confirmRemove} />
@@ -364,8 +375,6 @@ export function PluginsPage() {
                     installed={installedMenu(rowMenu.item)}
                 />
             )}
-                </div>
-            </div>
         </div>
     );
 }

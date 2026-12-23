@@ -15,10 +15,10 @@ function desktopBridge(): DesktopBridge | undefined {
     return typeof window === "undefined" ? undefined : window.veraDesktop;
 }
 
-export function PluginDetailPage({ id }: { readonly id: string }) {
+export function PluginDetailPage({ id, visible = true }: { readonly id: string; readonly visible?: boolean }) {
     const listing = catalogListing(id);
     if (listing === undefined) return <PluginNotFound />;
-    return <ListedPlugin key={listing.id} listing={listing} />;
+    return <ListedPlugin key={listing.id} listing={listing} visible={visible} />;
 }
 
 function PluginNotFound() {
@@ -32,10 +32,10 @@ function PluginNotFound() {
     );
 }
 
-function ListedPlugin({ listing }: { readonly listing: PluginListing }) {
+function ListedPlugin({ listing, visible }: { readonly listing: PluginListing; readonly visible: boolean }) {
     const { navigate } = useRouter();
     const bridge = desktopBridge();
-    const plugin = usePluginDetail(bridge, listing);
+    const plugin = usePluginDetail(bridge, listing, visible);
     const { state, record, report, install, signIn } = plugin;
 
     function startPrompt(text: string): void {
@@ -45,7 +45,7 @@ function ListedPlugin({ listing }: { readonly listing: PluginListing }) {
 
     return (
         <div className="page-scroll">
-            <div className="page">
+            <div className="page plugins-frame">
                 <div className="page-inner catalog-page plugin-detail-page" data-wide="true">
                     <button type="button" className="plugin-breadcrumb" onClick={() => navigate({ kind: "customize" })} data-plugin-breadcrumb>
                         Plugins <ChevronRightIcon /> <span>{listing.name}</span>
@@ -74,12 +74,12 @@ function ListedPlugin({ listing }: { readonly listing: PluginListing }) {
                         version={record?.version ?? listing.version}
                         onOpenLink={(url) => { void bridge?.openExternalUrl(url); }}
                     />
-                    <PluginInstallDialogs install={install} />
-                    {plugin.removing ? (
-                        <RemovePluginSheet name={listing.name} onCancel={plugin.cancelRemove} onConfirm={plugin.confirmRemove} />
-                    ) : null}
                 </div>
             </div>
+            <PluginInstallDialogs install={install} />
+            {plugin.removing ? (
+                <RemovePluginSheet name={listing.name} onCancel={plugin.cancelRemove} onConfirm={plugin.confirmRemove} />
+            ) : null}
         </div>
     );
 }

@@ -54,7 +54,7 @@ async function finishInstall(
 export function usePluginInstall(
     bridge: DesktopBridge | undefined,
     beginReport: () => ShowReport,
-    onInstalled: () => void,
+    changed: () => void,
 ): PluginInstall {
     const [sheet, setSheet] = useState<PluginInstallSheet | undefined>(undefined);
     const [refusal, setRefusal] = useState<string | undefined>(undefined);
@@ -92,9 +92,8 @@ export function usePluginInstall(
             show({ ok: false, message: result.reason });
             return;
         }
-        onInstalled();
+        changed();
         await finishInstall(bridge, sheet, result.result.preview, show);
-        onInstalled();
     }
 
     return {

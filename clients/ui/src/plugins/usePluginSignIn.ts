@@ -54,6 +54,7 @@ export function usePluginSignIn(
     listing: PluginListing,
     revision: number,
     beginReport: () => ShowReport,
+    changed: () => void,
 ): PluginSignIn {
     const needed = listingNeedsSignIn(listing);
     const server = listing.mcp[0]?.name ?? listing.id;
@@ -87,6 +88,7 @@ export function usePluginSignIn(
             return;
         }
         setLogin({ signedIn: true });
+        changed();
         if (!await reconnectAndReport(bridge, doneSentence("signedIn", name), show)) return;
         const checked = await waitForConnection(bridge, server);
         if (checked !== undefined) setLogin(checked);
@@ -105,6 +107,7 @@ export function usePluginSignIn(
             return;
         }
         setLogin({ signedIn: false });
+        changed();
         // The running host keeps its client and tools until it restarts.
         await reconnectAndReport(bridge, signedOutSentence(name, result.revoked === true), show);
     }

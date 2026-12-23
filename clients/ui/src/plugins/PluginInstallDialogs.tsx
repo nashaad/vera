@@ -9,6 +9,7 @@ export function PluginInstallDialogs({ install }: { readonly install: PluginInst
             {sheet === undefined ? null : (
                 <PluginInstallPreview
                     preview={sheet.preview}
+                    listing={sheet.listing}
                     signIn={sheet.signIn}
                     busy={install.busy}
                     onCancel={install.cancel}

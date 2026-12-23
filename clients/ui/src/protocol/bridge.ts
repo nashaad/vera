@@ -525,10 +525,14 @@ export type McpSignOutResult =
     | { readonly ok: true; readonly revoked?: boolean }
     | { readonly ok: false; readonly reason: string };
 
-/** The host restarted, or the reason it could not. */
+/**
+ * The host restarted and answers again, or the reason it did not. `restarted`
+ * is false when the old host is still connected, and true when a new host was
+ * started but was not up in time.
+ */
 export type IdleReconnectResult =
     | { readonly ok: true }
-    | { readonly ok: false; readonly reason: string };
+    | { readonly ok: false; readonly restarted: boolean; readonly reason: string };
 
 export interface CutShortRecord {
     readonly session_id: string;

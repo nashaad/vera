@@ -70,11 +70,11 @@ function OtherPage({ route, renderContent, standaloneTask, visible, tabId }: { r
         case "devices":
             return <DevicesPage />;
         case "customize":
-            return <PluginsPage />;
+            return <PluginsPage visible={visible} />;
         case "library":
             return <LibraryPage />;
         case "plugin":
-            return <PluginDetailPage id={route.id} />;
+            return <PluginDetailPage id={route.id} visible={visible} />;
         case "settings":
             return <SettingsPage visible={visible} />;
         case "tour":

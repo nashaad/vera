@@ -1,8 +1,11 @@
 import type { PluginInstallPreview as Preview, PluginInstallPreviewMcpServer } from "../protocol/plugin-install.ts";
 import { OverlaySheet } from "../overlays/OverlaySheet.tsx";
+import type { PluginListing } from "./catalog.ts";
 
 interface PluginInstallPreviewProps {
     readonly preview: Preview;
+    // The catalog listing being installed; absent for a folder the person chose.
+    readonly listing?: PluginListing;
     /** The plugin signs in after install, so the restart note becomes a sign-in note. */
     readonly signIn?: boolean;
     readonly busy: boolean;
@@ -57,13 +60,13 @@ export function PluginInstallRefusal({ reason, onClose }: { readonly reason: str
     );
 }
 
-export function PluginInstallPreview({ preview, signIn, busy, onCancel, onInstall }: PluginInstallPreviewProps) {
+export function PluginInstallPreview({ preview, listing, signIn, busy, onCancel, onInstall }: PluginInstallPreviewProps) {
     const restartNotes = pluginRestartNotes(preview, { signIn: signIn === true });
     return (
         <OverlaySheet
             name="plugin-install"
             prompt
-            title={`Install ${preview.name}`}
+            title={`Install ${listing?.name ?? preview.name}`}
             className="plugins-sheet"
             onClose={busy ? () => undefined : onCancel}
             foot={<>
@@ -74,7 +77,8 @@ export function PluginInstallPreview({ preview, signIn, busy, onCancel, onInstal
             <p className="plugin-sheet-description">{preview.description ?? "Review this plugin before installing it."}</p>
             <div className="plugin-install-details">
                 <dl className="plugin-facts">
-                    <dt>Folder</dt><dd className="plugin-code">{preview.source_path}</dd>
+                    {/* A catalog package's folder is a path inside the app. */}
+                    {listing === undefined ? <><dt>Folder</dt><dd className="plugin-code">{preview.source_path}</dd></> : null}
                     <dt>Version</dt><dd>{preview.version ?? "-"}</dd>
                     <dt>Skills</dt><dd>{names(preview.skills)}</dd>
                     <dt>Agents</dt><dd>{names(preview.agents)}</dd>

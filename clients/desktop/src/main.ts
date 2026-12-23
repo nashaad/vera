@@ -724,14 +724,14 @@ ipcMain.on(CHANNELS.reconnect, (event) => {
     if (fromWindow(event)) startBoot();
 });
 ipcMain.handle(CHANNELS.reconnectWhenIdle, async (event): Promise<IdleReconnectResult> => {
-    if (!fromWindow(event)) return { ok: false, reason: "That window cannot reconnect Vera." };
+    if (!fromWindow(event)) return { ok: false, restarted: false, reason: "That window cannot reconnect Vera." };
     const outcome = await reconnectWhenIdle({
         socketPath: hostSocketPath,
         identity: requestHostIdentity,
         stop: requestHostStop,
         restart: () => startBoot(),
     });
-    return outcome.reason === undefined ? { ok: true } : { ok: false, reason: outcome.reason };
+    return outcome.reason === undefined ? { ok: true } : { ok: false, restarted: outcome.restarted, reason: outcome.reason };
 });
 ipcMain.on(CHANNELS.answer, (event, payload: unknown) => {
     if (!fromWindow(event) || typeof payload !== "object" || payload === null) return;

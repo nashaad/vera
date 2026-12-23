@@ -75,7 +75,14 @@ function PreviewBar({ preview, state }: { readonly preview: CatalogPreview; read
 export function DiscoverThemesView({ state }: { readonly state: DiscoverThemesState }) {
     const { list, preview, failure } = state;
     if (list.phase === "loading") return <p className="customize-note" data-catalog-loading>Reading the catalog…</p>;
-    if (list.phase === "unavailable") return <p className="customize-note" data-catalog-unavailable>The catalog is not available in this build.</p>;
+    if (list.phase === "unavailable") {
+        return (
+            <>
+                <h2 className="section-title">Themes</h2>
+                <p className="customize-note" data-catalog-unavailable>The catalog is not available in this build.</p>
+            </>
+        );
+    }
     if (list.phase === "failed") {
         return (
             <>

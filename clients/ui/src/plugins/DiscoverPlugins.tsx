@@ -21,7 +21,7 @@ function ListingAction({ listing, state, installing, onInstall, onRetry }: {
         case "installed":
             return <span className="plugin-listing-status">Installed</span>;
         case "other":
-            return <span className="plugin-listing-status">A different {listing.id} plugin is installed</span>;
+            return <span className="plugin-listing-status">Different plugin installed</span>;
         case "unavailable":
             return <span className="plugin-listing-status">Available in the desktop app</span>;
         case "failed":

@@ -9,26 +9,26 @@ import { usePluginInstall } from "./usePluginInstall.ts";
 import { usePluginSignIn } from "./usePluginSignIn.ts";
 
 // Everything the plugin page reads and does.
-export function usePluginDetail(bridge: DesktopBridge | undefined, listing: PluginListing) {
+export function usePluginDetail(bridge: DesktopBridge | undefined, listing: PluginListing, visible: boolean) {
     const ids = useMemo(() => [listing.id], [listing]);
     const states = useInstallStates(bridge, ids);
     const state = states.stateOf(listing.id);
-    const [report, beginReport] = usePluginReport();
-    const install = usePluginInstall(bridge, beginReport, states.reread);
-    const signIn = usePluginSignIn(bridge, listing, states.revision, beginReport);
+    const { report, begin, changed } = usePluginReport(visible);
+    const install = usePluginInstall(bridge, begin, changed);
+    const signIn = usePluginSignIn(bridge, listing, states.revision, begin, changed);
     const [removing, setRemoving] = useState(false);
     const record = state.phase === "installed" ? state.record : undefined;
     const plugin = { id: listing.id, name: listing.name };
 
     function toggle(): void {
         if (bridge === undefined || record === undefined) return;
-        void turnPlugin(bridge, plugin, !record.enabled, beginReport(), states.reread);
+        void turnPlugin(bridge, plugin, !record.enabled, begin(), changed);
     }
 
     function confirmRemove(): void {
         if (bridge === undefined) return;
         setRemoving(false);
-        void removeInstalledPlugin(bridge, plugin, beginReport(), states.reread);
+        void removeInstalledPlugin(bridge, plugin, begin(), changed);
     }
 
     function openFolder(): void {

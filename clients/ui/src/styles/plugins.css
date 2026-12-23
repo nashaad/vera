@@ -1,10 +1,6 @@
-main[data-page="customize"] .page,
-main[data-page="plugin"] .page {
+/* The size container for the Plugins page and the plugin page. */
+.plugins-frame {
     container-type: inline-size;
-}
-
-main[data-page="customize"] .page-inner[data-wide="true"] {
-    max-width: calc(var(--vera-space) * 240);
 }
 
 .plugins-page {
@@ -31,52 +27,6 @@ main[data-page="customize"] .page-inner[data-wide="true"] {
 .plugins-mode {
     justify-self: start;
     margin-bottom: calc(var(--vera-space) * 4);
-}
-
-main[data-page="customize"] .plugins-toolbar {
-    grid-column: 2;
-    grid-row: 1;
-    display: grid;
-    grid-template-columns: minmax(calc(var(--vera-space) * 32), 1fr) auto auto auto;
-    align-items: center;
-    gap: calc(var(--vera-space) * 2);
-    min-width: 0;
-    margin-bottom: calc(var(--vera-space) * 7);
-}
-
-@container (max-width: 80lh) {
-    .plugins-heading {
-        grid-column: 1 / -1;
-    }
-
-    main[data-page="customize"] .plugins-toolbar {
-        grid-column: 1 / -1;
-        grid-row: 2;
-    }
-}
-
-@container (max-width: 60lh) {
-    main[data-page="customize"] .plugins-toolbar {
-        grid-template-columns: minmax(0, 1fr) auto auto;
-    }
-
-    .plugins-kinds {
-        grid-column: 1 / -1;
-        grid-row: 2;
-        justify-self: start;
-    }
-}
-
-@container (max-width: 20lh) {
-    main[data-page="customize"] .plugins-kinds {
-        height: auto;
-        min-height: calc(var(--vera-space) * 8);
-        flex-wrap: wrap;
-    }
-
-    main[data-page="customize"] .plugins-kinds button {
-        min-height: calc(var(--vera-space) * 6);
-    }
 }
 
 .plugins-search {
@@ -151,10 +101,6 @@ main[data-page="customize"] .plugins-toolbar {
 
 .plugins-add .folder-menu {
     width: calc(var(--vera-space) * 60);
-}
-
-main[data-page="customize"] .plugin-section {
-    margin-bottom: calc(var(--vera-space) * 10);
 }
 
 .plugin-section-head {
@@ -833,13 +779,17 @@ main[data-page="customize"] .plugin-section {
 }
 
 .plugin-listing .plugin-row-main {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     width: auto;
+    /* The name and tagline keep this much, and the status beside them wraps instead. */
+    min-width: calc(var(--vera-space) * 45);
     padding-right: calc(var(--vera-space) * 2.5);
 }
 
 .plugin-listing-status {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 0;
+    text-align: end;
     color: var(--vera-text-dim);
     font-size: var(--vera-font-size-label);
 }
@@ -1313,7 +1263,7 @@ main[data-page="customize"] .plugin-section {
     line-height: 1.5;
 }
 
-@container (max-width: 46lh) {
+@container (max-width: 28lh) {
     .plugin-detail-head {
         flex-wrap: wrap;
     }

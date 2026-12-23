@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { act } from "react";
+import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 
 import { useLayout } from "../../clients/ui/src/layout/useLayout.ts";
 import { currentToasts, dismissToast } from "../../clients/ui/src/overlays/toasts.ts";
 import { PluginDetailPage } from "../../clients/ui/src/pages/PluginDetailPage.tsx";
 import { PluginsPage } from "../../clients/ui/src/pages/PluginsPage.tsx";
+import { PLUGIN_LISTINGS } from "../../clients/ui/src/plugins/catalog.ts";
 import { RouterProvider, useRouter } from "../../clients/ui/src/pages/router.tsx";
 import { PluginInstallPreview } from "../../clients/ui/src/plugins/PluginInstallPreview.tsx";
 import type { IdleReconnectResult, PluginRecordState, PluginStateResult } from "../../clients/ui/src/protocol/bridge.ts";
@@ -22,6 +23,9 @@ interface Fake {
     // The names the host lists under Plugins.
     installed: string[];
     calls: unknown[][];
+    // The names whose install record was asked for.
+    reads: string[];
+    hostDown?: boolean;
     reconnect: Promise<IdleReconnectResult>;
     removeWarning?: string;
 }
@@ -35,6 +39,7 @@ const fake = (extra: Partial<Fake> = {}): Fake => ({
     states: { slack: { ok: true, record: null } },
     installed: [],
     calls: [],
+    reads: [],
     reconnect: Promise.resolve({ ok: true } as IdleReconnectResult),
     ...extra,
 });
@@ -55,9 +60,12 @@ function bridgeFor(host: Fake) {
         readExtensionCatalog: async () => ({ ok: true, themes: [] }),
         closeExtensionCatalog: () => {},
         cancelDesktopExtension: () => {},
-        readExtensionFailures: async () => ({ ok: true, failures: [] }),
+        readExtensionFailures: async () => host.hostDown
+            ? { ok: false, reason: "The host is not running." }
+            : { ok: true, failures: [] },
         listDesktopExtensions: async () => ({ ok: true, extensions: [], themes: [], diagnostics: [], truncated: false }),
         readPluginState: async (name: string) => {
+            host.reads.push(name);
             const state = host.states[name];
             if (state === "pending") return new Promise<never>(() => {});
             if (state === "rejected") throw new Error("gone");
@@ -86,19 +94,31 @@ function Route() {
     return route.kind === "plugin" ? <PluginDetailPage id={route.id} /> : <PluginsPage />;
 }
 
-function Shell() {
+function Shell({ children = <Route />, phase = "attached" }: { readonly children?: React.ReactNode; readonly phase?: string }) {
     const controller = useLayout(none);
     const { loaded, layout, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, dispatch, run, commands } = controller;
     if (!loaded) return null;
     return <RouterProvider commands={commands} loaded={loaded} workbench={workbench} restoredSessionId={restoredSessionId}
         dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
         <WorkbenchContext.Provider value={{ layout, dispatch, run, hidden: none, openMenu: () => {} }}>
-            <ViewEnvContext.Provider value={{ connection } as unknown as ViewEnvironment}>
-                <Route />
+            <ViewEnvContext.Provider value={{ connection: { ...connection, phase } } as unknown as ViewEnvironment}>
+                {children}
             </ViewEnvContext.Provider>
         </WorkbenchContext.Provider>
     </RouterProvider>;
 }
+
+// Lets a test change what is mounted without remounting it.
+let change!: (value: boolean) => void;
+function Switch({ show }: { readonly show: (on: boolean) => React.ReactNode }) {
+    const [on, setOn] = useState(false);
+    change = setOn;
+    return show(on);
+}
+const flip = async () => {
+    await act(async () => { change(true); });
+    await settle();
+};
 
 async function render(node: React.ReactNode, host: Fake | undefined, run: (body: HTMLElement) => Promise<void>) {
     const window = new Window({ url: "https://example.test" });
@@ -203,6 +223,97 @@ test("@core a same-named or folder plugin opens the sheet, is not published by V
     });
 });
 
+test("@core Discover calls a same-named plugin different in a few words", async () => {
+    await render(<Shell />, fake({ states: { slack: record({ from_catalog: false }) } }), async (body) => {
+        await openDiscover(body);
+        expect(text(body.querySelector('[data-plugin-listing="slack"] .plugin-listing-status'))).toBe("Different plugin installed");
+    });
+});
+
+test("@core a change in one tab reaches the other tab and drops its old report", async () => {
+    const host = fake({ states: { slack: record() }, installed: ["slack"] });
+    const tabs = <Shell><PluginsPage /><PluginDetailPage id="slack" /></Shell>;
+    await render(tabs, host, async (body) => {
+        const list = () => body.querySelector(".plugins-page")!;
+        const detail = () => body.querySelector(".plugin-detail-page")!;
+        await openPlugins(body);
+        await click(list().querySelector('.plugin-row[data-name="slack"] .plugin-row-more'));
+        await click(button(body, "Turn off"));
+        expect(text(list().querySelector("[data-plugin-install-report]"))).toBe("Slack is off. Vera reconnected.");
+
+        await click(detail().querySelector("[data-plugin-detail-menu]"));
+        await click(button(body, "Remove"));
+        await click(body.querySelector("[data-plugin-remove-confirm]"));
+        expect(list().querySelector("[data-plugin-install-report]")).toBeNull();
+        expect(list().querySelector('.plugin-row[data-name="slack"]')).toBeNull();
+        await openDiscover(body);
+        expect(list().querySelector("[data-plugin-row-install]")).not.toBeNull();
+        expect(text(detail().querySelector('[role="status"]'))).toBe("Slack is removed. Vera reconnected.");
+    });
+});
+
+test("@core install records are read only for Discover or a listed catalog plugin", async () => {
+    const host = fake({ installed: ["gull-pack"] });
+    await render(<Shell />, host, async (body) => {
+        expect(host.reads).toEqual([]);
+        await openPlugins(body);
+        expect(host.reads).toEqual([]);
+        await openDiscover(body);
+        expect(host.reads).toEqual(["slack"]);
+    });
+});
+
+test("@core a host that restarted but did not come up is not called still connected", async () => {
+    const host = fake({ states: { slack: record() } });
+    host.reconnect = Promise.resolve({ ok: false, restarted: true, reason: "Vera did not start again in time." });
+    await render(<Shell />, host, async (body) => {
+        await removeFromDetail(body);
+        expect(text(body.querySelector('.plugin-detail-page [role="status"]')))
+            .toBe("Slack is removed. Vera did not start again in time. Use Reconnect host (Ctrl+P).");
+        await backToPlugins(body);
+    });
+});
+
+test("@core extension failures are read again when the connection attaches", async () => {
+    const host = fake({ hostDown: true });
+    let attach!: (attached: boolean) => void;
+    function Stage() {
+        const [attached, setAttached] = useState(true);
+        attach = setAttached;
+        return <Shell phase={attached ? "attached" : "connecting"} />;
+    }
+    const connect = async (attached: boolean) => {
+        await act(async () => { attach(attached); });
+        await settle();
+    };
+    await render(<Stage />, host, async (body) => {
+        await openPlugins(body);
+        expect(text(body)).toContain("The host is not running.");
+        await connect(false);
+        host.hostDown = false;
+        await connect(true);
+        expect(text(body)).not.toContain("The host is not running.");
+    });
+});
+
+test("@core a reconnect that ends while the page's tab is hidden is also a toast", async () => {
+    let finish!: (result: IdleReconnectResult) => void;
+    const host = fake({ states: { slack: record() } });
+    host.reconnect = new Promise((resolve) => { finish = resolve; });
+    const stage = <Switch show={(hidden) => <Shell><PluginDetailPage id="slack" visible={!hidden} /></Shell>} />;
+    await render(stage, host, async (body) => {
+        await click(body.querySelector("[data-plugin-detail-menu]"));
+        await click(button(body, "Remove"));
+        await click(body.querySelector("[data-plugin-remove-confirm]"));
+        await flip();
+        await act(async () => { finish({ ok: true }); });
+        await settle();
+        expect(currentToasts().map((toast) => toast.text)).toEqual(["Slack is removed. Vera reconnected."]);
+        expect(text(body.querySelector('.plugin-detail-page [role="status"]'))).toBe("Slack is removed. Vera reconnected.");
+        for (const toast of currentToasts()) dismissToast(toast.id);
+    });
+});
+
 test("@core an installed plugin's row menu turns it off and removes it after asking, waiting for running turns", async () => {
     let finish!: (result: IdleReconnectResult) => void;
     const host = fake({ states: { slack: record() }, installed: ["slack"] });
@@ -232,7 +343,7 @@ test("@core an installed plugin's row menu turns it off and removes it after ask
 
 test("@core a reconnect that fails says Vera is still connected, why, and how to reconnect", async () => {
     const host = fake({ states: { slack: record() } });
-    host.reconnect = Promise.resolve({ ok: false, reason: "the old host is still connected." } as IdleReconnectResult);
+    host.reconnect = Promise.resolve({ ok: false, restarted: false, reason: "the old host is still connected." });
     await render(<Shell />, host, async (body) => {
         await openDetail(body);
         await click(body.querySelector("[data-plugin-detail-menu]"));
@@ -339,6 +450,9 @@ test("@core an unread, unreadable or unreachable install state is never shown as
     });
 });
 
+const installPreview = (preview: Preview, listing?: (typeof PLUGIN_LISTINGS)[number]) =>
+    <PluginInstallPreview preview={preview} listing={listing} signIn={true} busy={false} onCancel={() => {}} onInstall={() => {}} />;
+
 test("@core the install preview names each server's URL, and sign-in hosts and scopes", async () => {
     const preview: Preview = {
         name: "slack", source_path: "/plugins/slack", replaces: null, skills: [], agents: [],
@@ -352,12 +466,19 @@ test("@core the install preview names each server's URL, and sign-in hosts and s
         mcp_enabled: true, host_extension_id: null, desktop_extension_id: null,
         needs_host_restart: true, needs_desktop_restart: false, ignored: [], warnings: [],
     };
-    await render(<PluginInstallPreview preview={preview} signIn={true} busy={false} onCancel={() => {}} onInstall={() => {}} />, undefined, async (body) => {
+    await render(installPreview(preview), undefined, async (body) => {
+        expect(text(body.querySelector(".session-sheet-title"))).toBe("Install slack");
+        expect(text(body.querySelector(".plugin-facts"))).toContain("/plugins/slack");
         const [signsIn, plain] = [...body.querySelectorAll(".plugin-server")];
         expect(text(signsIn!)).toContain("https://mcp.slack.com/mcp");
         expect(text(signsIn!)).toContain("Signs in at slack.com");
         expect(text(signsIn!)).toContain("Scopes: chat:write, search:read");
         expect(text(plain!)).toContain("https://example.test/mcp");
         expect(text(plain!)).not.toContain("Signs in");
+    });
+    await render(installPreview(preview, PLUGIN_LISTINGS[0]), undefined, async (body) => {
+        expect(text(body.querySelector(".session-sheet-title"))).toBe("Install Slack");
+        expect(text(body.querySelector(".plugin-facts"))).not.toContain("Folder");
+        expect(text(body.querySelector(".plugin-facts"))).not.toContain("/plugins/slack");
     });
 });
