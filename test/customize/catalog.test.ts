@@ -150,6 +150,7 @@ test("@core the Customize plugin row shows a different host extension id", async
         name: "crow-bridge",
         plugin: "crow-bridge",
         description: "skills:0 agents:0 mcp:0 host:crow_bridge",
+        about: expect.any(String),
     });
 });
 

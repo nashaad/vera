@@ -14,7 +14,7 @@ import { loadExtensionManifest } from "../extensions/manifest.ts";
 import { withoutPluginExtensionPaths } from "../extensions/plugin-paths.ts";
 import { pluginDirectoryIn, selectedVeraHome } from "../profile-paths.ts";
 import { readPluginCatalog, type PluginCatalog } from "../plugins/catalog.ts";
-import { pluginSummaryLine } from "../plugins/components.ts";
+import { pluginContentsLine, pluginSummaryLine } from "../plugins/components.ts";
 import type { CustomizationCatalog, CustomizationSource } from "./types.ts";
 
 const MAX_PREVIEW_BYTES = 256 * 1024;
@@ -36,6 +36,7 @@ export async function loadCustomizationCatalog(options: {
     const sources: CustomizationSource[] = pluginCatalog.plugins.map((record) => ({
         id: `plugins:${record.name}`, category: "plugins",
         name: record.name, description: pluginSummaryLine(record.components),
+        about: record.description ?? pluginContentsLine(record.components),
         scope: "plugin", plugin: record.name, path: pluginDirectoryIn(home, record.name),
         content: "", editable: false, contextIds: [],
         status: record.enabled ? "enabled" : "disabled",
