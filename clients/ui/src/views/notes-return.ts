@@ -125,13 +125,3 @@ export function listenForNotesSelection(
     target.addEventListener("message", receive);
     return () => target.removeEventListener("message", receive);
 }
-
-// Whether the Notes frame last reported a note as selected, in this session or the durable copy.
-export function savedNoteIsOpen(target: Window): boolean {
-    try {
-        const selection = readSelection(target.sessionStorage) ?? readSelection(target.localStorage);
-        return selection !== undefined && selection.id !== null;
-    } catch {
-        return false;
-    }
-}

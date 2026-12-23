@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import type { ChatEntry } from "../chat/store.ts";
 import { chatTabs } from "../chat/store.ts";
@@ -57,13 +57,31 @@ export function ProjectViewSync() {
             ?? stored.project;
     useEffect(() => {
         if (stored === undefined) return;
-        // A project without a coordinator has no center chat to follow; its view lives while Home is the page.
+        // A project without a coordinator has no center chat to follow; its view lives while Home is the page
+        // or waits behind the Library.
         if (stored.coordinatorless === true) {
-            if (router.route.kind !== "home") clearProjectView();
+            if (router.route.kind !== "home" && router.route.kind !== "library") clearProjectView();
             return;
         }
         if (center === undefined || centerAgent !== stored.coordinatorId) clearProjectView();
     }, [center, centerAgent, stored, router.route.kind]);
+    const projectOpen = stored !== undefined;
+    const libraryShowing = router.route.kind === "library";
+    const backOnHome = stored?.coordinatorless === true && router.route.kind === "home";
+    const closedForLibrary = useRef(false);
+    // Opening the Library closes the project's right pane once, so a page opened beside the Library can still
+    // show it. A coordinator's session route opens the pane again; Home has to do it here.
+    useEffect(() => {
+        if (projectOpen && libraryShowing) {
+            closedForLibrary.current = true;
+            dispatch({ type: "setLocationVisible", location: "rightPane", visible: false });
+            return;
+        }
+        if (closedForLibrary.current && backOnHome) {
+            dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
+        }
+        closedForLibrary.current = false;
+    }, [projectOpen, libraryShowing, backOnHome, dispatch]);
     useEffect(() => {
         const result = syncProjectForRoute({
             host: { layout, dispatch },

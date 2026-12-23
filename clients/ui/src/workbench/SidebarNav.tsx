@@ -7,8 +7,7 @@ import { BellIcon, BlocksIcon, ChevronRightIcon, ComposeIcon, ListIcon, PageIcon
 import { libraryPages } from "../pagepane/library.ts";
 import { extensionPages } from "../pagepane/kinds.ts";
 import type { ServedPage } from "../protocol/bridge.ts";
-import { openPageWithRoom, pageTabFor } from "../pagepane/open.ts";
-import { isNoteOpen } from "./notes-open.ts";
+import { openPageWithRoom } from "../pagepane/open.ts";
 import { NOTES_PAGE_PATH } from "../../../../extensions/notes/desktop-placement.ts";
 import { DISCOVER_PAGE_PATH } from "../../../../extensions/discover/placement.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
@@ -76,11 +75,10 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
         if (!layout.arcGroupCollapsed && pendingFilterFocus !== null) setPendingFilterFocus(null);
     }, [layout.arcGroupCollapsed, pendingFilterFocus]);
 
-    // Notes takes the main area for itself, and the whole window when no note is open.
+    // Notes opens in the main area with the right pane closed.
     function openPage(page: ServedPage): void {
         if (page.path === NOTES_PAGE_PATH) {
-            const noteOpen = isNoteOpen(pageTabFor(layout, page.path), window);
-            openPageWithRoom(workbench, page, !noteOpen);
+            openPageWithRoom(workbench, page);
         } else {
             open({ page, path: page.path });
         }

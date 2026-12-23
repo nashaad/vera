@@ -33,7 +33,7 @@ export type LayoutAction =
     // `background` adds the tab behind the shown one and leaves a hidden pane hidden; a pane showing no tab shows it.
     | { readonly type: "openTab"; readonly container: string; readonly tab?: string; readonly background?: boolean; readonly area?: ContentAreaId; readonly pagePath?: string }
     // Shows a center tab with the right pane closed; see room.ts. `tab` is opened in the center when it is new.
-    | { readonly type: "openWithRoom"; readonly container: string; readonly tab: string; readonly hideSidebar: boolean; readonly pagePath?: string }
+    | { readonly type: "openWithRoom"; readonly container: string; readonly tab: string; readonly pagePath?: string }
     // Shows a task in a temporary right-pane tab; see preview.ts. `endPreview` puts the right pane back as it was.
     | { readonly type: "previewTask"; readonly taskId: string }
     | { readonly type: "endPreview" }

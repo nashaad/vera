@@ -379,7 +379,10 @@ page has that place. The Library opens over the main area without a tab: the
 tab strip stays with no tab marked active, and the sidebar row is marked
 active. The main area's title is empty and its new-tab (+) button is hidden while the Library shows, and both come back when it is left; the new-tab shortcut and command still work. Picking a tab, opening a page or chat in the main area, or going to
 another page hides it, and Back closes it and returns to the previous page and
-its tab. A page that opens in the right pane leaves the Library showing. The
+its tab. A page that opens in the right pane leaves the Library showing. From an open
+project, the Library also closes the right pane and hides the project's fixed
+tabs and the chat's buttons in the title bar; Back or the project's row brings
+them back. The
 command palette's Go to Library opens it
 too; with no page placed there it says "No pages are in the Library yet."
 
@@ -429,7 +432,7 @@ the entries of parts that are off. On other platforms the modifier is Ctrl.
 ## Notes
 
 Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
-From the sidebar, Notes always opens in the middle with the right pane closed, and moves there if it was in the right pane. With no note open, the app sidebar closes too; with a note open, it stays. Leaving Notes brings back the panes it closed. A pane you open while in Notes stays open, and choosing Notes again closes it. Quitting in Notes does not leave them closed the next time Vera opens.
+From the sidebar, Notes always opens in the middle with the right pane closed, and moves there if it was in the right pane. The app sidebar stays as it is. Leaving Notes brings the right pane back. If you open the right pane while in Notes it stays open, and choosing Notes again closes it. Quitting in Notes does not leave it closed the next time Vera opens.
 
 In the tree, drag a note or a folder onto a folder to move it there; dropping on a note moves it to that note's folder. Option-click adds a note to a selection and Shift-click selects a range; dragging any selected note moves them all, and Escape clears the selection. Undo appears after the move. The Notes home has a New note button. Delete in a note or folder menu, or the Delete key, removes it after you confirm (the whole selection when several are picked), and leaves a Markdown copy in the Notes `.trash` folder in your Vera home. Images are not copied. New note opens a blank editor. Notes saves it when you first enter a title or text. Leaving it untouched adds nothing to Recent, the tree, search or Back.
 
