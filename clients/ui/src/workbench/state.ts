@@ -358,7 +358,9 @@ function reduceWorkbenchChange(
             return { ...state, focus: { tab: focusTab } };
         }
         // Closing a tab does not take the center back from the Library.
-        const next = action.action.type === "closeTab" && libraryShown(state) ? { ...state, layout } : syncCenter(state, layout, registry, entries);
+        let next = action.action.type === "closeTab" && libraryShown(state) ? { ...state, layout } : syncCenter(state, layout, registry, entries);
+        // The tab was already the center's active one, so syncCenter saw no change to follow.
+        if (focusTab !== undefined && libraryShown(next) && layout.panes.center.active === focusTab) next = leaveLibrary(next, registry, entries);
         if (focusTab !== undefined) return { ...next, focus: { tab: focusTab } };
         if (action.action.type === "restoreTab") return { ...next, focus: { tab: action.action.tab.id, ...(action.action.tab.item === undefined ? {} : { item: true as const }) } };
         if (action.action.type === "cycleTab" && layout.recentTabs[0] !== undefined) return { ...next, focus: { tab: layout.recentTabs[0] } };
@@ -369,6 +371,9 @@ function reduceWorkbenchChange(
     if (action.type === "router") {
         let router = reduceRouter(state.router, action.action);
         if (currentRoute(router).kind === "library") return router === state.router ? state : { ...state, router };
+        // An empty center is Home itself, so leaving the Library for Home must not pick a New Chat in the right pane.
+        const centerEmpty = state.layout.panes.center.tabs.length === 0;
+        if (libraryShown(state) && centerEmpty && currentRoute(router).kind === "home") return { ...state, router };
         if (action.action.type === "back" || action.action.type === "forward") {
             while (router !== state.router && matchingTab(state.layout, currentRoute(router), registry, entries)?.area === "rightPane") {
                 const next = reduceRouter(router, action.action);

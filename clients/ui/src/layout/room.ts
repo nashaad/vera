@@ -7,7 +7,6 @@ import type { LayoutAction } from "./reducer.ts";
 export interface RoomOpen {
     readonly container: string;
     readonly tab: string;
-    readonly hideSidebar: boolean;
     readonly pagePath?: string;
 }
 
@@ -18,16 +17,14 @@ function setRoom(state: LayoutState, room: RoomState | undefined): LayoutState {
     return room === undefined ? rest : { ...rest, room };
 }
 
-// Shows every pane the room still holds and removes the room.
+// Shows the right pane again and removes the room.
 export function withoutRoom(state: LayoutState): LayoutState {
-    const room = state.room;
-    if (room === undefined) return state;
-    const locations = {
-        ...state.locations,
-        sidebar: room.sidebar ? { ...state.locations.sidebar, visible: true } : state.locations.sidebar,
-        rightPane: room.rightPane ? { ...state.locations.rightPane, visible: true } : state.locations.rightPane,
-    };
-    return setRoom({ ...state, locations }, undefined);
+    if (state.room === undefined) return state;
+    return setRoom(withRightPane(state, true), undefined);
+}
+
+function withRightPane(state: LayoutState, visible: boolean): LayoutState {
+    return { ...state, locations: { ...state.locations, rightPane: { ...state.locations.rightPane, visible } } };
 }
 
 function shownCenterTab(state: LayoutState): string | undefined {
@@ -35,15 +32,12 @@ function shownCenterTab(state: LayoutState): string | undefined {
     return (tabs.find((tab) => tab.id === active) ?? tabs[0])?.id;
 }
 
-// Keeps the room while its center tab is shown. A pane that is visible again belongs to the person now.
+// Keeps the room while its center tab is shown. A right pane that is visible again belongs to the person now.
 export function settleRoom(state: LayoutState): LayoutState {
     const room = state.room;
     if (room === undefined) return state;
     if (shownCenterTab(state) !== room.tab) return withoutRoom(state);
-    const sidebar = room.sidebar && !state.locations.sidebar.visible;
-    const rightPane = room.rightPane && !state.locations.rightPane.visible;
-    if (sidebar === room.sidebar && rightPane === room.rightPane) return state;
-    return setRoom(state, sidebar || rightPane ? { tab: room.tab, sidebar, rightPane } : undefined);
+    return state.locations.rightPane.visible ? setRoom(state, undefined) : state;
 }
 
 // Makes the tab the center's shown tab. Returns undefined when it cannot be shown there.
@@ -64,26 +58,13 @@ function showInCenter(state: LayoutState, registry: RegistrySnapshot, open: Room
     return next.panes.center.active === open.tab ? next : undefined;
 }
 
-// Shows a tab in the center with the right pane closed. The sidebar closes too when `hideSidebar` is set
-// and it was open. It starts from what the panes were before any hiding, so a second open hides them again.
+// Shows a tab in the center with the right pane closed. The sidebar is never changed.
+// It starts from the pane as it was before any hiding, so a second open hides it again.
 export function openWithRoom(state: LayoutState, registry: RegistrySnapshot, open: RoomOpen, reduce: Reduce): LayoutState {
     // A preview ends first, so a pane that only the preview opened is not recorded as visible.
     const base = withoutRoom(endPreview(state));
-    const before = { sidebar: base.locations.sidebar.visible, rightPane: base.locations.rightPane.visible };
+    const wasVisible = base.locations.rightPane.visible;
     const placed = showInCenter(base, registry, open, reduce);
     if (placed === undefined) return state;
-    const room: RoomState = {
-        tab: open.tab,
-        sidebar: open.hideSidebar && before.sidebar,
-        rightPane: before.rightPane,
-    };
-    const hidden: LayoutState = {
-        ...placed,
-        locations: {
-            ...placed.locations,
-            sidebar: { ...placed.locations.sidebar, visible: before.sidebar && !room.sidebar },
-            rightPane: { ...placed.locations.rightPane, visible: false },
-        },
-    };
-    return setRoom(hidden, room.sidebar || room.rightPane ? room : undefined);
+    return setRoom(withRightPane(placed, false), wasVisible ? { tab: open.tab } : undefined);
 }

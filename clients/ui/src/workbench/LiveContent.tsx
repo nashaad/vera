@@ -157,7 +157,7 @@ export function LiveContent({ root, center, rightPane, rightVisible, titlebar = 
     const projectView = useProjectView();
     const panelState = useProjectPanel(projectView?.coordinatorId);
     // The fixed project panel covers the body, so no layout tab may paint over it.
-    const projectPanelOpen = projectView !== undefined && projectPanelFits(panelState, right.activeTab?.id);
+    const projectPanelOpen = projectView !== undefined && current.kind !== "library" && projectPanelFits(panelState, right.activeTab?.id);
     const { payload, sourceArea } = useDrag();
     const centerVisible = boxes.center !== undefined && boxes.center.width > 0 && boxes.center.height > 0;
     const rightBodyVisible = shown && rightVisible && boxes.rightPane !== undefined && boxes.rightPane.width > 0 && boxes.rightPane.height > 0

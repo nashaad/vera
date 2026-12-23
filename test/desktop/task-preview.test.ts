@@ -364,10 +364,10 @@ test("reopen closed tab never brings a preview back, but a closed right-pane tab
 test("a pane that only a preview opened stays closed after a room is left", () => {
     let state = start({ rightVisible: false });
     state = preview(state, "T1");
-    state = act(state, { type: "openWithRoom", container: FILES, tab: "room", hideSidebar: true });
+    state = act(state, { type: "openWithRoom", container: FILES, tab: "room" });
     expect(state.layout.preview).toBeUndefined();
-    expect(state.layout.room?.tab).toBe("room");
-    expect(state.layout.room?.rightPane).toBe(false);
+    expect(state.layout.panes.center.active).toBe("room");
+    expect(state.layout.room).toBeUndefined();
     expect(rightVisible(state)).toBe(false);
     state = act(state, { type: "activateTab", tab: "center" });
     expect(state.layout.room).toBeUndefined();
@@ -393,7 +393,7 @@ test("the previewed tab's route is an arc task route", () => {
 
 test("a preview from Home after a page shown alone records the pane as it is, not as the room hid it", () => {
     const inRoom = act(start({ center: [fileTab("center"), fileTab("note")] }), {
-        type: "openWithRoom", container: FILES, tab: "note", hideSidebar: false,
+        type: "openWithRoom", container: FILES, tab: "note",
     });
     const onHome = run(inRoom, { type: "router", action: { type: "navigate", route: { kind: "arcHome" } } });
     const previewed = preview(onHome, "T1");
@@ -408,9 +408,9 @@ function previewTabRoute(state: WorkbenchState): Route | undefined {
 
 test("a page shown after a room brings the right pane back before its preview opens", () => {
     const inRoom = act(start({ center: [fileTab("center"), fileTab("note")] }), {
-        type: "openWithRoom", container: FILES, tab: "note", hideSidebar: false,
+        type: "openWithRoom", container: FILES, tab: "note",
     });
-    expect(inRoom.layout.room?.rightPane).toBe(true);
+    expect(inRoom.layout.room).toEqual({ tab: "note" });
     expect(inRoom.layout.locations.rightPane.visible).toBe(false);
 
     const onPage = run(inRoom, { type: "router", action: { type: "navigate", route: { kind: "arcTasks" } } });

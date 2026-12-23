@@ -5,11 +5,7 @@ import { forSave } from "../../clients/ui/src/layout/saved.ts";
 import { pageKindId } from "../../clients/ui/src/pagepane/kinds.ts";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import { currentRoute } from "../../clients/ui/src/pages/routes.ts";
-import { pageTabFor } from "../../clients/ui/src/pagepane/open.ts";
-import { isNoteOpen } from "../../clients/ui/src/workbench/notes-open.ts";
-import { initialWorkbenchState, reduceWorkbench, type WorkbenchState } from "../../clients/ui/src/workbench/state.ts";
-import { resolveLayout } from "../../clients/ui/src/layout/resolve.ts";
-import { savedNoteIsOpen } from "../../clients/ui/src/views/notes-return.ts";
+import { initialWorkbenchState, libraryShown, reduceWorkbench, type WorkbenchState } from "../../clients/ui/src/workbench/state.ts";
 import { NOTES_PAGE_PATH } from "../../extensions/notes/desktop-placement.ts";
 
 const notes = pageKindId(NOTES_PAGE_PATH);
@@ -40,12 +36,16 @@ function start(options: { sidebar?: boolean; rightPane?: boolean; notesIn?: "cen
     return initialWorkbenchState(layout, undefined, registry);
 }
 
-function openNotes(state: WorkbenchState, hideSidebar: boolean, reg: RegistrySnapshot = registry): WorkbenchState {
-    return reduceWorkbench(state, { type: "layout", action: { type: "openWithRoom", container: notes, tab: "notes", hideSidebar } }, reg);
+function openNotes(state: WorkbenchState, reg: RegistrySnapshot = registry): WorkbenchState {
+    return reduceWorkbench(state, { type: "layout", action: { type: "openWithRoom", container: notes, tab: "notes" } }, reg);
 }
 
 function activate(state: WorkbenchState, tab: string, reg: RegistrySnapshot = registry): WorkbenchState {
     return reduceWorkbench(state, { type: "layout", action: { type: "activateTab", tab } }, reg);
+}
+
+function setRightPane(state: WorkbenchState, visible: boolean): WorkbenchState {
+    return reduceWorkbench(state, { type: "layout", action: { type: "setLocationVisible", location: "rightPane", visible } }, registry);
 }
 
 function centerIds(state: WorkbenchState): string[] {
@@ -60,51 +60,58 @@ beforeEach(() => {
     pageTabs.reset();
 });
 
-test("@core no note open: Notes takes the center and both panes hide, then both come back when another tab is shown", () => {
-    let state = openNotes(start(), true);
-    expect(centerIds(state)).toContain("notes");
+test("@core Notes takes the center and only the right pane hides, then it comes back when another tab is shown", () => {
+    let state = openNotes(start());
     expect(state.layout.panes.center.active).toBe("notes");
-    expect(state.layout.locations.sidebar.visible).toBe(false);
+    expect(state.layout.locations.sidebar.visible).toBe(true);
     expect(state.layout.locations.rightPane.visible).toBe(false);
-    expect(state.layout.room).toEqual({ tab: "notes", sidebar: true, rightPane: true });
+    expect(state.layout.room).toEqual({ tab: "notes" });
     state = activate(state, "files");
     expect(state.layout.locations.sidebar.visible).toBe(true);
     expect(state.layout.locations.rightPane.visible).toBe(true);
     expect(state.layout.room).toBeUndefined();
 });
 
+test("@core a sidebar the person hid stays hidden when Notes opens and when it is left", () => {
+    let state = openNotes(start({ sidebar: false }));
+    expect(state.layout.locations.sidebar.visible).toBe(false);
+    state = activate(state, "files");
+    expect(state.layout.locations.sidebar.visible).toBe(false);
+    expect(state.layout.locations.rightPane.visible).toBe(true);
+});
+
 test("@core a right pane that was already closed stays closed after leaving Notes", () => {
-    let state = openNotes(start({ rightPane: false }), true);
-    expect(state.layout.room).toEqual({ tab: "notes", sidebar: true, rightPane: false });
+    let state = openNotes(start({ rightPane: false }));
+    expect(state.layout.room).toBeUndefined();
     state = activate(state, "files");
     expect(state.layout.locations.rightPane.visible).toBe(false);
-    expect(state.layout.locations.sidebar.visible).toBe(true);
 });
 
-test("@core with a note open the sidebar stays visible and the right pane closes", () => {
-    const state = openNotes(start(), false);
-    expect(state.layout.locations.sidebar.visible).toBe(true);
-    expect(state.layout.locations.rightPane.visible).toBe(false);
-    expect(state.layout.room).toEqual({ tab: "notes", sidebar: false, rightPane: true });
+test("@core choosing Notes leaves the Library when Notes is the tab behind it", () => {
+    let state = openNotes(start());
+    state = reduceWorkbench(state, { type: "router", action: { type: "navigate", route: { kind: "library" } } }, registry);
+    expect(libraryShown(state)).toBe(true);
+    state = openNotes(state);
+    expect(libraryShown(state)).toBe(false);
+    expect(currentRoute(state.router)).toMatchObject({ kind: "extension", path: NOTES_PAGE_PATH });
+    expect(state.layout.panes.center.active).toBe("notes");
 });
 
-test("@core forSave of a state with a room writes both panes visible and no room", () => {
-    const state = openNotes(start(), true);
-    const saved = forSave(state.layout, () => false);
+test("@core forSave of a state with a room writes the right pane visible and no room", () => {
+    const saved = forSave(openNotes(start()).layout, () => false);
     expect(saved.room).toBeUndefined();
-    expect(saved.locations.sidebar.visible).toBe(true);
     expect(saved.locations.rightPane.visible).toBe(true);
 });
 
 test("Notes in the right pane moves to the center without a second Notes tab and the right pane returns only if it was open", () => {
-    let state = openNotes(start({ notesIn: "rightPane" }), true);
+    let state = openNotes(start({ notesIn: "rightPane" }));
     expect(noteTabCount(state)).toBe(1);
     expect(state.layout.panes.center.tabs.map((tab) => tab.container)).toContain(notes);
     expect(state.layout.panes.rightPane.tabs.some((tab) => tab.container === notes)).toBe(false);
     state = activate(state, "files");
     expect(state.layout.locations.rightPane.visible).toBe(true);
 
-    let closed = openNotes(start({ notesIn: "rightPane", rightPane: false }), true);
+    let closed = openNotes(start({ notesIn: "rightPane", rightPane: false }));
     closed = activate(closed, "files");
     expect(closed.layout.locations.rightPane.visible).toBe(false);
 });
@@ -114,7 +121,7 @@ test("in a project with a full center Notes still lands in the center and the ch
     const base = defaultLayout();
     const layout: LayoutState = { ...base, panes: { ...base.panes, center: { tabs: [{ id: "chat", container: "core.chat" }], active: "chat" }, rightPane: { tabs: [] } } };
     let state = initialWorkbenchState(layout, undefined, projectRegistry);
-    state = openNotes(state, true, projectRegistry);
+    state = openNotes(state, projectRegistry);
     expect(centerIds(state)).toEqual(["chat", "notes"]);
     expect(state.layout.panes.center.active).toBe("notes");
 });
@@ -124,126 +131,55 @@ test("a full ordinary center with four tabs still opens Notes in the center", ()
     const base = defaultLayout();
     const tabs = ["files", "files1", "files2", "files3"].map((id) => ({ id, container: "core.files" }));
     const layout: LayoutState = { ...base, panes: { ...base.panes, center: { tabs, active: "files" }, rightPane: { tabs: [] } } };
-    const state = openNotes(initialWorkbenchState(layout, undefined, fullRegistry), true, fullRegistry);
+    const state = openNotes(initialWorkbenchState(layout, undefined, fullRegistry), fullRegistry);
     expect(centerIds(state)).toContain("notes");
     expect(state.layout.panes.center.tabs).toHaveLength(4);
-    expect(state.layout.locations.sidebar.visible).toBe(false);
 });
 
-test("the user showing the sidebar in Notes keeps it shown, and hiding it again stays hidden after leaving", () => {
-    let state = openNotes(start(), true);
-    state = reduceWorkbench(state, { type: "layout", action: { type: "setLocationVisible", location: "sidebar", visible: true } }, registry);
-    expect(state.layout.room).toEqual({ tab: "notes", sidebar: false, rightPane: true });
-    state = activate(state, "files");
-    expect(state.layout.locations.sidebar.visible).toBe(true);
-
-    state = openNotes(start(), true);
-    state = reduceWorkbench(state, { type: "layout", action: { type: "setLocationVisible", location: "sidebar", visible: true } }, registry);
-    state = reduceWorkbench(state, { type: "layout", action: { type: "setLocationVisible", location: "sidebar", visible: false } }, registry);
-    state = activate(state, "files");
-    expect(state.layout.locations.sidebar.visible).toBe(false);
+test("a right pane the person shows in Notes is theirs: hiding it again stays hidden after leaving", () => {
+    let state = openNotes(start());
+    state = setRightPane(state, true);
+    expect(state.layout.room).toBeUndefined();
+    expect(activate(state, "files").layout.locations.rightPane.visible).toBe(true);
+    state = activate(setRightPane(state, false), "files");
+    expect(state.layout.locations.rightPane.visible).toBe(false);
 });
 
-test("closing Notes, moving Notes to the right pane and going Back each bring the hidden panes back", () => {
-    let closed = openNotes(start(), true);
+test("closing Notes, moving Notes to the right pane and going Back each bring the right pane back", () => {
+    let closed = openNotes(start());
     closed = reduceWorkbench(closed, { type: "layout", action: { type: "closeTab", tab: "notes" } }, registry);
-    expect(closed.layout.locations.sidebar.visible).toBe(true);
     expect(closed.layout.locations.rightPane.visible).toBe(true);
 
-    let moved = openNotes(start(), true);
+    let moved = openNotes(start());
     moved = reduceWorkbench(moved, { type: "layout", action: { type: "moveTabToPane", tab: "notes", area: "rightPane" } }, registry);
-    expect(moved.layout.locations.sidebar.visible).toBe(true);
+    expect(moved.layout.locations.rightPane.visible).toBe(true);
     expect(moved.layout.room).toBeUndefined();
 
     let back = reduceWorkbench(start(), { type: "router", action: { type: "navigate", route: { kind: "session", agentId: "crow", title: "crow" } } }, registry);
-    back = openNotes(back, true);
+    back = openNotes(back);
     expect(currentRoute(back.router)).toMatchObject({ kind: "extension", path: NOTES_PAGE_PATH });
-    expect(back.layout.locations.sidebar.visible).toBe(false);
     back = reduceWorkbench(back, { type: "router", action: { type: "back" } }, registry);
-    expect(back.layout.locations.sidebar.visible).toBe(true);
     expect(back.layout.locations.rightPane.visible).toBe(true);
 });
 
-test("clicking Notes again while already in Notes keeps what was hidden", () => {
-    let state = openNotes(start(), true);
-    state = openNotes(state, true);
-    expect(state.layout.room).toEqual({ tab: "notes", sidebar: true, rightPane: true });
-    expect(state.layout.locations.sidebar.visible).toBe(false);
+test("clicking Notes again while already in Notes still brings the right pane back on leaving", () => {
+    let state = openNotes(openNotes(start()));
+    expect(state.layout.room).toEqual({ tab: "notes" });
     state = activate(state, "files");
-    expect(state.layout.locations.sidebar.visible).toBe(true);
     expect(state.layout.locations.rightPane.visible).toBe(true);
 });
 
-test("clicking Notes after showing the panes by hand hides them again, and leaving brings both back", () => {
-    let state = openNotes(start(), true);
-    for (const location of ["sidebar", "rightPane"] as const) {
-        state = reduceWorkbench(state, { type: "layout", action: { type: "setLocationVisible", location, visible: true } }, registry);
-        state = openNotes(state, true);
-        expect(state.layout.locations.sidebar.visible).toBe(false);
-        expect(state.layout.locations.rightPane.visible).toBe(false);
-    }
+test("clicking Notes after showing the right pane by hand hides it again, and leaving brings it back", () => {
+    let state = openNotes(setRightPane(openNotes(start()), true));
+    expect(state.layout.locations.rightPane.visible).toBe(false);
     state = activate(state, "files");
-    expect(state.layout.locations.sidebar.visible).toBe(true);
     expect(state.layout.locations.rightPane.visible).toBe(true);
 });
 
-test("opening a note in Notes after the sidebar was hidden does not show the sidebar", () => {
-    let state = openNotes(start(), true);
+test("opening a note in Notes keeps the right pane hidden", () => {
+    let state = openNotes(start());
     state = reduceWorkbench(state, { type: "openItem", itemType: "notes.note", id: "crow/note", area: "center" }, registry);
     expect(state.layout.panes.center.active).toBe("notes");
-    expect(state.layout.locations.sidebar.visible).toBe(false);
-    expect(state.layout.room).toEqual({ tab: "notes", sidebar: true, rightPane: true });
+    expect(state.layout.locations.rightPane.visible).toBe(false);
+    expect(state.layout.room).toEqual({ tab: "notes" });
 });
-
-test("the Notes tab with a note is open, with a place that names one, and with no known place falls back to the saved selection", () => {
-    const layout = resolveLayout(openNotes(start(), true).layout, registry);
-    const tab = pageTabFor(layout, NOTES_PAGE_PATH);
-    expect(tab).toBeDefined();
-    const window = fakeWindow();
-
-    expect(isNoteOpen(tab, window)).toBe(false);
-    expect(isNoteOpen({ ...tab!, item: { type: "notes.note", id: "crow/note" } }, window)).toBe(true);
-
-    pageTabs.show("notes", `${NOTES_PAGE_PATH}?note=crow%2Fnote`);
-    expect(isNoteOpen(tab, window)).toBe(true);
-
-    pageTabs.show("notes", NOTES_PAGE_PATH);
-    expect(isNoteOpen(tab, window)).toBe(false);
-
-    pageTabs.reset();
-    expect(isNoteOpen(undefined, window)).toBe(false);
-    window.sessionStorage.setItem("vera.desktop.notes.selection", JSON.stringify({ frame: "notes", id: "crow/note" }));
-    expect(isNoteOpen(undefined, window)).toBe(true);
-    expect(isNoteOpen(tab, window)).toBe(true);
-});
-
-test("saved selection without a note is not open, and an unreadable store is not open", () => {
-    const window = fakeWindow();
-    window.localStorage.setItem("vera.desktop.notes.selection", JSON.stringify({ frame: "notes", id: null }));
-    expect(savedNoteIsOpen(window)).toBe(false);
-    expect(savedNoteIsOpen(brokenWindow())).toBe(false);
-});
-
-function fakeStorage(): Storage {
-    const values = new Map<string, string>();
-    return {
-        get length() { return values.size; },
-        clear: () => values.clear(),
-        getItem: (key: string) => values.get(key) ?? null,
-        key: (index: number) => [...values.keys()][index] ?? null,
-        removeItem: (key: string) => { values.delete(key); },
-        setItem: (key: string, value: string) => { values.set(key, value); },
-    };
-}
-
-function fakeWindow(): Window {
-    return { sessionStorage: fakeStorage(), localStorage: fakeStorage() } as unknown as Window;
-}
-
-function brokenWindow(): Window {
-    const fail = () => { throw new Error("storage is blocked"); };
-    return Object.defineProperties({}, {
-        sessionStorage: { get: fail },
-        localStorage: { get: fail },
-    }) as Window;
-}
