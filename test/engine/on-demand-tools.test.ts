@@ -792,6 +792,8 @@ test.each([
     ["call_tool", { ...good, count: "about 2" }, "count must be integer"],
     ["its own name", { ...good, count: "2" }, "count must be integer"],
     ["call_tool", { ...good, tags: {} }, "tags must be array"],
+    ["call_tool", { ...good, note: 5 }, "note must be string or null"],
+    ["call_tool", { ...good, anything: {} }, "no allowed form fits anything"],
     ["call_tool", "not json", "arguments must be an object"],
     ["call_tool", [1], "arguments must be an object"],
     ["its own name", { title: 1, project: "p" }, "title must be string"],
@@ -830,8 +832,8 @@ test("@core call_tool turns a number sent as text into a number, and history kee
     expect(stored[0]).toMatchObject({ name: "call_tool", input: written });
 });
 
-test("a call the check cannot judge, or with an extra argument, runs", async () => {
-    const args = { ...good, anything: {}, note: 5, extra: 1, count: null };
+test("a call with an extra argument, or null for an optional one, runs", async () => {
+    const args = { ...good, extra: 1, count: null };
     const run = await session(
         [calls("1", "call_tool", { name: "arc_typed", arguments: args }), done],
         { toolLoading: arcOnDemand, tools: [typed] },
