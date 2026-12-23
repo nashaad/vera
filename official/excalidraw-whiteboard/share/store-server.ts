@@ -69,6 +69,7 @@ export function startStoreServer(options: StoreServerOptions): StoreServer {
     port: server.port ?? options.port,
     stop() {
       server.stop(true);
+      service.close();
       store.close();
     },
   };

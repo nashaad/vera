@@ -10,9 +10,13 @@ import { findElement } from "./support";
 
 const OUT_DIR = join(import.meta.dir, "..", "out", "stale-base-test");
 const openedPaths: string[] = [];
+const openedStores: BoardStore[] = [];
 const AGED_EDITS = 600;
 
 afterAll(() => {
+  for (const store of openedStores) {
+    store.close();
+  }
   for (const path of openedPaths) {
     for (const suffix of ["", "-wal", "-shm"]) {
       if (existsSync(path + suffix)) {
@@ -26,7 +30,9 @@ function openScratchStore(): BoardStore {
   mkdirSync(OUT_DIR, { recursive: true });
   const path = join(OUT_DIR, `${crypto.randomUUID()}.sqlite`);
   openedPaths.push(path);
-  return openBoardStore(path);
+  const store = openBoardStore(path);
+  openedStores.push(store);
+  return store;
 }
 
 // Two boxes, e1 with the text "Old" and e2 at x 400. The page reads the board at this revision.
