@@ -38,6 +38,35 @@ export function argumentsProblem(
     return undefined;
 }
 
+const WHOLE_NUMBER = /^-?(0|[1-9]\d*)$/;
+const DECIMAL_NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?$/;
+// A number with more digits than this can change when it is read.
+const EXACT_DIGITS = 15;
+
+/**
+ * The arguments with each number or boolean that was sent as text turned into
+ * its declared type. Text that is not exactly such a value is left as it is.
+ */
+export function withDeclaredTypes(
+    schema: Readonly<Record<string, unknown>>,
+    args: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+    const properties = isObject(schema.properties) ? schema.properties : {};
+    return Object.fromEntries(Object.entries(args).map(([name, value]) => {
+        const types = Object.hasOwn(properties, name) ? declaredTypes(properties[name]) : undefined;
+        return [name, typeof value === "string" && types !== undefined ? fromText(value, types) : value];
+    }));
+}
+
+function fromText(text: string, types: readonly string[]): unknown {
+    if (types.includes("string")) return text;
+    if (types.includes("boolean") && (text === "true" || text === "false")) return text === "true";
+    const exact = text.replace(/\D/g, "").length <= EXACT_DIGITS;
+    const isNumber = (types.includes("integer") && WHOLE_NUMBER.test(text))
+        || (types.includes("number") && DECIMAL_NUMBER.test(text));
+    return exact && isNumber ? Number(text) : text;
+}
+
 function requiredNames(schema: Readonly<Record<string, unknown>>): readonly string[] {
     const required = schema.required;
     return Array.isArray(required) ? required.filter((name) => typeof name === "string") : [];

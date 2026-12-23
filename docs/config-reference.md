@@ -87,8 +87,10 @@ smaller than that costs more on demand than listed.
 
 A session with such tools is offered `load_tools` and `call_tool` in their
 place. `load_tools` returns a group's tool definitions, and `call_tool` runs one
-of those tools. A call to an on-demand tool with missing or wrongly typed
-arguments does not run and returns the tool's definition. Permissions,
+of those tools. When a tool asks for a number or a boolean and `call_tool` gets
+exactly that value as text, such as `"20"`, it is converted first. A call to an
+on-demand tool with missing or wrongly typed arguments does not run and returns
+the tool's definition. Permissions,
 approvals, deny rules, hooks and the transcript see the tool that runs, not
 `call_tool`. Loading needs no approval and grants none.
 The tool list does not change during the session. A tool that an agent

@@ -4,7 +4,7 @@
  */
 import { estimateTextTokens } from "../model/token-estimate.ts";
 import type { ModelMessage, ModelTool, ToolCallContent } from "../model/types.ts";
-import { argumentsProblem } from "./argument-check.ts";
+import { argumentsProblem, withDeclaredTypes } from "./argument-check.ts";
 import { loadLimits } from "./load-limits.ts";
 import { listedName, TOO_LARGE, toolList } from "./tool-list.ts";
 import { toolLoadingGroup, type ToolLoadingEntries } from "./tool-loading.ts";
@@ -146,6 +146,8 @@ export interface OnDemandTurn {
     listed(offered: readonly ModelTool[]): readonly ModelTool[];
     /** Sets the room load_tools has for the calls of one reply. */
     startToolStep(contextWindow: number | undefined, context: readonly ModelMessage[]): void;
+    /** The unwrapped call, with numbers and booleans sent as text turned into their declared types. */
+    typed(call: ToolCallContent): ToolCallContent;
     /** Why the call does not run, or undefined. `call` is the tool that `written` names. */
     refusal(written: ToolCallContent, call: ToolCallContent): string | undefined;
 }
@@ -171,6 +173,10 @@ export function onDemandTurn(
         startToolStep(contextWindow, context) {
             budget.contextWindow = contextWindow;
             budget.usedTokens = loadedTokens(context);
+        },
+        typed(call) {
+            const tool = hidden.has(call.name) ? offered.find((candidate) => candidate.name === call.name) : undefined;
+            return tool === undefined ? call : { ...call, input: withDeclaredTypes(tool.inputSchema, call.input) };
         },
         // Only on-demand tools are checked, and arguments call_tool cannot pass on.
         refusal(written, call) {
