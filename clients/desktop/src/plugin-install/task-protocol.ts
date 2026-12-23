@@ -1,6 +1,11 @@
 import { isAbsolute } from "node:path";
 
-import type { PluginInstallPreview, PluginInstallResult } from "../../../ui/src/protocol/plugin-install.ts";
+import type {
+    PluginInstallPreview,
+    PluginInstallPreviewMcpServer,
+    PluginInstallPreviewSignIn,
+    PluginInstallResult,
+} from "../../../ui/src/protocol/plugin-install.ts";
 
 export const PLUGIN_INSTALL_TASK_SERVICE = "Vera Plugin Install";
 export const PLUGIN_INSTALL_TASK_FILE = "plugin-install.cjs";
@@ -12,16 +17,19 @@ export interface PluginRecordDto {
     readonly version?: string;
     readonly description?: string;
     readonly enabled: boolean;
+    readonly installed_path?: string;
+    readonly from_catalog: boolean;
 }
 
 export interface PluginActionDto {
-    readonly message: string;
     readonly enabled?: boolean;
+    /** Set only when a removal could not confirm revoking a sign-in. */
+    readonly warning?: string;
 }
 
 export type PluginInstallTask =
     | { readonly kind: "preview"; readonly source: string }
-    | { readonly kind: "install"; readonly source: string }
+    | { readonly kind: "install"; readonly source: string; readonly catalog?: string }
     | { readonly kind: "state"; readonly name: string }
     | { readonly kind: "enable"; readonly name: string; readonly enabled: boolean }
     | { readonly kind: "remove"; readonly name: string };
@@ -76,12 +84,11 @@ function parsePreview(value: unknown): PluginInstallPreviewDto | undefined {
     if (mcp === undefined || !strings(mcp.notes, 2_000, 8_192)
         || !Array.isArray(mcp.servers) || mcp.servers.length > 2_000
         || !Array.isArray(mcp.skipped) || mcp.skipped.length > 2_000) return undefined;
-    const servers: { name: string; transport: "stdio" | "http"; auth: "oauth" | null }[] = [];
+    const servers: PluginInstallPreviewMcpServer[] = [];
     for (const item of mcp.servers) {
-        const server = record(item);
-        if (server === undefined || !string(server.name, 256) || (server.transport !== "stdio" && server.transport !== "http")
-            || (server.auth !== null && server.auth !== "oauth")) return undefined;
-        servers.push({ name: server.name, transport: server.transport, auth: server.auth });
+        const server = parsePreviewServer(item);
+        if (server === undefined) return undefined;
+        servers.push(server);
     }
     const skipped: { name: string; reason: string }[] = [];
     for (const item of mcp.skipped) {
@@ -108,6 +115,29 @@ function parsePreview(value: unknown): PluginInstallPreviewDto | undefined {
     };
 }
 
+function parsePreviewServer(value: unknown): PluginInstallPreviewMcpServer | undefined {
+    const server = record(value);
+    if (server === undefined || !string(server.name, 256) || (server.transport !== "stdio" && server.transport !== "http")
+        || (server.auth !== null && server.auth !== "oauth")) return undefined;
+    const url = server.url;
+    if (url !== undefined && !string(url, 8_192)) return undefined;
+    const signIn = server.sign_in === undefined ? undefined : parseSignIn(server.sign_in);
+    if (server.sign_in !== undefined && signIn === undefined) return undefined;
+    return {
+        name: server.name,
+        transport: server.transport,
+        auth: server.auth,
+        ...(typeof url === "string" ? { url } : {}),
+        ...(signIn === undefined ? {} : { sign_in: signIn }),
+    };
+}
+
+function parseSignIn(value: unknown): PluginInstallPreviewSignIn | undefined {
+    const fields = record(value);
+    if (fields === undefined || !strings(fields.hosts, 16, 253) || !strings(fields.scopes, 256, 256)) return undefined;
+    return { hosts: fields.hosts, scopes: fields.scopes };
+}
+
 function parseResult(value: unknown): PluginInstallResultDto | undefined {
     const fields = record(value);
     const preview = fields === undefined ? undefined : parsePreview(fields.preview);
@@ -117,12 +147,20 @@ function parseResult(value: unknown): PluginInstallResultDto | undefined {
 export function parsePluginInstallTask(value: unknown): PluginInstallTask | undefined {
     const fields = record(value);
     if (fields === undefined) return undefined;
-    if (fields.kind === "preview" || fields.kind === "install") {
+    if (fields.kind === "preview") {
         if (typeof fields.source !== "string" || !isAbsolute(fields.source) || fields.source.length > 8_192) return undefined;
-        return { kind: fields.kind, source: fields.source };
+        return { kind: "preview", source: fields.source };
+    }
+    if (fields.kind === "install") {
+        if (typeof fields.source !== "string" || !isAbsolute(fields.source) || fields.source.length > 8_192) return undefined;
+        if (fields.catalog === undefined) return { kind: "install", source: fields.source };
+        return string(fields.catalog, 256) && fields.catalog.length > 0
+            ? { kind: "install", source: fields.source, catalog: fields.catalog }
+            : undefined;
     }
     if (typeof fields.name !== "string" || fields.name.length === 0 || fields.name.length > 256) return undefined;
-    if (fields.kind === "state" || fields.kind === "remove") return { kind: fields.kind, name: fields.name };
+    if (fields.kind === "state") return { kind: "state", name: fields.name };
+    if (fields.kind === "remove") return { kind: fields.kind, name: fields.name };
     if (fields.kind === "enable" && typeof fields.enabled === "boolean") {
         return { kind: "enable", name: fields.name, enabled: fields.enabled };
     }
@@ -148,20 +186,28 @@ export function parsePluginInstallTaskReply(value: unknown): PluginInstallTaskRe
         const entry = record(fields.state);
         if (entry === undefined || !string(entry.name, 256) || typeof entry.enabled !== "boolean"
             || (entry.version !== undefined && !string(entry.version, 256))
-            || (entry.description !== undefined && !string(entry.description, 8_192))) return undefined;
+            || (entry.description !== undefined && !string(entry.description, 8_192))
+            || (entry.installed_path !== undefined && !string(entry.installed_path, 8_192))
+            || typeof entry.from_catalog !== "boolean") return undefined;
         state = {
             name: entry.name,
             ...(entry.version === undefined ? {} : { version: entry.version }),
             ...(entry.description === undefined ? {} : { description: entry.description }),
             enabled: entry.enabled,
+            ...(entry.installed_path === undefined ? {} : { installed_path: entry.installed_path }),
+            from_catalog: entry.from_catalog,
         };
     }
     let action: PluginActionDto | undefined;
     if (fields.action !== undefined) {
         const entry = record(fields.action);
-        if (entry === undefined || !string(entry.message, 8_192)
-            || (entry.enabled !== undefined && typeof entry.enabled !== "boolean")) return undefined;
-        action = { message: entry.message, ...(entry.enabled === undefined ? {} : { enabled: entry.enabled }) };
+        if (entry === undefined
+            || (entry.enabled !== undefined && typeof entry.enabled !== "boolean")
+            || (entry.warning !== undefined && !string(entry.warning, 8_192))) return undefined;
+        action = {
+            ...(entry.enabled === undefined ? {} : { enabled: entry.enabled }),
+            ...(entry.warning === undefined ? {} : { warning: entry.warning }),
+        };
     }
     if (preview === undefined && state === undefined && action === undefined) return undefined;
     return {

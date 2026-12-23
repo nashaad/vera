@@ -1,0 +1,109 @@
+import { useState } from "react";
+
+import type { DesktopBridge } from "../protocol/bridge.ts";
+import type { PluginInstallPreview } from "../protocol/plugin-install.ts";
+import { listingNeedsSignIn, type PluginListing } from "./catalog.ts";
+import { pluginRestartNotes } from "./PluginInstallPreview.tsx";
+import { doneSentence, reconnectAndReport, type ShowReport } from "./report.ts";
+
+export interface PluginInstallSheet {
+    readonly token: string;
+    readonly preview: PluginInstallPreview;
+    // The catalog listing being installed; undefined for a folder the person chose.
+    readonly listing: PluginListing | undefined;
+    // A sign-in step follows the install, so the host is left running until then.
+    readonly signIn: boolean;
+}
+
+export interface PluginInstall {
+    readonly sheet: PluginInstallSheet | undefined;
+    readonly refusal: string | undefined;
+    readonly busy: boolean;
+    // No listing asks the person to choose a folder.
+    readonly open: (listing?: PluginListing) => void;
+    readonly confirm: () => void;
+    readonly cancel: () => void;
+    readonly dismissRefusal: () => void;
+}
+
+async function needsSignInStep(bridge: DesktopBridge, listing: PluginListing | undefined): Promise<boolean> {
+    if (listing === undefined || !listingNeedsSignIn(listing)) return false;
+    const server = listing.mcp[0]?.name ?? listing.id;
+    const login = await bridge.readMcpLogin(server).catch(() => undefined);
+    return login?.signedIn !== true;
+}
+
+async function finishInstall(
+    bridge: DesktopBridge,
+    sheet: PluginInstallSheet,
+    preview: PluginInstallPreview,
+    show: ShowReport,
+): Promise<void> {
+    const name = sheet.listing?.name ?? preview.name;
+    const desktopNotes = pluginRestartNotes({ ...preview, needs_host_restart: false });
+    const done = [doneSentence("installed", name), ...desktopNotes].join(" ");
+    if (sheet.signIn) {
+        show({ ok: true, message: `${done} Sign in to ${name} to finish setup.` });
+    } else if (preview.needs_host_restart) {
+        await reconnectAndReport(bridge, done, show);
+    } else {
+        show({ ok: true, message: done });
+    }
+}
+
+export function usePluginInstall(
+    bridge: DesktopBridge | undefined,
+    beginReport: () => ShowReport,
+    onInstalled: () => void,
+): PluginInstall {
+    const [sheet, setSheet] = useState<PluginInstallSheet | undefined>(undefined);
+    const [refusal, setRefusal] = useState<string | undefined>(undefined);
+    const [busy, setBusy] = useState(false);
+
+    async function open(listing?: PluginListing): Promise<void> {
+        if (bridge === undefined || busy) return;
+        setBusy(true);
+        setRefusal(undefined);
+        beginReport();
+        try {
+            const result = await bridge.previewPluginInstall(listing?.id);
+            if (result.ok) {
+                const signIn = await needsSignInStep(bridge, listing);
+                setSheet({ token: result.token, preview: result.preview, listing, signIn });
+            } else if ("reason" in result) {
+                setRefusal(result.reason);
+            }
+        } catch {
+            setRefusal(listing === undefined ? "Vera could not read that plugin folder." : `Vera could not read the ${listing.name} package.`);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function confirm(): Promise<void> {
+        if (bridge === undefined || sheet === undefined || busy) return;
+        setBusy(true);
+        const show = beginReport();
+        const result = await bridge.installPlugin(sheet.token)
+            .catch(() => ({ ok: false as const, reason: "Vera could not install that plugin." }));
+        setSheet(undefined);
+        setBusy(false);
+        if (!result.ok) {
+            show({ ok: false, message: result.reason });
+            return;
+        }
+        onInstalled();
+        await finishInstall(bridge, sheet, result.result.preview, show);
+        onInstalled();
+    }
+
+    return {
+        sheet,
+        refusal,
+        busy,
+        open: (listing) => { void open(listing); },
+        confirm: () => { void confirm(); },
+        cancel: () => setSheet(undefined),
+        dismissRefusal: () => setRefusal(undefined),
+    };
+}

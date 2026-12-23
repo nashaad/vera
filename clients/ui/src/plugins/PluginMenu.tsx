@@ -4,23 +4,34 @@ import type { DesktopBridge } from "../protocol/bridge.ts";
 import type { MenuEntry } from "../commands/menus.ts";
 import { pluginEditorPath, pluginOrigin, type PluginItem } from "./items.ts";
 
+// The changes the window can make to an installed plugin package.
+export interface InstalledPluginActions {
+    readonly off: boolean;
+    readonly onToggle: () => void;
+    readonly onRemove: () => void;
+}
+
 export interface PluginMenuProps {
     readonly item: PluginItem;
     readonly x: number;
     readonly y: number;
     readonly onClose: () => void;
+    // Given for an installed plugin's row.
+    readonly installed?: InstalledPluginActions;
 }
 
 const OPEN_EDITOR = "plugins.openEditor";
 const REVEAL = "plugins.reveal";
 const COPY_MARKDOWN = "plugins.copyMarkdown";
 const COPY_PATH = "plugins.copyPath";
+const TOGGLE = "plugins.toggle";
+const REMOVE = "plugins.remove";
 
 function desktopBridge(): DesktopBridge | undefined {
     return typeof window === "undefined" ? undefined : window.veraDesktop;
 }
 
-export function PluginMenu({ item, x, y, onClose }: PluginMenuProps) {
+export function PluginMenu({ item, x, y, onClose, installed }: PluginMenuProps) {
     const bridge = desktopBridge();
     const path = item.source?.path;
     const editorPath = pluginEditorPath(item);
@@ -40,9 +51,18 @@ export function PluginMenu({ item, x, y, onClose }: PluginMenuProps) {
             { kind: "separator" as const },
         ]),
         { kind: "item", label: "Copy path", command: COPY_PATH, disabled: path === undefined },
+        ...(installed === undefined ? [] : [
+            { kind: "separator" as const },
+            { kind: "item" as const, label: installed.off ? "Turn on" : "Turn off", command: TOGGLE },
+            { kind: "item" as const, label: "Remove", command: REMOVE },
+        ]),
     ];
     const run = (command: string): void => {
-        if (command === OPEN_EDITOR && editorPath !== undefined) {
+        if (command === TOGGLE) {
+            installed?.onToggle();
+        } else if (command === REMOVE) {
+            installed?.onRemove();
+        } else if (command === OPEN_EDITOR && editorPath !== undefined) {
             void bridge?.openFile(editorPath);
         } else if (command === REVEAL && path !== undefined) {
             void bridge?.revealFolder(item.kind === "plugins" ? path : dirname(path));

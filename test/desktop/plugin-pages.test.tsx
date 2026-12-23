@@ -1,0 +1,363 @@
+import { expect, test } from "bun:test";
+import { Window } from "happy-dom";
+import { act } from "react";
+import type { Root } from "react-dom/client";
+
+import { useLayout } from "../../clients/ui/src/layout/useLayout.ts";
+import { currentToasts, dismissToast } from "../../clients/ui/src/overlays/toasts.ts";
+import { PluginDetailPage } from "../../clients/ui/src/pages/PluginDetailPage.tsx";
+import { PluginsPage } from "../../clients/ui/src/pages/PluginsPage.tsx";
+import { RouterProvider, useRouter } from "../../clients/ui/src/pages/router.tsx";
+import { PluginInstallPreview } from "../../clients/ui/src/plugins/PluginInstallPreview.tsx";
+import type { IdleReconnectResult, PluginRecordState, PluginStateResult } from "../../clients/ui/src/protocol/bridge.ts";
+import type { PluginInstallPreview as Preview } from "../../clients/ui/src/protocol/plugin-install.ts";
+import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
+import { WorkbenchContext } from "../../clients/ui/src/workbench/context.tsx";
+
+const none = new Set<string>();
+const connection = { phase: "attached", sessionRows: [], ready: { home: "/home/person" } };
+
+interface Fake {
+    states: Record<string, PluginStateResult | "pending" | "rejected">;
+    // The names the host lists under Plugins.
+    installed: string[];
+    calls: unknown[][];
+    reconnect: Promise<IdleReconnectResult>;
+    removeWarning?: string;
+}
+
+const record = (extra: Partial<PluginRecordState> = {}): PluginStateResult => ({
+    ok: true,
+    record: { name: "slack", enabled: true, from_catalog: true, installed_path: "/plugins/slack", ...extra },
+});
+
+const fake = (extra: Partial<Fake> = {}): Fake => ({
+    states: { slack: { ok: true, record: null } },
+    installed: [],
+    calls: [],
+    reconnect: Promise.resolve({ ok: true } as IdleReconnectResult),
+    ...extra,
+});
+
+function bridgeFor(host: Fake) {
+    return {
+        centerTabs: { max: 8, projectMax: 1 },
+        loadLayout: async () => undefined,
+        saveLayout: () => {},
+        onEvent: () => () => {},
+        readFolderCustomizations: async () => ({
+            ok: true, skills: [], agents: [], startsOn: "vera", warnings: [],
+            sources: host.installed.map((name) => ({
+                id: `plugins:${name}`, category: "plugins", name, description: `The ${name} plugin`, scope: "user",
+                path: `/plugins/${name}/plugin.json`, content: "{}", editable: false,
+            })),
+        }),
+        readExtensionCatalog: async () => ({ ok: true, themes: [] }),
+        closeExtensionCatalog: () => {},
+        cancelDesktopExtension: () => {},
+        readExtensionFailures: async () => ({ ok: true, failures: [] }),
+        listDesktopExtensions: async () => ({ ok: true, extensions: [], themes: [], diagnostics: [], truncated: false }),
+        readPluginState: async (name: string) => {
+            const state = host.states[name];
+            if (state === "pending") return new Promise<never>(() => {});
+            if (state === "rejected") throw new Error("gone");
+            return state;
+        },
+        readMcpLogin: async () => ({ signedIn: false }),
+        setPluginEnabled: async (name: string, enabled: boolean) => {
+            host.calls.push(["setPluginEnabled", name, enabled]);
+            return { ok: true };
+        },
+        removePlugin: async (name: string) => {
+            host.calls.push(["removePlugin", name]);
+            host.installed = host.installed.filter((entry) => entry !== name);
+            host.states[name] = { ok: true, record: null };
+            return { ok: true, ...(host.removeWarning === undefined ? {} : { warning: host.removeWarning }) };
+        },
+        reconnectWhenIdle: (...args: unknown[]) => {
+            host.calls.push(["reconnectWhenIdle", ...args]);
+            return host.reconnect;
+        },
+    };
+}
+
+function Route() {
+    const { route } = useRouter();
+    return route.kind === "plugin" ? <PluginDetailPage id={route.id} /> : <PluginsPage />;
+}
+
+function Shell() {
+    const controller = useLayout(none);
+    const { loaded, layout, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, dispatch, run, commands } = controller;
+    if (!loaded) return null;
+    return <RouterProvider commands={commands} loaded={loaded} workbench={workbench} restoredSessionId={restoredSessionId}
+        dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
+        <WorkbenchContext.Provider value={{ layout, dispatch, run, hidden: none, openMenu: () => {} }}>
+            <ViewEnvContext.Provider value={{ connection } as unknown as ViewEnvironment}>
+                <Route />
+            </ViewEnvContext.Provider>
+        </WorkbenchContext.Provider>
+    </RouterProvider>;
+}
+
+async function render(node: React.ReactNode, host: Fake | undefined, run: (body: HTMLElement) => Promise<void>) {
+    const window = new Window({ url: "https://example.test" });
+    const previous = new Map<string, PropertyDescriptor | undefined>();
+    const globals = {
+        window, document: window.document, navigator: window.navigator,
+        HTMLElement: window.HTMLElement, Node: window.Node, Event: window.Event,
+        CustomEvent: window.CustomEvent, getComputedStyle: window.getComputedStyle.bind(window),
+        IS_REACT_ACT_ENVIRONMENT: true,
+    };
+    for (const [key, value] of Object.entries(globals)) {
+        previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+        Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    }
+    if (host !== undefined) Object.defineProperty(window, "veraDesktop", { value: bridgeFor(host) });
+    const container = window.document.createElement("div");
+    window.document.body.appendChild(container);
+    const { createRoot } = await import("react-dom/client");
+    let root: Root | undefined;
+    try {
+        root = createRoot(container as unknown as HTMLElement);
+        await act(async () => { root!.render(node); });
+        await settle();
+        await run(window.document.body as unknown as HTMLElement);
+    } finally {
+        await act(async () => { root?.unmount(); });
+        await window.happyDOM.close();
+        for (const [key, descriptor] of previous) {
+            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+            else Reflect.deleteProperty(globalThis, key);
+        }
+    }
+}
+
+const settle = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
+const click = async (element: Element | null | undefined) => {
+    expect(element).toBeTruthy();
+    await act(async () => { (element as HTMLElement).click(); });
+    await settle();
+};
+const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button, [role=menuitem]")].find((entry) => entry.textContent?.trim() === label);
+const text = (root: Element | null) => root?.textContent ?? "";
+const openDiscover = async (body: HTMLElement) => click(button(body, "Discover"));
+const openPlugins = async (body: HTMLElement) => {
+    await click(button(body, "Yours"));
+    await click(body.querySelector('.plugins-kinds [data-kind="plugins"]'));
+};
+const openDetail = async (body: HTMLElement) => {
+    await openDiscover(body);
+    await click(body.querySelector('[data-plugin-listing="slack"] .plugin-row-main'));
+};
+const backToPlugins = async (body: HTMLElement) => click(body.querySelector("[data-plugin-breadcrumb]"));
+
+test("@core Discover lists Slack above themes, with an install action that opens nothing by itself", async () => {
+    await render(<Shell />, fake(), async (body) => {
+        await openDiscover(body);
+        const row = body.querySelector('[data-section="catalog"] [data-plugin-listing="slack"]');
+        expect(text(row)).toContain("Slack");
+        expect(row?.querySelector("[data-plugin-row-install]")?.hasAttribute("disabled")).toBe(false);
+        await click(row?.querySelector(".plugin-row-main"));
+        expect(text(body.querySelector("h1"))).toBe("Slack");
+        await backToPlugins(body);
+        expect(button(body, "Discover")?.getAttribute("aria-pressed")).toBe("true");
+    });
+});
+
+test("@core an installed catalog plugin says Installed and opens its page from Yours", async () => {
+    const host = fake({ states: { slack: record() }, installed: ["slack"] });
+    await render(<Shell />, host, async (body) => {
+        await openDiscover(body);
+        expect(text(body.querySelector('[data-plugin-listing="slack"]'))).toContain("Installed");
+        expect(body.querySelector("[data-plugin-row-install]")).toBeNull();
+        await openPlugins(body);
+        const row = body.querySelector('.plugin-row[data-name="slack"]');
+        expect(text(row)).toContain("Vera");
+        await click(row?.querySelector(".plugin-row-main"));
+        expect(body.querySelector("[data-plugin-breadcrumb]")).not.toBeNull();
+        await backToPlugins(body);
+        expect(body.querySelector('.plugins-kinds [data-kind="plugins"]')?.getAttribute("aria-pressed")).toBe("true");
+    });
+});
+
+test("@core a same-named or folder plugin opens the sheet, is not published by Vera and is called different", async () => {
+    const host = fake({ states: { slack: record({ from_catalog: false }) }, installed: ["slack", "gull-pack"] });
+    await render(<Shell />, host, async (body) => {
+        await openPlugins(body);
+        for (const name of ["slack", "gull-pack"]) {
+            const row = body.querySelector(`.plugin-row[data-name="${name}"]`);
+            expect(text(row?.querySelector(".plugin-row-meta") ?? null)).not.toContain("Vera");
+        }
+        await click(body.querySelector('.plugin-row[data-name="slack"] .plugin-row-main'));
+        expect(body.querySelector('[data-overlay="plugin-detail"]')).not.toBeNull();
+        expect(body.querySelector("[data-plugin-breadcrumb]")).toBeNull();
+    });
+    await render(<Shell />, host, async (body) => {
+        await openDetail(body);
+        expect(text(body.querySelector('[data-plugin-status="other"]'))).toContain("A different plugin named slack is installed.");
+        expect(body.querySelector("[data-plugin-sign-in]")).toBeNull();
+        expect(body.querySelector("[data-plugin-detail-menu]")).toBeNull();
+        expect(body.querySelector("[data-plugin-detail-install]")?.hasAttribute("disabled")).toBe(true);
+        await backToPlugins(body);
+    });
+});
+
+test("@core an installed plugin's row menu turns it off and removes it after asking, waiting for running turns", async () => {
+    let finish!: (result: IdleReconnectResult) => void;
+    const host = fake({ states: { slack: record() }, installed: ["slack"] });
+    host.reconnect = new Promise((resolve) => { finish = resolve; });
+    await render(<Shell />, host, async (body) => {
+        const report = () => text(body.querySelector("[data-plugin-install-report]"));
+        const menu = async () => click(body.querySelector('.plugin-row[data-name="slack"] .plugin-row-more'));
+        await openPlugins(body);
+        await menu();
+        await click(button(body, "Turn off"));
+        expect(host.calls).toEqual([["setPluginEnabled", "slack", false], ["reconnectWhenIdle"]]);
+        expect(report()).toBe("Slack is off. Vera reconnects when its running turns end.");
+
+        host.calls.length = 0;
+        await menu();
+        await click(button(body, "Remove"));
+        expect(host.calls).toEqual([]);
+        await click(body.querySelector("[data-plugin-remove-confirm]"));
+        expect(host.calls).toEqual([["removePlugin", "slack"], ["reconnectWhenIdle"]]);
+        expect(report()).toBe("Slack is removed. Vera reconnects when its running turns end.");
+
+        await act(async () => { finish({ ok: true }); });
+        await settle();
+        expect(report()).toBe("Slack is removed. Vera reconnected.");
+    });
+});
+
+test("@core a reconnect that fails says Vera is still connected, why, and how to reconnect", async () => {
+    const host = fake({ states: { slack: record() } });
+    host.reconnect = Promise.resolve({ ok: false, reason: "the old host is still connected." } as IdleReconnectResult);
+    await render(<Shell />, host, async (body) => {
+        await openDetail(body);
+        await click(body.querySelector("[data-plugin-detail-menu]"));
+        await click(button(body, "Remove"));
+        await click(body.querySelector("[data-plugin-remove-confirm]"));
+        expect(text(body.querySelector('.plugin-detail-page [role="status"]')))
+            .toBe("Slack is removed. Vera is still connected: the old host is still connected. Use Reconnect host (Ctrl+P).");
+        await backToPlugins(body);
+    });
+});
+
+const removeFromDetail = async (body: HTMLElement) => {
+    await openDetail(body);
+    await click(body.querySelector("[data-plugin-detail-menu]"));
+    await click(button(body, "Remove"));
+    await click(body.querySelector("[data-plugin-remove-confirm]"));
+};
+const WARNING = "Slack could not confirm the sign-in was revoked.";
+
+test("@core a removal warning stays in the waiting and final messages and marks the result", async () => {
+    let finish!: (result: IdleReconnectResult) => void;
+    const host = fake({ states: { slack: record() }, removeWarning: WARNING });
+    host.reconnect = new Promise((resolve) => { finish = resolve; });
+    await render(<Shell />, host, async (body) => {
+        const status = () => body.querySelector('.plugin-detail-page [role="status"]');
+        await removeFromDetail(body);
+        expect(text(status())).toBe(`Slack is removed. ${WARNING} Vera reconnects when its running turns end.`);
+        await act(async () => { finish({ ok: true }); });
+        await settle();
+        expect(text(status())).toBe(`Slack is removed. ${WARNING} Vera reconnected.`);
+        expect(status()?.getAttribute("data-tone")).toBe("danger");
+        expect(currentToasts()).toEqual([]);
+        await backToPlugins(body);
+    });
+});
+
+test("@core a reconnect that ends after the page is left is announced as a toast", async () => {
+    for (const [removeWarning, tone] of [[undefined, "success"], [WARNING, "warning"]] as const) {
+        let finish!: (result: IdleReconnectResult) => void;
+        const host = fake({ states: { slack: record() }, removeWarning });
+        host.reconnect = new Promise((resolve) => { finish = resolve; });
+        await render(<Shell />, host, async (body) => {
+            await removeFromDetail(body);
+            await backToPlugins(body);
+            expect(currentToasts()).toEqual([]);
+            await act(async () => { finish({ ok: true }); });
+            await settle();
+            const said = removeWarning === undefined ? "Slack is removed." : `Slack is removed. ${WARNING}`;
+            expect(currentToasts().map((toast) => [toast.text, toast.tone])).toEqual([[`${said} Vera reconnected.`, tone]]);
+            for (const toast of currentToasts()) dismissToast(toast.id);
+        });
+    }
+});
+
+test("@core the plugin sheet turns a package off and removes it after asking", async () => {
+    const host = fake({ installed: ["gull-pack"], states: { slack: { ok: true, record: null } } });
+    await render(<Shell />, host, async (body) => {
+        const openSheet = async () => {
+            await click(body.querySelector('.plugin-row[data-name="gull-pack"] .plugin-row-main'));
+            return body.querySelector('[data-overlay="plugin-detail"]')!;
+        };
+        await openPlugins(body);
+        const sheet = await openSheet();
+        expect(text(sheet)).not.toContain("vera plugin");
+        await click(sheet.querySelector("[data-plugin-toggle]"));
+        expect(host.calls).toEqual([["setPluginEnabled", "gull-pack", false], ["reconnectWhenIdle"]]);
+        expect(body.querySelector('[data-overlay="plugin-detail"]')).toBeNull();
+
+        host.calls.length = 0;
+        await click((await openSheet()).querySelector("[data-plugin-remove]"));
+        expect(host.calls).toEqual([]);
+        await click(body.querySelector("[data-plugin-remove-confirm]"));
+        expect(host.calls).toEqual([["removePlugin", "gull-pack"], ["reconnectWhenIdle"]]);
+    });
+});
+
+test("@core an unread, unreadable or unreachable install state is never shown as not installed", async () => {
+    await render(<Shell />, fake({ states: { slack: "pending" } }), async (body) => {
+        await openDetail(body);
+        const install = body.querySelector("[data-plugin-detail-install]");
+        expect(text(install).trim()).toBe("Checking…");
+        expect(install?.hasAttribute("disabled")).toBe(true);
+        await backToPlugins(body);
+        expect(body.querySelector("[data-plugin-row-install]")?.hasAttribute("disabled")).toBe(true);
+    });
+    const host = fake({ states: { slack: "rejected" } });
+    await render(<Shell />, host, async (body) => {
+        await openDetail(body);
+        expect(body.querySelector("[data-plugin-detail-install]")).toBeNull();
+        expect(text(body.querySelector('[data-plugin-status="failed"]'))).toContain("could not check");
+        host.states.slack = record();
+        await click(body.querySelector("[data-plugin-state-retry]"));
+        expect(text(body.querySelector("[data-plugin-detail-install]")).trim()).toBe("Installed");
+        await backToPlugins(body);
+    });
+    await render(<Shell />, undefined, async (body) => {
+        await openDiscover(body);
+        expect(text(body.querySelector('[data-plugin-listing="slack"]'))).toContain("Available in the desktop app");
+        expect(body.querySelector("[data-plugin-row-install]")).toBeNull();
+        await click(body.querySelector('[data-plugin-listing="slack"] .plugin-row-main'));
+        expect(body.querySelector("[data-plugin-detail-install]")).toBeNull();
+        expect(text(body.querySelector('[data-plugin-status="unavailable"]'))).toContain("available in the Vera desktop app");
+        await backToPlugins(body);
+    });
+});
+
+test("@core the install preview names each server's URL, and sign-in hosts and scopes", async () => {
+    const preview: Preview = {
+        name: "slack", source_path: "/plugins/slack", replaces: null, skills: [], agents: [],
+        mcp: {
+            servers: [
+                { name: "slack", transport: "http", auth: "oauth", url: "https://mcp.slack.com/mcp", sign_in: { hosts: ["slack.com"], scopes: ["chat:write", "search:read"] } },
+                { name: "plain", transport: "http", auth: null, url: "https://example.test/mcp" },
+            ],
+            skipped: [], notes: [],
+        },
+        mcp_enabled: true, host_extension_id: null, desktop_extension_id: null,
+        needs_host_restart: true, needs_desktop_restart: false, ignored: [], warnings: [],
+    };
+    await render(<PluginInstallPreview preview={preview} signIn={true} busy={false} onCancel={() => {}} onInstall={() => {}} />, undefined, async (body) => {
+        const [signsIn, plain] = [...body.querySelectorAll(".plugin-server")];
+        expect(text(signsIn!)).toContain("https://mcp.slack.com/mcp");
+        expect(text(signsIn!)).toContain("Signs in at slack.com");
+        expect(text(signsIn!)).toContain("Scopes: chat:write, search:read");
+        expect(text(plain!)).toContain("https://example.test/mcp");
+        expect(text(plain!)).not.toContain("Signs in");
+    });
+});

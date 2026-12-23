@@ -131,7 +131,7 @@ const bridge: DesktopBridge = {
     consumeWindowClose: () => ipcRenderer.sendSync(CHANNELS.windowClosing) === true,
     start: () => ipcRenderer.send(CHANNELS.start),
     reconnect: () => ipcRenderer.send(CHANNELS.reconnect),
-    reconnectWhenIdle: async (options?: { readonly force?: boolean }) => (await ipcRenderer.invoke(CHANNELS.reconnectWhenIdle, options)) as IdleReconnectResult,
+    reconnectWhenIdle: async () => (await ipcRenderer.invoke(CHANNELS.reconnectWhenIdle)) as IdleReconnectResult,
     answer: (id: string, yes: boolean) => ipcRenderer.send(CHANNELS.answer, { id, yes }),
     send: (text: string) => ipcRenderer.send(CHANNELS.send, text),
     watchSession: (pane: SessionPane, agentId: string) => ipcRenderer.send(CHANNELS.sessionWatch, pane, agentId),

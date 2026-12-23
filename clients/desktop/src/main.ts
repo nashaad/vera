@@ -94,6 +94,7 @@ import { QuitRequestTracker } from "./quit-request-tracker.ts";
 import { CATALOG_TASK_FILE, CATALOG_TASK_SERVICE, parseCatalogReply, type CatalogTask } from "./extension-catalog/task-protocol.ts";
 import { EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE, parseInstallReply, type InstallTask } from "./extension-install/task-protocol.ts";
 import { PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE, parsePluginInstallTaskReply, type PluginInstallTask } from "./plugin-install/task-protocol.ts";
+import { createInstallSources } from "./plugin-install-sources.ts";
 import { createSignInSlot } from "./mcp-sign-in-slot.ts";
 import { MCP_LOGIN_TASK_DEADLINE_MS, MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE, parseMcpLoginTaskReply, type McpLoginTask } from "./mcp-login/task-protocol.ts";
 import { catalogAddress } from "./extensions/catalog-address.ts";
@@ -314,8 +315,8 @@ const mcpLoginTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LO
 // A separate runner, so signing out does not wait behind an open sign-in.
 const mcpSignOutTasks = new TaskRunner(() => startTaskProcess<McpLoginTask>(MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE), parseMcpLoginTaskReply);
 const mcpSignIn = createSignInSlot();
-const pluginInstallSources = new Map<string, { readonly source: string; readonly expiresAt: number }>();
 const PLUGIN_INSTALL_TOKEN_TTL_MS = 10 * 60_000;
+const pluginInstallSources = createInstallSources({ ttlMs: PLUGIN_INSTALL_TOKEN_TTL_MS });
 // Where a catalog plugin can be: the built package first, then a checkout.
 const PLUGIN_ROOTS = [
     join(import.meta.dirname, "plugins"),
@@ -722,15 +723,12 @@ ipcMain.on(CHANNELS.start, (event) => {
 ipcMain.on(CHANNELS.reconnect, (event) => {
     if (fromWindow(event)) startBoot();
 });
-ipcMain.handle(CHANNELS.reconnectWhenIdle, async (event, options: unknown): Promise<IdleReconnectResult> => {
+ipcMain.handle(CHANNELS.reconnectWhenIdle, async (event): Promise<IdleReconnectResult> => {
     if (!fromWindow(event)) return { ok: false, reason: "That window cannot reconnect Vera." };
-    const force = typeof options === "object" && options !== null
-        && (options as { force?: unknown }).force === true;
     const outcome = await reconnectWhenIdle({
         socketPath: hostSocketPath,
         identity: requestHostIdentity,
-        stop: (path, identity, onWaiting) =>
-            requestHostStop(path, identity, onWaiting, { force }),
+        stop: requestHostStop,
         restart: () => startBoot(),
     });
     return outcome.reason === undefined ? { ok: true } : { ok: false, reason: outcome.reason };
@@ -978,20 +976,22 @@ registerSearchProviderHandlers({
 ipcMain.handle(CHANNELS.pluginInstallPreview, async (event, catalogId: unknown): Promise<PluginInstallPreviewResult> => {
     if (!fromWindow(event) || window === undefined) return { ok: false, reason: "That window cannot install plugins." };
     let source: string | undefined;
+    let catalog: string | undefined;
     if (catalogId !== undefined) {
         source = typeof catalogId === "string" ? catalogPluginFolder(catalogId, PLUGIN_ROOTS) : undefined;
-        if (source === undefined) return { ok: false, reason: "That plugin is not in this build." };
+        if (typeof catalogId !== "string" || source === undefined) return { ok: false, reason: "That plugin is not in this build." };
+        catalog = catalogId;
     } else {
         const picked = await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"] });
         source = picked.filePaths[0];
         if (picked.canceled || source === undefined) return { ok: false, cancelled: true };
     }
-    pluginInstallSources.clear();
     try {
         const reply = await pluginInstallTasks.run({ kind: "preview", source });
         if (!reply.ok) return reply;
+        if (reply.preview === undefined) return { ok: false, reason: "Vera could not read that plugin folder." };
         const token = randomUUID();
-        pluginInstallSources.set(token, { source, expiresAt: Date.now() + PLUGIN_INSTALL_TOKEN_TTL_MS });
+        pluginInstallSources.add(token, catalog === undefined ? { source } : { source, catalog });
         return { ok: true, token, preview: reply.preview };
     } catch {
         return { ok: false, reason: "Vera could not read that plugin folder." };
@@ -999,11 +999,10 @@ ipcMain.handle(CHANNELS.pluginInstallPreview, async (event, catalogId: unknown):
 });
 ipcMain.handle(CHANNELS.pluginInstallConfirm, async (event, token: unknown): Promise<PluginInstallResult> => {
     if (!fromWindow(event) || typeof token !== "string" || token.length !== 36) return { ok: false, reason: "That plugin preview is no longer available. Choose the folder again." };
-    const pending = pluginInstallSources.get(token);
-    pluginInstallSources.delete(token);
-    if (pending === undefined || pending.expiresAt <= Date.now()) return { ok: false, reason: "That plugin preview is no longer available. Choose the folder again." };
+    const held = pluginInstallSources.take(token);
+    if (held === undefined) return { ok: false, reason: "That plugin preview is no longer available. Choose the folder again." };
     try {
-        const reply = await pluginInstallTasks.run({ kind: "install", source: pending.source });
+        const reply = await pluginInstallTasks.run({ kind: "install", source: held.source, ...(held.catalog === undefined ? {} : { catalog: held.catalog }) });
         return reply.ok && reply.result !== undefined ? { ok: true, result: reply.result } : { ok: false, reason: reply.ok ? "Vera could not install that plugin." : reply.reason };
     } catch {
         return { ok: false, reason: "Vera could not install that plugin." };
@@ -1030,7 +1029,6 @@ ipcMain.handle(CHANNELS.pluginSetEnabled, async (event, name: unknown, enabled: 
         if (reply.action === undefined) return { ok: false, reason: "Vera could not change that plugin." };
         return {
             ok: true,
-            message: reply.action.message,
             ...(reply.action.enabled === undefined ? {} : { enabled: reply.action.enabled }),
         };
     } catch {
@@ -1045,7 +1043,7 @@ ipcMain.handle(CHANNELS.pluginRemove, async (event, name: unknown): Promise<Plug
         const reply = await pluginInstallTasks.run({ kind: "remove", name });
         if (!reply.ok) return { ok: false, reason: reply.reason };
         if (reply.action === undefined) return { ok: false, reason: "Vera could not remove that plugin." };
-        return { ok: true, message: reply.action.message };
+        return { ok: true, ...(reply.action.warning === undefined ? {} : { warning: reply.action.warning }) };
     } catch {
         return { ok: false, reason: "Vera could not remove that plugin." };
     }

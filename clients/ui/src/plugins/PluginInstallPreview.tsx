@@ -1,4 +1,4 @@
-import type { PluginInstallPreview as Preview } from "../protocol/plugin-install.ts";
+import type { PluginInstallPreview as Preview, PluginInstallPreviewMcpServer } from "../protocol/plugin-install.ts";
 import { OverlaySheet } from "../overlays/OverlaySheet.tsx";
 
 interface PluginInstallPreviewProps {
@@ -18,7 +18,7 @@ export function pluginRestartNotes(
     if (preview.needs_host_restart) {
         notes.push(options.signIn === true
             ? "Sign in after installing to finish setup; Vera reconnects once."
-            : "Restart the resident host to apply extension code and MCP servers.");
+            : "Vera reconnects when its running turns end.");
     }
     if (preview.needs_desktop_restart) {
         notes.push("Reload desktop extensions or restart the app to load its desktop extension.");
@@ -28,6 +28,19 @@ export function pluginRestartNotes(
 
 function names(values: readonly string[]): string {
     return values.length === 0 ? "None" : values.join(", ");
+}
+
+// Where a server connects, and for a sign-in server who is asked and for what.
+function McpServer({ server }: { readonly server: PluginInstallPreviewMcpServer }) {
+    const signIn = server.sign_in;
+    return (
+        <div className="plugin-server">
+            <span>{server.name} ({server.transport}{server.auth === "oauth" ? ", needs sign-in" : ""})</span>
+            {server.url === undefined ? null : <span className="plugin-code">{server.url}</span>}
+            {signIn === undefined || signIn.hosts.length === 0 ? null : <span>Signs in at {signIn.hosts.join(", ")}</span>}
+            {signIn === undefined ? null : <span>Scopes: {signIn.scopes.length === 0 ? "none listed" : signIn.scopes.join(", ")}</span>}
+        </div>
+    );
 }
 
 export function PluginInstallRefusal({ reason, onClose }: { readonly reason: string; readonly onClose: () => void }) {
@@ -65,7 +78,8 @@ export function PluginInstallPreview({ preview, signIn, busy, onCancel, onInstal
                     <dt>Version</dt><dd>{preview.version ?? "-"}</dd>
                     <dt>Skills</dt><dd>{names(preview.skills)}</dd>
                     <dt>Agents</dt><dd>{names(preview.agents)}</dd>
-                    <dt>MCP servers</dt><dd>{names(preview.mcp.servers.map((server) => `${server.name} (${server.transport}${server.auth === "oauth" ? ", needs sign-in" : ""})`))}</dd>
+                    <dt>MCP servers</dt>
+                    <dd>{preview.mcp.servers.length === 0 ? "None" : preview.mcp.servers.map((server) => <McpServer key={server.name} server={server} />)}</dd>
                     <dt>MCP status</dt><dd>{preview.mcp_enabled ? "Enabled" : "Disabled"}</dd>
                     <dt>Host extension</dt><dd>{preview.host_extension_id ?? "None"}</dd>
                     <dt>Desktop extension</dt><dd>{preview.desktop_extension_id ?? "None"}</dd>

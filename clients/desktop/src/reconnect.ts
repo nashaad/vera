@@ -11,14 +11,15 @@ export interface IdleReconnectDeps {
         onWaiting: (waiting: readonly StopWaitTarget[]) => void,
     ) => Promise<HostStopResult>;
     /**
-     * Resolves once the old host stops answering. The host reports "stopped"
-     * before it closes its socket, so a new host started too early could race
-     * it. Defaults to polling the socket for up to five seconds.
+     * Resolves true once the old host stops answering, or false if it still
+     * answers when the wait ends. The host reports "stopped" before it closes
+     * its socket, so a new host started too early could race it. Defaults to
+     * polling the socket for up to five seconds.
      */
     readonly waitGone?: (
         socketPath: string,
         identity: (socketPath: string) => Promise<HostIdentity | undefined>,
-    ) => Promise<void>;
+    ) => Promise<boolean>;
     readonly restart: () => void;
 }
 
@@ -28,61 +29,67 @@ export interface IdleReconnectOutcome {
     readonly reason?: string;
 }
 
+type KeptHostResult = Exclude<HostStopResult, { readonly type: "stopped" | "accepted" | "no_answer" }>;
+
 /**
  * Asks the host to stop once its turns end, then starts a fresh one. A host
- * that cannot be asked, or does not answer, is restarted the hard way; the
- * only cost is a turn that was still running.
+ * that stopped, or that did not answer, is replaced. A host that refused the
+ * stop, abandoned it, cannot be asked, or timed out is left running and
+ * connected as it was, so no second host is started beside it.
  */
 export async function reconnectWhenIdle(
     deps: IdleReconnectDeps,
 ): Promise<IdleReconnectOutcome> {
     const { socketPath } = deps;
-    if (socketPath === undefined) {
-        deps.restart();
-        return { restarted: true, waited: false };
-    }
+    if (socketPath === undefined) return restartNow(deps);
     const identity = await deps.identity(socketPath).catch(() => undefined);
-    if (identity === undefined) {
-        deps.restart();
-        return { restarted: true, waited: false };
-    }
+    if (identity === undefined) return restartNow(deps);
     let waited = false;
     const result = await deps.stop(socketPath, identity, () => {
         waited = true;
     }).catch((): HostStopResult => ({ type: "no_answer" }));
-    if (result.type === "refused" && result.reason === "stop_pending") {
-        // Another stop is already taking the host down; a second host now
-        // would race it.
-        return { restarted: false, waited, reason: result.message };
-    }
-    if (result.type === "stopped" || result.type === "accepted") {
-        await (deps.waitGone ?? waitForHostGone)(socketPath, deps.identity);
+    if (result.type === "no_answer") {
         deps.restart();
         return { restarted: true, waited };
     }
+    if (result.type === "stopped" || result.type === "accepted") {
+        return restartWhenGone(deps, socketPath, waited);
+    }
+    return { restarted: false, waited, reason: keptReason(result) };
+}
+
+function restartNow(deps: IdleReconnectDeps): IdleReconnectOutcome {
     deps.restart();
-    return { restarted: true, waited, reason: describeStop(result) };
+    return { restarted: true, waited: false };
+}
+
+async function restartWhenGone(
+    deps: IdleReconnectDeps,
+    socketPath: string,
+    waited: boolean,
+): Promise<IdleReconnectOutcome> {
+    const gone = await (deps.waitGone ?? waitForHostGone)(socketPath, deps.identity);
+    if (!gone) return { restarted: false, waited, reason: "Vera did not stop in time." };
+    deps.restart();
+    return { restarted: true, waited };
 }
 
 async function waitForHostGone(
     socketPath: string,
     identity: (socketPath: string) => Promise<HostIdentity | undefined>,
-): Promise<void> {
+): Promise<boolean> {
     const deadline = Date.now() + 5_000;
     while (Date.now() < deadline) {
         if (await identity(socketPath).catch(() => undefined) === undefined) {
-            return;
+            return true;
         }
         await new Promise((resolve) => setTimeout(resolve, 100));
     }
+    return false;
 }
 
-function describeStop(result: HostStopResult): string | undefined {
+function keptReason(result: KeptHostResult): string {
     switch (result.type) {
-        case "stopped":
-        case "accepted":
-        case "no_answer":
-            return undefined;
         case "refused":
         case "abandoned":
             return result.message;

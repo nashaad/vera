@@ -14,12 +14,14 @@ import {
     pluginSheetMeta,
     type PluginItem,
 } from "./items.ts";
-import { PluginMenu } from "./PluginMenu.tsx";
+import { PluginMenu, type InstalledPluginActions } from "./PluginMenu.tsx";
 
 export interface PluginSheetProps {
     readonly item: PluginItem;
     readonly folderLabel: string | undefined;
     readonly extensions: DesktopExtensionsState;
+    // Set for an installed plugin package the window can change.
+    readonly installed?: InstalledPluginActions;
     readonly onClose: () => void;
     readonly onTryNow: (item: PluginItem) => void;
 }
@@ -27,7 +29,7 @@ export interface PluginSheetProps {
 type Tab = "overview" | "files";
 type FileView = "rendered" | "source";
 
-export function PluginSheet({ item, folderLabel, extensions, onClose, onTryNow }: PluginSheetProps) {
+export function PluginSheet({ item, folderLabel, extensions, installed, onClose, onTryNow }: PluginSheetProps) {
     const [tab, setTab] = useState<Tab>("overview");
     const [fileView, setFileView] = useState<FileView>("rendered");
     const [menu, setMenu] = useState<{ readonly x: number; readonly y: number } | undefined>(undefined);
@@ -38,8 +40,16 @@ export function PluginSheet({ item, folderLabel, extensions, onClose, onTryNow }
     const isExtension = extension !== undefined;
     const canTry = item.kind === "skills" && !item.failed;
 
-    const foot = isExtension || canTry ? (
+    const foot = isExtension || canTry || installed !== undefined ? (
         <>
+            {installed === undefined ? null : (
+                <>
+                    <button type="button" className="plugin-danger" data-plugin-remove onClick={installed.onRemove}>Remove</button>
+                    <button type="button" className="ghost-btn" data-plugin-toggle onClick={installed.onToggle}>
+                        {installed.off ? "Turn on" : "Turn off"}
+                    </button>
+                </>
+            )}
             {extension === undefined ? null : (
                 <button
                     type="button"
@@ -109,10 +119,7 @@ export function PluginSheet({ item, folderLabel, extensions, onClose, onTryNow }
                     <div className="plugin-markdown" data-plugin-contents>
                         <PluginParts title="Skills" names={item.pluginContents?.skills ?? []} />
                         <PluginParts title="Agents" names={item.pluginContents?.agents ?? []} />
-                        <p className="plugin-note">
-                            Change this plugin with <code>vera plugin disable {item.name}</code>,{" "}
-                            <code>vera plugin remove {item.name}</code>, or <code>/plugins</code> in the terminal.
-                        </p>
+                        {installed === undefined ? <TerminalCommands name={item.name} /> : null}
                     </div>
                     <Facts item={item} folderLabel={folderLabel} />
                 </div>
@@ -209,6 +216,15 @@ export function PluginSheet({ item, folderLabel, extensions, onClose, onTryNow }
             </>)}
             {menu === undefined ? null : <PluginMenu item={item} x={menu.x} y={menu.y} onClose={() => setMenu(undefined)} />}
         </OverlaySheet>
+    );
+}
+
+function TerminalCommands({ name }: { readonly name: string }) {
+    return (
+        <p className="plugin-note">
+            Change this plugin with <code>vera plugin disable {name}</code>,{" "}
+            <code>vera plugin remove {name}</code>, or <code>/plugins</code> in the terminal.
+        </p>
     );
 }
 

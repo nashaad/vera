@@ -1,3 +1,21 @@
+/** An OAuth server's declared sign-in endpoints and scopes. Secrets are never included. */
+export interface PluginInstallPreviewSignIn {
+    /** Unique hostnames of the declared authorization and revocation endpoints. */
+    readonly hosts: readonly string[];
+    /** Declared user scopes, each split into single scope names. */
+    readonly scopes: readonly string[];
+}
+
+export interface PluginInstallPreviewMcpServer {
+    readonly name: string;
+    readonly transport: "stdio" | "http";
+    readonly auth: "oauth" | null;
+    /** The URL of an HTTP server. */
+    readonly url?: string;
+    /** Present for OAuth servers. */
+    readonly sign_in?: PluginInstallPreviewSignIn;
+}
+
 export interface PluginInstallPreview {
     readonly name: string;
     readonly version?: string;
@@ -7,7 +25,7 @@ export interface PluginInstallPreview {
     readonly skills: readonly string[];
     readonly agents: readonly string[];
     readonly mcp: {
-        readonly servers: readonly { readonly name: string; readonly transport: "stdio" | "http"; readonly auth: "oauth" | null }[];
+        readonly servers: readonly PluginInstallPreviewMcpServer[];
         readonly skipped: readonly { readonly name: string; readonly reason: string }[];
         readonly notes: readonly string[];
     };

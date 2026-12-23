@@ -338,10 +338,10 @@ try {
     await pluginRow.locator(".plugin-row-main").click();
     const packageSheet = page.locator('[data-overlay="plugin-detail"]');
     await packageSheet.waitFor({ timeout: 5_000 });
-    for (const expected of ["sail", "captain", "Location", "State", "Parts", "vera plugin disable crow-pack", "vera plugin remove crow-pack", "/plugins"]) {
+    for (const expected of ["sail", "captain", "Location", "State", "Parts", "Turn off", "Remove"]) {
         if (!(await packageSheet.innerText()).includes(expected)) throw new Error(`The plugin sheet is missing ${expected}.`);
     }
-    if (await packageSheet.locator('[role="switch"], [data-plugin-try], [data-plugin-tab]').count() !== 0) throw new Error("The plugin sheet offers a mutation or file tab.");
+    if (await packageSheet.locator('[role="switch"], [data-plugin-try], [data-plugin-tab]').count() !== 0) throw new Error("The plugin sheet offers a switch or file tab.");
     await page.screenshot({ path: join(shots, "round7-plugin-sheet.png") });
     await packageSheet.locator("[data-plugin-menu]").click();
     const packageMenu = await page.locator('[role="menu"] .menu-item').allInnerTexts();
@@ -391,7 +391,7 @@ try {
     const preview = page.locator('[data-overlay="plugin-install"]');
     await preview.waitFor({ timeout: 20_000 });
     const previewMs = Date.now() - previewStarted;
-    for (const expected of ["gull-pack", "MCP status", "ignored", "Restart the resident host"]) {
+    for (const expected of ["gull-pack", "MCP status", "ignored", "Vera reconnects when its running turns end."]) {
         if (!(await preview.innerText()).includes(expected)) throw new Error(`The install preview is missing ${expected}.`);
     }
     for (const [label, expected] of [["Version", "1.0.0"], ["Skills", "map"], ["Agents", "mate"], ["MCP servers", "charts"]]) {

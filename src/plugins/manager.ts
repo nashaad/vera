@@ -75,6 +75,8 @@ export interface PluginManagerOptions {
 
 export interface InstallPluginOptions extends PluginManagerOptions {
     readonly dry_run?: boolean;
+    /** Set only when the install was opened from a catalog id. */
+    readonly catalog?: string;
 }
 
 export interface PluginStorePaths {
@@ -198,7 +200,12 @@ export function installPlugin(
         const choice = chooseInstallName(prepared.package, registry);
         assertHostExtensionIdAvailable(prepared.package, choice.name, registry);
         assertDesktopExtensionIdAvailable(prepared.package, choice.name, registry);
-        const noop = isNoopInstall(paths, choice.existing, prepared.snapshot.digest);
+        const noop = isNoopInstall(
+            paths,
+            choice.existing,
+            prepared.snapshot.digest,
+            options.catalog,
+        );
         return {
             preview: previewFor(
                 prepared,
@@ -221,7 +228,12 @@ export function installPlugin(
         const choice = chooseInstallName(prepared.package, registry);
         assertHostExtensionIdAvailable(prepared.package, choice.name, registry);
         assertDesktopExtensionIdAvailable(prepared.package, choice.name, registry);
-        const noop = isNoopInstall(paths, choice.existing, prepared.snapshot.digest);
+        const noop = isNoopInstall(
+            paths,
+            choice.existing,
+            prepared.snapshot.digest,
+            options.catalog,
+        );
         const preview = previewFor(
             prepared,
             paths,
@@ -267,6 +279,7 @@ export function installPlugin(
                 prepared.package.directory,
                 copied,
                 choice.existing?.enabled ?? true,
+                options.catalog,
             );
             const document: PluginRegistryDocument = {
                 schema_version: 1,
@@ -741,8 +754,10 @@ function isNoopInstall(
     paths: PluginStorePaths,
     existing: PluginRecord | undefined,
     digest: string,
+    catalog: string | undefined,
 ): boolean {
     if (existing === undefined || existing.digest !== digest) return false;
+    if (existing.source.catalog !== catalog) return false;
     const path = pluginDirectoryIn(paths.vera_home, existing.name);
     if (!directoryExists(path)) return false;
     try {
@@ -796,6 +811,7 @@ function buildRecord(
     sourcePath: string,
     snapshot: DirectorySnapshot,
     enabled: boolean,
+    catalog: string | undefined,
 ): PluginRecord {
     const roots = (values: readonly string[]): readonly string[] =>
         [...new Set(values.map((value) => relative(pkg.directory, value).split(sep).join("/")))];
@@ -803,7 +819,11 @@ function buildRecord(
         name,
         ...(pkg.version === undefined ? {} : { version: pkg.version }),
         ...(pkg.description === undefined ? {} : { description: pkg.description }),
-        source: { kind: "local", path: sourcePath },
+        source: {
+            kind: "local",
+            path: sourcePath,
+            ...(catalog === undefined ? {} : { catalog }),
+        },
         digest: snapshot.digest,
         entries: snapshot.entries,
         total_bytes: snapshot.total_bytes,

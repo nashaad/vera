@@ -6,6 +6,8 @@ import {
     setPluginEnabled,
 } from "../../../../src/plugins/manager.ts";
 import { needsDesktopRestart, needsHostRestart, summarizePluginComponents } from "../../../../src/plugins/components.ts";
+import { previewMcpServer } from "./mcp-preview.ts";
+import { pluginRecordState } from "./state-record.ts";
 import type { PluginInstallPreviewDto, PluginInstallTask, PluginInstallTaskReply } from "./task-protocol.ts";
 
 function previewDto(preview: ReturnType<typeof installPlugin>["preview"]): PluginInstallPreviewDto {
@@ -19,7 +21,7 @@ function previewDto(preview: ReturnType<typeof installPlugin>["preview"]): Plugi
         skills: summary.skills,
         agents: summary.agents,
         mcp: {
-            servers: preview.mcp.servers.map(({ name, transport, config }) => ({ name, transport, auth: config.auth === "oauth" ? "oauth" : null })),
+            servers: preview.mcp.servers.map(previewMcpServer),
             skipped: preview.mcp.skipped.map(({ name, reason }) => ({ name, reason })),
             notes: preview.mcp.notes,
         },
@@ -38,7 +40,7 @@ export function runPluginInstallTask(task: PluginInstallTask): PluginInstallTask
         if (task.kind === "preview" || task.kind === "install") {
             const result = task.kind === "preview"
                 ? installPlugin(task.source, { dry_run: true })
-                : installPlugin(task.source);
+                : installPlugin(task.source, task.catalog === undefined ? {} : { catalog: task.catalog });
             const preview = previewDto(result.preview);
             return {
                 ok: true,
@@ -49,28 +51,14 @@ export function runPluginInstallTask(task: PluginInstallTask): PluginInstallTask
         if (task.kind === "state") {
             const entry = listPlugins().plugins.find((plugin) => plugin.record.name === task.name);
             if (entry === undefined) return { ok: true, state: null };
-            return {
-                ok: true,
-                state: {
-                    name: entry.record.name,
-                    ...(entry.record.version === undefined ? {} : { version: entry.record.version }),
-                    ...(entry.record.description === undefined ? {} : { description: entry.record.description }),
-                    enabled: entry.record.enabled,
-                },
-            };
+            return { ok: true, state: pluginRecordState(entry) };
         }
         if (task.kind === "enable") {
             const record = setPluginEnabled(task.name, task.enabled);
-            return {
-                ok: true,
-                action: {
-                    message: `${record.name} is ${record.enabled ? "on" : "off"}. Restart the host to apply it to running tools.`,
-                    enabled: record.enabled,
-                },
-            };
+            return { ok: true, action: { enabled: record.enabled } };
         }
         removePlugin(task.name);
-        return removedReply(task.name);
+        return removedReply();
     } catch (error) {
         return failedReply(error);
     }
@@ -81,15 +69,14 @@ export async function runPluginTask(task: PluginInstallTask): Promise<PluginInst
     if (task.kind !== "remove") return runPluginInstallTask(task);
     try {
         const warning = await revocationWarning(removePlugin(task.name));
-        return removedReply(task.name, warning);
+        return removedReply(warning);
     } catch (error) {
         return failedReply(error);
     }
 }
 
-function removedReply(name: string, warning?: string): PluginInstallTaskReply {
-    const message = `Removed ${name}. Restart the host to unload its tools.`;
-    return { ok: true, action: { message: warning === undefined ? message : `${message} ${warning}` } };
+function removedReply(warning?: string): PluginInstallTaskReply {
+    return { ok: true, action: warning === undefined ? {} : { warning } };
 }
 
 function failedReply(error: unknown): PluginInstallTaskReply {

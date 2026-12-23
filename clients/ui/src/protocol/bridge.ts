@@ -497,6 +497,10 @@ export interface PluginRecordState {
     readonly version?: string;
     readonly description?: string;
     readonly enabled: boolean;
+    /** The installed copy's folder, for "Open folder". */
+    readonly installed_path?: string;
+    /** True only when the install was opened from the catalog id that matches this plugin's name. */
+    readonly from_catalog: boolean;
 }
 
 export type PluginStateResult =
@@ -504,7 +508,7 @@ export type PluginStateResult =
     | HostRequestFailure;
 
 export type PluginActionAnswer =
-    | { readonly ok: true; readonly message: string; readonly enabled?: boolean }
+    | { readonly ok: true; readonly enabled?: boolean; readonly warning?: string }
     | HostRequestFailure;
 
 export interface McpLoginState {
@@ -556,7 +560,7 @@ export interface DesktopBridge {
     start(): void;
     reconnect(): void;
     // Stops the host once its turns end, then starts a fresh one.
-    reconnectWhenIdle(options?: { readonly force?: boolean }): Promise<IdleReconnectResult>;
+    reconnectWhenIdle(): Promise<IdleReconnectResult>;
     answer(id: string, yes: boolean): void;
     send(text: string): void;
     // Opens the pane's watch connection for a session, closing any earlier one in that pane.

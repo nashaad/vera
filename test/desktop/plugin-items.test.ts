@@ -35,7 +35,7 @@ test("plugin install preview names the restarts each part needs", () => {
     };
     expect(pluginRestartNotes(preview)).toEqual([]);
     expect(pluginRestartNotes({ ...preview, needs_host_restart: true })).toEqual([
-        "Restart the resident host to apply extension code and MCP servers.",
+        "Vera reconnects when its running turns end.",
     ]);
     expect(pluginRestartNotes({ ...preview, needs_desktop_restart: true })).toEqual([
         "Reload desktop extensions or restart the app to load its desktop extension.",
