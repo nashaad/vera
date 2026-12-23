@@ -64,7 +64,7 @@ if (isolated) {
         applyTerminalTitle() {}, clearSidebarEntryNodes() {}, closeSidebarPane() {}, refreshTerminalTitle() {},
         isSearchLanding: () => false, clearSearchLanding() {}, readStandingNudgeRules: () => [],
     }));
-    mock.module("../../clients/tui/main/notices.ts", () => ({ interruptClearsDraft() {}, disarmQuit() {} }));
+    mock.module("../../clients/tui/main/notices.ts", () => ({ interruptClearsDraft() {}, disarmQuit() {}, showStatusNotice() {} }));
     mock.module("../../clients/tui/main/quit-confirm.ts", () => ({ quitConfirmIsOpen: () => false }));
     if (process.env.VERA_TUI_COMPOSER_REAL_SUBMIT !== "1") {
         mock.module("../../clients/tui/main/submit-prompt.ts", () => ({
@@ -82,6 +82,7 @@ if (isolated) {
         mock.module("../../clients/tui/main/onboarding-wizard-ops.ts", () => ({ openOnboardingWizard() {} }));
         mock.module("../../clients/tui/main/diagnostics-ops.ts", () => ({ abortProviderHealthCheck() {}, diagnosticsSnapshot() {}, renderDiagnostics() {}, writeFailureReportFile() {} }));
         mock.module("../../clients/tui/main/late-subagent-notices.ts", () => ({ resumeLateSubagentFollow() {} }));
+        mock.module("../../clients/tui/main/manual-reconnect.ts", () => ({ runManualReconnect() {} }));
     }
 }
 

@@ -56,6 +56,12 @@ configuration or whether it is on. The folder check does not detect in-place
 edits. Extension data stays under the extension's ID, which may differ from the
 plugin's install name.
 
+Installing a plugin is not enough for its host extension or MCP servers to run:
+the host reads them at startup. On the desktop, signing in from the plugin page
+folds both steps into one reconnect. Vera asks the host to stop once its running
+turns end and starts it again, so the plugin and its tools arrive together.
+From the TUI, `/mcp-login` reconnects the host once the sign-in finishes.
+
 To configure a plugin's host extension, add an `extensions` entry in
 `config.json` whose `path` resolves to the extension directory inside the
 installed plugin. The entry supplies `config`; the plugin's on or off state
@@ -80,13 +86,25 @@ names the skipped extension and its plugin.
 
 A plugin can declare a stdio server with `command`, `args`, `env`, and `cwd`,
 or an HTTP server with `url` and `headers`; plain `http` is allowed only to
-`localhost`, `::1`, or an address in `127.0.0.0/8`. `sse` servers, OAuth
-fields (`auth`, `oauth`, `clientId`), servers that try to override
-`PLUGIN_ROOT` or `PLUGIN_DATA`, servers named `__proto__`, `constructor`, or
-`prototype`, and servers with `{env:` anywhere in their configuration are
-skipped, and `vera plugin show` gives the reason. Vera never passes a
-`{env:` reference to the host's environment expansion. Unknown server fields
-are reported and ignored.
+`localhost`, `::1`, or an address in `127.0.0.0/8`. An HTTP server can ask for
+an OAuth sign-in with `auth: "oauth"` and, optionally, `clientId`,
+`authorizationEndpoint`, `userScope`, and `redirectUri`. The browser login runs
+from the plugin page or `/mcp-login`, and the token stays under
+`machine/extension-data/vera.mcp/`. OAuth on a stdio server is refused. `sse`
+servers, servers that try to override `PLUGIN_ROOT` or `PLUGIN_DATA`, servers
+named `__proto__`, `constructor`, or `prototype`, and servers with `{env:`
+anywhere in their configuration are skipped, and `vera plugin show` gives the
+reason. Vera never passes a `{env:` reference to the host's environment
+expansion. Unknown server fields are reported and ignored.
+
+`readOnly: true` on a server keeps only the tools it marks read-only, so
+mutating tools never reach the model and the tool list stays smaller. A server
+that marks nothing read-only exposes no tools under this setting. Without it
+every tool is offered. Reads answer to `mcp.<server>` and tools the server does
+not mark read-only answer to `mcp.<server>.write`, so approval treats a post
+differently from a read. Permission rules cannot name these operations yet.
+`revokeUrl` names an endpoint that **Sign out** calls to revoke the token at the
+server; without it, Sign out only deletes the local copy.
 
 `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` expand in `command`, `args`, `env`, and
 `cwd`. A command or `cwd` that names a path must stay inside the plugin folder
@@ -105,6 +123,14 @@ suffix the later one with `_2`. When two servers bridge tools to the same
 name, the later tool is skipped and the host logs it. A later prompt whose
 bridged command name is already taken is skipped and logged.
 
+An OAuth token is stored with mode 0600 (on Windows, a best-effort ACL grants
+only the current user), with a `.bak` copy used if the file becomes corrupt. It
+is renewed at startup when it is close to expiring, and renewed again if the
+server answers 401, so a host left running keeps its tools. **Sign out** on the
+plugin page deletes the token and reconnects the host. Removing a plugin
+deletes the tokens it owned, unless another plugin or the home `vera.mcp`
+config still defines a server of the same name.
+
 ## Install
 
 ```text
@@ -112,9 +138,15 @@ vera plugin install <path>
 vera plugin install <path> --dry-run
 ```
 
-The desktop Plugins page also installs a plugin from a folder; see
-[Customize](customize.md#the-desktop-page). In the TUI, use
-`/plugins install <path>`. The preview lists the skills,
+The desktop Plugins page installs the plugins this build carries: Slack and
+DeepWiki. Their packages ship beside the app, so no checkout is needed. Slack's
+host extension adds `slack_bot_post_message`, which posts as Vera's Slack bot
+after the bot tokens are saved under the plugin page's **Vera bot** section (the
+normal write approval applies). DeepWiki needs no sign-in and no client ID: its
+hosted MCP server carries the documentation tools directly. The page can also
+install a plugin from a folder; see
+[Customize](customize.md#the-desktop-page).
+In the TUI, use `/plugins install <path>`. The preview lists the skills,
 agents, MCP servers with their transport, extension capabilities, ignored
 parts, and each skipped MCP server with its reason. With
 `--dry-run`, Vera prints the preview and stops.
@@ -177,8 +209,10 @@ vera plugin remove <name>
 vera plugin remove <name> --purge
 ```
 
-Remove deletes the installed package and its record. For a plugin installed
-from a local folder, the source folder is not touched. Plugin data in
+Remove deletes the installed package and its record. It also deletes the MCP
+sign-ins the plugin owned, unless another plugin or the home `vera.mcp` config
+still defines a server with the same name. For a plugin installed from a local
+folder, the source folder is not touched. Plugin data in
 `plugins/.data/<name>/` is kept so a reinstall finds it; `--purge` deletes that
 data too. In the TUI, use `/plugins remove <name>`.
 
@@ -236,3 +270,5 @@ The TUI command `/plugin` remains an alias for `/plugins`.
 - `plugins/<name>/` holds the installed copy.
 - `plugins/.data/<name>/` holds the plugin's data.
 - `machine/plugins.json` records the installed plugins and their state.
+- `machine/extension-data/vera.mcp/tokens.json` holds MCP OAuth tokens.
+- `machine/extension-data/slack-bot/tokens.json` holds Vera's Slack bot tokens.

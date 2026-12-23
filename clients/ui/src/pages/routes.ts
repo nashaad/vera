@@ -45,6 +45,12 @@ export interface ExtensionRoute {
     readonly tab?: string;
 }
 
+// A plugin's catalog page, such as the Slack detail page.
+export interface PluginRoute {
+    readonly kind: "plugin";
+    readonly id: string;
+}
+
 export interface TaskScope {
     readonly project: number;
     readonly projectName: string;
@@ -85,7 +91,7 @@ export function isArcListRoute(route: Route): route is ArcListRoute {
     return route.kind === "arcHome" || route.kind === "arcTasks" || route.kind === "arcProjects" || route.kind === "arcTodos";
 }
 
-export type Route = HomeRoute | PageRoute | SessionRoute | WorkspaceRoute | ExtensionRoute | ArcTaskRoute | ArcHomeRoute | ArcTasksRoute | ArcProjectsRoute;
+export type Route = HomeRoute | PageRoute | SessionRoute | WorkspaceRoute | ExtensionRoute | PluginRoute | ArcTaskRoute | ArcHomeRoute | ArcTasksRoute | ArcProjectsRoute;
 
 export interface RouterState {
     readonly history: readonly Route[];
@@ -169,6 +175,7 @@ export function sameRoute(left: Route, right: Route): boolean {
     if (left.kind === "workspace") return right.kind === "workspace" && left.folder === right.folder;
     if (left.kind === "home") return right.kind === "home" && left.folder === right.folder;
     if (left.kind === "extension") return right.kind === "extension" && left.path === right.path;
+    if (left.kind === "plugin") return right.kind === "plugin" && left.id === right.id;
     return left.kind === right.kind;
 }
 
@@ -227,5 +234,6 @@ export function routeTitle(route: Route, liveSession?: { readonly agentId: strin
     if (route.kind === "workspace") return folderName(route.folder);
     if (route.kind === "extension") return route.title;
     if (route.kind === "arcTasks" && route.queue === true) return "Queue";
+    if (route.kind === "plugin") return route.id === "slack" ? "Slack" : "Plugin";
     return PAGE_TITLES[route.kind];
 }
