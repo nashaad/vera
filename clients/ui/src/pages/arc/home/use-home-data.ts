@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo } from "react";
 
 import type { HostSavedHealth } from "../../../../../../packages/arc/src/health/report-types.ts";
+import { readRecordedDependencies, type RecordedDependencies } from "../../../../../../packages/arc/src/health/recorded.ts";
 import type { TaskGroupCount, TaskListOptions } from "../../../../../../packages/arc/src/types.ts";
 import type { DesktopBridge } from "../../../protocol/bridge.ts";
 import { createArcSourceRequest } from "../arc-source-operations.ts";
@@ -14,6 +15,13 @@ export interface HomeSnapshot {
     readonly highPriority: HighPriorityCounts;
     // The newest event the store has, so the page can tell when the report is older than the tasks.
     readonly eventSequence: number;
+    // Null when the page did not ask for them.
+    readonly dependencies: RecordedDependencies | null;
+}
+
+export interface HomeDataOptions {
+    // Reads every open task, once for each change in Arc.
+    readonly readDependencies: boolean;
 }
 
 export interface HomeData {
@@ -47,6 +55,7 @@ export function highPriorityTotal(groups: readonly TaskGroupCount[]): number {
 function sameSnapshot(left: HomeSnapshot, right: HomeSnapshot): boolean {
     return JSON.stringify(left.saved) === JSON.stringify(right.saved)
         && left.eventSequence === right.eventSequence
+        && left.dependencies === right.dependencies
         && JSON.stringify(left.highPriority) === JSON.stringify(right.highPriority)
         && JSON.stringify([...left.priorityCounts]) === JSON.stringify([...right.priorityCounts]);
 }
@@ -57,8 +66,23 @@ export function sameHomePage(left: ArcPage<HomeSnapshot>, right: ArcPage<HomeSna
         && left.nextCursor === right.nextCursor;
 }
 
+type DependencyReader = (eventSequence: number, signal: AbortSignal) => Promise<RecordedDependencies>;
+
+// Keeps the last answer and reads the tasks again only after Arc has recorded a new event.
+function createDependencyReader(request: ArcRequest): DependencyReader {
+    let last: { readonly eventSequence: number; readonly found: RecordedDependencies } | null = null;
+    return async (eventSequence, signal) => {
+        if (last?.eventSequence === eventSequence) return last.found;
+        const found = await readRecordedDependencies({
+            listTaskDetails: (options) => request("list_task_details", { options }, { signal }),
+        });
+        last = { eventSequence, found };
+        return found;
+    };
+}
+
 // Counts come from the host in one read. The source's own priority count pages through every open task.
-async function readHome(request: ArcRequest, signal: AbortSignal): Promise<ArcPage<HomeSnapshot>> {
+async function readHome(request: ArcRequest, readDependencies: DependencyReader | null, signal: AbortSignal): Promise<ArcPage<HomeSnapshot>> {
     const saved: HostSavedHealth = await request("get_health", {}, { signal });
     const tail = await request("get_event_tail", {}, { signal });
     const counts = await request("count_tasks", { options: { openOnly: true }, groupBy: "priority" }, { signal });
@@ -68,6 +92,7 @@ async function readHome(request: ArcRequest, signal: AbortSignal): Promise<ArcPa
         priorityCounts: priorityCountsOf(counts.groups),
         highPriority,
         eventSequence: tail.sequence,
+        dependencies: readDependencies === null ? null : await readDependencies(tail.sequence, signal),
     };
     return { items: [snapshot], nextCursor: null };
 }
@@ -86,18 +111,19 @@ async function readHighPriorityCounts(request: ArcRequest, open: number, signal:
 }
 
 // Polls while the page and window are visible, as the task lists do. A failed read keeps the last snapshot.
-export function useHomeData(bridge: Pick<DesktopBridge, "arc">, visibility: ArcPageVisibility): HomeData {
+export function useHomeData(bridge: Pick<DesktopBridge, "arc">, visibility: ArcPageVisibility, { readDependencies }: HomeDataOptions): HomeData {
     const controller = useMemo(() => {
         const request = createArcSourceRequest(bridge);
+        const dependencies = readDependencies ? createDependencyReader(request) : null;
         return new ArcPageController<HomeSnapshot, null>({
             query: null,
             limit: 1,
             visibility,
             samePage: sameHomePage,
             sameError: sameArcError,
-            fetch: ({ signal }) => readHome(request, signal),
+            fetch: ({ signal }) => readHome(request, dependencies, signal),
         });
-    }, [bridge, visibility]);
+    }, [bridge, visibility, readDependencies]);
     const state = useArcList(controller, true);
     const refresh = useCallback(() => controller.refreshNow(), [controller]);
     useEffect(() => {

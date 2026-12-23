@@ -12,24 +12,29 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // Runs in the calling process. It pages through the host's read operation and never asks the host to analyse.
 export async function gatherHealthInput(source: HealthTaskSource, now: Date): Promise<HealthInput> {
     const windowStart = new Date(now.getTime() - FINISHED_WINDOW_DAYS * DAY_MS).toISOString();
-    const open = await readAllPages(source, { state: "open" });
-    const finished = await readAllPages(source, { state: "finished", since: windowStart });
+    const open = await readAllPages(source, { state: "open" }, toHealthTask);
+    const finished = await readAllPages(source, { state: "finished", since: windowStart }, toHealthFinished);
     // A task that finished between the two reads is in both. It stays open in this report.
-    const openIds = new Set(open.map(task => task.shortId));
+    const openIds = new Set(open.map(task => task.id));
     return {
         now: now.toISOString(),
-        tasks: open.map(toHealthTask),
-        finished: finished.filter(task => !openIds.has(task.shortId)).map(toHealthFinished),
+        tasks: open,
+        finished: finished.filter(task => !openIds.has(task.id)),
     };
 }
 
-async function readAllPages(source: HealthTaskSource, options: Omit<TaskDetailListOptions, "limit" | "cursor">): Promise<ArcTaskDetail[]> {
-    const rows: ArcTaskDetail[] = [];
+// Converts each page as it arrives, so a caller that drops the bodies never holds more than one page of them.
+export async function readAllPages<Row>(
+    source: HealthTaskSource,
+    options: Omit<TaskDetailListOptions, "limit" | "cursor">,
+    convert: (task: ArcTaskDetail) => Row,
+): Promise<Row[]> {
+    const rows: Row[] = [];
     const seenCursors = new Set<string>();
     let cursor: string | null = null;
     for (;;) {
         const page = await source.listTaskDetails({ ...options, limit: PAGE_LIMIT, cursor });
-        rows.push(...page.items);
+        rows.push(...page.items.map(convert));
         if (page.nextCursor === null) return rows;
         if (seenCursors.has(page.nextCursor)) throw new Error("Arc repeated a task page cursor");
         seenCursors.add(page.nextCursor);
@@ -37,7 +42,7 @@ async function readAllPages(source: HealthTaskSource, options: Omit<TaskDetailLi
     }
 }
 
-function toHealthTask(task: ArcTaskDetail): HealthTask {
+export function toHealthTask(task: ArcTaskDetail): HealthTask {
     return {
         id: task.shortId,
         title: task.title,

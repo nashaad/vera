@@ -1,8 +1,8 @@
-import type { HealthOutside } from "../../../../../../packages/arc/src/health/types.ts";
 import type { HealthRelated, NamedTask, ReportedLink } from "../../../../../../packages/arc/src/health/report-types.ts";
 import { dependencyCount } from "./section-counts.ts";
 import type { HomeSectionProps } from "./section-props.ts";
 import { LargestChains } from "./LargestChains.tsx";
+import { OutsideGroup } from "./OutsideGroup.tsx";
 import { ShortList } from "./ShortList.tsx";
 import { TaskIdLinks } from "./TaskIdLinks.tsx";
 
@@ -15,7 +15,7 @@ export function DependenciesSection({ report, tasks, openTask }: HomeSectionProp
         <div className="arc-home-content">
             <LargestChains key={report.assessedAt} chains={report.chains} tasks={tasks} openTask={openTask} />
             <PossibleGroup links={report.possibleLinks} {...shared} />
-            <OutsideGroup outside={report.outside} openTask={openTask} />
+            <OutsideGroup heading="Waiting on work outside this report" outside={report.outside} openTask={openTask} />
             <RelatedGroup related={report.related} {...shared} />
         </div>
     );
@@ -50,31 +50,6 @@ function possibleLinkSentence(link: ReportedLink, tasks: ReadonlyMap<string, Nam
     const task = namedTask(link.task, tasks);
     const waitsOn = namedTask(link.waitsOn, tasks);
     return link.verdict === "waits" ? `${task} may wait on ${waitsOn}.` : `${task} and ${waitsOn} may be linked.`;
-}
-
-function OutsideGroup({ outside, openTask }: { outside: readonly HealthOutside[]; openTask: (id: string) => void }) {
-    if (outside.length === 0) return null;
-    return (
-        <>
-            <h3 className="arc-home-group">Waiting on work outside this report</h3>
-            <ShortList items={outside} keyOf={(link) => link.id} renderItem={(link) => <OutsideRow link={link} openTask={openTask} />} />
-        </>
-    );
-}
-
-function OutsideRow({ link, openTask }: { link: HealthOutside; openTask: (id: string) => void }) {
-    const verb = link.waiting.length === 1 ? "waits" : "wait";
-    return (
-        <div className="arc-home-row">
-            <div className="arc-home-row-text">
-                <p className="arc-home-title">
-                    <TaskIdLinks ids={link.waiting} openTask={openTask} />
-                    {` ${verb} on ${link.id}`}
-                </p>
-                <p className="arc-home-desc">A todo or a task in another place.</p>
-            </div>
-        </div>
-    );
 }
 
 function RelatedGroup({ related, ...shared }: Props & { readonly related: readonly HealthRelated[] }) {

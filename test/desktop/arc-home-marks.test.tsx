@@ -166,7 +166,7 @@ async function setup(fakeOverrides: Partial<Fake> = {}, untriaged = 0): Promise<
         await act(async () => {
             root.render(<ViewEnvContext.Provider value={null}>
                 <ArcSourcesProvider sources={{ arc: source, todos: source, savedFilters: source }}>
-                    <ArcShellPage key={generation} route={{ kind: "arcHome" }} onOpenTask={() => {}} />
+                    <ArcShellPage key={generation} route={{ kind: "arcHome" }} homeAssessment onOpenTask={() => {}} />
                 </ArcSourcesProvider>
             </ViewEnvContext.Provider>);
         });

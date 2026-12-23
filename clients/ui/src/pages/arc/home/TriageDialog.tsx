@@ -74,7 +74,7 @@ export function TriageDialog({ unrated, total, proposals, disabled, cancel, appl
         <div className="arc-home-dialog-body">
             <p className="arc-home-desc">Only checked tasks will change. P1 and P2 need separate approval.</p>
             {rows.length === 0 ? <p className="arc-home-muted">No unrated tasks.</p> : <ul className="arc-home-triage-list">
-                {rows.map((row) => <TriageItem key={row.taskId} row={row} disabled={disabled}
+                {rows.map((row, index) => <TriageItem key={row.taskId} row={row} disabled={disabled} startsFocused={index === 0 && ratings.length === 0}
                     onCheck={(checked) => change(row.taskId, { checked })}
                     onPriority={(priority) => change(row.taskId, { priority, checked: true })} />)}
             </ul>}
@@ -83,9 +83,11 @@ export function TriageDialog({ unrated, total, proposals, disabled, cancel, appl
     </OverlaySheet>;
 }
 
-function TriageItem({ row, disabled, onCheck, onPriority }: {
+function TriageItem({ row, disabled, startsFocused, onCheck, onPriority }: {
     readonly row: TriageRow;
     readonly disabled: boolean;
+    // Apply takes the focus when the dialog opens, unless nothing is chosen and it is disabled.
+    readonly startsFocused: boolean;
     onCheck(checked: boolean): void;
     onPriority(priority: Priority): void;
 }) {
@@ -97,7 +99,7 @@ function TriageItem({ row, disabled, onCheck, onPriority }: {
                     onChange={(event) => onCheck(event.target.checked)} />
                 <span>{title}</span>
             </label>
-            <select aria-label={`Priority for ${taskId}`} disabled={disabled} value={pick.priority ?? ""}
+            <select aria-label={`Priority for ${taskId}`} autoFocus={startsFocused} disabled={disabled} value={pick.priority ?? ""}
                 onChange={(event) => onPriority(Number(event.target.value) as Priority)}>
                 {pick.priority === null ? <option value="">Choose</option> : null}
                 {PRIORITIES.map((priority) => <option key={priority} value={priority}>{`P${priority}`}</option>)}

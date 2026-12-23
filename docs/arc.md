@@ -95,59 +95,29 @@ Saved searches are listed under Arc in the sidebar, and the arrow beside Arc hid
 
 ### Home
 
-The health card shows the last saved report: its age and one sentence. "Assessment out of date"
-means that Arc has recorded changes since it was made. Inside the card, the priority bar shows the
-open tasks by priority, P1 to P5 and Not rated. Each part opens the task list with that priority,
-and Not rated lists the open tasks without a priority. Beside the bar's legend is Triage with the
-count of untriaged tasks, or "All triaged". The card shows a line only when
-something was left out of the assessment, for example "10 open tasks left out." Assess runs a new
-assessment with the default model, in a separate process that starts for the request and stops
-with its answer. Cancel stops it, and the last report stays. Without a default model the button is
-off. Configure, beside Assess, chooses up to 20 notes that an assessment reads, in the order
-chosen, with a search and a preview. Notes are only read, and saving the selection does not start
-an assessment. The dialog's introduction gives the last assessment: how many open tasks and which
-notes it read, and with which model, for example "Last assessment: read 34 open tasks and 2 notes
-(Launch plan, Pricing), with gpt-5.6-luna.", followed by what was left out, if anything.
+The card at the top, Open tasks, has a priority bar with the open tasks by priority, P1 to P5 and
+Not rated. Each part opens the task list with that priority, and Not rated lists the open tasks
+without a priority. Beside the bar's legend is Triage with the count of untriaged tasks, or "All
+triaged".
 
-Before the first assessment, Home lists only Priorities. After it, the sections below the card are
-Things to do, Dependencies, Suggested next and Priorities. A section opens and closes from its
+Below the card are two sections, Dependencies and Priorities. A section opens and closes from its
 title and moves by its grip, with the pointer or the up and down arrow keys. The order and the open
 sections are remembered on this machine. Reset order appears when the order has changed.
 
-- Things to do lists one card for each finding in the report, in report order. A card shows its
-  title, its reasons and the tasks it names, with "and N more tasks" when it names many. "Inferred,
-  not recorded in Arc" marks a finding that rests on the assessment's reading of the tasks. A chain
-  card shows the first tasks of the chain in work order, and "+N more" for the rest. "Open task"
-  opens the task the finding leads with. "Draft a task" appears on a card that names no task and
-  opens New task with the title filled in. "Later" opens the dialog Hide until later, where the card
-  stays hidden until tomorrow, for a week, for 30 days, until a chosen day, or until it is restored.
-  "Hide" confirms. A card for a set-aside task shows "Restore" instead. The first six cards show,
-  and "Show N more" adds the rest, 20 at a time.
-- A card whose task is finished becomes a row with a tick and the task's title. The section head
-  shows the number of things to do, and once a task is finished it reads "N of M done". A new
-  assessment replaces the list, and the count starts again from its findings.
-- Dependencies lists the largest chains first, from the dependencies recorded in Arc. A chain's
-  size is every open task waiting behind its first task. Each chain expands to its steps, and
-  "Show N more" lists the rest of a long list.
-  It also lists possible dependencies that the report suggests, with "Review link", which opens
-  the task that may be waiting. Home never adds a link from here.
-- Suggested next shows one suggestion at a time, and Suggest next goes to the following one. Not now
-  opens the dialog Hide until later. Draft a task opens New task with the title filled in, for a
-  suggestion that is not a task yet. Home has no queue button; a task is added to the queue from its
-  own page.
+- Dependencies comes from the dependencies recorded in Arc and changes as they do. It lists the
+  largest chains first. A chain's size is every open task waiting behind its first task, and a chain
+  needs at least two. Each chain expands to its steps, and "Show N more" lists the rest of a long
+  list. "Waiting on other work" lists the open tasks that wait on a todo or on a task in another
+  place.
 - Priorities lists P1 to P5 with a count each, and each opens the task list with that priority.
   "N untriaged" opens the Triage dialog.
 
-Triage lists the open tasks without a priority: every task the report proposes one for, then the
-newest 100 others. Proposed P3 to P5 tasks start checked. Change a priority or a check, then Apply
-selected. P1 and P2 need a second confirmation. A task whose priority changed in the meantime is
-left alone. Triage changes only priorities, and also works before the first assessment.
+Triage lists the open tasks without a priority: every task the last saved health report proposes one
+for, then the newest 100 others. Choose a priority for a task, then Apply selected. P1 and P2 need a
+second confirmation. A task whose priority changed in the meantime is left alone. Triage changes
+only priorities.
 
-A line at the bottom of Home, such as "2 hidden", counts the cards and suggestions hidden from Home.
-It shows only while something is hidden. Select it to open the list in place: each row shows the
-title, a card's reason, when it returns and a Restore button. An item comes back when its time passes.
-A hidden task that holds up open work gets a card in Things to do, so the work waiting on it stays
-visible. Hiding changes only Home: the queue, priorities, links and the other tabs stay as they are.
+A health assessment runs from the terminal: see [Health command](#health-command).
 
 The switch "Open tasks in right pane" shows when the Arc page is in the center. It starts on,
 remembered on this machine and shared by every open Arc tab. When it is on, a task selected on any Arc

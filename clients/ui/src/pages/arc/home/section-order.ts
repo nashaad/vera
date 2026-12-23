@@ -23,6 +23,8 @@ export function moveSection(
     return [...rest.slice(0, at), section, ...rest.slice(at)];
 }
 
-export function isDefaultOrder(order: readonly ArcHomeSection[]): boolean {
-    return order.length === ARC_HOME_SECTIONS.length && order.every((section, index) => section === DEFAULT_ARC_HOME_SETTINGS.order[index]);
+// Compares only the sections on the page, so moving past a hidden one does not count as a change.
+export function isDefaultOrder(order: readonly ArcHomeSection[], visible: readonly ArcHomeSection[] = ARC_HOME_SECTIONS): boolean {
+    const shown = (sections: readonly ArcHomeSection[]) => sections.filter((section) => visible.includes(section)).join();
+    return shown(order) === shown(DEFAULT_ARC_HOME_SETTINGS.order);
 }
