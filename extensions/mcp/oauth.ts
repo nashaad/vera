@@ -499,8 +499,8 @@ function assertOverrideOrigin(
 }
 
 // A revoke URL the server did not name could send the token somewhere else.
-// Slack's revoke endpoint lives on slack.com while its MCP server is on
-// mcp.slack.com, so the authorization server's origin counts too.
+// A provider may serve revocation from its authorization server rather than
+// the MCP server, so that origin counts too.
 function assertSameOrigin(
     revokeUrl: string,
     allowed: readonly string[],

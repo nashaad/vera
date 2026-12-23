@@ -1,0 +1,42 @@
+{
+  "id": "gull",
+  "name": "Gull",
+  "publisher": "Vera",
+  "tagline": "Read and post harbor notes",
+  "description": "Gull connects Vera to a set of harbor notes.",
+  "category": "Productivity",
+  "version": "0.1.0",
+  "capabilities": [
+    "Read",
+    "Write"
+  ],
+  "app": {
+    "name": "Gull",
+    "description": "The Gull MCP server, reached with your sign-in."
+  },
+  "mcp": [
+    {
+      "name": "gull",
+      "transport": "Streamable HTTP",
+      "signIn": true
+    }
+  ],
+  "skills": [
+    {
+      "name": "gull-tide-report",
+      "description": "Summarise the latest harbor notes."
+    }
+  ],
+  "prompts": [
+    {
+      "text": "What changed in the harbor notes today?",
+      "accent": "harbor notes"
+    }
+  ],
+  "links": {
+    "website": "https://gull.example.test",
+    "privacy": "https://gull.example.test/privacy",
+    "terms": "https://gull.example.test/terms"
+  },
+  "notice": "Vera can read and post notes when you ask."
+}

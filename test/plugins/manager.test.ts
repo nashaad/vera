@@ -737,7 +737,7 @@ test("removing a plugin drops its MCP tokens unless another plugin keeps the nam
         writeFileSync(join(first, "mcp.json"), JSON.stringify({
             $schema: AGENT_MCP_SCHEMA,
             mcpServers: {
-                slack: { type: "stdio", command: ["bun", "slack.ts"] },
+                gull: { type: "stdio", command: ["bun", "gull.ts"] },
                 shared: { type: "stdio", command: ["bun", "shared.ts"] },
             },
         }));
@@ -760,13 +760,13 @@ test("removing a plugin drops its MCP tokens unless another plugin keeps the nam
             clientId: "client",
             resource: "https://example.test/mcp",
         };
-        store.write("slack", token);
+        store.write("gull", token);
         store.write("shared", token);
         store.write("elsewhere", token);
 
         removePlugin("plugin-first", { home });
 
-        expect(store.read("slack")).toBeUndefined();
+        expect(store.read("gull")).toBeUndefined();
         expect(store.read("shared")).toBeDefined();
         expect(store.read("elsewhere")).toBeDefined();
     } finally {

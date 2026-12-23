@@ -15,22 +15,22 @@ function clock(start = 0) {
 test("a later preview keeps an open install sheet's token", () => {
     const time = clock();
     const sources = createInstallSources({ ttlMs: 60_000, now: time.now });
-    sources.add("sheet", { source: "/plugins/slack" });
-    sources.add("focus", { source: "/plugins/slack" });
-    expect(sources.take("sheet")).toEqual({ source: "/plugins/slack" });
+    sources.add("sheet", { source: "/plugins/gull" });
+    sources.add("focus", { source: "/plugins/gull" });
+    expect(sources.take("sheet")).toEqual({ source: "/plugins/gull" });
 });
 
 test("a token is taken once", () => {
     const sources = createInstallSources({ ttlMs: 60_000, now: clock().now });
-    sources.add("sheet", { source: "/plugins/slack" });
-    expect(sources.take("sheet")).toEqual({ source: "/plugins/slack" });
+    sources.add("sheet", { source: "/plugins/gull" });
+    expect(sources.take("sheet")).toEqual({ source: "/plugins/gull" });
     expect(sources.take("sheet")).toBeUndefined();
 });
 
 test("an expired token is refused and dropped", () => {
     const time = clock();
     const sources = createInstallSources({ ttlMs: 1_000, now: time.now });
-    sources.add("sheet", { source: "/plugins/slack" });
+    sources.add("sheet", { source: "/plugins/gull" });
     time.advance(1_000);
     expect(sources.take("sheet")).toBeUndefined();
 });
@@ -59,8 +59,8 @@ test("the map holds at most the limit and removes the oldest first", () => {
 
 test("a held catalog id travels with its folder and is absent for a picked folder", () => {
     const sources = createInstallSources({ ttlMs: 60_000, now: clock().now });
-    sources.add("catalog", { source: "/plugins/slack", catalog: "slack" });
-    sources.add("picked", { source: "/Users/me/slack" });
-    expect(sources.take("catalog")).toEqual({ source: "/plugins/slack", catalog: "slack" });
-    expect(sources.take("picked")).toEqual({ source: "/Users/me/slack" });
+    sources.add("catalog", { source: "/plugins/gull", catalog: "gull" });
+    sources.add("picked", { source: "/Users/me/gull" });
+    expect(sources.take("catalog")).toEqual({ source: "/plugins/gull", catalog: "gull" });
+    expect(sources.take("picked")).toEqual({ source: "/Users/me/gull" });
 });

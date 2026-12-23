@@ -399,7 +399,7 @@ test("plugin MCP sse servers are skipped and OAuth fields map or are refused", (
                 url: "https://example.test/mcp",
                 auth: "oauth",
                 clientId: "abc",
-                authorizationEndpoint: "https://slack.com/oauth/v2/authorize",
+                authorizationEndpoint: "https://gull.example.test/oauth/authorize",
                 userScope: ["channels:read"],
                 redirectUri: "http://localhost:53682/callback",
             },
@@ -422,7 +422,7 @@ test("plugin MCP sse servers are skipped and OAuth fields map or are refused", (
         expect(mapping.servers[1]?.config).toMatchObject({
             auth: "oauth",
             clientId: "abc",
-            authorizationEndpoint: "https://slack.com/oauth/v2/authorize",
+            authorizationEndpoint: "https://gull.example.test/oauth/authorize",
             userScope: ["channels:read"],
             redirectUri: "http://localhost:53682/callback",
         });

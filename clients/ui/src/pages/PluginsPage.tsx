@@ -12,7 +12,7 @@ import { DiscoverThemes } from "../customize/DiscoverThemes.tsx";
 import { useDesktopExtensions } from "../customize/useDesktopExtensions.ts";
 import { useFolderCustomizations } from "../customize/useFolderCustomizations.ts";
 import { AddMenu } from "../plugins/AddMenu.tsx";
-import { catalogListing, PLUGIN_LISTINGS, type PluginListing } from "../plugins/catalog.ts";
+import { catalogListing, pluginListings, type PluginListing } from "../plugins/catalog.ts";
 import { usePluginsChanged } from "../plugins/changes.ts";
 import { DiscoverPlugins } from "../plugins/DiscoverPlugins.tsx";
 import { ExtensionPreview } from "../plugins/ExtensionPreview.tsx";
@@ -44,7 +44,6 @@ import { useRouter } from "./router.tsx";
 type PluginsMode = "yours" | "discover";
 
 const KIND_TABS: readonly CustomizeKind[] = ["plugins", "extensions", "skills"];
-const CATALOG_IDS: readonly string[] = PLUGIN_LISTINGS.map((listing) => listing.id);
 const NO_IDS: readonly string[] = [];
 
 interface Place {
@@ -118,11 +117,12 @@ export function PluginsPage({ visible = true }: { readonly visible?: boolean }) 
         );
     }, [reading, failures, extensions.list]);
     // Install records are read only for what is on screen: all of Discover, or the catalog names among the installed plugins.
+    const catalogIds = useMemo(() => pluginListings().map((listing) => listing.id), []);
     const installedCatalogIds = useMemo(
-        () => CATALOG_IDS.filter((id) => items.some((item) => item.kind === "plugins" && item.name === id)),
-        [items],
+        () => catalogIds.filter((id) => items.some((item) => item.kind === "plugins" && item.name === id)),
+        [catalogIds, items],
     );
-    const installStates = useInstallStates(bridge, !yours ? CATALOG_IDS : kind === "plugins" ? installedCatalogIds : NO_IDS);
+    const installStates = useInstallStates(bridge, !yours ? catalogIds : kind === "plugins" ? installedCatalogIds : NO_IDS);
     const readFilesAgain = useCallback(() => setReload((current) => current + 1), []);
     usePluginsChanged(readFilesAgain);
     const refreshPlugins = (): void => {

@@ -1,19 +1,24 @@
-import { expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 
+import gullListing from "../fixtures/gull-plugin/listing.json";
 import { useLayout } from "../../clients/ui/src/layout/useLayout.ts";
 import { currentToasts, dismissToast } from "../../clients/ui/src/overlays/toasts.ts";
 import { PluginDetailPage } from "../../clients/ui/src/pages/PluginDetailPage.tsx";
 import { PluginsPage } from "../../clients/ui/src/pages/PluginsPage.tsx";
-import { PLUGIN_LISTINGS } from "../../clients/ui/src/plugins/catalog.ts";
+import { setPluginListings, type PluginListing } from "../../clients/ui/src/plugins/catalog.ts";
 import { RouterProvider, useRouter } from "../../clients/ui/src/pages/router.tsx";
 import { PluginInstallPreview } from "../../clients/ui/src/plugins/PluginInstallPreview.tsx";
 import type { IdleReconnectResult, PluginRecordState, PluginStateResult } from "../../clients/ui/src/protocol/bridge.ts";
 import type { PluginInstallPreview as Preview } from "../../clients/ui/src/protocol/plugin-install.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { WorkbenchContext } from "../../clients/ui/src/workbench/context.tsx";
+
+const gull = gullListing as PluginListing;
+beforeEach(() => setPluginListings([gull]));
+afterEach(() => setPluginListings());
 
 const none = new Set<string>();
 const connection = { phase: "attached", sessionRows: [], ready: { home: "/home/person" } };
@@ -32,11 +37,11 @@ interface Fake {
 
 const record = (extra: Partial<PluginRecordState> = {}): PluginStateResult => ({
     ok: true,
-    record: { name: "slack", enabled: true, from_catalog: true, installed_path: "/plugins/slack", ...extra },
+    record: { name: "gull", enabled: true, from_catalog: true, installed_path: "/plugins/gull", ...extra },
 });
 
 const fake = (extra: Partial<Fake> = {}): Fake => ({
-    states: { slack: { ok: true, record: null } },
+    states: { gull: { ok: true, record: null } },
     installed: [],
     calls: [],
     reads: [],
@@ -168,31 +173,31 @@ const openPlugins = async (body: HTMLElement) => {
 };
 const openDetail = async (body: HTMLElement) => {
     await openDiscover(body);
-    await click(body.querySelector('[data-plugin-listing="slack"] .plugin-row-main'));
+    await click(body.querySelector('[data-plugin-listing="gull"] .plugin-row-main'));
 };
 const backToPlugins = async (body: HTMLElement) => click(body.querySelector("[data-plugin-breadcrumb]"));
 
-test("@core Discover lists Slack above themes, with an install action that opens nothing by itself", async () => {
+test("@core Discover lists Gull above themes, with an install action that opens nothing by itself", async () => {
     await render(<Shell />, fake(), async (body) => {
         await openDiscover(body);
-        const row = body.querySelector('[data-section="catalog"] [data-plugin-listing="slack"]');
-        expect(text(row)).toContain("Slack");
+        const row = body.querySelector('[data-section="catalog"] [data-plugin-listing="gull"]');
+        expect(text(row)).toContain("Gull");
         expect(row?.querySelector("[data-plugin-row-install]")?.hasAttribute("disabled")).toBe(false);
         await click(row?.querySelector(".plugin-row-main"));
-        expect(text(body.querySelector("h1"))).toBe("Slack");
+        expect(text(body.querySelector("h1"))).toBe("Gull");
         await backToPlugins(body);
         expect(button(body, "Discover")?.getAttribute("aria-pressed")).toBe("true");
     });
 });
 
 test("@core an installed catalog plugin says Installed and opens its page from Yours", async () => {
-    const host = fake({ states: { slack: record() }, installed: ["slack"] });
+    const host = fake({ states: { gull: record() }, installed: ["gull"] });
     await render(<Shell />, host, async (body) => {
         await openDiscover(body);
-        expect(text(body.querySelector('[data-plugin-listing="slack"]'))).toContain("Installed");
+        expect(text(body.querySelector('[data-plugin-listing="gull"]'))).toContain("Installed");
         expect(body.querySelector("[data-plugin-row-install]")).toBeNull();
         await openPlugins(body);
-        const row = body.querySelector('.plugin-row[data-name="slack"]');
+        const row = body.querySelector('.plugin-row[data-name="gull"]');
         expect(text(row)).toContain("Vera");
         await click(row?.querySelector(".plugin-row-main"));
         expect(body.querySelector("[data-plugin-breadcrumb]")).not.toBeNull();
@@ -202,20 +207,20 @@ test("@core an installed catalog plugin says Installed and opens its page from Y
 });
 
 test("@core a same-named or folder plugin opens the sheet, is not published by Vera and is called different", async () => {
-    const host = fake({ states: { slack: record({ from_catalog: false }) }, installed: ["slack", "gull-pack"] });
+    const host = fake({ states: { gull: record({ from_catalog: false }) }, installed: ["gull", "tern-pack"] });
     await render(<Shell />, host, async (body) => {
         await openPlugins(body);
-        for (const name of ["slack", "gull-pack"]) {
+        for (const name of ["gull", "tern-pack"]) {
             const row = body.querySelector(`.plugin-row[data-name="${name}"]`);
             expect(text(row?.querySelector(".plugin-row-meta") ?? null)).not.toContain("Vera");
         }
-        await click(body.querySelector('.plugin-row[data-name="slack"] .plugin-row-main'));
+        await click(body.querySelector('.plugin-row[data-name="gull"] .plugin-row-main'));
         expect(body.querySelector('[data-overlay="plugin-detail"]')).not.toBeNull();
         expect(body.querySelector("[data-plugin-breadcrumb]")).toBeNull();
     });
     await render(<Shell />, host, async (body) => {
         await openDetail(body);
-        expect(text(body.querySelector('[data-plugin-status="other"]'))).toContain("A different plugin named slack is installed.");
+        expect(text(body.querySelector('[data-plugin-status="other"]'))).toContain("A different plugin named gull is installed.");
         expect(body.querySelector("[data-plugin-sign-in]")).toBeNull();
         expect(body.querySelector("[data-plugin-detail-menu]")).toBeNull();
         expect(body.querySelector("[data-plugin-detail-install]")?.hasAttribute("disabled")).toBe(true);
@@ -223,53 +228,79 @@ test("@core a same-named or folder plugin opens the sheet, is not published by V
     });
 });
 
-test("@core Discover calls a same-named plugin different in a few words", async () => {
-    await render(<Shell />, fake({ states: { slack: record({ from_catalog: false }) } }), async (body) => {
+test("@core with nothing listed, Discover has no plugin section and reads no install record", async () => {
+    setPluginListings();
+    const host = fake({ states: { gull: record() }, installed: ["gull"] });
+    await render(<Shell />, host, async (body) => {
         await openDiscover(body);
-        expect(text(body.querySelector('[data-plugin-listing="slack"] .plugin-listing-status'))).toBe("Different plugin installed");
+        expect(body.querySelector('[data-section="catalog"]')).toBeNull();
+        expect([...body.querySelectorAll("h2")].map((heading) => heading.textContent)).not.toContain("Plugins");
+        await openPlugins(body);
+        expect(text(body.querySelector('.plugin-row[data-name="gull"] .plugin-row-meta'))).not.toContain("Vera");
+        await click(body.querySelector('.plugin-row[data-name="gull"] .plugin-row-main'));
+        const sheet = body.querySelector('[data-overlay="plugin-detail"]');
+        expect(sheet?.querySelector("[data-plugin-toggle]")).not.toBeNull();
+        expect(sheet?.querySelector("[data-plugin-remove]")).not.toBeNull();
+        expect(host.reads).toEqual([]);
+    });
+});
+
+test("@core with nothing listed, the Gull plugin route is not found", async () => {
+    setPluginListings();
+    const host = fake();
+    await render(<Shell><PluginDetailPage id="gull" /></Shell>, host, async (body) => {
+        expect(text(body.querySelector("h1"))).toBe("Plugin not found");
+        expect(host.reads).toEqual([]);
+    });
+});
+
+test("@core Discover calls a same-named plugin different in a few words", async () => {
+    await render(<Shell />, fake({ states: { gull: record({ from_catalog: false }) } }), async (body) => {
+        await openDiscover(body);
+        expect(text(body.querySelector('[data-plugin-listing="gull"] .plugin-listing-status'))).toBe("Different plugin installed");
     });
 });
 
 test("@core a change in one tab reaches the other tab and drops its old report", async () => {
-    const host = fake({ states: { slack: record() }, installed: ["slack"] });
-    const tabs = <Shell><PluginsPage /><PluginDetailPage id="slack" /></Shell>;
+    const host = fake({ states: { gull: record() }, installed: ["gull"] });
+    const tabs = <Shell><PluginsPage /><PluginDetailPage id="gull" /></Shell>;
     await render(tabs, host, async (body) => {
         const list = () => body.querySelector(".plugins-page")!;
         const detail = () => body.querySelector(".plugin-detail-page")!;
         await openPlugins(body);
-        await click(list().querySelector('.plugin-row[data-name="slack"] .plugin-row-more'));
+        await click(list().querySelector('.plugin-row[data-name="gull"] .plugin-row-more'));
         await click(button(body, "Turn off"));
-        expect(text(list().querySelector("[data-plugin-install-report]"))).toBe("Slack is off. Vera reconnected.");
+        expect(text(list().querySelector("[data-plugin-install-report]"))).toBe("Gull is off. Vera reconnected.");
 
         await click(detail().querySelector("[data-plugin-detail-menu]"));
         await click(button(body, "Remove"));
         await click(body.querySelector("[data-plugin-remove-confirm]"));
         expect(list().querySelector("[data-plugin-install-report]")).toBeNull();
-        expect(list().querySelector('.plugin-row[data-name="slack"]')).toBeNull();
+        expect(list().querySelector('.plugin-row[data-name="gull"]')).toBeNull();
         await openDiscover(body);
         expect(list().querySelector("[data-plugin-row-install]")).not.toBeNull();
-        expect(text(detail().querySelector('[role="status"]'))).toBe("Slack is removed. Vera reconnected.");
+        expect(text(detail().querySelector('[role="status"]'))).toBe("Gull is removed. Vera reconnected.");
     });
 });
 
 test("@core install records are read only for Discover or a listed catalog plugin", async () => {
-    const host = fake({ installed: ["gull-pack"] });
+    const host = fake({ installed: ["tern-pack"] });
     await render(<Shell />, host, async (body) => {
         expect(host.reads).toEqual([]);
         await openPlugins(body);
         expect(host.reads).toEqual([]);
         await openDiscover(body);
-        expect(host.reads).toEqual(["slack"]);
+        expect(host.reads).toEqual(["gull"]);
     });
 });
 
 test("@core a host that restarted but did not come up is not called still connected", async () => {
-    const host = fake({ states: { slack: record() } });
+    const host = fake({ states: { gull: record() } });
     host.reconnect = Promise.resolve({ ok: false, restarted: true, reason: "Vera did not start again in time." });
     await render(<Shell />, host, async (body) => {
         await removeFromDetail(body);
         expect(text(body.querySelector('.plugin-detail-page [role="status"]')))
-            .toBe("Slack is removed. Vera did not start again in time. Use Reconnect host (Ctrl+P).");
+            .toBe("Gull is removed. Vera did not start again in time. Use Reconnect host (Ctrl+P).");
         await backToPlugins(body);
     });
 });
@@ -298,9 +329,9 @@ test("@core extension failures are read again when the connection attaches", asy
 
 test("@core a reconnect that ends while the page's tab is hidden is also a toast", async () => {
     let finish!: (result: IdleReconnectResult) => void;
-    const host = fake({ states: { slack: record() } });
+    const host = fake({ states: { gull: record() } });
     host.reconnect = new Promise((resolve) => { finish = resolve; });
-    const stage = <Switch show={(hidden) => <Shell><PluginDetailPage id="slack" visible={!hidden} /></Shell>} />;
+    const stage = <Switch show={(hidden) => <Shell><PluginDetailPage id="gull" visible={!hidden} /></Shell>} />;
     await render(stage, host, async (body) => {
         await click(body.querySelector("[data-plugin-detail-menu]"));
         await click(button(body, "Remove"));
@@ -308,41 +339,41 @@ test("@core a reconnect that ends while the page's tab is hidden is also a toast
         await flip();
         await act(async () => { finish({ ok: true }); });
         await settle();
-        expect(currentToasts().map((toast) => toast.text)).toEqual(["Slack is removed. Vera reconnected."]);
-        expect(text(body.querySelector('.plugin-detail-page [role="status"]'))).toBe("Slack is removed. Vera reconnected.");
+        expect(currentToasts().map((toast) => toast.text)).toEqual(["Gull is removed. Vera reconnected."]);
+        expect(text(body.querySelector('.plugin-detail-page [role="status"]'))).toBe("Gull is removed. Vera reconnected.");
         for (const toast of currentToasts()) dismissToast(toast.id);
     });
 });
 
 test("@core an installed plugin's row menu turns it off and removes it after asking, waiting for running turns", async () => {
     let finish!: (result: IdleReconnectResult) => void;
-    const host = fake({ states: { slack: record() }, installed: ["slack"] });
+    const host = fake({ states: { gull: record() }, installed: ["gull"] });
     host.reconnect = new Promise((resolve) => { finish = resolve; });
     await render(<Shell />, host, async (body) => {
         const report = () => text(body.querySelector("[data-plugin-install-report]"));
-        const menu = async () => click(body.querySelector('.plugin-row[data-name="slack"] .plugin-row-more'));
+        const menu = async () => click(body.querySelector('.plugin-row[data-name="gull"] .plugin-row-more'));
         await openPlugins(body);
         await menu();
         await click(button(body, "Turn off"));
-        expect(host.calls).toEqual([["setPluginEnabled", "slack", false], ["reconnectWhenIdle"]]);
-        expect(report()).toBe("Slack is off. Vera reconnects when its running turns end.");
+        expect(host.calls).toEqual([["setPluginEnabled", "gull", false], ["reconnectWhenIdle"]]);
+        expect(report()).toBe("Gull is off. Vera reconnects when its running turns end.");
 
         host.calls.length = 0;
         await menu();
         await click(button(body, "Remove"));
         expect(host.calls).toEqual([]);
         await click(body.querySelector("[data-plugin-remove-confirm]"));
-        expect(host.calls).toEqual([["removePlugin", "slack"], ["reconnectWhenIdle"]]);
-        expect(report()).toBe("Slack is removed. Vera reconnects when its running turns end.");
+        expect(host.calls).toEqual([["removePlugin", "gull"], ["reconnectWhenIdle"]]);
+        expect(report()).toBe("Gull is removed. Vera reconnects when its running turns end.");
 
         await act(async () => { finish({ ok: true }); });
         await settle();
-        expect(report()).toBe("Slack is removed. Vera reconnected.");
+        expect(report()).toBe("Gull is removed. Vera reconnected.");
     });
 });
 
 test("@core a reconnect that fails says Vera is still connected, why, and how to reconnect", async () => {
-    const host = fake({ states: { slack: record() } });
+    const host = fake({ states: { gull: record() } });
     host.reconnect = Promise.resolve({ ok: false, restarted: false, reason: "the old host is still connected." });
     await render(<Shell />, host, async (body) => {
         await openDetail(body);
@@ -350,7 +381,7 @@ test("@core a reconnect that fails says Vera is still connected, why, and how to
         await click(button(body, "Remove"));
         await click(body.querySelector("[data-plugin-remove-confirm]"));
         expect(text(body.querySelector('.plugin-detail-page [role="status"]')))
-            .toBe("Slack is removed. Vera is still connected: the old host is still connected. Use Reconnect host (Ctrl+P).");
+            .toBe("Gull is removed. Vera is still connected: the old host is still connected. Use Reconnect host (Ctrl+P).");
         await backToPlugins(body);
     });
 });
@@ -361,19 +392,19 @@ const removeFromDetail = async (body: HTMLElement) => {
     await click(button(body, "Remove"));
     await click(body.querySelector("[data-plugin-remove-confirm]"));
 };
-const WARNING = "Slack could not confirm the sign-in was revoked.";
+const WARNING = "Gull could not confirm the sign-in was revoked.";
 
 test("@core a removal warning stays in the waiting and final messages and marks the result", async () => {
     let finish!: (result: IdleReconnectResult) => void;
-    const host = fake({ states: { slack: record() }, removeWarning: WARNING });
+    const host = fake({ states: { gull: record() }, removeWarning: WARNING });
     host.reconnect = new Promise((resolve) => { finish = resolve; });
     await render(<Shell />, host, async (body) => {
         const status = () => body.querySelector('.plugin-detail-page [role="status"]');
         await removeFromDetail(body);
-        expect(text(status())).toBe(`Slack is removed. ${WARNING} Vera reconnects when its running turns end.`);
+        expect(text(status())).toBe(`Gull is removed. ${WARNING} Vera reconnects when its running turns end.`);
         await act(async () => { finish({ ok: true }); });
         await settle();
-        expect(text(status())).toBe(`Slack is removed. ${WARNING} Vera reconnected.`);
+        expect(text(status())).toBe(`Gull is removed. ${WARNING} Vera reconnected.`);
         expect(status()?.getAttribute("data-tone")).toBe("danger");
         expect(currentToasts()).toEqual([]);
         await backToPlugins(body);
@@ -383,7 +414,7 @@ test("@core a removal warning stays in the waiting and final messages and marks 
 test("@core a reconnect that ends after the page is left is announced as a toast", async () => {
     for (const [removeWarning, tone] of [[undefined, "success"], [WARNING, "warning"]] as const) {
         let finish!: (result: IdleReconnectResult) => void;
-        const host = fake({ states: { slack: record() }, removeWarning });
+        const host = fake({ states: { gull: record() }, removeWarning });
         host.reconnect = new Promise((resolve) => { finish = resolve; });
         await render(<Shell />, host, async (body) => {
             await removeFromDetail(body);
@@ -391,7 +422,7 @@ test("@core a reconnect that ends after the page is left is announced as a toast
             expect(currentToasts()).toEqual([]);
             await act(async () => { finish({ ok: true }); });
             await settle();
-            const said = removeWarning === undefined ? "Slack is removed." : `Slack is removed. ${WARNING}`;
+            const said = removeWarning === undefined ? "Gull is removed." : `Gull is removed. ${WARNING}`;
             expect(currentToasts().map((toast) => [toast.text, toast.tone])).toEqual([[`${said} Vera reconnected.`, tone]]);
             for (const toast of currentToasts()) dismissToast(toast.id);
         });
@@ -399,29 +430,29 @@ test("@core a reconnect that ends after the page is left is announced as a toast
 });
 
 test("@core the plugin sheet turns a package off and removes it after asking", async () => {
-    const host = fake({ installed: ["gull-pack"], states: { slack: { ok: true, record: null } } });
+    const host = fake({ installed: ["tern-pack"], states: { gull: { ok: true, record: null } } });
     await render(<Shell />, host, async (body) => {
         const openSheet = async () => {
-            await click(body.querySelector('.plugin-row[data-name="gull-pack"] .plugin-row-main'));
+            await click(body.querySelector('.plugin-row[data-name="tern-pack"] .plugin-row-main'));
             return body.querySelector('[data-overlay="plugin-detail"]')!;
         };
         await openPlugins(body);
         const sheet = await openSheet();
         expect(text(sheet)).not.toContain("vera plugin");
         await click(sheet.querySelector("[data-plugin-toggle]"));
-        expect(host.calls).toEqual([["setPluginEnabled", "gull-pack", false], ["reconnectWhenIdle"]]);
+        expect(host.calls).toEqual([["setPluginEnabled", "tern-pack", false], ["reconnectWhenIdle"]]);
         expect(body.querySelector('[data-overlay="plugin-detail"]')).toBeNull();
 
         host.calls.length = 0;
         await click((await openSheet()).querySelector("[data-plugin-remove]"));
         expect(host.calls).toEqual([]);
         await click(body.querySelector("[data-plugin-remove-confirm]"));
-        expect(host.calls).toEqual([["removePlugin", "gull-pack"], ["reconnectWhenIdle"]]);
+        expect(host.calls).toEqual([["removePlugin", "tern-pack"], ["reconnectWhenIdle"]]);
     });
 });
 
 test("@core an unread, unreadable or unreachable install state is never shown as not installed", async () => {
-    await render(<Shell />, fake({ states: { slack: "pending" } }), async (body) => {
+    await render(<Shell />, fake({ states: { gull: "pending" } }), async (body) => {
         await openDetail(body);
         const install = body.querySelector("[data-plugin-detail-install]");
         expect(text(install).trim()).toBe("Checking…");
@@ -429,36 +460,36 @@ test("@core an unread, unreadable or unreachable install state is never shown as
         await backToPlugins(body);
         expect(body.querySelector("[data-plugin-row-install]")?.hasAttribute("disabled")).toBe(true);
     });
-    const host = fake({ states: { slack: "rejected" } });
+    const host = fake({ states: { gull: "rejected" } });
     await render(<Shell />, host, async (body) => {
         await openDetail(body);
         expect(body.querySelector("[data-plugin-detail-install]")).toBeNull();
         expect(text(body.querySelector('[data-plugin-status="failed"]'))).toContain("could not check");
-        host.states.slack = record();
+        host.states.gull = record();
         await click(body.querySelector("[data-plugin-state-retry]"));
         expect(text(body.querySelector("[data-plugin-detail-install]")).trim()).toBe("Installed");
         await backToPlugins(body);
     });
     await render(<Shell />, undefined, async (body) => {
         await openDiscover(body);
-        expect(text(body.querySelector('[data-plugin-listing="slack"]'))).toContain("Available in the desktop app");
+        expect(text(body.querySelector('[data-plugin-listing="gull"]'))).toContain("Available in the desktop app");
         expect(body.querySelector("[data-plugin-row-install]")).toBeNull();
-        await click(body.querySelector('[data-plugin-listing="slack"] .plugin-row-main'));
+        await click(body.querySelector('[data-plugin-listing="gull"] .plugin-row-main'));
         expect(body.querySelector("[data-plugin-detail-install]")).toBeNull();
         expect(text(body.querySelector('[data-plugin-status="unavailable"]'))).toContain("available in the Vera desktop app");
         await backToPlugins(body);
     });
 });
 
-const installPreview = (preview: Preview, listing?: (typeof PLUGIN_LISTINGS)[number]) =>
+const installPreview = (preview: Preview, listing?: PluginListing) =>
     <PluginInstallPreview preview={preview} listing={listing} signIn={true} busy={false} onCancel={() => {}} onInstall={() => {}} />;
 
 test("@core the install preview names each server's URL, and sign-in hosts and scopes", async () => {
     const preview: Preview = {
-        name: "slack", source_path: "/plugins/slack", replaces: null, skills: [], agents: [],
+        name: "gull", source_path: "/plugins/gull", replaces: null, skills: [], agents: [],
         mcp: {
             servers: [
-                { name: "slack", transport: "http", auth: "oauth", url: "https://mcp.slack.com/mcp", sign_in: { hosts: ["slack.com"], scopes: ["chat:write", "search:read"] } },
+                { name: "gull", transport: "http", auth: "oauth", url: "https://mcp.gull.example.test/mcp", sign_in: { hosts: ["gull.example.test"], scopes: ["notes:write", "notes:read"] } },
                 { name: "plain", transport: "http", auth: null, url: "https://example.test/mcp" },
             ],
             skipped: [], notes: [],
@@ -467,18 +498,18 @@ test("@core the install preview names each server's URL, and sign-in hosts and s
         needs_host_restart: true, needs_desktop_restart: false, ignored: [], warnings: [],
     };
     await render(installPreview(preview), undefined, async (body) => {
-        expect(text(body.querySelector(".session-sheet-title"))).toBe("Install slack");
-        expect(text(body.querySelector(".plugin-facts"))).toContain("/plugins/slack");
+        expect(text(body.querySelector(".session-sheet-title"))).toBe("Install gull");
+        expect(text(body.querySelector(".plugin-facts"))).toContain("/plugins/gull");
         const [signsIn, plain] = [...body.querySelectorAll(".plugin-server")];
-        expect(text(signsIn!)).toContain("https://mcp.slack.com/mcp");
-        expect(text(signsIn!)).toContain("Signs in at slack.com");
-        expect(text(signsIn!)).toContain("Scopes: chat:write, search:read");
+        expect(text(signsIn!)).toContain("https://mcp.gull.example.test/mcp");
+        expect(text(signsIn!)).toContain("Signs in at gull.example.test");
+        expect(text(signsIn!)).toContain("Scopes: notes:write, notes:read");
         expect(text(plain!)).toContain("https://example.test/mcp");
         expect(text(plain!)).not.toContain("Signs in");
     });
-    await render(installPreview(preview, PLUGIN_LISTINGS[0]), undefined, async (body) => {
-        expect(text(body.querySelector(".session-sheet-title"))).toBe("Install Slack");
+    await render(installPreview(preview, gull), undefined, async (body) => {
+        expect(text(body.querySelector(".session-sheet-title"))).toBe("Install Gull");
         expect(text(body.querySelector(".plugin-facts"))).not.toContain("Folder");
-        expect(text(body.querySelector(".plugin-facts"))).not.toContain("/plugins/slack");
+        expect(text(body.querySelector(".plugin-facts"))).not.toContain("/plugins/gull");
     });
 });

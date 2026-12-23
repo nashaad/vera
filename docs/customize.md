@@ -89,8 +89,8 @@ to reload desktop extensions or restart the app. Preview and install run in a
 separate task process, not the desktop main process. See [Plugins](plugins.md)
 for package details.
 
-Discover lists Slack, the plugin this build carries, above the theme catalog.
-Yours shows the list above.
+Discover lists the plugins the build carries, above the theme catalog. This
+build carries none. Yours shows the list above.
 
 ## In the terminal
 

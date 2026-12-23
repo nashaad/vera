@@ -46,7 +46,7 @@ export interface ExtensionRoute {
     readonly tab?: string;
 }
 
-// A plugin's catalog page, such as the Slack detail page.
+// A listed plugin's catalog page.
 export interface PluginRoute {
     readonly kind: "plugin";
     readonly id: string;

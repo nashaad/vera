@@ -1,5 +1,5 @@
 import { BlocksIcon } from "../components/Icons.tsx";
-import { PLUGIN_LISTINGS, type PluginListing } from "./catalog.ts";
+import { pluginListings, type PluginListing } from "./catalog.ts";
 import type { InstallState, InstallStates } from "./installState.ts";
 
 interface DiscoverPluginsProps {
@@ -44,11 +44,13 @@ function ListingAction({ listing, state, installing, onInstall, onRetry }: {
 }
 
 export function DiscoverPlugins({ states, installing, onInstall, onOpen }: DiscoverPluginsProps) {
+    const listings = pluginListings();
+    if (listings.length === 0) return null;
     return (
         <section className="plugin-section" data-section="catalog">
             <h2 className="section-title">Plugins</h2>
             <ul className="plugins-grid">
-                {PLUGIN_LISTINGS.map((listing) => {
+                {listings.map((listing) => {
                     const state = states.stateOf(listing.id);
                     return (
                         <li key={listing.id} className="plugin-row plugin-listing" data-plugin-listing={listing.id} data-state={state.phase}>

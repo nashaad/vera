@@ -43,7 +43,7 @@ export async function activate(vera: VeraExtensionApiShape): Promise<void> {
         if (authorized === undefined) {
             console.error(
                 `[vera.mcp] server ${config.name} ${signInProblem(config.name, store)}; `
-                + `sign in from its plugin page or run /mcp-login ${config.name}`,
+                + `sign in with /mcp-login ${config.name}`,
             );
             return undefined;
         }
@@ -280,7 +280,7 @@ function signInError(client: McpServerClient, error: unknown): unknown {
     }
     return new Error(
         `Sign-in for ${client.name} is no longer valid; `
-        + `sign in again from the plugin page or run /mcp-login ${client.name}.`,
+        + `sign in again with /mcp-login ${client.name}.`,
     );
 }
 

@@ -1,13 +1,17 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { PLUGIN_CATALOG, catalogPluginFolder } from "../clients/desktop/src/plugin-catalog.ts";
-import { PLUGIN_LISTINGS } from "../clients/ui/src/plugins/catalog.ts";
+import { pluginListings, type PluginListing } from "../clients/ui/src/plugins/catalog.ts";
+import gullListing from "./fixtures/gull-plugin/listing.json";
 import { loadPluginPackage } from "../src/plugins/manifest.ts";
 
 const OFFICIAL = join(import.meta.dir, "../official");
+const FIXTURES = join(import.meta.dir, "fixtures");
+const CARRIED = { gull: "gull" };
+const TRANSPORT_LABELS: Record<string, string> = { "streamable-http": "Streamable HTTP" };
 
 function withRoot(run: (root: string) => void): void {
     const root = mkdtempSync(join(tmpdir(), "vera-plugin-catalog-"));
@@ -20,46 +24,68 @@ function withRoot(run: (root: string) => void): void {
 
 test("the built package wins over a checkout", () => {
     withRoot((root) => {
-        const built = join(root, "plugins", "slack");
-        const checkout = join(root, "official", "slack");
+        const built = join(root, "plugins", "gull");
+        const checkout = join(root, "official", "gull");
         for (const folder of [built, checkout]) {
             mkdirSync(folder, { recursive: true });
             writeFileSync(join(folder, "plugin.json"), "{}");
         }
         const roots = [join(root, "plugins"), join(root, "official")];
-        expect(catalogPluginFolder("slack", roots)).toBe(built);
+        expect(catalogPluginFolder("gull", roots, CARRIED)).toBe(built);
 
         rmSync(join(built, "plugin.json"));
-        expect(catalogPluginFolder("slack", roots)).toBe(checkout);
+        expect(catalogPluginFolder("gull", roots, CARRIED)).toBe(checkout);
     });
 });
 
 test("an unknown catalog id and an empty root list find nothing", () => {
     withRoot((root) => {
-        const checkout = join(root, "official", "slack");
+        const checkout = join(root, "official", "gull");
         mkdirSync(checkout, { recursive: true });
         writeFileSync(join(checkout, "plugin.json"), "{}");
-        expect(catalogPluginFolder("github", [join(root, "official")]))
+        expect(catalogPluginFolder("tern", [join(root, "official")], CARRIED))
             .toBeUndefined();
-        expect(catalogPluginFolder("slack", [])).toBeUndefined();
+        expect(catalogPluginFolder("gull", [], CARRIED)).toBeUndefined();
     });
 });
 
 test("a folder without a plugin manifest is not a catalog entry", () => {
     withRoot((root) => {
-        mkdirSync(join(root, "plugins", "slack"), { recursive: true });
-        expect(catalogPluginFolder("slack", [join(root, "plugins")]))
+        mkdirSync(join(root, "plugins", "gull"), { recursive: true });
+        expect(catalogPluginFolder("gull", [join(root, "plugins")], CARRIED))
             .toBeUndefined();
     });
 });
 
-test("every listed plugin has a bundled folder with a valid manifest of the same name", () => {
+function expectListingMatchesPackage(listing: PluginListing, folder: string): void {
+    const read = (file: string) => JSON.parse(readFileSync(join(folder, file), "utf8"));
+    const manifest = read("plugin.json");
+    const servers: Record<string, { type: string; auth?: string }> = read("mcp.json").mcpServers;
+
+    expect(loadPluginPackage(folder).install_name).toBe(listing.id);
+    expect(listing.version).toBe(manifest.version);
+    expect(listing.mcp).toEqual(Object.entries(servers).map(([name, server]) => (
+        { name, transport: TRANSPORT_LABELS[server.type]!, signIn: server.auth === "oauth" }
+    )));
+    expect(listing.skills.map((skill) => skill.name).sort()).toEqual(readdirSync(join(folder, "skills")).sort());
+}
+
+test("every listed plugin has a bundled folder that agrees with its listing", () => {
     const bundled = Object.keys(PLUGIN_CATALOG).sort();
-    const listed = PLUGIN_LISTINGS.map((listing) => listing.id).sort();
+    const listed = pluginListings().map((listing) => listing.id).sort();
     expect(listed).toEqual(bundled);
 
-    for (const listing of PLUGIN_LISTINGS) {
-        const folder = join(OFFICIAL, PLUGIN_CATALOG[listing.id] ?? "");
-        expect(loadPluginPackage(folder).install_name).toBe(listing.id);
+    for (const listing of pluginListings()) {
+        expectListingMatchesPackage(listing, join(OFFICIAL, PLUGIN_CATALOG[listing.id] ?? ""));
     }
+});
+
+test("this build lists and bundles no plugin", () => {
+    expect(pluginListings()).toEqual([]);
+    expect(PLUGIN_CATALOG).toEqual({});
+    expect(catalogPluginFolder("gull-plugin", [FIXTURES])).toBeUndefined();
+});
+
+test("the fixture listing agrees with its package", () => {
+    expectListingMatchesPackage(gullListing as PluginListing, join(FIXTURES, "gull-plugin"));
 });

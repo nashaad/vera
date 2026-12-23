@@ -91,18 +91,18 @@ test("an override matching only one discovered endpoint is refused", async () =>
     expect(opened).toEqual([]);
 });
 
-test("Slack's override on its own origin still signs in", async () => {
-    const slack = {
-        serverUrl: "https://mcp.slack.com/mcp",
-        authorize: "https://slack.com/oauth/v2_user/authorize",
-        token: "https://slack.com/api/oauth.v2.user.access",
+test("an override on the authorization server's own origin still signs in", async () => {
+    const gull = {
+        serverUrl: "https://mcp.gull.example.test/mcp",
+        authorize: "https://gull.example.test/oauth/user/authorize",
+        token: "https://gull.example.test/oauth/user/token",
     };
-    fakeProvider(slack);
-    const { result, opened } = login(slack, {
-        authorizationEndpoint: "https://slack.com/oauth/v2/authorize",
+    fakeProvider(gull);
+    const { result, opened } = login(gull, {
+        authorizationEndpoint: "https://gull.example.test/oauth/authorize",
     });
     expect((await result).accessToken).toBe("issued");
-    expect(opened[0]).toStartWith("https://slack.com/oauth/v2/authorize?");
+    expect(opened[0]).toStartWith("https://gull.example.test/oauth/authorize?");
 });
 
 for (const [field, value] of [

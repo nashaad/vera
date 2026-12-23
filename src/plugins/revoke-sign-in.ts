@@ -29,7 +29,7 @@ export async function revokeStoredToken(
     }
 }
 
-// Slack reports a refused revoke as HTTP 200 with `ok: false`.
+// Some providers report a refused revoke as HTTP 200 with `ok: false`.
 async function refusedInBody(response: Response): Promise<boolean> {
     const body = await response.json().catch(() => undefined) as
         | { ok?: unknown }

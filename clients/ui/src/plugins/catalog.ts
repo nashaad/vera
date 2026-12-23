@@ -1,5 +1,3 @@
-import slackListing from "../../../../official/slack/listing.json";
-
 export interface CatalogMcpServer {
     readonly name: string;
     readonly transport: string;
@@ -45,12 +43,21 @@ export interface PluginListing {
 // The plugins this build lists. Each one needs a folder under `official` with a
 // matching plugin.json, which the desktop build bundles (see
 // clients/desktop/src/plugin-catalog.ts).
-export const PLUGIN_LISTINGS: readonly PluginListing[] = [
-    slackListing as PluginListing,
-];
+const BUILD_LISTINGS: readonly PluginListing[] = [];
+
+let listings = BUILD_LISTINGS;
+
+export function pluginListings(): readonly PluginListing[] {
+    return listings;
+}
+
+// Lets a test supply listings; calling it with nothing restores the build's own.
+export function setPluginListings(next: readonly PluginListing[] = BUILD_LISTINGS): void {
+    listings = next;
+}
 
 export function catalogListing(id: string): PluginListing | undefined {
-    return PLUGIN_LISTINGS.find((listing) => listing.id === id);
+    return listings.find((listing) => listing.id === id);
 }
 
 export function listingSkills(listing: PluginListing): readonly CatalogSkill[] {
