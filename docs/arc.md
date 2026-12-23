@@ -161,6 +161,11 @@ width and visibility. When the switch is off, tasks open in the center.
 
 Create tasks and projects from their pages. The Tasks tab
 has a row of All tasks, Saved searches and Recent.
+Choosing a saved search opens it in the same window tab, and deleting the open one keeps
+its filter in the list. Opening one that was deleted elsewhere shows all tasks and says
+the saved search was not found. In the menu, Up and Down move between searches, Right
+moves to the × that deletes a search, and Left moves back. The menu opens on the chosen
+search when it is on the first page of searches. Saving a search opens it with the menu closed.
 A task created from Queue is not added to the queue. New task
 focuses the title field; New project focuses the name field. Tasks and projects
 can be viewed as a list or board, with Back and Next controls for
@@ -519,7 +524,7 @@ a successful save focuses the new filter in the sidebar if focus is still in the
 form. More saved filters takes focus when opened, Escape closes it and returns
 to More, and Tab closes it when focus moves outside and continues normally.
 Selecting a filter deleted elsewhere removes its row and reports that it was not
-found. Deleting the open saved filter returns to the Tasks tab.
+found. Deleting the open saved filter returns to the Tasks list with its filter kept.
 
 `filter edit ID --name NAME --filter JSON --view JSON` replaces the name,
 criteria and view. A concurrent edit can overwrite another edit. `filter

@@ -98,9 +98,7 @@ function DesktopArc({ route, standaloneTask, tabId }: { route: Route; standalone
     const [revision, setRevision] = useState(0);
     const list = (savedFilterId?: number, criteria?: import("./arc/TaskFilters.tsx").ArcTaskListOptions, showSaved?: boolean, recent?: boolean) => {
         setRevision((value) => value + 1);
-        const next = { kind: "arcTasks" as const, savedFilterId, criteria, showSaved, recent };
-        if (tabId === undefined) navigate(next);
-        else visitArc(next, tabId);
+        visit({ kind: "arcTasks", savedFilterId, criteria, showSaved, recent });
     };
     // A list that is itself in the right pane would cover itself with the task, so it opens tasks the usual way.
     const taskPreview: TaskPreviewTarget = {

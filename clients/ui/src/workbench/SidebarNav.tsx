@@ -146,7 +146,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                 </div>
                 <div id="arc-nav-items" className="arc-saved-list" hidden={layout.arcGroupCollapsed}>
                     {!layout.arcGroupCollapsed && savedFilterSource !== undefined ? <SavedFilterNav
-                        source={savedFilterSource} route={route} navigate={navigate}
+                        source={savedFilterSource} route={route} visit={visitArc}
                         initialFocus={pendingFilterFocus?.source === savedFilterSource ? pendingFilterFocus : undefined} /> : null}
                 </div>
             </div> : null}
