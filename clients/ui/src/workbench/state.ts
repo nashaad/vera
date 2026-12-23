@@ -358,7 +358,9 @@ function reduceWorkbenchChange(
             return { ...state, focus: { tab: focusTab } };
         }
         // Closing a tab does not take the center back from the Library.
-        const next = action.action.type === "closeTab" && libraryShown(state) ? { ...state, layout } : syncCenter(state, layout, registry, entries);
+        let next = action.action.type === "closeTab" && libraryShown(state) ? { ...state, layout } : syncCenter(state, layout, registry, entries);
+        // The tab was already the center's active one, so syncCenter saw no change to follow.
+        if (focusTab !== undefined && libraryShown(next) && layout.panes.center.active === focusTab) next = leaveLibrary(next, registry, entries);
         if (focusTab !== undefined) return { ...next, focus: { tab: focusTab } };
         if (action.action.type === "restoreTab") return { ...next, focus: { tab: action.action.tab.id, ...(action.action.tab.item === undefined ? {} : { item: true as const }) } };
         if (action.action.type === "cycleTab" && layout.recentTabs[0] !== undefined) return { ...next, focus: { tab: layout.recentTabs[0] } };

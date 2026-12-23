@@ -90,3 +90,13 @@ test("@core the center has no new-tab button while the Library shows, and it ret
     expect(newTabButtonShown(shown, "rightPane")).toBe(true);
     expect(newTabButtonShown(go(shown, chat("crow")), "center")).toBe(true);
 });
+
+test("@core opening a page with the right pane closed leaves the Library, even when its tab is already the active one", () => {
+    const base = reduceWorkbench(go(start(), library), { type: "layout", action: { type: "setLocationVisible", location: "rightPane", visible: true } }, registry);
+    const tab = base.layout.panes.center.active!;
+    expect(libraryShown(base)).toBe(true);
+    const opened = reduceWorkbench(base, { type: "layout", action: { type: "openWithRoom", container: "core.chat", tab } }, registry);
+    expect(libraryShown(opened)).toBe(false);
+    expect(opened.layout.panes.center.active).toBe(tab);
+    expect(opened.layout.locations.rightPane.visible).toBe(false);
+});
