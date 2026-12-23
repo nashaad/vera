@@ -41,6 +41,7 @@ export interface TuiSidebarOptions {
     readonly renderer: CliRenderer;
     readonly transcript: Renderable;
     readonly homeSurface?: Renderable;
+    readonly mainNotice?: Renderable;
     readonly onSelectTab?: (id: string) => void;
     readonly onCloseTab?: (id: string) => void;
     readonly onAddTab?: () => void;
@@ -313,6 +314,7 @@ export function createTuiSidebar(options: TuiSidebarOptions): TuiSidebar {
     mainColumn.add(mainHeader);
     mainColumn.add(options.transcript);
     if (options.homeSurface) mainColumn.add(options.homeSurface);
+    if (options.mainNotice !== undefined) mainColumn.add(options.mainNotice);
     body.add(mainColumn);
     body.add(divider);
     body.add(sidebarColumn);
