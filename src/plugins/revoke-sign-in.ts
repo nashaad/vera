@@ -1,5 +1,5 @@
-import { isSecureCredentialUrl } from "../../src/net/loopback.ts";
-import type { StoredToken, TokenStore } from "./tokens.ts";
+import { isSecureCredentialUrl } from "../net/loopback.ts";
+import type { StoredToken, TokenStore } from "../../extensions/mcp/tokens.ts";
 
 const REVOKE_TIMEOUT_MS = 3_000;
 

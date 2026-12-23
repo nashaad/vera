@@ -35,7 +35,7 @@ import {
     type PluginComponentSummary,
     type PluginComponents,
 } from "./components.ts";
-import { revokeStoredToken } from "../../extensions/mcp/revoke.ts";
+import { revokeStoredToken } from "./revoke-sign-in.ts";
 import {
     mcpTokenStoreDirectory,
     TokenStore,

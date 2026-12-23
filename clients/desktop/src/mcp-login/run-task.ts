@@ -1,7 +1,7 @@
 import { selectedVeraHome } from "../../../../src/profile-paths.ts";
 import { findPluginMcpServer } from "../../../../src/plugins/manager.ts";
 import { loginServer } from "../../../../extensions/mcp/oauth.ts";
-import { signOutServer } from "../../../../extensions/mcp/revoke.ts";
+import { signOutServer } from "../../../../src/plugins/revoke-sign-in.ts";
 import {
     mcpTokenStoreDirectory,
     TokenStore,

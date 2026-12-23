@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createServer } from "node:http";
 
-import { revokeStoredToken } from "../extensions/mcp/revoke.ts";
+import { revokeStoredToken } from "../../src/plugins/revoke-sign-in.ts";
 
 test("a revoke URL is called with the bearer token", async () => {
     let authorization: string | undefined;
