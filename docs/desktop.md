@@ -198,18 +198,20 @@ window.
   it.
   Extensions included with Vera are not listed; their skills are. An
   extension the host could not load shows its error. The Plugins kind lists
-  installed plugin packages and the catalog plugin this build carries, Slack.
-  Packages and their skills are read-only.
+  installed plugin packages. A package's skills are read-only. A package row's
+  menu turns the package on or off and removes it; Remove asks first.
   The Extensions kind lists the desktop
   extensions you installed, and a disabled one shows Off with a dimmed icon.
   An extension's sheet has a switch that turns it on or off and an Uninstall
   button. Add on this kind opens a menu with Install from file; see Desktop
   extensions.
   Yours and Discover switch the page's view; it opens on Yours, which is
-  everything above. Discover lists the themes in the extension catalog and
-  installs one after a preview; see The theme catalog. The web client has no
-  catalog: its Discover says so, names `/extension install <path>` in the
-  terminal, and offers Open Yours.
+  everything above. Discover lists Slack, the plugin this build carries, with
+  its install state, and below it the themes in the extension catalog, which
+  install after a preview; see The theme catalog. In the web client, the plugin
+  rows say they are available in the desktop app. Its Discover also has no theme
+  catalog: it says so, names `/extension install <path>` in the terminal, and
+  offers Open Yours.
 - Tour lists every screen, sheet and session state in the window as cards, one
   click from each. Session cards open the newest session that is working,
   waiting on you, finished or idle, and say None right now when there is none.
@@ -2908,8 +2910,8 @@ Staging folders left by a closed window are cleared the next time the app starts
 
 ### The theme catalog
 
-Plugins > Discover lists the themes in a catalog. A card shows the theme's
-name, its version, five swatches of its colors and Install. A theme the catalog
+Plugins > Discover lists the themes in a catalog, below the Slack plugin. A
+card shows the theme's name, its version, five swatches of its colors and Install. A theme the catalog
 has withdrawn, or one built for another version of Vera, is not listed. A theme
 already installed at the listed version shows Installed instead of Install.
 

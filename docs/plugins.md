@@ -92,7 +92,9 @@ an OAuth sign-in with `auth: "oauth"` and, optionally, `clientId`,
 token, and registration endpoints must use https unless they are on this
 computer, and `authorizationEndpoint` must share an origin with the
 authorization and token endpoints the server reports. The browser login runs
-from the plugin page or `/mcp-login`, and the token stays under
+from the plugin page or `/mcp-login`. On the desktop, only one sign-in can be
+open at a time; a second one is refused until the first finishes or is
+cancelled. The token stays under
 `machine/extension-data/vera.mcp/`. OAuth on a stdio server is refused. `sse`
 servers, servers that try to override `PLUGIN_ROOT` or `PLUGIN_DATA`, servers
 named `__proto__`, `constructor`, or `prototype`, and servers with `{env:`
@@ -132,7 +134,8 @@ used only for the server URL it was issued for; a stored token with no server
 URL counts as signed out. It
 is renewed at startup when it is close to expiring, and renewed again if the
 server answers 401, so a host left running keeps its tools. **Sign out** on the
-plugin page deletes the token and reconnects the host. Removing a plugin
+plugin page deletes the token and reconnects the host once its running turns
+end, so a running turn is not cut. Removing a plugin
 deletes the tokens it owned, unless another plugin or the home `vera.mcp`
 config still defines a server of the same name.
 
@@ -143,10 +146,10 @@ vera plugin install <path>
 vera plugin install <path> --dry-run
 ```
 
-The desktop Plugins page installs the plugin this build carries: Slack. Its
-package ships beside the app, so no checkout is needed. The page can also
-install a plugin from a folder; see
-[Customize](customize.md#the-desktop-page). The DeepWiki plugin is not carried
+On the desktop, Plugins > Discover lists the plugin this build carries, Slack,
+and its page installs it. Its package ships beside the app, so no checkout is
+needed. Add > Install from folder on the Plugins page installs a plugin from a
+folder; see [Customize](customize.md#the-desktop-page). The DeepWiki plugin is not carried
 by the app; install it from `examples/plugins/deepwiki` with the commands above.
 DeepWiki needs no sign-in and no client ID: its hosted MCP server carries the
 documentation tools directly.

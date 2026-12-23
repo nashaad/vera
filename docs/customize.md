@@ -58,13 +58,14 @@ Finder (Open folder away from macOS), Copy Markdown, and Copy path. Try now
 appears for skills: it opens a new chat with the skill's command in the composer
 and does not send it.
 
-Plugin skill rows and plugin package rows are read-only. They have no
-Open in editor, Uninstall, or switch action. A plugin package sheet shows its
-name with "Plugin", its On or Off state as a plain label, its parts summary,
-and its skills and agents as lists. Location, State, and Parts appear in its
-facts column; its three-dot menu offers Show in Finder and Copy path only. The
-sheet says to change a plugin with `vera plugin disable <name>`,
-`vera plugin remove <name>`, or `/plugins` in the terminal.
+Plugin skill rows are read-only. A plugin package row's three-dot menu offers
+Show in Finder and Copy path, and for an installed package also Turn on or Turn
+off and Remove. Remove asks first. A plugin package sheet has the same Turn on
+or Turn off and Remove actions, next to its name with "Plugin", its On or Off
+state, its parts summary, and its skills and agents as lists. Location, State,
+and Parts appear in its facts column. A plugin installed from Discover opens its
+own page instead of a sheet. After a change, Vera reconnects once its running
+turns end. If it cannot reconnect, it stays connected and says why.
 
 On the Extensions kind, Add opens a menu with Install from file. The kind lists
 the extension folders your `config.json` names and the desktop extensions
@@ -77,16 +78,19 @@ an included extension's in Built in.
 
 On the Plugins kind, Install from folder opens a folder chooser and then a
 preview of the selected package. The preview shows its name, version, skills,
-agents, MCP servers and transport, extension parts, ignored parts, and warnings.
-Choose Install or Cancel. If the manager refuses the preview, the sheet shows
-the reason and only offers Close. Install reports the result, then refreshes
-the list so the plugin and its items appear. If the package includes a desktop
-extension, the report says to reload desktop extensions or restart the app.
-Preview and install run in a separate task process, not the desktop main
-process. See
-[Plugins](plugins.md) for package details.
+agents, and MCP servers. Each server shows its transport and URL, and for a
+server that needs sign-in, its sign-in hosts and scopes. The preview also shows
+extension parts, ignored parts, and warnings. Choose Install or Cancel. If the
+manager refuses the preview, the sheet shows the reason and only offers Close.
+Install reports the result, then refreshes the list so the plugin and its items
+appear. When the plugin's host parts need a restart, Vera reconnects once its
+running turns end. If the package includes a desktop extension, the report says
+to reload desktop extensions or restart the app. Preview and install run in a
+separate task process, not the desktop main process. See [Plugins](plugins.md)
+for package details.
 
-Discover shows the theme catalog. Yours shows the list above.
+Discover lists Slack, the plugin this build carries, above the theme catalog.
+Yours shows the list above.
 
 ## In the terminal
 

@@ -15,7 +15,7 @@ two on its own:
 ```text
 src/core-extensions/   core extensions: part of Vera, can be switched off
 extensions/            optional extensions: on by default, delete a folder to remove one
-official/              official extensions and plugins: built by Vera's project, never loaded unless added by path
+official/              official extensions and plugins: built by Vera's project, not loaded until the user adds one, by path or, for Slack, from the app
 examples/extensions/   example extensions: never loaded unless added by path
 src/extensions/        the extension host: discovery, manifests, registry, manager
 ```
@@ -267,7 +267,8 @@ changes.
 
 Official extensions are made and maintained by Vera, like the included ones,
 but are not included in a release. Add one to the `extensions` list in the
-Vera home's `config.json` to use it.
+Vera home's `config.json` to use it. The Slack plugin is an official plugin and
+is added from the desktop Plugins page; see [Plugins](plugins.md).
 
 ### Excalidraw Whiteboard
 
