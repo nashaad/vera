@@ -4,7 +4,8 @@
  */
 import { estimateTextTokens } from "../model/token-estimate.ts";
 import type { ModelMessage, ModelTool, ToolCallContent } from "../model/types.ts";
-import { argumentsProblem, withDeclaredTypes } from "./argument-check.ts";
+import { argumentsProblem } from "./argument-check.ts";
+import { withDeclaredTypes } from "./argument-types.ts";
 import { loadLimits } from "./load-limits.ts";
 import { listedName, TOO_LARGE, toolList } from "./tool-list.ts";
 import { toolLoadingGroup, type ToolLoadingEntries } from "./tool-loading.ts";
@@ -146,7 +147,7 @@ export interface OnDemandTurn {
     listed(offered: readonly ModelTool[]): readonly ModelTool[];
     /** Sets the room load_tools has for the calls of one reply. */
     startToolStep(contextWindow: number | undefined, context: readonly ModelMessage[]): void;
-    /** The unwrapped call, with numbers and booleans sent as text turned into their declared types. */
+    /** The unwrapped call, with values sent as text turned into their declared types. */
     typed(call: ToolCallContent): ToolCallContent;
     /** Why the call does not run, or undefined. `call` is the tool that `written` names. */
     refusal(written: ToolCallContent, call: ToolCallContent): string | undefined;
