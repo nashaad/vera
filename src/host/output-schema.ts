@@ -1,3 +1,5 @@
+import { DEFINITION_KEYWORDS, isRecord, JSON_TYPES, jsonType, resolveRef, shortPath } from "../json-schema.ts";
+
 export type OutputSchema = Readonly<Record<string, unknown>>;
 
 export type OutputResult =
@@ -9,13 +11,10 @@ const MAX_SCHEMA_DEPTH = 64;
 const MAX_VALUE_DEPTH = 256;
 /** One turn's check runs on the host thread, so its work is bounded. */
 const MAX_CHECK_STEPS = 200_000;
-const MAX_PATH_CHARACTERS = 200;
 
-const TYPES: readonly unknown[] = ["object", "array", "string", "number", "integer", "boolean", "null"];
 const ANNOTATIONS = new Set([
     "$schema", "$comment", "title", "description", "default", "examples", "deprecated", "readOnly", "writeOnly", "format",
 ]);
-const DEFINITION_KEYWORDS: readonly string[] = ["$defs", "definitions"];
 const COUNT_KEYWORDS = new Set(["minItems", "maxItems", "minLength", "maxLength"]);
 const NUMBER_KEYWORDS = new Set(["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]);
 const COMBINATORS = new Set(["allOf", "anyOf", "oneOf"]);
@@ -70,7 +69,7 @@ function keywordProblem(
     }
     if (keyword === "type") {
         const types = Array.isArray(value) ? value : [value];
-        return types.length > 0 && types.every((type) => TYPES.includes(type))
+        return types.length > 0 && types.every((type) => JSON_TYPES.includes(type))
             ? undefined
             : `${shortPath(at)} must name JSON types`;
     }
@@ -289,28 +288,3 @@ function numberMismatch(schema: OutputSchema, value: number, at: string): string
         : undefined;
 }
 
-function resolveRef(root: OutputSchema, ref: string): unknown {
-    if (ref === "#") return root;
-    for (const keyword of DEFINITION_KEYWORDS) {
-        const prefix = `#/${keyword}/`;
-        if (!ref.startsWith(prefix)) continue;
-        const name = ref.slice(prefix.length).replaceAll("~1", "/").replaceAll("~0", "~");
-        const definitions = root[keyword];
-        return isRecord(definitions) && Object.hasOwn(definitions, name) ? definitions[name] : undefined;
-    }
-    return undefined;
-}
-
-function jsonType(value: unknown): string {
-    if (value === null) return "null";
-    return Array.isArray(value) ? "array" : typeof value;
-}
-
-/** Property names come from the model, so a path is cut before it reaches a message. */
-function shortPath(path: string): string {
-    return path.length <= MAX_PATH_CHARACTERS ? path : `${path.slice(0, MAX_PATH_CHARACTERS)}...`;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
