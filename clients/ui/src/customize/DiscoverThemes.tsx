@@ -1,7 +1,6 @@
-import { useEffect } from "react";
-
 import type { DesktopBridge } from "../protocol/bridge.ts";
-import type { CatalogPreview, CatalogTheme } from "../protocol/extension-catalog.ts";
+import type { CatalogTheme } from "../protocol/extension-catalog.ts";
+import { CatalogPreviewBar } from "./CatalogPreviewBar.tsx";
 import { useDiscoverThemes, type DiscoverThemesState } from "./useDiscoverThemes.ts";
 
 function Swatches({ palette }: { readonly palette: readonly string[] }) {
@@ -43,35 +42,6 @@ function ThemeCard({ theme, state }: { readonly theme: CatalogTheme; readonly st
     );
 }
 
-// Escape cancels the preview unless Install is already writing it.
-function PreviewBar({ preview, state }: { readonly preview: CatalogPreview; readonly state: DiscoverThemesState }) {
-    const { keeping, cancel } = state;
-    useEffect(() => {
-        const onKey = (event: KeyboardEvent): void => {
-            if (event.key !== "Escape" || keeping) return;
-            event.preventDefault();
-            cancel();
-        };
-        document.addEventListener("keydown", onKey);
-        return () => document.removeEventListener("keydown", onKey);
-    }, [keeping, cancel]);
-    return (
-        <div className="catalog-bar" role="region" aria-label="Theme preview" data-catalog-bar={preview.id}>
-            <span className="catalog-bar-text">
-                Previewing {preview.name} {preview.version}.{preview.replaces === undefined ? "" : ` Replaces version ${preview.replaces}.`}
-            </span>
-            <span className="customize-card-actions">
-                <button type="button" className="solid-btn" disabled={keeping} data-catalog-keep onClick={state.keep}>
-                    Install
-                </button>
-                <button type="button" className="ghost-btn" disabled={keeping} data-catalog-cancel onClick={state.cancel}>
-                    Cancel
-                </button>
-            </span>
-        </div>
-    );
-}
-
 export function DiscoverThemesView({ state }: { readonly state: DiscoverThemesState }) {
     const { list, preview, failure } = state;
     if (list.phase === "loading") return <p className="customize-note" data-catalog-loading>Reading the catalog…</p>;
@@ -104,7 +74,7 @@ export function DiscoverThemesView({ state }: { readonly state: DiscoverThemesSt
                     {list.themes.map((theme) => <ThemeCard key={theme.id} theme={theme} state={state} />)}
                 </ul>
             )}
-            {preview === undefined ? null : <PreviewBar preview={preview} state={state} />}
+            {preview === undefined ? null : <CatalogPreviewBar preview={preview} state={state} />}
         </section>
     );
 }
