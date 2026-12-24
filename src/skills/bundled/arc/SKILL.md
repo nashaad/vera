@@ -29,8 +29,10 @@ check before retrying.
 1. Search for an existing task first with `arc_task_list` and its `query` field,
    or `vera arc task list --q TEXT`. Follow page cursors with the same filters.
 2. Write the task for whoever picks it up, using the template below. Omit empty
-   sections except `## Open items`, which always ends the body. Use `None.`
-   there when nothing is open. Create it with `arc_task_create` or
+   sections except `## Impact`, which is never omitted, and `## Open items`,
+   which always ends the body. If the impact is not known, write `Not known:`
+   and what would settle it. Use `None.` under Open items when nothing is open.
+   Create it with `arc_task_create` or
    `vera arc task new TITLE --body TEXT`.
 3. When one task must precede another, add a dependency edge rather than relying
    only on text: `vera arc task dependency add REF DEP` makes REF wait on DEP.
@@ -45,6 +47,9 @@ check before retrying.
 ```markdown
 ## Goal
 What should be true when this is done.
+
+## Impact
+High, Medium or Low: who notices, how often, and what happens if this is never done.
 
 ## Current behavior
 What happens now, with repro steps and evidence for a bug.
