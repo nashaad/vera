@@ -53,6 +53,10 @@ export const readTool: RegisteredTool = {
         if (secretRefusal !== undefined) {
             return { kind: "output", output: secretRefusal, isError: true };
         }
+        const deviceRefusal = await deviceFileRefusal(safePath, path);
+        if (deviceRefusal !== undefined) {
+            return { kind: "output", output: deviceRefusal, isError: true };
+        }
         if (basename(safePath) === SKILL_FILENAME) {
             const check = {
                 repoRoot: context.workspace,
@@ -126,6 +130,21 @@ export function formatReadPage(
             + `Use offset=${end + 1} to continue. Editing this file needs `
             + "a read through its last line first.";
     return { output: `${numbered}\n${footer}`, isError: false, reachesEnd };
+}
+
+/**
+ * The refusal for a named pipe or a device. Reading one can wait for ever or
+ * never end, and a link in a repo can point at one.
+ */
+export async function deviceFileRefusal(
+    realPath: string,
+    path: string,
+): Promise<string | undefined> {
+    const found = await stat(realPath).catch(() => undefined);
+    if (found === undefined || found.isFile() || found.isDirectory()) {
+        return undefined;
+    }
+    return `${path} is a pipe or a device, so it was not opened. This tool takes regular files.`;
 }
 
 async function binaryRefusal(
@@ -225,6 +244,10 @@ export const writeTool: RegisteredTool = {
             const secretRefusal = secretFileRefusal(safePath, path);
             if (secretRefusal !== undefined) {
                 return { kind: "output", output: secretRefusal, isError: true };
+            }
+            const deviceRefusal = await deviceFileRefusal(safePath, path);
+            if (deviceRefusal !== undefined) {
+                return { kind: "output", output: deviceRefusal, isError: true };
             }
             const previousFile = Bun.file(safePath);
             const existedBefore = await previousFile.exists();

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,6 +38,18 @@ describe("feedback store", () => {
         await expect(saveFeedback(root, { ...report, imagePaths: ["missing"] })).rejects.toThrow();
         expect(readdirSync(root)).toEqual(["large.png"]);
     });
+    test("@core refuses a named pipe as an image instead of waiting on it", () => {
+        if (process.platform === "win32") return;
+        const root = home();
+        const pipe = join(root, "parrot.png");
+        execFileSync("mkfifo", [pipe]);
+        // A blocked open stops the whole process, so it runs in one that can be killed.
+        const script = `import { saveFeedback } from ${JSON.stringify(join(import.meta.dir, "../../src/feedback/store.ts"))};`
+            + `await saveFeedback(${JSON.stringify(root)}, ${JSON.stringify({ ...report, imagePaths: [pipe] })})`
+            + `.then(() => console.log("saved"), () => console.log("refused"));`;
+        const output = execFileSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 8_000 });
+        expect(output.trim()).toBe("refused");
+    }, 10_000);
     test("refuses the 501st report without deleting any", async () => {
         const root = home();
         const parent = join(root, "machine", "feedback");

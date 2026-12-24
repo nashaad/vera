@@ -1,15 +1,17 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
     agentNameFromPath,
     DEFAULT_AGENT,
+    MAX_AGENT_BYTES,
     parseAgentDefinition,
     type AgentDefinition,
     type ParseAgentOptions,
 } from "./definition.ts";
 import { veraProfileDirectory } from "../profile-paths.ts";
 import { runtimePath } from "../release/runtime-path.ts";
+import { readRegularFileText } from "../store/regular-file.ts";
 import {
     readPluginCatalog,
     type PluginCatalog,
@@ -171,7 +173,7 @@ async function readRoot(
     for (const entry of names.filter((name) => name.endsWith(".md")).sort()) {
         const path = join(directory, entry);
         try {
-            const source = await readFile(path, "utf8");
+            const source = await readAgentFile(path, scope);
             agents.push({
                 definition: parseAgentDefinition(
                     agentNameFromPath(entry),
@@ -192,4 +194,15 @@ async function readRoot(
         }
     }
     return agents;
+}
+
+// A repo decides what its agent files link to, and the text becomes a prompt.
+async function readAgentFile(path: string, scope: AgentScope): Promise<string> {
+    if (scope === "project") {
+        const { isSecretFile } = await import("../engine/secret-files.ts");
+        if (isSecretFile(await realpath(path))) {
+            throw new Error("links to a file that holds secrets, so it was skipped");
+        }
+    }
+    return readRegularFileText(path, MAX_AGENT_BYTES);
 }

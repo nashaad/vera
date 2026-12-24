@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { afterEach, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { parsePermissionRules } from "../../src/config/permission-rules.ts";
@@ -778,3 +780,26 @@ function shell(mode: Mode, workspace: string, command: string): PermissionOutcom
 function toolCall(name: string, input: HookToolCall["input"]): HookToolCall {
     return { id: "call_1", name, input };
 }
+
+test("@core a repo whose git files are pipes does not hold up a permission check", () => {
+    if (process.platform === "win32") return;
+    const root = mkdtempSync(join(tmpdir(), "vera-git-pipe-"));
+    try {
+        const gitDirectory = join(root, "locker");
+        const ship = join(root, "ship");
+        mkdirSync(gitDirectory);
+        mkdirSync(ship);
+        writeFileSync(join(ship, ".git"), `gitdir: ${gitDirectory}\n`);
+        execFileSync("mkfifo", [join(gitDirectory, "commondir")]);
+        const module = join(import.meta.dir, "../../src/engine/workspace-scope.ts");
+        const script = `import { linkedWorktreeSharedDirectory } from ${JSON.stringify(module)};`
+            + `console.log(String(linkedWorktreeSharedDirectory(${JSON.stringify(ship)})));`;
+        const output = execFileSync(process.execPath, ["-e", script], {
+            encoding: "utf8",
+            timeout: 8_000,
+        });
+        expect(output.trim()).toBe("undefined");
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+}, 10_000);
