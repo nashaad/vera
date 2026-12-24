@@ -267,8 +267,8 @@ test("@core view_image registration exposes read-path permissions to policy eval
             }
         }
 
-        const privateCall = { ...call, input: { path: join(root, ".aws", "image.png") } };
-        const privateDeny = [{ name: "private", when: { verb: "read" as const, path: "~/.aws" }, then: "deny" as const }];
+        const privateCall = { ...call, input: { path: join(root, ".treasure", "image.png") } };
+        const privateDeny = [{ name: "private", when: { verb: "read" as const, path: "~/.treasure" }, then: "deny" as const }];
         for (const mode of ["readonly", "ask", "auto", "full_access"] as const) {
             expect(decideToolPermission(mode, privateCall, root, [], {
                 homeDirectory: root, extensionTools: tools, permissionRules: privateDeny,
