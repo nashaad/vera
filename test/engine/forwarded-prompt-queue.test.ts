@@ -57,6 +57,7 @@ test("@core a marked prompt that arrives mid-turn keeps its marker through the q
             type: "prompt",
             content: "brief",
             sourceAgentId: "agent-1",
+            approvalUserText: "clean the ship",
         });
         const queued = await waitFor(() =>
             store.queuedPrompts().length > 0 ? store.queuedPrompts() : undefined
@@ -67,6 +68,7 @@ test("@core a marked prompt that arrives mid-turn keeps its marker through the q
             timestamp: expect.any(String),
             content: "brief",
             sourceAgentId: "agent-1",
+            approvalUserText: "clean the ship",
         }]);
 
         firstStream.push({ type: "done", message: toolUse() });
@@ -78,6 +80,7 @@ test("@core a marked prompt that arrives mid-turn keeps its marker through the q
             role: "user",
             content: [{ type: "text", text: "brief" }],
             sourceAgentId: "agent-1",
+            approvalUserText: "clean the ship",
         }));
         expect(store.queuedPrompts()).toEqual([]);
 
@@ -86,6 +89,7 @@ test("@core a marked prompt that arrives mid-turn keeps its marker through the q
             role: "user",
             content: [{ type: "text", text: "brief" }],
             sourceAgentId: "agent-1",
+            approvalUserText: "clean the ship",
         }));
     } finally {
         rmSync(root, { recursive: true, force: true });

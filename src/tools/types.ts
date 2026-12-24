@@ -65,6 +65,8 @@ export interface MessageSubagentEffect {
     readonly type: "message_subagent";
     readonly subagentId: string;
     readonly message: string;
+    /** Added by the host from the sending session. The tool never sets it. */
+    readonly userWords?: string;
 }
 
 export interface ListSubagentsEffect {
@@ -282,6 +284,8 @@ export interface ToolEffectContext {
      * session also adds what the current config makes unavailable.
      */
     readonly unavailableTools?: readonly string[];
+    /** What the user themselves asked for in this session, for the approval classifier of a delegated one. */
+    readonly userWords?: string;
 }
 
 export interface ToolEffectRequest {

@@ -1600,7 +1600,7 @@ export class AgentRegistry {
                     ?? localAnswerSubagentApproval(this, agent.id, effect);
             }
             if (effect.type === "message_subagent") {
-                return this.messageSubagent(store, effect);
+                return this.messageSubagent(store, { ...effect, userWords: context.userWords ?? "" });
             }
             if (effect.type === "close_subagent") {
                 return this.closeSubagent(agent.id, effect);

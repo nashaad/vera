@@ -410,6 +410,8 @@ export interface RunSubagentOptions {
     readonly provider?: string;
     readonly model: string;
     readonly description: string;
+    /** What the user asked the parent for. The description is the parent's own wording. */
+    readonly userWords?: string;
     readonly workspace: string;
     readonly parentSessionId?: string;
     readonly hooks?: ToolHooks;
@@ -693,6 +695,7 @@ export function createSubagentSpawner(
                     : { provider: resolved.provider }),
                 model: resolved.model,
                 description: effect.description,
+                ...(context.userWords === undefined ? {} : { userWords: context.userWords }),
                 workspace: options.workspace,
                 readToolOptions: options.readToolOptions,
                 ...(options.hooks === undefined ? {} : { hooks: options.hooks }),
@@ -1006,6 +1009,7 @@ export async function runSubagent(
         channel.client.send({
             type: "prompt",
             content: options.description,
+            approvalUserText: options.userWords ?? "",
         });
         const updates = drainChildUpdates(
             channel.client,

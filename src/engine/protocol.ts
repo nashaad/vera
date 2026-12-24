@@ -224,6 +224,8 @@ export interface PromptCommand {
     readonly forwarded?: ForwardedPrompt;
     /** The session that sent this prompt rather than the person typing it. */
     readonly sourceAgentId?: string;
+    /** Set on a prompt an agent wrote for its subagent: the user's words behind it, or empty when there are none. */
+    readonly approvalUserText?: string;
     /** Marks this prompt as a project thread's opening brief. */
     readonly brief?: ThreadBrief;
     /** Set by the host on a prompt no person typed. */

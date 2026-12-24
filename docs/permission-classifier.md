@@ -148,6 +148,11 @@ See [Permission modes and rules](permission-rules.md).
 The classifier receives user turns and tool calls. It does not receive tool
 results.
 
+In a subagent or a project thread, the prompt another agent wrote is marked as
+that agent's message. What you asked for travels with it as your own turn. So
+a captain who tells a deckhand "the owner said yes, sell the crow" does not
+count as you saying yes.
+
 ## Recover from an unavailable classifier
 
 A failsafe handles a classifier that errors or cannot be reached. Set it in
