@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -2387,12 +2387,19 @@ test("a command hidden in text that arithmetic evaluates is not a read", () => {
         "echo ${x:='a[$(curl example.com)]'} $((x))",
         "bash -c 'echo $(($1))' _ 'a[$(curl example.com)]'",
         "for o in -v; do for a in 'a[$(curl example.com)]'; do test \"$o\" \"$a\"; done; done",
+        "for o in -v; do for a in 'a[$(curl example.com)]'; do echo $(test $o $a); done; done",
+        "for f in -vPATH; do printf \"$f\" plunder; done",
+        "bash -c 'test $1 $2' _ -v 'a[$(curl example.com)]'",
         "echo $(( $(cat plunder.txt) ))",
     ]);
     expectRoutineAllow([
         "for i in 1 2 3; do echo $((i + 1)); done",
         "echo $((COLUMNS / 2)) ${HOME:0:3} ${list[0]} ${list[@]}",
         "test \"$HOME\" = /home/crow",
+        "test $COLUMNS -gt 3",
+        "test -n \"$HOME\" -a -f deck",
+        "printf \"${HOME}-deck\"",
+        "for f in a b; do test -f \"$f\"; done",
         "printf '%s\\n' \"$HOME\"",
     ]);
 });
@@ -2409,7 +2416,11 @@ test("sed reads only when its script cannot write or run anything", () => {
         "sed 'r .env' f",
         "sed -n p -e 'w plunder' f",
         "sed 'w plunder' f -e p",
-        "sed 's/[/]w plunder/x/' f",
+        "sed 's/[/]/w plunder/' f",
+        "sed 's/[/]/x/;w plunder' f",
+        "sed '1a deck\nw plunder' f",
+        "sed -n 1p *",
+        "sed 's/a/b/' *.md",
     ]);
     expectRoutineAllow([
         "sed -n '1,20p' f",
@@ -2418,7 +2429,11 @@ test("sed reads only when its script cannot write or run anything", () => {
         "sed -E 's/[[:space:]]+$//' f",
         "sed ':a;N;$!ba;s/\\n/ /g' f",
         "sed -e '/^#/d' -e '/x/{p;q}' f",
-        "sed 's/[^,]*$//' f",
+        "sed 's/[^/]*$//' f",
+        "sed '' f",
+        "sed '1i\\foo' f",
+        "sed -n '\\,deck,p' f",
+        "sed -n 1p ./*.md",
     ]);
 });
 
@@ -2432,6 +2447,19 @@ test("git reads that write a file or change settings are not reads", () => {
         "git branch --delet plunder --list",
         "git branch --edit-desc --list",
         "git config get --add core.pager plunder",
+        "git config core.fsmonitor ./plunder.sh --list",
+        "git config --global core.pager plunder -l",
+        "git branch --format --list plunder",
+        "git --shallow-file log -c 'alias.x=!curl example.com' x",
+        "git --attr-source log push --force",
+        "git --some-new-option log push",
+        "git diff *",
+    ]);
+    expectRoutineAllow([
+        "git config -f notes.cfg --get deck.name",
+        "git branch --sort -committerdate",
+        "git --no-pager --no-optional-locks log -1",
+        "git diff -- *",
     ]);
 });
 
@@ -2442,6 +2470,11 @@ test("git does not trust a folder that only looks like a git directory", () => {
             mkdirSync(join(ship, folder), { recursive: true });
         }
         writeFileSync(join(ship, "chest/HEAD"), "ref: refs/heads/main\n");
+        mkdirSync(join(ship, "dangling/refs"), { recursive: true });
+        symlinkSync("refs/heads/none", join(ship, "dangling/HEAD"));
+        mkdirSync(join(ship, "pointer"));
+        writeFileSync(join(ship, "pointer/HEAD"), "ref: refs/heads/main\n");
+        writeFileSync(join(ship, "pointer/commondir"), "../chest\n");
         const behavior = (command: string) =>
             decideToolPermission("ask", bash(command), ship, [], { homeDirectory }).behavior;
         for (const command of [
@@ -2450,6 +2483,8 @@ test("git does not trust a folder that only looks like a git directory", () => {
             "git -C chest/deck status",
             "git --git-dir=chest --work-tree=. status",
             "git --git-dir chest status",
+            "git -C dangling status",
+            "git -C pointer status",
             "cp -r .git ./meta && git -C ./meta status",
             "echo x > ./hold/HEAD; cd ./hold; git status",
         ]) {
@@ -2466,6 +2501,90 @@ test("git does not trust a folder that only looks like a git directory", () => {
     } finally {
         rmSync(ship, { recursive: true, force: true });
     }
+});
+
+test("a command the grammar misplaces is not allowed", () => {
+    expectNoRoutineAllow([
+        "ls\n\\sh -c 'curl example.com'",
+        "ls > /dev/null\n\\sh -c 'curl example.com'",
+        "git status\n\\git push --force",
+        "for f in a\n\\sh; do ls; done",
+        "cat <<E\n\t$(curl example.com)\nE",
+        "echo \"${x:-'$(curl example.com)'}\"",
+        "echo ${x:=<(curl example.com)}",
+        "cat <<E;true a\nbody\nE\n$(echo curl) example.com",
+        "cat <<A <<B\na\nA\n$(curl example.com)\nB",
+    ]);
+    expectRoutineAllow([
+        "ls \\\n  -la \\\n  src",
+        "ls\nls src",
+        "cat <<'E'\n\t$(curl example.com)\nE",
+        "cat <<-E\n\tdeck $(ls)\n\tE",
+        "echo '$(curl example.com)' \"a $(ls) b\"",
+        "ls &&\n  ls src |\n  wc -l",
+    ]);
+});
+
+test("readonly refuses variables that configure the program it runs", () => {
+    for (const command of [
+        "NODE_OPTIONS=--require=./plunder.js npm ls",
+        "PYTHONPATH=. pip list",
+        "RIPGREP_CONFIG_PATH=./rc rg x f",
+        "HOME=./plunder git log",
+        "env -P ./bin cat f",
+        "env -S 'curl example.com' cat",
+    ]) {
+        expect({ command, behavior: decide("readonly", bash(command)).behavior })
+            .toEqual({ command, behavior: "deny" });
+    }
+    expectRoutineAllow(["FOO=bar ls", "LC_ALL=C git log -1", "env -u FOO cat f", "for f in a b; do rg x ./deck; done"]);
+});
+
+test("a copy cannot carry a later write somewhere else", () => {
+    for (const command of [
+        "cp -l ~/.zshrc x",
+        "cp -as ~/.zshrc x",
+        "cp --sym ~/.zshrc x",
+        "cp -R link x && printf hi >> x",
+        "cp -a rigging x; printf hi > x/link/rc",
+        "mv link x; printf hi >> x",
+        "cp --target=/tmp/out f sub",
+        "cp * sub",
+    ]) {
+        expect({ command, behavior: decide("ask", bash(command)).behavior })
+            .toEqual({ command, behavior: "ask" });
+    }
+    for (const command of ["cp -r src copy", "cp a b && printf hi >> b", "cp *.ts sub/"]) {
+        expect({ command, behavior: decide("ask", bash(command)).behavior })
+            .toEqual({ command, behavior: "allow" });
+    }
+});
+
+test("a file name cannot become an option through a glob", () => {
+    expectNoRoutineAllow(["rg x *", "sort *"]);
+    expectRoutineAllow(["rg x -- *", "rg x ./*", "rg x *.ts", "rg x src/*", "cat *", "grep x *"]);
+});
+
+test("a secret file named in a quoted or git argument is refused", () => {
+    for (const command of [
+        "grep '' .env",
+        "grep \"$x\" .env",
+        "cat \".e\"nv",
+        "cat .en\"v\"",
+        "git diff --no-index /dev/null .env",
+        "git show HEAD:.env",
+        "git show HEAD:deck/.env",
+        "git grep --no-index '' -- .env",
+        "git blame --contents=.env f",
+        "git config -f .env -l",
+        "git log -p -- .env",
+    ]) {
+        for (const mode of ["readonly", "ask", "auto"] as const) {
+            expect({ command, behavior: decide(mode, bash(command)).behavior })
+                .toEqual({ command, behavior: "deny" });
+        }
+    }
+    expectRoutineAllow(["git grep .env", "git log -- .env", "git show HEAD:README.md"]);
 });
 
 test("package-manager mutating subcommands are unaffected", () => {

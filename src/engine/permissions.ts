@@ -1,6 +1,6 @@
 import { CORE_PERMISSION_OPERATIONS, isReservedOperation } from "./permission-operations.ts";
 export { CORE_PERMISSION_OPERATIONS } from "./permission-operations.ts";
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 
@@ -491,8 +491,8 @@ function sortingToStdout(args: readonly string[]): boolean {
 // npm reads the project's .npmrc, which can name the git program it runs for a
 // git, URL or folder package, so only registry package names pass.
 const NPM_QUERY_FLAG = new RegExp(
-    "^(?:-g|-l|-a|-p|--(?:json|long|all|parseable|global|production|prod|dev"
-    + "|link|workspaces|package-lock-only|depth=\\d+|omit=\\w+|include=\\w+))$",
+    "^(?:-g|-l|-a|-p|-s|-w|--(?:json|long|all|parseable|global|production|prod|dev"
+    + "|link|workspaces|package-lock-only|silent|depth(?:=\\d+)?|workspace(?:=[\\w@/.-]+)?|omit=\\w+|include=\\w+))$",
 );
 const NPM_QUERY_OPERAND = /^(?:@[\w.-]+\/)?\w[\w.-]*(?:@[\w.^~<>=*+ -]*)?$/;
 
@@ -570,11 +570,17 @@ function listingRefs(
     listFlags: readonly string[],
 ): ReadOnlyClassifier {
     return (args) => {
-        if (args.some((word) => writeFlags.some((flag) => mayBeFlag(word, flag)))) {
+        // `--format` and `--sort` take the next word as a value.
+        const flags = args.filter((_, index) =>
+            !["--format", "--sort"].some((flag) =>
+                index > 0 && !args[index - 1]!.includes("=") && mayBeFlag(args[index - 1]!, flag)
+            )
+        );
+        if (flags.some((word) => writeFlags.some((flag) => mayBeFlag(word, flag)))) {
             return false;
         }
-        return args.every((word) => word.startsWith("-"))
-            || args.some((word) => listFlags.some((flag) => matchesFlag(word, flag)));
+        return flags.every((word) => word.startsWith("-"))
+            || flags.some((word) => listFlags.some((flag) => matchesFlag(word, flag)));
     };
 }
 
@@ -592,11 +598,18 @@ function readingConfig(args: readonly string[]): boolean {
         "--replace-all",
         "--rename-section",
         "--remove-section",
+        "--comment",
         "-e",
         "--edit",
     ];
+    // Git stops reading options at the first name, and `NAME VALUE` writes.
+    const options: string[] = [];
+    for (let index = 0; index < args.length && args[index]!.startsWith("-"); index += 1) {
+        options.push(args[index]!);
+        if (["-f", "--file", "--blob", "--type", "--default"].includes(args[index]!)) index += 1;
+    }
     return (args[0] === "get" || args[0] === "list"
-        || args.some((word) => readFlags.some((flag) => matchesFlag(word, flag))))
+        || options.some((word) => readFlags.some((flag) => matchesFlag(word, flag))))
         && !args.some((word) => writeFlags.some((flag) => mayBeFlag(word, flag)));
 }
 
@@ -695,12 +708,29 @@ const GIT_READ_SUBCOMMANDS: Readonly<Record<string, ReadOnlyClassifier>> = {
 const GIT_OPTIONS_WITH_VALUE = new Set([
     "-C",
     "-c",
+    "--attr-source",
     "--config-env",
     "--git-dir",
     "--namespace",
+    "--shallow-file",
     "--super-prefix",
     "--work-tree",
 ]);
+
+const GIT_GLOBAL_FLAGS = new Set([
+    "-P", "-p", "-h", "-v", "--bare", "--exec-path", "--glob-pathspecs", "--help",
+    "--icase-pathspecs", "--literal-pathspecs", "--no-advice", "--no-lazy-fetch",
+    "--no-optional-locks", "--no-pager", "--no-replace-objects", "--noglob-pathspecs",
+    "--paginate", "--version",
+]);
+
+// An option git may read a value for, unknown here, would make that value look
+// like the subcommand.
+function isKnownGitGlobalOption(value: string): boolean {
+    return GIT_GLOBAL_FLAGS.has(value) || GIT_OPTIONS_WITH_VALUE.has(value)
+        || value.startsWith("--exec-path=")
+        || (value.startsWith("--") && GIT_OPTIONS_WITH_VALUE.has(value.split("=")[0]!));
+}
 
 const MAX_NESTED_SHELL_DEPTH = 4;
 // Caps the characters the guard scans, so nested scripts read under several
@@ -1215,7 +1245,7 @@ function writesGitDirectory(action: PermissionAction): boolean {
     return (action.verb === "write" || action.verb === "delete")
         && action.path !== undefined
         && action.path.split(sep).some((part) =>
-            (process.platform === "darwin" ? part.toLowerCase() : part) === ".git"
+            (process.platform === "linux" ? part : part.toLowerCase()) === ".git"
         );
 }
 
@@ -1355,6 +1385,7 @@ function extractBashActions(
     initialDirectory: string | undefined,
     depth: number,
     targetPath: ShellTargetPath,
+    suppliedOutside = false,
 ): readonly PermissionAction[] {
     if (!isBashParserReady()) {
         return [{ tool: "bash", verb: "unknown" }];
@@ -1376,7 +1407,11 @@ function extractBashActions(
     for (const statement of script.statements) {
         walk.visit(statement);
     }
-    if (script.evaluatesVariables || script.malformed) {
+    const suppliesText = suppliedOutside || script.suppliesText;
+    if (
+        script.evaluatesVariables || script.malformed
+        || (suppliesText && script.commands.some(suppliesOperand))
+    ) {
         // Whatever the variable holds is run or looked up as written, and what
         // the grammar could not read may run too.
         walk.actions.push(
@@ -1415,11 +1450,15 @@ function extractBashActions(
                 walk.directoryChanged ? undefined : walk.workingDirectory,
                 depth + 1,
                 targetPath,
+                suppliesText,
             )
         ),
     ];
     if (depth === 0 && mayBuildRepository(command, workspace, actions)) {
         actions.push(notReusable({ tool: "bash", verb: "unknown", executable: "git" }));
+    }
+    if (depth === 0 && writesThroughCopy(command, actions)) {
+        actions.push(notReusable({ tool: "bash", verb: "unknown", executable: "cp" }));
     }
     return known(actions);
 }
@@ -1442,6 +1481,14 @@ const SHELL_STATE_MARKER = "shell_state";
 // refuses it, unlike the shell state marker.
 const LOOKUP_STATE_MARKER = "lookup_state";
 const LOOKUP_VARIABLE_PATTERN = /^(PATH|BASH_ENV|ENV|LD_\w*|DYLD_\w*|GIT_\w*)$/;
+
+// Read-only programs that take configuration, and through it a program to run,
+// from many variables: NODE_OPTIONS, PYTHONPATH, RIPGREP_CONFIG_PATH, HOME.
+const VARIABLE_CONFIGURED_PROGRAMS = new Set(["bash", "git", "npm", "pip", "rg", "sh", "zsh"]);
+
+// `env` options that change only which variables are set. Others split a string
+// into a command, search another path or change directory.
+const ENV_VARIABLE_OPTION = /^(?:-|-i|-u\w*|-0|--|--ignore-environment|--unset(?:=\w+)?|--null)$/;
 
 function isShellStateMarker(action: PermissionAction): boolean {
     return action.tool === "bash"
@@ -1478,13 +1525,25 @@ function changesShellState(script: ParsedBashScript): boolean {
 // True when a variable that picks the program or code that runs is set, by
 // an assignment, a loop, or a word before the program such as `env NAME=value`.
 function changesLookupState(script: ParsedBashScript): boolean {
-    return script.assignments.some(({ name }) => LOOKUP_VARIABLE_PATTERN.test(name))
+    const configures = script.commands.some(({ words }) =>
+        VARIABLE_CONFIGURED_PROGRAMS.has(executableName(words))
+    );
+    const picksCode = (name: string) =>
+        LOOKUP_VARIABLE_PATTERN.test(name) || (configures && !isInertVariable(name));
+    return script.assignments.some(({ name, loop }) =>
+        picksCode(name) && !(loop === true && /[a-z]/.test(name))
+    )
         || script.commands.some((command) => {
             const index = simpleCommandExecutableIndex(command.words);
             const written = writtenProgram(command, index);
-            return written !== undefined && command.written.slice(0, written).some(({ source }) => {
+            const prefix = command.written.slice(0, written);
+            const env = prefix.findIndex(({ value }) => value !== undefined && basename(value) === "env");
+            return written !== undefined && prefix.some(({ source, value }, at) => {
                 const assigned = /^["']?([A-Za-z_]\w*)=/.exec(source)?.[1];
-                return assigned !== undefined && LOOKUP_VARIABLE_PATTERN.test(assigned);
+                return assigned !== undefined
+                    ? picksCode(assigned)
+                    : env !== -1 && at > env && value?.startsWith("-") === true
+                        && !ENV_VARIABLE_OPTION.test(value);
             });
         });
 }
@@ -1730,6 +1789,7 @@ function actionsForSimpleCommand(
         && written !== undefined
         && runsUnnamed(command.written.slice(0, written));
     const hidden = hidesFlag(executable, args);
+    const globbed = globHidesFlag(executable, args);
     // A literal payload is judged as its own commands, so the shell is not a step of its own.
     const judgedByPayload = !unnamed
         && written !== undefined
@@ -1753,9 +1813,10 @@ function actionsForSimpleCommand(
                 || runsAnotherCommand(executable, words.slice(executableIndex + 1))
                 || isShellProgram(executable)
             ? actions.map(notReusable)
-            : pathQualified.length > 0
+            : pathQualified.length > 0 || globbed
             ? actions.map(notReusable)
             : actions),
+        ...(globbed ? [notReusable({ tool: "bash", verb: "unknown", executable })] : []),
         ...pathQualified,
         ...redirects,
     ];
@@ -1860,6 +1921,26 @@ function fileOperands(executable: string, words: readonly string[]): readonly st
     return patternFromOption ? operands : operands.slice(1);
 }
 
+const COMPUTED_WORD = "\0";
+
+// The files whose contents a git command prints, including `REV:path`.
+function gitFileOperands(args: readonly string[]): readonly string[] {
+    const at = gitSubcommandIndex(args, 0);
+    const subcommand = args[at] ?? "";
+    const rest = args.slice(at + 1);
+    if (!["blame", "cat-file", "config", "diff", "grep", "log", "show", "stash"].includes(subcommand)) {
+        return [];
+    }
+    const showsPatch = rest.some((word) => /^(?:--patch.*|-[a-zA-Z]*[pu])$/.test(word));
+    if ((subcommand === "log" || subcommand === "stash") && !showsPatch) {
+        return [];
+    }
+    const operands = subcommand === "grep" ? fileOperands("grep", rest) : rest;
+    return operands.map((word) =>
+        word.startsWith("--") ? word.slice(word.indexOf("=") + 1) : word.slice(word.lastIndexOf(":") + 1)
+    );
+}
+
 // The read tool refuses secret files, so a command that reads one gets a read
 // action with the path, which the same deny rules match. Only names the rules
 // match are listed, so other reads keep their pathless action. A path built by
@@ -1873,13 +1954,18 @@ function secretReadActions(
     homeDirectory: string,
     targetPath: ShellTargetPath,
 ): readonly PermissionAction[] {
-    const operands = fileOperands(executable, command.words.slice(executableIndex + 1));
+    // A computed or empty word keeps its place, so it can still be the pattern.
+    const program = writtenProgram(command, executableIndex);
+    const args = program === undefined
+        ? []
+        : command.written.slice(program + 1).map(({ value }) => value ?? COMPUTED_WORD);
+    const operands = executable === "git" ? gitFileOperands(args) : fileOperands(executable, args);
     // cp and mv write their last operand unless -t names the directory.
     const copies = executable === "cp" || executable === "mv";
     const namesDirectory = command.words.some((word) =>
         word === "-t" || word.startsWith("--target-directory")
     );
-    const read = FILE_READING_PROGRAMS.has(executable)
+    const read = FILE_READING_PROGRAMS.has(executable) || executable === "git"
         ? copies && !namesDirectory ? operands.slice(0, -1) : operands
         : [];
     const inputs = command.redirects.flatMap(({ operator, target }) =>
@@ -2061,6 +2147,24 @@ function hidesFlag(executable: string, args: readonly BashWord[]): boolean {
     });
 }
 
+const GLOB_SENSITIVE_PROGRAMS = new Set(["cp", "git", "mv", "pip", "rg", "sed", "sort"]);
+
+// True when an unquoted glob may expand to a file whose name is an option, such
+// as `--pre=sh` or, for sed, `-e` and a script. Only sed takes a whole program
+// in a name with any ending; elsewhere the option ends the name, so `*.ts` is
+// safe. `./*` and a glob after `--` are safe everywhere.
+function globHidesFlag(executable: string, args: readonly BashWord[]): boolean {
+    if (!GLOB_SENSITIVE_PROGRAMS.has(executable)) {
+        return false;
+    }
+    const end = args.findIndex(({ value }) => value === "--");
+    return args.slice(0, end === -1 ? undefined : end).some(({ source }) => {
+        const { prefix, globs } = shellWordShape(source);
+        return globs && (prefix === "" || prefix.startsWith("-"))
+            && (executable === "sed" || /[*?\]}]$/.test(source));
+    });
+}
+
 // Short options of fd that take the rest of their cluster as a value.
 const FD_VALUE_OPTIONS = new Set(["c", "d", "E", "e", "j", "o", "S", "t"]);
 
@@ -2226,7 +2330,7 @@ function programActions(
     if (
         readOnlyClassifier !== undefined
         && wordsCanBeChecked(command, executableIndex, readOnlyClassifier)
-        && readOnlyClassifier(words.slice(executableIndex + 1))
+        && readOnlyClassifier(literalArguments(command, executableIndex))
     ) {
         return [{ tool: "bash", verb: "read", executable }];
     }
@@ -2241,13 +2345,17 @@ function programActions(
 
 const TEST_BINARY_OPERATOR = /^(?:=|==|!=|<|>|-(?:eq|ne|lt|le|gt|ge|nt|ot|ef))$/;
 
+// `$NAME` or `${NAME}`, quoted or not, with any text around it.
+const PLAIN_VARIABLE_WORD = /^(?:[^$`]|\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*\})*$/;
+
 // `test -v` and `-R` take a variable name, and bash runs a `$(...)` found in the
-// subscript of one. A computed word passes only where it cannot be either flag.
+// subscript of one. A computed word passes where it cannot be either flag, or
+// is a plain variable; suppliesOperand covers one the script itself sets.
 function testsOnly(args: readonly BashWord[]): boolean {
     if (args.some(({ value }) => value === "-v" || value === "-R")) {
         return false;
     }
-    if (args.every(({ value }) => value !== undefined)) {
+    if (args.every(({ source, value }) => value !== undefined || PLAIN_VARIABLE_WORD.test(source))) {
         return true;
     }
     if (args.some(({ source }) => shellWordShape(source).splits)) {
@@ -2263,10 +2371,36 @@ function testsOnly(args: readonly BashWord[]): boolean {
 function printsOnly(args: readonly BashWord[]): boolean {
     const [format] = args;
     if (format === undefined) return true;
-    return format.value === undefined
-        ? shellWordShape(format.source).prefix !== ""
-            && !shellWordShape(format.source).prefix.startsWith("-")
-        : !format.value.startsWith("-v");
+    if (format.value !== undefined) return !format.value.startsWith("-v");
+    const { prefix } = shellWordShape(format.source);
+    return PLAIN_VARIABLE_WORD.test(format.source) || (prefix !== "" && !prefix.startsWith("-"));
+}
+
+// True when `test` or `printf` takes a plain variable where a flag may be, in a
+// script that gives some variable its text.
+function suppliesOperand(command: BashCommand): boolean {
+    const index = simpleCommandExecutableIndex(command.words);
+    const name = basename(command.words[index] ?? "");
+    const program = writtenProgram(command, index);
+    if (program === undefined || (name !== "test" && name !== "printf")) {
+        return false;
+    }
+    const args = command.written.slice(program + 1);
+    if (name === "printf") {
+        const [format] = args;
+        return format !== undefined && format.value === undefined
+            && /^-?$/.test(shellWordShape(format.source).prefix.slice(0, 2));
+    }
+    return args.filter(({ value }) => value === undefined).length > 1
+        || args.some(({ source }) => shellWordShape(source).splits);
+}
+
+// The arguments as the program gets them; `words` leaves out empty ones.
+function literalArguments(command: BashCommand, executableIndex: number): readonly string[] {
+    const program = writtenProgram(command, executableIndex);
+    return program === undefined
+        ? []
+        : command.written.slice(program + 1).flatMap(({ value }) => value === undefined ? [] : [value]);
 }
 
 // A non-literal word can hide a flag, so only a command that is read-only
@@ -2544,13 +2678,21 @@ function findsBareRepository(directory: string, workspace: string): boolean {
         if (existsSync(join(folder, ".git"))) {
             return false;
         }
-        if (existsSync(join(folder, "HEAD")) && existsSync(join(folder, "refs"))) {
+        if (
+            entryExists(join(folder, "HEAD"))
+            && ["refs", "objects", "commondir"].some((name) => entryExists(join(folder, name)))
+        ) {
             return basename(folder) !== ".git";
         }
         if (folder === root || folder === dirname(folder)) {
             return false;
         }
     }
+}
+
+// Git accepts a HEAD that is a dangling symlink.
+function entryExists(path: string): boolean {
+    return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 }
 
 // The folder check above sees the disk before the command runs, so a command
@@ -2578,6 +2720,27 @@ function mayBuildRepository(
         "",
     );
     return !existsSync(join(root, ".git")) || /\bcd\b|-C/.test(elsewhere);
+}
+
+// Targets are resolved before the command runs, so a write to something the
+// same command moved or copied there could follow a symlink that came with it.
+function writesThroughCopy(
+    command: string,
+    actions: readonly PermissionAction[],
+): boolean {
+    const copiesLinks = /\bcp\b[^\n;|&]*\s-(?:[A-Za-z]*[rRaPd]|-[rapn])/.test(command);
+    const placed = actions.filter(({ verb, path, executable }) =>
+        verb === "write" && path !== undefined
+        && (executable === "mv" || (executable === "cp" && copiesLinks))
+    );
+    return placed.some((copy) =>
+        actions.some((action) =>
+            action !== copy
+            && (action.verb === "write" || action.verb === "delete")
+            && action.path !== undefined
+            && (action.path === copy.path || action.path.startsWith(`${copy.path}${sep}`))
+        )
+    );
 }
 
 function insideWorkspace(
@@ -2611,6 +2774,9 @@ function gitSubcommandPosition(args: readonly BashWord[]): number | undefined {
         }
         if (!value.startsWith("-")) {
             return index;
+        }
+        if (!isKnownGitGlobalOption(value)) {
+            return undefined;
         }
         if (GIT_OPTIONS_WITH_VALUE.has(value)) {
             const next = args[index + 1];
@@ -2719,6 +2885,10 @@ function writeCommandActions(
                 homeDirectory,
                 targetPath,
             );
+    // A link carries a later write to the file it names.
+    if (executable === "cp" && words.slice(executableIndex + 1).some(makesLink)) {
+        return unknown;
+    }
     if (spec.operands === "targets") {
         return operands.length === 0
             ? unknown
@@ -2739,6 +2909,12 @@ function writeCommandActions(
     ];
 }
 
+function makesLink(word: string): boolean {
+    return word.startsWith("--")
+        ? ["--link", "--symbolic-link"].some((flag) => mayBeFlag(word, flag))
+        : /^-[^S]*[ls]/.test(word);
+}
+
 function parseWriteCommandOperands(
     words: readonly string[],
     flagsWithValues: readonly string[],
@@ -2754,7 +2930,7 @@ function parseWriteCommandOperands(
             if (
                 flagsWithValues.some((flag) =>
                     word === flag
-                    || word.startsWith(`${flag}=`)
+                    || (word.startsWith("--") && mayBeFlag(word, flag))
                     || (!flag.startsWith("--")
                         && !word.startsWith("--")
                         && word.includes(flag.slice(1)))

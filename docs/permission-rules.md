@@ -25,7 +25,11 @@ That covers `cd`, `ps`, `du`, `which`, and `hostname -s`, and a read such as
 `cat "$FILE"` whose argument comes from a variable. A `for`, `while`, or
 `until` loop is judged by the commands inside it. `sed`, `find`, `rg`, `sort`,
 and `git` still go to review when an argument comes from a variable, because
-the variable could hold a flag that writes.
+the variable could hold a flag that writes. So do `rg`, `sort`, `git`, `cp` and
+`mv` when a bare `*` could expand to a file named like a flag, and `sed` with any
+glob that starts the word: write `./*` or put `--` first. `sed` is a read only
+when its script holds no command that writes a file or runs a program. `pnpm`
+and `cargo` always go to review, because they run programs the project names.
 
 After `cd`, relative paths are read from the new folder when the target starts
 with `/`, `~`, `./`, or `../`. For any other `cd`, such as `cd src` or `cd -`,
@@ -391,8 +395,10 @@ script: the command inside is judged. These limits change only grants, saved
 answers and routine allows in ask and auto. Readonly judges a command by what
 it does, so a read stays allowed under them. The one exception is a variable
 that picks the program or code that runs: an assignment, `env` word or `for`
-loop naming `PATH`, `BASH_ENV`, `ENV`, `LD_*`, `DYLD_*` or `GIT_*`. Readonly
-refuses a command with one of those. `FOO=bar ls` stays allowed. Deny rules and
+loop naming `PATH`, `BASH_ENV`, `ENV`, `LD_*`, `DYLD_*` or `GIT_*`, or any
+variable other than a display one such as `LC_ALL` set for `git`, `npm`, `pip`,
+`rg` or a shell. Readonly refuses a command with one of those. `FOO=bar ls`
+stays allowed. Deny rules and
 allow rules in `permission_rules` apply as before.
 
 A prompt warns `Deleted files don't go to the Trash.` when the call includes a

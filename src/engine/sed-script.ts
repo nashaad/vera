@@ -52,15 +52,27 @@ export function sedOnlyReads(args: readonly string[]): boolean {
     return scripts.every(sedScriptOnlyReads);
 }
 
+function sedScriptOnlyReads(script: string): boolean {
+    // Seds disagree on whether a delimiter inside a bracket expression ends the
+    // pattern. The common reading must be safe, and the other must be safe or
+    // one that sed refuses to parse.
+    return readScript(script, true) === "reads" && readScript(script, false) !== "unsafe";
+}
+
+type ScriptReading = "reads" | "invalid" | "unsafe";
+
 const BLANK = /[\s;]*/y;
 const ADDRESS = /(?:\d+(?:~\d+)?|\$|[+~]\d+)/y;
 const ADDRESS_FLAGS = /[IM]*/y;
 // `b`, `t`, `T` and `:` take a label; the others take nothing or a number.
 const PLAIN_COMMAND = /(?:[pPdDgGhHxnNzF=]|[lLqQ][ \t]*\d*|[btT][ \t]*\w*|:[ \t]*\w+)/y;
-const SUBSTITUTE_FLAGS = /[gpiI\d]*/y;
+// One line of literal output, which ends the script.
+const TEXT_COMMAND = /[aic]\\?[^\\\n]*$/y;
+const SUBSTITUTE_FLAGS = /[gpiImM\d]*/y;
 const COMMAND_END = /[ \t]*(?:[;\n]|(?=\})|(?=#)|$)/y;
+const DELIMITER = /[!-/:-@[\]-`{-~]/;
 
-function sedScriptOnlyReads(script: string): boolean {
+function readScript(script: string, bracketsQuote: boolean): ScriptReading {
     let at = 0;
     const take = (pattern: RegExp): string | undefined => {
         pattern.lastIndex = at;
@@ -70,8 +82,10 @@ function sedScriptOnlyReads(script: string): boolean {
         return match[0];
     };
     const address = (): boolean => {
-        if (script[at] !== "/") return take(ADDRESS) !== undefined;
-        const end = delimitedEnd(script, at + 1, "/", true);
+        const custom = script[at] === "\\" ? script[at + 1] : undefined;
+        if (script[at] !== "/" && custom === undefined) return take(ADDRESS) !== undefined;
+        if (custom !== undefined && !DELIMITER.test(custom)) return false;
+        const end = delimitedEnd(script, at + (custom === undefined ? 1 : 2), custom ?? "/", bracketsQuote);
         if (end === undefined) return false;
         at = end;
         take(ADDRESS_FLAGS);
@@ -79,10 +93,10 @@ function sedScriptOnlyReads(script: string): boolean {
     };
     while (true) {
         take(BLANK);
-        if (at >= script.length) return true;
+        if (at >= script.length) return "reads";
         if (script[at] === "#") {
             const newline = script.indexOf("\n", at);
-            if (newline === -1) return true;
+            if (newline === -1) return "reads";
             at = newline;
             continue;
         }
@@ -91,7 +105,7 @@ function sedScriptOnlyReads(script: string): boolean {
             if (script[at] === ",") {
                 at += 1;
                 take(/[ \t]*/y);
-                if (!address()) return false;
+                if (!address()) return "unsafe";
             }
         }
         take(/[ \t!]*/y);
@@ -104,65 +118,64 @@ function sedScriptOnlyReads(script: string): boolean {
             at += 1;
         } else if (command === "s" || command === "y") {
             const delimiter = script[at + 1];
-            if (delimiter === undefined || !/[!-/:-@[-`{-~]/.test(delimiter) || delimiter === "\\") {
-                return false;
-            }
-            const middle = delimitedEnd(script, at + 2, delimiter, true);
+            if (delimiter === undefined || !DELIMITER.test(delimiter)) return "unsafe";
+            const middle = delimitedEnd(script, at + 2, delimiter, bracketsQuote);
             const end = middle === undefined
                 ? undefined
                 : delimitedEnd(script, middle, delimiter, false);
-            if (end === undefined) return false;
+            if (end === undefined) return "invalid";
             at = end;
             if (command === "s") take(SUBSTITUTE_FLAGS);
+            if (take(COMMAND_END) === undefined) {
+                return /[ewW\s]/.test(script[at]!) ? "unsafe" : "invalid";
+            }
+            continue;
+        } else if (take(TEXT_COMMAND) !== undefined) {
+            return "reads";
         } else if (take(PLAIN_COMMAND) === undefined) {
-            return false;
+            return "unsafe";
         }
-        if (take(COMMAND_END) === undefined) return false;
+        if (take(COMMAND_END) === undefined) return "unsafe";
     }
 }
 
-// The index after the closing delimiter. GNU sed ends a pattern at a delimiter
-// inside a bracket expression and BSD sed does not, so a pattern whose brackets
-// are still open there has no single reading.
+// The index after the closing delimiter.
 function delimitedEnd(
     script: string,
     start: number,
     delimiter: string,
-    pattern: boolean,
+    bracketsQuote: boolean,
 ): number | undefined {
     for (let index = start; index < script.length; index += 1) {
         const char = script[index]!;
         if (char === "\\") {
             index += 1;
         } else if (char === delimiter) {
-            return pattern && hasOpenBracket(script.slice(start, index)) ? undefined : index + 1;
+            return index + 1;
         } else if (char === "\n") {
             return undefined;
+        } else if (char === "[" && bracketsQuote) {
+            const end = bracketEnd(script, index);
+            if (end === undefined) return undefined;
+            index = end;
         }
     }
     return undefined;
 }
 
-function hasOpenBracket(pattern: string): boolean {
-    for (let index = 0; index < pattern.length; index += 1) {
-        if (pattern[index] === "\\") {
-            index += 1;
-            continue;
+// The index of the `]` that closes the bracket expression opened at `start`.
+function bracketEnd(script: string, start: number): number | undefined {
+    let index = start + 1;
+    if (script[index] === "^") index += 1;
+    if (script[index] === "]") index += 1;
+    for (; index < script.length && script[index] !== "\n"; index += 1) {
+        if (script[index] === "]") return index;
+        const kind = script[index] === "[" ? script[index + 1] : undefined;
+        if (kind !== undefined && ":.=".includes(kind)) {
+            const close = script.indexOf(`${kind}]`, index + 2);
+            if (close === -1) return undefined;
+            index = close + 1;
         }
-        if (pattern[index] !== "[") continue;
-        index += 1;
-        if (pattern[index] === "^") index += 1;
-        if (pattern[index] === "]") index += 1;
-        while (index < pattern.length && pattern[index] !== "]") {
-            const kind = pattern[index] === "[" ? pattern[index + 1] : undefined;
-            if (kind !== undefined && ":.=".includes(kind)) {
-                const close = pattern.indexOf(`${kind}]`, index + 2);
-                if (close === -1) return true;
-                index = close + 1;
-            }
-            index += 1;
-        }
-        if (index >= pattern.length) return true;
     }
-    return false;
+    return undefined;
 }
