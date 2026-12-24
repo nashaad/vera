@@ -59,7 +59,7 @@ plugin's install name.
 Installing a plugin is not enough for its host extension or MCP servers to run:
 the host reads them at startup. On the desktop, signing in from the plugin's row
 or sheet on the Plugins tab folds both steps into one reconnect. Vera asks the
-host to stop once its running turns end and starts it again, so the plugin and
+host to stop once running chats finish and starts it again, so the plugin and
 its tools arrive together.
 From the TUI, `/mcp-login` reconnects the host once the sign-in finishes.
 

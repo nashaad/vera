@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { showToast } from "../overlays/toasts.ts";
 import type { DesktopBridge, McpLoginState } from "../protocol/bridge.ts";
 import { isSignInOpen, openSignIn, useSignInOpen } from "./openSignIns.ts";
-import { doneSentence, reconnectAndReport, type ShowReport } from "./report.ts";
+import { doneSentence, reconnectAndReport, reportAbout, type ShowReport } from "./report.ts";
 
 // The MCP server a sign-in is for.
 export interface SignInTarget {
@@ -68,7 +68,7 @@ export async function runSignIn(
 ): Promise<void> {
     if (isSignInOpen(server)) return;
     const endWait = openSignIn(server);
-    const show = beginReport(true);
+    const show = reportAbout(beginReport(true), name);
     const result = await bridge.mcpLogin(server)
         .catch(() => ({ ok: false as const, reason: `${name} sign-in failed.` }));
     // A plugin being turned off or removed ended it, and reports that itself.
@@ -102,7 +102,7 @@ export async function signInPlugin(
         return;
     }
     if (isSignInOpen(server)) return;
-    showToast(`Finish signing in to ${plugin.name} in your browser.`);
+    showToast(`Finish signing in to ${plugin.name} in your browser.`, "info", plugin.name);
     await runSignIn(bridge, { server, name: plugin.name }, beginReport, changed);
 }
 
@@ -133,7 +133,7 @@ export function usePluginSignIn(
     async function signOut(): Promise<void> {
         if (bridge === undefined || signingOut) return;
         setSigningOut(true);
-        const show = beginReport();
+        const show = reportAbout(beginReport(), name);
         const result = await bridge.mcpSignOut(server)
             .catch(() => ({ ok: false as const, reason: `Vera could not sign out of ${name}.` }));
         setSigningOut(false);

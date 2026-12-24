@@ -17,6 +17,7 @@ import {
 import { itemName } from "./itemNames.ts";
 import { PluginMenu } from "./PluginMenu.tsx";
 import { rowDescription } from "./sections.ts";
+import { TabList } from "./TabList.tsx";
 
 export interface PluginSheetProps {
     readonly item: PluginItem;
@@ -31,6 +32,11 @@ export interface PluginSheetProps {
 
 type Tab = "overview" | "files";
 type FileView = "rendered" | "source";
+
+const SHEET_TABS: readonly { readonly id: Tab; readonly label: string }[] = [
+    { id: "overview", label: "Overview" },
+    { id: "files", label: "Files · 1" },
+];
 
 export function PluginSheet({ item, folderLabel, installed, signIn, onClose, onTryNow }: PluginSheetProps) {
     const [tab, setTab] = useState<Tab>("overview");
@@ -86,7 +92,7 @@ export function PluginSheet({ item, folderLabel, installed, signIn, onClose, onT
             name="plugin-detail"
             holdFocus
         >
-            <p className="plugin-sheet-meta">{pluginSheetMeta(item, folderLabel).join(" · ")}</p>
+            <p className="plugin-sheet-meta">{pluginSheetMeta(item).join(" · ")}</p>
             <p className="plugin-sheet-description">{rowDescription(item)}</p>
             {signIn}
             {item.kind === "plugins" ? (
@@ -99,28 +105,15 @@ export function PluginSheet({ item, folderLabel, installed, signIn, onClose, onT
                 </div>
             ) : (<>
             {path === undefined ? null : (
-                <div className="plugin-tabs" role="tablist" aria-label="Plugin details">
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={tab === "overview"}
-                        className="plugin-tab"
-                        data-plugin-tab="overview"
-                        onClick={() => setTab("overview")}
-                    >
-                        Overview
-                    </button>
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={tab === "files"}
-                        className="plugin-tab"
-                        data-plugin-tab="files"
-                        onClick={() => setTab("files")}
-                    >
-                        Files · 1
-                    </button>
-                </div>
+                <TabList
+                    tabs={SHEET_TABS}
+                    selected={tab}
+                    onPick={setTab}
+                    label="Plugin details"
+                    className="plugin-tabs"
+                    tabClassName="plugin-tab"
+                    idAttribute="data-plugin-tab"
+                />
             )}
             {tab === "overview" ? (
                 <div className="plugin-overview">
@@ -208,7 +201,7 @@ function Facts({ item, folderLabel }: { readonly item: PluginItem; readonly fold
                     <dt>{fact.label}</dt>
                     <dd
                         className={factClass(fact)}
-                        title={fact.breaksAtSlash ? fact.value : undefined}
+                        title={fact.code ? fact.value : undefined}
                     >
                         {fact.breaksAtSlash ? <BreakAfterSlashes text={fact.value} /> : fact.value}
                     </dd>
@@ -220,16 +213,18 @@ function Facts({ item, folderLabel }: { readonly item: PluginItem; readonly fold
 
 function factClass(fact: PluginFact): string | undefined {
     if (fact.breaksAtSlash) return "plugin-code plugin-fact-path";
-    return fact.code ? "plugin-code" : undefined;
+    return fact.code ? "plugin-code plugin-fact-command" : undefined;
 }
 
+// Each part is its own box, so a line ends inside a name only when the name is wider than the line.
 function BreakAfterSlashes({ text }: { readonly text: string }) {
+    const parts = text.split("/");
     return (
         <>
-            {text.split("/").map((segment, index) => (
+            {parts.map((part, index) => (
                 <Fragment key={index}>
-                    {index === 0 ? null : <>/<wbr /></>}
-                    {segment}
+                    <span className="plugin-path-part">{index === parts.length - 1 ? part : `${part}/`}</span>
+                    <wbr />
                 </Fragment>
             ))}
         </>

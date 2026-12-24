@@ -16,9 +16,6 @@ interface PluginRowProps {
     readonly children?: ReactNode;
 }
 
-// The row that last took the focus away with it, kept in case a reconnect brings it back.
-let lostFocus: { readonly id: string; readonly part: string } | undefined;
-
 function addButton(): HTMLElement | null {
     return document.querySelector<HTMLElement>("[data-plugins-add]");
 }
@@ -28,17 +25,10 @@ export function PluginRow({ id, name, description, kind, off = false, reveal = f
     // A row that goes away takes the focus with it, so it is handed to the Add button.
     useLayoutEffect(() => {
         const element = row.current;
-        if (lostFocus?.id === id) {
-            if (document.activeElement === addButton()) element?.querySelector<HTMLElement>(lostFocus.part)?.focus();
-            lostFocus = undefined;
-        }
         return () => {
-            const focused = document.activeElement;
-            if (!element?.contains(focused)) return;
-            lostFocus = { id, part: `.${focused?.classList[0]}` };
-            addButton()?.focus();
+            if (element?.contains(document.activeElement)) addButton()?.focus();
         };
-    }, [id]);
+    }, []);
     useEffect(() => {
         if (reveal) row.current?.scrollIntoView?.({ block: "nearest" });
     }, [reveal]);

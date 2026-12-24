@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { dismissToast, showToast } from "../overlays/toasts.ts";
 import type { DesktopBridge, IdleReconnectResult } from "../protocol/bridge.ts";
 import { announcePluginsChanged, usePluginsChanged } from "./changes.ts";
+import { duringOwnReconnect } from "./ownReconnect.ts";
 
 export interface PluginReport {
     readonly ok: boolean;
@@ -11,11 +12,17 @@ export interface PluginReport {
     readonly waiting?: boolean;
     // Set on the message that ends a wait, for the browser or the host.
     readonly endsWait?: boolean;
+    // The name of the item the message is about.
+    readonly about?: string;
 }
 
 export type PluginAction = "installed" | "turnedOn" | "turnedOff" | "removed" | "signedIn" | "signedOut";
 
 export type ShowReport = (report: PluginReport) => void;
+
+export function reportAbout(show: ShowReport, about: string): ShowReport {
+    return (report) => show({ ...report, about });
+}
 
 export function doneSentence(action: PluginAction, name: string): string {
     switch (action) {
@@ -29,7 +36,7 @@ export function doneSentence(action: PluginAction, name: string): string {
 }
 
 export function waitingReport(done: string): PluginReport {
-    return { ok: true, message: `${done} Vera reconnects when its running turns end.`, waiting: true };
+    return { ok: true, message: `${done} Vera reconnects once running chats finish.`, waiting: true };
 }
 
 // `warned` marks a change that succeeded with something left to tell the person.
@@ -44,7 +51,7 @@ export function reconnectedReport(done: string, result: IdleReconnectResult, war
 // Restarts the host once no turn is running, saying so while it waits.
 export async function reconnectAndReport(bridge: DesktopBridge, done: string, show: ShowReport, warned = false): Promise<boolean> {
     show(waitingReport(done));
-    const result = await bridge.reconnectWhenIdle().catch((): IdleReconnectResult => ({ ok: false, restarted: false, reason: "the reconnect did not answer" }));
+    const result = await duringOwnReconnect(() => bridge.reconnectWhenIdle()).catch((): IdleReconnectResult => ({ ok: false, restarted: false, reason: "the reconnect did not answer" }));
     show(reconnectedReport(done, result, warned));
     announcePluginsChanged();
     return result.ok;
@@ -82,7 +89,7 @@ export function usePluginReport(visible: boolean): PagePluginReport {
         return (next) => {
             const current = action === latest.current;
             const unseen = !onScreen.current || (keep && !current);
-            if (next.endsWait && unseen) showToast(next.message, next.ok ? "success" : "warning");
+            if (next.endsWait && unseen) showToast(next.message, next.ok ? "success" : "warning", next.about);
             if (current) setReport(next);
         };
     }, []);
@@ -97,7 +104,7 @@ export function useToastReports(): Pick<PagePluginReport, "begin" | "changed"> {
         let shown: number | undefined;
         return (next) => {
             if (shown !== undefined) dismissToast(shown);
-            shown = showToast(next.message, next.ok ? "success" : "warning");
+            shown = showToast(next.message, next.ok ? "success" : "warning", next.about);
         };
     }, []);
     const changed = useCallback(() => announcePluginsChanged(page), [page]);

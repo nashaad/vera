@@ -1,6 +1,6 @@
 import { OverlaySheet } from "../overlays/OverlaySheet.tsx";
 
-const PLUGIN_EFFECT = "Its skills, agents and tools stop loading. Vera reconnects when its running turns end.";
+const PLUGIN_EFFECT = "Its skills, agents and tools stop loading. Vera reconnects once running chats finish.";
 
 export function RemovePluginSheet({ name, effect = PLUGIN_EFFECT, onCancel, onConfirm }: {
     readonly name: string;

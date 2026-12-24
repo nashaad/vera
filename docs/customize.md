@@ -31,7 +31,7 @@ preview also shows extension parts, ignored parts, and warnings. Choose Install
 or Cancel. If the manager refuses the preview, the sheet shows the reason and
 only offers Close. Install reports the result, then refreshes the list so the
 plugin and its items appear. When the plugin's host parts need a restart, Vera
-reconnects once its running turns end. If the package includes a desktop
+reconnects once running chats finish. If the package includes a desktop
 extension, the report says to reload desktop extensions or restart the app. When
 a server needs a sign-in, the report says to sign in from the plugin's row;
 turning on a plugin that is not signed in says the same. Preview and install run
@@ -78,11 +78,14 @@ A row's three-dot menu offers Show in Finder (Open folder away from macOS). A
 skill also has Try in a new chat, and a plugin or extension you installed also
 has Turn on or Turn off and Remove.
 
+A row's menu stays open until you click, press Escape or scroll.
+
 Selecting an ordinary row opens a sheet. The Overview tab shows the file
 rendered as Markdown beside Location, Scope, Loads in, Command, and Files. The
 Files tab, shown only when a file was read, has a toggle between the rendered
-file and its numbered source. The rendered views leave out the frontmatter. The three-dot menu offers Open in editor, Show in
-Finder (Open folder away from macOS), Copy Markdown, and Copy path. Try in a
+file and its numbered source. Left and Right switch between the two tabs. The
+rendered views leave out the frontmatter. The three-dot menu offers Open in
+editor, Show in Finder (Open folder away from macOS), Copy Markdown, and Copy path. Try in a
 new chat appears for skills: it opens a new chat with the skill's command in the
 composer and does not send it. An unsent draft that is only a slash command is
 replaced.
@@ -90,8 +93,9 @@ replaced.
 A plugin's sheet lists its skills and agents, with Location and Includes beside
 them. Includes counts what the plugin holds. The sheet has Turn on or Turn off,
 and Remove, which asks first. Its three-dot menu offers Show in Finder and Copy
-path. After a change, Vera reconnects once its running turns end. If it cannot
-reconnect, it stays connected and says why.
+path. After a change, Vera reconnects once running chats finish. If it cannot
+reconnect, it stays connected and says why. The page keeps showing its list
+while that reconnect is under way.
 
 A plugin's sheet shows a sign-in for each of its servers that needs one, with
 Sign in and Sign out. While the browser sign-in is open it reads

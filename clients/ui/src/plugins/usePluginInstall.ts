@@ -4,7 +4,7 @@ import type { DesktopBridge, PluginInstallPreviewResult } from "../protocol/brid
 import type { PluginInstallPreview } from "../protocol/plugin-install.ts";
 import { listingNeedsSignIn, type PluginListing } from "./catalog.ts";
 import { pluginRestartNotes } from "./PluginInstallPreview.tsx";
-import { doneSentence, reconnectAndReport, type ShowReport } from "./report.ts";
+import { doneSentence, reconnectAndReport, reportAbout, type ShowReport } from "./report.ts";
 import { signInHint } from "./signInHint.ts";
 import { itemName } from "./itemNames.ts";
 
@@ -47,9 +47,10 @@ async function finishInstall(
     bridge: DesktopBridge,
     sheet: PluginInstallSheet,
     preview: PluginInstallPreview,
-    show: ShowReport,
+    report: ShowReport,
 ): Promise<void> {
     const name = itemName(sheet.listing?.name ?? preview.name);
+    const show = reportAbout(report, name);
     const desktopNotes = pluginRestartNotes({ ...preview, needs_host_restart: false });
     const done = [doneSentence("installed", name), ...desktopNotes].join(" ");
     if (sheet.signIn) {

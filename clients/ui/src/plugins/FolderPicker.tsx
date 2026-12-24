@@ -24,7 +24,7 @@ export function FolderPicker({ folder, folders, missing, onPick, onOpenSkills }:
         command: candidate,
         ...(candidate === folder ? { detail: "Showing now" } : {}),
     }));
-    if (!missing) entries.push({ kind: "separator" }, { kind: "item", label: "Open skills folder", command: OPEN_SKILLS });
+    if (!missing) entries.push({ kind: "item", label: "Open skills folder", command: OPEN_SKILLS });
     const run = (command: string): void => {
         if (command === OPEN_SKILLS) onOpenSkills();
         else onPick(command);

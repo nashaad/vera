@@ -73,6 +73,15 @@
     border-radius: calc(var(--vera-radius-xl) * 1.5);
 }
 
+/* One size for every view of a skill, with the content scrolling inside. */
+.plugins-sheet:has(.plugin-tabs) {
+    height: min(calc(var(--vera-space) * 150), calc(100% - var(--vera-space) * 8));
+}
+
+.plugins-sheet:has(.plugin-tabs) .overlay-sheet-body {
+    flex: 1 1 auto;
+}
+
 .plugins-sheet .sheet-head {
     align-items: center;
     gap: calc(var(--vera-space) * 3);
@@ -139,7 +148,7 @@
 
 .plugin-tab:focus-visible {
     outline: thin solid var(--vera-focus);
-    outline-offset: calc(var(--vera-space) / -2);
+    outline-offset: calc(var(--vera-space) / 2);
 }
 
 .plugin-overview {
@@ -162,6 +171,16 @@
 .plugin-markdown .assistant-text {
     font-size: var(--vera-font-size);
     line-height: 1.6;
+}
+
+.plugin-markdown .assistant-text th {
+    text-align: left;
+}
+
+/* The facts box takes part of the width here, so long code lines wrap instead of scrolling sideways. */
+.plugin-overview .plugin-markdown .code-body {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .plugin-markdown section h3 {
@@ -217,9 +236,21 @@
     text-align: right;
 }
 
-.plugin-facts .plugin-fact-path {
+.plugin-facts .plugin-fact-path,
+.plugin-facts .plugin-fact-command {
     grid-column: 1 / -1;
     text-align: left;
+}
+
+.plugin-path-part {
+    display: inline-block;
+    max-width: 100%;
+}
+
+.plugin-facts .plugin-fact-command {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .plugin-code {
@@ -845,4 +876,8 @@
     padding: 0 calc(var(--vera-space) * 4);
     border-radius: calc(var(--vera-space) * 99);
     font-size: var(--vera-font-size);
+}
+
+.plugins-sheet .session-sheet-foot [data-plugin-toggle] {
+    border-color: var(--vera-border-input);
 }

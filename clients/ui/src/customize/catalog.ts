@@ -48,8 +48,13 @@ export function buildItems(
     const skillSources = sourcesByName(sources, "skills");
     const agentSources = sourcesByName(sources, "agents");
     const items: CustomizeItem[] = [];
+    // Keyed by name, so a row keeps its place in the page when a later read finds more items.
+    const named = new Map<string, number>();
     const add = (entry: Omit<CustomizeItem, "key">): void => {
-        items.push({ ...entry, key: `${entry.kind}:${items.length}` });
+        const base = `${entry.kind}:${entry.name}`;
+        const seen = (named.get(base) ?? 0) + 1;
+        named.set(base, seen);
+        items.push({ ...entry, key: seen === 1 ? base : `${base}#${seen}` });
     };
 
     for (const skill of reading.skills) {

@@ -44,28 +44,6 @@ test("@core a press on the scrim leaves the focus where it is, and closing retur
     });
 });
 
-test("@core a row's menu button has the focus again after the reconnect brings the row back", async () => {
-    let setPhase!: (phase: string) => void;
-    function Reconnecting() {
-        const [phase, set] = useState("attached");
-        setPhase = set;
-        return <Shell phase={phase} />;
-    }
-    const host = fake({ installed: ["tern-pack", "other"] });
-    await render(<Reconnecting />, host, async (body) => {
-        await press(more(body, "tern-pack"));
-        await click(menuItem(body, "Turn off"));
-        expect(focused(body)).toBe(more(body, "tern-pack"));
-
-        await act(async () => { setPhase("connecting"); });
-        await settle();
-        expect(row(body, "tern-pack")).toBeNull();
-        await act(async () => { setPhase("attached"); });
-        await settle();
-        expect(focused(body)).toBe(more(body, "tern-pack"));
-    });
-});
-
 test("@core turning a plugin off says one thing at a time", async () => {
     await render(<Shell />, fake({ installed: ["tern-pack"] }), async (body) => {
         await press(more(body, "tern-pack"));

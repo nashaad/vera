@@ -52,5 +52,5 @@ export function PluginMenu({ item, x, y, onClose }: PluginMenuProps) {
             void navigator.clipboard.writeText(path);
         }
     };
-    return <ContextMenu entries={entries} x={x} y={y} onRun={run} onClose={onClose} />;
+    return <ContextMenu modal entries={entries} x={x} y={y} onRun={run} onClose={onClose} />;
 }

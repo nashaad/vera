@@ -12,6 +12,8 @@ export type ExtensionList =
 export interface ExtensionReport {
     readonly ok: boolean;
     readonly message: string;
+    // The extension the message is about.
+    readonly about?: string;
 }
 
 export interface DesktopExtensionsState {
@@ -67,7 +69,7 @@ export function useDesktopExtensions(bridge: DesktopBridge | undefined): Desktop
         setPreview(undefined);
     }
 
-    async function change(request: () => Promise<ExtensionChangeResult>, success?: string): Promise<void> {
+    async function change(request: () => Promise<ExtensionChangeResult>, about: string, success: string): Promise<void> {
         setBusy(true);
         setReport(undefined);
         const result = await request();
@@ -75,9 +77,9 @@ export function useDesktopExtensions(bridge: DesktopBridge | undefined): Desktop
         setBusy(false);
         if (result.ok) {
             setList(listOf(result));
-            if (success !== undefined) setReport({ ok: true, message: success });
+            setReport({ ok: true, message: success, about });
         } else {
-            setReport({ ok: false, message: result.reason });
+            setReport({ ok: false, message: result.reason, about });
         }
     }
 
@@ -106,15 +108,15 @@ export function useDesktopExtensions(bridge: DesktopBridge | undefined): Desktop
         if (bridge === undefined || chosen === undefined) return;
         pending.current = undefined;
         setPreview(undefined);
-        void change(() => installExtension(bridge, chosen.token), `Installed ${chosen.id}.`);
+        void change(() => installExtension(bridge, chosen.token), chosen.id, `Installed ${chosen.id}.`);
     }
 
     function toggle(id: string, enabled: boolean): void {
-        if (bridge !== undefined) void change(() => toggleExtension(bridge, id, enabled), `${id} is ${enabled ? "on" : "off"}.`);
+        if (bridge !== undefined) void change(() => toggleExtension(bridge, id, enabled), id, `${id} is ${enabled ? "on" : "off"}.`);
     }
 
     function remove(id: string): void {
-        if (bridge !== undefined) void change(() => removeExtension(bridge, id), `${id} is removed.`);
+        if (bridge !== undefined) void change(() => removeExtension(bridge, id), id, `${id} is removed.`);
     }
 
     return { list, preview, report, busy, refresh, show, confirm, cancel: drop, toggle, remove };

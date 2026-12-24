@@ -1,7 +1,7 @@
 import type { DesktopBridge, PluginActionAnswer } from "../protocol/bridge.ts";
 import { catalogListing } from "./catalog.ts";
 import { isAnySignInOpen, stopSignIn } from "./openSignIns.ts";
-import { doneSentence, reconnectAndReport, type ShowReport } from "./report.ts";
+import { doneSentence, reconnectAndReport, reportAbout, type ShowReport } from "./report.ts";
 import { signInHint } from "./signInHint.ts";
 
 // The changes the window can make to an installed plugin or extension.
@@ -65,7 +65,7 @@ export async function turnPlugin(
     const done = doneSentence(on ? "turnedOn" : "turnedOff", plugin.name);
     const hint = async (): Promise<string> => on ? turnedOnHint(bridge, plugin) : "";
     if (!on) await stopOwnSignIn(bridge, plugin);
-    await changeThenReconnect(bridge, bridge.setPluginEnabled(plugin.id, on), done, show, changed, hint);
+    await changeThenReconnect(bridge, bridge.setPluginEnabled(plugin.id, on), done, reportAbout(show, plugin.name), changed, hint);
 }
 
 export async function removeInstalledPlugin(
@@ -76,5 +76,5 @@ export async function removeInstalledPlugin(
 ): Promise<void> {
     const done = doneSentence("removed", plugin.name);
     await stopOwnSignIn(bridge, plugin);
-    await changeThenReconnect(bridge, bridge.removePlugin(plugin.id), done, show, changed);
+    await changeThenReconnect(bridge, bridge.removePlugin(plugin.id), done, reportAbout(show, plugin.name), changed);
 }

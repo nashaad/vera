@@ -377,7 +377,7 @@ try {
     const preview = page.locator('[data-overlay="plugin-install"]');
     await preview.waitFor({ timeout: 20_000 });
     const previewMs = Date.now() - previewStarted;
-    for (const expected of ["Install Gull Pack", "MCP status", "ignored", "Vera reconnects when its running turns end."]) {
+    for (const expected of ["Install Gull Pack", "MCP status", "ignored", "Vera reconnects once running chats finish."]) {
         if (!(await preview.innerText()).includes(expected)) throw new Error(`The install preview is missing ${expected}.`);
     }
     for (const [label, expected] of [["Version", "1.0.0"], ["Skills", "map"], ["Agents", "mate"], ["MCP servers", "Charts (stdio)"]]) {

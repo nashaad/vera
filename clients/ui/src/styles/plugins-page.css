@@ -239,7 +239,7 @@
     }
 }
 
-@container (max-width: 25lh) {
+@container (max-width: 22lh) {
     .plugins-head .page-title {
         flex-basis: 100%;
     }
@@ -258,7 +258,8 @@
     border-radius: calc(var(--vera-space) * 2.5);
 }
 
-.plugin-row:hover {
+.plugin-row:hover,
+.plugin-row:has([aria-expanded="true"]) {
     background: var(--vera-surface-hover);
 }
 

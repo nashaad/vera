@@ -139,6 +139,8 @@ test("@core a plugin that needs a sign-in offers it on its row", async () => {
         installed: ["tern-pack", "other"],
         needingSignIn: ["tern-pack"],
         states: { "tern-pack": record({ name: "tern-pack", from_catalog: false, sign_in_servers: ["tern"] }) },
+        // The browser has not answered yet.
+        login: new Promise(() => {}),
     });
     await render(<Shell />, host, async (body) => {
         expect(button(row(body, "other")!, "Sign in")).toBeUndefined();

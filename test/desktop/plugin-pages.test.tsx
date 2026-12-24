@@ -169,7 +169,7 @@ test("@core an installed plugin's row menu turns it off and removes it after ask
         await menu();
         await click(menuItem(body, "Turn off"));
         expect(host.calls).toContainEqual(["setPluginEnabled", "gull", false]);
-        expect(toasts().at(-1)).toBe("Gull is off. Vera reconnects when its running turns end.");
+        expect(toasts().at(-1)).toBe("Gull is off. Vera reconnects once running chats finish.");
 
         host.calls.length = 0;
         await menu();
@@ -177,7 +177,7 @@ test("@core an installed plugin's row menu turns it off and removes it after ask
         expect(host.calls).toEqual([]);
         await click(body.querySelector("[data-plugin-remove-confirm]"));
         expect(host.calls).toContainEqual(["removePlugin", "gull"]);
-        expect(toasts().at(-1)).toBe("Gull is removed. Vera reconnects when its running turns end.");
+        expect(toasts().at(-1)).toBe("Gull is removed. Vera reconnects once running chats finish.");
 
         await act(async () => { finish({ ok: true }); });
         await settle();
@@ -214,7 +214,7 @@ test("@core a removal warning stays in the waiting and final messages and marks 
     await render(<Shell />, host, async (body) => {
         const status = () => body.querySelector('.plugin-detail-page [role="status"]');
         await removeFromDetail(body);
-        expect(text(status())).toBe(`Gull is removed. ${WARNING} Vera reconnects when its running turns end.`);
+        expect(text(status())).toBe(`Gull is removed. ${WARNING} Vera reconnects once running chats finish.`);
         await act(async () => { finish({ ok: true }); });
         await settle();
         expect(text(status())).toBe(`Gull is removed. ${WARNING} Vera reconnected.`);

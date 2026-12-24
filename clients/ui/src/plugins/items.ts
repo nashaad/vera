@@ -79,14 +79,14 @@ export function seeMoreLabel(names: readonly string[]): string | undefined {
     return `See ${names[0]}, ${names[1]}, and ${names.length - 2} more`;
 }
 
-export function pluginSheetMeta(item: PluginItem, folder: string | undefined): readonly string[] {
-    if (item.kind === "plugins") return [pluginOff(item) ? "Off" : "On"];
+export function pluginSheetMeta(item: PluginItem): readonly string[] {
     const origin = pluginOrigin(item);
-    if (origin !== undefined) return [`From ${origin}`, "Your home"];
-    if (item.scope === "builtin") return ["Included with Vera"];
-    if (item.kind === "extensions") return ["Installed by you", "Your home"];
-    if (item.extensionId !== undefined) return [`From ${item.extensionId}`, "Your home"];
-    return ["By you", scopeLabel(item.scope, folder)];
+    if (item.kind !== "plugins") {
+        if (origin !== undefined) return [`From ${origin}`];
+        if (item.scope === "builtin") return ["Included with Vera"];
+    }
+    if (item.kind === "plugins" || item.kind === "extensions") return [pluginOff(item) ? "Off" : "On"];
+    return [item.extensionId === undefined ? "By you" : `From ${item.extensionId}`];
 }
 
 export function pluginFacts(item: PluginItem, folder: string | undefined): readonly PluginFact[] {

@@ -15,6 +15,7 @@ import { ItemIcon } from "../plugins/ItemIcon.tsx";
 import { rowMenu } from "../plugins/itemMenu.ts";
 import { pluginItems, pluginName, pluginOff, type PluginItem } from "../plugins/items.ts";
 import { MenuButton } from "../plugins/MenuButton.tsx";
+import { useDownForOwnReconnect } from "../plugins/ownReconnect.ts";
 import { PageHeader } from "../plugins/PageHeader.tsx";
 import { PageSections } from "../plugins/PageSections.tsx";
 import { PageTabs } from "../plugins/PageTabs.tsx";
@@ -102,6 +103,7 @@ function DesktopPluginsPage({ bridge, visible }: { readonly bridge: DesktopBridg
     const { connection } = useViewEnvironment();
     const { navigate } = useRouter();
     const attached = connection.phase === "attached";
+    const reconnecting = useDownForOwnReconnect(connection.phase);
     const folders = folderChoices(connection.sessionRows ?? []);
     const [folder, pickFolder] = useChosenFolder(folders);
 
@@ -152,7 +154,7 @@ function DesktopPluginsPage({ bridge, visible }: { readonly bridge: DesktopBridg
     }, [visible, tab, refreshExtensions]);
 
     useEffect(() => {
-        if (extensions.report !== undefined) showToast(extensions.report.message, extensions.report.ok ? "success" : "danger");
+        if (extensions.report !== undefined) showToast(extensions.report.message, extensions.report.ok ? "success" : "danger", extensions.report.about);
     }, [extensions.report]);
 
     // A package waiting to be confirmed is shown on the Plugins tab, whichever tab asked for it.
@@ -284,7 +286,8 @@ function DesktopPluginsPage({ bridge, visible }: { readonly bridge: DesktopBridg
     }
 
     function body() {
-        if (!attached) {
+        // The list already read stays up while a change this window made restarts the host.
+        if (!attached && !(reconnecting && reading.phase === "ready")) {
             return (
                 <EmptyState title="Vera is not connected">
                     Plugins reads what a session in this folder loads. Connect to Vera to see it.

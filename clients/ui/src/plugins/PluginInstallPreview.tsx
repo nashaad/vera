@@ -22,7 +22,7 @@ export function pluginRestartNotes(
     if (preview.needs_host_restart) {
         notes.push(options.signIn === true
             ? "Sign in after installing to finish setup; Vera reconnects once."
-            : "Vera reconnects when its running turns end.");
+            : "Vera reconnects once running chats finish.");
     }
     if (preview.needs_desktop_restart) {
         notes.push("Reload desktop extensions or restart the app to load its desktop extension.");
