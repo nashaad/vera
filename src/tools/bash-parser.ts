@@ -94,7 +94,12 @@ export interface ParsedBashScript {
     readonly substitutions: readonly string[];
     // A `${X@P}`, `${X@E}` or `${!X}` appears somewhere: the shell reads the
     // variable's contents as a prompt string, escape string or variable name.
+    // Also true for arithmetic over text the script supplies, because bash runs
+    // a `$(...)` found in an array subscript there, however it was quoted.
     readonly evaluatesVariables: boolean;
+    // The grammar could not read part of the script, so what bash runs may
+    // differ from the statements here.
+    readonly malformed: boolean;
 }
 
 const REDIRECT_OPERATORS = new Set<string>([
@@ -157,6 +162,7 @@ export function parseBashScript(source: string): ParsedBashScript {
             assignments: [],
             declares: false,
             evaluatesVariables: false,
+            malformed: false,
         };
     }
 
@@ -171,7 +177,8 @@ export function parseBashScript(source: string): ParsedBashScript {
         statements,
         commands,
         substitutions,
-        evaluatesVariables: findEvaluatingExpansion(root),
+        evaluatesVariables: findEvaluatingExpansion(root) || findEvaluatingArithmetic(root),
+        malformed: root.hasError,
         ...collectShellState(root),
     };
 }
@@ -518,16 +525,85 @@ function collectSubstitutions(root: SyntaxNode): string[] {
             node.type === "command_substitution"
             || node.type === "process_substitution"
         ) {
-            const inner = node.namedChild(0);
-            if (inner !== null) {
-                substitutions.push(inner.text);
-            }
+            substitutions.push(...substitutionBodies(node));
         } else if (node.type === "expansion" || isExpandingHeredoc(node)) {
             // The grammar leaves backticks here as plain text.
-            substitutions.push(...backtickBodies(node.text));
+            substitutions.push(
+                ...backtickBodies(node.text).flatMap((body) => unescapedBackticks(body, true)),
+            );
         }
     });
     return substitutions;
+}
+
+// Everything between the delimiters: a substitution can hold several statements.
+function substitutionBodies(node: SyntaxNode): readonly string[] {
+    const open = node.child(0)?.text ?? "";
+    const close = node.child(node.childCount - 1)?.text ?? "";
+    const text = node.text;
+    const body = text.slice(open.length, close === ")" || close === "`" ? -close.length : undefined);
+    if (body.trim().length === 0) {
+        return [];
+    }
+    return open === "`" ? unescapedBackticks(body, isQuoted(node)) : [body];
+}
+
+// Bash drops one backslash before `, $ and \ inside backticks, and before " too
+// when they sit in double quotes. Where that is unclear, both readings count.
+function unescapedBackticks(body: string, quoted: boolean): readonly string[] {
+    const plain = body.replace(/\\([$`\\])/g, "$1");
+    return quoted ? [...new Set([plain, body.replace(/\\([$`\\"])/g, "$1")])] : [plain];
+}
+
+function isQuoted(node: SyntaxNode): boolean {
+    for (let parent = node.parent; parent !== null; parent = parent.parent) {
+        if (parent.type === "string" || parent.type === "heredoc_body") return true;
+    }
+    return false;
+}
+
+const NUMERIC_LOOP_WORD = /^(?:-?\d+|\{-?\d+\.\.-?\d+(?:\.\.-?\d+)?\}|\$\(seq(?: -?\d+)+\))$/;
+// `${X:=word}` and `${X=word}` set X.
+const ASSIGNING_EXPANSION = /^\$\{([A-Za-z_]\w*):?=/;
+// `${X:offset}`; a `-`, `=`, `?` or `+` after the colon is another operator.
+const OFFSET_EXPANSION = /^\$\{[^:}]+:(?![-=?+])/;
+const ARITHMETIC_TEXT = /\$\(\(|\$\[|\$\{[^}]*[[:]/;
+
+// Arithmetic evaluates a variable's text again, and a subscript in that text may
+// hold a command. Values from the environment are trusted; ones the script
+// supplies, positional parameters and command output are not.
+function findEvaluatingArithmetic(root: SyntaxNode): boolean {
+    const supplied = new Set<string>();
+    const contexts: string[] = [];
+    const reparsed: string[] = [];
+    walk(root, (node) => {
+        if (node.type === "for_statement") {
+            const values = fieldChildrenOf(node, "value");
+            if (values.length === 0 || values.some(({ text }) => !NUMERIC_LOOP_WORD.test(text))) {
+                supplied.add(node.childForFieldName("variable")?.text ?? "");
+            }
+        } else if (node.type === "arithmetic_expansion") {
+            contexts.push(node.text.replace(/^\$(?:\(\(|\[)/, ""));
+        } else if (node.type === "subscript") {
+            contexts.push(node.text.slice(node.text.indexOf("[") + 1));
+        } else if (node.type === "expansion") {
+            const assigned = ASSIGNING_EXPANSION.exec(node.text)?.[1];
+            if (assigned !== undefined) supplied.add(assigned);
+            const offset = OFFSET_EXPANSION.exec(node.text)?.[0];
+            if (offset !== undefined) contexts.push(node.text.slice(offset.length));
+            reparsed.push(...backtickBodies(node.text));
+        } else if (isExpandingHeredoc(node)) {
+            reparsed.push(...backtickBodies(node.text));
+            contexts.push(...[...node.text.matchAll(/\$\(\((.*?)\)\)/gs)].map((match) => match[1]!));
+        }
+    });
+    if (supplied.size > 0 && reparsed.some((text) => ARITHMETIC_TEXT.test(text))) {
+        return true;
+    }
+    return contexts.some((text) =>
+        /['"`\\]|\$[\d@*({]/.test(text.replace(/\$\{#?[A-Za-z_]\w*\}/g, (match) => match.replace(/[${}#]/g, " ")))
+        || (text.match(/[A-Za-z_]\w*/g) ?? []).some((name) => supplied.has(name))
+    );
 }
 
 // `@P` expands the value as a prompt string, which runs a command

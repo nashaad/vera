@@ -1,7 +1,8 @@
 import { CORE_PERMISSION_OPERATIONS, isReservedOperation } from "./permission-operations.ts";
 export { CORE_PERMISSION_OPERATIONS } from "./permission-operations.ts";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, parse, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 
 import type { HookToolCall } from "../sdk/hooks.ts";
 import { isSandboxInspection, type SandboxInspection } from "../sdk/sandbox.ts";
@@ -59,6 +60,7 @@ import {
     type PermissionGrantProposal,
 } from "./permission-grants.ts";
 import { urlHost } from "./permission-host.ts";
+import { sedOnlyReads } from "./sed-script.ts";
 import { permissionRuleMatches } from "./permission-rules.ts";
 import {
     applyPermissionPreference,
@@ -412,7 +414,16 @@ function alwaysReadOnly(): boolean {
 }
 
 function excludingDangerousFlags(flags: readonly string[]): ReadOnlyClassifier {
-    return (args) => !args.some((word) => flags.some((flag) => matchesFlag(word, flag)));
+    return (args) => !args.some((word) => flags.some((flag) => mayBeFlag(word, flag)));
+}
+
+// Many programs accept any unambiguous start of a long option, so a start of
+// a dangerous one counts as that option.
+function mayBeFlag(word: string, flag: string): boolean {
+    if (word.startsWith("--") && word !== "--") {
+        return flag.startsWith(word.split("=")[0]!);
+    }
+    return matchesFlag(word, flag);
 }
 
 function matchesFlag(word: string, flag: string): boolean {
@@ -477,6 +488,29 @@ function sortingToStdout(args: readonly string[]): boolean {
     );
 }
 
+// npm reads the project's .npmrc, which can name the git program it runs for a
+// git, URL or folder package, so only registry package names pass.
+const NPM_QUERY_FLAG = new RegExp(
+    "^(?:-g|-l|-a|-p|--(?:json|long|all|parseable|global|production|prod|dev"
+    + "|link|workspaces|package-lock-only|depth=\\d+|omit=\\w+|include=\\w+))$",
+);
+const NPM_QUERY_OPERAND = /^(?:@[\w.-]+\/)?\w[\w.-]*(?:@[\w.^~<>=*+ -]*)?$/;
+
+function queryingNpm(args: readonly string[]): boolean {
+    return matchingSubcommand(["list", "ls", "view", "outdated", "why"])(args)
+        && args.slice(1).every((word) =>
+            NPM_QUERY_FLAG.test(word) || NPM_QUERY_OPERAND.test(word)
+        );
+}
+
+// --python runs the interpreter it names and --log writes a file.
+function queryingPip(args: readonly string[]): boolean {
+    return matchingSubcommand(["list", "show", "freeze"])(args)
+        && excludingDangerousFlags(["--python", "--log", "--log-file"])(args);
+}
+
+// pnpm and cargo are left out: both run programs the workspace names, from
+// .pnpmfile.cjs, .cargo/config.toml or rust-toolchain.toml, for any subcommand.
 const READ_ONLY_COMMANDS: Readonly<Record<string, ReadOnlyClassifier>> = {
     cat: alwaysReadOnly,
     head: alwaysReadOnly,
@@ -489,7 +523,6 @@ const READ_ONLY_COMMANDS: Readonly<Record<string, ReadOnlyClassifier>> = {
     cd: alwaysReadOnly,
     true: alwaysReadOnly,
     exit: alwaysReadOnly,
-    test: alwaysReadOnly,
     ps: alwaysReadOnly,
     pgrep: alwaysReadOnly,
     which: alwaysReadOnly,
@@ -514,11 +547,9 @@ const READ_ONLY_COMMANDS: Readonly<Record<string, ReadOnlyClassifier>> = {
         "-fprintf",
     ]),
     fd: (args) => !args.some(isFdExecFlag),
-    sed: excludingDangerousFlags(["-i", "--in-place"]),
-    npm: matchingSubcommand(["list", "ls", "view", "outdated", "why"]),
-    pnpm: matchingSubcommand(["list", "ls", "why", "outdated"]),
-    pip: matchingSubcommand(["list", "show", "freeze"]),
-    cargo: matchingSubcommand(["tree", "search"]),
+    sed: sedOnlyReads,
+    npm: queryingNpm,
+    pip: queryingPip,
 };
 
 const REDIRECT_ONLY_COMMANDS = new Set(["echo", "printf"]);
@@ -539,7 +570,7 @@ function listingRefs(
     listFlags: readonly string[],
 ): ReadOnlyClassifier {
     return (args) => {
-        if (args.some((word) => writeFlags.some((flag) => matchesFlag(word, flag)))) {
+        if (args.some((word) => writeFlags.some((flag) => mayBeFlag(word, flag)))) {
             return false;
         }
         return args.every((word) => word.startsWith("-"))
@@ -553,9 +584,6 @@ function readingRemotes(args: readonly string[]): boolean {
 }
 
 function readingConfig(args: readonly string[]): boolean {
-    if (args[0] === "get" || args[0] === "list") {
-        return true;
-    }
     const readFlags = ["--get", "--get-all", "--get-regexp", "--list", "-l"];
     const writeFlags = [
         "--add",
@@ -567,14 +595,18 @@ function readingConfig(args: readonly string[]): boolean {
         "-e",
         "--edit",
     ];
-    return args.some((word) => readFlags.some((flag) => matchesFlag(word, flag)))
-        && !args.some((word) => writeFlags.some((flag) => matchesFlag(word, flag)));
+    return (args[0] === "get" || args[0] === "list"
+        || args.some((word) => readFlags.some((flag) => matchesFlag(word, flag))))
+        && !args.some((word) => writeFlags.some((flag) => mayBeFlag(word, flag)));
 }
 
+// Every subcommand that prints a log or a diff can write it to a file instead.
+const writesNoOutputFile = excludingDangerousFlags(["--output"]);
+
 const GIT_READ_SUBCOMMANDS: Readonly<Record<string, ReadOnlyClassifier>> = {
-    log: excludingDangerousFlags(["--output"]),
-    show: excludingDangerousFlags(["--output"]),
-    diff: excludingDangerousFlags(["--output"]),
+    log: alwaysReadOnly,
+    show: alwaysReadOnly,
+    diff: alwaysReadOnly,
     status: alwaysReadOnly,
     blame: alwaysReadOnly,
     shortlog: alwaysReadOnly,
@@ -1344,8 +1376,9 @@ function extractBashActions(
     for (const statement of script.statements) {
         walk.visit(statement);
     }
-    if (script.evaluatesVariables) {
-        // Whatever the variable holds is run or looked up as written.
+    if (script.evaluatesVariables || script.malformed) {
+        // Whatever the variable holds is run or looked up as written, and what
+        // the grammar could not read may run too.
         walk.actions.push(
             notReusable({ tool: "bash", verb: "unknown", executable: "shell_expansion" }),
         );
@@ -1372,7 +1405,7 @@ function extractBashActions(
             ? walk.actions
             : [...walk.actions, { tool: "bash", verb: "unknown" }]);
     }
-    return known([
+    const actions = [
         ...walk.actions,
         ...nested.flatMap((source) =>
             extractBashActions(
@@ -1384,7 +1417,11 @@ function extractBashActions(
                 targetPath,
             )
         ),
-    ]);
+    ];
+    if (depth === 0 && mayBuildRepository(command, workspace, actions)) {
+        actions.push(notReusable({ tool: "bash", verb: "unknown", executable: "git" }));
+    }
+    return known(actions);
 }
 
 // Variables that change how output looks and nothing about what runs.
@@ -2175,6 +2212,16 @@ function programActions(
             targetPath,
         );
     }
+    if (executable === "test" || executable === "printf") {
+        const program = writtenProgram(command, executableIndex);
+        const args = program === undefined ? [] : command.written.slice(program + 1);
+        if (!(executable === "test" ? testsOnly(args) : printsOnly(args))) {
+            return [notReusable({ tool: "bash", verb: "unknown", executable })];
+        }
+        if (executable === "test") {
+            return [{ tool: "bash", verb: "read", executable }];
+        }
+    }
     const readOnlyClassifier = READ_ONLY_COMMANDS[executable];
     if (
         readOnlyClassifier !== undefined
@@ -2190,6 +2237,36 @@ function programActions(
             : [{ tool: "bash", verb: "read", executable }];
     }
     return [{ tool: "bash", verb: "unknown", executable }];
+}
+
+const TEST_BINARY_OPERATOR = /^(?:=|==|!=|<|>|-(?:eq|ne|lt|le|gt|ge|nt|ot|ef))$/;
+
+// `test -v` and `-R` take a variable name, and bash runs a `$(...)` found in the
+// subscript of one. A computed word passes only where it cannot be either flag.
+function testsOnly(args: readonly BashWord[]): boolean {
+    if (args.some(({ value }) => value === "-v" || value === "-R")) {
+        return false;
+    }
+    if (args.every(({ value }) => value !== undefined)) {
+        return true;
+    }
+    if (args.some(({ source }) => shellWordShape(source).splits)) {
+        return false;
+    }
+    const tested = args[0]?.value === "!" ? args.slice(1) : args;
+    return tested.length === 1
+        || (tested.length === 2 && tested[0]?.value !== undefined)
+        || (tested.length === 3 && TEST_BINARY_OPERATOR.test(tested[1]?.value ?? ""));
+}
+
+// `printf -v NAME` assigns a variable, and evaluates a subscript in NAME.
+function printsOnly(args: readonly BashWord[]): boolean {
+    const [format] = args;
+    if (format === undefined) return true;
+    return format.value === undefined
+        ? shellWordShape(format.source).prefix !== ""
+            && !shellWordShape(format.source).prefix.startsWith("-")
+        : !format.value.startsWith("-v");
 }
 
 // A non-literal word can hide a flag, so only a command that is read-only
@@ -2312,6 +2389,8 @@ function gitActions(
             homeDirectory,
             targetPath,
         ),
+        (target, directory) => resolveShellTarget(target, directory, homeDirectory),
+        workspace,
     );
     const computed = hidesArgument(args.slice(at + 1)) || startsProgram;
     if (subcommand === "commit") {
@@ -2344,6 +2423,7 @@ function gitActions(
         readOnlyClassifier !== undefined
         && !hasNonLiteralWords
         && !startsProgram
+        && writesNoOutputFile(words.slice(subcommandIndex + 1))
         && readOnlyClassifier(words.slice(subcommandIndex + 1))
     ) {
         return [{ tool: "bash", verb: "read", executable: "git" }];
@@ -2385,8 +2465,11 @@ function gitStartsProgram(
     options: readonly BashWord[],
     workingDirectory: string | undefined,
     insideWorkspace: (target: string, directory: string | undefined) => boolean,
+    resolveTarget: (target: string, directory: string | undefined) => string | undefined,
+    workspace: string,
 ): boolean {
     let directory = workingDirectory;
+    let namesGitDirectory = false;
     for (const [index, { value }] of globalOptions.entries()) {
         if (value === undefined) {
             return true;
@@ -2403,13 +2486,21 @@ function gitStartsProgram(
                 return true;
             }
             if (value === "-C") {
-                directory = isAbsolute(target) || directory === undefined
-                    ? target
-                    : resolve(directory, target);
+                directory = resolveTarget(target, directory);
+            } else if (value.startsWith("--git-dir")) {
+                // Writes to a folder of any other name are not guarded, so its
+                // config may name a program.
+                if (basename(resolve(target)) !== ".git") {
+                    return true;
+                }
+                namesGitDirectory = true;
             }
         }
     }
     if (directory === undefined || !insideWorkspace(".", directory)) {
+        return true;
+    }
+    if (!namesGitDirectory && findsBareRepository(directory, workspace)) {
         return true;
     }
     const longOptions = GIT_PROGRAM_LONG_OPTIONS[subcommand] ?? [];
@@ -2443,6 +2534,50 @@ function gitStartsProgram(
         }
     }
     return false;
+}
+
+// Git also takes a plain folder that looks like a git directory for one, and a
+// repository can ship such a folder with a config of its own.
+function findsBareRepository(directory: string, workspace: string): boolean {
+    const root = resolve(workspace);
+    for (let folder = resolve(directory); ; folder = dirname(folder)) {
+        if (existsSync(join(folder, ".git"))) {
+            return false;
+        }
+        if (existsSync(join(folder, "HEAD")) && existsSync(join(folder, "refs"))) {
+            return basename(folder) !== ".git";
+        }
+        if (folder === root || folder === dirname(folder)) {
+            return false;
+        }
+    }
+}
+
+// The folder check above sees the disk before the command runs, so a command
+// that copies files or writes a HEAD and also runs git away from the root of a
+// checkout may be building the repository it then reads.
+function mayBuildRepository(
+    command: string,
+    workspace: string,
+    actions: readonly PermissionAction[],
+): boolean {
+    if (!actions.some(({ executable, verb }) => executable === "git" && verb === "read")) {
+        return false;
+    }
+    const builds = actions.some(({ executable, verb, path }) =>
+        verb === "write"
+        && (executable === "cp" || executable === "mv"
+            || (path !== undefined && basename(path).toLowerCase() === "head"))
+    );
+    if (!builds) {
+        return false;
+    }
+    const root = resolve(workspace);
+    const elsewhere = command.replaceAll(
+        new RegExp(`\\bcd\\s+(["']?)${escapeRegExpText(root)}/?\\1(?=\\s*(?:&&|;|\\n|$))`, "g"),
+        "",
+    );
+    return !existsSync(join(root, ".git")) || /\bcd\b|-C/.test(elsewhere);
 }
 
 function insideWorkspace(
