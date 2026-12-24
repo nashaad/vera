@@ -32,7 +32,7 @@ Plugins live in the Vera home only. A workspace cannot bring one.
 An enabled plugin's skills load with the other skills, after enabled
 extensions and before your home skills. Its agents load with the other agents,
 after the included ones and before your own. Each item names the plugin it
-came from in Customize, and plugin items are read-only. A plugin that is off,
+came from on the Plugins page, and plugin items are read-only. A plugin that is off,
 whose installed folder is missing, or whose folder has no record loads
 nothing.
 
@@ -57,9 +57,10 @@ edits. Extension data stays under the extension's ID, which may differ from the
 plugin's install name.
 
 Installing a plugin is not enough for its host extension or MCP servers to run:
-the host reads them at startup. On the desktop, signing in from the plugin's sheet in
-Yours, or from a listed plugin's page, folds both steps into one reconnect. Vera asks the host to stop once its running
-turns end and starts it again, so the plugin and its tools arrive together.
+the host reads them at startup. On the desktop, signing in from the plugin's row
+or sheet on the Plugins tab folds both steps into one reconnect. Vera asks the
+host to stop once its running turns end and starts it again, so the plugin and
+its tools arrive together.
 From the TUI, `/mcp-login` reconnects the host once the sign-in finishes.
 
 To configure a plugin's host extension, add an `extensions` entry in
@@ -92,7 +93,7 @@ an OAuth sign-in with `auth: "oauth"` and, optionally, `clientId`,
 token, and registration endpoints must use https unless they are on this
 computer, and `authorizationEndpoint` must share an origin with the
 authorization and token endpoints the server reports. The browser login runs
-from the plugin's sheet in Yours, a listed plugin's page, or `/mcp-login`. On the desktop, only one sign-in can be
+from the plugin's row or sheet on the desktop Plugins tab, or from `/mcp-login`. On the desktop, only one sign-in can be
 open at a time; a second one is refused until the first finishes or is
 cancelled. On the desktop, turning off or removing a plugin cancels its open
 sign-in first. A sign-in refused in the browser reads
@@ -148,15 +149,16 @@ vera plugin install <path>
 vera plugin install <path> --dry-run
 ```
 
-On the desktop, Plugins > Discover lists the plugins the build carries, and this
-build carries none. Add > Install from folder on the Plugins page installs a
-plugin from a folder; see [Customize](customize.md#the-desktop-page). The
-DeepWiki plugin is in `examples/plugins/deepwiki`.
+On the desktop, Plugins > Add > Install a plugin… installs a plugin folder, and
+on Windows and Linux Add also has an install item for a folder; see
+[Plugins page](customize.md#the-desktop-page). The plugins this build offers
+appear under Add to Vera on the Plugins tab. The DeepWiki plugin is in `examples/plugins/deepwiki`.
 DeepWiki needs no sign-in and no client ID: its hosted MCP server carries the
 documentation tools directly.
 
 In the desktop app, sign in to an MCP server that asks for it from the plugin's
-sheet in Yours, which has one sign-in for each such server, named after it. In a
+row or its sheet on the Plugins tab. The sheet has one sign-in for each such
+server, named after it. In a
 chat, `/mcp-login <server>` does the same once the host has loaded the plugin,
 where `<server>` is the server's name in the plugin's `mcp.json`. The server's
 tools load when the host reconnects. The plugin sheet and the TUI reconnect it
