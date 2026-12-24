@@ -4,6 +4,7 @@ import { redactCutEnd, secretFileRefusal, secretSearchGlobs } from "./home-secre
 import { waitForReadPath } from "./read-path-wait.ts";
 import { backgroundWindowsSpawnOptions } from "../windows-background-spawn.ts";
 import { findRipgrep } from "./ripgrep-binary.ts";
+import { SECRET_FILE_GLOBS } from "./secret-file-names.ts";
 import { ripgrepExclusion, searchFoldersFromOptions, waitForSearchSkips, withSkippedFoldersNotice } from "./search-folders.ts";
 
 const DEFAULT_MAX_RESULTS = 250;
@@ -161,6 +162,7 @@ export function ripgrepArgs(
     }
     // After the caller's glob: the later glob wins.
     const secretGlobs = secretSearchGlobs(targetPath);
+    for (const glob of SECRET_FILE_GLOBS) args.push(excludeFlag, `!${glob}`);
     for (const glob of secretGlobs.globs) args.push(excludeFlag, glob);
     args.push("--", pattern, targetPath);
     return { args, maxResults, offset, anchored: secretGlobs.anchored };

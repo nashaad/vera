@@ -219,6 +219,14 @@ async function loadInstructionFile(
         return;
     }
 
+    const { isSecretFile } = await import("./secret-files.ts");
+    if (isSecretFile(resolvedPath)) {
+        state.warnings.push(
+            `${displayName(state, path)} was not loaded because it links to a file that holds secrets`,
+        );
+        return;
+    }
+
     let bytes: Uint8Array;
     let size: number;
     let mtimeMs: number;

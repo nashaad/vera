@@ -19,6 +19,8 @@ import {
     shellCdIndex,
     simpleCommandExecutableIndex,
 } from "../tools/bash-danger.ts";
+import { SECRET_FILE_GLOBS } from "../tools/secret-file-names.ts";
+import { commandNamesNetworkShare, misleadsWindows } from "../tools/windows-paths.ts";
 import {
     scanReadings,
     scanSimpleCommands,
@@ -120,6 +122,7 @@ export interface PermissionRequest {
     readonly writeRoots?: readonly string[];
     // Canonical roots; only reads of a path use them.
     readonly readRoots?: readonly string[];
+    readonly platform?: NodeJS.Platform;
 }
 
 export interface PermissionPredicate {
@@ -214,14 +217,8 @@ export interface DecideToolPermissionOptions {
     readonly readRoots?: readonly string[];
 }
 
-const SECRET_FILE_HYGIENE_DENY_GLOBS: readonly string[] = [
-    ".env",
-    "*.pem",
-    "id_rsa",
-];
-
 const ROUTINE_RULES: readonly PermissionRule[] = [
-    ...SECRET_FILE_HYGIENE_DENY_GLOBS.map((glob): PermissionRule => ({
+    ...SECRET_FILE_GLOBS.map((glob): PermissionRule => ({
         name: `routine.secret_file_hygiene_deny.${glob}`,
         when: { verb: "read", pathGlob: glob },
         then: "deny",
@@ -334,7 +331,7 @@ const OTHER_WORKTREE_RULES: readonly PermissionRule[] = [
 ];
 
 const READONLY_RULES: readonly PermissionRule[] = [
-    ...SECRET_FILE_HYGIENE_DENY_GLOBS.map((glob): PermissionRule => ({
+    ...SECRET_FILE_GLOBS.map((glob): PermissionRule => ({
         name: `readonly.secret_file_hygiene_deny.${glob}`,
         when: { verb: "read", pathGlob: glob },
         then: "deny",
@@ -1050,7 +1047,7 @@ export function extractPermissionActions(
     extensionTools: readonly RegisteredTool[] = [],
 ): readonly PermissionAction[] {
     const toolCall = canonicalPermissionToolCall(request.toolCall, extensionTools);
-    const { workspace } = request;
+    const { workspace, platform = process.platform } = request;
     const actions: PermissionAction[] = [];
     const operation = toolPermissionOperation(toolCall.name, extensionTools);
     if (operation !== undefined) {
@@ -1063,6 +1060,9 @@ export function extractPermissionActions(
     if (toolCall.name === "bash") {
         const command = toolCall.input.command;
         if (typeof command !== "string") {
+            return [{ tool: "bash", verb: "unknown" }];
+        }
+        if (commandNamesNetworkShare(command, platform)) {
             return [{ tool: "bash", verb: "unknown" }];
         }
         return extractBashActions(
@@ -1117,6 +1117,7 @@ export function extractPermissionActions(
             spec,
             workspace,
             placementRoots(spec.verb, writeRoots, request.readRoots),
+            platform,
         )
     );
     const urlIndexes = declaredInputs.flatMap((spec, index) =>
@@ -1299,6 +1300,7 @@ function structuredInputAction(
     spec: PermissionInputSpec,
     workspace: string,
     roots: PlacementRoots,
+    platform: NodeJS.Platform,
 ): PermissionAction {
     const raw = toolCall.input[spec.field];
     if (typeof raw !== "string") {
@@ -1314,7 +1316,10 @@ function structuredInputAction(
             ...(host === undefined ? {} : { host }),
         };
     }
-    if (raw.length === 0 && spec.verb !== "read") {
+    if (
+        (raw.length === 0 && spec.verb !== "read")
+        || misleadsWindows(raw, workspace, platform)
+    ) {
         return { tool: toolCall.name, verb: "unknown" };
     }
     const path = resolve(workspace, raw || ".");
@@ -1992,7 +1997,7 @@ function secretReadActions(
 }
 
 function namesSecretFile(path: string): boolean {
-    return SECRET_FILE_HYGIENE_DENY_GLOBS.some((glob) =>
+    return SECRET_FILE_GLOBS.some((glob) =>
         pathBasenameMatchesGlob(glob, path)
     );
 }

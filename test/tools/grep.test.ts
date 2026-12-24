@@ -71,6 +71,29 @@ test("grep treats an empty path as the workspace", async () => {
     }
 });
 
+test("a folder search leaves out secret files; naming one searches it", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "vera-grep-"));
+    try {
+        for (const name of [".env", "crow.pem", "id_rsa", "map.txt"]) {
+            await writeFile(join(workspace, name), "treasure\n");
+        }
+        const search = (input: Readonly<Record<string, unknown>>) => grepTool.execute(
+            { pattern: "treasure", hidden: true, output_mode: "content", ...input },
+            new ToolRuntime(workspace),
+            new AbortController().signal,
+        );
+
+        const folder = await search({ path: "." });
+        expect(folder).toMatchObject({ output: expect.stringMatching(/^[^\n]*map\.txt:1:treasure$/) });
+        for (const glob of [".env", "*.pem", "id_*"]) {
+            expect(await search({ path: ".", glob })).toMatchObject({ output: "(no matches)" });
+        }
+        expect(await search({ path: "crow.pem" })).toMatchObject({ output: "1:treasure" });
+    } finally {
+        await rm(workspace, { recursive: true, force: true });
+    }
+});
+
 test("grep content mode reports the matching line", async () => {
     const workspace = await mkdtemp(join(tmpdir(), "vera-grep-"));
     try {

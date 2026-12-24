@@ -64,10 +64,17 @@ folder outside the workspace, is a write outside the workspace. Deleting a
 symlink is judged by what it points to. A target Vera cannot follow, such as a
 symlink loop, goes to review in auto and asks in ask.
 
+On Windows, opening a network share such as `//server/share/map.txt` signs you in
+to that server. A command or file tool that names a share outside the workspace
+goes to review in auto and asks in ask, and Vera does not look at the share
+first. The same applies to a file tool path Windows opens as a different file,
+such as `.env::$DATA`, `.env.` or `GIT~1`.
+
 In readonly, ask, and auto, the file tools refuse to read a file named `.env`,
-`*.pem`, or `id_rsa`. A shell command that reads one by name gets the same
-refusal: `cat .env`, `cp ~/.ssh/id_rsa leak.txt` (the source, not the
-destination) and `cat < .env`, also inside `bash -c`. The check sees a name
+`*.pem`, or `id_rsa`. The `grep` tool leaves those files out when it searches a
+folder, in every mode; in full access, name the file to search it. A shell
+command that reads one by name gets the same refusal: `cat .env`,
+`cp ~/.ssh/id_rsa leak.txt` (the source, not the destination) and `cat < .env`, also inside `bash -c`. The check sees a name
 written in the command. The pattern of `grep`, `rg`, `sed`, `awk` and `jq` is
 not a file, so `rg .env docs` is not refused. A name built from a variable, a
 glob such as `cat .e*` or a recursive search such as `grep -r key .` is not seen; the sandbox's read

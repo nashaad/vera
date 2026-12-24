@@ -6,6 +6,7 @@ import type { HookToolCall } from "../sdk/hooks.ts";
 import { skillFileRefusal } from "../skills/file-check.ts";
 import { SKILL_FILENAME } from "../skills/package.ts";
 import { secretFileRefusal } from "./home-secrets.ts";
+import { misleadsWindows } from "./windows-paths.ts";
 
 export const READ_MAX_LINES = 1000;
 
@@ -415,11 +416,17 @@ export async function resolveFileToolPermissionCall(
         toolCall.name !== "read"
         && toolCall.name !== "write"
         && toolCall.name !== "edit"
+        && toolCall.name !== "grep"
+        && toolCall.name !== "list"
     ) {
         return toolCall;
     }
     const requestedPath = toolCall.input.path;
     if (typeof requestedPath !== "string") {
+        return toolCall;
+    }
+    // Only looking at a network share already signs in to its server.
+    if (misleadsWindows(requestedPath, workspace)) {
         return toolCall;
     }
     const path = toolCall.name === "write"
