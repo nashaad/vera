@@ -1,10 +1,13 @@
 import { Parser } from "htmlparser2";
 
+import { isRemovedElement, textVisibility, VISIBLE_TEXT, type TextVisibility } from "./invisible-text.ts";
 import { BoundedMarkdownOutput, MARKDOWN_LIMIT_REACHED } from "./bounded-markdown-output.ts";
 
 export interface HtmlMarkdown {
     readonly title: string;
     readonly markdown: string;
+    /** Whether text was left out because its element is hidden on the page. */
+    readonly leftOutHiddenText: boolean;
 }
 
 export interface HtmlMarkdownOptions {
@@ -86,6 +89,9 @@ export function htmlToMarkdown(html: string, baseUrl?: string, options?: HtmlMar
     let title = "";
     let out = "";
     let skipDepth = 0;
+    let insideHidden = false;
+    let leftOutHiddenText = false;
+    const visibility: TextVisibility[] = [];
     let titleDepth = 0;
     let quoteDepth = 0;
     let preDepth = 0;
@@ -104,6 +110,12 @@ export function htmlToMarkdown(html: string, baseUrl?: string, options?: HtmlMar
                 skipDepth += 1;
                 return;
             }
+            if (isRemovedElement(name, attribs)) {
+                insideHidden = true;
+                skipDepth += 1;
+                return;
+            }
+            visibility.push(textVisibility(visibility.at(-1) ?? VISIBLE_TEXT, name, attribs));
             if (preDepth > 0) {
                 if (name === "code") {
                     preLang = languageClass(attribs.class) ?? preLang;
@@ -114,7 +126,14 @@ export function htmlToMarkdown(html: string, baseUrl?: string, options?: HtmlMar
         },
         ontext(value) {
             if (titleDepth > 0) title += value;
-            if (skipDepth > 0) return;
+            if (skipDepth > 0) {
+                if (insideHidden && value.trim().length > 0) leftOutHiddenText = true;
+                return;
+            }
+            if (textIsHidden()) {
+                if (value.trim().length > 0) leftOutHiddenText = true;
+                return;
+            }
             const text = escapeMarkers(value);
             if (preDepth > 0) {
                 preBuf += text;
@@ -127,8 +146,10 @@ export function htmlToMarkdown(html: string, baseUrl?: string, options?: HtmlMar
             if (name === "title" && titleDepth > 0) titleDepth -= 1;
             if (skipDepth > 0) {
                 skipDepth -= 1;
+                if (skipDepth === 0) insideHidden = false;
                 return;
             }
+            visibility.pop();
             if (preDepth > 0 && name !== "pre") return;
             closeTag(name);
         },
@@ -142,9 +163,14 @@ export function htmlToMarkdown(html: string, baseUrl?: string, options?: HtmlMar
 
     if (bounded !== undefined) {
         const result = bounded.result();
-        return { title: result.truncated ? extractTitle(html) : collapseSpace(title).trim(), ...result, tooDeep };
+        return { title: result.truncated ? extractTitle(html) : collapseSpace(title).trim(), leftOutHiddenText, ...result, tooDeep };
     }
-    return { title: collapseSpace(title).trim(), markdown: normalizeMarkdown(out) };
+    return { title: collapseSpace(title).trim(), markdown: normalizeMarkdown(out), leftOutHiddenText };
+
+    function textIsHidden(): boolean {
+        const { zeroSize, invisible } = visibility.at(-1) ?? VISIBLE_TEXT;
+        return zeroSize || invisible;
+    }
 
     /** Keeps the text read so far when the page is left part way through. */
     function closeOpenElements(): void {
@@ -257,7 +283,7 @@ export function htmlToMarkdown(html: string, baseUrl?: string, options?: HtmlMar
                 inlines.push({ kind: "a", href: attribs.href ?? "", text: "" });
                 return;
             case "img":
-                emitImage(attribs);
+                if (visibility.at(-1)?.invisible !== true) emitImage(attribs);
                 return;
             case "table":
                 tables.push({ rows: [], row: [] });
