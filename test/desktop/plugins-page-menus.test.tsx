@@ -106,3 +106,19 @@ test("@core the folder picker has no divider above Open skills folder", async ()
         expect(menu(body)!.querySelector("[role=separator]")).toBeNull();
     });
 });
+
+test("@core a row's menu lines up with the right edge of its button, and the folder picker's with the left", async () => {
+    const menuLeft = async (body: HTMLElement, button: HTMLElement) => {
+        const { DOMRect } = body.ownerDocument.defaultView as unknown as typeof globalThis;
+        body.querySelector<HTMLElement>(".plugins-page")!.getBoundingClientRect = () => new DOMRect(0, 0, 900, 700);
+        button.getBoundingClientRect = () => new DOMRect(300, 100, 40, 20);
+        await click(button);
+        return (menu(body) as HTMLElement).style.left;
+    };
+    await render(<Shell folders={["/work/harbour"]} />, fake({ installed: ["tern-pack"] }), async (body) => {
+        expect(await menuLeft(body, row(body, "tern-pack")!.querySelector(".plugin-row-more")!)).toBe("340px");
+        await keyOn(body, "Escape");
+        await openTab(body, "skills");
+        expect(await menuLeft(body, body.querySelector("[data-plugins-folder]")!)).toBe("300px");
+    });
+});

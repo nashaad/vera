@@ -1,4 +1,5 @@
 import type { DesktopExtensionsState } from "../customize/useDesktopExtensions.ts";
+import { itemName } from "./itemNames.ts";
 
 export function ExtensionPreview({ extensions }: { readonly extensions: DesktopExtensionsState }) {
     const preview = extensions.preview;
@@ -6,7 +7,7 @@ export function ExtensionPreview({ extensions }: { readonly extensions: DesktopE
     return (
         <div className="plugin-extension-preview" data-desktop-extension-preview={preview.token}>
             <div>
-                <strong>{preview.id}</strong> {preview.version}
+                <strong title={preview.id}>{itemName(preview.id)}</strong> {preview.version}
             </div>
             <p className="plugin-empty">
                 {preview.themes.length === 0 ? "No themes" : `Themes: ${preview.themes.join(", ")}`}

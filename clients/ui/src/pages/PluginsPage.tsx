@@ -248,6 +248,7 @@ function DesktopPluginsPage({ bridge, visible }: { readonly bridge: DesktopBridg
                     {menu.entries.length === 0 ? null : (
                         <MenuButton
                             className="plugin-row-more"
+                            align="end"
                             aria-label={`More for ${row.name}`}
                             entries={menu.entries}
                             onRun={menu.run}

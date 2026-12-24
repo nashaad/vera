@@ -218,7 +218,7 @@ try {
     // A package shows what it holds, and nothing is installed until it is confirmed.
     const previewSeconds = await previewPackage(app, page, packages.one, 1);
     const shown = await page.locator("[data-desktop-extension-preview]").innerText();
-    for (const text of ["crow.pack", "1.0.0", "Themes: Crow Night, Crow Day"]) {
+    for (const text of ["Crow Pack", "1.0.0", "Themes: Crow Night, Crow Day"]) {
         if (!shown.includes(text)) throw new Error(`The preview does not show "${text}": ${shown}`);
     }
     expectEqual(extensionFolders(), "imported.legacy-crow", "the extensions while a package is previewed");
