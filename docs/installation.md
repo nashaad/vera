@@ -101,7 +101,7 @@ They download no archive from it. An archive that does not match its signed sum
 is deleted. No setting turns the check off or adds a key. The `.sha256` files in
 a release are for Vera 0.1.0-alpha.4 and earlier, which check nothing else.
 
-The installer needs `openssl` for the check. macOS includes it; on Linux install
+`install.sh` needs `openssl` for the check. macOS includes it; on Linux install
 your distribution's `openssl` package if it is missing. A file you pass to the
 installer yourself is not checked for a signature. The installer checks it
 against a `.sha256` file beside it when there is one.
@@ -114,8 +114,9 @@ openssl dgst -sha256 -verify vera-release.pub.pem -signature SHA256SUMS.sig SHA2
 shasum -a 256 vera-darwin-arm64.tar.gz
 ```
 
-The first command prints `Verified OK`. The sum from the second is the one
-`SHA256SUMS` lists for that file.
+The first command prints `Verified OK`. The first line of `SHA256SUMS` must be
+`# Vera release <version>` for the version you meant to download, and the sum
+from the second command must be the one it lists for that file.
 
 #### Sign a release
 
@@ -128,8 +129,8 @@ bun run release:sign 0.1.0 --key PATH-TO-PRIVATE-KEY
 
 It downloads the archives from the workflow run that built the version, refuses
 to continue if the release page holds different files, signs the list and adds
-both files to the release. Then publish the draft. Run it again if archives are
-added to the release later.
+both files to the release. Then publish the draft. Archives added by hand cannot
+be signed; they must come from the workflow run.
 
 #### Set the release keys
 
@@ -142,8 +143,10 @@ openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -aes-256-cbc -out v
 openssl pkey -in vera-release.pem -pubout -out vera-release.pub.pem
 ```
 
-`bun run release:keys set vera-release.pub.pem backup.pub.pem` writes the public
-keys into Vera and both installers. Any one of them can sign. An installed Vera
+Make a second pair the same way, as `backup.pem` and `backup.pub.pem`, and keep
+it somewhere else. `bun run release:keys set vera-release.pub.pem backup.pub.pem`
+writes both public keys into Vera and both installers. Commit that change before
+tagging a release. Either key can sign. An installed Vera
 accepts only the keys it was built with, so a new key must ship in a release
 signed with an old one before the old key is dropped. If every private key is
 lost, installs cannot update and people have to run the installer again. The

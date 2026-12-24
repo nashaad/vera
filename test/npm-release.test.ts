@@ -153,17 +153,28 @@ test("release workflow defaults to a test-only rehearsal", () => {
     expect(releaseWorkflow.jobs.publish?.if).toBe(
         "${{ inputs.release_mode == 'publish-public' && !contains(inputs.version, '-') }}",
     );
-    expect(releaseWorkflow.jobs["platform-smoke"]?.needs).toBe("build-package");
-    expect(releaseWorkflow.jobs["container-smoke"]?.needs).toBe("build-package");
+    expect(releaseWorkflow.jobs["platform-smoke"]?.needs).toEqual(["validate-request", "build-package"]);
+    expect(releaseWorkflow.jobs["container-smoke"]?.needs).toEqual(["validate-request", "build-package"]);
     expect(releaseWorkflow.jobs["release-tarballs"]?.needs).toBe("validate-request");
     expect(releaseWorkflow.jobs["linux-release-smoke"]?.needs).toBe("validate-request");
     expect(releaseWorkflow.jobs["github-release"]?.needs).toEqual([
+        "validate-request",
         "release-tarballs", "linux-release-smoke",
     ]);
     const releaseTests = releaseWorkflow.jobs["build-package"]?.steps
         ?.find((step) => step.name === "Run package, installer, and release safety tests")
         ?.run;
     expect(releaseTests).toContain("test/npm-release.test.ts");
+});
+
+test("release jobs build the validated commit, so a tag moved during the run changes nothing", () => {
+    const pinned = "${{ needs.validate-request.outputs.commit }}";
+    for (const name of ["build-package", "platform-smoke", "release-tarballs", "linux-release-smoke", "github-release", "container-smoke"]) {
+        const job = releaseWorkflow.jobs[name];
+        expect([job?.needs].flat()).toContain("validate-request");
+        const checkout = job?.steps?.find((step) => step.name === "Check out tagged source");
+        expect(checkout?.with?.ref, name).toBe(pinned);
+    }
 });
 
 test("release workflow runs desktop journeys before uploading the package", () => {

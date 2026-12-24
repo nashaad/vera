@@ -22,6 +22,9 @@ interface WorkflowRun {
     readonly id: number;
     readonly display_title: string;
     readonly path: string;
+    readonly event: string;
+    readonly head_branch: string;
+    readonly conclusion: string | null;
     readonly head_sha: string;
     readonly html_url: string;
 }
@@ -43,18 +46,23 @@ function github<T>(path: string): T {
     return JSON.parse(run("gh", ["api", `repos/${REPOSITORY}/${path}`])) as T;
 }
 
-// The newest successful publishing run for the version, started from main.
+// The newest successful publishing run for the version, started from main. The run itself checks that the tag it
+// builds is on main, and head_sha is the commit the workflow file came from.
 function publishingRun(version: string): WorkflowRun {
     const query = "event=workflow_dispatch&branch=main&status=success&per_page=100";
     const { workflow_runs: runs } = github<{ workflow_runs: readonly WorkflowRun[] }>(
         `actions/workflows/release.yml/runs?${query}`,
     );
     const found = runs.find((item) =>
-        item.display_title === `Vera v${version} (publish-public)` && item.path === ".github/workflows/release.yml");
+        item.display_title === `Vera v${version} (publish-public)`
+        && item.path === ".github/workflows/release.yml"
+        && item.event === "workflow_dispatch"
+        && item.head_branch === "main"
+        && item.conclusion === "success");
     if (found === undefined) throw new Error(`no successful publish-public run was found for Vera ${version}`);
     const { status } = github<{ status: string }>(`compare/refs%2Fheads%2Fmain...${found.head_sha}`);
     if (status !== "behind" && status !== "identical") {
-        throw new Error(`the run used commit ${found.head_sha}, which is not on main`);
+        throw new Error(`the run used the workflow at ${found.head_sha}, which is not on main`);
     }
     return found;
 }
@@ -106,7 +114,7 @@ function signRelease(version: string, keyPath: string): void {
     if (trusted.length === 0) throw new Error("no release key is set. Run scripts/release-keys.ts set first");
     const release = releaseFor(version);
     const built = publishingRun(version);
-    console.log(`Workflow run: ${built.html_url} at commit ${built.head_sha}`);
+    console.log(`Workflow run: ${built.html_url}`);
     const work = mkdtempSync(join(tmpdir(), "vera-sign-"));
     try {
         const sums = downloadArchives(built.id, work);

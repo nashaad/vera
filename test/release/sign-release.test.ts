@@ -25,7 +25,7 @@ class SigningTrial {
         { name: DESKTOP, digest: `sha256:${digest("desktop")}` },
         { name: "install.sh", digest: `sha256:${digest("installer")}` },
     ];
-    run = { id: 7, display_title: "Vera v1.2.3 (publish-public)", path: ".github/workflows/release.yml", head_sha: "abc", html_url: "https://run.test/7" };
+    run = { id: 7, display_title: "Vera v1.2.3 (publish-public)", path: ".github/workflows/release.yml", event: "workflow_dispatch", head_branch: "main", conclusion: "success", head_sha: "abc", html_url: "https://run.test/7" };
     commitStatus = "behind";
 
     constructor() {
@@ -123,8 +123,16 @@ test("signing refuses a release page or workflow run that does not match, and a 
         trial.expectRefused(`the release is missing ${HOST}`);
         trial.assets = assets;
 
-        trial.run = { ...run, display_title: "Vera v1.2.3 (test-only)" };
-        trial.expectRefused("no successful publish-public run");
+        for (const change of [
+            { display_title: "Vera v1.2.3 (test-only)" },
+            { path: ".github/workflows/other.yml" },
+            { event: "push" },
+            { head_branch: "feature" },
+            { conclusion: "failure" },
+        ]) {
+            trial.run = { ...run, ...change };
+            trial.expectRefused("no successful publish-public run");
+        }
         trial.run = run;
         trial.commitStatus = "diverged";
         trial.expectRefused("which is not on main");
