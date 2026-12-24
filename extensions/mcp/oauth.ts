@@ -105,16 +105,50 @@ export async function discoverAuthorization(
             `authorization server ${authorizationServer} has no usable metadata`,
         );
     }
+    for (
+        const endpoint of [
+            serverMetadata.authorization_endpoint,
+            serverMetadata.token_endpoint,
+            serverMetadata.registration_endpoint,
+        ]
+    ) {
+        if (typeof endpoint === "string" && !isWebEndpoint(endpoint, parsed)) {
+            throw new McpOAuthError(
+                `authorization server ${authorizationServer} names an endpoint that is not https`,
+            );
+        }
+    }
+    const resource = resourceMetadata?.resource;
+    if (typeof resource === "string" && !coversServer(resource, parsed)) {
+        throw new McpOAuthError(
+            `${url} asks for a token for another server, ${resource}`,
+        );
+    }
     return {
         authorizationEndpoint: serverMetadata.authorization_endpoint,
         tokenEndpoint: serverMetadata.token_endpoint,
         ...(typeof serverMetadata.registration_endpoint === "string"
             ? { registrationEndpoint: serverMetadata.registration_endpoint }
             : {}),
-        resource: typeof resourceMetadata?.resource === "string"
-            ? resourceMetadata.resource
-            : url,
+        resource: typeof resource === "string" ? resource : url,
     };
+}
+
+// The authorization endpoint goes to the system's opener, which acts on any
+// scheme. Plain http is for servers the user configured over http.
+function isWebEndpoint(endpoint: string, server: URL): boolean {
+    const protocol = URL.canParse(endpoint) ? new URL(endpoint).protocol : "";
+    return protocol === "https:" || (protocol === "http:" && server.protocol === "http:");
+}
+
+// The token goes to `server`, so it must be one issued for it: the same origin,
+// and the same path or a parent of it.
+function coversServer(resource: string, server: URL): boolean {
+    if (!URL.canParse(resource)) return false;
+    const named = new URL(resource);
+    const folder = (path: string) => path.endsWith("/") ? path : `${path}/`;
+    return named.origin === server.origin
+        && folder(server.pathname).startsWith(folder(named.pathname));
 }
 
 export interface LoginOptions {

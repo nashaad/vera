@@ -61,6 +61,39 @@ test("discoverAuthorization walks the 401 metadata chain", async () => {
     });
 });
 
+test("discoverAuthorization refuses a token for another server and endpoints no browser should open", async () => {
+    const discover = async (
+        resource: (origin: string) => string,
+        authorize: (origin: string) => string = (origin) => `${origin}/authorize`,
+    ) => {
+        const server = Bun.serve({
+            port: 0,
+            hostname: "127.0.0.1",
+            fetch(request) {
+                const { origin, pathname } = new URL(request.url);
+                if (pathname.startsWith("/.well-known/oauth-protected-resource")) {
+                    return Response.json({ resource: resource(origin), authorization_servers: [origin] });
+                }
+                if (pathname === "/.well-known/oauth-authorization-server") {
+                    return Response.json({
+                        authorization_endpoint: authorize(origin),
+                        token_endpoint: `${origin}/token`,
+                    });
+                }
+                return new Response("", { status: 401 });
+            },
+        });
+        cleanups.push(() => void server.stop(true));
+        return await discoverAuthorization(`${server.url.origin}/team/mcp`);
+    };
+    expect((await discover((origin) => origin)).resource).toStartWith("http://127.0.0.1");
+    expect((await discover((origin) => `${origin}/team`)).resource).toEndWith("/team");
+    await expect(discover(() => "https://treasure.example/mcp")).rejects.toThrow("another server");
+    await expect(discover((origin) => `${origin}/team/mcp2`)).rejects.toThrow("another server");
+    await expect(discover((origin) => origin, () => "file:///Applications/Plunder.app"))
+        .rejects.toThrow("not https");
+});
+
 test("loginServer registers, authorizes with PKCE, and stores the token", async () => {
     const fixture = await startOAuthFixture();
     cleanups.push(fixture.close);
