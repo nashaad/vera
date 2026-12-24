@@ -735,7 +735,7 @@ export function gitOutput(
     trim: boolean = true,
 ): string | undefined {
     try {
-        const result = spawnSync("git", args, {
+        const result = spawnSync("git", ["-c", "core.fsmonitor=false", ...args], {
             cwd: workspace,
             encoding: "utf8",
             maxBuffer: 4 * 1024 * 1024,
