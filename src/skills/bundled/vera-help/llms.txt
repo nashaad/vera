@@ -379,7 +379,7 @@ Manual: `docs/agents.md`, `docs/permission-rules.md`, `docs/how-vera-works.md`.
 ## Skills, rules, and standing instructions
 Skills are directories containing `SKILL.md`. Allowed skills appear as slash commands and may be invoked explicitly or, unless disabled, by the model.
 Write a skill as `SKILL.md` in `~/.vera/skills/<name>/` or in the repo's `.vera/skills/<name>/`.
-The bundled `/arc` skill helps Vera find, file and work Arc tasks.
+The bundled `/arc` skill helps Vera find, file and work Arc tasks. Each task it files states its impact.
 The bundled `/create-agent` skill runs only when you invoke its slash command. Describe a recurring job; it drafts a reusable definition, shows its scope and assignment, then saves, validates, and tries it after approval.
 The bundled `/create-skill` skill drafts a skill for a recurring job, shows its files for approval, and checks the saved skill before offering a trial.
 On the desktop Plugins page, Skills > Add opens the skills folders or starts a new chat with `/create-skill` in the composer.

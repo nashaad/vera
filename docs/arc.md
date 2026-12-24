@@ -9,7 +9,8 @@ Arc keeps tasks, todos, projects and epics in the current Vera home's store. Arc
 are user tasks, separate from a session's scratch checklist.
 
 The bundled `/arc` skill helps Vera find, file and work tasks, keeping task
-bodies and comments current as work changes. Ask Vera to work with Arc or invoke
+bodies and comments current as work changes. Each task it files states its
+impact: who notices, how often, and what happens if it is never done. Ask Vera to work with Arc or invoke
 `/arc` directly. See [Use and write skills](skills.md).
 
 Projects group tasks. An epic is a body of work expected to finish within one
