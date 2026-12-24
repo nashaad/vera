@@ -19,6 +19,7 @@ import {
     otherCheckoutRoots,
 } from "../engine/workspace-scope.ts";
 import type { HostLog } from "../host/host-log.ts";
+import { veraRuntimeDirectory } from "../profile-paths.ts";
 import type { SandboxInspection } from "../sdk/sandbox.ts";
 import { sidecarGuardPath } from "../sidecar-guard-path.ts";
 import { sandboxSessionSuffix } from "./attribution.ts";
@@ -50,6 +51,7 @@ import type {
     SandboxViolation,
 } from "./types.ts";
 import { NO_SANDBOX_PREPARATION } from "./types.ts";
+import { denyVeraSockets } from "./vera-sockets.ts";
 import { classifyViolation, formatViolationBlock } from "./violations.ts";
 
 const SRT_VERSION = "0.0.83";
@@ -78,6 +80,8 @@ export interface SandboxManagerOptions {
     readonly config: () => SandboxConfig;
     readonly permissionRules: () => readonly PermissionRule[];
     readonly log: HostLog;
+    /** The folder of the host's sockets; the selected Vera home's by default. */
+    readonly veraSocketFolder?: string;
     /** Overrides srt's own dependency check; a host that pre-checked uses this. */
     readonly readDependencies?: () => SandboxAvailability;
     /** Shortens the macOS monitor handshake; tests set it. */
@@ -292,7 +296,7 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
                 });
             }
             const prepared: SandboxPreparedCommand = {
-                argv: wrapped.argv,
+                argv: this.withoutVeraSockets(wrapped.argv, policy),
                 // macOS and Linux answer with this process's environment,
                 // so only what srt added or changed may join the caller's
                 // env: a skill script's env is an allowlist, and turning
@@ -324,6 +328,21 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
                 refusal: `Sandbox could not wrap this command: ${message}.`,
             };
         }
+    }
+
+    // Linux blocks Unix sockets with seccomp, and an allowlist closes them on
+    // macOS. Only an open network on macOS leaves the host's own reachable.
+    private withoutVeraSockets(
+        argv: readonly string[],
+        policy: SandboxPolicy,
+    ): readonly string[] {
+        if (this.platform !== "darwin" || policy.network !== undefined) return argv;
+        const folder = this.options.veraSocketFolder ?? veraRuntimeDirectory();
+        const closed = denyVeraSockets(argv, folder);
+        if (closed === undefined) {
+            throw new Error("its profile does not allow closing Vera's own sockets");
+        }
+        return closed;
     }
 
     private unavailablePreparation(

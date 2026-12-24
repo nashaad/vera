@@ -1,5 +1,6 @@
 
 import { createInProcessChannel } from "../../engine/message-channel.ts";
+import { veraRuntimeDirectory } from "../../profile-paths.ts";
 import { runHeadlessLoop } from "../../engine/run-turn.ts";
 import { sessionScratchDir } from "../../session-scratch.ts";
 import type { InboundCommandRouter } from "../../engine/inbound-command-router.ts";
@@ -155,6 +156,7 @@ export async function runWorker(
             config: () => sandboxConfigOf(readWorkerConfig()),
             permissionRules: () => readWorkerConfig().permission_rules ?? [],
             log: hostLog,
+            veraSocketFolder: veraRuntimeDirectory(process.env, options.home),
         });
         cleanupSandbox = sandbox;
         let failure: string | undefined;
