@@ -150,8 +150,9 @@ function DesktopPluginsPage({ bridge, visible }: { readonly bridge: DesktopBridg
     // The catalog page installs extensions without this page knowing, so the list is read again when shown.
     const refreshExtensions = extensions.refresh;
     useEffect(() => {
-        if (visible && tab === "plugins") refreshExtensions();
-    }, [visible, tab, refreshExtensions]);
+        // The host can move an extension into a plugin while it starts.
+        if (visible && attached && tab === "plugins") refreshExtensions();
+    }, [visible, attached, tab, refreshExtensions]);
 
     useEffect(() => {
         if (extensions.report !== undefined) showToast(extensions.report.message, extensions.report.ok ? "success" : "danger", extensions.report.about);

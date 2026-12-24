@@ -123,6 +123,23 @@ test("desktop extensions replace the host's extension rows and included ones sta
     expect(local === undefined ? undefined : pluginExtensionOff(local)).toBe(true);
 });
 
+test("an extension held by a plugin shows once, as the plugin", () => {
+    const held = extension("crow.pack", { themes: ["Crow Night"], plugin: "crow.pack" });
+    const row = {
+        id: "plugins:crow.pack", category: "plugins" as const, name: "crow.pack", description: "", about: "",
+        scope: "plugin", path: `${HOME}/plugins/crow.pack`, content: "", editable: false,
+    };
+    const reading = { ...READING, skills: [], sources: [row] };
+    const names = (items: readonly PluginItem[]) => items.map((item) => [item.kind, item.name, item.source?.about]);
+
+    expect(names(pluginItems(reading, [], [held]))).toEqual([["plugins", "crow.pack", "Adds the theme Crow Night."]]);
+    expect(names(pluginItems(reading, [], []))).toEqual([["plugins", "crow.pack", "An extension for Vera."]]);
+    const described = { ...reading, sources: [{ ...row, about: "Crow themes." }] };
+    expect(names(pluginItems(described, [], [held]))).toEqual([["plugins", "crow.pack", "Crow themes."]]);
+    // Until the plugin's row is read, the extension keeps its own.
+    expect(names(pluginItems({ ...reading, sources: [] }, [], [held]))).toEqual([["extensions", "crow.pack", undefined]]);
+});
+
 test("a configured host extension with no desktop entry keeps its own home row", () => {
     const items = pluginItems(READING, [], []);
     const hostRows = items.filter((entry) => entry.kind === "extensions");

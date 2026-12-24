@@ -128,6 +128,11 @@ export function pluginItems(
 ): PluginItem[] {
     const installedDesktop = extensions.filter((extension) => !extension.included);
     const desktopById = new Map(installedDesktop.map((extension) => [extension.id, extension]));
+    const pluginNames = new Set(
+        reading.sources.filter((source) => source.category === "plugins").map((source) => source.name),
+    );
+    const heldByPlugin = new Map(installedDesktop.flatMap((extension) =>
+        extension.plugin === undefined ? [] : [[extension.plugin, extension] as const]));
     const hostIds = new Set(
         reading.sources.filter((source) => source.category === "extensions").map((source) => source.name),
     );
@@ -155,6 +160,7 @@ export function pluginItems(
                 return {
                     ...item,
                     scope: "home",
+                    ...(item.source === undefined ? {} : { source: withAbout(item.source, heldByPlugin.get(item.name)) }),
                     pluginContents: contents.get(item.name) ?? { skills: [], agents: [] },
                 };
             }
@@ -180,6 +186,8 @@ export function pluginItems(
         });
     for (const extension of installedDesktop) {
         if (hostIds.has(extension.id)) continue;
+        // The plugin's own row stands for the extension inside it.
+        if (extension.plugin !== undefined && pluginNames.has(extension.plugin)) continue;
         items.push({
             key: `extensions:desktop:${extension.id}`,
             kind: "extensions",
@@ -193,6 +201,12 @@ export function pluginItems(
         });
     }
     return items;
+}
+
+// A plugin that holds only an extension may come without a description. An extension that is off is not listed.
+function withAbout<Source extends { readonly about?: string }>(source: Source, held: DesktopExtensionEntry | undefined): Source {
+    if (source.about !== undefined && source.about.length > 0) return source;
+    return { ...source, about: held === undefined ? "An extension for Vera." : extensionDescription(held) };
 }
 
 function extensionDescription(extension: DesktopExtensionEntry): string {
