@@ -651,6 +651,47 @@ test("@core bash gets the read tool's answer for secret files", () => {
     }
 });
 
+test("@core bash is refused files and folders that are secret by their place", () => {
+    for (const command of [
+        "cat ~/.ssh/id_ed25519",
+        "cat ~/.ssh/crow_key",
+        "cat ~/.ssh/*",
+        "cd ~/.ssh && cat *",
+        "cat $HOME/.ssh/crow_key",
+        "cat \"${HOME}/.aws/credentials\"",
+        "cat ~/.aws/credentials",
+        "cat ~/nest/../.kube/config",
+        "cat < ~/.netrc",
+        "cp -r ~/.ssh .",
+        "cp -r ~/.ssh/ nest",
+        "cp -r ~/.docker nest",
+        "cp -r ~ nest",
+        "grep -r key ~/.gnupg",
+    ]) {
+        for (const mode of ["readonly", ...MODES] as const) {
+            expect({ command, mode, behavior: decide(mode, command).behavior })
+                .toEqual({ command, mode, behavior: "deny" });
+        }
+    }
+});
+
+test("@core ordinary files beside secrets stay readable", () => {
+    for (const command of [
+        "cat ~/.ssh/config",
+        "cat ~/.ssh/known_hosts",
+        "cat ~/.ssh/id_ed25519.pub",
+        "cat ~/.aws/config",
+        "ls ~/.ssh",
+        "cat docs/config.json",
+        "cp -r nest .docker",
+        "grep -r .ssh docs",
+        "grep -r key ~/nest",
+    ]) {
+        expect({ command, denied: decide("ask", command).behavior === "deny" })
+            .toEqual({ command, denied: false });
+    }
+});
+
 test("@core a search pattern that names a secret file is not a read of it", () => {
     for (const command of [
         "rg .env docs",

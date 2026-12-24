@@ -2,7 +2,7 @@ import { CORE_PERMISSION_OPERATIONS, isReservedOperation } from "./permission-op
 export { CORE_PERMISSION_OPERATIONS } from "./permission-operations.ts";
 import { existsSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, parse, resolve, sep } from "node:path";
 
 import type { HookToolCall } from "../sdk/hooks.ts";
 import { isSandboxInspection, type SandboxInspection } from "../sdk/sandbox.ts";
@@ -19,7 +19,7 @@ import {
     shellCdIndex,
     simpleCommandExecutableIndex,
 } from "../tools/bash-danger.ts";
-import { SECRET_FILE_GLOBS } from "../tools/secret-file-names.ts";
+import { isInSecretPlace, isSecretFolder, SECRET_FILE_GLOBS } from "../tools/secret-file-names.ts";
 import { commandNamesNetworkShare, misleadsWindows } from "../tools/windows-paths.ts";
 import {
     scanReadings,
@@ -104,6 +104,8 @@ export interface PermissionAction {
     readonly host?: string;
     readonly scope?: PermissionScope;
     readonly otherWorktree?: true;
+    // Set only for a command that reads a file or folder that is secret by its place.
+    readonly secretPlace?: true;
     // Set only for a write by a file tool under a declared session write root.
     readonly writeRoot?: true;
     readonly operation?: string;
@@ -1112,13 +1114,13 @@ export function extractPermissionActions(
         ? request.writeRoots
         : undefined;
     const inputActions = declaredInputs.map((spec) =>
-        structuredInputAction(
+        markSecretPlace(structuredInputAction(
             toolCall,
             spec,
             workspace,
             placementRoots(spec.verb, writeRoots, request.readRoots),
             platform,
-        )
+        ))
     );
     const urlIndexes = declaredInputs.flatMap((spec, index) =>
         spec.kind === "url" ? [index] : []
@@ -1132,6 +1134,14 @@ export function extractPermissionActions(
         ? actions
         : actions.map((action) => ({ ...action, host: operationHost }));
     return [...operationActions, ...inputActions];
+}
+
+const MODES_THAT_REFUSE_SECRETS = new Set(["readonly", "ask", "auto"]);
+
+function markSecretPlace(action: PermissionAction): PermissionAction {
+    return action.verb === "read" && action.path !== undefined && isInSecretPlace(action.path)
+        ? { ...action, secretPlace: true }
+        : action;
 }
 
 export function evaluateAction(
@@ -1155,6 +1165,11 @@ export function evaluateAction(
     );
     if (denyRule !== undefined) {
         return { action, outcome: "deny", rule: denyRule.name };
+    }
+
+    // Beside the mode's rules, which name files and are sent to every client.
+    if (action.secretPlace === true && MODES_THAT_REFUSE_SECRETS.has(mode.name)) {
+        return { action, outcome: "deny", rule: `${mode.name}.secret_place_deny` };
     }
 
     // A shell-state marker only withholds grants and routine allows; it
@@ -1963,7 +1978,9 @@ function secretReadActions(
     const program = writtenProgram(command, executableIndex);
     const args = program === undefined
         ? []
-        : command.written.slice(program + 1).map(({ value }) => value ?? COMPUTED_WORD);
+        : command.written.slice(program + 1).map(({ value, source }) =>
+            value ?? homeWord(source) ?? COMPUTED_WORD
+        );
     const operands = executable === "git" ? gitFileOperands(args) : fileOperands(executable, args);
     // cp and mv write their last operand unless -t names the directory.
     const copies = executable === "cp" || executable === "mv";
@@ -1976,24 +1993,52 @@ function secretReadActions(
     const inputs = command.redirects.flatMap(({ operator, target }) =>
         operator === "<" && target !== undefined ? [target] : []
     );
+    const recursive = copies || RECURSIVE_SEARCH_PROGRAMS.has(executable);
     return [...read, ...inputs].flatMap((target) => {
         // The name is checked as written first: resolving a path records it
         // as a target the host looks up, which other operands must not be.
-        if (!namesSecretFile(target)) {
+        const place = writtenPlace(target, workingDirectory, homeDirectory);
+        const secretFolder = recursive && isSecretFolder(place, homeDirectory);
+        if (!namesSecretFile(target) && !isInSecretPlace(place) && !secretFolder) {
             return [];
         }
         const requested = requestedShellTarget(target, workingDirectory, homeDirectory);
         const path = requested === undefined
-            ? target
+            ? place
             : targetPath(requested) ?? requested;
         return [{
             tool: "bash",
             verb: "read" as const,
             path,
             executable,
+            // Kept from the written place, since a link may lead elsewhere.
+            ...(secretFolder || isInSecretPlace(place) ? { secretPlace: true as const } : {}),
             ...pathPlacement(path, workspace),
         }];
     });
+}
+
+// Programs that take every file of a folder they are given.
+const RECURSIVE_SEARCH_PROGRAMS = new Set(["grep", "egrep", "fgrep", "rg", "diff"]);
+
+// The path an operand names, globs included, without asking the file system.
+function writtenPlace(
+    target: string,
+    workingDirectory: string | undefined,
+    homeDirectory: string,
+): string {
+    const path = target === "~" || target.startsWith("~/")
+        ? `${homeDirectory}${target.slice(1)}`
+        : target;
+    return workingDirectory === undefined || path.startsWith("~")
+        ? normalize(path)
+        : resolve(workingDirectory, path);
+}
+
+// `$HOME/notes` and `"$HOME/notes"` are common ways to write `~/notes`.
+function homeWord(source: string): string | undefined {
+    const place = /^("?)\$(?:HOME|\{HOME\})((?:\/[^"'$`\\\s]*)?)\1$/.exec(source)?.[2];
+    return place === undefined ? undefined : `~${place}`;
 }
 
 function namesSecretFile(path: string): boolean {

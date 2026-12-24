@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -76,6 +76,10 @@ test("a folder search leaves out secret files; naming one searches it", async ()
     try {
         for (const name of [".env", "crow.pem", "id_rsa", "map.txt"]) {
             await writeFile(join(workspace, name), "treasure\n");
+        }
+        for (const folder of [".ssh", ".aws"]) {
+            await mkdir(join(workspace, folder));
+            await writeFile(join(workspace, folder, "crow_key"), "treasure\n");
         }
         const search = (input: Readonly<Record<string, unknown>>) => grepTool.execute(
             { pattern: "treasure", hidden: true, output_mode: "content", ...input },

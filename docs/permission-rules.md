@@ -70,16 +70,30 @@ goes to review in auto and asks in ask, and Vera does not look at the share
 first. The same applies to a file tool path Windows opens as a different file,
 such as `.env::$DATA`, `.env.` or `GIT~1`.
 
-In readonly, ask, and auto, the file tools refuse to read a file named `.env`,
-`*.pem`, or `id_rsa`. The `grep` tool leaves those files out when it searches a
-folder, in every mode; in full access, name the file to search it. A shell
-command that reads one by name gets the same refusal: `cat .env`,
-`cp ~/.ssh/id_rsa leak.txt` (the source, not the destination) and `cat < .env`, also inside `bash -c`. The check sees a name
-written in the command. The pattern of `grep`, `rg`, `sed`, `awk` and `jq` is
-not a file, so `rg .env docs` is not refused. A name built from a variable, a
-glob such as `cat .e*` or a recursive search such as `grep -r key .` is not seen; the sandbox's read
-fence covers those. Stopping a process this conversation started is always
-allowed.
+In readonly, ask, and auto, the file tools refuse to read these secret files:
+
+- files named `.env`, `*.pem`, `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` (and
+  the `_sk` forms), `.netrc`, `_netrc`, `.git-credentials`, `.pgpass` or `.pypirc`
+- everything in a `.ssh`, `.gnupg`, `.aws` or `.config/gcloud` folder, except
+  `*.pub` files, `.aws/config`, and `config`, `known_hosts` and `authorized_keys`
+  in `.ssh`
+- `.kube/config`, `.docker/config.json` and `.config/gh/hosts.yml`
+
+Files such as `.env.example` and `.env.local` are not on the list. When the
+`grep` tool searches a folder it leaves the secret files out, in every mode; in
+full access, name the file to search it.
+
+A shell command that reads one by name gets the same refusal: `cat .env`,
+`cp ~/.ssh/id_rsa leak.txt` (the source, not the destination) and `cat < .env`,
+also inside `bash -c`. So does copying, moving or searching a whole folder that
+holds them, such as `cp -r ~/.ssh .`, `cp -r ~ backup` or `grep -r key ~/.aws`.
+Listing such a folder is allowed.
+
+The check sees a name written in the command, and reads `$HOME/` as `~/`. The
+pattern of `grep`, `rg`, `sed`, `awk` and `jq` is not a file, so `rg .env docs`
+is not refused. A name built from another variable, a glob such as `cat .e*` or
+a recursive search such as `grep -r key .` is not seen; the sandbox's read fence
+covers those. Stopping a process this conversation started is always allowed.
 
 In every mode, including full access, the file tools (`read`, `write`, `edit`
 and `grep`) refuse the selected Vera home's `machine/env` and `auth.json`, and
@@ -242,7 +256,7 @@ level: they can read the workspace, the read roots and the folders listed in
 Everything else about a root is unchanged. Writes, deletes and every other
 action under it follow the mode as before, and a root adds no write access. A
 rule that names a path still matches inside a root, so a deny on `~/.aws` still
-refuses a read there. The built-in refusal to read `.env`, `*.pem` and `id_rsa`
+refuses a read there. The built-in refusal to read secret files such as `.env`, `*.pem` and `id_rsa`
 still applies. A read root adds no write access to the [sandbox](sandbox.md);
 its folder is one of the folders commands may read under the fence.
 

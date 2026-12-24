@@ -729,6 +729,9 @@ test("reading an obvious secret file is denied by default", () => {
             "id_rsa",
             "keys/id_rsa",
             "server.pem",
+            "id_ed25519",
+            "nest/.ssh/crow_key",
+            "nest/.aws/credentials",
         ]
     ) {
         for (const mode of ["ask", "auto"] as const) {
