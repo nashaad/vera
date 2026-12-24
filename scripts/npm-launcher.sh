@@ -41,4 +41,5 @@ if [ "$(uname -s)" = "Linux" ]; then
     esac
 fi
 
-exec bun "$root/clients/cli/main.ts" "$@"
+# Bun would read .env and bunfig.toml from the folder Vera is started in, and a bunfig.toml can run code.
+exec bun --no-env-file --config="$root/bunfig.toml" "$root/clients/cli/main.ts" "$@"

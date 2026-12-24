@@ -145,6 +145,11 @@ variables needed by Windows processes; `machine/env` takes precedence. The
 CLI, an upgrade, `bun run dev:tui` and the launchd service all start the host
 this way, so it sees the same variables however it was started.
 
+Vera never reads a `.env` or `bunfig.toml` file from the folder you start it
+in. A cloned repo could otherwise choose Vera's home or run its own code. A key
+that is only in a project's `.env` does not reach Vera: add it to `machine/env`
+or export it in the shell before the first start.
+
 `machine/env` holds one `NAME=value` per line. Blank lines and lines starting
 with `#` are skipped. A value is literal: quotes, spaces and `=` are kept as
 written, and `$NAME` is not expanded. The file cannot set `VERA_HOME` or

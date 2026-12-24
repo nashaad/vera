@@ -238,7 +238,7 @@ export function windowsLauncherText(): string {
         + '  echo vera: no working build is installed. Reinstall Vera with install.ps1. 1>&2\r\n'
         + '  exit /b 1\r\n'
         + ')\r\n'
-        + '"%release%\\bun.exe" "%release%\\clients\\cli\\main.ts" %* & call exit /b %%errorlevel%%\r\n';
+        + '"%release%\\bun.exe" --no-env-file "--config=%release%\\bunfig.toml" "%release%\\clients\\cli\\main.ts" %* & call exit /b %%errorlevel%%\r\n';
 }
 
 export function writeWindowsLauncher(prefix: string): void {

@@ -29,6 +29,7 @@ import {
 import type { ReleaseManifest } from "./manifest.ts";
 import { readStampedRelease } from "./stamp.ts";
 import { verifyPackedRelease } from "./verify.ts";
+import { windowsReleaseSpawnSpec } from "./wrappers.ts";
 import {
     defaultHostLockPath,
     defaultHostSocketPath,
@@ -477,7 +478,8 @@ export async function stopLeftoverPoolWorkers(home: string): Promise<void> {
 const nativeHostSpawn = spawn;
 
 function spawnWindowsReleaseHost(releaseRoot: string, pool: boolean, home: string): ChildProcess {
-    return spawn(join(releaseRoot, "bun.exe"), [join(releaseRoot, "clients", "host", "main.ts"), ...(pool ? ["--pool"] : [])], {
+    const host = windowsReleaseSpawnSpec(releaseRoot, "host", pool ? ["--pool"] : []);
+    return spawn(host.executable, host.args, {
         cwd: home,
         env: hostLaunchEnvironment(home),
         detached: true,

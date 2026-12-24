@@ -15,12 +15,13 @@ describe("release process spawns", () => {
         try {
             const bun = join(root, "bun.exe");
             writeFileSync(bun, "");
-            expect(residentHostSpawnSpec(root, true, "default", "win32")).toEqual({ command: bun, args: [join(root, "clients/host/main.ts"), "--pool"] });
-            expect(residentHostSpawnSpec(root, true, "single", "win32").args).toEqual([join(root, "clients/host/main.ts"), "--single-process"]);
-            expect(sessionWorkerSpawnSpec(root, "win32")).toEqual({ command: bun, args: [join(root, "clients/host/session-worker.ts")] });
-            expect(residentWorkerSpawnCommand(root, "win32")).toEqual([bun, join(root, "src/host/worker/entry.ts")]);
-            expect(residentSupervisorSpawnCommand(root, "win32")).toEqual([bun, join(root, "src/host/worker-supervisor.ts")]);
-            expect(pageServerLaunch({ root }, "win32")).toEqual({ command: [bun, join(root, "src/page-server/main.ts")], assets: join(root, "annex") });
+            const flags = ["--no-env-file", `--config=${join(root, "bunfig.toml")}`];
+            expect(residentHostSpawnSpec(root, true, "default", "win32")).toEqual({ command: bun, args: [...flags, join(root, "clients/host/main.ts"), "--pool"] });
+            expect(residentHostSpawnSpec(root, true, "single", "win32").args).toEqual([...flags, join(root, "clients/host/main.ts"), "--single-process"]);
+            expect(sessionWorkerSpawnSpec(root, "win32")).toEqual({ command: bun, args: [...flags, join(root, "clients/host/session-worker.ts")] });
+            expect(residentWorkerSpawnCommand(root, "win32")).toEqual([bun, ...flags, join(root, "src/host/worker/entry.ts")]);
+            expect(residentSupervisorSpawnCommand(root, "win32")).toEqual([bun, ...flags, join(root, "src/host/worker-supervisor.ts")]);
+            expect(pageServerLaunch({ root }, "win32")).toEqual({ command: [bun, ...flags, join(root, "src/page-server/main.ts")], assets: join(root, "annex") });
             expect(pageServerLaunch({ root, command: ["custom"], assets: "assets" }, "win32")).toEqual({ command: ["custom"], assets: "assets" });
         } finally {
             rmSync(root, { recursive: true, force: true });
