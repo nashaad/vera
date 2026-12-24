@@ -92,7 +92,7 @@ async function withStoredToken(
     if (config.kind !== "http" || config.auth !== "oauth") {
         return config;
     }
-    const accessToken = await freshAccessToken(store, config.name, signal);
+    const accessToken = await freshAccessToken(store, config.name, config.url, signal);
     if (accessToken === undefined) {
         return undefined;
     }

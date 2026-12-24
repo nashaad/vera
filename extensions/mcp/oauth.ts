@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { urlOpenerCommand } from "../../src/url-opener.ts";
@@ -38,8 +39,16 @@ export class TokenStore {
     write(server: string, token: StoredToken): void {
         const all = this.readAll();
         all[server] = token;
-        writeFileSync(this.path, `${JSON.stringify(all, null, 2)}\n`);
-        chmodSync(this.path, 0o600);
+        // A new file, so the tokens are never in one that others can read and a
+        // stop part way through keeps the old logins.
+        const unfinished = `${this.path}.${randomUUID()}.tmp`;
+        try {
+            writeFileSync(unfinished, `${JSON.stringify(all, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+            renameSync(unfinished, this.path);
+        } catch (error) {
+            rmSync(unfinished, { force: true });
+            throw error;
+        }
     }
 
     private readAll(): Record<string, StoredToken> {
@@ -166,14 +175,15 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
         options.serverUrl,
         options.signal,
     );
+    const state = randomToken();
     const { server, redirectUri, code } = await waitForCallback(
+        state,
         options.timeoutMs ?? 300_000,
     );
     try {
         const clientId = options.clientId
             ?? await registerClient(endpoints, redirectUri, options.signal);
         const verifier = randomToken();
-        const state = randomToken();
         const authorizeUrl = new URL(endpoints.authorizationEndpoint);
         authorizeUrl.search = new URLSearchParams({
             response_type: "code",
@@ -185,13 +195,9 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
             resource: endpoints.resource,
         }).toString();
         await (options.openUrl ?? openInBrowser)(authorizeUrl.toString());
-        const callback = await code;
-        if (callback.state !== state) {
-            throw new McpOAuthError("authorization state mismatch");
-        }
         const token = await exchangeToken(endpoints.tokenEndpoint, {
             grant_type: "authorization_code",
-            code: callback.code,
+            code: await code,
             redirect_uri: redirectUri,
             client_id: clientId,
             code_verifier: verifier,
@@ -207,10 +213,12 @@ export async function loginServer(options: LoginOptions): Promise<StoredToken> {
 export async function freshAccessToken(
     store: TokenStore,
     serverName: string,
+    serverUrl: string,
     signal?: AbortSignal,
 ): Promise<string | undefined> {
     const token = store.read(serverName);
-    if (token === undefined) {
+    // The name can be given to another server later, which must not get this login.
+    if (token === undefined || !coversServer(token.resource, new URL(serverUrl))) {
         return undefined;
     }
     const expired = token.expiresAt !== undefined
@@ -283,6 +291,8 @@ async function exchangeToken(
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams(form).toString(),
+        // Following a 307 would post the code or refresh token to another address.
+        redirect: "error",
         signal: signal ?? null,
     });
     if (!response.ok) {
@@ -332,14 +342,14 @@ async function firstJson(
 interface CallbackWaiter {
     readonly server: Server;
     readonly redirectUri: string;
-    readonly code: Promise<{ code: string; state: string }>;
+    readonly code: Promise<string>;
 }
 
-function waitForCallback(timeoutMs: number): Promise<CallbackWaiter> {
+function waitForCallback(expectedState: string, timeoutMs: number): Promise<CallbackWaiter> {
     return new Promise((resolveWaiter, rejectWaiter) => {
-        let settle: (result: { code: string; state: string }) => void;
+        let settle: (code: string) => void;
         let fail: (error: Error) => void;
-        const code = new Promise<{ code: string; state: string }>(
+        const code = new Promise<string>(
             (resolve, reject) => {
                 settle = resolve;
                 fail = reject;
@@ -351,10 +361,14 @@ function waitForCallback(timeoutMs: number): Promise<CallbackWaiter> {
                 response.writeHead(404).end();
                 return;
             }
+            // Any page can call this port, so a request without the state is not the login.
+            if (url.searchParams.get("state") !== expectedState) {
+                response.writeHead(400).end("This login link is out of date.");
+                return;
+            }
             const authCode = url.searchParams.get("code");
-            const state = url.searchParams.get("state");
-            if (authCode === null || state === null) {
-                response.writeHead(400).end("Missing code or state.");
+            if (authCode === null) {
+                response.writeHead(400).end("Missing code.");
                 fail(new McpOAuthError(
                     url.searchParams.get("error_description")
                         ?? url.searchParams.get("error")
@@ -365,7 +379,7 @@ function waitForCallback(timeoutMs: number): Promise<CallbackWaiter> {
             response
                 .writeHead(200, { "content-type": "text/plain" })
                 .end("Login complete. You can close this tab.");
-            settle({ code: authCode, state });
+            settle(authCode);
         });
         const timer = setTimeout(() => {
             fail(new McpOAuthError("login timed out"));

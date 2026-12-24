@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -122,13 +122,61 @@ test("freshAccessToken refreshes an expired token silently", async () => {
         timeoutMs: 5_000,
     });
     store.write("fx", { ...token, expiresAt: Date.now() - 1_000 });
-    const refreshed = await freshAccessToken(store, "fx");
+    const refreshed = await freshAccessToken(store, "fx", fixture.url);
     expect(refreshed).toBeDefined();
     expect(refreshed).not.toBe(token.accessToken);
     expect(fixture.issued.refreshGrants).toBe(1);
     expect(store.read("fx")?.accessToken).toBe(refreshed!);
 
-    expect(await freshAccessToken(store, "absent")).toBeUndefined();
+    expect(await freshAccessToken(store, "absent", fixture.url)).toBeUndefined();
+});
+
+test("@core a login is not sent to another server that takes over its name", async () => {
+    const store = new TokenStore(tempDir());
+    store.write("harbor", {
+        accessToken: "map",
+        tokenEndpoint: "https://harbor.example/token",
+        clientId: "crow",
+        resource: "https://harbor.example/mcp",
+    });
+    expect(await freshAccessToken(store, "harbor", "https://harbor.example/mcp")).toBe("map");
+    expect(await freshAccessToken(store, "harbor", "https://plunder.example/mcp")).toBeUndefined();
+});
+
+test("logins are written to a private file with nothing left beside it", () => {
+    const folder = tempDir();
+    const store = new TokenStore(folder);
+    store.write("harbor", {
+        accessToken: "map",
+        tokenEndpoint: "https://harbor.example/token",
+        clientId: "crow",
+        resource: "https://harbor.example/mcp",
+    });
+    expect(readdirSync(folder)).toEqual(["tokens.json"]);
+    if (process.platform !== "win32") {
+        expect(statSync(join(folder, "tokens.json")).mode & 0o777).toBe(0o600);
+    }
+});
+
+test("@core a request from another page does not end a login", async () => {
+    const fixture = await startOAuthFixture();
+    cleanups.push(fixture.close);
+    const statuses: number[] = [];
+    const token = await loginServer({
+        serverName: "fx",
+        serverUrl: fixture.url,
+        store: new TokenStore(tempDir()),
+        openUrl: async (url) => {
+            const callback = new URL(url).searchParams.get("redirect_uri")!;
+            for (const query of ["", "?code=stolen&state=guess", "?error=denied"]) {
+                statuses.push((await fetch(`${callback}${query}`)).status);
+            }
+            await fetch(url);
+        },
+        timeoutMs: 5_000,
+    });
+    expect(statuses).toEqual([400, 400, 400]);
+    expect(fixture.issued.accessTokens).toEqual([token.accessToken]);
 });
 
 test("registry skips a logged-out oauth server but offers /mcp-login, then loads it after login", async () => {
