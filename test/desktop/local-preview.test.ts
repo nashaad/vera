@@ -49,6 +49,20 @@ test("@core preview resources remain confined and reload from disk", async () =>
     expect((await scopes.serve(new Request(another.url))).status).toBe(404);
 });
 
+test("@core a previewed page cannot read secrets or git files in its folder", async () => {
+    const { scopes, scope, root } = await fixture();
+    await mkdir(join(root, ".git"));
+    await writeFile(join(root, ".git", "config"), "token");
+    await writeFile(join(root, ".env"), "KEY=treasure");
+    await writeFile(join(root, ".env.local"), "KEY=treasure");
+    await writeFile(join(root, "captain.pem"), "treasure");
+    await symlink(join(root, ".env"), join(root, "map.txt"));
+    for (const path of [".env", ".env.local", ".git/config", "captain.pem", "map.txt"]) {
+        expect((await scopes.serve(new Request(new URL(path, scope.url)))).status).toBe(404);
+    }
+    expect((await scopes.serve(new Request(new URL("style.css", scope.url)))).status).toBe(200);
+});
+
 test("preview refuses large files, escaped entries and excess scopes", async () => {
     const { scopes, scope, root, directory } = await fixture();
     await truncate(join(root, "style.css"), MAX_PREVIEW_ASSET_BYTES + 1);

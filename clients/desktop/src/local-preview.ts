@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { open, realpath, stat, type FileHandle } from "node:fs/promises";
-import { extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
+
+import { isSecretFile } from "../../../src/engine/secret-files.ts";
 
 export const LOCAL_PREVIEW_SCHEME = "vera-preview";
 export const MAX_PREVIEW_SCOPES = 12;
@@ -30,6 +32,14 @@ function refusal(status: number, message: string, head: boolean): Response {
 function within(root: string, path: string): boolean {
     const part = relative(root, path);
     return part !== "" && part !== ".." && !part.startsWith(`..${sep}`) && !isAbsolute(part);
+}
+
+// A previewed page runs its own scripts and can reach the network, so it gets no
+// file that a page never needs and that may hold a password or token.
+function isPrivateFile(root: string, path: string): boolean {
+    return isSecretFile(path)
+        || basename(path).toLowerCase().startsWith(".env")
+        || relative(root, path).toLowerCase().split(sep).includes(".git");
 }
 
 interface Scope {
@@ -89,7 +99,7 @@ export class LocalPreviewScopes {
             const candidate = resolve(scope.root, `.${decoded}`);
             if (!within(scope.root, candidate)) return undefined;
             const path = await realpath(candidate);
-            if (!within(scope.root, path) || this.scopes.get(parsed.hostname) !== scope) return undefined;
+            if (!within(scope.root, path) || isPrivateFile(scope.root, path) || this.scopes.get(parsed.hostname) !== scope) return undefined;
             return path;
         } catch {
             return undefined;
