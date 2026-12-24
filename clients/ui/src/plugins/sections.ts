@@ -88,7 +88,7 @@ export function skillsTabSections(
 export function noMatchLine(query: string, sections: readonly PluginPageSection[]): string | undefined {
     const shown = query.trim();
     if (shown.length === 0 || sections.length > 0) return undefined;
-    return `Nothing matches “${shown}”.`;
+    return `Nothing matches “${shown}”`;
 }
 
 function isPluginPackage(item: PluginItem): boolean {

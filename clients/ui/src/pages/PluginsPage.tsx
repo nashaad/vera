@@ -39,6 +39,7 @@ import { useItemChanges } from "../plugins/useItemChanges.tsx";
 import { useNewRow } from "../plugins/useNewRow.ts";
 import { usePluginInstall } from "../plugins/usePluginInstall.ts";
 import { usePluginsNeedingSignIn } from "../plugins/usePluginsNeedingSignIn.ts";
+import { skillWarningText } from "../plugins/skillWarnings.ts";
 import { signInPlugin } from "../plugins/usePluginSignIn.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { folderName } from "../protocol/sessionGroups.ts";
@@ -179,6 +180,7 @@ function DesktopPluginsPage({ bridge, visible }: { readonly bridge: DesktopBridg
         shownName: (item) => listingFor(item)?.name,
         beginReport: begin,
         changed,
+        onRemoving: () => setPicked(undefined),
     });
 
     function openListing(listing: PluginListing): void {
@@ -306,8 +308,8 @@ function DesktopPluginsPage({ bridge, visible }: { readonly bridge: DesktopBridg
             && extensions.list.phase !== "loading";
         return (
             <>
-                {tab === "skills" ? reading.reading.skillWarnings?.map((warning, index) => (
-                    <p key={`${index}:${warning}`} className="customize-note plugins-warning"><WarningIcon />{warning}</p>
+                {tab === "skills" && query.trim() === "" ? reading.reading.skillWarnings?.map((warning, index) => (
+                    <p key={`${index}:${warning}`} className="customize-note plugins-warning"><WarningIcon />{skillWarningText(warning)}</p>
                 )) : null}
                 {failures.phase === "failed" ? (
                     <p className="customize-note">Extension failures could not be read: {failures.reason}</p>
@@ -367,17 +369,16 @@ function DesktopPluginsPage({ bridge, visible }: { readonly bridge: DesktopBridg
             <PageTabs tab={tab} onPick={pickTab} />
             <div role="tabpanel">{body()}</div>
             <PluginInstallDialogs install={install} />
-            {confirmation}
             {pickedItem === undefined ? null : (
                 <PluginSheet
                     key={pickedItem.key}
                     item={pickedItem}
                     folderLabel={folder === undefined ? undefined : folderName(folder)}
-                    // The sheet closes first, so the outcome is in view.
+                    // Turning off closes the sheet first, so the outcome is in view.
                     installed={pickedChanges === undefined ? undefined : {
                         off: pickedChanges.off,
                         onToggle: () => { setPicked(undefined); pickedChanges.onToggle(); },
-                        onRemove: () => { setPicked(undefined); pickedChanges.onRemove(); },
+                        onRemove: pickedChanges.onRemove,
                     }}
                     signIn={pickedItem.kind === "plugins"
                         ? <PluginSheetSignIn plugin={pickedItem.name} bridge={bridge} beginReport={begin} changed={changed} />
@@ -386,6 +387,8 @@ function DesktopPluginsPage({ bridge, visible }: { readonly bridge: DesktopBridg
                     onTryNow={(item) => newChat(`/${item.name}`)}
                 />
             )}
+            {/* After the sheet, so that the question is drawn over it. */}
+            {confirmation}
         </PageColumn>
     );
 }

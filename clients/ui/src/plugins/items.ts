@@ -90,23 +90,24 @@ export function pluginSheetMeta(item: PluginItem, folder: string | undefined): r
 }
 
 export function pluginFacts(item: PluginItem, folder: string | undefined): readonly PluginFact[] {
+    const facts: PluginFact[] = [];
     const path = item.source?.path;
-    const noPath = item.scope === "builtin" ? "Included with Vera" : "Not available";
-    const locationFact: PluginFact = path === undefined
-        ? { label: "Location", value: noPath, code: false }
-        : { label: "Location", value: path, code: true, breaksAtSlash: true };
+    if (path !== undefined) facts.push({ label: "Location", value: path, code: true, breaksAtSlash: true });
+    else if (item.scope === "builtin") facts.push({ label: "Location", value: "Included with Vera", code: false });
+
     if (item.kind === "plugins") {
         const contents = item.source?.contents ?? "";
-        return contents.length === 0 ? [locationFact] : [locationFact, { label: "Includes", value: contents, code: false }];
+        if (contents.length > 0) facts.push({ label: "Includes", value: contents, code: false });
+        return facts;
     }
+
+    const loadsIn = item.scope === "folder" ? `${folder ?? "This folder"} only` : "Every folder";
+    facts.push({ label: "Scope", value: scopeLabel(item.scope, folder), code: false });
+    facts.push({ label: "Loads in", value: loadsIn, code: false });
     const command = pluginCommand(item);
-    return [
-        locationFact,
-        { label: "Scope", value: scopeLabel(item.scope, folder), code: false },
-        { label: "Loads in", value: item.scope === "folder" ? `${folder ?? "This folder"} only` : "Every folder", code: false },
-        { label: "Command", value: command ?? "None", code: command !== undefined },
-        { label: "Files", value: item.source === undefined ? "0" : "1", code: false },
-    ];
+    if (command !== undefined) facts.push({ label: "Command", value: command, code: true });
+    if (item.source !== undefined) facts.push({ label: "Files", value: "1", code: false });
+    return facts;
 }
 
 export function pluginExtensionOff(item: PluginItem): boolean {

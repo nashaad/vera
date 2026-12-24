@@ -200,13 +200,15 @@ window.
   A row shows the item's icon, name and description. A plugin's description is
   the one in its `plugin.json`, or else a count of what it holds. Remove asks first.
   Picking a row opens a sheet. Overview shows the file rendered as Markdown
-  beside Location, Scope, Loads in, Command and Files. Files shows the one file
-  that was read, with a switch between the rendered file and its numbered
-  source. The menu has Open in editor, Show in Finder (Open folder on other
-  platforms), Copy Markdown and Copy path. Skills also have Try now, which
-  opens a new chat with the skill's command in the composer and does not send
-  it. Plugin skills are read-only. A plugin's sheet has Turn on or Turn off and
-  Remove, and a sign-in for each of its servers that needs one. An extension the
+  beside Location, Scope, Loads in, Command and Files. Files, which shows only
+  when a file was read, has a switch between the rendered file and its numbered
+  source. The rendered views leave out the file's frontmatter. The menu has Open in editor, Show in Finder (Open folder on other
+  platforms), Copy Markdown and Copy path. Skills also have Try in a new chat,
+  which opens a new chat with the skill's command in the composer and does not send
+  it, replacing an unsent draft that is only a slash command. Plugin skills are
+  read-only. A plugin's sheet has Turn on or Turn off and
+  Remove, and a sign-in for each of its servers that needs one. The Remove
+  question opens over the sheet. An extension the
   host could not load shows its error.
   Themes to install are in Settings, Appearance, under More themes; see The theme catalog.
 - Tour lists every screen, sheet and session state in the window as cards, one

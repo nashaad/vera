@@ -21,6 +21,7 @@
     flex: 1 1 auto;
     margin: 0;
     font-size: calc(var(--vera-font-size) * 24 / 13);
+    line-height: 1.4;
 }
 
 .plugins-search {
@@ -238,7 +239,7 @@
     }
 }
 
-@container (max-width: 20lh) {
+@container (max-width: 25lh) {
     .plugins-head .page-title {
         flex-basis: 100%;
     }
@@ -295,7 +296,9 @@
     color: var(--vera-text);
     font-size: var(--vera-font-size-body);
     font-weight: 500;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .plugin-row-desc {
@@ -312,6 +315,9 @@
 
 .plugin-row-sign-in,
 .plugins-empty .ghost-btn {
+    height: calc(var(--vera-space) * 7);
+    padding: 0 calc(var(--vera-space) * 3);
+    color: var(--vera-text);
     background: var(--vera-surface-raised);
     border: thin solid var(--vera-border-input);
     border-radius: calc(var(--vera-space) * 99);
@@ -319,7 +325,7 @@
 
 .plugin-row-off {
     color: var(--vera-text-dim);
-    font-size: var(--vera-font-size-label);
+    font-size: var(--vera-font-size);
 }
 
 .plugin-row-end {
@@ -395,6 +401,7 @@
 }
 
 .plugins-warning {
+    overflow-wrap: anywhere;
     display: flex;
     align-items: baseline;
     gap: calc(var(--vera-space) * 1.5);
@@ -409,5 +416,34 @@
 .plugin-remove-confirm.button-primary {
     color: var(--vera-surface);
     background: var(--vera-danger);
+    border-color: var(--vera-danger);
+}
+
+.page-scroll:has(.plugins-page) {
+    scrollbar-gutter: stable;
+}
+
+.menu.plugins-menu {
+    border-radius: calc(var(--vera-space) * 2.5);
+}
+
+.plugins-menu .menu-item {
+    min-height: calc(var(--vera-space) * 8);
+    padding: calc(var(--vera-space) * 1.75) calc(var(--vera-space) * 2.5);
+    border-radius: calc(var(--vera-space) * 1.25);
+    line-height: 1.4;
+}
+
+[data-overlay="remove-plugin"] .session-sheet-foot button {
+    height: calc(var(--vera-space) * 7);
+    padding: 0 calc(var(--vera-space) * 4);
+    border: thin solid var(--vera-border-input);
+    border-radius: calc(var(--vera-space) * 99);
+    font-family: inherit;
+    font-size: var(--vera-font-size);
+    font-weight: 500;
+}
+
+[data-overlay="remove-plugin"] .session-sheet-foot .plugin-remove-confirm {
     border-color: var(--vera-danger);
 }

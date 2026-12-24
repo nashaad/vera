@@ -197,7 +197,7 @@ test("a search with no match gives no sections and the no-match line", () => {
     const sections = skillsTabSections([skill("alpha", "home")], FOLDER, false, "  zzz ");
 
     expect(sections).toEqual([]);
-    expect(noMatchLine("  zzz ", sections)).toBe("Nothing matches “zzz”.");
+    expect(noMatchLine("  zzz ", sections)).toBe("Nothing matches “zzz”");
 });
 
 test("the no-match line is absent without a search or when something matches", () => {

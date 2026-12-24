@@ -15,6 +15,8 @@ interface Wiring {
     readonly shownName: (item: PluginItem) => string | undefined;
     readonly beginReport: () => ShowReport;
     readonly changed: () => void;
+    // Called once the person has answered that something should be removed.
+    readonly onRemoving?: () => void;
 }
 
 export interface ItemChanges {
@@ -23,7 +25,7 @@ export interface ItemChanges {
     readonly confirmation: ReactNode;
 }
 
-export function useItemChanges({ bridge, extensions, shownName, beginReport, changed }: Wiring): ItemChanges {
+export function useItemChanges({ bridge, extensions, shownName, beginReport, changed, onRemoving }: Wiring): ItemChanges {
     const [removing, setRemoving] = useState<PluginItem | undefined>(undefined);
 
     const nameOf = (item: PluginItem): string => itemName(shownName(item) ?? pluginName(item));
@@ -50,6 +52,7 @@ export function useItemChanges({ bridge, extensions, shownName, beginReport, cha
 
     function remove(item: PluginItem): void {
         setRemoving(undefined);
+        onRemoving?.();
         if (item.extension !== undefined) extensions.remove(item.extension.id);
         else if (bridge !== undefined) void removeInstalledPlugin(bridge, { id: item.name, name: nameOf(item) }, beginReport(), changed);
     }

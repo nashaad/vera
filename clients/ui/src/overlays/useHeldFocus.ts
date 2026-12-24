@@ -16,6 +16,9 @@ export function useHeldFocus(sheet: RefObject<HTMLElement | null>, active: boole
         if (!root.contains(document.activeElement)) items()[0]?.focus();
         const onKey = (event: KeyboardEvent): void => {
             if (event.key !== "Tab") return;
+            // A question stacked over this sheet keeps Tab to itself.
+            const dialog = document.activeElement?.closest('[role="dialog"]');
+            if (dialog && !dialog.contains(root)) return;
             const all = items();
             const edge = event.shiftKey ? all[0] : all.at(-1);
             if (root.contains(document.activeElement) && document.activeElement !== edge) return;

@@ -16,15 +16,29 @@ interface PluginRowProps {
     readonly children?: ReactNode;
 }
 
+// The row that last took the focus away with it, kept in case a reconnect brings it back.
+let lostFocus: { readonly id: string; readonly part: string } | undefined;
+
+function addButton(): HTMLElement | null {
+    return document.querySelector<HTMLElement>("[data-plugins-add]");
+}
+
 export function PluginRow({ id, name, description, kind, off = false, reveal = false, onOpen, children }: PluginRowProps) {
     const row = useRef<HTMLDivElement>(null);
-    // A removed row takes the focus with it, so it is handed to the Add button.
+    // A row that goes away takes the focus with it, so it is handed to the Add button.
     useLayoutEffect(() => {
         const element = row.current;
+        if (lostFocus?.id === id) {
+            if (document.activeElement === addButton()) element?.querySelector<HTMLElement>(lostFocus.part)?.focus();
+            lostFocus = undefined;
+        }
         return () => {
-            if (element?.contains(document.activeElement)) document.querySelector<HTMLElement>("[data-plugins-add]")?.focus();
+            const focused = document.activeElement;
+            if (!element?.contains(focused)) return;
+            lostFocus = { id, part: `.${focused?.classList[0]}` };
+            addButton()?.focus();
         };
-    }, []);
+    }, [id]);
     useEffect(() => {
         if (reveal) row.current?.scrollIntoView?.({ block: "nearest" });
     }, [reveal]);
@@ -33,7 +47,7 @@ export function PluginRow({ id, name, description, kind, off = false, reveal = f
             <button type="button" className="plugin-row-main" onClick={onOpen}>
                 <ItemIcon name={id} dimmed={off} />
                 <span className="plugin-row-text">
-                    <span className="plugin-row-name">{name}</span>
+                    <span className="plugin-row-name" title={name}>{name}</span>
                     <span className="plugin-row-desc">{description}</span>
                 </span>
             </button>

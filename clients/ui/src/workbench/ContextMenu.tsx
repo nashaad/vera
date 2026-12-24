@@ -14,6 +14,7 @@ export interface ContextMenuProps {
     readonly align?: "start" | "end";
     // A click outside only closes the menu, and so does scrolling the page under it.
     readonly modal?: boolean;
+    readonly className?: string;
     readonly onRun: (command: string, args: unknown) => void;
     readonly onClose: () => void;
 }
@@ -53,7 +54,7 @@ function enabledIndexes(entries: readonly MenuEntry[]): number[] {
     return indexes;
 }
 
-export function ContextMenu({ entries, x, y, anchorTop, align = "start", modal = false, onRun, onClose }: ContextMenuProps) {
+export function ContextMenu({ entries, x, y, anchorTop, align = "start", modal = false, className, onRun, onClose }: ContextMenuProps) {
     const [container] = useState(() => document.activeElement?.closest(".sheet-scrim") ?? document.body);
     const descriptionId = useId();
     const ref = useRef<HTMLDivElement>(null);
@@ -135,7 +136,7 @@ export function ContextMenu({ entries, x, y, anchorTop, align = "start", modal =
     const menu = (
         <div
             ref={ref}
-            className="menu"
+            className={className === undefined ? "menu" : `menu ${className}`}
             role="menu"
             aria-activedescendant={focused === undefined ? undefined : `${descriptionId}-item-${focused}`}
             tabIndex={-1}

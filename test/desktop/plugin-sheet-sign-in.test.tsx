@@ -157,7 +157,6 @@ test("@core only a sign-in the check does not confirm adds a warning toast", asy
             await openSheet(body);
             await click(button(body, "Sign in to Gull"));
             expect(toasts()).toEqual([
-                "Signed in to Gull. Vera reconnects when its running turns end.",
                 "Signed in to Gull. Vera reconnected.",
                 ...said,
             ]);

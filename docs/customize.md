@@ -57,7 +57,8 @@ Access that the service has cancelled shows only when you open the plugin.
 The Skills tab has up to three sections. Yours lists the skills in your home.
 In folder <name> lists the skills in the selected folder, and it appears only
 when a folder is selected. Its heading has a folder picker, and the picker's menu
-has Open skills folder. Included with Vera lists the skills that come with the
+has Open skills folder. A folder that has been deleted is not offered there.
+Included with Vera lists the skills that come with the
 app and from extensions included with Vera.
 
 When the selected folder has been deleted, its section says: `This folder no
@@ -79,11 +80,12 @@ has Turn on or Turn off and Remove.
 
 Selecting an ordinary row opens a sheet. The Overview tab shows the file
 rendered as Markdown beside Location, Scope, Loads in, Command, and Files. The
-Files tab shows the one file that was read, with a toggle between the rendered
-file and its numbered source. The three-dot menu offers Open in editor, Show in
-Finder (Open folder away from macOS), Copy Markdown, and Copy path. Try now
-appears for skills: it opens a new chat with the skill's command in the composer
-and does not send it.
+Files tab, shown only when a file was read, has a toggle between the rendered
+file and its numbered source. The rendered views leave out the frontmatter. The three-dot menu offers Open in editor, Show in
+Finder (Open folder away from macOS), Copy Markdown, and Copy path. Try in a
+new chat appears for skills: it opens a new chat with the skill's command in the
+composer and does not send it. An unsent draft that is only a slash command is
+replaced.
 
 A plugin's sheet lists its skills and agents, with Location and Includes beside
 them. Includes counts what the plugin holds. The sheet has Turn on or Turn off,

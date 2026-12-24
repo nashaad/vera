@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { showToast } from "../overlays/toasts.ts";
+import { dismissToast, showToast } from "../overlays/toasts.ts";
 import type { DesktopBridge, IdleReconnectResult } from "../protocol/bridge.ts";
 import { announcePluginsChanged, usePluginsChanged } from "./changes.ts";
 
@@ -93,8 +93,12 @@ export function usePluginReport(visible: boolean): PagePluginReport {
 // For a page that says each outcome in a toast rather than on a line of its own.
 export function useToastReports(): Pick<PagePluginReport, "begin" | "changed"> {
     const [page] = useState(() => ({}));
-    const begin = useCallback((): ShowReport => (next) => {
-        showToast(next.message, next.ok ? "success" : "warning");
+    const begin = useCallback((): ShowReport => {
+        let shown: number | undefined;
+        return (next) => {
+            if (shown !== undefined) dismissToast(shown);
+            shown = showToast(next.message, next.ok ? "success" : "warning");
+        };
     }, []);
     const changed = useCallback(() => announcePluginsChanged(page), [page]);
     return { begin, changed };

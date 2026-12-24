@@ -305,7 +305,7 @@ try {
     await builtinSection.locator(".plugin-row[data-name=\"vera-help\"]").waitFor({ timeout: 10_000 });
     await search.fill("albatross");
     await page.locator("[data-plugin-no-match]").waitFor({ timeout: 10_000 });
-    if ((await page.locator("[data-plugin-no-match]").innerText()).trim() !== "Nothing matches “albatross”.") {
+    if ((await page.locator("[data-plugin-no-match]").innerText()).trim() !== "Nothing matches “albatross”") {
         throw new Error(`The no-match line says ${await page.locator("[data-plugin-no-match]").innerText()}`);
     }
     if (await page.locator(".plugin-section").count() !== 0) throw new Error("A section stayed while nothing matched.");
@@ -410,7 +410,7 @@ try {
     await search.fill("vera-help");
     await page.locator(".plugin-row[data-kind=\"skills\"][data-name=\"vera-help\"]").waitFor({ timeout: 20_000 });
 
-    // The sheet has the facts, both tabs, the menu and Try now.
+    // The sheet has the facts, both tabs, the menu and Try in a new chat.
     await page.locator(".plugin-row[data-name=\"vera-help\"] .plugin-row-main").click();
     const pluginSheet = page.locator("[data-overlay=\"plugin-detail\"]");
     await pluginSheet.waitFor({ timeout: 10_000 });
@@ -430,7 +430,7 @@ try {
     await page.keyboard.press("Escape");
     await page.locator("[role=\"menu\"]").waitFor({ state: "detached", timeout: 5_000 });
 
-    // Try now opens a new chat with the command in the composer, not sent.
+    // Try in a new chat opens a new chat with the command in the composer, not sent.
     await pluginSheet.locator("[data-plugin-try]").click();
     await page.waitForSelector("main[data-page=\"home\"]", { timeout: 10_000 });
     await until("the command in the new chat composer", async () => (await page.locator(".composer-input:visible").inputValue()) === "/vera-help");
@@ -439,8 +439,8 @@ try {
     await page.locator("[data-plugins-add]").click();
     await page.getByRole("menuitem", { name: /Create a skill/ }).click();
     await page.waitForSelector('main[data-page="home"]', { timeout: 10_000 });
-    // The unsent Try now draft stays, after the new command.
-    await until("the create skill command", async () => (await page.locator(".composer-input:visible").inputValue()) === "/create-skill /vera-help");
+    // The unsent draft was only a command, so the new one replaces it.
+    await until("the create skill command", async () => (await page.locator(".composer-input:visible").inputValue()) === "/create-skill");
     await page.waitForSelector('.context-chips:visible .chip-label:text-is("nest")');
 
     // Coverage lists what the window does, and the Tour opens the session by its status.

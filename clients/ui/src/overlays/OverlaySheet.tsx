@@ -39,6 +39,10 @@ export function OverlaySheet({ title, Icon, lead, onClose, onEscape, prompt = fa
         <div
             className="sheet-scrim"
             data-prompt={prompt || undefined}
+            // A press on the scrim must not move the focus before the sheet hands it back.
+            onMouseDown={(event) => {
+                if (event.target === event.currentTarget) event.preventDefault();
+            }}
             onClick={(event) => {
                 if (event.target === event.currentTarget) onClose();
             }}

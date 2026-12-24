@@ -38,7 +38,7 @@ export function MenuButton({ entries, onRun, children, ...button }: MenuButtonPr
             <button type="button" aria-haspopup="menu" aria-expanded={point !== undefined} {...button} onClick={open}>
                 {children}
             </button>
-            {point === undefined ? null : <ContextMenu {...point} modal entries={entries} onRun={onRun} onClose={close} />}
+            {point === undefined ? null : <ContextMenu {...point} modal className="plugins-menu" entries={entries} onRun={onRun} onClose={close} />}
         </>
     );
 }

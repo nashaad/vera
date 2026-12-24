@@ -14,13 +14,15 @@ export interface FolderChoice {
 }
 
 export function FolderPicker({ folder, folders, missing, onPick, onOpenSkills }: FolderChoice) {
-    const choices = folders.includes(folder) ? folders : [folder, ...folders];
+    // A folder that no longer exists is named on the button and is not offered again.
+    const listed = folders.includes(folder) ? folders : [folder, ...folders];
+    const choices = missing ? listed.filter((candidate) => candidate !== folder) : listed;
     const entries: MenuEntry[] = choices.map((candidate) => ({
         kind: "item",
         label: folderName(candidate),
         title: candidate,
         command: candidate,
-        ...(candidate === folder && !missing ? { detail: "Showing now" } : {}),
+        ...(candidate === folder ? { detail: "Showing now" } : {}),
     }));
     if (!missing) entries.push({ kind: "separator" }, { kind: "item", label: "Open skills folder", command: OPEN_SKILLS });
     const run = (command: string): void => {
@@ -28,7 +30,14 @@ export function FolderPicker({ folder, folders, missing, onPick, onOpenSkills }:
         else onPick(command);
     };
     return (
-        <MenuButton className="plugins-folder" data-plugins-folder title={folder} entries={entries} onRun={run}>
+        <MenuButton
+            className="plugins-folder"
+            data-plugins-folder
+            title={folder}
+            disabled={entries.length === 0}
+            entries={entries}
+            onRun={run}
+        >
             {folderName(folder)}
             <ChevronDownIcon />
         </MenuButton>

@@ -118,8 +118,17 @@ test("@core a missing folder says so and offers no skills folder to open", async
         await openTab(body, "skills");
         expect(text(body.querySelector('[data-section="folder"]')))
             .toContain("This folder no longer exists. Choose another one to see its skills.");
+        // The missing folder was the only one known, so there is nothing to choose.
+        expect(body.querySelector("[data-plugins-folder]")?.hasAttribute("disabled")).toBe(true);
+    });
+});
+
+test("@core a missing folder is not offered beside the others", async () => {
+    await render(<Shell folders={["/work/gone", "/work/harbour"]} />, fake({ folderMissing: true }), async (body) => {
+        await openTab(body, "skills");
         await click(body.querySelector("[data-plugins-folder]"));
-        expect(menu(body)).not.toBeNull();
+        expect(menuItem(body, "harbour")).toBeDefined();
+        expect(menuItem(body, "gone")).toBeUndefined();
         expect(menuItem(body, "Open skills folder")).toBeUndefined();
         expect(text(menu(body))).not.toContain("Showing now");
     });
@@ -256,7 +265,7 @@ test("@core coming back from a plugin's page restores the search and the opened 
 test("@core a search with no match says so, and spaces show everything", async () => {
     await render(<Shell />, fake({ installed: ["tern-pack"] }), async (body) => {
         await search(body, "quill");
-        expect(text(body.querySelector("[data-plugin-no-match]"))).toBe("Nothing matches “quill”.");
+        expect(text(body.querySelector("[data-plugin-no-match]"))).toBe("Nothing matches “quill”");
         expect(row(body, "tern-pack")).toBeNull();
         await search(body, "   ");
         expect(body.querySelector("[data-plugin-no-match]")).toBeNull();
