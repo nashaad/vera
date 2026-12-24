@@ -59,8 +59,11 @@ provision:
     rm -f /etc/sudoers.d/*"$TOOL"* 2>/dev/null || true
     passwd -l "$TOOL" >/dev/null 2>&1 || true
 
-    # 2. Workspace git hooks and config are read-only for the tool user.
-    for p in /work/.git/config /work/.git/hooks; do
+    # 2. The .git of the workspace and of each lent folder is read-only for the
+    #    tool user. git on the host runs programs that .git names, and several
+    #    files in it can name one, so protecting only hooks and config is not
+    #    enough. Commits are made on the host.
+    for p in /work/.git /lend/*/.git; do
       if [ -e "$p" ] && ! mountpoint -q "$p"; then
         mount --bind "$p" "$p" && mount -o remount,bind,ro "$p"
       fi
