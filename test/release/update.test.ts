@@ -85,6 +85,7 @@ import {
     withTempEnvironment,
     writeVerifiableRelease,
 } from "./update-fixtures.ts";
+import { sha256Of, signedList, TEST_KEYS } from "./signing-fixtures.ts";
 
 const installer = resolve(import.meta.dir, "..", "..", "scripts", "install.sh");
 
@@ -113,7 +114,7 @@ test("update prints the up-to-date line and never downloads a tarball", async ()
             },
             platform: "darwin",
             arch: "arm64",
-            releasesApi: API,
+            releasesApi: API, releaseKeys: TEST_KEYS,
             fetch: fakeFetch({
                 [API]: { body: releaseJson({ version: "0.1.0-alpha.1" }) },
             }, calls),
@@ -154,7 +155,7 @@ test("a slow steady download can take longer than the stall timeout", async () =
         const exit = await withTempEnvironment(join(root, "home"), () => runUpdate({
             prefix,
             running: { root: oldRoot, prefix, version: "0.1.0-alpha.1", buildId: "vera-old" },
-            platform: "darwin", arch: "arm64", releasesApi: API, timeoutMs: 160,
+            platform: "darwin", arch: "arm64", releasesApi: API, releaseKeys: TEST_KEYS, timeoutMs: 160,
             fetch: (async (input: string | URL | Request, init?: RequestInit) => {
                 if (input === url) return new Response(streamedBody(new Uint8Array(readFileSync(tarball)), 50));
                 return await fallback(input, init);
@@ -175,12 +176,15 @@ test("a stalled download leaves the installation untouched", async () => {
     try {
         const { prefix, oldRoot } = prefixWithOldRelease(root);
         const url = assetUrl("0.1.0-alpha.3");
-        const fallback = fakeFetch({ [API]: { body: releaseJson({ version: "0.1.0-alpha.3" }) } });
+        const fallback = fakeFetch({
+            [API]: { body: releaseJson({ version: "0.1.0-alpha.3" }) },
+            [`${url}.sha256`]: { body: `${"0".repeat(64)}  ${ASSET}\n` },
+        });
         await withTempEnvironment(join(root, "home"), async () => {
             await expect(runUpdate({
                 prefix,
                 running: { root: oldRoot, prefix, version: "0.1.0-alpha.1", buildId: "vera-old" },
-                platform: "darwin", arch: "arm64", releasesApi: API, timeoutMs: 100,
+                platform: "darwin", arch: "arm64", releasesApi: API, releaseKeys: TEST_KEYS, timeoutMs: 100,
                 fetch: (async (input: string | URL | Request, init?: RequestInit) => {
                     if (input === url) return new Response(streamedBody(new Uint8Array([1, 2, 3, 4, 5]), 5, true));
                     return await fallback(input, init);
@@ -201,17 +205,17 @@ test("a release list that stalls before headers or during its body times out", a
         (() => new Promise<Response>(() => undefined)) as unknown as typeof fetch,
         (async () => new Response(streamedBody(new TextEncoder().encode("[12345]"), 5, true))) as unknown as typeof fetch,
     ]) {
-        await expect(runUpdate({ running, releasesApi: API, timeoutMs: 80, fetch: fetchImpl }))
+        await expect(runUpdate({ running, releasesApi: API, releaseKeys: TEST_KEYS, timeoutMs: 80, fetch: fetchImpl }))
             .rejects.toThrow(`Download of ${API} stalled for 0.08 s.`);
     }
 });
 
-test("a stalled checksum body leaves the installation untouched", async () => {
+test("a stalled signed checksum list leaves the installation untouched", async () => {
     const root = mkdtempSync(join(tmpdir(), "vera-update-checksum-stall-"));
     try {
         const { prefix, oldRoot } = prefixWithOldRelease(root);
         const url = assetUrl("0.1.0-alpha.3");
-        const checksumUrl = `${url}.sha256`;
+        const checksumUrl = url.replace(ASSET, "SHA256SUMS");
         const fallback = fakeFetch({
             [API]: { body: releaseJson({ version: "0.1.0-alpha.3" }) },
             [url]: { body: new Uint8Array([1, 2, 3]) },
@@ -220,7 +224,7 @@ test("a stalled checksum body leaves the installation untouched", async () => {
             await expect(runUpdate({
                 prefix,
                 running: { root: oldRoot, prefix, version: "0.1.0-alpha.1", buildId: "vera-old" },
-                platform: "darwin", arch: "arm64", releasesApi: API, timeoutMs: 80,
+                platform: "darwin", arch: "arm64", releasesApi: API, releaseKeys: TEST_KEYS, timeoutMs: 80,
                 fetch: (async (input: string | URL | Request, init?: RequestInit) => {
                     if (input === checksumUrl) return new Response(streamedBody(new TextEncoder().encode("12345"), 5, true));
                     return await fallback(input, init);
@@ -252,7 +256,7 @@ test("update --check reports running and newest, and exits 10 when newer", async
             },
             platform: "darwin",
             arch: "arm64",
-            releasesApi: API,
+            releasesApi: API, releaseKeys: TEST_KEYS,
             fetch: fakeFetch({
                 [API]: { body: releaseJson({ version: "0.1.0-alpha.3" }) },
             }, calls),
@@ -283,7 +287,7 @@ test("update --check exits 0 when the running release is newest", async () => {
             },
             platform: "darwin",
             arch: "arm64",
-            releasesApi: API,
+            releasesApi: API, releaseKeys: TEST_KEYS,
             fetch: fakeFetch({
                 [API]: { body: releaseJson({ version: "0.1.0-alpha.1" }) },
             }),
@@ -300,7 +304,7 @@ test("update --check exits 0 when the running release is newer than the publishe
     const exit = await runUpdate({
         check: true,
         running: { root: "/unused", prefix: "/unused", version: "0.1.0-alpha.4", buildId: "vera-new" },
-        releasesApi: API,
+        releasesApi: API, releaseKeys: TEST_KEYS,
         fetch: fakeFetch({ [API]: { body: releaseJson({ version: "0.1.0-alpha.3" }) } }),
         output: (text) => output.push(text),
     });
@@ -311,7 +315,7 @@ test("update --check exits 0 when the running release is newer than the publishe
 test("update refuses a downgrade and points to rollback", async () => {
     await expect(runUpdate({
         running: { root: "/unused", prefix: "/unused", version: "0.1.0-alpha.4", buildId: "vera-new" },
-        releasesApi: API,
+        releasesApi: API, releaseKeys: TEST_KEYS,
         fetch: fakeFetch({ [API]: { body: releaseJson({ version: "0.1.0-alpha.3" }) } }),
     })).rejects.toThrow("Vera 0.1.0-alpha.3 is older than the running Vera 0.1.0-alpha.4. vera update does not downgrade. Run 'vera rollback'");
 });
@@ -336,7 +340,7 @@ test("a checksum mismatch leaves current, rollback and releases untouched", asyn
                 platform: "darwin",
                 arch: "arm64",
                 repo: "nashaad/vera",
-                releasesApi: API,
+                releasesApi: API, releaseKeys: TEST_KEYS,
                 fetch: fakeFetch({
                     [API]: { body: releaseJson({ version: "0.1.0-alpha.3" }) },
                     [url]: { body: new Uint8Array(readFileSync(tarball)) },
@@ -370,9 +374,10 @@ test("a download failure leaves current, rollback and releases untouched", async
                 platform: "darwin",
                 arch: "arm64",
                 repo: "nashaad/vera",
-                releasesApi: API,
+                releasesApi: API, releaseKeys: TEST_KEYS,
                 fetch: fakeFetch({
                     [API]: { body: releaseJson({ version: "0.1.0-alpha.3" }) },
+                    [`${assetUrl("0.1.0-alpha.3")}.sha256`]: { body: `${"0".repeat(64)}  ${ASSET}\n` },
                 }),
             })).rejects.toThrow(/Could not reach .*HTTP 404|Could not download .*HTTP 404/);
             expect(currentReleaseBuildId(prefix)).toBe("vera-old");
@@ -409,9 +414,10 @@ test("a failed update does not let installRelease recover an interrupted journal
                 platform: "darwin",
                 arch: "arm64",
                 repo: "nashaad/vera",
-                releasesApi: API,
+                releasesApi: API, releaseKeys: TEST_KEYS,
                 fetch: fakeFetch({
                     [API]: { body: releaseJson({ version: "0.1.0-alpha.3" }) },
+                    [`${assetUrl("0.1.0-alpha.3")}.sha256`]: { body: `${"0".repeat(64)}  ${ASSET}\n` },
                 }),
                 output: () => undefined,
             })).rejects.toThrow(/Could not download .*HTTP 404|Could not reach .*HTTP 404/);
@@ -444,7 +450,7 @@ test("update prints nonempty release bodies oldest first, across API pages", asy
             platform: "darwin",
             arch: "arm64",
             repo: "nashaad/vera",
-            releasesApi: API,
+            releasesApi: API, releaseKeys: TEST_KEYS,
             fetch: fakeFetch({
                 [API]: {
                     body: releaseJson(
@@ -504,7 +510,7 @@ test("update prints gathered notes and a releases link when the page cap is reac
             running: { root: oldRoot, prefix, version: "0.1.0-alpha.1", buildId: "vera-old" },
             platform: "darwin",
             arch: "arm64",
-            releasesApi: API,
+            releasesApi: API, releaseKeys: TEST_KEYS,
             fetch: fakeFetch(routes, calls),
             output: (text) => output.push(text),
             install: (options) => installRelease({ ...options, readLiveHost: async () => undefined }),
@@ -559,7 +565,7 @@ test("update installs a fake newer release end to end from an installed temp pre
             platform: "darwin",
             arch: "arm64",
             repo: "nashaad/vera",
-            releasesApi: API,
+            releasesApi: API, releaseKeys: TEST_KEYS,
             fetch: fakeFetch({
                 [API]: {
                     body: releaseJson({ version: "0.1.0-alpha.3", body: "- end to end" }),
@@ -597,7 +603,7 @@ test("update downloads from VERA_RELEASES_DOWNLOAD_BASE over real HTTP", async (
     writeVerifiableRelease(newRoot, "vera-mirror", "0.1.0-alpha.3");
     const tarball = tarballFor(root, newRoot, "vera-mirror");
     const tarballBytes = new Uint8Array(readFileSync(tarball));
-    const checksum = checksumFor(tarball);
+    const signed = signedList("0.1.0-alpha.3", { [ASSET]: sha256Of(tarball) });
     const requests: string[] = [];
     const server = Bun.serve({
         port: 0,
@@ -610,7 +616,8 @@ test("update downloads from VERA_RELEASES_DOWNLOAD_BASE over real HTTP", async (
                 });
             }
             if (path === `/mirror/v0.1.0-alpha.3/${ASSET}`) return new Response(tarballBytes);
-            if (path === `/mirror/v0.1.0-alpha.3/${ASSET}.sha256`) return new Response(checksum);
+            if (path === "/mirror/v0.1.0-alpha.3/SHA256SUMS") return new Response(signed.text);
+            if (path === "/mirror/v0.1.0-alpha.3/SHA256SUMS.sig") return new Response(signed.signature);
             return new Response("not found", { status: 404 });
         },
     });
@@ -621,14 +628,14 @@ test("update downloads from VERA_RELEASES_DOWNLOAD_BASE over real HTTP", async (
             running: { root: oldRoot, prefix, version: "0.1.0-alpha.1", buildId: "vera-old" },
             platform: "darwin",
             arch: "arm64",
-            releasesApi: `http://localhost:${server.port}/api`,
+            releasesApi: `http://localhost:${server.port}/api`, releaseKeys: TEST_KEYS,
             downloadBase: `http://localhost:${server.port}/mirror/`,
             output: (text) => output.push(text),
             install: (options) => installRelease({ ...options, readLiveHost: async () => undefined }),
         }));
         expect(result).toBe(0);
         expect(requests).toContain(`/mirror/v0.1.0-alpha.3/${ASSET}`);
-        expect(requests).toContain(`/mirror/v0.1.0-alpha.3/${ASSET}.sha256`);
+        expect(requests).toContain("/mirror/v0.1.0-alpha.3/SHA256SUMS.sig");
         expect(currentReleaseBuildId(prefix)).toBe("vera-mirror");
         expect(output.join(" ")).toContain("Vera 0.1.0-alpha.3 is installed.");
     } finally {
@@ -643,7 +650,7 @@ test("update refuses a checkout and points at bun run install:local", async () =
     const calls: string[] = [];
     try {
         await expect(runUpdate({
-            releasesApi: API,
+            releasesApi: API, releaseKeys: TEST_KEYS,
             platform: "darwin",
             arch: "arm64",
             fetch: fakeFetch({}, calls),
@@ -711,7 +718,7 @@ test("@core update installs the desktop package for the new host before current 
         const exit = await withTempEnvironment(join(setup.root, "home"), () => runUpdate({
             prefix: setup.prefix,
             running: { root: setup.oldRoot, prefix: setup.prefix, version: "0.1.0-alpha.1", buildId: "vera-old" },
-            platform: "darwin", arch: "arm64", releasesApi: API,
+            platform: "darwin", arch: "arm64", releasesApi: API, releaseKeys: TEST_KEYS,
             fetch: fakeFetch({ ...setup.feed(), ...desktopRoutes(NEW_VERSION, desktop) }, calls),
             output: (text) => output.push(text),
             install: (options) => {
@@ -726,7 +733,7 @@ test("@core update installs the desktop package for the new host before current 
         expect(currentReleaseBuildId(setup.prefix)).toBe("vera-new");
         expect(readlinkSync(rollbackSymlinkPath(setup.prefix))).toBe(join("releases", "vera-old"));
         expect(calls).toContain(desktopAssetUrl(NEW_VERSION));
-        expect(calls).toContain(`${desktopAssetUrl(NEW_VERSION)}.sha256`);
+        expect(calls).toContain(desktopAssetUrl(NEW_VERSION, "SHA256SUMS.sig"));
         expect(readdirSync(releasesDirectory(setup.prefix)).sort()).toEqual(["vera-new", "vera-old"]);
     });
 });
@@ -805,10 +812,10 @@ test("@core a desktop package whose checksum does not match activates nothing", 
     });
 });
 
-test("a desktop checksum file that cannot be fetched is an error, not a hold", async () => {
+test("a signed checksum list that cannot be fetched is an error, not a hold", async () => {
     await withDesktopUpdate(async (setup) => {
-        const url = desktopAssetUrl(NEW_VERSION);
-        const feed = { ...setup.feed(), [`${url}.sha256`]: { status: 500, body: "server error" } };
+        const url = desktopAssetUrl(NEW_VERSION, "SHA256SUMS");
+        const feed = { ...setup.feed(), [url]: { status: 500, body: "server error" } };
         await expect(updateWith(setup, feed, {})).rejects.toThrow(/HTTP 500/);
         expect(currentReleaseBuildId(setup.prefix)).toBe("vera-old");
         expect(readdirSync(releasesDirectory(setup.prefix))).toEqual(["vera-old"]);
@@ -835,7 +842,7 @@ test("a non-macOS install is treated as CLI-only even with a desktop record", as
         const exit = await withTempEnvironment(join(setup.root, "home"), () => runUpdate({
             prefix: setup.prefix,
             running: { root: setup.oldRoot, prefix: setup.prefix, version: "0.1.0-alpha.1", buildId: "vera-old" },
-            platform: "linux", arch: "arm64", releasesApi: API,
+            platform: "linux", arch: "arm64", releasesApi: API, releaseKeys: TEST_KEYS,
             fetch: fakeFetch({
                 [API]: { body: releaseJson({ version: NEW_VERSION }) },
                 [base]: { body: new Uint8Array(readFileSync(setup.tarball)) },

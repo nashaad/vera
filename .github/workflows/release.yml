@@ -124,6 +124,9 @@ jobs:
             exit 1
           fi
 
+      - name: Require release signing keys
+        run: bun scripts/release-keys.ts check
+
   build-package:
     name: Build npm package
     if: ${{ !contains(inputs.version, '-') }}
@@ -433,6 +436,18 @@ jobs:
           gh release create "v$RELEASE_VERSION" --draft --verify-tag "$@" \
             --title "Vera $RELEASE_VERSION" --notes-file dist/release-notes.md \
             dist/vera-*.tar.gz dist/vera-*.tar.gz.sha256 dist/install.sh dist/uninstall.sh
+
+      - name: Say how to sign and publish the draft
+        run: |
+          {
+            echo "## Sign before publishing"
+            echo
+            echo "Every install refuses this release until it is signed. After this run succeeds, on the machine with the key:"
+            echo
+            echo "    bun run release:sign $RELEASE_VERSION --key <private key file>"
+            echo
+            echo "Then publish the draft."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   container-smoke:
     name: Smoke test curl installer and faux model

@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -7,19 +7,14 @@ import {
     readDesktopPackageTarballManifest,
     type DesktopPackage,
 } from "./desktop-packages.ts";
-import {
-    DownloadStatusError,
-    downloadToFile,
-    fetchText,
-    releaseAssetBase,
-    verifyChecksum,
-    type DownloadOptions,
-} from "./download.ts";
+import { downloadAsset, type DownloadOptions } from "./download.ts";
 import { releasesDirectory } from "./layout.ts";
+import type { SignedSums } from "./signed-sums.ts";
 
 export interface DesktopUpdateOptions extends DownloadOptions {
     readonly prefix: string;
     readonly tag: string;
+    readonly signedSums: SignedSums;
     readonly platform: string;
     readonly arch: string;
     // The build id of the host release that was just unpacked.
@@ -48,25 +43,16 @@ export async function readyDesktopPackage(
         if (stored !== undefined) return { kind: "ready", package: stored };
     }
     const asset = desktopAssetName(options.platform, options.arch);
-    const url = `${releaseAssetBase(options, options.tag)}/${asset}`;
+    const sha256 = (await options.signedSums()).get(asset);
+    if (sha256 === undefined) return storedPackage(options);
     const releases = releasesDirectory(options.prefix);
     mkdirSync(releases, { recursive: true, mode: 0o755 });
     const staging = join(releases, `.staging-${process.pid}-desktop`);
     rmSync(staging, { recursive: true, force: true });
     mkdirSync(staging);
     try {
-        let checksumText: string;
-        try {
-            checksumText = await fetchText(`${url}.sha256`, options);
-        } catch (error) {
-            if (error instanceof DownloadStatusError && error.status === 404) return storedPackage(options);
-            throw error;
-        }
         const tarball = join(staging, asset);
-        const checksumFile = `${tarball}.sha256`;
-        writeFileSync(checksumFile, checksumText);
-        await downloadToFile(url, tarball, options);
-        const sha256 = await verifyChecksum(tarball, checksumFile, asset);
+        await downloadAsset(asset, sha256, tarball, options);
         const manifest = await readDesktopPackageTarballManifest(tarball);
         if (manifest.host_build_id !== options.hostBuildId) return storedPackage(options);
         const installed = await installDesktopPackage({

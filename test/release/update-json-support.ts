@@ -10,6 +10,7 @@ import {
     type DesktopUpdateRun,
     type FakeRoute,
 } from "./update-fixtures.ts";
+import { TEST_KEYS } from "./signing-fixtures.ts";
 
 export type Line = Record<string, unknown>;
 
@@ -25,7 +26,7 @@ export function baseOptions(setup: DesktopUpdateRun, routes: Record<string, Fake
         running: { root: setup.oldRoot, prefix: setup.prefix, version: "0.1.0-alpha.1", buildId: "vera-old" },
         platform: "darwin",
         arch: "arm64",
-        releasesApi: API,
+        releasesApi: API, releaseKeys: TEST_KEYS,
         fetch: fakeFetch(routes),
         install: (options) => installRelease({ ...options, readLiveHost: async () => undefined }),
     };

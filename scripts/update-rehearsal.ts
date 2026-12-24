@@ -1,9 +1,12 @@
 #!/usr/bin/env bun
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { SHELL_API } from "../clients/desktop/shell/bootstrap.ts";
+import { formatSums, SIGNED_SUMS_NAME } from "../src/release/signed-sums.ts";
 import { compareVersions, isReleaseVersion, normalizeReleaseVersion } from "../src/release/version.ts";
+import { installerWithKeys, readReleaseKeys, writeReleaseKeys } from "./release-keys.ts";
 
 const root = resolve(import.meta.dir, "..");
 
@@ -31,6 +34,31 @@ function version(value: string | undefined): string {
     const normalized = normalizeReleaseVersion(value ?? "");
     if (!isReleaseVersion(normalized)) throw new Error(`Invalid release version: ${value}`);
     return normalized;
+}
+
+// A throwaway private key kept beside the feed. Builds and the served installer trust it as well as the real keys.
+function rehearsalKey(out: string): string {
+    const path = join(out, "rehearsal-key.pem");
+    if (!existsSync(path)) {
+        const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 4096 });
+        writeFileSync(path, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
+    }
+    return readFileSync(path, "utf8");
+}
+
+function rehearsalKeys(out: string): readonly string[] {
+    const publicKey = createPublicKey(rehearsalKey(out)).export({ type: "spki", format: "pem" }).toString();
+    return [...readReleaseKeys(root), publicKey];
+}
+
+// The sum of each archive in one feed release, from the `.sha256` files beside them.
+function feedSums(directory: string): Map<string, string> {
+    const sums = new Map<string, string>();
+    for (const file of readdirSync(directory).filter((name) => name.endsWith(".sha256"))) {
+        const sum = readFileSync(join(directory, file), "utf8").trim().split(/\s+/)[0]!;
+        sums.set(file.slice(0, -".sha256".length), sum);
+    }
+    return sums;
 }
 
 // What to run on a second Mac to install the older release with the desktop app into its real account and then update from the newer one.
@@ -97,6 +125,7 @@ export async function build(out: string, older: string, newer: string, options: 
             if (!declaration.test(source)) throw new Error("Could not find copied product version");
             const changed = source.replace(declaration, `$1"${selected}"`);
             writeFileSync(manifest, changed);
+            writeReleaseKeys(copy, rehearsalKeys(out));
             if (selected === newer && options.newerShell) {
                 const bootstrap = join(copy, "clients/desktop/shell/bootstrap.ts");
                 const shellSource = readFileSync(bootstrap, "utf8");
@@ -169,6 +198,21 @@ export function serve(out: string, args: string[]) {
     let completed = 0;
     let active = 0;
     let releaseTurn: (() => void) | undefined;
+    // SHA256SUMS or its signature for one release. A copy of a real release brings its own, which only the real keys
+    // match. The wrong-checksum scenario signs wrong sums, so a client gets past the signature and stops at the sum.
+    function signedList(selected: string, file: string): Response {
+        const changed = selected === target ? scenario : "normal";
+        const own = join(out, `v${selected}`, file);
+        if (existsSync(own) && !["wrong-checksum", "no-desktop"].includes(changed)) return new Response(Bun.file(own));
+        const sums = feedSums(join(out, `v${selected}`));
+        for (const asset of [...sums.keys()]) {
+            if (changed === "wrong-checksum") sums.set(asset, "0".repeat(64));
+            if (changed === "no-desktop" && asset.startsWith("vera-desktop-")) sums.delete(asset);
+        }
+        const text = formatSums(selected, sums);
+        if (file === SIGNED_SUMS_NAME) return new Response(text);
+        return new Response(new Uint8Array(sign("sha256", Buffer.from(text), rehearsalKey(out))));
+    }
     const server = Bun.serve({
         hostname, port,
         async fetch(request) {
@@ -219,7 +263,11 @@ export function serve(out: string, args: string[]) {
                     tag_name: `v${item}`, body: `Update rehearsal release ${item}.`, draft: false,
                 })));
             }
-            if (url.pathname === "/install.sh") return new Response(Bun.file(join(root, "scripts/install.sh")));
+            if (url.pathname === "/install.sh") {
+                return new Response(installerWithKeys(readFileSync(join(root, "scripts/install.sh"), "utf8"), rehearsalKeys(out)));
+            }
+            const list = /^\/v([^/]+)\/(SHA256SUMS(?:\.sig)?)$/.exec(url.pathname);
+            if (list && versions.includes(list[1]!)) return signedList(list[1]!, list[2]!);
             const match = /^\/v([^/]+)\/(vera-(?:desktop-(?:shell-)?)?(?:darwin|linux)-(?:arm64|x64)\.tar\.gz)(\.sha256)?$/.exec(url.pathname);
             if (!match || !versions.includes(match[1]!)) return new Response("Not found\n", { status: 404 });
             const file = Bun.file(join(out, `v${match[1]}`, `${match[2]}${match[3] ?? ""}`));

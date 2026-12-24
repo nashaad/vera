@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { signedByReleaseKey } from "../../src/release/signed-sums.ts";
 import { otherMacCommands } from "../../scripts/update-rehearsal.ts";
 
 const script = resolve(import.meta.dir, "../../scripts/update-rehearsal.ts");
@@ -28,6 +29,18 @@ test("rehearsal feed controls stay in memory and serve bounded release assets an
         const asset = `${address}/v0.1.0-alpha.2/vera-linux-arm64.tar.gz`;
         expect((await (await fetch(asset)).text()).length).toBe(256);
         expect(await (await fetch(`${asset}.sha256`)).text()).toBe("a".repeat(64));
+        // The served installer trusts the feed's key, and the list it gets is signed for its own release.
+        const installer = await (await fetch(`${address}/install.sh`)).text();
+        const keys = installer.match(/-----BEGIN PUBLIC KEY-----[^-]+-----END PUBLIC KEY-----\n/g) ?? [];
+        const signedList = async (version: string) => {
+            const base = `${address}/v${version}`;
+            const text = await (await fetch(`${base}/SHA256SUMS`)).text();
+            const signature = await (await fetch(`${base}/SHA256SUMS.sig`)).bytes();
+            expect(signedByReleaseKey(Buffer.from(text), signature, keys)).toBe(true);
+            return text;
+        };
+        const listOf = (version: string, sum: string) => `# Vera release ${version}\n${sum}  vera-linux-arm64.tar.gz\n`;
+        expect(await signedList("0.1.0-alpha.2")).toBe(listOf("0.1.0-alpha.2", "a".repeat(64)));
         const scenario = async (mode: string) => await fetch(`${address}/control/scenario?mode=${mode}&version=0.1.0-alpha.2`, { method: "POST" });
         expect((await scenario("wrong-checksum")).status).toBe(200);
         expect(await releases()).toEqual([
@@ -35,6 +48,8 @@ test("rehearsal feed controls stay in memory and serve bounded release assets an
             { tag_name: "v0.1.0-alpha.1", body: "Update rehearsal release 0.1.0-alpha.1.", draft: false },
         ]);
         expect(await (await fetch(`${asset}.sha256`)).text()).toStartWith("0".repeat(64));
+        expect(await signedList("0.1.0-alpha.2")).toBe(listOf("0.1.0-alpha.2", "0".repeat(64)));
+        expect(await signedList("0.1.0-alpha.1")).toBe(listOf("0.1.0-alpha.1", "a".repeat(64)));
         expect((await scenario("truncated-tarball")).status).toBe(200);
         expect((await (await fetch(asset)).text()).length).toBe(128);
         expect(await (await fetch(`${asset}.sha256`)).text()).toBe("a".repeat(64));
@@ -83,6 +98,9 @@ test("rehearsal feed serves the desktop assets and hides them only for the targe
             expect(await status("0.1.0", asset, ".sha256")).toBe(404);
             expect(await status("0.0.9", asset)).toBe(200);
         }
+        const list = async (version: string) => await (await fetch(`${address}/v${version}/SHA256SUMS`)).text();
+        expect(await list("0.1.0")).not.toContain("vera-desktop-");
+        expect(await list("0.0.9")).toContain("vera-desktop-");
         expect((await fetch(`${address}/control/scenario?mode=normal&version=0.1.0`, { method: "POST" })).status).toBe(200);
         expect(await status("0.1.0", assets[1]!)).toBe(200);
     } finally {

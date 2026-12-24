@@ -23,7 +23,8 @@ Each GitHub release has one file per platform:
 | Linux arm64 (glibc) | `vera-linux-arm64.tar.gz` |
 
 Run the installer. It finds the newest published release, pre-releases
-included, picks the file for your platform, checks its SHA-256 sum, and
+included, picks the file for your platform, checks that the release is signed
+with a Vera release key and that the file has the signed SHA-256 sum, and
 installs it:
 
 ```sh
@@ -42,9 +43,10 @@ Set `VERA_VERSION` to install a version other than the newest, and
 that request fails, set `VERA_VERSION` to install a specific version.
 `VERA_RELEASES_API` overrides the release-list URL, and
 `VERA_RELEASES_DOWNLOAD_BASE` overrides the release download base used for the
-platform archive and its `.sha256` checksum. The default download base is
+platform archive and the release's signed checksum list. The default download base is
 `https://github.com/nashaad/vera/releases/download`; both variables can be set
-when using a release mirror. The release includes its own runtime, so Bun and
+when using a release mirror. A mirror must also carry `SHA256SUMS` and
+`SHA256SUMS.sig`. The release includes its own runtime, so Bun and
 Node are not needed. Installing
 the same release again leaves it in place, and installing a newer one keeps
 the previous release for [`vera rollback`](installed-command.md).
@@ -69,7 +71,7 @@ the app comes from a release download; run the installer without a file to add
 it.
 
 The app comes from the same release as `vera`. Each macOS platform has two more
-files in the release, each with a `.sha256` file: `vera-desktop-darwin-<arch>.tar.gz`,
+files in the release, both in its signed checksum list: `vera-desktop-darwin-<arch>.tar.gz`,
 the desktop code built for that release's host, and
 `vera-desktop-shell-darwin-<arch>.tar.gz`, which holds `Vera.app`. The
 installer checks both sums and the code's host build before it writes anything.
@@ -84,6 +86,68 @@ back if the replacement fails. While Vera is running the installer does not
 replace it: it asks you to quit Vera and run the installer again. When the
 desktop step fails for any reason, the `vera` command stays installed and the
 installer exits with status 1.
+
+### Release signatures
+
+Each release has a `SHA256SUMS` file that names its version and the SHA-256 sum
+of every archive, and `SHA256SUMS.sig`, a signature over that file. The private
+key is not on GitHub. The matching public keys are built into Vera and written
+in the installer scripts, so being able to publish a release is not enough to
+have it installed.
+
+The installer and `vera update` refuse a release that is not signed, whose
+signature matches no built-in key, or whose signed list names another version.
+They download no archive from it. An archive that does not match its signed sum
+is deleted. No setting turns the check off or adds a key. The `.sha256` files in
+a release are for Vera 0.1.0-alpha.4 and earlier, which check nothing else.
+
+The installer needs `openssl` for the check. macOS includes it; on Linux install
+your distribution's `openssl` package if it is missing. A file you pass to the
+installer yourself is not checked for a signature. The installer checks it
+against a `.sha256` file beside it when there is one.
+
+To check a downloaded release by hand, save the public key from
+`scripts/install.sh` as `vera-release.pub.pem`, then run:
+
+```sh
+openssl dgst -sha256 -verify vera-release.pub.pem -signature SHA256SUMS.sig SHA256SUMS
+shasum -a 256 vera-darwin-arm64.tar.gz
+```
+
+The first command prints `Verified OK`. The sum from the second is the one
+`SHA256SUMS` lists for that file.
+
+#### Sign a release
+
+The release workflow makes a draft. On the machine that holds the private key,
+from a checkout with `gh` signed in:
+
+```sh
+bun run release:sign 0.1.0 --key PATH-TO-PRIVATE-KEY
+```
+
+It downloads the archives from the workflow run that built the version, refuses
+to continue if the release page holds different files, signs the list and adds
+both files to the release. Then publish the draft. Run it again if archives are
+added to the release later.
+
+#### Set the release keys
+
+A key is RSA with 4096 bits. Create it on a machine you control, with a long
+passphrase, outside any repo:
+
+```sh
+umask 077
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -aes-256-cbc -out vera-release.pem
+openssl pkey -in vera-release.pem -pubout -out vera-release.pub.pem
+```
+
+`bun run release:keys set vera-release.pub.pem backup.pub.pem` writes the public
+keys into Vera and both installers. Any one of them can sign. An installed Vera
+accepts only the keys it was built with, so a new key must ship in a release
+signed with an old one before the old key is dropped. If every private key is
+lost, installs cannot update and people have to run the installer again. The
+release workflow stops when no key is set.
 
 ## Install from a checkout
 
@@ -255,7 +319,8 @@ From an installed release, run:
 vera update
 ```
 
-It installs the newest published release and prints its release notes first.
+It installs the newest published release, after checking its
+[signature](#release-signatures), and prints its release notes first.
 `vera update <version>` installs a named version, and `vera update --check`
 reports the running and newest versions without installing anything.
 `vera update --download-only` fetches the release and stops before switching.

@@ -29,11 +29,13 @@ import {
     routeFor,
     shellRoutes,
     shellTarball,
+    signedRoute,
     tarballFor,
     writeShellApp,
     writeVerifiableRelease,
     type FakeRoute,
 } from "./update-fixtures.ts";
+import { TEST_KEYS } from "./signing-fixtures.ts";
 
 const CHILD = join(import.meta.dir, "update-child.ts");
 
@@ -85,12 +87,14 @@ export async function withWorld(run: (world: World) => Promise<void>, options: W
         };
         const byPath = new Map<string, FakeRoute>();
         for (const [url, route] of Object.entries(routes)) byPath.set(new URL(url).pathname, route);
+        const signedPath = (path: string): FakeRoute | undefined =>
+            signedRoute(Object.fromEntries(byPath), path);
         server = Bun.serve({
             port: 0,
             fetch(request) {
                 const path = new URL(request.url).pathname;
                 requests.push(path);
-                const route = byPath.get(path);
+                const route = byPath.get(path) ?? signedPath(path);
                 if (route === undefined || (options.listOnly === true && path !== new URL(API).pathname)) {
                     return new Response("not found", { status: 404 });
                 }
@@ -134,12 +138,12 @@ function slowBody(bytes: Uint8Array, delayMs: number): ReadableStream<Uint8Array
 }
 
 // Starts the child. `exitAt` names the step at which it kills itself.
-export function startChild(world: World, config: Omit<ChildConfig, "prefix" | "api" | "base">, exitAt?: string): ChildProcess {
+export function startChild(world: World, config: Omit<ChildConfig, "prefix" | "api" | "base" | "releaseKeys">, exitAt?: string): ChildProcess {
     const env: NodeJS.ProcessEnv = { ...process.env, VERA_HOME: world.home };
     delete env.VERA_UPDATE_EXIT_AT;
     delete env.VERA_HOT_UPDATE;
     if (exitAt !== undefined) env.VERA_UPDATE_EXIT_AT = exitAt;
-    const full: ChildConfig = { ...config, prefix: world.prefix, api: world.api, base: world.base };
+    const full: ChildConfig = { ...config, prefix: world.prefix, api: world.api, base: world.base, releaseKeys: TEST_KEYS };
     return spawn(process.execPath, [CHILD, JSON.stringify(full)], { env, stdio: ["ignore", "pipe", "pipe"] });
 }
 
@@ -156,7 +160,7 @@ export function finish(child: ChildProcess): Promise<ChildRun> {
     });
 }
 
-export function runChild(world: World, config: Omit<ChildConfig, "prefix" | "api" | "base">, exitAt?: string): Promise<ChildRun> {
+export function runChild(world: World, config: Omit<ChildConfig, "prefix" | "api" | "base" | "releaseKeys">, exitAt?: string): Promise<ChildRun> {
     return finish(startChild(world, config, exitAt));
 }
 

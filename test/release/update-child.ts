@@ -12,6 +12,7 @@ export interface ChildConfig {
     readonly prefix: string;
     readonly api: string;
     readonly base: string;
+    readonly releaseKeys: readonly string[];
     // With a gate, the switch waits for the file to exist and says so by writing `${gate}.ready` first.
     readonly gate?: string;
 }
@@ -52,6 +53,7 @@ const code = await runUpdateJson({
     arch: "arm64",
     releasesApi: config.api,
     downloadBase: config.base,
+    releaseKeys: config.releaseKeys,
     downloadOnly: config.mode === "download-only",
     install: async (options) => {
         if (config.gate !== undefined) {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream, readFileSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import { open } from "node:fs/promises";
 
 export const UPDATE_FETCH_TIMEOUT_MS = 30_000;
@@ -15,6 +15,8 @@ export interface DownloadOptions {
     readonly timeoutMs?: number;
     readonly repo?: string;
     readonly downloadBase?: string;
+    // Set by tests, which sign with their own key. The default is the keys built into Vera.
+    readonly releaseKeys?: readonly string[];
     // Aborting ends the request in flight and rejects with the signal's reason.
     readonly signal?: AbortSignal;
     readonly onProgress?: (progress: DownloadProgress) => void;
@@ -136,12 +138,19 @@ function interruptedMessage(url: string, error: unknown): string {
     return `Download of ${url} was interrupted: ${reason}`;
 }
 
-export async function fetchText(url: string, options: DownloadOptions): Promise<string> {
-    return await fetchWithTimeout(url, options, { "user-agent": "vera-update" }, async (response, readBody) => {
+export async function fetchBytes(url: string, options: DownloadOptions, maxBytes: number): Promise<Uint8Array> {
+    return await fetchWithTimeout(url, options, { "user-agent": "vera-update" }, async (response, _readBody, readChunks) => {
         if (!response.ok) {
             throw new DownloadStatusError(url, response.status);
         }
-        return await readBody();
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        await readChunks(async (chunk) => {
+            size += chunk.byteLength;
+            if (size > maxBytes) throw new Error(`${url} is larger than ${maxBytes} bytes.`);
+            chunks.push(chunk);
+        });
+        return Buffer.concat(chunks);
     });
 }
 
@@ -177,19 +186,17 @@ export async function downloadToFile(
     });
 }
 
-// Returns the sum the checksum file holds, which the file has just been shown to match.
-export async function verifyChecksum(tarball: string, checksumFile: string, asset: string): Promise<string> {
-    const expected = readFileSync(checksumFile, "utf8").trim().split(/\s+/)[0] ?? "";
-    if (!/^[0-9a-fA-F]{64}$/.test(expected)) {
-        throw new Error(`Checksum file for ${asset} does not hold a SHA-256 sum.`);
-    }
+// Downloads one release file and throws unless it has the sum the signed checksum list gives for it.
+export async function downloadAsset(
+    asset: string,
+    expected: string,
+    path: string,
+    options: DownloadOptions & { readonly tag: string },
+): Promise<void> {
+    await downloadToFile(`${releaseAssetBase(options, options.tag)}/${asset}`, path, options);
     const hash = createHash("sha256");
-    for await (const chunk of createReadStream(tarball)) {
+    for await (const chunk of createReadStream(path)) {
         hash.update(chunk as Buffer);
     }
-    const actual = hash.digest("hex");
-    if (actual.toLowerCase() !== expected.toLowerCase()) {
-        throw new Error(`Checksum mismatch for ${asset}.`);
-    }
-    return actual;
+    if (hash.digest("hex") !== expected) throw new Error(`Checksum mismatch for ${asset}.`);
 }

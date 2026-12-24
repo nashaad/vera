@@ -38,6 +38,8 @@ import {
 import { runUpdate } from "../../src/release/update.ts";
 import { digestPackedPageServer } from "../../src/release/verify.ts";
 import { OLD_PAGE_SERVER_ENTRY, OLD_PAGE_SERVER_WRAPPER } from "../../src/page-server/older-releases.ts";
+import { SIGNATURE_NAME, SIGNED_SUMS_NAME } from "../../src/release/signed-sums.ts";
+import { signedList, TEST_KEYS } from "./signing-fixtures.ts";
 
 export const API = "https://api.test/releases";
 export const ASSET = "vera-darwin-arm64.tar.gz";
@@ -64,7 +66,7 @@ export function fakeFetch(routes: Record<string, FakeRoute>, log: string[] = [])
                 ? input.toString()
                 : input.url;
         log.push(url);
-        const route = routes[url];
+        const route = routes[url] ?? signedRoute(routes, url);
         if (route === undefined) {
             return new Response("not found", { status: 404 });
         }
@@ -73,6 +75,21 @@ export function fakeFetch(routes: Record<string, FakeRoute>, log: string[] = [])
             headers: route.headers,
         });
     }) as typeof fetch;
+}
+
+// A test feed names each file's sum in a `.sha256` route. The signed list for a release is made from those.
+export function signedRoute(routes: Record<string, FakeRoute>, url: string): FakeRoute | undefined {
+    const match = /^(.*\/v([^/]+)\/)([^/]+)$/.exec(url);
+    if (match === null || (match[3] !== SIGNED_SUMS_NAME && match[3] !== SIGNATURE_NAME)) return undefined;
+    const base = match[1]!;
+    const sums: Record<string, string> = {};
+    for (const [path, route] of Object.entries(routes)) {
+        if (!path.startsWith(base) || !path.endsWith(".sha256")) continue;
+        sums[path.slice(base.length, -".sha256".length)] = String(route.body).split(/\s+/)[0]!;
+    }
+    if (Object.keys(sums).length === 0) return undefined;
+    const { text, signature } = signedList(match[2]!, sums);
+    return { body: match[3] === SIGNED_SUMS_NAME ? text : signature };
 }
 
 export function streamedBody(bytes: Uint8Array, delayMs: number, stall = false): ReadableStream<Uint8Array> {
@@ -429,6 +446,7 @@ export async function updateWith(
         platform: "darwin",
         arch: "arm64",
         releasesApi: API,
+        releaseKeys: TEST_KEYS,
         fetch: fakeFetch(routes, extra.calls ?? []),
         output: (text) => output.push(text),
         install: (options) => {
