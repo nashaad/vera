@@ -96,7 +96,7 @@ a recursive search such as `grep -r key .` is not seen; the sandbox's read fence
 covers those. Stopping a process this conversation started is always allowed.
 
 In every mode, including full access, the file tools (`read`, `write`, `edit`
-and `grep`) refuse the selected Vera home's `machine/env` and `auth.json`, and
+and `grep`) refuse the selected Vera home's `machine/env`, `auth.json` and MCP logins, and
 tool output has their secret values replaced with `[redacted NAME]`. See
 [Secrets in tool results](runtime-and-worktrees.md#secrets-in-tool-results).
 

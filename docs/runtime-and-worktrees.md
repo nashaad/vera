@@ -174,8 +174,9 @@ host to change what the host sees.
 
 ## Secrets in tool results
 
-Vera replaces the values in the selected home's `machine/env` and its
-`auth.json` with `[redacted NAME]` in the output of every tool. This applies in
+Vera replaces the values in the selected home's `machine/env`, its
+`auth.json` and its MCP logins (`machine/extension-data/vera.mcp/tokens.json`)
+with `[redacted NAME]` in the output of every tool. This applies in
 every permission mode, including full access.
 
 - In `machine/env`, a value is secret when its variable name ends in one of
@@ -183,7 +184,7 @@ every permission mode, including full access.
   `CREDENTIAL`, `CREDENTIALS`, `PAT`, `COOKIE` or `DSN`, or ends in `APIKEY`.
   `NAME` in the replacement is the variable name. `OPENROUTER_API_KEY` and
   `AXIOM_TOKEN` qualify. `PATH` and `LANG` do not.
-- In `auth.json`, a string is secret when its field name contains `token`,
+- In `auth.json` and the MCP logins, a string is secret when its field name contains `token`,
   `secret`, `password`, `key`, `access`, `refresh` or `cookie`. Expiry,
   timestamp, `id`, `type`, `url` and `endpoint` fields are not. Strings that
   hold a JSON document are read too. `NAME` is the field path without the
@@ -200,8 +201,8 @@ a leftover start or end of a secret value that is at least 4 characters long.
 The same applies to the last output of a command that is still running or was
 stopped.
 
-The file tools refuse to read, write or edit `machine/env` and `auth.json`, in
-every permission mode. `grep` refuses when one is named as the path. A directory
+The file tools refuse to read, write or edit `machine/env`, `auth.json` and the
+MCP logins, in every permission mode. `grep` refuses when one is named as the path. A directory
 search leaves out the files of the selected home, of `~/.vera` and of folders
 whose name starts with `.vera`. It searches every other `machine/env`, including
 a project's own and one in a Vera home kept under another name. The refusal for `auth.json` says to run
