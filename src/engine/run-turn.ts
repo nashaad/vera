@@ -181,6 +181,7 @@ import {
     type HostBoundary,
 } from "./host-boundary.ts";
 import { createSubagentEffectApplier } from "./subagent.ts";
+import { findOutgoingSecret, withOutgoingSecretCheck } from "./outgoing-secrets.ts";
 import { userWordsForDelegate } from "./review-transcript.ts";
 import {
     bashTargetPaths,
@@ -3311,7 +3312,7 @@ async function executePreparedTool(
             state.readPermissionGrants?.() ?? [],
             permissionOptions,
         );
-        const permission = state.clampPermissionMode === undefined
+        const modePermission = state.clampPermissionMode === undefined
             ? ownPermission
             : stricterToolPermission(
                 ownPermission,
@@ -3323,6 +3324,12 @@ async function executePreparedTool(
                     { ...permissionOptions, permissionPreferences: [] },
                 ),
             );
+        const permission = withOutgoingSecretCheck(
+            modePermission,
+            [approvalMode, state.clampPermissionMode ?? approvalMode]
+                .flatMap((name) => inspectPermissions(name, state.permissionModes)?.selected ?? []),
+            () => findOutgoingSecret(permissionContext.toolCall.input, state.messages),
+        );
         const scratchNote = scratchAlternativeNote(
             permission,
             state.scratchDir,
