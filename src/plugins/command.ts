@@ -14,6 +14,7 @@ import {
     summarizePluginComponents,
 } from "./components.ts";
 import type { PluginMcpMapping } from "./mcp.ts";
+import { printedLine } from "./printed-line.ts";
 import type { PluginRecord } from "./registry.ts";
 
 export type PluginManagerCommand =
@@ -143,7 +144,7 @@ export function renderPluginInstallPreview(preview: PluginInstallPreview): strin
         ...preview.ignored.map((line) => `note:        ${line}`),
         ...preview.warnings.map((line) => `warning:     ${line}`),
         "",
-    ].join("\n");
+    ].map(printedLine).join("\n");
 }
 
 export function renderPluginList(result: PluginListResult): string {
@@ -170,7 +171,7 @@ export function renderPluginList(result: PluginListResult): string {
     for (const orphan of result.orphans) {
         lines.push(`orphan: ${orphan} (not installed)`);
     }
-    return `${lines.join("\n")}\n`;
+    return `${lines.map(printedLine).join("\n")}\n`;
 }
 
 export function renderPluginShow(result: PluginShowResult): string {
@@ -202,7 +203,7 @@ export function renderPluginShow(result: PluginShowResult): string {
         ...record.ignored.map((line) => `note:        ${line}`),
         ...result.package.warnings.map((line) => `warning:     ${line}`),
         "",
-    ].join("\n");
+    ].map(printedLine).join("\n");
 }
 
 export function renderPluginMutation(
@@ -213,7 +214,7 @@ export function renderPluginMutation(
     return [
         `${operation === "enable" ? "Enabled" : "Disabled"} ${record.name}.`,
         ...notes,
-    ].join("\n") + "\n";
+    ].map(printedLine).join("\n") + "\n";
 }
 
 export function renderPluginRemoval(removal: PluginRemoval): string {
@@ -225,7 +226,7 @@ export function renderPluginRemoval(removal: PluginRemoval): string {
             : `Deleted plugin data at ${removal.data_directory}.`,
         ...pluginRestartNotes(removal.record.components, "disable"),
     ];
-    return `${lines.join("\n")}\n`;
+    return `${lines.map(printedLine).join("\n")}\n`;
 }
 
 export function renderPluginInstallResult(
