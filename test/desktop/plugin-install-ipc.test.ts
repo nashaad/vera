@@ -22,7 +22,7 @@ mock.module("electron", () => ({
 }));
 
 const { CHANNELS } = await import("../../clients/desktop/src/channels.ts");
-const { registerPluginInstallHandlers } = await import("../../clients/desktop/src/plugin-install/ipc.ts");
+const { registerPluginInstallHandlers } = await import("../../clients/desktop/src/plugins/install-ipc.ts");
 
 const trusted = { sender: { id: 1 } };
 const stranger = { sender: { id: 2 } };

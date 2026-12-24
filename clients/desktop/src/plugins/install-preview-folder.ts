@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { PluginInstallPreviewResult } from "../../../ui/src/protocol/bridge.ts";
 import type { InstallSources } from "../plugin-install-sources.ts";
-import type { PluginInstallTask, PluginInstallTaskReply } from "./task-protocol.ts";
+import type { PluginInstallTask, PluginInstallTaskReply } from "../plugin-install/task-protocol.ts";
 
 export interface FolderPreviewWiring {
     readonly run: (task: PluginInstallTask) => Promise<PluginInstallTaskReply>;

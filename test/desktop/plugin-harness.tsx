@@ -3,16 +3,18 @@ import { Window } from "happy-dom";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 
+import { currentToasts, dismissToast } from "../../clients/ui/src/overlays/toasts.ts";
 import { useLayout } from "../../clients/ui/src/layout/useLayout.ts";
 import { PluginDetailPage } from "../../clients/ui/src/pages/PluginDetailPage.tsx";
 import { PluginsPage } from "../../clients/ui/src/pages/PluginsPage.tsx";
 import { RouterProvider, useRouter } from "../../clients/ui/src/pages/router.tsx";
+import type { DesktopExtensionEntry } from "../../clients/ui/src/protocol/extensions.ts";
 import type { IdleReconnectResult, InstallChooserSource, McpLoginResult, McpLoginState, PluginInstallChoice, PluginRecordState, PluginStateResult } from "../../clients/ui/src/protocol/bridge.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { WorkbenchContext } from "../../clients/ui/src/workbench/context.tsx";
 
 const none = new Set<string>();
-const connection = { phase: "attached", sessionRows: [], ready: { home: "/home/person" } };
+const connection = { phase: "attached", sessionRows: [] as unknown[], ready: { home: "/home/person" } };
 
 export interface Fake {
     states: Record<string, PluginStateResult | "pending" | "rejected">;
@@ -34,6 +36,15 @@ export interface Fake {
     choice?: PluginInstallChoice;
     // The plugins the sign-in check names.
     needingSignIn?: string[];
+    // "darwin" when unset.
+    platform?: string;
+    // Skill names by the host's scope for them.
+    skills?: readonly { readonly name: string; readonly scope: "project" | "user" | "builtin" }[];
+    folderMissing?: boolean;
+    skillWarnings?: string[];
+    extensions?: DesktopExtensionEntry[];
+    // The parts an installed plugin holds, as the host counts them.
+    contents?: Record<string, string>;
 }
 
 export const record = (extra: Partial<PluginRecordState> = {}): PluginStateResult => ({
@@ -52,17 +63,27 @@ export const fake = (extra: Partial<Fake> = {}): Fake => ({
 
 export function bridgeFor(host: Fake) {
     return {
+        platform: host.platform ?? "darwin",
         centerTabs: { max: 8, projectMax: 1 },
         loadLayout: async () => undefined,
         saveLayout: () => {},
         onEvent: () => () => {},
         readFolderCustomizations: async () => ({
-            ok: true, skills: [], agents: [], startsOn: "vera", warnings: [], skillWarnings: [], folderMissing: false,
-            sources: host.installed.map((name) => ({
-                id: `plugins:${name}`, category: "plugins", name, description: `The ${name} plugin`, scope: "user",
-                path: `/plugins/${name}/plugin.json`, content: "{}", editable: false,
-                ...(host.off?.includes(name) === true ? { status: "disabled" as const } : {}),
-            })),
+            ok: true, agents: [], startsOn: "vera", warnings: [],
+            skillWarnings: host.skillWarnings ?? [], folderMissing: host.folderMissing ?? false,
+            skills: (host.skills ?? []).map(({ name }) => ({ name, description: `The ${name} skill`, manualOnly: false })),
+            sources: [
+                ...host.installed.map((name) => ({
+                    id: `plugins:${name}`, category: "plugins", name, description: `The ${name} plugin`, scope: "user",
+                    about: `The ${name} plugin`, path: `/plugins/${name}/plugin.json`, content: "{}", editable: false,
+                    ...(host.contents?.[name] === undefined ? {} : { contents: host.contents[name] }),
+                    ...(host.off?.includes(name) === true ? { status: "disabled" as const } : {}),
+                })),
+                ...(host.skills ?? []).map(({ name, scope }) => ({
+                    id: `skills:${name}`, category: "skills", name, description: `The ${name} skill`, scope,
+                    path: `/skills/${name}/SKILL.md`, content: "# Skill", editable: false,
+                })),
+            ],
         }),
         readExtensionCatalog: async () => ({ ok: true, themes: [] }),
         closeExtensionCatalog: () => {},
@@ -70,7 +91,17 @@ export function bridgeFor(host: Fake) {
         readExtensionFailures: async () => host.hostDown
             ? { ok: false, reason: "The host is not running." }
             : { ok: true, failures: [] },
-        listDesktopExtensions: async () => ({ ok: true, extensions: [], themes: [], diagnostics: [], truncated: false }),
+        listDesktopExtensions: async () => ({ ok: true, extensions: host.extensions ?? [], themes: [], diagnostics: [], truncated: false }),
+        removeDesktopExtension: async (id: string) => {
+            host.calls.push(["removeDesktopExtension", id]);
+            host.extensions = host.extensions?.filter((entry) => entry.id !== id);
+            return { ok: true };
+        },
+        openSkillsFolder: async (scope: string, folder?: string) => {
+            host.calls.push(["openSkillsFolder", scope, folder]);
+            return true;
+        },
+        revealFolder: async (path: string) => { host.calls.push(["revealFolder", path]); },
         readPluginState: async (name: string) => {
             host.reads.push(name);
             const state = host.states[name];
@@ -139,14 +170,22 @@ function Route() {
     return route.kind === "plugin" ? <PluginDetailPage id={route.id} /> : <PluginsPage />;
 }
 
-export function Shell({ children = <Route />, phase = "attached" }: { readonly children?: React.ReactNode; readonly phase?: string }) {
+interface ShellProps {
+    readonly children?: React.ReactNode;
+    readonly phase?: string;
+    // The session folders the window knows.
+    readonly folders?: readonly string[];
+}
+
+export function Shell({ children = <Route />, phase = "attached", folders = [] }: ShellProps) {
+    const sessionRows = folders.map((workspace) => ({ workspace, chat: false, updatedAt: 1 }));
     const controller = useLayout(none);
     const { loaded, layout, workbench, restoredSessionId, dispatchWorkbench, getWorkbench, proposeWorkbench, dispatch, run, commands } = controller;
     if (!loaded) return null;
     return <RouterProvider commands={commands} loaded={loaded} workbench={workbench} restoredSessionId={restoredSessionId}
         dispatchWorkbench={dispatchWorkbench} getWorkbench={getWorkbench} proposeWorkbench={proposeWorkbench}>
         <WorkbenchContext.Provider value={{ layout, dispatch, run, hidden: none, openMenu: () => {} }}>
-            <ViewEnvContext.Provider value={{ connection: { ...connection, phase } } as unknown as ViewEnvironment}>
+            <ViewEnvContext.Provider value={{ connection: { ...connection, phase, sessionRows } } as unknown as ViewEnvironment}>
                 {children}
             </ViewEnvContext.Provider>
         </WorkbenchContext.Provider>
@@ -206,13 +245,13 @@ export const click = async (element: Element | null | undefined) => {
 };
 export const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button, [role=menuitem]")].find((entry) => entry.textContent?.trim() === label);
 export const text = (root: Element | null) => root?.textContent ?? "";
-export const openDiscover = async (body: HTMLElement) => click(button(body, "Discover"));
-export const openPlugins = async (body: HTMLElement) => {
-    await click(button(body, "Yours"));
-    await click(body.querySelector('.plugins-kinds [data-kind="plugins"]'));
-};
-export const openDetail = async (body: HTMLElement) => {
-    await openDiscover(body);
-    await click(body.querySelector('[data-plugin-listing="gull"] .plugin-row-main'));
-};
+// A menu item's text is its label followed by its second line, if it has one.
+export const menuItem = (root: ParentNode, label: string) =>
+    [...root.querySelectorAll("[role=menuitem]")].find((entry) => entry.textContent?.startsWith(label));
+export const row = (root: ParentNode, name: string) => root.querySelector(`.plugin-row[data-name="${name}"]`);
+export const openRow = async (body: HTMLElement, name: string) => click(row(body, name)?.querySelector(".plugin-row-main"));
+export const openDetail = async (body: HTMLElement) => openRow(body, "gull");
+export const openTab = async (body: HTMLElement, tab: "plugins" | "skills") => click(body.querySelector(`[role=tab][data-tab="${tab}"]`));
 export const backToPlugins = async (body: HTMLElement) => click(body.querySelector("[data-plugin-breadcrumb]"));
+export const toasts = () => currentToasts().map((toast) => toast.text);
+export const clearToasts = () => { for (const toast of currentToasts()) dismissToast(toast.id); };

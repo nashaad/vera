@@ -58,6 +58,54 @@ function signedOutSentence(name: string, revoked: boolean): string {
         : `${done} Vera deleted the saved token. ${name} keeps it valid until it expires; revoke Vera in ${name} to end it sooner.`;
 }
 
+// Signs in to one server in the browser, then reconnects the host and checks the sign-in took.
+export async function runSignIn(
+    bridge: DesktopBridge,
+    { server, name }: Pick<SignInTarget, "server" | "name">,
+    beginReport: (keep?: boolean) => ShowReport,
+    changed: () => void,
+    onLogin: (login: McpLoginState) => void = () => undefined,
+): Promise<void> {
+    if (isSignInOpen(server)) return;
+    const endWait = openSignIn(server);
+    const show = beginReport(true);
+    const result = await bridge.mcpLogin(server)
+        .catch(() => ({ ok: false as const, reason: `${name} sign-in failed.` }));
+    // A plugin being turned off or removed ended it, and reports that itself.
+    if (endWait()) return;
+    if (!result.ok) {
+        const cancelled = result.reason === "login cancelled";
+        show({ ok: cancelled, message: cancelled ? "Sign-in cancelled." : result.reason, endsWait: true });
+        return;
+    }
+    onLogin({ signedIn: true });
+    changed();
+    if (!await reconnectAndReport(bridge, doneSentence("signedIn", name), show)) return;
+    const checked = await waitForConnection(bridge, server);
+    if (checked !== undefined) onLogin(checked);
+    toastConnection(name, checked);
+}
+
+// The sign-in a plugin still wants: its first server without a usable one.
+export async function signInPlugin(
+    bridge: DesktopBridge,
+    plugin: { readonly id: string; readonly name: string },
+    beginReport: (keep?: boolean) => ShowReport,
+    changed: () => void,
+): Promise<void> {
+    const state = await bridge.readPluginState(plugin.id).catch(() => undefined);
+    const servers = state?.ok === true ? state.record?.sign_in_servers ?? [] : [];
+    const logins = await Promise.all(servers.map((server) => bridge.readMcpLogin(server).catch(() => undefined)));
+    const server = servers.find((_, index) => logins[index]?.signedIn !== true || logins[index]?.status === "expired") ?? servers[0];
+    if (server === undefined) {
+        beginReport()({ ok: false, message: `Vera could not start the sign-in for ${plugin.name}.` });
+        return;
+    }
+    if (isSignInOpen(server)) return;
+    showToast(`Finish signing in to ${plugin.name} in your browser.`);
+    await runSignIn(bridge, { server, name: plugin.name }, beginReport, changed);
+}
+
 // `revision` changes when the sign-in should be read again.
 export function usePluginSignIn(
     bridge: DesktopBridge | undefined,
@@ -82,27 +130,6 @@ export function usePluginSignIn(
         };
     }, [bridge, needed, server, revision]);
 
-    async function signIn(): Promise<void> {
-        if (bridge === undefined || isSignInOpen(server)) return;
-        const endWait = openSignIn(server);
-        const show = beginReport(true);
-        const result = await bridge.mcpLogin(server)
-            .catch(() => ({ ok: false as const, reason: `${name} sign-in failed.` }));
-        // A plugin being turned off or removed ended it, and reports that itself.
-        if (endWait()) return;
-        if (!result.ok) {
-            const cancelled = result.reason === "login cancelled";
-            show({ ok: cancelled, message: cancelled ? "Sign-in cancelled." : result.reason, endsWait: true });
-            return;
-        }
-        setLogin({ signedIn: true });
-        changed();
-        if (!await reconnectAndReport(bridge, doneSentence("signedIn", name), show)) return;
-        const checked = await waitForConnection(bridge, server);
-        if (checked !== undefined) setLogin(checked);
-        toastConnection(name, checked);
-    }
-
     async function signOut(): Promise<void> {
         if (bridge === undefined || signingOut) return;
         setSigningOut(true);
@@ -125,7 +152,9 @@ export function usePluginSignIn(
         login,
         signingIn,
         signingOut,
-        signIn: () => { void signIn(); },
+        signIn: () => {
+            if (bridge !== undefined) void runSignIn(bridge, { server, name }, beginReport, changed, setLogin);
+        },
         cancel: () => bridge?.mcpLoginCancel(),
         signOut: () => { void signOut(); },
     };

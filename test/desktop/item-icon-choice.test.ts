@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ITEM_PICTURES, itemPicture, normaliseItemName } from "../../clients/ui/src/plugins/itemIconChoice.ts";
 
-const FALLBACKS = ["built-in-1", "built-in-2", "built-in-3", "built-in-4", "built-in-5", "built-in-6", "built-in-7", "built-in-8"];
+const FALLBACKS = ["built-in-1", "built-in-2", "built-in-3", "built-in-4", "built-in-5", "built-in-6", "built-in-7", "built-in-8", "built-in-9"];
 
 function pictureFiles(): string[] {
     return readdirSync(join(import.meta.dir, "../../clients/ui/src/plugins/item-icons"))
@@ -22,6 +22,33 @@ describe("itemPicture", () => {
         expect(itemPicture("excalidraw-whiteboard")).toBe("whiteboard");
         expect(itemPicture("vera.arc")).toBe("arc");
         expect(itemPicture("vera.view-image")).toBe("view-image");
+        expect(itemPicture("deepwiki-help")).toBe("deepwiki");
+        expect(itemPicture("night-owl-theme")).toBe("theme");
+    });
+
+    test("a name with no picture of its own takes the drawing its words name", () => {
+        expect(itemPicture("release-radar")).toBe("release-notes");
+        expect(itemPicture("changelog-bot")).toBe("release-notes");
+        expect(itemPicture("weekly-digest")).toBe("weekly-review");
+        expect(itemPicture("team-calendar-sync")).toBe("weekly-review");
+        expect(itemPicture("meeting-recap")).toBe("meeting-notes");
+        expect(itemPicture("trip-itinerary")).toBe("trip-planner");
+        expect(itemPicture("travel-tips")).toBe("trip-planner");
+        expect(itemPicture("desktop-trial-kit")).toBe("desktop-trial");
+        expect(itemPicture("docs-lint")).toBe("check-docs");
+        expect(itemPicture("publish-to-blog")).toBe("publish-post");
+        expect(itemPicture("github-sync")).toBe("github");
+        expect(itemPicture("linear-triage")).toBe("linear");
+    });
+
+    test("the word table matches whole words only", () => {
+        expect(itemPicture("postgres-tools")).not.toBe("publish-post");
+        expect(itemPicture("tripwire")).not.toBe("trip-planner");
+    });
+
+    test("an exact picture name wins over the word table", () => {
+        expect(itemPicture("release-notes")).toBe("release-notes");
+        expect(itemPicture("slack")).toBe("slack");
     });
 
     test("the same name always gets the same picture", () => {

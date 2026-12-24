@@ -1,10 +1,12 @@
 import { useState } from "react";
 
-import { BlocksIcon, CheckIcon, MoreIcon, PlusIcon } from "../components/Icons.tsx";
+import { CheckIcon, MoreIcon, PlusIcon } from "../components/Icons.tsx";
 import type { MenuEntry } from "../commands/menus.ts";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import type { PluginListing } from "./catalog.ts";
 import type { InstallState } from "./installState.ts";
+import { ItemIcon } from "./ItemIcon.tsx";
+import { itemName } from "./itemNames.ts";
 
 interface PluginDetailHeadProps {
     readonly listing: PluginListing;
@@ -49,9 +51,9 @@ export function PluginDetailHead({ listing, state, busy, onInstall, onToggle, on
 
     return (
         <header className="plugin-detail-head">
-            <span className="plugin-detail-tile"><BlocksIcon /></span>
+            <ItemIcon name={listing.name} size="sheet" />
             <div className="plugin-detail-title">
-                <h1>{listing.name}</h1>
+                <h1>{itemName(listing.name)}</h1>
                 <p>By {listing.publisher} • {listing.tagline}</p>
             </div>
             <div className="plugin-detail-actions">

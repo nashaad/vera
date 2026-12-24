@@ -71,7 +71,7 @@ test("@core the Plugins tab lists packages and installed extensions by shown nam
     const sections = pluginsTabSections(items, [], "");
 
     expect(sectionIds(sections)).toEqual(["yours"]);
-    expect(ids(find(sections, "yours"))).toEqual(["alpha", "Beta", "zeta"]);
+    expect(ids(find(sections, "yours"))).toEqual(["Alpha", "Beta", "Zeta"]);
     expect(find(sections, "yours")?.heading).toBeUndefined();
 });
 
@@ -138,7 +138,7 @@ test("In folder is not returned when no folder is chosen and it is empty", () =>
 test("Skills from the user's plugins and extensions count as Yours", () => {
     const packed = item({ kind: "skills", name: "packed", scope: "home", extensionId: "local-pack" });
     const sections = skillsTabSections([packed], FOLDER, false, "");
-    expect(ids(find(sections, "yours"))).toEqual(["packed"]);
+    expect(ids(find(sections, "yours"))).toEqual(["Packed"]);
 });
 
 // Folder missing
@@ -149,7 +149,7 @@ test("a folder that no longer exists shows its line and no rows", () => {
 
     expect(folder?.rows).toEqual([]);
     expect(folder?.emptyLine).toBe(MISSING);
-    expect(ids(find(sections, "yours"))).toEqual(["home-one"]);
+    expect(ids(find(sections, "yours"))).toEqual(["Home One"]);
 });
 
 test("a folder that no longer exists is left out while searching", () => {
@@ -172,12 +172,12 @@ test("a search matches shown name and description, ignoring case", () => {
     const items = [skill("Deploy", "home", "Ship it"), skill("notes", "home", "Write DEPLOY notes")];
     const sections = skillsTabSections(items, undefined, false, "  deploy  ");
 
-    expect(ids(find(sections, "yours"))).toEqual(["Deploy", "notes"]);
+    expect(ids(find(sections, "yours"))).toEqual(["Deploy", "Notes"]);
 });
 
 test("spaces only is no search", () => {
     const items = [skill("a", "home"), skill("b", "home")];
-    expect(ids(find(skillsTabSections(items, undefined, false, "   "), "yours"))).toEqual(["a", "b"]);
+    expect(ids(find(skillsTabSections(items, undefined, false, "   "), "yours"))).toEqual(["A", "B"]);
 });
 
 test("while searching, sections with no match are left out, In folder included", () => {
@@ -190,7 +190,7 @@ test("while searching, sections with no match are left out, In folder included",
 test("while searching, the Plugins tab keeps only the matching sections", () => {
     const sections = pluginsTabSections([plugin("crow", { skills: [], agents: [] })], [listing("heron", "Heron", "marsh")], "crow");
     expect(sectionIds(sections)).toEqual(["yours"]);
-    expect(ids(find(sections, "yours"))).toEqual(["crow"]);
+    expect(ids(find(sections, "yours"))).toEqual(["Crow"]);
 });
 
 test("a search with no match gives no sections and the no-match line", () => {
@@ -259,5 +259,5 @@ test("a plugin row shows what the plugin says about itself, never the summary co
 
 test("a skill row shows its own description", () => {
     const row = find(skillsTabSections([skill("deploy", "home", "Ship the service")], undefined, false, ""), "yours")?.rows[0];
-    expect(row).toMatchObject({ name: "deploy", description: "Ship the service" });
+    expect(row).toMatchObject({ name: "Deploy", description: "Ship the service" });
 });

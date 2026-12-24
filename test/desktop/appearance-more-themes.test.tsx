@@ -82,6 +82,8 @@ interface Harness {
     readonly catalog: { next: () => unknown };
     mount(): Promise<void>;
     unmount(): Promise<void>;
+    // The page stays mounted behind another tab.
+    hide(): Promise<void>;
     settle(): Promise<void>;
     theme(): string | null;
 }
@@ -160,6 +162,10 @@ function createHarness(readCatalog: () => unknown, previewTheme: () => unknown):
             root = undefined;
             await settle();
         },
+        async hide() {
+            await act(async () => root?.render(createElement(MoreThemes, { visible: false })));
+            await settle();
+        },
         settle,
         theme: () => window.document.documentElement.getAttribute("data-theme"),
     };
@@ -220,6 +226,18 @@ test("@core leaving the section with a preview running restores the previous the
     expect(harness.theme()).toBe(importedThemeId(CROW.slug));
     await harness.unmount();
     expect(harness.theme()).toBe("light");
+    expect(harness.calls).toContain("close");
+});
+
+test("@core hiding the page with a preview running restores the previous theme and discards the download", async () => {
+    harness = createHarness(() => catalogReady([theme("crow.pack")]), previewResult);
+    await harness.mount();
+    await act(async () => (harness!.window.document.querySelector('[data-more-theme="crow.pack"]') as unknown as HTMLButtonElement).click());
+    await harness.settle();
+    expect(harness.theme()).toBe(importedThemeId(CROW.slug));
+    await harness.hide();
+    expect(harness.theme()).toBe("light");
+    expect(harness.calls).toContain("cancel:t1");
     expect(harness.calls).toContain("close");
 });
 

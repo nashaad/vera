@@ -1,5 +1,6 @@
 import type { PluginListing } from "./catalog.ts";
 import { pluginName, type PluginItem } from "./items.ts";
+import { itemName } from "./itemNames.ts";
 
 export type PluginsTab = "plugins" | "skills";
 export type SectionId = "yours" | "add" | "folder" | "included";
@@ -25,9 +26,11 @@ export type SectionRow = ItemRow | ListingRow;
 export interface PluginPageSection {
     readonly id: SectionId;
     readonly heading: string | undefined;
-    // At most six rows until the section is opened, and every match while searching.
+    // Under a heading, at most six rows until the section is opened; every match while searching.
     readonly rows: readonly SectionRow[];
     readonly canExpand: boolean;
+    // How many match, counting the ones past the limit.
+    readonly total: number;
     readonly emptyLine: string | undefined;
 }
 
@@ -105,12 +108,12 @@ function itemRow(item: PluginItem): ItemRow {
     return { type: "item", key: item.key, name: pluginName(item), description: rowDescription(item), item };
 }
 
-function rowDescription(item: PluginItem): string {
+export function rowDescription(item: PluginItem): string {
     return isPluginPackage(item) ? item.source?.about ?? "" : item.description;
 }
 
 function listingRow(listing: PluginListing): ListingRow {
-    return { type: "listing", key: `listing:${listing.id}`, name: listing.name, description: listing.tagline, listing };
+    return { type: "listing", key: `listing:${listing.id}`, name: itemName(listing.name), description: listing.tagline, listing };
 }
 
 function presentSections(
@@ -133,12 +136,15 @@ function presentSection(
     const searching = needle.length > 0;
     const keepEmpty = spec.keepEmpty === true && !searching;
     if (matching.length === 0 && !keepEmpty) return undefined;
-    const showAll = searching || opened.has(spec.id);
+    // A section with no heading has nowhere to hold the arrow, so it is never cut off.
+    const limited = !searching && spec.heading !== undefined;
+    const showAll = !limited || opened.has(spec.id);
     return {
         id: spec.id,
         heading: spec.heading,
         rows: showAll ? matching : matching.slice(0, ROW_LIMIT),
-        canExpand: !searching && matching.length > ROW_LIMIT,
+        canExpand: limited && matching.length > ROW_LIMIT,
+        total: matching.length,
         emptyLine: matching.length === 0 ? spec.emptyLine : undefined,
     };
 }
@@ -151,7 +157,9 @@ function compareText(left: string, right: string): number {
     return left.toLowerCase().localeCompare(right.toLowerCase());
 }
 
+// A search finds the shown name and the raw id, so either spelling of a plugin reaches it.
 function rowMatches(row: SectionRow, needle: string): boolean {
     if (needle.length === 0) return true;
-    return row.name.toLowerCase().includes(needle) || row.description.toLowerCase().includes(needle);
+    const rawId = row.type === "item" ? row.item.name : row.listing.id;
+    return [row.name, rawId, row.description].some((text) => text.toLowerCase().includes(needle));
 }

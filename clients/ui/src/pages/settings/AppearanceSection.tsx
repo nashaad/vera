@@ -44,7 +44,7 @@ function ThemeCard({ choice, active, source }: { readonly choice: ThemeChoice; r
     );
 }
 
-export function AppearanceSection() {
+export function AppearanceSection({ visible = true }: { readonly visible?: boolean }) {
     const [appearance, setAppearance] = useState<Appearance>(() => readAppearance());
     const activeTheme = useActiveTheme();
     const imported = useImportedThemes();
@@ -68,7 +68,7 @@ export function AppearanceSection() {
                     return <ThemeCard key={choice} choice={choice} active={choice === activeTheme} source={theme.source} />;
                 })}
             </div>
-            <MoreThemes />
+            <MoreThemes visible={visible} />
             <ExtensionRows />
             <SettingRow
                 id="appearance.translucent-window"

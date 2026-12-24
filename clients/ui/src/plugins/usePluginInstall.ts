@@ -6,6 +6,7 @@ import { listingNeedsSignIn, type PluginListing } from "./catalog.ts";
 import { pluginRestartNotes } from "./PluginInstallPreview.tsx";
 import { doneSentence, reconnectAndReport, type ShowReport } from "./report.ts";
 import { signInHint } from "./signInHint.ts";
+import { itemName } from "./itemNames.ts";
 
 export interface PluginInstallSheet {
     readonly token: string;
@@ -48,7 +49,7 @@ async function finishInstall(
     preview: PluginInstallPreview,
     show: ShowReport,
 ): Promise<void> {
-    const name = sheet.listing?.name ?? preview.name;
+    const name = itemName(sheet.listing?.name ?? preview.name);
     const desktopNotes = pluginRestartNotes({ ...preview, needs_host_restart: false });
     const done = [doneSentence("installed", name), ...desktopNotes].join(" ");
     if (sheet.signIn) {
@@ -96,7 +97,7 @@ export function usePluginInstall(
         try {
             await accept(bridge, await bridge.previewPluginInstall(listing?.id), listing, setSheet, setRefusal);
         } catch {
-            setRefusal(listing === undefined ? "Vera could not read that plugin folder." : `Vera could not read the ${listing.name} package.`);
+            setRefusal(listing === undefined ? "Vera could not read that plugin folder." : `Vera could not read the ${itemName(listing.name)} package.`);
         } finally {
             setBusy(false);
         }

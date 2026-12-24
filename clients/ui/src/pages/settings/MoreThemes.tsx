@@ -60,7 +60,8 @@ function MoreThemesWithBridge({ bridge }: { readonly bridge: DesktopBridge }) {
     return <MoreThemesView state={useDiscoverThemes(bridge)} />;
 }
 
-export function MoreThemes() {
+// A page hidden behind another tab stays mounted, so leaving it has to drop the hook and with it any preview.
+export function MoreThemes({ visible = true }: { readonly visible?: boolean }) {
     const bridge = desktopBridge();
-    return bridge === undefined ? null : <MoreThemesWithBridge bridge={bridge} />;
+    return bridge === undefined || !visible ? null : <MoreThemesWithBridge bridge={bridge} />;
 }

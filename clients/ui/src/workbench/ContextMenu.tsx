@@ -12,6 +12,8 @@ export interface ContextMenuProps {
     readonly anchorTop?: number;
     // "end" puts the menu's right edge at x, for a button near the right edge.
     readonly align?: "start" | "end";
+    // A click outside only closes the menu, and so does scrolling the page under it.
+    readonly modal?: boolean;
     readonly onRun: (command: string, args: unknown) => void;
     readonly onClose: () => void;
 }
@@ -51,7 +53,7 @@ function enabledIndexes(entries: readonly MenuEntry[]): number[] {
     return indexes;
 }
 
-export function ContextMenu({ entries, x, y, anchorTop, align = "start", onRun, onClose }: ContextMenuProps) {
+export function ContextMenu({ entries, x, y, anchorTop, align = "start", modal = false, onRun, onClose }: ContextMenuProps) {
     const [container] = useState(() => document.activeElement?.closest(".sheet-scrim") ?? document.body);
     const descriptionId = useId();
     const ref = useRef<HTMLDivElement>(null);
@@ -84,15 +86,16 @@ export function ContextMenu({ entries, x, y, anchorTop, align = "start", onRun, 
             if (event.target instanceof Node && ref.current?.contains(event.target)) return;
             onClose();
         };
-        window.addEventListener("pointerdown", away, true);
+        // A modal menu's backdrop takes outside clicks, so the pointer never reaches the page.
+        window.addEventListener(modal ? "scroll" : "pointerdown", away, true);
         window.addEventListener("blur", onClose);
         window.addEventListener("resize", onClose);
         return () => {
-            window.removeEventListener("pointerdown", away, true);
+            window.removeEventListener(modal ? "scroll" : "pointerdown", away, true);
             window.removeEventListener("blur", onClose);
             window.removeEventListener("resize", onClose);
         };
-    }, [onClose]);
+    }, [modal, onClose]);
 
     // A menu taller than the window scrolls, so the item the arrow keys reach is brought into view.
     useEffect(() => {
@@ -129,7 +132,7 @@ export function ContextMenu({ entries, x, y, anchorTop, align = "start", onRun, 
         event.stopPropagation();
     };
 
-    return createPortal(
+    const menu = (
         <div
             ref={ref}
             className="menu"
@@ -151,6 +154,8 @@ export function ContextMenu({ entries, x, y, anchorTop, align = "start", onRun, 
                         key={index}
                         id={`${descriptionId}-item-${index}`}
                         className="menu-item"
+                        data-detail={entry.detail === undefined ? undefined : true}
+                        data-danger={entry.danger}
                         role={checkable ? "menuitemcheckbox" : "menuitem"}
                         aria-checked={checkable ? entry.checked : undefined}
                         aria-disabled={disabled}
@@ -168,7 +173,10 @@ export function ContextMenu({ entries, x, y, anchorTop, align = "start", onRun, 
                             </span>
                         ) : null}
                         {entry.swatch === undefined ? null : <span className="menu-color-swatch" aria-hidden="true" style={{ background: entry.swatch }} />}
-                        <span className="menu-label">{entry.label}</span>
+                        <span className="menu-label">
+                            {entry.label}
+                            {entry.detail === undefined ? null : <span className="menu-detail">{entry.detail}</span>}
+                        </span>
                         {entry.hint === undefined ? null : <span className="menu-hint">{entry.hint}</span>}
                         {entry.description === undefined ? null : (
                             <span id={`${descriptionId}-${index}`} className="menu-item-description">{entry.description}</span>
@@ -176,7 +184,15 @@ export function ContextMenu({ entries, x, y, anchorTop, align = "start", onRun, 
                     </div>
                 );
             })}
-        </div>,
+        </div>
+    );
+    return createPortal(
+        modal ? (
+            <>
+                <div className="menu-backdrop" onClick={onClose} onWheel={onClose} />
+                {menu}
+            </>
+        ) : menu,
         container,
     );
 }

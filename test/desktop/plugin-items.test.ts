@@ -1,20 +1,12 @@
 import { expect, test } from "bun:test";
 
 import {
-    pluginDetail,
     pluginEditorPath,
     pluginExtensionOff,
     pluginFacts,
-    pluginLoaded,
-    pluginName,
-    pluginNoMatch,
     pluginOff,
     pluginItems,
-    pluginPathLabel,
-    pluginRowMeta,
     pluginScope,
-    pluginSectionEmpty,
-    pluginSections,
     pluginSheetMeta,
     seeMoreLabel,
     type PluginItem,
@@ -142,12 +134,12 @@ test("a configured host extension with no desktop entry keeps its own home row",
     expect(host.source?.path).toBe(`${HOME}/extensions/local-pack/vera.extension.json`);
     expect(host.extension).toBeUndefined();
     expect(pluginOff(host)).toBe(false);
-    expect(pluginSections(items, "extensions", "").find((section) => section.scope === "home")?.items).toContain(host);
-    expect(pluginSheetMeta(host, "work")).toEqual(["Installed extension", "Your home"]);
+    expect(pluginSheetMeta(host, "work")).toEqual(["Installed by you", "Your home"]);
     expect(pluginFacts(host, "work")[0]).toEqual({
         label: "Location",
         value: `${HOME}/extensions/local-pack/vera.extension.json`,
         code: true,
+        breaksAtSlash: true,
     });
 });
 
@@ -159,7 +151,6 @@ test("a configured host extension the home turns off shows Off", () => {
     const host = pluginItems(disabled, [], []).find((entry) => entry.kind === "extensions")!;
 
     expect(pluginOff(host)).toBe(true);
-    expect(pluginLoaded(host)).toBe(false);
 });
 
 test("a skill from a configured host extension moves to Your home", () => {
@@ -181,7 +172,6 @@ test("a skill from a configured host extension moves to Your home", () => {
 
     expect(skill.scope).toBe("home");
     expect(skill.extensionId).toBe("local-pack");
-    expect(pluginRowMeta(skill, FOLDER, HOME)).toEqual({ extension: "From local-pack", detail: "/packed" });
 });
 
 test("a skill from an installed extension moves to Your home and names the extension", () => {
@@ -204,10 +194,9 @@ test("a skill from an installed extension moves to Your home and names the exten
 
     expect(skill.scope).toBe("home");
     expect(skill.extensionId).toBe("local-pack");
-    expect(pluginRowMeta(skill, FOLDER, HOME)).toEqual({ extension: "From local-pack", detail: "/packed" });
     expect(pluginSheetMeta(skill, "work")).toEqual(["From local-pack", "Your home"]);
     expect(pluginFacts(skill, "work")).toEqual([
-        { label: "Location", value: `${HOME}/extensions/local-pack/skills/packed/SKILL.md`, code: true },
+        { label: "Location", value: `${HOME}/extensions/local-pack/skills/packed/SKILL.md`, code: true, breaksAtSlash: true },
         { label: "Scope", value: "Your home", code: false },
         { label: "Loads in", value: "Every folder", code: false },
         { label: "Command", value: "/packed", code: true },
@@ -235,7 +224,6 @@ test("a skill from an extension included with Vera stays Built in", () => {
 
     expect(skill.scope).toBe("builtin");
     expect(skill.extensionId).toBeUndefined();
-    expect(pluginRowMeta(skill, FOLDER, HOME)).toEqual({ detail: "/bundled-pack" });
     expect(pluginSheetMeta(skill, "work")).toEqual(["Included with Vera"]);
     expect(pluginFacts(skill, "work").slice(1, 3)).toEqual([
         { label: "Scope", value: "Built in", code: false },
@@ -253,7 +241,6 @@ test("a bare extension scope and a skill with no source stay Built in", () => {
     const plan = agents.find((entry) => entry.name === "plan")!;
 
     expect(plan.scope).toBe("builtin");
-    expect(pluginRowMeta(plan, FOLDER, HOME)).toEqual({});
     expect(pluginSheetMeta(plan, "work")).toEqual(["Included with Vera"]);
 
     const orphans = pluginItems({
@@ -266,7 +253,6 @@ test("a bare extension scope and a skill with no source stay Built in", () => {
 
     expect(orphan.group).toBe("Other");
     expect(orphan.scope).toBe("builtin");
-    expect(pluginRowMeta(orphan, FOLDER, HOME)).toEqual({ detail: "/orphan" });
     expect(pluginSheetMeta(orphan, "work")).toEqual(["Included with Vera"]);
 });
 
@@ -287,18 +273,13 @@ test("plugin packages and their skills and agents stay visible and read-only", (
     for (const [name, kind] of [["crow", "plugins"], ["sail", "skills"], ["captain", "agents"]] as const) {
         const entry = items.find((candidate) => candidate.name === name)!;
         expect(entry.scope).toBe("home");
-        expect(pluginSections(items, kind, "").find((section) => section.scope === "home")?.items).toContain(entry);
         expect(pluginEditorPath(entry)).toBeUndefined();
     }
     const plugin = items.find((entry) => entry.name === "crow")!;
-    expect(pluginSections(items, "plugins", "").map((section) => section.scope)).toEqual(["home"]);
     expect(plugin.pluginContents).toEqual({ skills: ["sail"], agents: ["captain"] });
-    expect(pluginRowMeta(plugin, FOLDER, HOME)).toEqual({ detail: "1 skill, 1 agent" });
     expect(pluginSheetMeta(plugin, "work")).toEqual(["On"]);
     expect(pluginFacts(plugin, "work")).toEqual([
-        { label: "Location", value: pluginPath, code: true },
-        { label: "State", value: "On", code: false },
-        { label: "Parts", value: "1 skill, 1 agent", code: false },
+        { label: "Location", value: pluginPath, code: true, breaksAtSlash: true },
     ]);
     const off = items.find((entry) => entry.name === "off")!;
     expect(pluginOff(off)).toBe(true);
@@ -306,8 +287,6 @@ test("plugin packages and their skills and agents stay visible and read-only", (
     expect(off.pluginContents).toEqual({ skills: [], agents: [] });
     const skill = items.find((entry) => entry.name === "sail")!;
     const agent = items.find((entry) => entry.name === "captain")!;
-    expect(pluginRowMeta(skill, FOLDER, HOME)).toEqual({ extension: "From crow", detail: "/sail" });
-    expect(pluginRowMeta(agent, FOLDER, HOME)).toEqual({ extension: "From crow", detail: "~/plugins/crow/captain.md" });
     expect(pluginSheetMeta(skill, "work")).toEqual(["From crow", "Your home"]);
     expect(pluginEditorPath(pluginItems(READING, [], [])[0]!)).toBe(DEPLOY_SOURCE.path);
 });
@@ -322,7 +301,6 @@ test("a skill the host marks disabled is off rather than loaded", () => {
     const skill = items.find((entry) => entry.name === "deploy")!;
 
     expect(pluginOff(skill)).toBe(true);
-    expect(pluginLoaded(skill)).toBe(false);
 });
 
 test("a failed extension that the window did not list becomes an Off home row", () => {
@@ -334,104 +312,6 @@ test("a failed extension that the window did not list becomes an Off home row", 
     expect(broken?.scope).toBe("home");
     expect(broken?.failed).toBe(true);
     expect(broken?.description).toBe("The manifest did not load.");
-});
-
-test("a skill row ends in its command, and other kinds end in the file's path", () => {
-    const items = pluginItems(READING, [], [extension("local-pack")]);
-    const skill = items.find((entry) => entry.name === "deploy")!;
-    const extensionRow = items.find((entry) => entry.name === "local-pack")!;
-
-    expect(pluginRowMeta(skill, FOLDER, HOME)).toEqual({ detail: "/deploy" });
-    expect(pluginRowMeta(extensionRow, FOLDER, HOME)).toEqual({
-        detail: "~/extensions/local-pack/vera.extension.json",
-    });
-    expect(pluginDetail(extensionRow, FOLDER, HOME)).toBe("~/extensions/local-pack/vera.extension.json");
-});
-
-test("paths read from the folder lose it, and home paths read with a tilde", () => {
-    expect(pluginPathLabel(`${FOLDER}/.vera/rules/cli.md`, "folder", FOLDER, HOME)).toBe(".vera/rules/cli.md");
-    expect(pluginPathLabel(`${HOME}/.vera/rules/global.md`, "home", FOLDER, HOME)).toBe("~/.vera/rules/global.md");
-    expect(pluginPathLabel("/elsewhere/file.md", "home", FOLDER, HOME)).toBe("/elsewhere/file.md");
-    expect(pluginPathLabel(`${HOME}/.vera/rules/global.md`, "home", undefined, undefined)).toBe(`${HOME}/.vera/rules/global.md`);
-    expect(pluginPathLabel(`${FOLDER}/AGENTS.md`, "folder", `${FOLDER}/`, HOME)).toBe("AGENTS.md");
-});
-
-test("an instruction row shows the file's name; the path goes on the meta line", () => {
-    const rule = item({
-        key: "instructions:1",
-        kind: "instructions",
-        name: ".vera/rules/cli.md",
-        scope: "folder",
-        group: "This folder",
-        source: {
-            id: "instructions:1",
-            category: "instructions",
-            name: ".vera/rules/cli.md",
-            description: "Project rule, always on",
-            scope: "project",
-            path: `${FOLDER}/.vera/rules/cli.md`,
-            content: "",
-            editable: true,
-        },
-    });
-
-    expect(pluginName(rule)).toBe("cli.md");
-    expect(pluginRowMeta(rule, FOLDER, HOME)).toEqual({ detail: ".vera/rules/cli.md" });
-});
-
-test("sections stack In this folder, Your home and Built in, and leave out an empty Built in", () => {
-    const items = [
-        item({ key: "a", name: "folder-a", scope: "folder", group: "This folder" }),
-        item({ key: "b", name: "folder-b", scope: "folder", group: "This folder" }),
-        item({ key: "c", name: "home-a" }),
-    ];
-
-    const sections = pluginSections(items, "all", "");
-    expect(sections.map((section) => section.scope)).toEqual(["folder", "home"]);
-    expect(sections[0]?.items.map((entry) => entry.name)).toEqual(["folder-a", "folder-b"]);
-    expect(sections[1]?.items.map((entry) => entry.name)).toEqual(["home-a"]);
-});
-
-test("a Built in section shows when it has items, even collapsed", () => {
-    const sections = pluginSections([
-        item({ key: "a", name: "home-a" }),
-        item({ key: "b", name: "vera-help", scope: "builtin", group: "Built in" }),
-    ], "all", "");
-
-    expect(sections.map((section) => section.scope)).toEqual(["folder", "home", "builtin"]);
-    expect(sections[2]?.items).toHaveLength(1);
-});
-
-test("searching filters every section, keeps only matches, and can leave the page empty", () => {
-    const items = [
-        item({ key: "a", name: "review", scope: "folder", group: "This folder" }),
-        item({ key: "b", name: "search-sessions" }),
-        item({ key: "c", name: "vera-help", scope: "builtin", group: "Built in" }),
-    ];
-
-    const homeHit = pluginSections(items, "all", "search");
-    expect(homeHit.map((section) => section.scope)).toEqual(["home"]);
-
-    const builtinHit = pluginSections(items, "all", "vera");
-    expect(builtinHit.map((section) => section.scope)).toEqual(["builtin"]);
-
-    const descriptions = pluginSections([
-        item({ key: "a", name: "review", description: "Looks at a diff" }),
-    ], "all", "diff");
-    expect(descriptions.map((section) => section.scope)).toEqual(["home"]);
-
-    expect(pluginSections(items, "all", "albatross")).toEqual([]);
-    expect(pluginSections(items, "agents", "vera")).toEqual([]);
-});
-
-test("sections say what an empty scope means and what a fruitless search means", () => {
-    expect(pluginSectionEmpty("folder", "skills", "vera")).toBe("No skills in vera yet. Items from your home load here too.");
-    expect(pluginSectionEmpty("folder", "skills", undefined)).toBe("No folder is selected, so there are no skills here.");
-    expect(pluginSectionEmpty("home", "agents", "vera")).toBe("No agents in your home.");
-    expect(pluginSectionEmpty("home", "plugins", "vera")).toBe("No plugins are installed. Use Add to install one.");
-    expect(pluginSections([], "plugins", "").map((section) => section.scope)).toEqual(["home"]);
-    expect(pluginSectionEmpty("builtin", "memory", "vera")).toBe("No built-in memory.");
-    expect(pluginNoMatch("skills", "  quill  ")).toBe("No skills match “quill”.");
 });
 
 test("the see-more line names one, two, or the rest", () => {
@@ -448,7 +328,7 @@ test("the sheet facts follow the item's scope and the one file the host returned
     const skill = items.find((entry) => entry.name === "deploy")!;
 
     expect(pluginFacts(skill, "work")).toEqual([
-        { label: "Location", value: `${FOLDER}/.vera/skills/deploy/SKILL.md`, code: true },
+        { label: "Location", value: `${FOLDER}/.vera/skills/deploy/SKILL.md`, code: true, breaksAtSlash: true },
         { label: "Scope", value: "work", code: false },
         { label: "Loads in", value: "work only", code: false },
         { label: "Command", value: "/deploy", code: true },
@@ -473,4 +353,30 @@ test("a built-in row says so in its facts and sheet meta", () => {
     });
     expect(pluginFacts(builtin, "work")[3]?.value).toBe("/bundled");
     expect(pluginSheetMeta(builtin, "work")).toEqual(["Included with Vera"]);
+});
+
+test("a plugin's facts show its contents when it has any, and no state or parts", () => {
+    const plugin = item({
+        kind: "plugins",
+        key: "plugins:tern-pack",
+        name: "tern-pack",
+        description: "skills:1 agents:0 mcp:1",
+        source: {
+            id: "plugins:tern-pack",
+            category: "plugins",
+            name: "tern-pack",
+            description: "skills:1 agents:0 mcp:1",
+            scope: "plugin",
+            path: "/plugins/tern-pack",
+            content: "",
+            editable: false,
+            contents: "1 skill, 1 connection",
+        },
+    });
+    expect(pluginFacts(plugin, "work")).toEqual([
+        { label: "Location", value: "/plugins/tern-pack", code: true, breaksAtSlash: true },
+        { label: "Includes", value: "1 skill, 1 connection", code: false },
+    ]);
+    const bare = item({ ...plugin, source: { ...plugin.source!, contents: undefined } });
+    expect(pluginFacts(bare, "work").map((fact) => fact.label)).toEqual(["Location"]);
 });

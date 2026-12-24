@@ -4,9 +4,9 @@ import type { PluginInstallChoice } from "../../../ui/src/protocol/bridge.ts";
 import { CHANNELS } from "../channels.ts";
 import type { ExtensionService } from "../extensions/service.ts";
 import type { InstallSources } from "../plugin-install-sources.ts";
-import { chooseInstall } from "./choose.ts";
-import { previewPluginFolder, type FolderPreviewWiring } from "./preview-folder.ts";
-import type { PluginInstallTask, PluginInstallTaskReply } from "./task-protocol.ts";
+import { chooseInstall } from "./install-choose.ts";
+import { previewPluginFolder, type FolderPreviewWiring } from "./install-preview-folder.ts";
+import type { PluginInstallTask, PluginInstallTaskReply } from "../plugin-install/task-protocol.ts";
 
 export interface PluginInstallWiring {
     readonly window: () => BrowserWindow | undefined;

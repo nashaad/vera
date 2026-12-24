@@ -28,13 +28,13 @@ async function choose(ctx, path) {
 async function openPlugins(page) {
     await page.locator('[data-page="customize"]').first().click();
     await page.locator('main[data-page="customize"]').waitFor({ timeout: 15_000 });
-    await page.locator('.plugins-kinds button[data-kind="plugins"]').click();
+    await page.locator('.plugins-tabs').getByRole('tab', { name: 'Plugins' }).click();
 }
 
 async function requestPreview(ctx, path) {
     await choose(ctx, path);
     await ctx.page.getByRole("button", { name: "Add", exact: true }).click();
-    await ctx.page.getByRole("menuitem", { name: /Install from folder/ }).click();
+    await ctx.page.getByRole("menuitem", { name: /Install a plugin…/ }).click();
 }
 
 async function preview(ctx, path) {
@@ -60,28 +60,28 @@ export default async function journey(ctx) {
             await openPlugins(ctx.page);
             await preview(ctx, plugin);
             await ctx.page.locator('[data-overlay="plugin-install"]').getByRole("button", { name: "Install", exact: true }).click();
-            await ctx.page.locator('[data-plugin-install-report="true"]', { hasText: "Installed crow-pack" }).waitFor({ timeout: 30_000 });
+            await ctx.page.locator('.toast-text', { hasText: "Installed Crow Pack" }).waitFor({ timeout: 30_000 });
             assert.ok(existsSync(join(ctx.home, "plugins", "crow-pack")));
         });
         if (installed) {
             await ctx.step("Use plugin skill", async () => {
-                await ctx.page.locator('.plugins-kinds button[data-kind="skills"]').click();
+                await ctx.page.locator(".plugins-tabs").getByRole("tab", { name: "Skills" }).click();
                 const row = ctx.page.locator('.plugin-row[data-name="sail"]').first();
                 await row.locator(".plugin-row-main").click();
                 await ctx.page.locator('[data-overlay="plugin-detail"] [data-plugin-try]').click();
-                const input = ctx.page.locator(".composer-input");
+                const input = ctx.page.locator(".composer-input:visible");
                 await until("skill in composer", async () => (await input.inputValue()) === "/sail");
                 provider.enqueue({ userText: "Prepare the crow.", text: "The crow is ready." });
                 await input.fill("Prepare the crow.");
                 await input.press("Enter");
                 await ctx.page.getByText("The crow is ready.", { exact: true }).waitFor({ timeout: 60_000 });
-                await until("idle composer", async () => (await ctx.page.locator(".send-button").getAttribute("data-mode")) === "send", 60_000);
+                await until("idle composer", async () => (await ctx.page.locator(".send-button:visible").getAttribute("data-mode")) === "send", 60_000);
                 provider.enqueue(
                     { userText: "/sail", toolCalls: [{ id: "read-sail", name: "read", arguments: { path: join(ctx.home, "plugins/crow-pack/skills/sail/SKILL.md"), offset: 1, limit: 100 } }] },
                     { toolCallId: "read-sail", text: "The crow counted the coins." },
                 );
                 await input.fill("/sail");
-                await ctx.page.locator('.send-button[data-mode="send"]').click();
+                await ctx.page.locator('.send-button[data-mode="send"]:visible').click();
                 await ctx.page.getByText("The crow counted the coins.", { exact: true }).waitFor({ timeout: 60_000 });
                 const tool = provider.requests.flatMap((request) => request.messages ?? []).find((message) => message.role === "tool" && message.tool_call_id === "read-sail");
                 assert.ok(JSON.stringify(tool?.content).includes("Count the crow's gold coins"), "Skill instructions did not reach the provider");
@@ -90,7 +90,7 @@ export default async function journey(ctx) {
                 await ctx.cli(["plugin", "disable", "crow-pack"]);
                 await openPlugins(ctx.page);
                 await ctx.page.getByRole("button", { name: "Reload", exact: true }).click();
-                await ctx.page.locator('.plugin-row[data-kind="plugins"][data-name="crow-pack"] .plugin-off').waitFor({ timeout: 20_000 });
+                await ctx.page.locator('.plugin-row[data-kind="plugins"][data-name="crow-pack"] .plugin-row-off').waitFor({ timeout: 20_000 });
             });
             await ctx.step("Remove plugin", async () => {
                 await ctx.cli(["plugin", "remove", "crow-pack"]);

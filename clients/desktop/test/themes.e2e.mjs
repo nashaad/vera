@@ -103,8 +103,8 @@ async function openAppearance(app, page, withImport = true) {
     const palette = page.locator("input[aria-label=\"Command palette\"]");
     await palette.waitFor({ timeout: 10_000 });
     await palette.fill("settings");
-    await page.locator(".palette-row[data-command=\"go.settings\"]").waitFor({ timeout: 10_000 });
-    await palette.press("Enter");
+    // Clicked, not entered: a pointer resting where the palette opens highlights whichever row is under it.
+    await page.locator(".palette-row[data-command=\"go.settings\"]").click({ timeout: 10_000 });
     await page.waitForSelector("main[data-page=\"settings\"]", { timeout: 10_000 });
     await page.locator(".rail-row", { hasText: "Appearance" }).click();
     if (withImport) await page.locator(IMPORT_BUTTON).waitFor({ timeout: 10_000 });
@@ -145,8 +145,7 @@ async function timed(work) {
 async function openCustomize(page) {
     await page.locator("[data-page=\"customize\"]").first().click();
     await page.waitForSelector("main[data-page=\"customize\"]", { timeout: 10_000 });
-    await page.locator(".plugins-kinds button[data-kind=\"extensions\"]").click();
-    await page.locator(".plugins-add").waitFor({ timeout: 10_000 });
+    await page.locator("[data-plugins-add]").waitFor({ timeout: 10_000 });
 }
 
 function menuItem(app, id) {
@@ -578,14 +577,13 @@ try {
     // Each imported theme is an installed extension of its own. The included importer is not listed, so it has no
     // switch, and a request to turn it off is refused. The command, its menu and palette entries stay.
     await openCustomize(page);
-    await page.locator("[data-desktop-extension=\"imported.pirate-crow\"]").waitFor({ timeout: 10_000 });
-    await page.locator("[data-desktop-extension=\"imported.crow-hold-night\"]").waitFor({ timeout: 10_000 });
-    expectEqual(await page.locator("[data-desktop-extension]").count(), 2, "the extensions listed");
-    expectEqual(await page.locator(`[data-desktop-extension="${IMPORTER}"]`).count(), 0, "the rows of the importer");
-    await page.locator("[data-desktop-extension=\"imported.pirate-crow\"] .plugin-row-main").click();
+    await page.locator(".plugin-row[data-name=\"imported.pirate-crow\"]").waitFor({ timeout: 10_000 });
+    await page.locator(".plugin-row[data-name=\"imported.crow-hold-night\"]").waitFor({ timeout: 10_000 });
+    expectEqual(await page.locator(".plugin-row[data-kind=\"extensions\"]").count(), 2, "the extensions listed");
+    expectEqual(await page.locator(`.plugin-row[data-name="${IMPORTER}"]`).count(), 0, "the rows of the importer");
+    await page.locator(".plugin-row[data-name=\"imported.pirate-crow\"] .plugin-row-main").click();
     await page.locator("[data-overlay=\"plugin-detail\"]").waitFor({ timeout: 10_000 });
-    expectEqual(await page.locator(`[data-desktop-extension-switch="${IMPORTER}"]`).count(), 0, "the switches of the importer");
-    expectEqual(await page.locator("[data-desktop-extension-remove=\"imported.pirate-crow\"]").count(), 1, "the remove button of an imported theme");
+    expectEqual(await page.locator("[data-plugin-remove]").count(), 1, "the remove button of an imported theme");
     await page.keyboard.press("Escape");
     await page.locator("[data-overlay=\"plugin-detail\"]").waitFor({ state: "detached", timeout: 5_000 });
     const refused = await page.evaluate((id) => window.veraDesktop.setDesktopExtensionEnabled(id, false), IMPORTER);

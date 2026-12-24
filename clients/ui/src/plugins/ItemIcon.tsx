@@ -24,6 +24,18 @@ import deepwiki from "./item-icons/deepwiki.svg";
 import diff from "./item-icons/diff.svg";
 import discover from "./item-icons/discover.svg";
 import feedback from "./item-icons/feedback.svg";
+import checkDocs from "./item-icons/check-docs.svg";
+import wordCount from "./item-icons/word-count.svg";
+import desktopTrial from "./item-icons/desktop-trial.svg";
+import tripPlanner from "./item-icons/trip-planner.svg";
+import releaseNotes from "./item-icons/release-notes.svg";
+import weeklyReview from "./item-icons/weekly-review.svg";
+import meetingNotes from "./item-icons/meeting-notes.svg";
+import publishPost from "./item-icons/publish-post.svg";
+import github from "./item-icons/github.svg";
+import linear from "./item-icons/linear.svg";
+import notion from "./item-icons/notion.svg";
+import builtIn9 from "./item-icons/built-in-9.svg";
 import help from "./item-icons/help.svg";
 import localHtmlPreview from "./item-icons/local-html-preview.svg";
 import mcp from "./item-icons/mcp.svg";
@@ -35,7 +47,7 @@ import sessionIdentity from "./item-icons/session-identity.svg";
 import slack from "./item-icons/slack.svg";
 import veraHelp from "./item-icons/vera-help.svg";
 import viewImage from "./item-icons/view-image.svg";
-import vscodeThemeImport from "./item-icons/vscode-theme-import.svg";
+import theme from "./item-icons/theme.svg";
 import webSearch from "./item-icons/web-search.svg";
 import whiteboard from "./item-icons/whiteboard.svg";
 
@@ -65,6 +77,18 @@ const PICTURE_URLS: Readonly<Record<ItemPicture, string>> = {
     diff,
     discover,
     feedback,
+    "check-docs": checkDocs,
+    "word-count": wordCount,
+    "desktop-trial": desktopTrial,
+    "trip-planner": tripPlanner,
+    "release-notes": releaseNotes,
+    "weekly-review": weeklyReview,
+    "meeting-notes": meetingNotes,
+    "publish-post": publishPost,
+    github,
+    linear,
+    notion,
+    "built-in-9": builtIn9,
     help,
     "local-html-preview": localHtmlPreview,
     mcp,
@@ -76,7 +100,7 @@ const PICTURE_URLS: Readonly<Record<ItemPicture, string>> = {
     slack,
     "vera-help": veraHelp,
     "view-image": viewImage,
-    "vscode-theme-import": vscodeThemeImport,
+    theme,
     "web-search": webSearch,
     whiteboard,
 };

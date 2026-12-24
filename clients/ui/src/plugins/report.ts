@@ -89,3 +89,13 @@ export function usePluginReport(visible: boolean): PagePluginReport {
     const changed = useCallback(() => announcePluginsChanged(page), [page]);
     return { report, begin, changed };
 }
+
+// For a page that says each outcome in a toast rather than on a line of its own.
+export function useToastReports(): Pick<PagePluginReport, "begin" | "changed"> {
+    const [page] = useState(() => ({}));
+    const begin = useCallback((): ShowReport => (next) => {
+        showToast(next.message, next.ok ? "success" : "warning");
+    }, []);
+    const changed = useCallback(() => announcePluginsChanged(page), [page]);
+    return { begin, changed };
+}

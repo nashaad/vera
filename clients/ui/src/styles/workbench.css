@@ -447,6 +447,26 @@
     flex: 1 1 auto;
 }
 
+.menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 29;
+}
+
+.menu-item[data-detail] {
+    padding-block: calc(var(--vera-space) * 1.5);
+}
+
+.menu-detail {
+    display: block;
+    color: var(--vera-text-dim);
+    font-size: var(--vera-font-size-label);
+}
+
+.menu-item[data-danger] {
+    color: var(--vera-danger);
+}
+
 .menu-hint {
     flex: 0 0 auto;
     color: var(--vera-text-disabled);

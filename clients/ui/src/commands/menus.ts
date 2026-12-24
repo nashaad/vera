@@ -22,6 +22,10 @@ export type MenuEntry =
         readonly description?: string;
         readonly swatch?: string;
         readonly icon?: "quote" | "rewind";
+        // A second line under the label.
+        readonly detail?: string;
+        // Marks an item that deletes something.
+        readonly danger?: boolean;
     };
 
 const SEPARATOR: MenuEntry = { kind: "separator" };

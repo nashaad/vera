@@ -20,7 +20,6 @@ export const CHANNELS = {
     extensionCommand: "vera:extension-command",
     extensionCommandProgress: "vera:extension-command-progress",
     desktopExtensionsList: "vera:desktop-extensions-list",
-    desktopExtensionPreview: "vera:desktop-extension-preview",
     desktopExtensionInstall: "vera:desktop-extension-install",
     desktopExtensionCancel: "vera:desktop-extension-cancel",
     desktopExtensionEnable: "vera:desktop-extension-enable",

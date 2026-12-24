@@ -1,5 +1,6 @@
 import type { PluginListing } from "./catalog.ts";
 import type { InstallState } from "./installState.ts";
+import { itemName } from "./itemNames.ts";
 
 // Why the page cannot offer a plain install or show the plugin as installed.
 export function PluginStatus({ listing, state, onRetry }: {
@@ -8,7 +9,7 @@ export function PluginStatus({ listing, state, onRetry }: {
     readonly onRetry: () => void;
 }) {
     if (state.phase === "unavailable") {
-        return <p className="catalog-note" data-plugin-status="unavailable">Installing {listing.name} is available in the Vera desktop app.</p>;
+        return <p className="catalog-note" data-plugin-status="unavailable">Installing {itemName(listing.name)} is available in the Vera desktop app.</p>;
     }
     if (state.phase === "failed") {
         return (
@@ -21,7 +22,7 @@ export function PluginStatus({ listing, state, onRetry }: {
     if (state.phase === "other") {
         return (
             <p className="catalog-note" data-plugin-status="other">
-                A different plugin named {listing.id} is installed. Remove it from Yours to install {listing.name} from here.
+                A different plugin named {itemName(listing.id)} is installed. Remove it from Yours to install {itemName(listing.name)} from here.
             </p>
         );
     }

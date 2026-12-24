@@ -45,6 +45,7 @@ import "./palette.css";
 import "./window-find.css";
 import "./customize.css";
 import "./plugins.css";
+import "./plugins-page.css";
 import "./settings-more.css";
 import "./storage.css";
 import "./dialogs.css";

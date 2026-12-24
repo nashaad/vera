@@ -4,6 +4,13 @@ import { isAnySignInOpen, stopSignIn } from "./openSignIns.ts";
 import { doneSentence, reconnectAndReport, type ShowReport } from "./report.ts";
 import { signInHint } from "./signInHint.ts";
 
+// The changes the window can make to an installed plugin or extension.
+export interface InstalledPluginActions {
+    readonly off: boolean;
+    readonly onToggle: () => void;
+    readonly onRemove: () => void;
+}
+
 interface InstalledPlugin {
     // The registry name the change is made under.
     readonly id: string;

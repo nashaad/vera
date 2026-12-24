@@ -16,6 +16,17 @@ const NAMED_PICTURES = [
     "diff",
     "discover",
     "feedback",
+    "check-docs",
+    "word-count",
+    "desktop-trial",
+    "trip-planner",
+    "release-notes",
+    "weekly-review",
+    "meeting-notes",
+    "publish-post",
+    "github",
+    "linear",
+    "notion",
     "help",
     "local-html-preview",
     "mcp",
@@ -27,7 +38,7 @@ const NAMED_PICTURES = [
     "slack",
     "vera-help",
     "view-image",
-    "vscode-theme-import",
+    "theme",
     "web-search",
     "whiteboard",
 ] as const;
@@ -41,6 +52,7 @@ const FALLBACK_PICTURES = [
     "built-in-6",
     "built-in-7",
     "built-in-8",
+    "built-in-9",
 ] as const;
 
 export const ITEM_PICTURES = [...NAMED_PICTURES, ...FALLBACK_PICTURES] as const;
@@ -51,6 +63,30 @@ const PICTURE_NAMES: ReadonlySet<string> = new Set(ITEM_PICTURES);
 
 // Item ids whose picture has a different file name.
 const PICTURE_ALIASES: ReadonlyMap<string, ItemPicture> = new Map([["excalidraw-whiteboard", "whiteboard"]]);
+
+// Words a name can carry when it has no picture of its own. Whole words only, in the name's own order.
+const WORD_PICTURES: ReadonlyMap<string, ItemPicture> = new Map([
+    ["deepwiki", "deepwiki"],
+    ["theme", "theme"],
+    ["themes", "theme"],
+    ["release", "release-notes"],
+    ["changelog", "release-notes"],
+    ["weekly", "weekly-review"],
+    ["calendar", "weekly-review"],
+    ["meeting", "meeting-notes"],
+    ["transcript", "meeting-notes"],
+    ["trip", "trip-planner"],
+    ["travel", "trip-planner"],
+    ["trial", "desktop-trial"],
+    ["docs", "check-docs"],
+    ["publish", "publish-post"],
+    ["post", "publish-post"],
+    ["blog", "publish-post"],
+    ["linear", "linear"],
+    ["github", "github"],
+    ["notion", "notion"],
+    ["slack", "slack"],
+]);
 
 const VERA_PREFIX = /^vera\./;
 
@@ -69,7 +105,15 @@ export function itemPicture(name: string): ItemPicture {
     const aliased = PICTURE_ALIASES.get(normalised);
     if (aliased !== undefined) return aliased;
     if (PICTURE_NAMES.has(normalised)) return normalised as ItemPicture;
-    return fallbackPicture(normalised);
+    return wordPicture(normalised) ?? fallbackPicture(normalised);
+}
+
+function wordPicture(normalised: string): ItemPicture | undefined {
+    for (const word of normalised.split("-")) {
+        const picture = WORD_PICTURES.get(word);
+        if (picture !== undefined) return picture;
+    }
+    return undefined;
 }
 
 function fallbackPicture(normalised: string): ItemPicture {

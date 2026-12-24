@@ -14,6 +14,8 @@ export interface CustomizationSource {
     readonly plugin?: string;
     // What a plugin says it does, or what it holds when it does not say.
     readonly about?: string;
+    // The parts a plugin holds, counted: "1 skill, 1 connection".
+    readonly contents?: string;
 }
 
 export interface CustomizationCatalog {

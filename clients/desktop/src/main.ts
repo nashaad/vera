@@ -95,8 +95,8 @@ import { CATALOG_TASK_FILE, CATALOG_TASK_SERVICE, parseCatalogReply, type Catalo
 import { EXTENSION_TASK_FILE, EXTENSION_TASK_SERVICE, parseInstallReply, type InstallTask } from "./extension-install/task-protocol.ts";
 import { PLUGIN_INSTALL_TASK_FILE, PLUGIN_INSTALL_TASK_SERVICE, parsePluginInstallTaskReply, type PluginInstallTask } from "./plugin-install/task-protocol.ts";
 import { createInstallSources } from "./plugin-install-sources.ts";
-import { registerPluginInstallHandlers } from "./plugin-install/ipc.ts";
-import { previewPluginFolder, type FolderPreviewWiring } from "./plugin-install/preview-folder.ts";
+import { registerPluginInstallHandlers } from "./plugins/install-ipc.ts";
+import { previewPluginFolder, type FolderPreviewWiring } from "./plugins/install-preview-folder.ts";
 import { createSignInSlot } from "./mcp-sign-in-slot.ts";
 import { MCP_LOGIN_TASK_DEADLINE_MS, MCP_LOGIN_TASK_FILE, MCP_LOGIN_TASK_SERVICE, parseMcpLoginTaskReply, type McpLoginTask } from "./mcp-login/task-protocol.ts";
 import { catalogAddress } from "./extensions/catalog-address.ts";

@@ -1,56 +1,57 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { RefreshIcon, SearchIcon, WarningIcon } from "../components/Icons.tsx";
+import { CheckIcon, MoreIcon, PlusIcon, WarningIcon } from "../components/Icons.tsx";
 import { requestNewChatPrefill } from "../composer/newChatPrefill.ts";
-import {
-    folderChoices,
-    KIND_LABELS,
-    latchedFolder,
-    type CustomizeKind,
-} from "../customize/catalog.ts";
-import { DiscoverThemes } from "../customize/DiscoverThemes.tsx";
+import { folderChoices } from "../customize/catalog.ts";
 import { useDesktopExtensions } from "../customize/useDesktopExtensions.ts";
 import { useFolderCustomizations } from "../customize/useFolderCustomizations.ts";
-import { AddMenu } from "../plugins/AddMenu.tsx";
+import { showToast } from "../overlays/toasts.ts";
+import { AddMenu, InstallButton } from "../plugins/AddMenu.tsx";
 import { catalogListing, pluginListings, type PluginListing } from "../plugins/catalog.ts";
 import { usePluginsChanged } from "../plugins/changes.ts";
-import { DiscoverPlugins } from "../plugins/DiscoverPlugins.tsx";
 import { ExtensionPreview } from "../plugins/ExtensionPreview.tsx";
-import { removeInstalledPlugin, turnPlugin } from "../plugins/installedActions.ts";
 import { useInstallStates } from "../plugins/installState.ts";
-import {
-    pluginItems,
-    pluginNoMatch,
-    pluginOff,
-    pluginSections,
-    type PluginItem,
-    type PluginScope,
-} from "../plugins/items.ts";
+import { ItemIcon } from "../plugins/ItemIcon.tsx";
+import { rowMenu } from "../plugins/itemMenu.ts";
+import { pluginItems, pluginName, pluginOff, type PluginItem } from "../plugins/items.ts";
+import { MenuButton } from "../plugins/MenuButton.tsx";
+import { PageHeader } from "../plugins/PageHeader.tsx";
+import { PageSections } from "../plugins/PageSections.tsx";
+import { PageTabs } from "../plugins/PageTabs.tsx";
 import { PluginInstallDialogs } from "../plugins/PluginInstallDialogs.tsx";
-import { PluginMenu } from "../plugins/PluginMenu.tsx";
-import { PluginSectionBlock } from "../plugins/PluginSections.tsx";
+import { PluginRow } from "../plugins/PluginRow.tsx";
 import { PluginSheet } from "../plugins/PluginSheet.tsx";
 import { PluginSheetSignIn } from "../plugins/PluginSheetSignIn.tsx";
-import { RemovePluginSheet } from "../plugins/RemovePluginSheet.tsx";
-import { usePluginReport } from "../plugins/report.ts";
+import { useToastReports } from "../plugins/report.ts";
+import { RowSignIn } from "../plugins/RowSignIn.tsx";
+import {
+    noMatchLine,
+    pluginsTabSections,
+    skillsTabSections,
+    type PluginsTab,
+    type SectionId,
+    type SectionRow,
+} from "../plugins/sections.ts";
+import { useChosenFolder } from "../plugins/useChosenFolder.ts";
 import { useExtensionFailures } from "../plugins/useExtensionFailures.ts";
+import { useInstallChooser } from "../plugins/useInstallChooser.ts";
+import { useItemChanges } from "../plugins/useItemChanges.tsx";
+import { useNewRow } from "../plugins/useNewRow.ts";
 import { usePluginInstall } from "../plugins/usePluginInstall.ts";
+import { usePluginsNeedingSignIn } from "../plugins/usePluginsNeedingSignIn.ts";
+import { signInPlugin } from "../plugins/usePluginSignIn.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { folderName } from "../protocol/sessionGroups.ts";
-import { useActiveSession } from "../session/activeSession.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { EmptyState } from "./Page.tsx";
 import { useRouter } from "./router.tsx";
 
-type PluginsMode = "yours" | "discover";
-
-const KIND_TABS: readonly CustomizeKind[] = ["plugins", "extensions", "skills"];
 const NO_IDS: readonly string[] = [];
 
 interface Place {
-    readonly mode: PluginsMode;
-    readonly kind: CustomizeKind;
+    readonly tab: PluginsTab;
     readonly query: string;
+    readonly opened: ReadonlySet<SectionId>;
 }
 
 // The plugin page replaces this one, so the view being left is kept for the way back.
@@ -67,49 +68,57 @@ function desktopBridge(): DesktopBridge | undefined {
 }
 
 export function PluginsPage({ visible = true }: { readonly visible?: boolean }) {
+    const bridge = desktopBridge();
+    if (bridge === undefined) return <WebPluginsPage />;
+    return <DesktopPluginsPage bridge={bridge} visible={visible} />;
+}
+
+function WebPluginsPage() {
+    return (
+        <PageColumn>
+            <PageHeader />
+            <EmptyState title="Plugins and skills">
+                <span>
+                    These are managed in the desktop app. To install an extension here, run{" "}
+                    <span className="customize-code">{"/extension install <path>"}</span> in the terminal.
+                </span>
+            </EmptyState>
+        </PageColumn>
+    );
+}
+
+function PageColumn({ children }: { readonly children: ReactNode }) {
+    return (
+        <div className="page-scroll">
+            <div className="page plugins-frame">
+                <div className="page-inner plugins-page">{children}</div>
+            </div>
+        </div>
+    );
+}
+
+function DesktopPluginsPage({ bridge, visible }: { readonly bridge: DesktopBridge; readonly visible: boolean }) {
     const { connection } = useViewEnvironment();
     const { navigate } = useRouter();
-    const active = useActiveSession();
-    const bridge = desktopBridge();
-    const rows = connection.sessionRows ?? [];
-    const folders = folderChoices(rows);
+    const attached = connection.phase === "attached";
+    const folders = folderChoices(connection.sessionRows ?? []);
+    const [folder, pickFolder] = useChosenFolder(folders);
 
-    // Starts at the folder on screen; otherwise the latest folder is kept until the user picks another.
-    const [chosen, setChosen] = useState<string | undefined>(() => (active === undefined || active.chat ? undefined : active.folder));
-    const folder = latchedFolder(chosen, folders);
-    useEffect(() => {
-        if (chosen === undefined && folder !== undefined) setChosen(folder);
-    }, [chosen, folder]);
+    const [returning] = useState(takeReturnPlace);
+    const [tab, setTab] = useState<PluginsTab>(returning?.tab ?? "plugins");
+    const [query, setQuery] = useState(returning?.query ?? "");
+    const [opened, setOpened] = useState<ReadonlySet<SectionId>>(returning?.opened ?? new Set());
+    const [picked, setPicked] = useState<string | undefined>(undefined);
+    const [newKey, setNewKey] = useState<string | undefined>(undefined);
 
     const [reload, setReload] = useState(0);
-    const [returning] = useState(takeReturnPlace);
-    const [kind, setKind] = useState<CustomizeKind>(returning?.kind ?? "skills");
-    const [query, setQuery] = useState(returning?.query ?? "");
-    const [builtinOpen, setBuiltinOpen] = useState(false);
-    const [expanded, setExpanded] = useState<readonly PluginScope[]>([]);
-    const [picked, setPicked] = useState<PluginItem | undefined>(undefined);
-    const [rowMenu, setRowMenu] = useState<{ readonly item: PluginItem; readonly x: number; readonly y: number } | undefined>(undefined);
-    const [mode, setMode] = useState<PluginsMode>(returning?.mode ?? "yours");
-    const [removing, setRemoving] = useState<{ readonly id: string; readonly name: string } | undefined>(undefined);
-    // The plugin status line shows on Discover and on the Plugins kind.
-    const reportShown = visible && (mode === "discover" || kind === "plugins");
-    const { report: pluginReport, begin: beginPluginReport, changed: pluginsChanged } = usePluginReport(reportShown);
-    const [skillsReport, setSkillsReport] = useState<string | undefined>(undefined);
-    const yours = mode === "yours";
-
-    const attached = connection.phase === "attached";
     const reading = useFolderCustomizations(bridge, folder, attached, reload);
     const failures = useExtensionFailures(bridge, attached, reload);
     const extensions = useDesktopExtensions(bridge);
-    const refreshExtensions = extensions.refresh;
-    const folderLabel = folder === undefined ? undefined : folderName(folder);
-    const home = connection.ready?.home;
-    const searching = query.trim().length > 0;
-
-    // Discover installs extensions outside this hook, so read the list again when the kind is opened.
-    useEffect(() => {
-        if (yours && kind === "extensions") refreshExtensions();
-    }, [yours, kind, refreshExtensions]);
+    const { begin, changed } = useToastReports();
+    const install = usePluginInstall(bridge, begin, changed);
+    const chooser = useInstallChooser(bridge, { plugin: install, extension: extensions });
+    const needingSignIn = usePluginsNeedingSignIn(bridge, visible && tab === "plugins");
 
     const items = useMemo(() => {
         if (reading.phase !== "ready") return [];
@@ -119,129 +128,160 @@ export function PluginsPage({ visible = true }: { readonly visible?: boolean }) 
             extensions.list.phase === "ready" ? extensions.list.extensions : [],
         );
     }, [reading, failures, extensions.list]);
-    // Install records are read only for what is on screen: all of Discover, or the catalog names among the installed plugins.
-    const catalogIds = useMemo(() => pluginListings().map((listing) => listing.id), []);
+    const listings = useMemo(() => pluginListings(), []);
+    // Only the installed plugins that are also in the catalog have an install record to read.
     const installedCatalogIds = useMemo(
-        () => catalogIds.filter((id) => items.some((item) => item.kind === "plugins" && item.name === id)),
-        [catalogIds, items],
+        () => listings.map(({ id }) => id).filter((id) => items.some((item) => item.kind === "plugins" && item.name === id)),
+        [listings, items],
     );
-    const installStates = useInstallStates(bridge, !yours ? catalogIds : kind === "plugins" ? installedCatalogIds : NO_IDS);
+    const installStates = useInstallStates(bridge, tab === "plugins" ? installedCatalogIds : NO_IDS);
+
     const readFilesAgain = useCallback(() => setReload((current) => current + 1), []);
     usePluginsChanged(readFilesAgain);
-    const refreshPlugins = (): void => {
+    const readAgain = (): void => {
         readFilesAgain();
         installStates.reread();
+        extensions.refresh();
     };
-    const install = usePluginInstall(bridge, beginPluginReport, pluginsChanged);
-    const sections = useMemo(() => pluginSections(items, kind, query), [items, kind, query]);
+
+    // The catalog page installs extensions without this page knowing, so the list is read again when shown.
+    const refreshExtensions = extensions.refresh;
+    useEffect(() => {
+        if (visible && tab === "plugins") refreshExtensions();
+    }, [visible, tab, refreshExtensions]);
 
     useEffect(() => {
-        setExpanded([]);
-    }, [kind, query, folder]);
+        if (extensions.report !== undefined) showToast(extensions.report.message, extensions.report.ok ? "success" : "danger");
+    }, [extensions.report]);
 
+    // A package waiting to be confirmed is shown on the Plugins tab, whichever tab asked for it.
+    const installing = install.sheet !== undefined || extensions.preview !== undefined;
     useEffect(() => {
-        setBuiltinOpen(false);
-    }, [kind, folder]);
+        if (!installing) return;
+        setTab("plugins");
+        setQuery("");
+    }, [installing]);
 
-    // The open sheet follows its row: a removed extension closes it, and a switch flip shows the new state.
-    useEffect(() => {
-        if (picked === undefined || items.length === 0) return;
-        const current = items.find((item) => item.key === picked.key);
-        if (current === undefined) setPicked(undefined);
-        else if (current !== picked) setPicked(current);
-    }, [items, picked]);
+    const settled = reading.phase === "ready" && failures.phase !== "loading" && extensions.list.phase !== "loading";
+    useNewRow(items, settled, useCallback((key: string) => {
+        setNewKey(key);
+        setOpened((current) => new Set(current).add("yours"));
+    }, []));
 
     function listingFor(item: PluginItem): PluginListing | undefined {
         if (item.kind !== "plugins" || installStates.stateOf(item.name).phase !== "installed") return undefined;
         return catalogListing(item.name);
     }
 
+    const { changesFor, confirmation } = useItemChanges({
+        bridge,
+        extensions,
+        shownName: (item) => listingFor(item)?.name,
+        beginReport: begin,
+        changed,
+    });
+
     function openListing(listing: PluginListing): void {
-        returnPlace = { mode, kind, query };
+        returnPlace = { tab, query, opened };
         navigate({ kind: "plugin", id: listing.id });
     }
 
     function openItem(item: PluginItem): void {
         const listing = listingFor(item);
-        if (listing === undefined) setPicked(item);
+        if (listing === undefined) setPicked(item.key);
         else openListing(listing);
     }
 
-    function installedMenu(item: PluginItem) {
-        if (item.kind !== "plugins" || bridge === undefined) return undefined;
-        const plugin = { id: item.name, name: listingFor(item)?.name ?? item.name };
-        const off = pluginOff(item);
-        return {
-            off,
-            onToggle: () => { void turnPlugin(bridge, plugin, off, beginPluginReport(), pluginsChanged); },
-            onRemove: () => setRemoving(plugin),
-        };
-    }
-
-    // The sheet closes first, so the outcome on the page is in view.
-    function sheetActions(item: PluginItem) {
-        const actions = installedMenu(item);
-        if (actions === undefined) return undefined;
-        return {
-            off: actions.off,
-            onToggle: () => { setPicked(undefined); actions.onToggle(); },
-            onRemove: () => { setPicked(undefined); actions.onRemove(); },
-        };
-    }
-
-    function sheetSignIn(item: PluginItem) {
-        if (item.kind !== "plugins" || bridge === undefined) return undefined;
-        return <PluginSheetSignIn plugin={item.name} bridge={bridge} beginReport={beginPluginReport} changed={pluginsChanged} />;
-    }
-
-    function confirmRemove(): void {
-        if (bridge === undefined || removing === undefined) return;
-        setRemoving(undefined);
-        void removeInstalledPlugin(bridge, removing, beginPluginReport(), pluginsChanged);
-    }
-
-    function tryNow(item: PluginItem): void {
-        requestNewChatPrefill(`/${item.name}`);
+    function newChat(prefill: string): void {
+        requestNewChatPrefill(prefill);
         setPicked(undefined);
         navigate({ kind: "home", ...(folder === undefined ? {} : { folder }) });
     }
 
-    async function openSkills(scope: "home" | "folder"): Promise<void> {
-        if (bridge === undefined) return;
-        setSkillsReport(undefined);
-        const opened = await bridge.openSkillsFolder(scope, scope === "folder" ? folder : undefined).catch(() => false);
-        if (!opened) setSkillsReport("The skills folder could not be opened.");
+    async function openSkillsFolder(): Promise<void> {
+        const open = await bridge.openSkillsFolder("folder", folder).catch(() => false);
+        if (!open) showToast("The skills folder could not be opened.", "danger");
     }
 
-    function discoverBody() {
-        const plugins = (
-            <DiscoverPlugins
-                states={installStates}
-                installing={install.busy}
-                onInstall={install.open}
-                onOpen={openListing}
-            />
-        );
-        if (bridge !== undefined) return <>{plugins}<DiscoverThemes bridge={bridge} /></>;
+    function pickTab(next: PluginsTab): void {
+        setTab(next);
+        setQuery("");
+        setOpened(new Set());
+    }
+
+    function toggleSection(id: SectionId): void {
+        const next = new Set(opened);
+        if (!next.delete(id)) next.add(id);
+        setOpened(next);
+    }
+
+    function renderRow(row: SectionRow) {
+        if (row.type === "listing") return renderListingRow(row.listing);
+        const { item } = row;
+        const off = pluginOff(item);
+        const menu = rowMenu(item, { bridge, changes: changesFor(item), onTry: (skill) => newChat(`/${skill.name}`) });
+        const needsSignIn = item.kind === "plugins" && !off && needingSignIn.includes(item.name);
         return (
-            <>
-                {plugins}
-                <EmptyState title="Themes and extensions">
-                    <span>
-                        The web client has no catalog for these. Install an extension from a folder with{" "}
-                        <span className="customize-code">{"/extension install <path>"}</span> in the terminal, then open Yours to see it.
-                    </span>
-                    <span className="customize-empty-action">
-                        <button type="button" className="ghost-btn" onClick={() => setMode("yours")}>
-                            Open Yours
-                        </button>
-                    </span>
-                </EmptyState>
-            </>
+            <PluginRow
+                key={row.key}
+                id={item.name}
+                name={row.name}
+                description={row.description}
+                kind={item.kind}
+                off={off}
+                reveal={row.key === newKey}
+                onOpen={() => openItem(item)}
+            >
+                {needsSignIn ? (
+                    <RowSignIn
+                        name={row.name}
+                        onSignIn={() => { void signInPlugin(bridge, { id: item.name, name: row.name }, begin, changed); }}
+                    />
+                ) : null}
+                {off ? <span className="plugin-row-off">Off</span> : null}
+                <span className="plugin-row-end">
+                    {item.kind === "skills" && !off ? <span className="plugin-row-on" title="On"><CheckIcon /></span> : null}
+                    {menu.entries.length === 0 ? null : (
+                        <MenuButton
+                            className="plugin-row-more"
+                            aria-label={`More for ${row.name}`}
+                            entries={menu.entries}
+                            onRun={menu.run}
+                        >
+                            <MoreIcon />
+                        </MenuButton>
+                    )}
+                </span>
+            </PluginRow>
         );
     }
 
-    function listBody() {
+    function renderListingRow(listing: PluginListing) {
+        return (
+            <PluginRow
+                key={listing.id}
+                id={listing.id}
+                name={listing.name}
+                description={listing.tagline}
+                kind="listing"
+                onOpen={() => openListing(listing)}
+            >
+                <span className="plugin-row-end">
+                    <button
+                        type="button"
+                        className="plugin-row-add"
+                        aria-label={`Add ${listing.name}`}
+                        disabled={install.busy}
+                        onClick={() => install.open(listing)}
+                    >
+                        <PlusIcon />
+                    </button>
+                </span>
+            </PluginRow>
+        );
+    }
+
+    function body() {
         if (!attached) {
             return (
                 <EmptyState title="Vera is not connected">
@@ -253,137 +293,99 @@ export function PluginsPage({ visible = true }: { readonly visible?: boolean }) 
             return (
                 <>
                     <p className="customize-note" data-tone="danger">{reading.reason}</p>
-                    <button type="button" className="ghost-btn" onClick={refreshPlugins}>Retry</button>
+                    <button type="button" className="ghost-btn" onClick={readAgain}>Retry</button>
                 </>
             );
         }
         if (reading.phase !== "ready") return <p className="customize-note">Reading…</p>;
+        const sections = tab === "plugins"
+            ? pluginsTabSections(items, listings, query, opened)
+            : skillsTabSections(items, folder, reading.reading.folderMissing === true, query, opened);
+        const noMatch = noMatchLine(query, sections);
+        const nothingInstalled = tab === "plugins" && sections.length === 0 && noMatch === undefined
+            && extensions.list.phase !== "loading";
         return (
             <>
-                {reading.reading.warnings.map((warning, index) => (
+                {tab === "skills" ? reading.reading.skillWarnings?.map((warning, index) => (
                     <p key={`${index}:${warning}`} className="customize-note plugins-warning"><WarningIcon />{warning}</p>
-                ))}
+                )) : null}
                 {failures.phase === "failed" ? (
                     <p className="customize-note">Extension failures could not be read: {failures.reason}</p>
                 ) : null}
                 {extensions.list.phase === "failed" ? (
                     <p className="customize-note">The extension list could not be read: {extensions.list.reason}</p>
                 ) : null}
-                {kind === "extensions" ? <ExtensionPreview extensions={extensions} /> : null}
-                {kind === "extensions" && extensions.report !== undefined ? (
-                    <p className="customize-note" role="status" data-tone={extensions.report.ok ? undefined : "danger"} data-desktop-extension-report={extensions.report.ok}>
-                        {extensions.report.message}
-                    </p>
+                {tab === "plugins" ? <ExtensionPreview extensions={extensions} /> : null}
+                {noMatch === undefined ? null : <p className="plugin-no-match" data-plugin-no-match>{noMatch}</p>}
+                {nothingInstalled ? (
+                    <div className="plugins-empty">
+                        <ItemIcon name="mcp" size="sheet" />
+                        <p>No plugins yet</p>
+                        <p>Plugins connect Vera to other apps and add new features.</p>
+                        <InstallButton platform={bridge.platform} busy={install.busy} onInstall={chooser.choose} />
+                    </div>
                 ) : null}
-                {searching && sections.length === 0 ? (
-                    <p className="plugin-no-match" data-plugin-no-match>{pluginNoMatch(kind, query)}</p>
-                ) : null}
-                {sections.map((section) => (
-                    <PluginSectionBlock
-                        key={section.scope}
-                        section={section}
-                        kind={kind}
-                        folder={folder}
-                        folderLabel={folderLabel}
-                        folders={folders}
-                        home={home}
-                        open={section.scope !== "builtin" || searching || builtinOpen}
-                        expanded={expanded.includes(section.scope)}
-                        onToggle={() => setBuiltinOpen(!builtinOpen)}
-                        onExpand={() => setExpanded([...expanded, section.scope])}
-                        onPickFolder={setChosen}
-                        listingFor={listingFor}
-                        onOpen={openItem}
-                        onMenu={(item, point) => setRowMenu({ item, ...point })}
-                    />
-                ))}
+                <PageSections
+                    sections={sections}
+                    opened={opened}
+                    onToggle={toggleSection}
+                    folder={folder === undefined ? undefined : {
+                        folder,
+                        folders,
+                        missing: reading.reading.folderMissing === true,
+                        onPick: (next) => {
+                            pickFolder(next);
+                            setOpened(new Set());
+                        },
+                        onOpenSkills: () => { void openSkillsFolder(); },
+                    }}
+                    renderRow={renderRow}
+                />
             </>
         );
     }
 
+    const pickedItem = items.find((item) => item.key === picked);
+    const pickedChanges = pickedItem === undefined ? undefined : changesFor(pickedItem);
+
     return (
-        <div className="page-scroll">
-            <div className="page plugins-frame">
-                <div className="page-inner plugins-page" data-wide="true">
-                    <div className="plugins-heading">
-                        <h1 className="page-title">Plugins</h1>
-                        <p className="page-lede">{folderLabel === undefined ? "What Vera loads for a new chat." : `What Vera loads for ${folderLabel}.`}</p>
-                    </div>
-                    <div className="customize-seg plugins-mode" role="group" aria-label="Plugins view">
-                        <button type="button" aria-pressed={yours} onClick={() => setMode("yours")}>Yours</button>
-                        <button type="button" aria-pressed={!yours} onClick={() => setMode("discover")}>Discover</button>
-                    </div>
-            {yours ? (
-                <div className="toolbar plugins-toolbar">
-                    <label className="search-field plugins-search">
-                        <SearchIcon />
-                        <input
-                            type="search"
-                            aria-label={`Search ${KIND_LABELS[kind].plural.toLowerCase()}`}
-                            placeholder={`Search ${KIND_LABELS[kind].plural.toLowerCase()}`}
-                            value={query}
-                            onChange={(event) => setQuery(event.target.value)}
-                        />
-                    </label>
-                    <div className="plugins-kinds" role="group" aria-label="Plugin kinds">
-                        {KIND_TABS.map((candidate) => (
-                            <button
-                                key={candidate}
-                                type="button"
-                                aria-pressed={kind === candidate}
-                                data-kind={candidate}
-                                onClick={() => setKind(candidate)}
-                            >
-                                {KIND_LABELS[candidate].plural}
-                            </button>
-                        ))}
-                    </div>
-                    <button type="button" className="ghost-btn plugins-reload" aria-label="Reload" title="Reload" onClick={refreshPlugins}>
-                        <RefreshIcon />
-                    </button>
-                    <AddMenu extensions={extensions} kind={kind} pluginBusy={install.busy || bridge === undefined} choosePlugin={() => install.open()}
-                        bridge={bridge} home={home} folder={folder} createSkill={() => {
-                            requestNewChatPrefill("/create-skill");
-                            navigate({ kind: "home", ...(folder === undefined ? {} : { folder }) });
-                        }} openSkills={(scope) => { void openSkills(scope); }} />
-                </div>
-            ) : null}
-            {yours && kind === "skills" && skillsReport !== undefined ? (
-                <p className="customize-note" role="status" data-tone="danger">{skillsReport}</p>
-            ) : null}
-            {(!yours || kind === "plugins") && pluginReport !== undefined ? (
-                <p className="customize-note" role="status" data-tone={pluginReport.ok ? undefined : "danger"} data-plugin-install-report={pluginReport.ok}>
-                    {pluginReport.message}
-                </p>
-            ) : null}
-            {yours ? listBody() : discoverBody()}
-                </div>
-            </div>
+        <PageColumn>
+            <PageHeader
+                search={{ label: `Search ${tab}`, query, onQuery: setQuery }}
+                onReload={() => {
+                    readAgain();
+                    showToast("Reloaded");
+                }}
+            >
+                <AddMenu
+                    platform={bridge.platform}
+                    busy={install.busy || extensions.busy}
+                    onInstall={chooser.choose}
+                    onCreateSkill={() => newChat("/create-skill")}
+                />
+            </PageHeader>
+            <PageTabs tab={tab} onPick={pickTab} />
+            <div role="tabpanel">{body()}</div>
             <PluginInstallDialogs install={install} />
-            {removing === undefined ? null : (
-                <RemovePluginSheet name={removing.name} onCancel={() => setRemoving(undefined)} onConfirm={confirmRemove} />
-            )}
-            {picked === undefined ? null : (
+            {confirmation}
+            {pickedItem === undefined ? null : (
                 <PluginSheet
-                    key={picked.key}
-                    item={picked}
-                    folderLabel={folderLabel}
-                    extensions={extensions}
-                    installed={sheetActions(picked)}
-                    signIn={sheetSignIn(picked)}
+                    key={pickedItem.key}
+                    item={pickedItem}
+                    folderLabel={folder === undefined ? undefined : folderName(folder)}
+                    // The sheet closes first, so the outcome is in view.
+                    installed={pickedChanges === undefined ? undefined : {
+                        off: pickedChanges.off,
+                        onToggle: () => { setPicked(undefined); pickedChanges.onToggle(); },
+                        onRemove: () => { setPicked(undefined); pickedChanges.onRemove(); },
+                    }}
+                    signIn={pickedItem.kind === "plugins"
+                        ? <PluginSheetSignIn plugin={pickedItem.name} bridge={bridge} beginReport={begin} changed={changed} />
+                        : undefined}
                     onClose={() => setPicked(undefined)}
-                    onTryNow={tryNow}
+                    onTryNow={(item) => newChat(`/${item.name}`)}
                 />
             )}
-            {rowMenu === undefined ? null : (
-                <PluginMenu
-                    item={rowMenu.item}
-                    x={rowMenu.x}
-                    y={rowMenu.y}
-                    onClose={() => setRowMenu(undefined)}
-                    installed={installedMenu(rowMenu.item)}
-                />
-            )}
-        </div>
+        </PageColumn>
     );
 }

@@ -3,6 +3,7 @@ import { useRef, type ComponentType, type ReactNode } from "react";
 import { XIcon } from "../components/Icons.tsx";
 import { useSheetLayer } from "./sheetStack.ts";
 import { useDefaultAction } from "./useDefaultAction.ts";
+import { useHeldFocus } from "./useHeldFocus.ts";
 
 export interface OverlaySheetProps {
     readonly title: ReactNode;
@@ -22,13 +23,16 @@ export interface OverlaySheetProps {
     readonly className?: string;
     // Names the sheet for tests and styles, such as "themes".
     readonly name: string;
+    // Keeps Tab inside the sheet, and gives focus back to what opened it.
+    readonly holdFocus?: boolean;
 }
 
 // The frame every window-wide sheet shares: scrim, head with a close button, body and an optional foot.
-export function OverlaySheet({ title, Icon, lead, onClose, onEscape, prompt = false, children, head, foot, wide = false, className, name }: OverlaySheetProps) {
+export function OverlaySheet({ title, Icon, lead, onClose, onEscape, prompt = false, children, head, foot, wide = false, className, name, holdFocus = false }: OverlaySheetProps) {
     useSheetLayer({ close: onClose, escape: onEscape, prompt });
     const sheet = useRef<HTMLDivElement>(null);
     useDefaultAction(sheet);
+    useHeldFocus(sheet, holdFocus);
 
     const titleId = `overlay-${name}-title`;
     return (

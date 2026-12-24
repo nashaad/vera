@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { chooseInstall, pickerOptions, resolveSource, type ChooserDialogOptions, type ChooserWiring } from "../../clients/desktop/src/plugin-install/choose.ts";
+import { chooseInstall, pickerOptions, resolveSource, type ChooserDialogOptions, type ChooserWiring } from "../../clients/desktop/src/plugins/install-choose.ts";
 import type { ExtensionPreviewResult } from "../../clients/ui/src/protocol/extensions.ts";
 import type { PluginInstallPreviewResult } from "../../clients/ui/src/protocol/bridge.ts";
 

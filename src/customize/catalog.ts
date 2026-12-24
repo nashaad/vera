@@ -37,6 +37,7 @@ export async function loadCustomizationCatalog(options: {
         id: `plugins:${record.name}`, category: "plugins",
         name: record.name, description: pluginSummaryLine(record.components),
         about: record.description ?? pluginContentsLine(record.components),
+        contents: pluginContentsLine(record.components),
         scope: "plugin", plugin: record.name, path: pluginDirectoryIn(home, record.name),
         content: "", editable: false, contextIds: [],
         status: record.enabled ? "enabled" : "disabled",

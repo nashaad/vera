@@ -3,6 +3,8 @@ import { useState, type ReactNode } from "react";
 import { ArrowRightIcon, BlocksIcon, GlobeIcon } from "../components/Icons.tsx";
 import { listingSkills, type PluginListing } from "./catalog.ts";
 import { seeMoreLabel } from "./items.ts";
+import { ItemIcon } from "./ItemIcon.tsx";
+import { itemName } from "./itemNames.ts";
 
 const FIRST_SKILLS = 5;
 
@@ -21,7 +23,7 @@ function Section({ title, count, children }: { readonly title: string; readonly 
 function Row({ name, description }: { readonly name: string; readonly description: string }) {
     return (
         <div className="plugin-detail-row">
-            <span className="catalog-tile"><BlocksIcon /></span>
+            <ItemIcon name={name} />
             <span className="plugin-detail-row-body">
                 <strong>{name}</strong>
                 <span>{description}</span>
@@ -31,7 +33,7 @@ function Row({ name, description }: { readonly name: string; readonly descriptio
 }
 
 export function PluginPrompts({ listing, onStart }: { readonly listing: PluginListing; readonly onStart: (text: string) => void }) {
-    const name = listing.name;
+    const name = itemName(listing.name);
     return (
         <div className="plugin-banner">
             {listing.prompts.map((prompt) => (
@@ -62,11 +64,11 @@ function Skills({ listing }: { readonly listing: PluginListing }) {
     return (
         <Section title="Skills" count={skills.length}>
             {shown.map((skill) => (
-                <Row key={skill.name} name={skill.name} description={skill.description} />
+                <Row key={skill.name} name={itemName(skill.name)} description={skill.description} />
             ))}
             {skills.length > FIRST_SKILLS && !expanded ? (
                 <button type="button" className="plugin-see-more" onClick={() => setExpanded(true)}>
-                    {seeMoreLabel(skills.slice(FIRST_SKILLS).map((skill) => skill.name))}
+                    {seeMoreLabel(skills.slice(FIRST_SKILLS).map((skill) => itemName(skill.name)))}
                 </button>
             ) : null}
         </Section>
@@ -77,12 +79,12 @@ export function PluginContents({ listing }: { readonly listing: PluginListing })
     return (
         <>
             <Section title="Apps" count={1}>
-                <Row name={listing.app.name} description={listing.app.description} />
+                <Row name={itemName(listing.app.name)} description={listing.app.description} />
             </Section>
 
             <Section title="MCP servers" count={listing.mcp.length}>
                 {listing.mcp.map((entry) => (
-                    <Row key={entry.name} name={entry.name} description={`${entry.transport}${entry.signIn ? " · Needs sign-in" : ""}`} />
+                    <Row key={entry.name} name={itemName(entry.name)} description={`${entry.transport}${entry.signIn ? " · Needs sign-in" : ""}`} />
                 ))}
             </Section>
 

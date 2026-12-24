@@ -7,6 +7,7 @@ import { useInstallStates } from "./installState.ts";
 import { usePluginReport } from "./report.ts";
 import { usePluginInstall } from "./usePluginInstall.ts";
 import { usePluginSignIn } from "./usePluginSignIn.ts";
+import { itemName } from "./itemNames.ts";
 
 // Everything the plugin page reads and does.
 export function usePluginDetail(bridge: DesktopBridge | undefined, listing: PluginListing, visible: boolean) {
@@ -15,11 +16,11 @@ export function usePluginDetail(bridge: DesktopBridge | undefined, listing: Plug
     const state = states.stateOf(listing.id);
     const { report, begin, changed } = usePluginReport(visible);
     const install = usePluginInstall(bridge, begin, changed);
-    const target = { server: listing.mcp[0]?.name ?? listing.id, name: listing.name, needed: listingNeedsSignIn(listing) };
+    const target = { server: listing.mcp[0]?.name ?? listing.id, name: itemName(listing.name), needed: listingNeedsSignIn(listing) };
     const signIn = usePluginSignIn(bridge, target, states.revision, begin, changed);
     const [removing, setRemoving] = useState(false);
     const record = state.phase === "installed" ? state.record : undefined;
-    const plugin = { id: listing.id, name: listing.name };
+    const plugin = { id: listing.id, name: itemName(listing.name) };
 
     function toggle(): void {
         if (bridge === undefined || record === undefined) return;

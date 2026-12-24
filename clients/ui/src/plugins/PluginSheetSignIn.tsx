@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { useInstallStates } from "./installState.ts";
+import { itemName } from "./itemNames.ts";
 import { PluginSignInPanel } from "./PluginSignInPanel.tsx";
 import type { PluginReport, ShowReport } from "./report.ts";
 import { usePluginSignIn } from "./usePluginSignIn.ts";
@@ -55,6 +56,7 @@ function ServerSignIn({ server, enabled, revision, bridge, beginReport, changed 
     readonly enabled: boolean;
     readonly revision: number;
 }) {
-    const signIn = usePluginSignIn(bridge, { server, name: server, needed: true }, revision, beginReport, changed);
-    return <PluginSignInPanel name={server} enabled={enabled} signIn={signIn} />;
+    const name = itemName(server);
+    const signIn = usePluginSignIn(bridge, { server, name, needed: true }, revision, beginReport, changed);
+    return <PluginSignInPanel name={name} enabled={enabled} signIn={signIn} />;
 }

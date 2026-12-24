@@ -760,7 +760,6 @@ export interface DesktopBridge {
     // The desktop extensions, installed and included, and the themes of the enabled ones, read again from disk.
     listDesktopExtensions(): Promise<ExtensionChangeResult>;
     // Opens the native picker for a package, unpacks it in a task process and returns what it holds; nothing is installed yet.
-    previewDesktopExtension(): Promise<ExtensionPreviewResult>;
     // Installs the package the preview named, replacing an installed extension of the same id.
     installDesktopExtension(token: string): Promise<ExtensionChangeResult>;
     // Deletes the unpacked package the preview named.

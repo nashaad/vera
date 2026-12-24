@@ -1,7 +1,11 @@
 import { OverlaySheet } from "../overlays/OverlaySheet.tsx";
 
-export function RemovePluginSheet({ name, onCancel, onConfirm }: {
+const PLUGIN_EFFECT = "Its skills, agents and tools stop loading. Vera reconnects when its running turns end.";
+
+export function RemovePluginSheet({ name, effect = PLUGIN_EFFECT, onCancel, onConfirm }: {
     readonly name: string;
+    // What stops once it is gone.
+    readonly effect?: string;
     readonly onCancel: () => void;
     readonly onConfirm: () => void;
 }) {
@@ -11,14 +15,15 @@ export function RemovePluginSheet({ name, onCancel, onConfirm }: {
             onClose={onCancel}
             name="remove-plugin"
             prompt
+            holdFocus
             foot={(
                 <>
                     <button type="button" className="session-button" onClick={onCancel}>Cancel</button>
-                    <button type="button" className="button-primary session-sheet-action" data-plugin-remove-confirm onClick={onConfirm}>Remove</button>
+                    <button type="button" className="button-primary session-sheet-action plugin-remove-confirm" data-plugin-remove-confirm onClick={onConfirm}>Remove</button>
                 </>
             )}
         >
-            <p>Its skills, agents and tools stop loading. Vera reconnects when its running turns end.</p>
+            <p>{effect}</p>
         </OverlaySheet>
     );
 }

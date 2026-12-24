@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import type { DesktopExtensionEntry, ExtensionChangeResult, ExtensionPreview, ExtensionPreviewResult } from "../protocol/extensions.ts";
-import { installExtension, previewExtension, readExtensions, removeExtension, toggleExtension } from "./desktop-extensions.ts";
+import { installExtension, readExtensions, removeExtension, toggleExtension } from "./desktop-extensions.ts";
 
 export type ExtensionList =
     | { readonly phase: "loading" }
@@ -20,7 +20,6 @@ export interface DesktopExtensionsState {
     readonly report: ExtensionReport | undefined;
     readonly busy: boolean;
     readonly refresh: () => void;
-    readonly choose: () => void;
     // Shows a preview chosen elsewhere, such as from the install picker.
     readonly show: (result: ExtensionPreviewResult) => void;
     readonly confirm: () => void;
@@ -95,14 +94,6 @@ export function useDesktopExtensions(bridge: DesktopBridge | undefined): Desktop
         }
     }
 
-    function choose(): void {
-        if (bridge === undefined) return;
-        drop();
-        setBusy(true);
-        setReport(undefined);
-        void previewExtension(bridge).then(accept);
-    }
-
     function show(result: ExtensionPreviewResult): void {
         if (bridge === undefined) return;
         drop();
@@ -115,16 +106,16 @@ export function useDesktopExtensions(bridge: DesktopBridge | undefined): Desktop
         if (bridge === undefined || chosen === undefined) return;
         pending.current = undefined;
         setPreview(undefined);
-        void change(() => installExtension(bridge, chosen.token), `Installed "${chosen.id}".`);
+        void change(() => installExtension(bridge, chosen.token), `Installed ${chosen.id}.`);
     }
 
     function toggle(id: string, enabled: boolean): void {
-        if (bridge !== undefined) void change(() => toggleExtension(bridge, id, enabled));
+        if (bridge !== undefined) void change(() => toggleExtension(bridge, id, enabled), `${id} is ${enabled ? "on" : "off"}.`);
     }
 
     function remove(id: string): void {
-        if (bridge !== undefined) void change(() => removeExtension(bridge, id), `Removed "${id}".`);
+        if (bridge !== undefined) void change(() => removeExtension(bridge, id), `${id} is removed.`);
     }
 
-    return { list, preview, report, busy, refresh, choose, show, confirm, cancel: drop, toggle, remove };
+    return { list, preview, report, busy, refresh, show, confirm, cancel: drop, toggle, remove };
 }

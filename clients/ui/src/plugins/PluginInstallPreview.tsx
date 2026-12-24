@@ -1,6 +1,7 @@
 import type { PluginInstallPreview as Preview, PluginInstallPreviewMcpServer } from "../protocol/plugin-install.ts";
 import { OverlaySheet } from "../overlays/OverlaySheet.tsx";
 import type { PluginListing } from "./catalog.ts";
+import { itemName } from "./itemNames.ts";
 
 interface PluginInstallPreviewProps {
     readonly preview: Preview;
@@ -38,7 +39,7 @@ function McpServer({ server }: { readonly server: PluginInstallPreviewMcpServer 
     const signIn = server.sign_in;
     return (
         <div className="plugin-server">
-            <span>{server.name} ({server.transport}{server.auth === "oauth" ? ", needs sign-in" : ""})</span>
+            <span>{itemName(server.name)} ({server.transport}{server.auth === "oauth" ? ", needs sign-in" : ""})</span>
             {server.url === undefined ? null : <span className="plugin-code">{server.url}</span>}
             {signIn === undefined || signIn.hosts.length === 0 ? null : <span>Signs in at {signIn.hosts.join(", ")}</span>}
             {signIn === undefined ? null : <span>Scopes: {signIn.scopes.length === 0 ? "none listed" : signIn.scopes.join(", ")}</span>}
@@ -66,7 +67,7 @@ export function PluginInstallPreview({ preview, listing, signIn, busy, onCancel,
         <OverlaySheet
             name="plugin-install"
             prompt
-            title={`Install ${listing?.name ?? preview.name}`}
+            title={`Install ${itemName(listing?.name ?? preview.name)}`}
             className="plugins-sheet"
             onClose={busy ? () => undefined : onCancel}
             foot={<>
@@ -89,10 +90,10 @@ export function PluginInstallPreview({ preview, listing, signIn, busy, onCancel,
                     <dt>Desktop extension</dt><dd>{preview.desktop_extension_id ?? "None"}</dd>
                 </dl>
                 {preview.replaces === null ? null : (
-                    <p className="plugin-note">Replaces {preview.replaces.name} from <code>{preview.replaces.source_path}</code>.</p>
+                    <p className="plugin-note">Replaces {itemName(preview.replaces.name)} from <code>{preview.replaces.source_path}</code>.</p>
                 )}
                 {preview.mcp.skipped.map((server) => (
-                    <p className="plugin-note" key={server.name}>Skipped {server.name}: {server.reason}</p>
+                    <p className="plugin-note" key={server.name}>Skipped {itemName(server.name)}: {server.reason}</p>
                 ))}
                 {preview.mcp.notes.map((note, index) => <p className="plugin-note" key={`mcp:${index}`}>{note}</p>)}
                 {preview.ignored.map((note, index) => <p className="plugin-note" key={`ignored:${index}`}>{note}</p>)}
