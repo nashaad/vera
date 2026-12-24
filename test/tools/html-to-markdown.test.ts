@@ -147,3 +147,26 @@ test("@core bounded table output stops before quadratic padding accumulates", ()
     expect(result.markdown.startsWith("| H | H | H")).toBe(true);
     expect(result.truncated).toBe(true);
 }, 20_000);
+
+test("@core a page nested past the limit keeps its first part and is not read to the end", () => {
+    const deep = "<ul><li>".repeat(20_000);
+    const started = performance.now();
+    const page = htmlToMarkdown(`<head><title>Crow's log</title></head><p>Ahoy</p>${deep}`, undefined, {
+        maxLength: 50_000,
+    });
+    expect(page.tooDeep).toBe(true);
+    expect(page.title).toBe("Crow's log");
+    expect(page.markdown).toStartWith("Ahoy");
+    expect(performance.now() - started).toBeLessThan(2_000);
+});
+
+test("text inside open tags is kept when a page is left part way through", () => {
+    const page = htmlToMarkdown(`<b>Bury the gold${"<i>".repeat(1_000)}`, undefined, { maxLength: 100 });
+    expect(page).toMatchObject({ markdown: "Bury the gold", tooDeep: true });
+});
+
+test("a long run of spaces in bold text is converted quickly", () => {
+    const started = performance.now();
+    htmlToMarkdown(`<b>a${"&nbsp;".repeat(300_000)}x</b>`, undefined, { maxLength: 50_000 });
+    expect(performance.now() - started).toBeLessThan(2_000);
+});

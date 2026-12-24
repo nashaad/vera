@@ -13,6 +13,8 @@ export interface HtmlMarkdownOptions {
 
 export interface BoundedHtmlMarkdown extends HtmlMarkdown {
     readonly truncated: boolean;
+    /** The page had more elements inside each other than this reads, so the rest was left out. */
+    readonly tooDeep: boolean;
 }
 
 interface ListState {
@@ -53,6 +55,11 @@ interface CellInline {
 
 type Inline = LinkInline | StrongInline | EmInline | CodeInline | CellInline;
 
+// Closing a tag searches every open one, so an unlimited depth lets a small page
+// hold the host's one thread for minutes.
+const MAX_OPEN_ELEMENTS = 256;
+const DEPTH_LIMIT_REACHED = Symbol("depth-limit-reached");
+
 const SKIPPED = new Set([
     "head",
     "script",
@@ -74,6 +81,8 @@ export function htmlToMarkdown(html: string, baseUrl?: string, options?: HtmlMar
     const urls: string[] = [];
     let rawStarted = false;
     let rawTail = "";
+    let tooDeep = false;
+    let openElements = 0;
     let title = "";
     let out = "";
     let skipDepth = 0;
@@ -88,6 +97,8 @@ export function htmlToMarkdown(html: string, baseUrl?: string, options?: HtmlMar
 
     const parser = new Parser({
         onopentag(name, attribs) {
+            openElements += 1;
+            if (openElements > MAX_OPEN_ELEMENTS) throw DEPTH_LIMIT_REACHED;
             if (name === "title") titleDepth += 1;
             if (skipDepth > 0 || SKIPPED.has(name)) {
                 skipDepth += 1;
@@ -112,6 +123,7 @@ export function htmlToMarkdown(html: string, baseUrl?: string, options?: HtmlMar
             emitText(collapseSpace(text));
         },
         onclosetag(name) {
+            openElements -= 1;
             if (name === "title" && titleDepth > 0) titleDepth -= 1;
             if (skipDepth > 0) {
                 skipDepth -= 1;
@@ -122,16 +134,31 @@ export function htmlToMarkdown(html: string, baseUrl?: string, options?: HtmlMar
         },
     }, { decodeEntities: true });
     try {
-        parser.end(html);
+        tooDeep = !parseToDepthLimit(parser, html);
+        if (tooDeep) closeOpenElements();
     } catch (error) {
         if (error !== MARKDOWN_LIMIT_REACHED) throw error;
     }
 
     if (bounded !== undefined) {
         const result = bounded.result();
-        return { title: result.truncated ? extractTitle(html) : collapseSpace(title).trim(), ...result };
+        return { title: result.truncated ? extractTitle(html) : collapseSpace(title).trim(), ...result, tooDeep };
     }
     return { title: collapseSpace(title).trim(), markdown: normalizeMarkdown(out) };
+
+    /** Keeps the text read so far when the page is left part way through. */
+    function closeOpenElements(): void {
+        if (preDepth > 0) {
+            preDepth = 1;
+            closePre();
+        }
+        while (inlines.length > 0) {
+            const kind = inlines[inlines.length - 1]!.kind;
+            if (kind === "cell") closeCell();
+            else emitText(popInline(kind)!.text);
+        }
+        while (tables.length > 0) closeTable();
+    }
 
     function escapeMarkers(value: string): string {
         return bounded === undefined ? value : value.replace(/\0/g, "\0e\0");
@@ -481,15 +508,34 @@ export function htmlToMarkdown(html: string, baseUrl?: string, options?: HtmlMar
     }
 }
 
+/** Whether the whole page was read, and not only the part before it got too deep. */
+function parseToDepthLimit(parser: Parser, html: string): boolean {
+    try {
+        parser.end(html);
+        return true;
+    } catch (error) {
+        if (error === DEPTH_LIMIT_REACHED) return false;
+        throw error;
+    }
+}
+
 function extractTitle(html: string): string {
     let title = "";
-    let depth = 0;
+    let titleDepth = 0;
+    let openElements = 0;
     const parser = new Parser({
-        onopentag(name) { if (name === "title") depth++; },
-        ontext(value) { if (depth > 0) title += value; },
-        onclosetag(name) { if (name === "title" && depth > 0) depth--; },
+        onopentag(name) {
+            openElements++;
+            if (openElements > MAX_OPEN_ELEMENTS) throw DEPTH_LIMIT_REACHED;
+            if (name === "title") titleDepth++;
+        },
+        ontext(value) { if (titleDepth > 0) title += value; },
+        onclosetag(name) {
+            openElements--;
+            if (name === "title" && titleDepth > 0) titleDepth--;
+        },
     }, { decodeEntities: true });
-    parser.end(html);
+    parseToDepthLimit(parser, html);
     return collapseSpace(title).trim();
 }
 
@@ -500,9 +546,16 @@ function collapseSpace(value: string): string {
 function wrapMarks(text: string, marks: string): string {
     const inner = text.trim();
     if (inner.length === 0) return text;
-    const leading = text.match(/^\s*/)?.[0] ?? "";
-    const trailing = text.match(/\s*$/)?.[0] ?? "";
+    const { leading, trailing } = outerSpace(text);
     return `${leading}${marks}${inner}${marks}${trailing}`;
+}
+
+// Slices, because /\s*$/ retries from every space in a long run.
+function outerSpace(text: string): { readonly leading: string; readonly trailing: string } {
+    return {
+        leading: text.slice(0, text.length - text.trimStart().length),
+        trailing: text.slice(text.trimEnd().length),
+    };
 }
 
 function wrapInlineCode(text: string): string {
@@ -510,8 +563,7 @@ function wrapInlineCode(text: string): string {
     if (inner.length === 0) return text;
     const ticks = inner.includes("`") ? "``" : "`";
     const pad = inner.startsWith("`") || inner.endsWith("`") ? " " : "";
-    const leading = text.match(/^\s*/)?.[0] ?? "";
-    const trailing = text.match(/\s*$/)?.[0] ?? "";
+    const { leading, trailing } = outerSpace(text);
     return `${leading}${ticks}${pad}${inner}${pad}${ticks}${trailing}`;
 }
 

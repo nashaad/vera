@@ -498,11 +498,11 @@ function formatReadablePage(
     contentType: string,
 ): string {
     const extracted = isHtmlContentType(contentType)
-        ? htmlToMarkdown(body, url)
+        ? htmlToMarkdown(body, url, { maxLength: MAX_OUTPUT_CHARACTERS })
         : undefined;
     const title = extracted?.title ?? "";
     const readable = extracted?.markdown ?? body.trim();
-    const truncated = readable.length > MAX_OUTPUT_CHARACTERS;
+    const truncated = extracted?.truncated ?? readable.length > MAX_OUTPUT_CHARACTERS;
     const output = truncated
         ? redactCutEnd(readable.slice(0, MAX_OUTPUT_CHARACTERS))
         : readable;
@@ -516,6 +516,9 @@ function formatReadablePage(
                 "",
                 `(truncated at ${MAX_OUTPUT_CHARACTERS} characters)`,
             ]
+            : []),
+        ...(extracted?.tooDeep === true
+            ? ["", "(the page nests elements too deeply, so the rest was left out)"]
             : []),
     ].join("\n").trimEnd();
 }
