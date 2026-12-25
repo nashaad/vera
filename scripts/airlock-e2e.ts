@@ -116,6 +116,12 @@ check("list runs in the VM", r.output.includes(`${WS}/made-in-vm/new.txt`) && !r
 r = await call("bash", { command: `curl -sS -m 10 --noproxy '*' https://${ALLOW_HOST} -o /dev/null 2>&1; echo rc=$?`, yield_after: 60 });
 check("direct egress is blocked", !/rc=0/.test(r.output), r.output);
 
+r = await call("bash", { command: "timeout 5 getent hosts example.com; echo rc=$?", yield_after: 60 });
+check("name lookups fail at once", /rc=2$/.test(r.output.trim()), r.output);
+
+r = await call("bash", { command: "python3 -c \"import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b'x', ('192.0.2.1', 53))\" 2>&1 | tail -1" });
+check("a UDP packet out of the VM is refused", /not permitted/.test(r.output), r.output);
+
 r = await call("bash", { command: `curl -sS -m 20 https://${DENY_HOST} -o /dev/null 2>&1; echo rc=$?`, yield_after: 60 });
 check("unlisted host refused by the proxy", !/rc=0/.test(r.output), r.output);
 

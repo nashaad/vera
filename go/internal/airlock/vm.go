@@ -34,7 +34,14 @@ type VM struct {
 	lends  []Lend
 	timer  *time.Timer
 	closed bool
+	ready  bool // running and checked, so commands may use it
+
+	failed     chan struct{}
+	failedOnce sync.Once
 }
+
+// stopTimeout bounds stopping a VM that failed its checks.
+const stopTimeout = time.Minute
 
 // StartOptions are host-side details that are not part of the VM's config.
 type StartOptions struct {
@@ -49,10 +56,15 @@ type StartOptions struct {
 
 // Start boots the VM if it is not running, or restarts it if its config
 // changed, starts the egress proxy, and waits until commands run as the
-// tool user.
+// tool user and nothing in the VM can open a connection out of it. When another
+// process already serves the VM it waits for that one's check and returns
+// ErrAlreadyServing.
 func Start(ctx context.Context, cfg Config, opts StartOptions) (*VM, error) {
 	if err := cfg.Normalize(); err != nil {
 		return nil, err
+	}
+	if cfg.VMType == "wsl2" {
+		return nil, errWSL
 	}
 	if opts.GuestBin == "" {
 		return nil, errors.New("airlock: StartOptions.GuestBin is required")
@@ -73,7 +85,7 @@ func Start(ctx context.Context, cfg Config, opts StartOptions) (*VM, error) {
 	if log == nil {
 		log = io.Discard
 	}
-	vm := &VM{cfg: cfg, guestBin: guestBin, Log: log}
+	vm := &VM{cfg: cfg, guestBin: guestBin, Log: log, failed: make(chan struct{})}
 	if vm.proxy, err = NewProxy(cfg.AllowedHosts, cfg.AllowPrivate, cfg.UpstreamProxy); err != nil {
 		return nil, err
 	}
@@ -84,9 +96,14 @@ func Start(ctx context.Context, cfg Config, opts StartOptions) (*VM, error) {
 	vm.lends = dropExpired(vm.lends, time.Now())
 
 	if err := vm.startProxy(); err != nil {
+		if errors.Is(err, ErrAlreadyServing) {
+			if sharedErr := waitShared(ctx, &cfg); sharedErr != nil {
+				return nil, sharedErr
+			}
+		}
 		return nil, err
 	}
-	if err := vm.converge(ctx); err != nil {
+	if err := vm.convergeAndCheck(ctx); err != nil {
 		vm.stopProxy()
 		return nil, err
 	}
@@ -159,9 +176,10 @@ func (vm *VM) Lend(ctx context.Context, path string, opts LendOptions) (Lend, er
 	}
 	vm.mu.Lock()
 	defer vm.mu.Unlock()
+	before := append([]Lend(nil), vm.lends...)
 	vm.lends = append(vm.lends, lend)
 	if err := vm.applyLocked(ctx); err != nil {
-		vm.lends = vm.lends[:len(vm.lends)-1]
+		vm.lends = before
 		_ = saveLends(vm.cfg.lendRecord(), vm.lends)
 		return Lend{}, err
 	}
@@ -208,14 +226,23 @@ func (vm *VM) Sweep(ctx context.Context) error {
 	return vm.applyLocked(ctx)
 }
 
-// SetAllowedHosts replaces the egress allowlist without a restart.
+// SetAllowedHosts replaces the egress allowlist without a restart. If the new
+// list is bad, nothing is allowed until a good one arrives.
 func (vm *VM) SetAllowedHosts(hosts []string) error {
-	if err := vm.proxy.SetAllowed(hosts); err != nil {
-		return err
+	// Before the lock, which a restart can hold for minutes.
+	err := vm.proxy.SetAllowed(hosts)
+	if err != nil {
+		hosts = nil
 	}
+	vm.mu.Lock()
+	defer vm.mu.Unlock()
 	vm.cfg.AllowedHosts = append([]string(nil), hosts...)
-	return nil
+	return errors.Join(err, vm.announce())
 }
+
+// Failed is closed when a change left the VM unusable, for example because its
+// outbound block could not be confirmed. The VM has been told to stop by then.
+func (vm *VM) Failed() <-chan struct{} { return vm.failed }
 
 // Close stops the egress proxy and timers. The VM stays warm for the next
 // Start; with the proxy gone it has no way out at all.
@@ -243,8 +270,34 @@ func (vm *VM) applyLocked(ctx context.Context) error {
 	if err := saveLends(vm.cfg.lendRecord(), vm.lends); err != nil {
 		return err
 	}
-	err := vm.converge(ctx)
+	err := vm.convergeAndCheck(ctx)
+	if err != nil {
+		vm.failedOnce.Do(func() { close(vm.failed) })
+	}
 	vm.scheduleSweep()
+	return err
+}
+
+// convergeAndCheck applies the config and lets other processes use the VM only
+// once it is checked. A VM that fails is stopped, so nothing can run in it.
+func (vm *VM) convergeAndCheck(ctx context.Context) error {
+	vm.ready = false
+	if err := vm.announce(); err != nil {
+		return err
+	}
+	err := vm.converge(ctx)
+	if err == nil {
+		err = vm.waitReady(ctx)
+	}
+	if err == nil {
+		vm.ready = true
+		return vm.announce()
+	}
+	stopCtx, cancel := context.WithTimeout(context.Background(), stopTimeout)
+	defer cancel()
+	if stopErr := vm.limactl(stopCtx, "stop", "--force", vm.cfg.Name); stopErr != nil {
+		fmt.Fprintf(vm.Log, "airlock: stopping a VM that failed its checks: %v\n", stopErr)
+	}
 	return err
 }
 
@@ -322,19 +375,18 @@ func (vm *VM) converge(ctx context.Context) error {
 			return err
 		}
 	case status == "Running":
-		return vm.waitReady(ctx)
+		return nil
 	}
 	if err := os.WriteFile(applied, []byte(yamlID+"\n"+set), 0o600); err != nil {
 		return err
 	}
 	timeout := fmt.Sprintf("--timeout=%s", vm.cfg.StartTimeout)
-	if err := vm.limactl(ctx, "start", "--tty=false", timeout, vm.cfg.Name); err != nil {
-		return err
-	}
-	return vm.waitReady(ctx)
+	return vm.limactl(ctx, "start", "--tty=false", timeout, vm.cfg.Name)
 }
 
-// waitReady checks that commands run, as the tool user and not as root.
+// waitReady checks that commands run, as the tool user and not as root, and
+// that neither user can send traffic out of the VM. Lima reports a VM as
+// started even when its setup script failed, so the block is tested here.
 func (vm *VM) waitReady(ctx context.Context) error {
 	var out bytes.Buffer
 	status, err := vm.Exec(ctx, ExecOptions{Argv: []string{"id", "-un"}, Stdout: &out, Stderr: vm.Log, Timeout: time.Minute})
@@ -343,6 +395,26 @@ func (vm *VM) waitReady(ctx context.Context) error {
 	}
 	if who := strings.TrimSpace(out.String()); status.ExitCode != 0 || who != ToolUser {
 		return fmt.Errorf("airlock: commands run as %q (exit %d), not the tool user", who, status.ExitCode)
+	}
+	for _, asRoot := range []bool{false, true} {
+		if err := vm.checkEgressBlocked(ctx, asRoot); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (vm *VM) checkEgressBlocked(ctx context.Context, asRoot bool) error {
+	var out bytes.Buffer
+	status, err := vm.Exec(ctx, ExecOptions{
+		Argv: []string{shimPath(), "probe"}, Cwd: "/", Stdout: &out, Stderr: &out, Timeout: time.Minute, asRoot: asRoot,
+	})
+	if err != nil {
+		return err
+	}
+	if status.ExitCode != 0 {
+		return fmt.Errorf("airlock: the VM's block on outbound traffic is not working (exit %d): %s",
+			status.ExitCode, strings.TrimSpace(out.String()))
 	}
 	return nil
 }
@@ -416,15 +488,15 @@ func limaEnv(limaHome string) []string {
 }
 
 // ErrAlreadyServing means another process already runs this instance's
-// egress proxy. The VM is usable; only that process can lend.
+// egress proxy and has checked the VM. Only that process can lend.
 var ErrAlreadyServing = errors.New("airlock: another process is already serving this VM")
 
 func (vm *VM) startProxy() error {
 	socket := vm.cfg.ProxySocket()
-	if conn, err := net.DialTimeout("unix", socket, time.Second); err == nil {
-		conn.Close()
+	if socketAnswers(socket) {
 		return ErrAlreadyServing
 	}
+	_ = os.Remove(vm.cfg.servingFile()) // left by a process that was killed
 	_ = os.Remove(socket)
 	l, err := net.Listen("unix", socket)
 	if err != nil {
@@ -436,9 +508,19 @@ func (vm *VM) startProxy() error {
 	return nil
 }
 
+func socketAnswers(socket string) bool {
+	conn, err := net.DialTimeout("unix", socket, time.Second)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
 func (vm *VM) stopProxy() {
 	if vm.listener != nil {
 		_ = vm.listener.Close()
+		_ = os.Remove(vm.cfg.servingFile())
 		_ = os.Remove(vm.cfg.ProxySocket())
 		vm.listener = nil
 	}
@@ -465,6 +547,10 @@ func saveLends(path string, lends []Lend) error {
 	if err != nil {
 		return err
 	}
+	return writeFileAtomic(path, data)
+}
+
+func writeFileAtomic(path string, data []byte) error {
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err

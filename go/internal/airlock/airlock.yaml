@@ -44,7 +44,60 @@ provision:
       mkdir -p /var/lib/airlock && touch /var/lib/airlock/provisioned
     fi
 
-    # 1. The tool user: unprivileged, no sudo, and the host user's uid.
+    # 1. Egress: nothing in the VM opens a connection out of it, whatever user
+    #    it runs as. The host opens the SSH connection that carries the proxy
+    #    socket, so replies are enough. Name lookups happen on the host too.
+    #    From the second boot on, the unit loads the rules before the network,
+    #    cron or any other service starts. IPv6 comes first, so IPv4 rules,
+    #    which every VM can test, mean that both loaded.
+    cat >/usr/local/sbin/airlock-firewall <<'FIREWALL'
+    #!/bin/sh
+    set -eu
+    ip6tables-restore -w <<'RULES'
+    *filter
+    :INPUT ACCEPT [0:0]
+    :FORWARD DROP [0:0]
+    :OUTPUT DROP [0:0]
+    -A OUTPUT -o lo -j ACCEPT
+    -A OUTPUT -m conntrack --ctstate ESTABLISHED -j ACCEPT
+    -A OUTPUT -j REJECT
+    COMMIT
+    RULES
+    iptables-restore -w <<'RULES'
+    *filter
+    :INPUT ACCEPT [0:0]
+    :FORWARD DROP [0:0]
+    :OUTPUT DROP [0:0]
+    -A OUTPUT -o lo -j ACCEPT
+    -A OUTPUT -m conntrack --ctstate ESTABLISHED -j ACCEPT
+    -A OUTPUT -p udp --sport 68 --dport 67 -m owner --uid-owner systemd-network -j ACCEPT
+    -A OUTPUT -j REJECT
+    COMMIT
+    RULES
+    FIREWALL
+    chmod 755 /usr/local/sbin/airlock-firewall
+    cat >/etc/systemd/system/airlock-firewall.service <<'UNIT'
+    [Unit]
+    Description=Airlock block on outbound traffic
+    DefaultDependencies=no
+    Wants=network-pre.target
+    Before=network-pre.target sysinit.target
+    [Service]
+    Type=oneshot
+    RemainAfterExit=yes
+    ExecStart=/usr/local/sbin/airlock-firewall
+    [Install]
+    WantedBy=sysinit.target
+    UNIT
+    systemctl daemon-reload
+    systemctl enable airlock-firewall >/dev/null 2>&1
+    systemctl restart airlock-firewall
+    # Without a resolver, a lookup in the VM fails at once and does not hang.
+    systemctl disable --now systemd-resolved >/dev/null 2>&1
+    # sudo looks up the VM's own name.
+    grep -qwF "$(hostname)" /etc/hosts || echo "127.0.1.1 $(hostname)" >>/etc/hosts
+
+    # 2. The tool user: unprivileged, no sudo, and the host user's uid.
     OWNER="$(getent passwd "$PARAM_TOOL_UID" | cut -d: -f1 || true)"
     if [ -n "$OWNER" ] && [ "$OWNER" != "$TOOL" ]; then
       echo "airlock: uid $PARAM_TOOL_UID belongs to $OWNER; the tool user needs it" >&2
@@ -58,8 +111,10 @@ provision:
     for g in sudo wheel admin adm docker lxd; do gpasswd -d "$TOOL" "$g" >/dev/null 2>&1 || true; done
     rm -f /etc/sudoers.d/*"$TOOL"* 2>/dev/null || true
     passwd -l "$TOOL" >/dev/null 2>&1 || true
+    # A cron job of the tool user would run at boot before step 3.
+    echo root >/etc/cron.allow
 
-    # 2. The .git of the workspace and of each lent folder is read-only for the
+    # 3. The .git of the workspace and of each lent folder is read-only for the
     #    tool user. git on the host runs programs that .git names, and several
     #    files in it can name one, so protecting only hooks and config is not
     #    enough. Commits are made on the host.
@@ -67,15 +122,6 @@ provision:
       if [ -e "$p" ] && ! mountpoint -q "$p"; then
         mount --bind "$p" "$p" && mount -o remount,bind,ro "$p"
       fi
-    done
-
-    # 3. Egress: the tool user reaches loopback only, where the relay to the
-    #    host proxy listens.
-    for ipt in iptables ip6tables; do
-      $ipt -w -N AIRLOCK 2>/dev/null || $ipt -w -F AIRLOCK
-      $ipt -w -C OUTPUT -j AIRLOCK 2>/dev/null || $ipt -w -I OUTPUT 1 -j AIRLOCK
-      $ipt -w -A AIRLOCK -o lo -m owner --uid-owner "$TOOL" -j ACCEPT
-      $ipt -w -A AIRLOCK -m owner --uid-owner "$TOOL" -j REJECT
     done
 
     # 4. The relay passes bytes to the host proxy and powers the VM off if
