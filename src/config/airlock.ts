@@ -37,12 +37,20 @@ export const AIRLOCK_BLOCKED = "Airlock is still in development, so Vera did not
 const AIRLOCK_KEYS = new Set([
     "enabled", "allowed_hosts", "pass_env", "cpus", "memory", "upstream_proxy", "ca_cert_files",
 ]);
-const HOST_RULE = /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{1,5})?$/;
+const HOST_RULE = /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(?::([0-9]{1,5}))?$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const RESERVED_ENV = new Set([
     "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "NO_PROXY", "no_proxy",
     "ALL_PROXY", "all_proxy", "HOME", "USER", "PATH", "LD_PRELOAD", "LD_LIBRARY_PATH",
 ]);
+
+/** Accepts what parseAllowRule in go/internal/airlock/proxy.go accepts. */
+function isHostRule(entry: string): boolean {
+    const match = HOST_RULE.exec(entry.toLowerCase());
+    if (match === null) return false;
+    const port = match[3];
+    return port === undefined || (Number(port) >= 1 && Number(port) <= 65535);
+}
 
 export function parseAirlockConfig(value: unknown): AirlockConfig | undefined | null {
     if (value === undefined) return null;
@@ -57,7 +65,7 @@ export function parseAirlockConfig(value: unknown): AirlockConfig | undefined | 
         return configProblem("airlock.enabled", expectedValue("true or false", enabled));
     }
     const hosts = stringList(value.allowed_hosts, "airlock.allowed_hosts", (entry) =>
-        HOST_RULE.test(entry.toLowerCase()), "a host like example.com or *.example.com, optionally with :port");
+        isHostRule(entry), "a host like example.com or *.example.com, optionally with :port");
     if (hosts === undefined) return undefined;
     const passEnv = stringList(value.pass_env, "airlock.pass_env", (entry) =>
         ENV_NAME.test(entry) && !RESERVED_ENV.has(entry), "an environment variable name the VM does not set itself");
