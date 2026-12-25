@@ -21,6 +21,8 @@ type ExecOptions struct {
 	Stdin   io.Reader
 	Stdout  io.Writer
 	Stderr  io.Writer
+	// asRoot runs Vera's own checks as root. Tools never set it.
+	asRoot bool
 }
 
 // ExitStatus is how a command ended. A command killed by a signal exits
@@ -57,7 +59,11 @@ func Exec(ctx context.Context, cfg *Config, opts ExecOptions) (ExitStatus, error
 		return ExitStatus{}, err
 	}
 	id := newID()
-	cmd := exec.Command(cfg.Limactl, shellArgs(cfg, append([]string{shimPath(), "shim", "--id", id, "--"}, argv...))...)
+	user := ToolUser
+	if opts.asRoot {
+		user = "root"
+	}
+	cmd := exec.Command(cfg.Limactl, shellArgs(cfg, user, append([]string{shimPath(), "shim", "--id", id, "--"}, argv...))...)
 	cmd.Env = limaEnv(cfg.limaHome())
 	cmd.Stdout, cmd.Stderr = opts.Stdout, opts.Stderr
 	stdin, err := cmd.StdinPipe()
@@ -98,11 +104,11 @@ func Exec(ctx context.Context, cfg *Config, opts ExecOptions) (ExitStatus, error
 	return ExitStatus{ExitCode: code, TimedOut: timedOut}, nil
 }
 
-// shellArgs runs argv as the tool user. Lima's own user has passwordless
-// sudo; the tool user has none.
-func shellArgs(cfg *Config, argv []string) []string {
+// shellArgs runs argv as the given guest user. Lima's own user has
+// passwordless sudo; the tool user has none.
+func shellArgs(cfg *Config, user string, argv []string) []string {
 	return append([]string{"--log-level=error", "shell", "--workdir=/", "--shell=/bin/sh", cfg.Name,
-		"sudo", "-n", "-u", ToolUser, "--"}, argv...)
+		"sudo", "-n", "-u", user, "--"}, argv...)
 }
 
 func shimPath() string { return GuestBinDir + "/" + GuestBinaryName(goArchFor(guestArch())) }
@@ -112,7 +118,7 @@ func shimPath() string { return GuestBinDir + "/" + GuestBinaryName(goArchFor(gu
 func killRemote(cfg *Config, id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, cfg.Limactl, shellArgs(cfg, []string{"pkill", "-TERM", "-f", "[s]him --id " + id + " "})...)
+	cmd := exec.CommandContext(ctx, cfg.Limactl, shellArgs(cfg, ToolUser, []string{"pkill", "-TERM", "-f", "[s]him --id " + id + " "})...)
 	cmd.Env = limaEnv(cfg.limaHome())
 	_ = cmd.Run()
 }

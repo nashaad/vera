@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { airlockInstallPath, airlockStateDirectory, airlockToolContext, vmProblem } from "../../src/airlock/manager.ts";
 import { AirlockPathMap } from "../../src/airlock/paths.ts";
 import { routeAirlockTool, type AirlockToolContext } from "../../src/airlock/tools.ts";
 import { searchToolOptionsOf, type VeraConfig } from "../../src/config.ts";
@@ -55,8 +60,48 @@ describe("Airlock config", () => {
         expect(parseAirlockConfig({ mounts: [] })).toBeUndefined();
     });
 
+    test("refuses a port that does not exist", () => {
+        for (const port of ["0", "65536", "99999"]) {
+            expect(parseAirlockConfig({ allowed_hosts: [`example.com:${port}`] })).toBeUndefined();
+        }
+        expect(parseAirlockConfig({ allowed_hosts: ["example.com:65535"] })).toMatchObject({ allowed_hosts: ["example.com:65535"] });
+    });
+
     test("absent means not configured", () => {
         expect(parseAirlockConfig(undefined)).toBeNull();
+    });
+});
+
+describe("Airlock VM shared by two Vera processes", () => {
+    const config = parseAirlockConfig({ enabled: true, allowed_hosts: ["example.com"] })!;
+    const servingPath = join(mkdtempSync(join(tmpdir(), "airlock-serving-")), "vm.serving.json");
+    const problemWith = (serving: unknown): string | undefined => {
+        writeFileSync(servingPath, JSON.stringify(serving));
+        return vmProblem(servingPath, config);
+    };
+
+    test("is used only when it is ready and has the same allowed hosts", () => {
+        expect(vmProblem(servingPath, config)).toContain("not ready yet");
+        expect(problemWith({ ready: false, allowed_hosts: ["example.com"] })).toContain("restarting");
+        expect(problemWith({ ready: true, allowed_hosts: ["example.com", "other.com"] })).toContain("different allowed hosts");
+        expect(problemWith({ ready: true, allowed_hosts: ["example.com"] })).toBeUndefined();
+    });
+});
+
+describe("Airlock start", () => {
+    test("every call that arrives during a start waits for its check", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "airlock-start-"));
+        const binary = join(folder, "vera-airlock");
+        writeFileSync(binary, "#!/bin/sh\nsleep 0.3\necho '{\"event\":\"failed\",\"error\":\"outbound traffic is not blocked\"}'\n", { mode: 0o700 });
+        mkdirSync(airlockStateDirectory(), { recursive: true });
+        writeFileSync(airlockInstallPath(), JSON.stringify({ binary, guest_bin: folder, limactl: "limactl", version: "0" }));
+        const airlock = airlockToolContext(folder, parseAirlockConfig({ enabled: true })!);
+        const calls = await Promise.allSettled([airlock.ready(), Bun.sleep(50).then(() => airlock.ready())]);
+        for (const call of calls) {
+            expect(call.status).toBe("rejected");
+            expect(String((call as PromiseRejectedResult).reason)).toContain("outbound traffic is not blocked");
+        }
+        rmSync(airlockInstallPath());
     });
 });
 

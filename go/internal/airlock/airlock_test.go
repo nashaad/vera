@@ -291,7 +291,7 @@ func TestAirlockYAMLKeepsTheHostOut(t *testing.T) {
 		"loadDotSSHPubKeys: false, forwardAgent: false",
 		"{guestIP: 127.0.0.1, guestPortRange: [1, 65535], proto: any, ignore: true}",
 		"{guestIP: 0.0.0.0, guestIPMustBeZero: false, guestPortRange: [1, 65535], proto: any, ignore: true}",
-		"--uid-owner \"$TOOL\" -j REJECT",
+		":OUTPUT DROP",
 		"gpasswd -d",
 	} {
 		if !strings.Contains(y, want) {

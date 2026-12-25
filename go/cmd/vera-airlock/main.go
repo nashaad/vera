@@ -181,6 +181,8 @@ func serve(args []string) int {
 			}
 			ownerGone = true
 			lines = nil
+		case <-vm.Failed():
+			return stop("the VM failed its checks")
 		case <-tick.C:
 		case line, ok := <-lines:
 			if !ok {
