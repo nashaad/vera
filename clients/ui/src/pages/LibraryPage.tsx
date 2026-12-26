@@ -12,7 +12,7 @@ import type { PageServerLink } from "../pagepane/links.ts";
 import type { DesktopBridge, LibraryItem, LibraryItemsAnswer, ServedPage } from "../protocol/bridge.ts";
 import { LibraryCard } from "./LibraryCard.tsx";
 import { LibraryTabs } from "./LibraryTabs.tsx";
-import { Page } from "./Page.tsx";
+import { PageTitleRow, TitledPage } from "./TitledPage.tsx";
 
 // What the open sub-tab holds; dropped when the sub-tab changes or the Library hides.
 interface Loaded {
@@ -158,7 +158,8 @@ export function LibraryPage() {
     const retryLoad = () => setRetry((count) => count + 1);
 
     return (
-        <Page title="Library" className="library-page">
+        <TitledPage className="library-page">
+            <PageTitleRow title="Library" />
             {pages.length === 0 ? <p data-library-empty>No pages are in the Library yet.</p> : null}
             {pages.length === 0 ? null : <LibraryTabs pages={pages} activeTab={activeTab} showStarred={showStarred} onChoose={chooseTab} />}
             {tilePages.length === 0 ? null : (
@@ -242,7 +243,7 @@ export function LibraryPage() {
                     <p>{`"${confirming.title}" will be deleted. This can't be undone.`}</p>
                 </OverlaySheet>
             )}
-        </Page>
+        </TitledPage>
     );
 }
 

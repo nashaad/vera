@@ -45,6 +45,7 @@ import { signInPlugin } from "../plugins/usePluginSignIn.ts";
 import type { DesktopBridge } from "../protocol/bridge.ts";
 import { folderName } from "../protocol/sessionGroups.ts";
 import { useViewEnvironment } from "../views/env.tsx";
+import { TitledPage } from "./TitledPage.tsx";
 import { EmptyState } from "./Page.tsx";
 import { useRouter } from "./router.tsx";
 
@@ -90,13 +91,7 @@ function WebPluginsPage() {
 }
 
 function PageColumn({ children }: { readonly children: ReactNode }) {
-    return (
-        <div className="page-scroll">
-            <div className="page plugins-frame">
-                <div className="page-inner plugins-page">{children}</div>
-            </div>
-        </div>
-    );
+    return <TitledPage frameClassName="plugins-frame" className="plugins-page">{children}</TitledPage>;
 }
 
 function DesktopPluginsPage({ bridge, visible }: { readonly bridge: DesktopBridge; readonly visible: boolean }) {

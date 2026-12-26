@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 
-import { BellIcon, BranchIcon, ChevronRightIcon } from "../components/Icons.tsx";
+import { BranchIcon, ChevronRightIcon } from "../components/Icons.tsx";
 import type { WorkRowFacts } from "../protocol/client.ts";
 import { MESSAGE_SESSIONS_MAX_IDS } from "../protocol/message-sessions.ts";
 import { rowFolderName, rowFolderPath } from "../protocol/sessionGroups.ts";
@@ -15,7 +15,8 @@ import { useSessionTags } from "../state/useSessionTags.ts";
 import { setWorkGrouping, useWorkGrouping } from "../state/useSidebarGrouping.ts";
 import { useWorkDetails } from "../state/useWorkDetails.ts";
 import { useViewEnvironment } from "../views/env.tsx";
-import { EmptyState, Page } from "./Page.tsx";
+import { EmptyState } from "./Page.tsx";
+import { PageTitleRow, TitledPage } from "./TitledPage.tsx";
 import { MessageAllAction, MessageAllControl } from "./MessageAllControl.tsx";
 import { CutShortGroup } from "./CutShortGroup.tsx";
 import { useRouter } from "./router.tsx";
@@ -121,19 +122,18 @@ export function WorkPage() {
     const buckets = workBuckets(connection.sessionRows ?? [], finished, now, grouping);
     const details = useWorkDetails(buckets.flatMap((bucket) => bucket.rows.map((row) => row.id)), connection.phase === "attached", getWorkRows);
     return (
-        <Page
-            title="Work"
-            lede="Every session that needs you, is running, or just finished."
-            Icon={BellIcon}
-            actions={<MessageAllAction
-                count={messageAllCount}
-                open={messageAllOpen}
-                busy={messageAllBusy}
-                unavailableReason={messageAllReason}
-                reasonId={messageAllReasonId}
-                onToggle={() => { if (!messageAllSending.current) setMessageAllOpen(!messageAllOpen); }}
-            />}
-        >
+        <TitledPage>
+            <PageTitleRow title="Work">
+                <MessageAllAction
+                    count={messageAllCount}
+                    open={messageAllOpen}
+                    busy={messageAllBusy}
+                    unavailableReason={messageAllReason}
+                    reasonId={messageAllReasonId}
+                    onToggle={() => { if (!messageAllSending.current) setMessageAllOpen(!messageAllOpen); }}
+                />
+            </PageTitleRow>
+            <p className="page-lede">Every session that needs you, is running, or just finished.</p>
             <MessageAllControl
                 count={messageAllCount}
                 listAgents={listAgents}
@@ -185,6 +185,6 @@ export function WorkPage() {
                     </ul>
                 </section>;
             })}
-        </Page>
+        </TitledPage>
     );
 }

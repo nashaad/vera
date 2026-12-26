@@ -9,6 +9,32 @@
 }
 .arc-frame[data-tier="narrow"], .arc-frame[data-tier="tiny"] { --arc-frame-inline: calc(var(--vera-space) * 3); }
 
+.arc-frame-content {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+/* Arc's full-page heading uses the column the other sidebar pages use. */
+.arc-frame-title {
+    flex: none;
+    overflow: hidden;
+    scrollbar-gutter: stable;
+    padding: calc(var(--vera-space) * 14) calc(var(--vera-space) * 8) 0;
+}
+
+/* Full page keeps tabs and screens in the heading's 192-space column, inside 8-space padding and the 2.5-space scrollbar gutter. */
+.arc-frame[data-full-page] .arc-frame-content {
+    --arc-frame-inline: 0;
+    padding-inline: max(calc(var(--vera-space) * 8), calc((100% - var(--vera-space) * 210.5) / 2 + var(--vera-space) * 8));
+}
+.arc-frame[data-full-page] .arc-frame-row {
+    margin-top: 0;
+    padding-inline: 0 calc(var(--vera-space) * 2.5);
+}
+.arc-frame[data-full-page] .arc-page-scroll { scrollbar-gutter: stable; }
+
 .arc-frame-row {
     display: flex;
     flex: none;

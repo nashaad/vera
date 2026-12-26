@@ -155,6 +155,39 @@
     min-width: 0;
 }
 
+/* The heading of Work, Library, Plugins and Arc, and the column that places it. */
+
+.page.page-titled {
+    padding: calc(var(--vera-space) * 14) calc(var(--vera-space) * 8) calc(var(--vera-space) * 18);
+}
+
+.page-titled > .page-inner {
+    max-width: calc(var(--vera-space) * 192);
+}
+
+.page-scroll:has(> .page-titled) {
+    scrollbar-gutter: stable;
+}
+
+.page-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--vera-space) * 3);
+    align-items: center;
+    margin-bottom: calc(var(--vera-space) * 5.5);
+}
+
+.page-title-row:has(+ .page-lede) {
+    margin-bottom: calc(var(--vera-space) * 1.5);
+}
+
+.page-title-row .page-title {
+    flex: 1 1 auto;
+    margin: 0;
+    font-size: calc(var(--vera-font-size) * 24 / 13);
+    line-height: 1.4;
+}
+
 .page-title-icon {
     flex: 0 0 auto;
     width: calc(var(--vera-space) * 4.75);
@@ -629,17 +662,6 @@
     width: calc(var(--vera-space) * 1.75);
     height: calc(var(--vera-space) * 1.75);
     margin-top: 0;
-}
-
-.library-page {
-    padding-right: calc(var(--vera-space) * 10);
-}
-
-.library-page .page-title {
-    margin-bottom: calc(var(--vera-space) * 4);
-    font-size: calc(var(--vera-font-size) * 32 / 13);
-    font-weight: 400;
-    letter-spacing: normal;
 }
 
 .library-tabs {

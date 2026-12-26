@@ -3,7 +3,7 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 
-import { ArcFrame, currentTabId, frameTier, rowLayout, ROW_WIDTHS, tabsInMore, type ArcFrameProps } from "../../clients/ui/src/pages/arc/ArcFrame.tsx";
+import { ArcFrame, currentTabId, frameTier, fullPageWidth, rowLayout, ROW_WIDTHS, tabsInMore, type ArcFrameProps } from "../../clients/ui/src/pages/arc/ArcFrame.tsx";
 import { editorGlobals } from "./editor-dom.ts";
 
 interface FrameContext {
@@ -50,10 +50,10 @@ async function setup(): Promise<FrameContext> {
     const visits: unknown[] = [];
     const ctx: FrameContext = {
         window, visits,
-        render: async ({ width: nextWidth, route, ...props }) => {
+        render: async ({ width: nextWidth, route, fullPage = false, ...props }) => {
             width.value = nextWidth ?? 900;
             await act(async () => {
-                root.render(<ArcFrame route={route} visit={(target) => visits.push(target)} {...props}>
+                root.render(<ArcFrame route={route} fullPage={fullPage} visit={(target) => visits.push(target)} {...props}>
                     {(openNewTask) => <button type="button" data-testid="body" onClick={() => openNewTask("Draft")}>body</button>}
                 </ArcFrame>);
             });
@@ -90,6 +90,26 @@ function tabLabels(ctx: FrameContext): (string | null)[] {
 }
 
 describe("arc frame tabs", () => {
+    test("only Arc with the whole page area has the Arc heading", async () => {
+        const ctx = await setup();
+        await ctx.render({ route: { kind: "arcTodos" }, fullPage: true });
+        expect(ctx.window.document.querySelector("h1")?.textContent).toBe("Arc");
+        expect(ctx.window.document.querySelector(".arc-frame")?.getAttribute("data-full-page")).toBe("true");
+        expect(ctx.window.document.querySelector(".arc-frame-content > .arc-frame-row")).not.toBeNull();
+        expect(ctx.window.document.querySelector(".arc-frame-content > .arc-frame-body")).not.toBeNull();
+        await ctx.render({ route: { kind: "arcTodos" }, fullPage: false });
+        expect(ctx.window.document.querySelector("h1")).toBeNull();
+        expect(ctx.window.document.querySelector(".arc-frame")?.getAttribute("data-full-page")).toBeNull();
+    });
+
+    test("a full page steps its layout at the page column's width", () => {
+        expect(fullPageWidth(1024)).toBe(800);
+        expect(fullPageWidth(464)).toBe(422);
+        expect(frameTier(fullPageWidth(1024))).toBe("wide");
+        expect(frameTier(fullPageWidth(464))).toBe("narrow");
+        expect(tabsInMore(fullPageWidth(464))).toEqual([]);
+    });
+
     test("each list route marks its own tab as current", () => {
         expect(currentTabId({ kind: "arcHome" })).toBe("Home");
         expect(currentTabId({ kind: "arcTasks" })).toBe("Tasks");

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { RefreshIcon, SearchIcon } from "../components/Icons.tsx";
+import { PageTitleRow } from "../pages/TitledPage.tsx";
 
 export interface PageSearch {
     readonly label: string;
@@ -17,8 +18,7 @@ interface PageHeaderProps {
 
 export function PageHeader({ search, onReload, children }: PageHeaderProps) {
     return (
-        <header className="plugins-head">
-            <h1 className="page-title">Plugins</h1>
+        <PageTitleRow title="Plugins" className="plugins-head">
             {search === undefined ? null : (
                 <label className="plugins-search">
                     <SearchIcon />
@@ -37,6 +37,6 @@ export function PageHeader({ search, onReload, children }: PageHeaderProps) {
                 </button>
             )}
             {children}
-        </header>
+        </PageTitleRow>
     );
 }

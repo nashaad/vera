@@ -241,11 +241,13 @@ export interface ArcShellPageProps {
     readonly taskPreview?: TaskPreviewTarget;
     // A new number starts the task lists over with the route's own filter.
     readonly taskListRevision?: number;
+    // False for an Arc list shown beside something else, such as in the right pane.
+    readonly fullPage?: boolean;
     // Moves the current window tab to an Arc list route.
     readonly visit?: (route: ArcListRoute) => void;
 }
 
-export function ArcShellPage({ route, onOpenTask, onOpenTasks, taskPreview, taskListRevision = 0, visit }: ArcShellPageProps) {
+export function ArcShellPage({ route, onOpenTask, onOpenTasks, taskPreview, taskListRevision = 0, visit, fullPage = true }: ArcShellPageProps) {
     const sources = useArcSources();
     const availability = sources.availability;
     const starting = useContext(ViewEnvContext)?.connection.phase === "starting";
@@ -301,7 +303,7 @@ export function ArcShellPage({ route, onOpenTask, onOpenTasks, taskPreview, task
             <span>The Arc store was missing. A new empty store was created at {sources.storeRecreatedAt}.</span>{" "}
             <button type="button" className="ghost-btn" onClick={sources.dismissStoreNotice}>Dismiss</button>
         </div> : null}
-        {listRoute ? <ArcFrame route={listRoute} {...(visit ? { visit } : {})} createSource={sources.arc?.taskCreate}
+        {listRoute ? <ArcFrame route={listRoute} fullPage={fullPage} {...(visit ? { visit } : {})} createSource={sources.arc?.taskCreate}
             {...(paneSwitch ? { paneSwitch } : {})}>
             {(openNewTask, slot) => <>
                 {waitingPage}

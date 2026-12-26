@@ -53,7 +53,7 @@ function frameButton(container: HTMLElement, label: string): HTMLButtonElement {
 }
 
 function pageHeading(container: HTMLElement): string | null | undefined {
-    return (container.querySelector(".arc-frame-view:not([hidden]) h1") ?? container.querySelector("main.arc-page h1") ?? container.querySelector(".arc-frame > h1"))?.textContent;
+    return (container.querySelector(".arc-frame-view:not([hidden]) h1") ?? container.querySelector("main.arc-page h1") ?? container.querySelector(".arc-frame > h2"))?.textContent;
 }
 
 async function setup(unavailable = false, initiallyConnected = true, pendingStatus = false, starting = false) {
