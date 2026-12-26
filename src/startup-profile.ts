@@ -30,6 +30,7 @@ const BARE_DISABLED_CONTRIBUTIONS = [
 const PROMPT_ONLY_DISABLED_CONTRIBUTIONS = [
     "core.vocabulary",
     "core.narration",
+    "core.finishing",
     "core.tools",
     "core.workspace",
     "core.scratchpad",
