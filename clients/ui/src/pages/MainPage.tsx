@@ -12,6 +12,7 @@ import { useRouter } from "./router.tsx";
 import { CoveragePage } from "./CoveragePage.tsx";
 import { LibraryPage } from "./LibraryPage.tsx";
 import { PluginsPage } from "./PluginsPage.tsx";
+import { PluginDetailPage } from "./PluginDetailPage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { ExtensionPage } from "./ExtensionPage.tsx";
 import { HomePage } from "./HomePage.tsx";
@@ -69,9 +70,11 @@ function OtherPage({ route, renderContent, standaloneTask, visible, tabId }: { r
         case "devices":
             return <DevicesPage />;
         case "customize":
-            return <PluginsPage />;
+            return <PluginsPage visible={visible} />;
         case "library":
             return <LibraryPage />;
+        case "plugin":
+            return <PluginDetailPage id={route.id} visible={visible} />;
         case "settings":
             return <SettingsPage visible={visible} />;
         case "tour":

@@ -204,8 +204,8 @@ test("@core the least recent tab ranks unseen tabs oldest and never offers the s
 
 test("@core placement stays in the center below the limit and without a policy", () => {
     const state = run(defaultLayout(), policy(3), open("t1"));
-    expect(centerPlacement(state, registry(policy(3)), "c.a")).toEqual({ area: "center" });
-    expect(centerPlacement(state, registry(undefined), "c.a")).toEqual({ area: "center" });
+    expect(centerPlacement(state, registry(policy(3)), { container: "c.a" })).toEqual({ area: "center" });
+    expect(centerPlacement(state, registry(undefined), { container: "c.a" })).toEqual({ area: "center" });
 });
 
 test("@core a saved center over the limit keeps the shown tab and the most recent others in saved order", () => {

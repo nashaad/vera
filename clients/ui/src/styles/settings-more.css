@@ -10,6 +10,7 @@
 .appearance-theme {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     gap: calc(var(--vera-space) * 2);
     padding: calc(var(--vera-space) * 2);
     color: var(--vera-text-muted);
@@ -68,6 +69,7 @@
 
 .appearance-theme-name {
     color: inherit;
+    overflow-wrap: anywhere;
 }
 
 .appearance-seg {

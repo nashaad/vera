@@ -1,5 +1,6 @@
 import { CHAT_CONTAINER, findChatTab, openChatTab, showOrOpenChatTab, type ChatTabHost } from "../chat/open.ts";
 import { chatTabs, type ChatSeed } from "../chat/store.ts";
+import { isResolvedPageTab } from "../layout/full-page.ts";
 import type { Route } from "../pages/routes.ts";
 import { shortProjectSessionId, projectCoordinator, type ProjectRowLookup } from "./threadRows.ts";
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
@@ -35,7 +36,7 @@ function chatSeed(project: ProjectSummary, session: ProjectSessionRef, row: Sess
 function centerCoordinator(host: ProjectOpenHost, seed: ChatSeed): void {
     const match = findChatTab(host, seed.agentId);
     const displaced = host.layout.panes.center.tabs
-        .filter((tab) => tab.id !== match?.tab)
+        .filter((tab) => tab.id !== match?.tab && !isResolvedPageTab(tab))
         .map((tab) => tab.id);
     for (const id of displaced) host.dispatch({ type: "closeTab", tab: id });
     let tab = match?.tab;
@@ -140,16 +141,16 @@ export function openProjectThread(
 // Adds a thread's chat to the right pane and follows it, leaving the rest of the open project's layout alone.
 function showProjectThread(
     host: ProjectOpenHost, project: ProjectSummary, anchorId: string, thread: ProjectSessionRef,
-    rows: ProjectRowLookup, threadTitles?: ReadonlyMap<string, string>,
+    rows: ProjectRowLookup, threadTitles?: ReadonlyMap<string, string>, automatic = false,
 ): void {
     markThreadSeen(thread.id, Date.now());
     const row = rows.get(thread.id);
     const title = chatTitle(project, thread, row, threadTitles?.get(thread.id));
     const seed = chatSeed(project, thread, row, title);
     const match = findChatTab(host, seed.agentId);
-    const tab = match === undefined ? openChatTab(host, seed, "rightPane") : match.tab;
+    const tab = match === undefined ? openChatTab(host, seed, "rightPane", undefined, automatic) : match.tab;
     if (match !== undefined && match.area === "center") host.dispatch({ type: "moveTabToPane", tab: match.tab, area: "rightPane" });
-    if (tab !== undefined) host.dispatch({ type: "activateTab", tab });
+    if (tab !== undefined) host.dispatch({ type: "activateTab", tab, ...(automatic ? { automatic: true } : {}) });
     selectProjectThread(anchorId, thread.id, title);
 }
 
@@ -158,7 +159,9 @@ function showProjectThread(
 export function leaveProject(host: ProjectOpenHost, sessionId: string): void {
     const match = findChatTab(host, sessionId);
     if (match !== undefined && match.area === "rightPane") {
-        for (const tab of [...host.layout.panes.center.tabs]) host.dispatch({ type: "closeTab", tab: tab.id });
+        for (const tab of [...host.layout.panes.center.tabs]) {
+            if (!isResolvedPageTab(tab)) host.dispatch({ type: "closeTab", tab: tab.id });
+        }
         host.dispatch({ type: "moveTabToPane", tab: match.tab, area: "center" });
         host.dispatch({ type: "activateTab", tab: match.tab });
     }
@@ -207,8 +210,8 @@ export function syncProjectForRoute(input: ProjectRouteSync): ProjectRouteResult
                 // here, so a thread from a project that is not on screen cannot open. Each new thread opens once
                 // without touching other tabs or the panel, and the baseline takes it so the next refresh skips it.
                 const started = unseenProjectThreads(view, project);
-                host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
-                for (const thread of started) showProjectThread(host, project, coordinator.id, thread, rows, threadTitles);
+                host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true, automatic: true });
+                for (const thread of started) showProjectThread(host, project, coordinator.id, thread, rows, threadTitles, true);
                 if (started.length > 0) rememberProjectThreads(project);
             }
             return { kind: "coordinator", project };

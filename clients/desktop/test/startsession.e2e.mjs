@@ -117,9 +117,9 @@ try {
     await until("the row to show the session stopped", async () => (await row.getAttribute("data-live")) === "false", 30_000);
     await page.locator("[data-page=\"customize\"]").first().click();
     await page.waitForSelector("main[data-page=\"customize\"]", { timeout: 10_000 });
-    await page.locator("[data-plugin-section-toggle=\"builtin\"]").click();
-    await page.locator(".plugin-section[data-section=\"builtin\"] .plugin-row[data-kind=\"skills\"][data-name=\"vera-help\"]").waitFor({ timeout: 30_000 });
-    if (await page.locator("main[data-page=\"customize\"] [data-start-session]").count() !== 0) throw new Error("Plugins offered Start session.");
+    await page.getByRole("tab", { name: "Skills" }).click();
+    await page.locator(".plugin-section[data-section=\"included\"] .plugin-row[data-kind=\"skills\"]").first().waitFor({ timeout: 30_000 });
+    if (await page.locator("[data-start-session]:visible").count() !== 0) throw new Error("Plugins offered Start session.");
     // Sessions refresh every few seconds; the row stays stopped across several of them.
     await new Promise((resolve) => setTimeout(resolve, 8_000));
     if (await row.getAttribute("data-live") !== "false") throw new Error("Opening Plugins started the session.");

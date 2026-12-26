@@ -21,8 +21,11 @@ function subscribe(listener: () => void): () => void {
 }
 
 // A prefill never replaces a typed draft: the command goes first, then the draft, so the user's text is kept.
+// A draft that is only a command, such as "/review", is replaced.
 export function mergeNewChatPrefill(draft: string, prefill: string): string {
-    return draft.trim().length === 0 ? prefill : `${prefill} ${draft}`;
+    const unsent = draft.trim();
+    const onlyCommand = /^\/[^\s/]+$/.test(unsent);
+    return unsent.length === 0 || onlyCommand ? prefill : `${prefill} ${draft}`;
 }
 
 // A page asks the next new-chat composer to start with this text. The composer takes it once and owns it after that.

@@ -5,6 +5,7 @@ import { chatTabs } from "../chat/store.ts";
 import { CONTENT_AREAS } from "../layout/model.ts";
 import type { ResolvedLayout } from "../layout/resolve.ts";
 import { useRouter } from "../pages/router.tsx";
+import { fullPageShown } from "../workbench/state.ts";
 import type { SessionRow } from "../protocol/sessions.ts";
 import { useViewEnvironment } from "../views/env.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
@@ -55,16 +56,17 @@ export function ProjectViewSync() {
         : loaded.projects.find((candidate) => candidate.id === stored.project.id)
             ?? loaded.pinnedProjects.get(stored.project.id)
             ?? stored.project;
+    const fullPage = fullPageShown(router.workbench);
     useEffect(() => {
-        if (stored === undefined) return;
-        // A project without a coordinator has no center chat to follow; its view lives while Home is the page
-        // or waits behind the Library.
+        // A full page covers the center for a while; the project is still open when its chat comes back.
+        if (stored === undefined || fullPage) return;
+        // A project without a coordinator has no center chat to follow; its view lives while Home is the page.
         if (stored.coordinatorless === true) {
-            if (router.route.kind !== "home" && router.route.kind !== "library") clearProjectView();
+            if (router.route.kind !== "home") clearProjectView();
             return;
         }
         if (center === undefined || centerAgent !== stored.coordinatorId) clearProjectView();
-    }, [center, centerAgent, stored, router.route.kind]);
+    }, [center, centerAgent, stored, router.route.kind, fullPage]);
     const projectOpen = stored !== undefined;
     const libraryShowing = router.route.kind === "library";
     const backOnHome = stored?.coordinatorless === true && router.route.kind === "home";

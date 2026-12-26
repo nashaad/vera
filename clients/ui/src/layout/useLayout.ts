@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { chatTabs } from "../chat/store.ts";
 import { visibleBrowserTab } from "../browser/visibility.ts";
 import { CommandRegistry } from "../commands/registry.ts";
+import { promptShown } from "../overlays/sheetStack.ts";
 import { registerReloadPage } from "../commands/reload-page.ts";
 import { registerOverlayCommands } from "../commands/overlay-commands.ts";
 import { registerConfigFileCommands } from "../commands/config-file-commands.ts";
@@ -62,7 +63,7 @@ interface Services {
 function createServices(): Services {
     const contributions = new ContributionRegistry();
     registerCoreContributions(contributions);
-    return { contributions, commands: new CommandRegistry() };
+    return { contributions, commands: new CommandRegistry(promptShown) };
 }
 
 // `unavailable` names the containers the show flags turn off; they are left out of the layout, not removed from it.

@@ -126,14 +126,14 @@ test("in a project with a full center Notes still lands in the center and the ch
     expect(state.layout.panes.center.active).toBe("notes");
 });
 
-test("a full ordinary center with four tabs still opens Notes in the center", () => {
+test("a full ordinary center with four tabs opens Notes in the center and gives up none of them", () => {
     const fullRegistry: RegistrySnapshot = { ...registry, centerTabs: { max: 4, projectMax: 1, inProject: false } };
     const base = defaultLayout();
     const tabs = ["files", "files1", "files2", "files3"].map((id) => ({ id, container: "core.files" }));
     const layout: LayoutState = { ...base, panes: { ...base.panes, center: { tabs, active: "files" }, rightPane: { tabs: [] } } };
     const state = openNotes(initialWorkbenchState(layout, undefined, fullRegistry), fullRegistry);
     expect(centerIds(state)).toContain("notes");
-    expect(state.layout.panes.center.tabs).toHaveLength(4);
+    expect(state.layout.panes.center.tabs).toHaveLength(5);
 });
 
 test("a right pane the person shows in Notes is theirs: hiding it again stays hidden after leaving", () => {

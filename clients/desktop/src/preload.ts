@@ -27,9 +27,18 @@ import type {
     DesktopEvent,
     ExtensionFailuresResult,
     FolderCustomizationsResult,
+    IdleReconnectResult,
+    McpLoginResult,
+    McpLoginState,
+    McpSignOutResult,
     NewSessionAgentsResult,
+    PluginActionAnswer,
+    PluginCatalogId,
+    InstallChooserSource,
+    PluginInstallChoice,
     PluginInstallPreviewResult,
     PluginInstallResult,
+    PluginStateResult,
     FilePreview,
     ConfigFileRead,
     FileEditRead,
@@ -71,7 +80,7 @@ import type {
 import type { FileLineChange, GitTask, GitTaskReply } from "../../shared/git-wire.ts";
 import type { ImportedThemeSummary } from "../../ui/src/theme/imported.ts";
 import type { CatalogListResult, CatalogPreviewResult } from "../../ui/src/protocol/extension-catalog.ts";
-import type { ExtensionChangeResult, ExtensionPreviewResult } from "../../ui/src/protocol/extensions.ts";
+import type { ExtensionChangeResult } from "../../ui/src/protocol/extensions.ts";
 import type { ExtensionCommandResult } from "../../ui/src/protocol/extension-commands.ts";
 import type { ExtensionLogLevel, ExtensionMainResult } from "../../ui/src/protocol/desktop-extensions.ts";
 import type {
@@ -124,6 +133,7 @@ const bridge: DesktopBridge = {
     consumeWindowClose: () => ipcRenderer.sendSync(CHANNELS.windowClosing) === true,
     start: () => ipcRenderer.send(CHANNELS.start),
     reconnect: () => ipcRenderer.send(CHANNELS.reconnect),
+    reconnectWhenIdle: async () => (await ipcRenderer.invoke(CHANNELS.reconnectWhenIdle)) as IdleReconnectResult,
     answer: (id: string, yes: boolean) => ipcRenderer.send(CHANNELS.answer, { id, yes }),
     send: (text: string) => ipcRenderer.send(CHANNELS.send, text),
     watchSession: (pane: SessionPane, agentId: string) => ipcRenderer.send(CHANNELS.sessionWatch, pane, agentId),
@@ -151,12 +161,20 @@ const bridge: DesktopBridge = {
         }
     },
     listDesktopExtensions: async () => (await ipcRenderer.invoke(CHANNELS.desktopExtensionsList)) as ExtensionChangeResult,
-    previewDesktopExtension: async () => (await ipcRenderer.invoke(CHANNELS.desktopExtensionPreview)) as ExtensionPreviewResult,
     installDesktopExtension: async (token: string) =>
         (await ipcRenderer.invoke(CHANNELS.desktopExtensionInstall, token)) as ExtensionChangeResult,
     cancelDesktopExtension: (token: string) => ipcRenderer.send(CHANNELS.desktopExtensionCancel, token),
-    previewPluginInstall: async () => (await ipcRenderer.invoke(CHANNELS.pluginInstallPreview)) as PluginInstallPreviewResult,
+    previewPluginInstall: async (source?: PluginCatalogId) => (await ipcRenderer.invoke(CHANNELS.pluginInstallPreview, source)) as PluginInstallPreviewResult,
+    choosePluginToInstall: async (from: InstallChooserSource) => (await ipcRenderer.invoke(CHANNELS.choosePluginToInstall, from)) as PluginInstallChoice,
     installPlugin: async (token: string) => (await ipcRenderer.invoke(CHANNELS.pluginInstallConfirm, token)) as PluginInstallResult,
+    pluginsNeedingSignIn: async () => (await ipcRenderer.invoke(CHANNELS.pluginsNeedingSignIn)) as readonly string[],
+    readPluginState: async (name: string) => (await ipcRenderer.invoke(CHANNELS.pluginState, name)) as PluginStateResult,
+    setPluginEnabled: async (name: string, enabled: boolean) => (await ipcRenderer.invoke(CHANNELS.pluginSetEnabled, name, enabled)) as PluginActionAnswer,
+    removePlugin: async (name: string) => (await ipcRenderer.invoke(CHANNELS.pluginRemove, name)) as PluginActionAnswer,
+    readMcpLogin: async (server: string) => (await ipcRenderer.invoke(CHANNELS.mcpLoginState, server)) as McpLoginState,
+    mcpLogin: async (server: string) => (await ipcRenderer.invoke(CHANNELS.mcpLogin, server)) as McpLoginResult,
+    mcpLoginCancel: () => ipcRenderer.send(CHANNELS.mcpLoginCancel),
+    mcpSignOut: async (server: string) => (await ipcRenderer.invoke(CHANNELS.mcpSignOut, server)) as McpSignOutResult,
     setDesktopExtensionEnabled: async (id: string, enabled: boolean) =>
         (await ipcRenderer.invoke(CHANNELS.desktopExtensionEnable, id, enabled)) as ExtensionChangeResult,
     removeDesktopExtension: async (id: string) =>

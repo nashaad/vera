@@ -602,8 +602,13 @@ class NotesPage {
     }
 
     private visit(replace = false): void {
-        const place: VeraPageOpenQuery = this.active !== undefined ? { note: this.active.id } : this.folder !== undefined ? { folder: this.folder } : {};
-        this.desktop.recordVisit(place, { replace });
+        this.desktop.recordVisit(this.place(), { replace });
+    }
+
+    private place(): VeraPageOpenQuery {
+        if (this.active === undefined) return this.folder === undefined ? {} : { folder: this.folder };
+        // A new note has no id until its first save.
+        return this.active.id === "" ? { new: "1" } : { note: this.active.id };
     }
 
     private showEmpty(): void {
@@ -722,6 +727,7 @@ class NotesPage {
             this.mountEditor("", title, folder);
             this.tabs.set(this.tabs.active, { id: "", title });
             this.remember(undefined);
+            this.visit();
             this.active!.name.focus();
             return true;
         } catch (error) {

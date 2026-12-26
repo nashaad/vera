@@ -234,6 +234,7 @@ import {
 } from "../../src/extensions/manager-command.ts";
 import {
     pluginManager,
+    revocationWarning,
     type PluginManagerOperations,
 } from "../../src/plugins/manager.ts";
 import {
@@ -769,9 +770,12 @@ export async function runCli(
                 output.write(renderPluginMutation(command.operation, record));
                 return 0;
             }
-            output.write(renderPluginRemoval(manager.remove(command.name, {
+            const removal = manager.remove(command.name, {
                 purge: command.purge,
-            })));
+            });
+            output.write(renderPluginRemoval(removal));
+            const warning = await revocationWarning(removal);
+            if (warning !== undefined) errorOutput.write(`${warning}\n`);
             return 0;
         } catch (error) {
             errorOutput.write(`Plugin operation failed: ${renderCliFailure(error)}\n`);

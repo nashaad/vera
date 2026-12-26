@@ -48,8 +48,13 @@ export function buildItems(
     const skillSources = sourcesByName(sources, "skills");
     const agentSources = sourcesByName(sources, "agents");
     const items: CustomizeItem[] = [];
+    // Keyed by name, so a row keeps its place in the page when a later read finds more items.
+    const named = new Map<string, number>();
     const add = (entry: Omit<CustomizeItem, "key">): void => {
-        items.push({ ...entry, key: `${entry.kind}:${items.length}` });
+        const base = `${entry.kind}:${entry.name}`;
+        const seen = (named.get(base) ?? 0) + 1;
+        named.set(base, seen);
+        items.push({ ...entry, key: seen === 1 ? base : `${base}#${seen}` });
     };
 
     for (const skill of reading.skills) {
@@ -138,16 +143,6 @@ export function kindCounts(items: readonly CustomizeItem[]): Readonly<Record<Kin
     const counts: Record<KindFilter, number> = { all: items.length, skills: 0, agents: 0, extensions: 0, instructions: 0, memory: 0, plugins: 0 };
     for (const item of items) counts[item.kind] += 1;
     return counts;
-}
-
-// The query matches names and descriptions, ignoring case and outer spaces.
-export function visibleItems<T extends CustomizeItem>(items: readonly T[], kind: KindFilter, query: string): T[] {
-    const needle = query.trim().toLowerCase();
-    return items.filter((item) => {
-        if (kind !== "all" && item.kind !== kind) return false;
-        if (needle.length === 0) return true;
-        return item.name.toLowerCase().includes(needle) || item.description.toLowerCase().includes(needle);
-    });
 }
 
 export function groupByScope(items: readonly CustomizeItem[]): ScopeSection[] {

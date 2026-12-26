@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,7 +38,7 @@ const READING = {
 
 describe("the host's reading", () => {
     test("@core a reading carries the skills, the agents, the sources and each warning once", () => {
-        const parsed = parseFolderCustomizations(READING);
+        const parsed = parseFolderCustomizations(READING, false);
         expect(parsed).toMatchObject({ ok: true, startsOn: "default" });
         if (parsed === undefined || !parsed.ok) throw new Error("not read");
         expect(parsed.skills).toEqual([
@@ -48,6 +48,7 @@ describe("the host's reading", () => {
         expect(parsed.agents.map((agent) => agent.name)).toEqual(["default", "plan"]);
         expect(parsed.sources.map((source) => source.id)).toEqual(["skills:nest-check"]);
         expect(parsed.warnings).toEqual(["Skipped broken skill", "Skipped broken.md"]);
+        expect(parsed.skillWarnings).toEqual(["Skipped broken skill"]);
     });
 
     test("entries this window cannot read are dropped, and long lists and texts are cut", () => {
@@ -57,7 +58,7 @@ describe("the host's reading", () => {
             ...READING,
             skills: { skills: [...many, { name: 7 }, "crow"], warnings: Array.from({ length: 80 }, (_, index) => `warning ${index}`) },
             sources: { sources: [{ ...READING.sources.sources[0], content: long }, { id: 3 }], warnings: [] },
-        });
+        }, false);
         if (parsed === undefined || !parsed.ok) throw new Error("not read");
         expect(parsed.skills).toHaveLength(500);
         expect(parsed.sources).toHaveLength(1);
@@ -80,7 +81,7 @@ describe("the host's reading", () => {
             { ...READING, sources: { sources: {}, warnings: [] } },
             { type: "folder_customizations" },
         ]) {
-            expect(parseFolderCustomizations(reply)).toBeUndefined();
+            expect(parseFolderCustomizations(reply, false)).toBeUndefined();
         }
     });
 });
@@ -104,6 +105,42 @@ describe("asking the host", () => {
             expect(await readFolderCustomizations(socketPath, undefined)).toEqual({ ok: false, reason: RESTART_TO_READ });
         } finally {
             await new Promise<void>((resolve) => server.close(() => resolve()));
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+});
+
+describe("the folder the reading is for", () => {
+    async function readAgainstAnswer(workspace: string | undefined): Promise<unknown> {
+        const root = await mkdtemp(join(tmpdir(), "vera-folder-state-"));
+        const socketPath = join(root, "host.sock");
+        const server = createServer((socket) => {
+            socket.on("data", () => socket.end(`${JSON.stringify(READING)}\n`));
+        });
+        try {
+            await new Promise<void>((resolve, reject) => {
+                server.once("error", reject);
+                server.listen(socketPath, resolve);
+            });
+            return await readFolderCustomizations(socketPath, workspace);
+        } finally {
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+            await rm(root, { recursive: true, force: true });
+        }
+    }
+
+    socketTest("@core an existing folder is not missing, and a deleted folder or a file in its place is", async () => {
+        const root = await mkdtemp(join(tmpdir(), "vera-folder-check-"));
+        const folder = join(root, "nest");
+        const file = join(root, "afile");
+        try {
+            await mkdir(folder);
+            await writeFile(file, "x");
+            expect(await readAgainstAnswer(folder)).toMatchObject({ ok: true, folderMissing: false });
+            expect(await readAgainstAnswer(join(root, "gone"))).toMatchObject({ ok: true, folderMissing: true });
+            expect(await readAgainstAnswer(file)).toMatchObject({ ok: true, folderMissing: true });
+            expect(await readAgainstAnswer(undefined)).toMatchObject({ ok: true, folderMissing: false });
+        } finally {
             await rm(root, { recursive: true, force: true });
         }
     });

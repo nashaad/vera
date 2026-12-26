@@ -38,6 +38,9 @@ export interface SourceInfo {
     readonly editable: boolean;
     readonly status?: string;
     readonly plugin?: string;
+    // What a plugin says it does, or what it holds when it does not say.
+    readonly about?: string;
+    readonly contents?: string;
 }
 
 export type CatalogReply =
@@ -178,6 +181,8 @@ function parseSource(value: unknown): SourceInfo[] {
         category,
         name: value.name,
         description: typeof value.description === "string" ? value.description : "",
+        ...optionalString("about", value.about),
+        ...optionalString("contents", value.contents),
         scope: typeof value.scope === "string" ? value.scope : "",
         content,
         editable: value.editable === true,

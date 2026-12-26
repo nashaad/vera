@@ -1,6 +1,9 @@
 import { useLayoutEffect, useRef } from "react";
 
+import { useTabShown } from "../workbench/tab-context.tsx";
+
 // One sheet shows at a time, a prompt stacks on top of it, and Escape reaches only the top one.
+// A sheet in a hidden tab is out of the stack until the tab is shown again.
 
 export interface SheetLayer {
     // Called when another sheet replaces this one.
@@ -31,21 +34,26 @@ function onKey(event: KeyboardEvent): void {
 export function useSheetLayer(layer: SheetLayer): void {
     const latest = useRef(layer);
     latest.current = layer;
-    // Registered once per mount: registering again on a new callback would move the sheet to the top.
+    const shown = useTabShown();
+    // Not keyed on the callbacks: registering again on a new one would move the sheet to the top.
     useLayoutEffect(() => {
+        if (!shown) return undefined;
         if (latest.current.prompt !== true) {
             for (const entry of [...stack]) {
                 if (entry.current.prompt !== true) entry.current.close();
             }
         }
-        stack.push(latest);
+        // A shown tab brings its sheet and confirmation back together, in either order.
+        const firstPrompt = stack.findIndex((entry) => entry.current.prompt === true);
+        const belowPrompts = latest.current.prompt !== true && firstPrompt >= 0;
+        stack.splice(belowPrompts ? firstPrompt : stack.length, 0, latest);
         // Adding the same listener twice does nothing.
         window.addEventListener("keydown", onKey);
         return () => {
             stack.splice(stack.indexOf(latest), 1);
             if (stack.length === 0) window.removeEventListener("keydown", onKey);
         };
-    }, []);
+    }, [shown]);
 }
 
 // A hidden pane keeps its prompt mounted, so that one does not count.

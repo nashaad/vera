@@ -19,7 +19,8 @@ full-width title bar and no status bar.
   that hides the sidebar. Back and forward sit at the right of that row. Other
   platforms keep the system title bar.
 - The main area has its own header: the title of the current page on the left
-  and, at the right, a button that opens and closes the right pane. When the
+  and, at the right, a button that opens and closes the right pane. Both are
+  left out on a full page (see Full pages). When the
   sidebar is hidden, the header leaves room for the window controls and takes
   the button that shows the sidebar again, with back and forward beside it. The
   window is dragged from the sidebar's top row, the main header and the right
@@ -168,47 +169,49 @@ window.
   Search or on a workspace or device page. Its title is the session's title, as
   its sidebar row shows it. It is described under Session view. See Layout for
   which tabs return when the desktop window reloads.
-- Plugins shows plugin packages, extensions and skills available for a session
-  in one folder. The folder menu picks the
-  folder; it starts on the folder of the session last open, stays on it until
+- Plugins shows plugins, desktop extensions and skills available for a session
+  in one folder. The folder picker in the Skills tab's In folder heading picks
+  the folder; it starts on the folder of the session last open, stays on it until
   you pick another, and lists no chats. The page asks the host to read the
   folder, so it needs no session: a stopped session is not started and no
   message is sent. With no folder picked it lists what a new chat loads from the
   home, and no repo items. If the host was started before this request existed, the page says
   `Vera needs a restart to read what this folder loads.` with Retry.
-  The toolbar has a search box, a kind control for Plugins, Extensions and
-  Skills, an icon-only Reload button, and Add. On Skills, Add offers Create
-  with Vera, Open your home skills folder, and Open this folder's skills folder
-  when a folder is selected. Create with Vera opens New Chat with `/create-skill`
-  in the composer without sending it. The folder actions create missing skills
-  directories and open them in the file manager; they require the desktop app.
-  The folder menu is in the In this folder section.
-  Reload reads again while the current list stays on screen. Items are grouped
-  under In this folder, Your home and Built in, with
-  a count on each nonempty section. The first six items in each section show in one or two
-  columns; a line naming the next items opens the rest. A row shows the kind's
-  icon, the name and a one-line description. A check marks
-  an item that is present, and the three-dot button opens the row menu.
+  The title row has a search box, an icon-only Reload button, and Add. Search
+  covers every item in the open tab. Reload reads again. Add offers Install a
+  plugin… and Create a skill on both tabs. Create a skill opens New Chat with
+  `/create-skill` in the composer without sending it. On macOS, Install a plugin…
+  opens one picker that accepts a plugin folder or a desktop extension package
+  (`.tgz` or `.gz`). On Windows and Linux, Add has one install item for a folder
+  and one for a file. The folder picker's menu also has Open skills folder, which
+  opens the folder's skills directory in the file manager; it requires the desktop app.
+  The Plugins tab lists the plugins and desktop extensions you installed,
+  together. When the build offers plugins to add, they appear under Add to Vera,
+  and your own appear under Yours; with nothing to offer, neither heading shows.
+  Extensions included with the app are not listed. A plugin that is off says Off.
+  A turned-on plugin with no usable saved sign-in shows a Sign in button on its
+  row. This is read from the sign-ins saved on this computer; no server is contacted,
+  so access the service has cancelled shows only when the plugin is opened.
+  The Skills tab has Yours, In folder <name> when a folder is selected, and
+  Included with Vera. The In folder section says `This folder no longer exists.
+  Choose another one to see its skills.` when its folder has been deleted.
+  Each section shows six rows, and an arrow in its heading opens the rest. Search
+  shows every match. Every plugin, skill and extension has a colour icon; one
+  without its own gets a built-in icon that is the same for the same name.
+  A row shows the item's icon, name and description. A plugin's description is
+  the one in its `plugin.json`, or else a count of what it holds. Remove asks first.
   Picking a row opens a sheet. Overview shows the file rendered as Markdown
-  beside Location, Scope, Loads in, Command and Files. Files shows the one file
-  that was read, with a switch between the rendered file and its numbered
-  source. The menu has Open in editor, Show in Finder (Open folder on other
-  platforms), Copy Markdown and Copy path. Skills also have Try now, which
-  opens a new chat with the skill's command in the composer and does not send
-  it.
-  Extensions included with Vera are not listed; their skills are. An
-  extension the host could not load shows its error. The Plugins kind lists
-  installed plugin packages. Packages and their skills are read-only.
-  The Extensions kind lists the desktop
-  extensions you installed, and a disabled one shows Off with a dimmed icon.
-  An extension's sheet has a switch that turns it on or off and an Uninstall
-  button. Add on this kind opens a menu with Install from file; see Desktop
-  extensions.
-  Yours and Discover switch the page's view; it opens on Yours, which is
-  everything above. Discover lists the themes in the extension catalog and
-  installs one after a preview; see The theme catalog. The web client has no
-  catalog: its Discover says so, names `/extension install <path>` in the
-  terminal, and offers Open Yours.
+  beside Location, Scope, Loads in, Command and Files. Files, which shows only
+  when a file was read, has a switch between the rendered file and its numbered
+  source. The rendered views leave out the file's frontmatter. The menu has Open in editor, Show in Finder (Open folder on other
+  platforms), Copy Markdown and Copy path. Skills also have Try in a new chat,
+  which opens a new chat with the skill's command in the composer and does not send
+  it, replacing an unsent draft that is only a slash command. Plugin skills are
+  read-only. A plugin's sheet has Turn on or Turn off and
+  Remove, and a sign-in for each of its servers that needs one. The Remove
+  question opens over the sheet. An extension the
+  host could not load shows its error.
+  Themes to install are in Settings, Appearance, under More themes; see The theme catalog.
 - Tour lists every screen, sheet and session state in the window as cards, one
   click from each. Session cards open the newest session that is working,
   waiting on you, finished or idle, and say None right now when there is none.
@@ -369,17 +372,13 @@ a page's own sub-tab. Each card shows a preview of the item, its title and
 "Edited <age>" (the date after a week). The preview sits on a framed card as a
 page: the item's drawn shapes, its title and first lines of text, or the page's icon
 when it has none. A drawing with no shapes shows the page's icon on a page in that page's tile fill and pattern. A card opens the
-item in its page, in that page's usual pane. The Library reads 48 items and
+item in its page, in the center unless you keep that page elsewhere. The Library reads 48 items and
 Show more adds 48 at a time, up to the newest 96. Hover or focus a card for a
 star button and a menu with Delete; Delete asks you to confirm and, if it fails,
 shows a short error on the card. A page that does not list its items shows one
 card that opens the page. A sub-tab with no items says so, and a page that
 could not be read gets a Retry line. The sidebar row shows while at least one
-page has that place. The Library opens over the main area without a tab: the
-tab strip stays with no tab marked active, and the sidebar row is marked
-active. The main area's title is empty and its new-tab (+) button is hidden while the Library shows, and both come back when it is left; the new-tab shortcut and command still work. Picking a tab, opening a page or chat in the main area, or going to
-another page hides it, and Back closes it and returns to the previous page and
-its tab. A page that opens in the right pane leaves the Library showing. From an open
+page has that place. The Library is a full page without a tab, and its sidebar row is marked active while it shows. Opening a page or chat, going to another page or Close Tab leaves it, and Back returns to the previous page and its tab. From an open
 project, the Library also closes the right pane and hides the project's fixed
 tabs and the chat's buttons in the title bar; Back or the project's row brings
 them back. The
@@ -429,10 +428,46 @@ Devices, Settings, Tour and Coverage. Cmd+Shift+F opens Search. Work, Plugins,
 Devices, Tour and Coverage have no shortcut; the command palette reaches them. The menus leave out
 the entries of parts that are off. On other platforms the modifier is Ctrl.
 
+### Full pages
+
+Work, Plugins, Notes, the Library and Arc are full pages in the center: the page
+fills the whole area right of the sidebar. Arc's lists, Arc Home and a task
+opened as a page count. A note or task dragged into a pane as its own tab, other
+extension pages, Search, Settings, Devices, Tour, Coverage and New Chat do not.
+
+On a full page there is no tab strip or `+` button, the header has no title,
+background task list, session tools or right pane button, and the right pane is
+not drawn. The pane comes back, open or closed as it was, when you leave the
+page, and the shortcut that toggles it does nothing meanwhile. The exception is
+a task previewed from Arc: the right pane shows that one tab, with its close and
+move to center controls.
+
+Notes shows no Reload or Open in your browser buttons as a full page. Reload
+Page still reloads it.
+
+Pages stay open behind a chat but are left out of the center's tab strip and of
+Next Tab and Previous Tab. Opening a page from the sidebar, a command or a
+shortcut shows it in the center. The center keeps one tab for each of Work,
+Plugins, Notes, the Arc lists and an Arc task; these do not count toward the
+center tab limit and do not replace another tab. Close Tab on a full page closes
+it and returns to the most recent center tab that is not a page, or New Chat.
+Closing a center tab never lands on a page. With text typed in Arc's New task
+form, Close Tab asks before it discards the text.
+
+Going Back or Forward off a page puts away what was open on it. A menu closes.
+A window, such as New task or a plugin's details, is there again with what you
+typed when the page is shown. While a window is asking you to confirm, such as "Leave task?", shortcuts, menu items and the command palette do nothing until you answer. Clicking Arc in the sidebar from the Library brings back the Arc view you were on. A new note counts as open in Notes before it is first saved.
+
+Opening something in the right pane from a full page, such as a link, a Help
+chat or a web address, leaves the page: the center returns to its most recent
+tab that is not a page, or New Chat, and the pane opens. Pages opened in the
+background, and tabs the window restores by itself, leave you on the page. A
+Library card opens its item in the center.
+
 ## Notes
 
 Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
-From the sidebar, Notes always opens in the middle with the right pane closed, and moves there if it was in the right pane. The app sidebar stays as it is. Leaving Notes brings the right pane back. If you open the right pane while in Notes it stays open, and choosing Notes again closes it. Quitting in Notes does not leave it closed the next time Vera opens.
+From the sidebar, Notes always opens in the middle as a full page, and moves there if it was in the right pane. You can still open or drag Notes into the right pane beside a chat. The app sidebar stays as it is. Leaving Notes brings the right pane back. If you open the right pane while in Notes it stays open, and choosing Notes again closes it. Quitting in Notes does not leave it closed the next time Vera opens.
 
 In the tree, drag a note or a folder onto a folder to move it there; dropping on a note moves it to that note's folder. Option-click adds a note to a selection and Shift-click selects a range; dragging any selected note moves them all, and Escape clears the selection. Undo appears after the move. The Notes home has a New note button. Delete in a note or folder menu, or the Delete key, removes it after you confirm (the whole selection when several are picked), and leaves a Markdown copy in the Notes `.trash` folder in your Vera home. Images are not copied. New note opens a blank editor. Notes saves it when you first enter a title or text. Leaving it untouched adds nothing to Recent, the tree, search or Back.
 
@@ -690,7 +725,7 @@ never closes the window. A view with its own tabs gets the command first: Files
 closes its active file tab, and Notes closes its active note tab. Notes with only
 an empty tab left passes the command to its pane. Closing a conversation tab keeps
 its history. Closing the last tab in the right pane brings its tiles back;
-closing the center's last tab brings back the New Chat screen.
+closing the center's last tab brings back the New Chat screen. On a full page, see Full pages.
 
 The desktop keeps up to six ordinary conversation views resident across both
 panes, including visible views. A hidden view is released after ten minutes, or
@@ -1036,6 +1071,8 @@ coordinator. Chat tabs count. Set the limits in Home config, as whole numbers fr
 that is missing or is not a whole number from 1 to 16 takes its default. The host
 starts anyway and names the field in a config warning, and the desktop uses the
 default for that key. The desktop reads the setting when it starts.
+
+Full pages do not count toward either limit and are never the tab replaced.
 
 A full center is not a refusal. A new tab, a navigation to another page or session,
 a reopened tab or a tab moved in from the right pane takes the place of the least
@@ -2555,8 +2592,8 @@ and `.vsix` files. After a
 successful import the window switches to the theme at once, the theme sits in
 the lists after the built-in themes, and Settings shows
 `Imported "<name>" and switched to it.` Each imported theme is installed as its
-own desktop extension named `imported.<name>`, so it appears under Desktop
-extensions and can be turned off or removed there. Importing the same name
+own desktop extension named `imported.<name>`, so it appears as a row on the
+Plugins tab and can be turned off or removed there. Importing the same name
 again replaces that extension. Each import, and each listing of the installed themes, runs in
 a separate process, named Vera Theme Import, that starts for the request and stops
 once it answers; no such process runs at launch or between requests. Choosing a
@@ -2669,12 +2706,13 @@ is a folder with a `vera.desktop.json` manifest. A plugin can also contain a
 desktop extension. The terminal UI does not use desktop extensions and keeps
 its own themes.
 
-The Extensions kind on Plugins lists them. It also lists the extension folders
+The Plugins tab lists them, with plugins. It also lists the extension folders
 a `config.json` entry names; those rows are read-only. A desktop extension's row
-shows the extension's id and version and the themes it adds. Selecting it opens
-its sheet, which has a switch and Uninstall. When it contributes a task, a
-command naming a task or page script, or a menu entry, the sheet and install
-preview also say
+shows the extension's id written as words (`night-owl` reads `Night Owl`) and a line saying what it adds, such as
+`Adds the theme <name>.`, and `Off` when it is turned off. Its ⋯ menu and its
+sheet offer Turn off or Turn on, and Remove. Remove asks first. The version
+appears in the install preview. When it contributes a task, a command naming a
+task or page script, or a menu entry, the install preview also says
 `Some task, page, or menu contributions are not loaded by this version of Vera.`
 The list note `More extension folders exist than are loaded.` and folder
 diagnostics such as an invalid folder name, a missing or invalid manifest, or a
@@ -2687,8 +2725,8 @@ the app is always on, cannot be removed, and is not listed. Installed extensions
 page-script commands do not run, and their `menus` entries are ignored; only
 included extensions run tasks and page scripts or contribute menu entries.
 
-Add on the Extensions kind opens a menu with Install from file, which opens a
-file picker for a package. The window first shows what
+Add's install item for a file (Install a plugin… on macOS) opens a file picker
+for a package. The window first shows what
 the package holds: its id, its version, its themes, and `Replaces version <v>.`
 when a separately installed extension has the same id. Install puts the
 extension in place; Cancel throws the package away and installs nothing.
@@ -2701,7 +2739,7 @@ Included extensions ship in the app and are not copied there; an included id
 in that file is ignored.
 
 Plugin desktop extensions stay in the plugin folder and follow the plugin's
-on or off state. Their row's switch and Remove refuse and name the plugin
+on or off state. Their Turn off, Turn on and Remove actions refuse and name the plugin
 command to use instead. Use `/plugin enable <name>` or `/plugin disable <name>`
 in the terminal, and `vera plugin remove <name>` to remove the plugin. A new
 extension list reads the current plugin state; reload the desktop extensions or
@@ -2709,7 +2747,7 @@ restart the app to replace running extension code. A plugin desktop extension
 has the same worker commands, keybindings and themes as a separately installed
 extension, while tasks, page commands and menu entries remain included-only.
 After the desktop store is migrated, desktop extension installs and VS Code
-theme imports stay separately installed, with their own switch and Remove.
+theme imports stay separately installed, with their own Turn off or Turn on and Remove.
 An included extension takes precedence over a plugin extension with the same
 id. A plugin extension takes precedence over a separately installed extension
 with the same id, including while the plugin is off.
@@ -2809,7 +2847,7 @@ the next run. A worker failure can be retried by running one of its commands
 again, which starts a fresh worker. A handler error leaves the worker active. A
 missed ping stops it and reports that it stopped responding. Closing the
 window ends every worker. An extension over the runtime limits keeps its
-themes, switch and Remove, but its worker commands are not registered and no
+themes, its Turn off or Turn on action and Remove, but its worker commands are not registered and no
 worker starts. The limits are 500 worker commands and command ids of 200
 characters. The runtime records a reason in its extension registry, but this
 version does not show the over-limit reason.
@@ -2910,23 +2948,24 @@ Staging folders left by a closed window are cleared the next time the app starts
 
 ### The theme catalog
 
-Plugins > Discover lists the themes in a catalog. A card shows the theme's
-name, its version, five swatches of its colors and Install. A theme the catalog
-has withdrawn, or one built for another version of Vera, is not listed. A theme
-already installed at the listed version shows Installed instead of Install.
+Settings > Appearance lists the themes in a catalog, under More themes. A
+card shows the theme's name over a small preview of its surface, text and accent
+colors. Choosing a card downloads the theme and starts a preview. A theme the
+catalog has withdrawn, or one built for another version of Vera, is not listed.
+A theme already installed at the listed version is not listed either.
 
 Install downloads the package, checks it, and applies the theme in the window
 before anything is kept. A bar offers Install and Cancel and reads
 `Previewing <name> <version>.`, followed by `Replaces version <v>.` when an
 installed extension has the same id. Install keeps the extension and switches to
 its theme. Cancel or Escape puts back the theme the window had and throws the
-download away. Leaving Discover does the same.
+download away. Leaving Appearance does the same.
 
-The catalog is read when Discover opens, never at launch, and is not saved on
-disk; closing Discover drops it. Reading it and downloading a package run in a
+The catalog is read when Appearance opens, never at launch, and is not saved on
+disk; leaving Appearance drops it. Reading it and downloading a package run in a
 separate process, named Vera Extension Catalog, that starts for the request and
 stops once it has answered. Unpacking and installing the package are the steps
-of Install from file, in Vera Extension Install, and the extension is written
+of installing a package from a file, in Vera Extension Install, and the extension is written
 the same way.
 
 The catalog is at most 1 MiB and lists at most 500 extensions; an entry that is
@@ -2936,9 +2975,9 @@ lists, within the package limit above, and its sha256 must match the catalog's
 before anything is unpacked.
 
 The catalog's address is written into the app when it is built. The app reads
-no environment variable or setting for it. A build with no address shows `The
-catalog is not available in this build.` in Discover. When the catalog or a
-package cannot be fetched or fails a check, Discover shows the reason and the
+no environment variable or setting for it. A build with no address shows no More
+themes section. When the catalog or a
+package cannot be fetched or fails a check, More themes shows the reason and the
 installed extensions and the window's theme stay as they were; Retry reads the
 catalog again.
 
@@ -3266,8 +3305,8 @@ It stops the host it started.
 The pages test finds a session by a word said in it from Search, watches a slow
 turn finish in Work while another page is open, opens a folder's Workspace page
 from the sidebar and checks its session count, checks Devices, reads Vera's help
-skill on Plugins and opens its detail, checks that Discover says the catalog
-is not available in this build, goes from Tour to Coverage and back and opens the session
+skill on Plugins and opens its detail, checks that Settings > Appearance shows
+no More themes section in this build, goes from Tour to Coverage and back and opens the session
 from its Tour card, runs Settings from the command palette, counts the session
 in Settings > Data, finds the palette's keys in Settings > Keyboard and the
 shortcuts sheet, and opens a session from Go to Session.

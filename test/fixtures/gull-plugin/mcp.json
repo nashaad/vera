@@ -1,0 +1,18 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "gull": {
+      "type": "streamable-http",
+      "url": "https://mcp.gull.example.test/mcp",
+      "auth": "oauth",
+      "clientId": "gull-client",
+      "authorizationEndpoint": "https://gull.example.test/oauth/authorize",
+      "revokeUrl": "https://gull.example.test/oauth/revoke",
+      "userScope": [
+        "notes:read",
+        "notes:write"
+      ],
+      "redirectUri": "http://localhost:53682/callback"
+    }
+  }
+}

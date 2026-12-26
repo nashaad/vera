@@ -263,18 +263,6 @@ test("@core the Library puts the project's right pane away and Back brings it ba
         await route({ type: "navigate", route: { kind: "library" } });
         expect(paneShown()).toBe(false);
 
-        // A pane opened again beside the Library stays open and carries nothing fixed to the project.
-        await act(async () => {
-            f.controller().dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
-            await new Promise((resolve) => setTimeout(resolve, 0));
-        });
-        expect(paneShown()).toBe(true);
-        expect(f.document.querySelector(".project-breadcrumb")).toBeNull();
-        expect(f.document.querySelector("[data-project-tab]")).toBeNull();
-        await act(async () => {
-            f.controller().dispatch({ type: "setLocationVisible", location: "rightPane", visible: false });
-        });
-
         await route({ type: "back" });
         expect(paneShown()).toBe(true);
         expect(f.controller().layout.panes.rightPane.activeTab?.id).toBe(tab);

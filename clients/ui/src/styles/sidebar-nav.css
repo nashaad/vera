@@ -7,10 +7,6 @@
     padding: var(--vera-space) calc(var(--vera-space) * 2) 0;
 }
 
-.nav-group {
-    margin-top: calc(var(--vera-space) * 2);
-}
-
 .nav-group-title {
     width: 100%;
     padding: var(--vera-space) calc(var(--vera-space) * 2);
@@ -152,17 +148,15 @@
 }
 
 .arc-nav-head {
-    display: flex;
-    align-items: center;
+    position: relative;
 }
 
-.arc-nav-head .nav-row {
-    flex: 1 1 auto;
-    width: auto;
-}
-
+/* Over the row's end, so the Arc row is as wide as the others. */
 .arc-saved-toggle {
-    flex: 0 0 auto;
+    position: absolute;
+    top: 50%;
+    right: var(--vera-space);
+    transform: translateY(-50%);
     width: auto;
     padding: var(--vera-space);
     background: transparent;

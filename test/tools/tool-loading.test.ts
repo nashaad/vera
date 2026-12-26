@@ -162,3 +162,14 @@ test("lookups stay cheap with 300 tools and 300 entries", () => {
     expect(unavailable.size).toBe(100);
     expect(elapsed).toBeLessThan(50);
 });
+
+test("@core turning off mcp:gull turns off its read and write tools and leaves other servers alone", () => {
+    const read = probeTool("mcp_gull_search", { permissionOperation: "mcp.gull", extensionId: "vera.mcp" });
+    const write = probeTool("mcp_gull_post", { permissionOperation: "mcp.gull.write", extensionId: "vera.mcp" });
+    const other = probeTool("mcp_linear_search", { permissionOperation: "mcp.linear", extensionId: "vera.mcp" });
+    const toolLoading = entries({}, { "mcp:gull": "off" });
+
+    expect(toolLoadingGroup(write)).toBe("mcp:gull");
+    expect([...unavailableTools([read, write, other], toolLoading, undefined)].sort())
+        .toEqual(["mcp_gull_post", "mcp_gull_search"]);
+});

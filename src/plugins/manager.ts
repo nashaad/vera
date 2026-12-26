@@ -35,9 +35,19 @@ import {
     type PluginComponentSummary,
     type PluginComponents,
 } from "./components.ts";
+import { revokeStoredToken } from "./revoke-sign-in.ts";
+import {
+    mcpTokenStoreDirectory,
+    TokenStore,
+    type StoredToken,
+} from "../../extensions/mcp/tokens.ts";
 import { PluginManifestError } from "./errors.ts";
 import { withMigratedLegacyRemoval } from "./migrate-remove.ts";
-import { mapPluginMcpServers, type PluginMcpMapping } from "./mcp.ts";
+import {
+    mapPluginMcpServers,
+    type PluginMcpMapping,
+    type PluginMcpServer,
+} from "./mcp.ts";
 import { loadPluginPackage, type LoadedPluginPackage, type PluginLayout } from "./manifest.ts";
 import {
     assertSafePluginData,
@@ -65,6 +75,8 @@ export interface PluginManagerOptions {
 
 export interface InstallPluginOptions extends PluginManagerOptions {
     readonly dry_run?: boolean;
+    /** Set only when the install was opened from a catalog id. */
+    readonly catalog?: string;
 }
 
 export interface PluginStorePaths {
@@ -134,6 +146,11 @@ export interface PluginRemoval {
     readonly data_kept: boolean;
     readonly data_bytes: number;
     readonly legacy_removed?: readonly string[];
+    /**
+     * Present when sign-ins were deleted. Resolves to the servers that did not
+     * confirm the revoke.
+     */
+    readonly revocation?: Promise<readonly string[]>;
 }
 
 export interface PluginManagerOperations {
@@ -183,7 +200,12 @@ export function installPlugin(
         const choice = chooseInstallName(prepared.package, registry);
         assertHostExtensionIdAvailable(prepared.package, choice.name, registry);
         assertDesktopExtensionIdAvailable(prepared.package, choice.name, registry);
-        const noop = isNoopInstall(paths, choice.existing, prepared.snapshot.digest);
+        const noop = isNoopInstall(
+            paths,
+            choice.existing,
+            prepared.snapshot.digest,
+            options.catalog,
+        );
         return {
             preview: previewFor(
                 prepared,
@@ -206,7 +228,12 @@ export function installPlugin(
         const choice = chooseInstallName(prepared.package, registry);
         assertHostExtensionIdAvailable(prepared.package, choice.name, registry);
         assertDesktopExtensionIdAvailable(prepared.package, choice.name, registry);
-        const noop = isNoopInstall(paths, choice.existing, prepared.snapshot.digest);
+        const noop = isNoopInstall(
+            paths,
+            choice.existing,
+            prepared.snapshot.digest,
+            options.catalog,
+        );
         const preview = previewFor(
             prepared,
             paths,
@@ -252,6 +279,7 @@ export function installPlugin(
                 prepared.package.directory,
                 copied,
                 choice.existing?.enabled ?? true,
+                options.catalog,
             );
             const document: PluginRegistryDocument = {
                 schema_version: 1,
@@ -358,6 +386,30 @@ export function showPlugin(
     };
 }
 
+/**
+ * Finds the MCP server a person is acting on by its server name, across all
+ * enabled plugins. A plugin's name and its server's name need not match.
+ */
+export function findPluginMcpServer(
+    serverName: string,
+    options: PluginManagerOptions = {},
+): { readonly plugin: string; readonly server: PluginMcpServer } | undefined {
+    for (const entry of listPlugins(options).plugins) {
+        if (!entry.record.enabled) continue;
+        let shown: PluginShowResult;
+        try {
+            shown = showPlugin(entry.record.name, options);
+        } catch {
+            continue;
+        }
+        const server = shown.mcp.servers.find((candidate) => candidate.name === serverName);
+        if (server !== undefined) {
+            return { plugin: entry.record.name, server };
+        }
+    }
+    return undefined;
+}
+
 export function setPluginEnabled(
     name: string,
     enabled: boolean,
@@ -415,6 +467,11 @@ export function removePlugin(
             return removedPaths;
         });
         rmSync(tombstone, { recursive: true, force: true });
+        const signedOut = deleteOwnedMcpTokens(
+            paths,
+            record,
+            registry.plugins.filter((entry) => entry.name !== name),
+        );
 
         if (options.purge === true) {
             rmSync(dataDirectory, { recursive: true, force: true });
@@ -425,10 +482,82 @@ export function removePlugin(
             data_kept: options.purge !== true,
             data_bytes: dataBytes,
             ...(legacyRemoved.length === 0 ? {} : { legacy_removed: legacyRemoved }),
+            ...(signedOut.length === 0 ? {} : { revocation: revokeSignIns(signedOut) }),
         };
     }, pluginError);
 }
 
+interface SignedOutServer {
+    readonly server: string;
+    readonly token: StoredToken;
+}
+
+/** The server names no other plugin and no home config also defines. */
+function serversOwnedOnlyBy(
+    paths: PluginStorePaths,
+    record: PluginRecord,
+    remaining: readonly PluginRecord[],
+): readonly string[] {
+    const shared = new Set(
+        remaining.flatMap((entry) => entry.components.mcp_servers),
+    );
+    const config = loadOptionalVeraConfig({
+        path: defaultVeraConfigPath(paths.vera_home),
+    });
+    for (const extension of config?.extensions ?? []) {
+        const servers = (extension.config as { servers?: unknown } | undefined)
+            ?.servers;
+        if (
+            typeof servers === "object"
+            && servers !== null
+            && !Array.isArray(servers)
+        ) {
+            for (const server of Object.keys(servers)) shared.add(server);
+        }
+    }
+    return record.components.mcp_servers.filter((server) => !shared.has(server));
+}
+
+// A removed plugin takes the MCP tokens it alone owns with it.
+function deleteOwnedMcpTokens(
+    paths: PluginStorePaths,
+    record: PluginRecord,
+    remaining: readonly PluginRecord[],
+): readonly SignedOutServer[] {
+    const signedOut: SignedOutServer[] = [];
+    try {
+        if (record.components.mcp_servers.length === 0) return signedOut;
+        const store = new TokenStore(mcpTokenStoreDirectory(paths.vera_home));
+        for (const server of serversOwnedOnlyBy(paths, record, remaining)) {
+            const token = store.remove(server);
+            if (token !== undefined) signedOut.push({ server, token });
+        }
+    } catch {
+        // A token store that cannot be read must not fail the removal.
+    }
+    return signedOut;
+}
+
+async function revokeSignIns(
+    signedOut: readonly SignedOutServer[],
+): Promise<readonly string[]> {
+    const unrevoked: string[] = [];
+    for (const { server, token } of signedOut) {
+        if (token.revokeUrl === undefined) continue;
+        if (!(await revokeStoredToken(token))) unrevoked.push(server);
+    }
+    return unrevoked;
+}
+
+/** What to tell the person about a removal's revokes, once they finish. */
+export async function revocationWarning(
+    removal: PluginRemoval,
+): Promise<string | undefined> {
+    const unrevoked = await removal.revocation ?? [];
+    if (unrevoked.length === 0) return undefined;
+    return `The sign-in for ${unrevoked.join(", ")} was deleted here, but the server did not `
+        + "confirm revoking it. Remove Vera's access in that account's settings.";
+}
 
 export function removePluginForExtension(
     id: string,
@@ -625,8 +754,10 @@ function isNoopInstall(
     paths: PluginStorePaths,
     existing: PluginRecord | undefined,
     digest: string,
+    catalog: string | undefined,
 ): boolean {
     if (existing === undefined || existing.digest !== digest) return false;
+    if (existing.source.catalog !== catalog) return false;
     const path = pluginDirectoryIn(paths.vera_home, existing.name);
     if (!directoryExists(path)) return false;
     try {
@@ -680,6 +811,7 @@ function buildRecord(
     sourcePath: string,
     snapshot: DirectorySnapshot,
     enabled: boolean,
+    catalog: string | undefined,
 ): PluginRecord {
     const roots = (values: readonly string[]): readonly string[] =>
         [...new Set(values.map((value) => relative(pkg.directory, value).split(sep).join("/")))];
@@ -687,7 +819,11 @@ function buildRecord(
         name,
         ...(pkg.version === undefined ? {} : { version: pkg.version }),
         ...(pkg.description === undefined ? {} : { description: pkg.description }),
-        source: { kind: "local", path: sourcePath },
+        source: {
+            kind: "local",
+            path: sourcePath,
+            ...(catalog === undefined ? {} : { catalog }),
+        },
         digest: snapshot.digest,
         entries: snapshot.entries,
         total_bytes: snapshot.total_bytes,

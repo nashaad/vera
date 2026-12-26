@@ -1,6 +1,6 @@
-import { McpServerClient, type McpToolDefinition } from "./client.ts";
+import { McpServerClient, type McpToolDefinition, type McpToolResult } from "./client.ts";
 import { parseMcpConfig, type McpServerConfig } from "./config.ts";
-import { freshAccessToken, loginServer, TokenStore } from "./oauth.ts";
+import { describeSignInFailure, freshAccessToken, loginServer, renewAccessToken, TokenStore } from "./oauth.ts";
 
 const CONNECT_TIMEOUT_MS = 3_500;
 
@@ -42,12 +42,26 @@ export async function activate(vera: VeraExtensionApiShape): Promise<void> {
         if (disposed) return undefined;
         if (authorized === undefined) {
             console.error(
-                `[vera.mcp] server ${config.name} has no login yet; `
-                + `run /mcp-login ${config.name}, then restart the host`,
+                `[vera.mcp] server ${config.name} ${signInProblem(config.name, store)}; `
+                + `sign in with /mcp-login ${config.name}`,
             );
             return undefined;
         }
-        const client = new McpServerClient(authorized);
+        const client = new McpServerClient(authorized, {
+            ...(config.kind === "http" && config.auth === "oauth"
+                ? {
+                    refreshHeaders: async () => {
+                        const token = await renewAccessToken(store, config.name, config.url);
+                        return token === undefined
+                            ? undefined
+                            : {
+                                ...config.headers,
+                                authorization: `Bearer ${token}`,
+                            };
+                    },
+                }
+                : {}),
+        });
         owned.add(client);
         try {
             await withTimeout(
@@ -92,7 +106,7 @@ async function withStoredToken(
     if (config.kind !== "http" || config.auth !== "oauth") {
         return config;
     }
-    const accessToken = await freshAccessToken(store, config.name, signal);
+    const accessToken = await freshAccessToken(store, config.name, config.url, signal);
     if (accessToken === undefined) {
         return undefined;
     }
@@ -100,6 +114,15 @@ async function withStoredToken(
         ...config,
         headers: { ...config.headers, authorization: `Bearer ${accessToken}` },
     };
+}
+
+function signInProblem(server: string, store: TokenStore): string {
+    const stored = store.read(server);
+    if (stored === undefined) return "has no login yet";
+    if (stored.serverUrl === undefined) {
+        return "has a saved sign-in from an earlier version that names no server, sign in again";
+    }
+    return "has no usable login, sign in again";
 }
 
 function registerLoginCommand(
@@ -113,7 +136,9 @@ function registerLoginCommand(
         name: "mcp-login",
         description: `Log in to an OAuth MCP server (${names}).`,
         usage: "/mcp-login <server>",
-        run(request: { argumentsText: string }) {
+        // The browser flow can take minutes; the command answers when it ends.
+        timeoutMs: 120_000,
+        async run(request: { argumentsText: string; signal: AbortSignal }) {
             const name = request.argumentsText.trim();
             const server = byName.get(name);
             if (server === undefined || server.kind !== "http") {
@@ -124,27 +149,39 @@ function registerLoginCommand(
                         : `No OAuth MCP server named ${name}. Configured: ${names}`,
                 };
             }
-            void loginServer({
-                serverName: server.name,
-                serverUrl: server.url,
-                store,
-                ...(server.clientId === undefined
-                    ? {}
-                    : { clientId: server.clientId }),
-            }).then(
-                () => console.error(
-                    `[vera.mcp] login for ${server.name} complete; `
-                    + "restart the host to load its tools",
-                ),
-                (error) => console.error(
-                    `[vera.mcp] login for ${server.name} failed: `
-                    + message(error),
-                ),
-            );
+            try {
+                await loginServer({
+                    serverName: server.name,
+                    serverUrl: server.url,
+                    store,
+                    signal: request.signal,
+                    ...(server.clientId === undefined
+                        ? {}
+                        : { clientId: server.clientId }),
+                    ...(server.authorizationEndpoint === undefined
+                        ? {}
+                        : { authorizationEndpoint: server.authorizationEndpoint }),
+                    ...(server.userScope === undefined
+                        ? {}
+                        : { userScope: server.userScope }),
+                    ...(server.redirectUri === undefined
+                        ? {}
+                        : { redirectUri: server.redirectUri }),
+                    ...(server.revokeUrl === undefined
+                        ? {}
+                        : { revokeUrl: server.revokeUrl }),
+                });
+            } catch (error) {
+                return {
+                    kind: "notice",
+                    level: "error",
+                    text: describeSignInFailure(server.name, error),
+                };
+            }
             return {
-                kind: "text",
-                text: `Opening the browser to log in to ${server.name}. `
-                    + "Finish there; tools load on the next host start.",
+                kind: "notice",
+                level: "info",
+                text: `Signed in to ${server.name}. Its tools load when the host reconnects.`,
             };
         },
     });
@@ -154,10 +191,19 @@ function registerTools(
     vera: VeraExtensionApiShape,
     client: McpServerClient,
 ): void {
-    const toolsByName = new Map(client.tools.map((tool) => [tool.name, tool]));
+    const offered = client.config.readOnly === true
+        ? client.tools.filter((tool) => tool.readOnly)
+        : client.tools;
+    if (client.config.readOnly === true && offered.length === 0) {
+        console.error(
+            `[vera.mcp] server ${client.name} marks no tool read-only; `
+            + "readOnly leaves it with none",
+        );
+    }
+    const toolsByName = new Map(offered.map((tool) => [tool.name, tool]));
     for (const bridged of bridgedToolNames(
         client.name,
-        client.tools.map((tool) => tool.name),
+        offered.map((tool) => tool.name),
     )) {
         const tool = toolsByName.get(bridged.remote);
         if (tool === undefined) continue;
@@ -192,16 +238,25 @@ function registerTool(
             : `MCP tool ${tool.name} on server ${client.name}.`,
         inputSchema: tool.inputSchema,
         parallel: tool.readOnly,
-        permissionOperation: `mcp.${client.name}`,
+        // Reads and writes answer to separate operations, so a rule can let
+        // reads run and still review a post.
+        permissionOperation: tool.readOnly
+            ? `mcp.${client.name}`
+            : `mcp.${client.name}.write`,
         async run(request: {
             input: Readonly<Record<string, unknown>>;
             signal: AbortSignal;
         }) {
-            const result = await client.callTool(
-                tool.name,
-                request.input,
-                request.signal,
-            );
+            let result: McpToolResult;
+            try {
+                result = await client.callTool(
+                    tool.name,
+                    request.input,
+                    request.signal,
+                );
+            } catch (error) {
+                throw signInError(client, error);
+            }
             return {
                 output: result.text.length > 0
                     ? result.text
@@ -210,6 +265,23 @@ function registerTool(
             };
         },
     });
+}
+
+// A rejected OAuth token reads as a plain 401 otherwise, which tells the
+// person nothing about what to do next.
+function signInError(client: McpServerClient, error: unknown): unknown {
+    if (
+        client.config.kind !== "http"
+        || client.config.auth !== "oauth"
+        || !(error instanceof Error)
+        || !/HTTP 40[13]/.test(error.message)
+    ) {
+        return error;
+    }
+    return new Error(
+        `Sign-in for ${client.name} is no longer valid; `
+        + `sign in again with /mcp-login ${client.name}.`,
+    );
 }
 
 function registerPrompts(

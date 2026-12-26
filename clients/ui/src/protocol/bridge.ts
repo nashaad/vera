@@ -332,6 +332,10 @@ export interface FolderCustomizationsAnswer {
     readonly sources: readonly SourceInfo[];
     // What the skills, agents and sources each warned about, without repeats.
     readonly warnings: readonly string[];
+    // What the skills loader warned about, without repeats.
+    readonly skillWarnings: readonly string[];
+    // True when the requested folder no longer exists or is not a folder.
+    readonly folderMissing: boolean;
 }
 
 export type FolderCustomizationsResult = FolderCustomizationsAnswer | HostRequestFailure;
@@ -485,9 +489,65 @@ export type PluginInstallPreviewResult =
     | { readonly ok: false; readonly cancelled: true }
     | { readonly ok: false; readonly reason: string };
 
+// What the one install picker may hand back: a folder, a package file, or either. Outside macOS "any" is a folder.
+export type InstallChooserSource = "any" | "folder" | "file";
+
+// The preview of whatever the picker held, tagged with the flow it goes to; cancelling gives `cancelled` only.
+export type PluginInstallChoice =
+    | ({ readonly kind: "plugin" } & PluginInstallPreviewResult)
+    | ({ readonly kind: "extension" } & ExtensionPreviewResult)
+    | { readonly kind: "cancelled" };
+
 export type PluginInstallResult =
     | { readonly ok: true; readonly result: InstalledPluginResult }
     | { readonly ok: false; readonly reason: string };
+
+// An id from the catalog in clients/ui/src/plugins/catalog.ts.
+export type PluginCatalogId = string;
+
+export interface PluginRecordState {
+    readonly name: string;
+    readonly version?: string;
+    readonly description?: string;
+    readonly enabled: boolean;
+    /** The installed copy's folder, for "Open folder". */
+    readonly installed_path?: string;
+    /** True only when the install was opened from the catalog id that matches this plugin's name. */
+    readonly from_catalog: boolean;
+    /** Names of the OAuth HTTP servers the package declares. */
+    readonly sign_in_servers: readonly string[];
+}
+
+export type PluginStateResult =
+    | { readonly ok: true; readonly record: PluginRecordState | null }
+    | HostRequestFailure;
+
+export type PluginActionAnswer =
+    | { readonly ok: true; readonly enabled?: boolean; readonly warning?: string }
+    | HostRequestFailure;
+
+export interface McpLoginState {
+    readonly signedIn: boolean;
+    /** What a live check of the stored credential found, when one ran. */
+    readonly status?: "ok" | "expired" | "unreachable" | "renewing";
+}
+
+export type McpLoginResult =
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: string };
+
+export type McpSignOutResult =
+    | { readonly ok: true; readonly revoked?: boolean }
+    | { readonly ok: false; readonly reason: string };
+
+/**
+ * The host restarted and answers again, or the reason it did not. `restarted`
+ * is false when the old host is still connected, and true when a new host was
+ * started but was not up in time.
+ */
+export type IdleReconnectResult =
+    | { readonly ok: true }
+    | { readonly ok: false; readonly restarted: boolean; readonly reason: string };
 
 export interface CutShortRecord {
     readonly session_id: string;
@@ -518,6 +578,8 @@ export interface DesktopBridge {
     consumeWindowClose(): boolean;
     start(): void;
     reconnect(): void;
+    // Stops the host once its turns end, then starts a fresh one.
+    reconnectWhenIdle(): Promise<IdleReconnectResult>;
     answer(id: string, yes: boolean): void;
     send(text: string): void;
     // Opens the pane's watch connection for a session, closing any earlier one in that pane.
@@ -698,15 +760,35 @@ export interface DesktopBridge {
     // The desktop extensions, installed and included, and the themes of the enabled ones, read again from disk.
     listDesktopExtensions(): Promise<ExtensionChangeResult>;
     // Opens the native picker for a package, unpacks it in a task process and returns what it holds; nothing is installed yet.
-    previewDesktopExtension(): Promise<ExtensionPreviewResult>;
     // Installs the package the preview named, replacing an installed extension of the same id.
     installDesktopExtension(token: string): Promise<ExtensionChangeResult>;
     // Deletes the unpacked package the preview named.
     cancelDesktopExtension(token: string): void;
     // Opens a native folder picker and previews the chosen plugin; the token cannot select another path.
-    previewPluginInstall(): Promise<PluginInstallPreviewResult>;
+    // A catalog id previews that build's own package instead, without a picker.
+    previewPluginInstall(source?: PluginCatalogId): Promise<PluginInstallPreviewResult>;
+    // Opens one picker for a plugin folder or a desktop extension package and previews what was chosen. Nothing is
+    // installed yet; the existing confirm and cancel calls finish it. The renderer never supplies a path.
+    choosePluginToInstall(from: InstallChooserSource): Promise<PluginInstallChoice>;
     // Installs only the source folder retained for the preview token.
     installPlugin(token: string): Promise<PluginInstallResult>;
+    // Names of installed, turned-on plugins with an OAuth server that has no usable stored sign-in. Reads the stored
+    // tokens only and makes no network request.
+    pluginsNeedingSignIn(): Promise<readonly string[]>;
+    // The installed record the shell holds for a plugin, or null when it is not installed.
+    readPluginState(name: string): Promise<PluginStateResult>;
+    // The same registry change `vera plugin enable` and `disable` make.
+    setPluginEnabled(name: string, enabled: boolean): Promise<PluginActionAnswer>;
+    // The same registry change `vera plugin remove` makes.
+    removePlugin(name: string): Promise<PluginActionAnswer>;
+    // Whether the MCP token store has a token for this server.
+    readMcpLogin(server: string): Promise<McpLoginState>;
+    // Runs the OAuth login for an installed plugin server in a task process and writes the vera.mcp token store.
+    mcpLogin(server: string): Promise<McpLoginResult>;
+    // Stops a sign-in that is waiting on the browser and releases its loopback port.
+    mcpLoginCancel(): void;
+    // Deletes the stored token; the host drops the server's tools at its next start.
+    mcpSignOut(server: string): Promise<McpSignOutResult>;
     setDesktopExtensionEnabled(id: string, enabled: boolean): Promise<ExtensionChangeResult>;
     // Deletes an installed extension. An extension included with Vera is refused.
     removeDesktopExtension(id: string): Promise<ExtensionChangeResult>;

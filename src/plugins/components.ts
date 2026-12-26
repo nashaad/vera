@@ -80,3 +80,17 @@ export function pluginSummaryLine(summary: PluginComponentSummary): string {
     }
     return parts.join(" ");
 }
+
+// What a plugin holds, for a list a person reads. Empty when it holds only extensions.
+export function pluginContentsLine(summary: PluginComponentSummary): string {
+    return [
+        countOf(summary.skills.length, "skill"),
+        countOf(summary.agents.length, "agent"),
+        countOf(summary.mcp_servers.length, "connection"),
+    ].filter((part) => part.length > 0).join(", ");
+}
+
+function countOf(count: number, noun: string): string {
+    if (count === 0) return "";
+    return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}

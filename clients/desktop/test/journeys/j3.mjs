@@ -3,7 +3,7 @@ import { configureFauxHome, until } from "../faux-home.mjs";
 
 async function visitTabs(ctx, scope, prefix) {
     const page = ctx.page;
-    const selectors = ['.plugins-kinds button', '.customize-seg button', '[role="tab"]'];
+    const selectors = ['.customize-seg button', '[role="tab"]'];
     for (const selector of selectors) {
         const tabs = await scope.locator(selector).evaluateAll((nodes) => nodes.map((node, index) => ({
             index, name: (node.getAttribute("aria-label") || node.textContent || "").trim().replace(/\s*\d+\s*$/, ""),

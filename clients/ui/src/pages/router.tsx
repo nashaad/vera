@@ -17,7 +17,7 @@ import { EndSidekickSheet } from "../chat/EndSidekickSheet.tsx";
 import { endingSidekick, hasTab, type EndingSidekick } from "../chat/ending.ts";
 import { arcWorkbenchNeedsWarning, removedDirtyArcTabs } from "./arc/guard-navigation.ts";
 import { writeStoredSessionRoute } from "./session-storage.ts";
-import { rightPaneAllowed, storedWorkbenchSession, type MoveToCenter, type MoveToSide, type PageVisit, type WorkbenchAction, type WorkbenchState } from "../workbench/state.ts";
+import { fullPageShown, storedWorkbenchSession, type MoveToCenter, type MoveToSide, type PageVisit, type WorkbenchAction, type WorkbenchState } from "../workbench/state.ts";
 import {
     currentRoute,
     lastSession,
@@ -94,8 +94,8 @@ export function RouterProvider({ commands, loaded, workbench, restoredSessionId,
         restored.current = restoredSessionId;
     }
     const entries = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot, chatTabs.snapshot);
-    const rightAllowed = useRef(rightPaneAllowed(workbench));
-    rightAllowed.current = rightPaneAllowed(workbench);
+    const rightAllowed = useRef(!fullPageShown(workbench));
+    rightAllowed.current = !fullPageShown(workbench);
     const [pending, setPending] = useState<WorkbenchAction | undefined>();
     const [ending, setEnding] = useState<EndingSidekick & { readonly action: WorkbenchAction }>();
     const [closedTabs] = useState(() => new ClosedTabs());

@@ -68,6 +68,17 @@
     border-bottom: thin solid var(--vera-border);
 }
 
+/* A full page shows no bar; the Reload Page command still presses the button in it. */
+.browser-bar[data-full-page] {
+    position: absolute;
+    width: calc(var(--vera-space) * 0.25);
+    height: calc(var(--vera-space) * 0.25);
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    border: 0;
+}
+
 /* A merged view's actions button floats over the bar's right end. */
 .view[data-merged="true"] .browser-bar {
     padding-right: calc(var(--vera-space) * 6.5);

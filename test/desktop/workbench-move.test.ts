@@ -99,14 +99,14 @@ test("@core tools move in either direction and Settings cannot move right", () =
 });
 
 test("back and forward skip history entries whose tabs moved to the right", () => {
-    let state = apply(initialWorkbenchState(), navigate({ kind: "home" }), navigate({ kind: "search" }), navigate({ kind: "work" }));
+    let state = apply(initialWorkbenchState(), navigate({ kind: "home" }), navigate({ kind: "search" }), navigate({ kind: "coverage" }));
     const search = state.layout.panes.center.tabs.find((tab) => tab.route?.kind === "search")!;
     state = apply(state, { type: "openItem", itemType: "pane.tab", id: search.id, area: "rightPane", index: 0 });
     const back = apply(state, { type: "router", action: { type: "back" } });
     expect(currentRoute(back.router)).toEqual({ kind: "home" });
     expect(back.layout.panes.rightPane.active).toBe(search.id);
     const forward = apply(back, { type: "router", action: { type: "forward" } });
-    expect(currentRoute(forward.router)).toEqual({ kind: "work" });
+    expect(currentRoute(forward.router)).toEqual({ kind: "coverage" });
 });
 
 test("moving the last center tab clears its current route", () => {
@@ -191,7 +191,7 @@ test("a dirty Arc draft can reject the proposed move before the snapshot changes
     const release = registerArcDraft({ isDirty: () => dirty, isSaving: () => false, discard: () => { dirty = false; } });
     try {
         const task = { kind: "arcTask", taskId: "crow-1" } as const;
-        const start = apply(initialWorkbenchState(), navigate(task), open(USAGE, "usage"));
+        const start = apply(initialWorkbenchState(), open(USAGE, "usage"), navigate(task));
         const action = toCenter(start, "usage", usage);
         const proposed = apply(start, action);
         expect(arcNavigationNeedsWarning(start.router, proposed.router)).toBe(true);

@@ -144,8 +144,23 @@ try {
     mkdirSync(shots, { recursive: true });
 
     const app = await trial.launch({ args: COUNT_PROCESSES });
+    // The Plugins page also reads who needs a sign-in in this process, so previews and installs are counted by their task.
+    await app.evaluate(({ utilityProcess }) => {
+        const fork = utilityProcess.fork.bind(utilityProcess);
+        globalThis.installRequests = 0;
+        utilityProcess.fork = (modulePath, args, options) => {
+            const child = fork(modulePath, args, options);
+            if (options?.serviceName !== "Vera Plugin Install") return child;
+            const post = child.postMessage.bind(child);
+            child.postMessage = (message) => {
+                if (["preview", "install"].includes(message.task?.kind)) globalThis.installRequests += 1;
+                post(message);
+            };
+            return child;
+        };
+    });
     const installProcesses = () => app.evaluate(({ app }) => ({
-        started: globalThis.utilityStarts["Vera Plugin Install"] ?? 0,
+        started: globalThis.installRequests,
         running: app.getAppMetrics().filter((metric) => metric.name === "Vera Plugin Install").length,
     }));
     const installProcessGone = (started) => until("the plugin install process to stop", async () => {
@@ -165,8 +180,8 @@ try {
     await page.getByRole("button", { name: /No folder/ }).click();
     await page.getByRole("menuitem", { name: /Open folder/ }).click();
     await page.waitForSelector(".context-chips .chip-label:text-is(\"nest\")");
-    const input = page.locator(".composer-input");
-    const send = page.locator(".send-button");
+    const input = page.locator(".composer-input:visible");
+    const send = page.locator(".send-button:visible");
     await input.fill("Tell me about herons");
     await input.press("Enter");
     await page.waitForSelector("[data-session][data-phase=\"attached\"]", { timeout: 45_000 });
@@ -201,7 +216,7 @@ try {
     const sessions = await page.locator(".stat", { hasText: "Sessions" }).locator(".stat-value").innerText();
     if (sessions.trim() !== "1") throw new Error(`Workspace counted ${sessions} sessions`);
     await page.getByRole("button", { name: "New chat here" }).click();
-    await page.waitForSelector("main[data-page=\"home\"] .context-chips .chip-label:text-is(\"nest\")", { timeout: 10_000 });
+    await page.waitForSelector(".context-chips:visible .chip-label:text-is(\"nest\")", { timeout: 10_000 });
 
     // Devices describes this machine and nothing else.
     await openPage("devices");
@@ -211,21 +226,25 @@ try {
     // Plugins reads the folder from the host and stacks what it finds by where it loads.
     await openPage("customize");
     await page.locator(".plugin-section").first().waitFor({ timeout: 20_000 });
-    const kinds = await page.locator('.plugins-kinds button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-kind')));
-    if (kinds.join(',') !== 'plugins,extensions,skills') throw new Error(`Plugin kinds: ${kinds}`);
+    const tabs = await page.locator(".plugins-tabs").getByRole("tab").allInnerTexts();
+    if (tabs.join(",") !== "Plugins,Skills") throw new Error(`Plugin tabs: ${tabs}`);
     const originalSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize());
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(800, 700));
-    for (const selector of ['.plugins-toolbar', '.plugins-kinds', 'main[data-page="customize"]']) {
+    for (const selector of ['.plugins-head', '.plugins-tabs', 'main[data-page="customize"]']) {
         const dimensions = await page.locator(selector).evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }));
         if (dimensions.scroll > dimensions.client) throw new Error(`${selector} overflows: ${JSON.stringify(dimensions)}`);
     }
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), originalSize);
-    const addSkills = page.getByRole("button", { name: "Add", exact: true });
-    await addSkills.click();
-    const skillActions = await page.locator('.plugins-add [role="menuitem"]').evaluateAll((items) => items.map((item) => item.getAttributeNames().find((name) => name.startsWith("data-skills-"))));
-    if (skillActions.join(",") !== "data-skills-create,data-skills-open-home,data-skills-open-folder") throw new Error(`Skills Add items: ${skillActions}`);
-    if (!(await page.locator("[data-skills-open-home]").innerText()).includes(join(trial.home, "skills"))) throw new Error("Home skills path is missing.");
-    if (!(await page.locator("[data-skills-open-folder]").innerText()).includes(join(folder, ".vera", "skills"))) throw new Error("Folder skills path is missing.");
+    const add = page.locator("[data-plugins-add]");
+    await add.click();
+    const addItems = await page.getByRole("menuitem").allInnerTexts();
+    if (addItems.length !== 2 || !addItems[0].startsWith("Install a plugin…") || !addItems[1].startsWith("Create a skill")) throw new Error(`Add items: ${addItems}`);
+    await page.keyboard.press("Escape");
+    await page.locator(".plugins-tabs").getByRole("tab", { name: "Skills" }).click();
+    const openFolderSkills = async () => {
+        await page.locator("[data-plugins-folder]").click();
+        await page.getByRole("menuitem", { name: "Open skills folder" }).click();
+    };
     await app.evaluate(({ shell }) => {
         globalThis.skillsOpenPaths = [];
         globalThis.originalOpenPath = shell.openPath;
@@ -235,71 +254,39 @@ try {
     if (!forgedHome) throw new Error("The active home skills folder did not open.");
     const invalidWorkspace = await page.evaluate(() => window.veraDesktop.openSkillsFolder("folder", "relative"));
     if (invalidWorkspace) throw new Error("A relative skills workspace was accepted.");
-    await page.locator("[data-skills-open-home]").click();
-    await until("the home skills folder to open", async () => (await app.evaluate(() => globalThis.skillsOpenPaths)).length === 2);
-    await addSkills.click();
-    await page.locator("[data-skills-open-folder]").click();
-    await until("the project skills folder to open", async () => (await app.evaluate(() => globalThis.skillsOpenPaths)).length === 3);
+    await openFolderSkills();
+    await until("the project skills folder to open", async () => (await app.evaluate(() => globalThis.skillsOpenPaths)).length === 2);
     const openedSkills = await app.evaluate(() => globalThis.skillsOpenPaths);
-    const expectedSkills = [join(trial.home, "skills"), join(trial.home, "skills"), join(folder, ".vera", "skills")];
+    const expectedSkills = [join(trial.home, "skills"), join(folder, ".vera", "skills")];
     if (openedSkills.map((path) => realpathSync(path)).join(",") !== expectedSkills.map((path) => realpathSync(path)).join(",")) throw new Error(`Opened skills folders: ${openedSkills}`);
     await app.evaluate(({ shell }) => { shell.openPath = async () => "Could not open"; });
-    await addSkills.click();
-    await page.locator("[data-skills-open-home]").click();
-    await page.locator('[role="status"][data-tone="danger"]', { hasText: "The skills folder could not be opened." }).waitFor({ timeout: 5_000 });
+    await openFolderSkills();
+    await page.locator('.toast[data-tone="danger"]', { hasText: "The skills folder could not be opened." }).waitFor({ timeout: 5_000 });
     await app.evaluate(({ shell }) => { shell.openPath = globalThis.originalOpenPath; });
     const reload = page.getByRole("button", { name: "Reload", exact: true });
     if (await reload.count() !== 1 || await reload.getAttribute("title") !== "Reload" || (await reload.innerText()).trim() !== "") {
         throw new Error("Reload is not an accessible icon-only button");
     }
     const sections = await page.locator(".plugin-section").evaluateAll((blocks) => blocks.map((block) => block.getAttribute("data-section")));
-    if (sections.join(",") !== "folder,home,builtin") throw new Error(`Plugins stacks the sections ${sections.join(", ")}`);
-    const sectionCounts = async () => Object.fromEntries(await page.locator("[data-plugin-section-count]").evaluateAll((counts) => counts.map((count) => [count.getAttribute("data-plugin-section-count"), count.textContent.trim()])));
-    let counts = await sectionCounts();
-    if (counts.folder !== "8" || counts.home !== "8" || counts.builtin !== "3") {
-        throw new Error(`Plugins counts ${JSON.stringify(counts)}`);
-    }
+    if (sections.join(",") !== "yours,folder,included") throw new Error(`Skills stacks the sections ${sections.join(", ")}`);
     const folderSection = page.locator(".plugin-section[data-section=\"folder\"]");
-    const homeSection = page.locator(".plugin-section[data-section=\"home\"]");
-    const builtinSection = page.locator(".plugin-section[data-section=\"builtin\"]");
-    const note = (await folderSection.locator(".plugin-section-note").innerText()).trim();
-    if (note !== "Loads only in nest") throw new Error(`In this folder says ${note}`);
-    const picker = (await folderSection.locator(".customize-folder button").innerText()).trim();
-    if (picker !== "nest") throw new Error(`The folder picker in In this folder says ${picker}`);
+    const homeSection = page.locator(".plugin-section[data-section=\"yours\"]");
+    const builtinSection = page.locator(".plugin-section[data-section=\"included\"]");
+    const picker = (await folderSection.locator("[data-plugins-folder]").innerText()).trim();
+    if (picker !== "nest") throw new Error(`The folder picker says ${picker}`);
     await folderSection.locator(".plugin-row[data-name=\"nest-skill-1\"]").waitFor({ timeout: 10_000 });
 
-    // Each section shows six rows; each names the rest in its own See line, which opens only that section.
+    // A section over six rows shows six, and its heading arrow opens only that section.
     const rowCount = async (section) => section.locator(".plugin-row").count();
     if (await rowCount(folderSection) !== 6 || await rowCount(homeSection) !== 6) {
         throw new Error(`The sections show ${await rowCount(folderSection)} and ${await rowCount(homeSection)} rows`);
     }
-    const folderMeta = (await folderSection.locator(".plugin-row[data-name=\"nest-skill-1\"] .plugin-row-meta").innerText()).trim();
-    if (folderMeta !== "/nest-skill-1") throw new Error(`A folder skill row says ${folderMeta}`);
-    const homeMeta = (await homeSection.locator(".plugin-row[data-name=\"home-skill-1\"] .plugin-row-meta").innerText()).trim();
-    if (homeMeta !== "/home-skill-1") throw new Error(`A home skill row says ${homeMeta}`);
-
-    // Built in starts collapsed and opens from its chevron, leaving the other sections alone.
-    if (await builtinSection.locator(".plugin-row").count() !== 0) throw new Error("Built in starts open.");
-    await builtinSection.locator("[data-plugin-section-toggle=\"builtin\"]").click();
-    await builtinSection.locator(".plugin-row[data-kind=\"skills\"][data-name=\"vera-help\"]").waitFor({ timeout: 10_000 });
-    await builtinSection.locator(".plugin-row[data-kind=\"skills\"][data-name=\"create-skill\"]").waitFor({ timeout: 10_000 });
-    if (await builtinSection.locator("[data-plugin-section-toggle=\"builtin\"]").getAttribute("aria-expanded") !== "true") {
-        throw new Error("The Built in chevron does not say it is open.");
-    }
-    if (await rowCount(folderSection) !== 6) throw new Error("Opening Built in changed In this folder.");
-    const folderSeeMore = folderSection.locator("[data-plugin-see-more=\"folder\"]");
-    const folderMore = (await folderSeeMore.innerText()).trim();
-    if (folderMore !== "See nest-skill-7 and nest-skill-8") throw new Error(`The folder See line says ${folderMore}`);
-    await folderSeeMore.click();
+    await folderSection.locator(".plugin-section-more").click();
     await until("the rest of the folder rows", async () => await rowCount(folderSection) === 8);
-    if (await rowCount(homeSection) !== 6) throw new Error("The folder See line opened rows in Your home.");
-    const homeSeeMore = homeSection.locator("[data-plugin-see-more=\"home\"]");
-    const homeMore = (await homeSeeMore.innerText()).trim();
-    if (!homeMore.startsWith("See ")) throw new Error(`The home See line says ${homeMore}`);
-    await homeSeeMore.click();
+    if (await rowCount(homeSection) !== 6) throw new Error("The folder arrow opened rows in Yours.");
+    await homeSection.locator(".plugin-section-more").click();
     await until("the rest of the home rows", async () => await rowCount(homeSection) === 8);
     const sail = homeSection.locator('.plugin-row[data-name="sail"]');
-    if (!(await sail.locator(".plugin-row-meta").innerText()).includes("From crow-pack")) throw new Error("The plugin skill lost its origin.");
     await sail.locator(".plugin-row-main").click();
     const pluginSkillSheet = page.locator('[data-overlay="plugin-detail"]');
     if (!(await pluginSkillSheet.locator(".plugin-sheet-meta").innerText()).includes("From crow-pack")) throw new Error("The plugin skill sheet lost its origin.");
@@ -309,16 +296,16 @@ try {
     await page.keyboard.press("Escape");
     await pluginSkillSheet.waitFor({ state: "detached", timeout: 5_000 });
 
-    // Search filters every section, opens Built in when it matches, and says so when nothing does.
+    // Search filters every section and says so when nothing matches.
     const search = page.locator("input[aria-label=\"Search skills\"]");
     await search.fill("skill-7");
     await until("the search to keep both matching sections", async () => (await page.locator(".plugin-section").count()) === 2);
-    if (await page.locator(".plugin-section[data-section=\"builtin\"]").count() !== 0) throw new Error("Built in stayed while it had no match.");
+    if (await builtinSection.count() !== 0) throw new Error("Included with Vera stayed while it had no match.");
     await search.fill("vera-help");
-    await page.locator(".plugin-section[data-section=\"builtin\"] .plugin-row[data-name=\"vera-help\"]").waitFor({ timeout: 10_000 });
+    await builtinSection.locator(".plugin-row[data-name=\"vera-help\"]").waitFor({ timeout: 10_000 });
     await search.fill("albatross");
     await page.locator("[data-plugin-no-match]").waitFor({ timeout: 10_000 });
-    if ((await page.locator("[data-plugin-no-match]").innerText()).trim() !== "No skills match “albatross”.") {
+    if ((await page.locator("[data-plugin-no-match]").innerText()).trim() !== "Nothing matches “albatross”") {
         throw new Error(`The no-match line says ${await page.locator("[data-plugin-no-match]").innerText()}`);
     }
     if (await page.locator(".plugin-section").count() !== 0) throw new Error("A section stayed while nothing matched.");
@@ -327,21 +314,20 @@ try {
     await page.screenshot({ path: join(shots, "round7-skills.png") });
     await search.fill("");
 
-    await page.locator('.plugins-kinds button[data-kind="plugins"]').click();
-    if ((await page.locator(".plugins-kinds button").first().getAttribute("data-kind")) !== "plugins") throw new Error("Plugins is not the first kind.");
+    await page.locator(".plugins-tabs").getByRole("tab", { name: "Plugins" }).click();
     const pluginRow = page.locator('.plugin-row[data-kind="plugins"][data-name="crow-pack"]');
     await pluginRow.waitFor({ timeout: 10_000 });
-    if ((await page.locator(".plugin-section").count()) !== 1 || (await page.locator(".plugin-section").first().getAttribute("data-section")) !== "home") throw new Error("Plugin packages are not home-only.");
-    if (!(await pluginRow.locator(".plugin-row-meta").innerText()).includes("skills:1")) throw new Error("The plugin parts summary is missing.");
-    await page.locator('.plugin-row[data-name="off-pack"] .plugin-off', { hasText: "Off" }).waitFor({ timeout: 10_000 });
+    await page.locator('.plugin-row[data-name="off-pack"] .plugin-row-off', { hasText: "Off" }).waitFor({ timeout: 10_000 });
     await page.screenshot({ path: join(shots, "round7-plugins.png") });
     await pluginRow.locator(".plugin-row-main").click();
     const packageSheet = page.locator('[data-overlay="plugin-detail"]');
     await packageSheet.waitFor({ timeout: 5_000 });
-    for (const expected of ["sail", "captain", "Location", "State", "Parts", "vera plugin disable crow-pack", "vera plugin remove crow-pack", "/plugins"]) {
+    for (const expected of ["Sail", "Captain", "Location", "Includes", "Turn off", "Remove"]) {
         if (!(await packageSheet.innerText()).includes(expected)) throw new Error(`The plugin sheet is missing ${expected}.`);
     }
-    if (await packageSheet.locator('[role="switch"], [data-plugin-try], [data-plugin-tab]').count() !== 0) throw new Error("The plugin sheet offers a mutation or file tab.");
+    const state = (await packageSheet.locator(".plugin-sheet-meta").innerText()).trim();
+    if (state !== "On") throw new Error(`The plugin sheet state says ${state}`);
+    if (await packageSheet.locator('[role="switch"], [data-plugin-try], [data-plugin-tab]').count() !== 0) throw new Error("The plugin sheet offers a switch or file tab.");
     await page.screenshot({ path: join(shots, "round7-plugin-sheet.png") });
     await packageSheet.locator("[data-plugin-menu]").click();
     const packageMenu = await page.locator('[role="menu"] .menu-item').allInnerTexts();
@@ -355,25 +341,25 @@ try {
     });
     setEnabled(false);
     await page.getByRole("button", { name: "Reload", exact: true }).click();
-    await pluginRow.locator(".plugin-off", { hasText: "Off" }).waitFor({ timeout: 15_000 });
+    await pluginRow.locator(".plugin-row-off", { hasText: "Off" }).waitFor({ timeout: 15_000 });
     setEnabled(true);
     await page.getByRole("button", { name: "Reload", exact: true }).click();
-    await until("the plugin to turn back on", async () => await pluginRow.count() === 1 && await pluginRow.locator(".plugin-off").count() === 0);
+    await until("the plugin to turn back on", async () => await pluginRow.count() === 1 && await pluginRow.locator(".plugin-row-off").count() === 0);
 
     // A picker cancellation and a refused token do not start a task or change the home.
     const registry = join(trial.home, "machine", "plugins.json");
     const beforeInstall = readFileSync(registry, "utf8");
     await app.evaluate(({ dialog }) => { dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] }); });
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await page.getByRole("menuitem", { name: /Install from folder/ }).click();
-    await until("the picker cancellation", async () => (await page.getByRole("button", { name: "Add", exact: true }).isEnabled()));
+    await add.click();
+    await page.getByRole("menuitem", { name: /Install a plugin…/ }).click();
+    await until("the picker cancellation", async () => (await add.isEnabled()));
     const forged = await page.evaluate(() => window.veraDesktop.installPlugin("00000000-0000-0000-0000-000000000000"));
     if (forged.ok || (await installProcesses()).started !== 0 || readFileSync(registry, "utf8") !== beforeInstall) throw new Error("A cancelled or forged install changed the home.");
 
     // An invalid folder is refused without changing the home.
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, invalidSource);
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await page.getByRole("menuitem", { name: /Install from folder/ }).click();
+    await add.click();
+    await page.getByRole("menuitem", { name: /Install a plugin…/ }).click();
     const refused = page.locator('[data-overlay="plugin-install-refused"]');
     await refused.waitFor({ timeout: 20_000 });
     if (!(await refused.locator('[role="alert"]').innerText()).includes("plugin.json")) throw new Error("The refusal did not show its reason.");
@@ -386,15 +372,15 @@ try {
     // Each real preview/install gets one short-lived utility process, never an idle one.
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, installSource);
     const previewStarted = Date.now();
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await page.getByRole("menuitem", { name: /Install from folder/ }).click();
+    await add.click();
+    await page.getByRole("menuitem", { name: /Install a plugin…/ }).click();
     const preview = page.locator('[data-overlay="plugin-install"]');
     await preview.waitFor({ timeout: 20_000 });
     const previewMs = Date.now() - previewStarted;
-    for (const expected of ["gull-pack", "MCP status", "ignored", "Restart the resident host"]) {
+    for (const expected of ["Install Gull Pack", "MCP status", "ignored", "Vera reconnects once running chats finish."]) {
         if (!(await preview.innerText()).includes(expected)) throw new Error(`The install preview is missing ${expected}.`);
     }
-    for (const [label, expected] of [["Version", "1.0.0"], ["Skills", "map"], ["Agents", "mate"], ["MCP servers", "charts"]]) {
+    for (const [label, expected] of [["Version", "1.0.0"], ["Skills", "map"], ["Agents", "mate"], ["MCP servers", "Charts (stdio)"]]) {
         const value = preview.locator(".plugin-facts dt", { hasText: label }).locator("xpath=following-sibling::dd[1]");
         if (!(await value.innerText()).includes(expected)) throw new Error(`The ${label} preview is missing ${expected}.`);
     }
@@ -405,26 +391,26 @@ try {
     await preview.getByRole("button", { name: "Cancel", exact: true }).click();
     await preview.waitFor({ state: "detached", timeout: 5_000 });
     if (readFileSync(registry, "utf8") !== beforeInstall || existsSync(join(trial.home, "plugins", "gull-pack"))) throw new Error("Cancelling the preview changed the home.");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await page.getByRole("menuitem", { name: /Install from folder/ }).click();
+    await add.click();
+    await page.getByRole("menuitem", { name: /Install a plugin…/ }).click();
     await preview.waitFor({ timeout: 20_000 });
     await installProcessGone(3);
     const installStarted = Date.now();
     await preview.getByRole("button", { name: "Install", exact: true }).click();
-    await page.locator('[data-plugin-install-report="true"]', { hasText: "Installed gull-pack" }).waitFor({ timeout: 20_000 });
+    await page.locator('.toast-text', { hasText: "Installed Gull Pack" }).waitFor({ timeout: 20_000 });
     const installMs = Date.now() - installStarted;
     await installProcessGone(4);
     await page.locator('.plugin-row[data-kind="plugins"][data-name="gull-pack"]').waitFor({ timeout: 15_000 });
-    await page.locator('.plugins-kinds button[data-kind="skills"]').click();
+    await page.locator(".plugins-tabs").getByRole("tab", { name: "Skills" }).click();
     await search.fill("map");
-    await page.locator('[data-section="home"] .plugin-row[data-name="map"]', { hasText: "From gull-pack" }).waitFor({ timeout: 15_000 });
+    await homeSection.locator('.plugin-row[data-name="map"]').waitFor({ timeout: 15_000 });
     console.log(`Vera Plugin Install request times: preview ${previewMs}ms, install ${installMs}ms`);
 
     await search.fill("");
-    await builtinSection.locator("[data-plugin-section-toggle=\"builtin\"]").click();
+    await search.fill("vera-help");
     await page.locator(".plugin-row[data-kind=\"skills\"][data-name=\"vera-help\"]").waitFor({ timeout: 20_000 });
 
-    // The sheet has the facts, both tabs, the menu and Try now.
+    // The sheet has the facts, both tabs, the menu and Try in a new chat.
     await page.locator(".plugin-row[data-name=\"vera-help\"] .plugin-row-main").click();
     const pluginSheet = page.locator("[data-overlay=\"plugin-detail\"]");
     await pluginSheet.waitFor({ timeout: 10_000 });
@@ -444,33 +430,29 @@ try {
     await page.keyboard.press("Escape");
     await page.locator("[role=\"menu\"]").waitFor({ state: "detached", timeout: 5_000 });
 
-    // Try now opens a new chat with the command in the composer, not sent.
+    // Try in a new chat opens a new chat with the command in the composer, not sent.
     await pluginSheet.locator("[data-plugin-try]").click();
     await page.waitForSelector("main[data-page=\"home\"]", { timeout: 10_000 });
-    await until("the command in the new chat composer", async () => (await page.locator(".composer-input").inputValue()) === "/vera-help");
+    await until("the command in the new chat composer", async () => (await page.locator(".composer-input:visible").inputValue()) === "/vera-help");
 
     await openPage("customize");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await page.locator("[data-skills-create]").click();
+    await page.locator("[data-plugins-add]").click();
+    await page.getByRole("menuitem", { name: /Create a skill/ }).click();
     await page.waitForSelector('main[data-page="home"]', { timeout: 10_000 });
-    await until("the create skill command", async () => (await page.locator(".composer-input").inputValue()) === "/create-skill");
-    await page.waitForSelector('main[data-page="home"] .context-chips .chip-label:text-is("nest")');
-
-    // A build with no catalog address says so in Discover.
-    await openPage("customize");
-    await page.locator(".customize-seg button", { hasText: "Discover" }).click();
-    await page.locator("[data-catalog-unavailable]", { hasText: "The catalog is not available in this build." }).waitFor({ timeout: 10_000 });
+    // The unsent draft was only a command, so the new one replaces it.
+    await until("the create skill command", async () => (await page.locator(".composer-input:visible").inputValue()) === "/create-skill");
+    await page.waitForSelector('.context-chips:visible .chip-label:text-is("nest")');
 
     // Coverage lists what the window does, and the Tour opens the session by its status.
     await openPage("tour");
     await page.locator(".page-head .ghost-btn", { hasText: "Coverage" }).click();
-    await page.waitForSelector("main[data-page=\"coverage\"] .coverage-row", { timeout: 10_000 });
+    await page.waitForSelector(".coverage-row:visible", { timeout: 10_000 });
     await page.locator(".page-head .ghost-btn", { hasText: "Tour" }).click();
     const sessionCard = page.locator(".tour-card[data-card=\"completed\"]:not([disabled]), .tour-card[data-card=\"idle\"]:not([disabled])");
     await sessionCard.first().click({ timeout: 10_000 });
     await page.waitForSelector(`text=${REPLY}`, { timeout: 15_000 });
 
-    // Settings temporarily removes the right pane without changing its layout.
+    // Settings leaves the right pane and its controls available.
     const modifier = process.platform === "darwin" ? "meta" : "control";
     const toggle = page.locator('[data-header-toggle="rightPane"]').first();
     if (await page.locator('[data-location="rightPane"]').count() === 0) await toggle.click();
@@ -487,9 +469,16 @@ try {
     await palette.press("Enter");
     await page.waitForSelector("main[data-page=\"settings\"]", { timeout: 10_000 });
     if (await page.locator("[data-overlay=\"palette\"]").count() !== 0) throw new Error("The palette stayed open after running a command.");
-    if (await page.locator('[data-location="rightPane"]:visible, [data-header-toggle="rightPane"]:visible, [data-sash="rightPane"]:visible, [data-drop-zone="rightPane"]:visible').count() !== 0) throw new Error("Settings shows part of the right pane.");
+    if (!await pane.isVisible() || !await toggle.isVisible()) throw new Error("Settings hides the right pane or its button.");
     await press(app, "B", [modifier, "alt"]);
+    await pane.waitFor({ state: "hidden", timeout: 10_000 });
+    await press(app, "B", [modifier, "alt"]);
+    await pane.waitFor({ timeout: 10_000 });
+    // Plugins fills the area, so the pane is away until Settings is shown again.
     await openPage("customize");
+    await pane.waitFor({ state: "hidden", timeout: 10_000 });
+    if (await toggle.isVisible()) throw new Error("Plugins shows the right pane's button.");
+    await openPage("settings");
     await pane.waitFor({ timeout: 10_000 });
     const afterPane = await pane.evaluate((element) => ({ width: element.getBoundingClientRect().width, tabs: [...element.querySelectorAll('[data-tab]')].map((tab) => tab.getAttribute('data-tab')) }));
     if (JSON.stringify(afterPane) !== JSON.stringify(beforePane)) throw new Error(`Right pane changed: ${JSON.stringify({ beforePane, afterPane })}`);
@@ -512,7 +501,7 @@ try {
     // Full access stays out of the approval menus until Settings > Approvals turns it on, and turning it on asks first.
     const approvalModes = async () => {
         await press(app, "N", [modifier]);
-        const pill = page.locator(".home-composer .approval-picker .pill-button");
+        const pill = page.locator(".home-composer .approval-picker .pill-button:visible");
         await pill.waitFor({ timeout: 10_000 });
         await pill.click();
         await page.locator(".approval-menu").waitFor({ timeout: 5_000 });

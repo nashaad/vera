@@ -25,6 +25,8 @@ export class PluginManagerError extends Error {
 export interface PluginSource {
     readonly kind: "local" | "migration";
     readonly path: string;
+    /** The catalog id this install came from. Absent for folders the person chose. */
+    readonly catalog?: string;
 }
 
 export interface PluginComponentsRecord {
@@ -199,6 +201,10 @@ function parsePluginRecord(
     ) {
         return fail(`${label}.source must name a local or migration path`);
     }
+    const catalog = source.catalog;
+    if (catalog !== undefined && (typeof catalog !== "string" || catalog.length === 0)) {
+        return fail(`${label}.source.catalog must be a non-empty string`);
+    }
     const digest = value.digest;
     if (typeof digest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(digest)) {
         return fail(`${label}.digest is not a sha256 digest`);
@@ -263,7 +269,11 @@ function parsePluginRecord(
         name,
         ...(version === undefined ? {} : { version }),
         ...(description === undefined ? {} : { description }),
-        source: { kind: source.kind, path: source.path },
+        source: {
+            kind: source.kind,
+            path: source.path,
+            ...(typeof catalog === "string" ? { catalog } : {}),
+        },
         digest,
         entries: entries as number,
         total_bytes: totalBytes as number,

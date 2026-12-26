@@ -25,7 +25,8 @@ import { PaneLauncher } from "./PaneLauncher.tsx";
 import { PaneTiles } from "./PaneTiles.tsx";
 import { useTabTitle } from "./tab-context.tsx";
 import { useWindowFill } from "./WindowFillButton.tsx";
-import { libraryShown, newTabButtonShown } from "./state.ts";
+import { isResolvedPageTab } from "../layout/full-page.ts";
+import { fullPageShown, libraryShown } from "./state.ts";
 
 export interface ContentPaneProps {
     readonly area: ContentAreaId;
@@ -92,8 +93,12 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
         },
     });
     const bodyDrop = contentDrop?.active ? contentDrop : drop;
+    const fullPage = fullPageShown(workbench);
+    // A full page has no strip over it.
+    const strip = !(area === "center" && fullPage);
     // A center that holds one tab has nothing to switch between or add to.
-    const single = area === "center" && layout.centerLimit === 1 && pane.tabs.length <= 1;
+    const single = area === "center" && layout.centerLimit === 1
+        && pane.tabs.filter((tab) => !isResolvedPageTab(tab)).length <= 1;
     const size = area === "center"
         ? { flex: "1 1 0" }
         : { flex: `0 1 ${layout.locations.rightPane.size}px`, minWidth: LOCATION_SIZES.rightPane.min };
@@ -109,14 +114,14 @@ export function ContentPane({ area, bodyRef, paneRef, contentDrop, platform }: C
         : null;
     return <section ref={paneRef} className="location" data-location={area} data-content-area={area}
         aria-label={area === "center" ? "Main area" : "Right Pane"} style={size}>
-        <div className="pane-top" data-content-drop-region={area}
+        {strip ? <div className="pane-top" data-content-drop-region={area}
             data-content-drop-active={contentDrop?.active ? "true" : undefined} {...contentDrop?.props}>
-            {single ? null : <ContentTabs area={area} suppressActive={panelOpen || libraryOverCenter} leading={projectTabs} />}
-            {single || !newTabButtonShown(workbench, area) ? null : <PaneLauncher area={area} platform={platform} />}
+            {single ? null : <ContentTabs area={area} suppressActive={panelOpen} leading={projectTabs} />}
+            {single || fullPage ? null : <PaneLauncher area={area} platform={platform} />}
             <span className="spacer" />
             <PaneContextAction area={area} />
-            {area === "rightPane" && !filled ? <HeaderToggle location="rightPane" /> : null}
-        </div>
+            {area === "rightPane" && !filled && !fullPage ? <HeaderToggle location="rightPane" /> : null}
+        </div> : null}
         {followBar}
         <div ref={bodyRef} className="location-body" aria-owns={pane.tabs.map((tab) => contentElementId(tab.id)).join(" ") || undefined}
             data-drop={bodyDrop?.over ? "over" : bodyDrop?.active ? "available" : undefined}

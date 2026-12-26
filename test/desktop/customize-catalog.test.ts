@@ -7,7 +7,6 @@ import {
     groupByScope,
     kindCounts,
     scopeGroup,
-    visibleItems,
     type CustomizeItem,
 } from "../../clients/ui/src/customize/catalog.ts";
 import type { AgentInfo, SkillInfo, SourceInfo } from "../../clients/ui/src/customize/wire.ts";
@@ -27,7 +26,7 @@ function source(overrides: Partial<SourceInfo> & Pick<SourceInfo, "id" | "catego
 }
 
 function reading(overrides: Partial<FolderCustomizationsAnswer> = {}): FolderCustomizationsAnswer {
-    return { ok: true, skills: [], startsOn: "", agents: [], sources: [], warnings: [], ...overrides };
+    return { ok: true, skills: [], startsOn: "", agents: [], sources: [], warnings: [], skillWarnings: [], folderMissing: false, ...overrides };
 }
 
 function row(id: string, workspace: string, updatedAt?: number): SessionRow {
@@ -104,14 +103,6 @@ test("an extension failure is not repeated when its manifest is also listed", ()
 test("kind counts cover every item and each kind", () => {
     const counts = kindCounts(fixture());
     expect(counts).toEqual({ all: 8, skills: 2, agents: 2, extensions: 2, instructions: 1, memory: 1, plugins: 0 });
-});
-
-test("the query matches names and descriptions and the kind filter narrows the list", () => {
-    const items = fixture();
-    expect(visibleItems(items, "all", "  REVIEW ").map((item) => item.name)).toEqual(["review"]);
-    expect(visibleItems(items, "skills", "notes").map((item) => item.name)).toEqual(["notes"]);
-    expect(visibleItems(items, "agents", "plans").map((item) => item.name)).toEqual(["planner"]);
-    expect(visibleItems(items, "memory", "review")).toEqual([]);
 });
 
 test("scope groups follow the fixed order and drop empty groups", () => {

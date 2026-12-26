@@ -52,7 +52,7 @@ function activeCenter(state: WorkbenchState) {
 
 // Opens a right-pane tab that holds the route, as a page there would.
 function openRightWith(state: WorkbenchState, route: Route): WorkbenchState {
-    const opened = reduceWorkbench(state, { type: "layout", action: { type: "openTab", area: "rightPane", container: ROUTE_PANE_KIND } }, registry);
+    const opened = reduceWorkbench(state, { type: "layout", action: { type: "openTab", area: "rightPane", container: ROUTE_PANE_KIND, automatic: true } }, registry);
     const pane = opened.layout.panes.rightPane;
     const tabs = pane.tabs.map((tab): PaneTab => ({ ...tab, route: route as PaneTab["route"] }));
     return { ...opened, layout: { ...opened.layout, panes: { ...opened.layout.panes, rightPane: { ...pane, tabs } } } };
@@ -73,13 +73,12 @@ test("an Arc list page from an Arc list tab takes that tab in place and adds a r
     expect(next.router.history.length).toBe(first.router.history.length + 1);
 });
 
-test("an Arc list page already shown in a window tab activates that tab", () => {
+test("the center keeps one Arc list tab, and another list takes it in place", () => {
     let state = navigate(start(), arcTasks);
-    const tasksTab = state.layout.panes.center.active;
     state = navigate(state, arcHome);
-    expect(centerIds(state)).toHaveLength(3);
+    expect(centerIds(state)).toHaveLength(2);
     const next = visit(state, arcTasks);
-    expect(next.layout.panes.center.active).toBe(tasksTab);
+    expect(next.layout.panes.center.active).toBe(state.layout.panes.center.active);
     expect(centerIds(next)).toEqual(centerIds(state));
     expect(currentRoute(next.router)).toEqual(arcTasks);
 });
@@ -129,6 +128,15 @@ test("the sidebar entry from another tab activates the Arc list tab used most re
     expect(next.layout.panes.center.active).toBe(tasksTab);
     expect(currentRoute(next.router)).toEqual(arcTasks);
     expect(centerIds(next)).toEqual(centerIds(state));
+});
+
+test("@core the sidebar entry under the Library returns to the Arc view that was shown", () => {
+    const onTasks = navigate(start(), arcTasks);
+    const library = navigate(onTasks, { kind: "library" });
+    const next = visit(library);
+    expect(currentRoute(next.router)).toEqual(arcTasks);
+    expect(activeCenter(next)?.route).toEqual(arcTasks);
+    expect(centerIds(next)).toEqual(centerIds(onTasks));
 });
 
 test("the sidebar entry with no Arc list tab opens Arc home as a navigation", () => {

@@ -135,6 +135,7 @@ test("plugdesk follows plugin state and refuses individual changes", async () =>
     writeText(desktopState, JSON.stringify({ version: 1, disabled: ["crow.worker"] }));
     const initial = readFileSync(desktopState, "utf8");
     expect(t.store.entries()[0]?.enabled).toBe(true);
+    expect(t.store.entries()[0]?.plugin).toBe("crow-owner");
     expect(t.service.setEnabled("crow.worker", false)).toEqual({ ok: false, reason: '"crow.worker" belongs to plugin "crow-owner". Use /plugin disable crow-owner.' });
     expect(t.service.remove("crow.worker")).toEqual({ ok: false, reason: '"crow.worker" belongs to plugin "crow-owner". Use vera plugin remove crow-owner.' });
     expect(readFileSync(desktopState, "utf8")).toBe(initial);

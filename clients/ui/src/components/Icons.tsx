@@ -512,6 +512,30 @@ export function FileIcon({ className }: IconProps) {
     );
 }
 
+export function NotesPageIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="M6 3h8l4 4v14H6zM14 3v4h4" />
+        </Icon>
+    );
+}
+
+export function ShelfIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="M4 4h4v16H4zM8 4h4v16H8zM13 5l4-1 4 15-4 1z" />
+        </Icon>
+    );
+}
+
+export function ArcIcon({ className }: IconProps) {
+    return (
+        <Icon className={className}>
+            <path d="M4 6.500 5.500 8 8 5M11 6.500h9M4 13.500 5.500 15 8 12M11 13.500h9M11 19h9" />
+        </Icon>
+    );
+}
+
 export function PageIcon({ className }: IconProps) {
     return (
         <Icon className={className}>
