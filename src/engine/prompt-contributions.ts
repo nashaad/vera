@@ -169,6 +169,21 @@ const BUILT_IN_PROMPT_CONTRIBUTORS: readonly BuiltInPromptContributor[] = [
         }),
     },
     {
+        id: "core.finishing",
+        owner: "core",
+        target: "stable",
+        contribute: () => ({
+            title: "Finishing work",
+            content:
+                "Carry a task through, including checks you can run "
+                + "yourself. Don't ask before steps it clearly covers, "
+                + "unless instructions require approval. When a decision is "
+                + "the user's, first finish what doesn't depend on it, then "
+                + "ask with a recommendation. If they only want an answer, "
+                + "don't change anything.",
+        }),
+    },
+    {
         id: "core.tools",
         owner: "core",
         target: "stable",
@@ -333,6 +348,7 @@ const RETIRED_CONTRIBUTIONS: ReadonlySet<string> = new Set([
 const ADDED_CONTRIBUTIONS: ReadonlyMap<string, string> = new Map([
     ["core.user-instructions", "core.user-rules"],
     ["core.vocabulary", "core.narration"],
+    ["core.finishing", "core.tools"],
 ]);
 
 function upgradeSavedOrder(order: readonly string[]): readonly string[] {

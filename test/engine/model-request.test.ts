@@ -381,6 +381,7 @@ test("prompt diagnostics stay outside the provider request", () => {
         "core.identity",
         "core.vocabulary",
         "core.narration",
+        "core.finishing",
         "core.tools",
         "core.workspace",
         "core.date",
