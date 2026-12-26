@@ -6,8 +6,8 @@ import { pageKindId } from "../../clients/ui/src/pagepane/kinds.ts";
 import { pageTabs } from "../../clients/ui/src/pagepane/store.ts";
 import { currentRoute } from "../../clients/ui/src/pages/routes.ts";
 import { pageTabFor } from "../../clients/ui/src/pagepane/open.ts";
-import { isNoteOpen } from "../../clients/ui/src/workbench/notes-open.ts";
-import { initialWorkbenchState, reduceWorkbench, type WorkbenchState } from "../../clients/ui/src/workbench/state.ts";
+import { isNoteOpen, isUnsavedNotePlace, notesRoomAfterStep } from "../../clients/ui/src/workbench/notes-open.ts";
+import { initialWorkbenchState, reduceWorkbench, type WorkbenchAction, type WorkbenchState } from "../../clients/ui/src/workbench/state.ts";
 import { resolveLayout } from "../../clients/ui/src/layout/resolve.ts";
 import { savedNoteIsOpen } from "../../clients/ui/src/views/notes-return.ts";
 import { NOTES_PAGE_PATH } from "../../extensions/notes/desktop-placement.ts";
@@ -119,14 +119,14 @@ test("in a project with a full center Notes still lands in the center and the ch
     expect(state.layout.panes.center.active).toBe("notes");
 });
 
-test("a full ordinary center with four tabs still opens Notes in the center", () => {
+test("a full ordinary center with four tabs opens Notes in the center and gives up none of them", () => {
     const fullRegistry: RegistrySnapshot = { ...registry, centerTabs: { max: 4, projectMax: 1, inProject: false } };
     const base = defaultLayout();
     const tabs = ["files", "files1", "files2", "files3"].map((id) => ({ id, container: "core.files" }));
     const layout: LayoutState = { ...base, panes: { ...base.panes, center: { tabs, active: "files" }, rightPane: { tabs: [] } } };
     const state = openNotes(initialWorkbenchState(layout, undefined, fullRegistry), true, fullRegistry);
     expect(centerIds(state)).toContain("notes");
-    expect(state.layout.panes.center.tabs).toHaveLength(4);
+    expect(state.layout.panes.center.tabs).toHaveLength(5);
     expect(state.layout.locations.sidebar.visible).toBe(false);
 });
 
@@ -162,6 +162,35 @@ test("closing Notes, moving Notes to the right pane and going Back each bring th
     back = reduceWorkbench(back, { type: "router", action: { type: "back" } }, registry);
     expect(back.layout.locations.sidebar.visible).toBe(true);
     expect(back.layout.locations.rightPane.visible).toBe(true);
+});
+
+test("@core Back and Forward into Notes hide the sidebar only when no note is open", () => {
+    const window = fakeWindow();
+    const run = (state: WorkbenchState, action: WorkbenchAction): WorkbenchState => {
+        const next = reduceWorkbench(state, action, registry);
+        const room = notesRoomAfterStep(action, () => next, window);
+        return room === undefined ? next : reduceWorkbench(next, room, registry);
+    };
+    const step = (type: "back" | "forward"): WorkbenchAction => ({ type: "router", action: { type } });
+    let state = run(start(), { type: "router", action: { type: "navigate", route: { kind: "session", agentId: "crow", title: "crow" } } });
+    state = openNotes(state, true);
+    state = run(run(state, step("back")), step("forward"));
+    expect(state.layout.panes.center.active).toBe("notes");
+    expect(state.layout.locations.sidebar.visible).toBe(false);
+    state = run(state, step("back"));
+    expect(state.layout.locations.sidebar.visible).toBe(true);
+
+    pageTabs.show("notes", `${NOTES_PAGE_PATH}?note=crow%2Fnote`);
+    state = run(state, step("forward"));
+    expect(state.layout.panes.center.active).toBe("notes");
+    expect(state.layout.locations.sidebar.visible).toBe(true);
+});
+
+test("@core a new note that is not saved yet counts as an open note", () => {
+    pageTabs.visit("notes", `${NOTES_PAGE_PATH}?new=1`);
+    expect(isNoteOpen({ id: "notes" }, fakeWindow())).toBe(true);
+    expect(isUnsavedNotePlace(`${NOTES_PAGE_PATH}?new=1`)).toBe(true);
+    expect(isUnsavedNotePlace(`${NOTES_PAGE_PATH}?note=crow`)).toBe(false);
 });
 
 test("clicking Notes again while already in Notes keeps what was hidden", () => {
@@ -247,3 +276,12 @@ function brokenWindow(): Window {
         localStorage: { get: fail },
     }) as Window;
 }
+
+test("@core going Back from Notes to the Library brings the sidebar back", () => {
+    let state = reduceWorkbench(start(), { type: "router", action: { type: "navigate", route: { kind: "library" } } }, registry);
+    state = openNotes(state, true);
+    expect(state.layout.locations.sidebar.visible).toBe(false);
+    state = reduceWorkbench(state, { type: "router", action: { type: "back" } }, registry);
+    expect(currentRoute(state.router).kind).toBe("library");
+    expect(state.layout.locations.sidebar.visible).toBe(true);
+});

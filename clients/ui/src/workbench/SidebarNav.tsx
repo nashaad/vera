@@ -3,12 +3,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { SavedFilter } from "../../../../packages/arc/src/types.ts";
 
 import { NAVIGATION_COMMANDS } from "../commands/navigation-commands.ts";
-import { BellIcon, BlocksIcon, ChevronRightIcon, ComposeIcon, ListIcon, PageIcon, SearchIcon, type IconProps } from "../components/Icons.tsx";
+import { ArcIcon, BellIcon, BlocksIcon, ChevronRightIcon, ComposeIcon, NotesPageIcon, PageIcon, ShelfIcon, SearchIcon, type IconProps } from "../components/Icons.tsx";
 import { libraryPages } from "../pagepane/library.ts";
 import { extensionPages } from "../pagepane/kinds.ts";
 import type { ServedPage } from "../protocol/bridge.ts";
-import { openPageWithRoom, pageTabFor } from "../pagepane/open.ts";
-import { isNoteOpen } from "./notes-open.ts";
+import { openNotesPage } from "./notes-open.ts";
 import { NOTES_PAGE_PATH } from "../../../../extensions/notes/desktop-placement.ts";
 import { DISCOVER_PAGE_PATH } from "../../../../extensions/discover/placement.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
@@ -76,14 +75,9 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
         if (!layout.arcGroupCollapsed && pendingFilterFocus !== null) setPendingFilterFocus(null);
     }, [layout.arcGroupCollapsed, pendingFilterFocus]);
 
-    // Notes takes the main area for itself, and the whole window when no note is open.
     function openPage(page: ServedPage): void {
-        if (page.path === NOTES_PAGE_PATH) {
-            const noteOpen = isNoteOpen(pageTabFor(layout, page.path), window);
-            openPageWithRoom(workbench, page, !noteOpen);
-        } else {
-            open({ page, path: page.path });
-        }
+        if (page.path === NOTES_PAGE_PATH) openNotesPage(workbench, page);
+        else open({ page, path: page.path });
     }
 
     return (
@@ -118,7 +112,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                         aria-current={active ? "page" : undefined}
                         onClick={() => openPage(page)}
                     >
-                        <PageIcon className="nav-icon" />
+                        {page.path === NOTES_PAGE_PATH ? <NotesPageIcon className="nav-icon" /> : <PageIcon className="nav-icon" />}
                         <span className="nav-title">{page.label}</span>
                     </button>
                 );
@@ -127,7 +121,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                 <button type="button" className="nav-row" data-page="library"
                     data-active={route.kind === "library"} aria-current={route.kind === "library" ? "page" : undefined}
                     onClick={() => run(NAVIGATION_COMMANDS.library)}>
-                    <PageIcon className="nav-icon" />
+                    <ShelfIcon className="nav-icon" />
                     <span className="nav-title">Library</span>
                 </button>
             ) : null}
@@ -136,7 +130,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                     <button type="button" className="nav-row" data-page="arc"
                         data-active={arcActive} aria-current={arcActive ? "page" : undefined}
                         onClick={() => visitArc()}>
-                        <ListIcon className="nav-icon" />
+                        <ArcIcon className="nav-icon" />
                         <span className="nav-title">Arc</span>
                     </button>
                     <button type="button" className="view-toggle nav-group-title arc-saved-toggle"

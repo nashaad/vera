@@ -6,11 +6,14 @@ import {
     type LayoutState,
     type LocationId,
     LOCATIONS,
+    type PaneItem,
     type PaneTab,
     type RegistrySnapshot,
 } from "./model.ts";
 import { findContainer, findView, recentVisibleTab, resolveLayout, type ResolvedLayout } from "./resolve.ts";
 import { centerPlacement, trimToCenterLimit, type Placement } from "./center-tabs.ts";
+import { isPageTab, isResolvedPageTab, pageShownInCenter } from "./full-page.ts";
+import type { PaneRoute } from "../pages/pane-route.ts";
 import { canOpenContent, moveContentTab } from "./content.ts";
 import { openWithRoom } from "./room.ts";
 import { endPreview, previewTask } from "./preview.ts";
@@ -25,19 +28,21 @@ export type ViewDestination =
 
 export type LayoutAction =
     | { readonly type: "toggleLocation"; readonly location: LocationId }
-    | { readonly type: "setLocationVisible"; readonly location: LocationId; readonly visible: boolean }
+    // `automatic` marks a change the app makes on its own, which never takes the person off a full page.
+    | { readonly type: "setLocationVisible"; readonly location: LocationId; readonly visible: boolean; readonly automatic?: true }
     | { readonly type: "resizeLocation"; readonly location: LocationId; readonly size: number }
     // In the right pane, activates the most recently active tab of the container, or opens one when it has none.
     | { readonly type: "activateContainer"; readonly container: string }
     // Always opens a new tab, even when the container already has one. `tab` names it when the caller must know the id.
     // `background` adds the tab behind the shown one and leaves a hidden pane hidden; a pane showing no tab shows it.
-    | { readonly type: "openTab"; readonly container: string; readonly tab?: string; readonly background?: boolean; readonly area?: ContentAreaId; readonly pagePath?: string }
+    | { readonly type: "openTab"; readonly container: string; readonly tab?: string; readonly background?: boolean; readonly area?: ContentAreaId; readonly pagePath?: string;
+        readonly route?: PaneRoute; readonly item?: PaneItem; readonly automatic?: true }
     // Shows a center tab with the right pane closed; see room.ts. `tab` is opened in the center when it is new.
     | { readonly type: "openWithRoom"; readonly container: string; readonly tab: string; readonly hideSidebar: boolean; readonly pagePath?: string }
     // Shows a task in a temporary right-pane tab; see preview.ts. `endPreview` puts the right pane back as it was.
     | { readonly type: "previewTask"; readonly taskId: string }
     | { readonly type: "endPreview" }
-    | { readonly type: "activateTab"; readonly tab: string }
+    | { readonly type: "activateTab"; readonly tab: string; readonly automatic?: true }
     | { readonly type: "cycleTab"; readonly direction: -1 | 1; readonly area?: ContentAreaId }
     | { readonly type: "restoreTab"; readonly area: ContentAreaId; readonly tab: PaneTab; readonly index: number }
     | { readonly type: "closeTab"; readonly tab: string; readonly automatic?: true }
@@ -79,7 +84,11 @@ export function reduceLayout(
         case "activateContainer":
             return reveal(state, resolveLayout(state, registry), action.container, registry);
         case "openTab":
-            return openTab(state, registry, action.container, action.tab, action.background === true, action.area ?? "rightPane", action.pagePath);
+            return openTab(state, registry, action.container, action.tab, action.background === true, action.area ?? "rightPane", {
+                ...(action.pagePath === undefined ? {} : { pagePath: action.pagePath }),
+                ...(action.route === undefined ? {} : { route: action.route }),
+                ...(action.item === undefined ? {} : { item: action.item }),
+            });
         case "openWithRoom":
             return openWithRoom(state, registry, action, reduceLayout);
         case "previewTask":
@@ -91,19 +100,22 @@ export function reduceLayout(
         case "cycleTab": {
             if (action.area === "rightPane" && !state.locations.rightPane.visible) return state;
             const layout = resolveLayout(state, registry);
-            const area = action.area ?? recentVisibleTab(layout)?.area;
+            // A full page hides the right pane, so a key that names no pane means the center.
+            const area = action.area ?? (pageShownInCenter(state) ? "center" : recentVisibleTab(layout)?.area);
             if (area === undefined) return state;
             const pane = layout.panes[area];
-            if (pane.tabs.length < 2) return state;
-            const index = pane.tabs.findIndex((tab) => tab.id === pane.activeTab?.id);
-            const tab = pane.tabs[(index + action.direction + pane.tabs.length) % pane.tabs.length];
-            return tab === undefined ? state : activateTab(state, registry, tab.id);
+            const tabs = area === "center" ? pane.tabs.filter((tab) => !isResolvedPageTab(tab)) : pane.tabs;
+            const at = tabs.findIndex((tab) => tab.id === pane.activeTab?.id);
+            // From a full page, which is not among them, the keys enter the strip at either end.
+            const from = at === -1 && action.direction === -1 ? 0 : at;
+            const tab = tabs[(from + action.direction + tabs.length) % tabs.length];
+            return tab === undefined || tab.id === pane.activeTab?.id ? state : activateTab(state, registry, tab.id);
         }
         case "restoreTab": {
             const item = action.tab.item;
             if (item !== undefined && CONTENT_AREAS.some((area) => state.panes[area].tabs.some((tab) =>
                 tab.container === action.tab.container && tab.item?.type === item.type && tab.item.id === item.id))) return state;
-            const opened = openTab(state, registry, action.tab.container, action.tab.id, false, action.area, action.tab.pagePath);
+            const opened = openTab(state, registry, action.tab.container, action.tab.id, false, action.area, action.tab);
             if (opened === state) return state;
             // A project's full center sends the tab to the right pane, where it keeps its saved content but not its index.
             const landed = CONTENT_AREAS.find((area) => opened.panes[area].tabs.some((tab) => tab.id === action.tab.id)) ?? action.area;
@@ -113,12 +125,13 @@ export function reduceLayout(
             return { ...opened, panes: { ...opened.panes, [landed]: { ...pane, tabs } } };
         }
         case "closeTab":
-            return dropTabs(state, (tab) => tab.id === action.tab);
+            return closeTab(state, registry, action.tab);
         case "closeActiveTab": {
             if (action.area === "rightPane" && !state.locations.rightPane.visible) return state;
             const layout = resolveLayout(state, registry);
-            const active = action.area === undefined ? recentVisibleTab(layout)?.id : layout.panes[action.area].activeTab?.id;
-            return active === undefined ? state : dropTabs(state, (tab) => tab.id === active);
+            const area = action.area ?? (pageShownInCenter(state) ? "center" : undefined);
+            const active = area === undefined ? recentVisibleTab(layout)?.id : layout.panes[area].activeTab?.id;
+            return active === undefined ? state : closeTab(state, registry, active);
         }
         case "moveTab":
             return moveTab(state, registry, action.tab, action.index);
@@ -194,6 +207,17 @@ function reveal(state: LayoutState, layout: ResolvedLayout, containerId: string,
     return openTab(state, registry, containerId, undefined, false, "rightPane");
 }
 
+// Hidden pages alone never fill the center: closing its last other tab empties it, so New Chat shows.
+function closeTab(state: LayoutState, registry: RegistrySnapshot, id: string): LayoutState {
+    // A tab whose pane is turned off stays saved, and is never the one a close moves on to.
+    const drawn = resolveLayout(state, registry).panes;
+    const canShow = new Set(CONTENT_AREAS.flatMap((area) => drawn[area].tabs.map((tab) => tab.id)));
+    const next = dropTabs(state, (tab) => tab.id === id, (tab) => canShow.has(tab.id));
+    const { tabs, active } = next.panes.center;
+    if (next === state || active !== undefined || tabs.some((tab) => !isPageTab(tab) && canShow.has(tab.id))) return next;
+    return dropTabs(next, (tab) => tabs.includes(tab) && isPageTab(tab));
+}
+
 function openTab(
     state: LayoutState,
     registry: RegistrySnapshot,
@@ -201,15 +225,17 @@ function openTab(
     requested: string | undefined,
     background: boolean,
     requestedArea: ContentAreaId,
-    pagePath?: string,
+    content: Pick<PaneTab, "pagePath" | "route" | "item"> = {},
 ): LayoutState {
-    const placement: Placement = requestedArea === "center" ? centerPlacement(state, registry, containerId) : { area: requestedArea };
+    const { pagePath, route, item } = content;
+    const opening = { container: containerId, ...(route === undefined ? {} : { route }), ...(item === undefined ? {} : { item }) };
+    const placement: Placement = requestedArea === "center" ? centerPlacement(state, registry, opening) : { area: requestedArea };
     const area = placement.area;
     if (!canOpenContent(state, registry, area, containerId)) return state;
     if (requested !== undefined && CONTENT_AREAS.some((entry) => state.panes[entry].tabs.some((tab) => tab.id === requested))) return state;
     const fresh = nextTabId(state);
     const page = containerId === "page.generic" ? pageAreaKey(pagePath) : undefined;
-    const tab: PaneTab = { id: requested ?? fresh.id, container: containerId, ...(page === undefined ? {} : { pagePath: page }) };
+    const tab: PaneTab = { id: requested ?? fresh.id, ...opening, ...(page === undefined ? {} : { pagePath: page }) };
     // The tab that gives way is dropped like a closed one, and the new tab sits where it was.
     const slot = placement.displace === undefined ? -1 : state.panes[area].tabs.findIndex((entry) => entry.id === placement.displace);
     const base = placement.displace === undefined ? state : dropTabs(state, (entry) => entry.id === placement.displace);

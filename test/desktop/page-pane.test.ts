@@ -821,6 +821,14 @@ test("a generic frame loads an unlisted path and preserves its query and fragmen
     expect(withLinks(PAGE_SERVER, createElement(PageFrame, { path: "/unknown" }))).toContain("Not found");
 });
 
+test("a full page hides the frame's bar and keeps its Reload button for the command", () => {
+    const framed = withLinks(PAGE_SERVER, createElement(PageFrame, { path: PLAIN.path }));
+    expect(framed).toContain('<div class="browser-bar">');
+    const full = withLinks(PAGE_SERVER, createElement(PageFrame, { path: PLAIN.path, fullPage: true }));
+    expect(full).toContain('<div class="browser-bar" data-full-page="" aria-hidden="true">');
+    expect(full).toContain("data-page-reload");
+});
+
 test("an unavailable page server shows its reason in the frame", () => {
     const html = withLinks(undefined, createElement(PageFrame, { path: "/usage" }), "the page server did not answer");
     expect(html).toContain("can&#x27;t open");

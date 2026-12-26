@@ -12,6 +12,13 @@ export interface Command {
 
 // Every layout action is a command, so menus, shortcuts and a later palette share one entry.
 export class CommandRegistry {
+    private readonly held: () => boolean;
+
+    // `held` is true while an open question keeps commands from moving or closing what it asks about.
+    constructor(held: () => boolean = () => false) {
+        this.held = held;
+    }
+
     private readonly commands = new Map<string, Command>();
     private hidden: ReadonlySet<string> = new Set();
 
@@ -45,6 +52,8 @@ export class CommandRegistry {
     execute(id: string, args?: unknown): boolean {
         const command = this.commands.get(id);
         if (command === undefined) return false;
+        // A held command counts as handled, so its key does nothing else either.
+        if (this.held()) return true;
         command.run(args);
         return true;
     }

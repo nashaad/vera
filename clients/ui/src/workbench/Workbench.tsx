@@ -14,7 +14,7 @@ import { LiveContent } from "./LiveContent.tsx";
 import { useIsShown, useWorkbench } from "./context.tsx";
 import { LocationPane } from "./LocationPane.tsx";
 import { Sash } from "./Sash.tsx";
-import { rightPaneAllowed } from "./state.ts";
+import { fullPageShown, rightPaneAllowed } from "./state.ts";
 import { restoreWindowFill, useWindowFill, useWindowFillEscape } from "./WindowFillButton.tsx";
 import { reconcileWindowFill } from "./window-fill.ts";
 import { useContentDropTarget } from "./useContentDrop.ts";
@@ -91,7 +91,7 @@ export function Workbench({ platform, banner, onTitleBarHeight }: WorkbenchProps
                 <TitleBar
                     title={<CenterContentTitle title={layout.panes.center.activeTab === undefined ? "Main" : route.kind === "arcTask" ? (arcTitle?.taskId === route.taskId ? arcTitle.title : arcFallback) : routeTitle(route, active)} />}
                     sidebarShown={sidebar}
-                    showRightPaneToggle={showRightPane}
+                    showChatControls={!fullPageShown(workbench)}
                     dropTarget={centerDrop}
                     onElement={setTitlebar}
                     {...(onTitleBarHeight === undefined ? {} : { onHeight: onTitleBarHeight })}

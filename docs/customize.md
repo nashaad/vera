@@ -46,7 +46,8 @@ included with Vera are not listed.
 
 Each row shows the item's icon, its name and its description. A plugin's
 description is the one in its `plugin.json`. A plugin without one shows a count
-of what it holds. A plugin that is off says Off. Remove asks first.
+of what it holds, except a plugin made from an installed extension, which shows
+that extension's description. A plugin that is off says Off. Remove asks first.
 
 A turned-on plugin with no usable saved sign-in shows a Sign in button on its
 row. This is read from the sign-ins saved on this computer; no server is contacted.

@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { defaultLayout, type RegistrySnapshot } from "../../clients/ui/src/layout/model.ts";
 import { ROUTE_PANE_KIND, SETTINGS_PANE_KIND } from "../../clients/ui/src/pages/pane-route.ts";
 import { currentRoute, type Route } from "../../clients/ui/src/pages/routes.ts";
-import { initialWorkbenchState, libraryShown, newTabButtonShown, reduceWorkbench, type WorkbenchState } from "../../clients/ui/src/workbench/state.ts";
+import { initialWorkbenchState, fullPageShown, libraryShown, reduceWorkbench, type WorkbenchState } from "../../clients/ui/src/workbench/state.ts";
 
 const kinds = ["core.chat", "core.files", ROUTE_PANE_KIND, SETTINGS_PANE_KIND];
 const registry: RegistrySnapshot = {
@@ -65,11 +65,12 @@ test("@core Back from a page opened from the Library returns to the Library", ()
     expect(tabIds(back)).toEqual(tabIds(opened));
 });
 
-test("@core something opened in the right pane leaves the Library showing", () => {
+test("@core something opened in the right pane from the Library leaves it, so it can be seen", () => {
     const base = go(start(), library);
-    const layout = reduceWorkbench(base, { type: "layout", action: { type: "openTab", container: "core.files", area: "rightPane" } }, registry);
-    expect(libraryShown(layout)).toBe(true);
-    expect(layout.layout.panes.rightPane.tabs.length).toBeGreaterThan(base.layout.panes.rightPane.tabs.length);
+    const opened = reduceWorkbench(base, { type: "layout", action: { type: "openTab", container: "core.files", area: "rightPane" } }, registry);
+    expect(libraryShown(opened)).toBe(false);
+    expect(currentRoute(opened.router)).toMatchObject({ kind: "session", agentId: "crow" });
+    expect(opened.layout.panes.rightPane.tabs.length).toBeGreaterThan(base.layout.panes.rightPane.tabs.length);
 });
 
 test("@core with no center tab the Library still shows, and without it the empty center shows", () => {
@@ -82,11 +83,10 @@ test("@core with no center tab the Library still shows, and without it the empty
     expect(libraryShown(back)).toBe(false);
 });
 
-test("@core the center has no new-tab button while the Library shows, and it returns after leaving", () => {
+test("@core the Library is a full page, and leaving it ends that", () => {
     const before = start();
-    expect(newTabButtonShown(before, "center")).toBe(true);
+    expect(fullPageShown(before)).toBe(false);
     const shown = go(before, library);
-    expect(newTabButtonShown(shown, "center")).toBe(false);
-    expect(newTabButtonShown(shown, "rightPane")).toBe(true);
-    expect(newTabButtonShown(go(shown, chat("crow")), "center")).toBe(true);
+    expect(fullPageShown(shown)).toBe(true);
+    expect(fullPageShown(go(shown, chat("crow")))).toBe(false);
 });

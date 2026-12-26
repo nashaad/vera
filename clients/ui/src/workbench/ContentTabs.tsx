@@ -15,7 +15,8 @@ import { ContainerIcon } from "./ContainerIcon.tsx";
 import { contentElementId } from "./content-id.ts";
 import { useIsShown, useWorkbench } from "./context.tsx";
 import { canDropInLocation, draggedContainer, dropIndex, useDrag, useDropTarget } from "./drag.tsx";
-import { rightPaneAllowed } from "./state.ts";
+import { isResolvedPageTab } from "../layout/full-page.ts";
+import { fullPageShown, rightPaneAllowed } from "./state.ts";
 import { useTabTitles } from "./tab-context.tsx";
 import { baseTabLabel, distinctTabLabels } from "./tab-labels.ts";
 import { useTabDot } from "./tabDots.ts";
@@ -47,13 +48,26 @@ export function ContentTabs({ area, suppressActive = false, leading }: {
     const { payload } = useDrag();
     const ref = useRef<HTMLDivElement>(null);
     const [marker, setMarker] = useState<Marker>();
+    const pane = layout.panes[area];
+    // The center leaves its full pages off the strip. Beside a full page the pane shows the preview alone.
+    const drawn = area === "center" ? pane.tabs.filter((tab) => !isResolvedPageTab(tab))
+        : fullPageShown(router.workbench) ? pane.tabs.filter((tab) => tab.id === router.workbench.layout.preview?.tab)
+        : pane.tabs;
     useEffect(() => { if (payload === undefined) setMarker(undefined); }, [payload]);
     const remaining = (): HTMLElement[] => [...(ref.current?.querySelectorAll<HTMLElement>("[data-tab]") ?? [])]
         .filter((element) => !(payload?.kind === "item" && payload.type === "pane.tab" && element.dataset.tab === payload.id));
-    const indexAt = (x: number): number => dropIndex(remaining().map((element) => {
-        const box = element.getBoundingClientRect();
-        return { start: box.left, size: box.width };
-    }), x);
+    // Where a drop at `x` lands, counted among all of the pane's other tabs, drawn or not.
+    const indexAt = (x: number): number => {
+        const items = remaining();
+        const at = dropIndex(items.map((element) => {
+            const box = element.getBoundingClientRect();
+            return { start: box.left, size: box.width };
+        }), x);
+        const others = pane.tabs.map((tab) => tab.id)
+            .filter((id) => !(payload?.kind === "item" && payload.type === "pane.tab" && id === payload.id));
+        const before = others.indexOf(items[at]?.dataset.tab ?? "");
+        return before === -1 ? others.length : before;
+    };
     const drop = useDropTarget({
         id: `content-tabs.${area}`,
         accepts: (dragged) => dragged.kind === "item"
@@ -62,8 +76,10 @@ export function ContentTabs({ area, suppressActive = false, leading }: {
             : area === "rightPane" && canDropInLocation(dragged, area),
         onOver: (event) => {
             const items = remaining();
-            const index = indexAt(event.clientX);
-            const before = items[index];
+            const before = items[dropIndex(items.map((element) => {
+                const box = element.getBoundingClientRect();
+                return { start: box.left, size: box.width };
+            }), event.clientX)];
             const last = items.at(-1);
             setMarker(before !== undefined ? { id: before.dataset.tab!, side: "before" }
                 : last !== undefined ? { id: last.dataset.tab!, side: "after" } : undefined);
@@ -80,7 +96,6 @@ export function ContentTabs({ area, suppressActive = false, leading }: {
             else if (dragged.kind === "view") dispatch({ type: "moveView", view: dragged.id, to: { location: "rightPane", index } });
         },
     });
-    const pane = layout.panes[area];
     const browserTab = visibleBrowserTab(layout, rightShown);
     return <div ref={ref} className="switcher" data-variant="pills" data-switcher={area}
         data-drop={drop.over ? "over" : drop.active ? "available" : undefined}
@@ -91,7 +106,7 @@ export function ContentTabs({ area, suppressActive = false, leading }: {
             if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setMarker(undefined);
         }}>
         {leading}
-        {pane.tabs.map((tab) => <ContentTab key={tab.id} tab={tab} area={area} title={labels.get(tab.id) ?? tab.container.title}
+        {drawn.map((tab) => <ContentTab key={tab.id} tab={tab} area={area} title={labels.get(tab.id) ?? tab.container.title}
             active={!suppressActive && pane.activeTab?.id === tab.id && (tab.container.id !== CORE_CONTAINERS.browser || browserTab === tab.id)} marker={marker?.id === tab.id ? marker.side : undefined}
             onClose={() => {
                 if (area === "rightPane" && followed !== undefined && chats.get(tab.id)?.agentId === followed.threadId) clearProjectThread();

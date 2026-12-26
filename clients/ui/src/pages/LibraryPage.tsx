@@ -8,6 +8,7 @@ import {
 } from "../pagepane/library-cards.ts";
 import { libraryPages } from "../pagepane/library.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
+import type { PageServerLink } from "../pagepane/links.ts";
 import type { DesktopBridge, LibraryItem, LibraryItemsAnswer, ServedPage } from "../protocol/bridge.ts";
 import { LibraryCard } from "./LibraryCard.tsx";
 import { LibraryTabs } from "./LibraryTabs.tsx";
@@ -37,7 +38,10 @@ function emptyMessage(tab: LibraryTab, pageLabel: string | undefined): string {
 
 // Pages that extensions keep work in: tiles to make something new, sub-tabs, and a card per item.
 export function LibraryPage() {
-    const { pageServer, open } = usePageLinks();
+    const links = usePageLinks();
+    const { pageServer } = links;
+    // The Library fills the window, so what it opens takes the center rather than a pane beside it.
+    const open = (link: PageServerLink) => links.open(link, "center");
     const pages = libraryPages(pageServer?.pages ?? []);
     const [tab, setTab] = useState<LibraryTab>("recents");
     const [limit, setLimit] = useState(FIRST_LOAD);

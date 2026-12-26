@@ -10,14 +10,15 @@ export interface TitleBarProps {
     readonly title: ReactNode;
     // While the sidebar is hidden its toggle, back and forward, and the room for the window controls move here.
     readonly sidebarShown: boolean;
-    readonly showRightPaneToggle: boolean;
+    // Off beside a full page, which has no chat for these to act on.
+    readonly showChatControls: boolean;
     readonly dropTarget?: DropTarget;
     readonly onElement?: (element: HTMLElement | null) => void;
     readonly onHeight?: (height: number) => void;
 }
 
 // The header of the main area. The sidebar's top row has the same height, so one report serves both.
-export function TitleBar({ title, sidebarShown, showRightPaneToggle, dropTarget, onElement, onHeight }: TitleBarProps) {
+export function TitleBar({ title, sidebarShown, showChatControls, dropTarget, onElement, onHeight }: TitleBarProps) {
     const ref = useRef<HTMLElement | null>(null);
     const setRef = useCallback((element: HTMLElement | null): void => {
         ref.current = element;
@@ -45,9 +46,11 @@ export function TitleBar({ title, sidebarShown, showRightPaneToggle, dropTarget,
             )}
             {title}
             <span className="spacer" />
-            <BackgroundTasks />
-            <SessionTitleTools />
-            {showRightPaneToggle ? <HeaderToggle location="rightPane" lit /> : null}
+            {showChatControls ? <>
+                <BackgroundTasks />
+                <SessionTitleTools />
+                <HeaderToggle location="rightPane" lit />
+            </> : null}
         </header>
     );
 }

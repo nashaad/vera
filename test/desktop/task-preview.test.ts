@@ -42,6 +42,10 @@ function routeTab(id: string, taskId: string): PaneTab {
     return { id, container: ROUTE_PANE_KIND, route: { kind: "arcTask", taskId } };
 }
 
+function searchTab(id: string): PaneTab {
+    return { id, container: ROUTE_PANE_KIND, route: { kind: "search" } };
+}
+
 // A center and a right pane of two file tabs, the right pane's last tab selected and the pane open unless asked.
 function start(options: StartOptions = {}): WorkbenchState {
     const base = defaultLayout();
@@ -135,7 +139,7 @@ test("@core three previews in a row, then end: tabs, selection, width and visibi
 });
 
 test("@core a task link elsewhere opens in the center while the same task is previewed", () => {
-    let state = start({ center: [routeTab("c1", "A")] });
+    let state = start({ center: [searchTab("c1")] });
     state = preview(state, "T1");
     const tab = previewId(state);
     state = run(state, { type: "router", action: { type: "navigate", route: { kind: "arcTask", taskId: "T1" } } });
@@ -150,7 +154,7 @@ test("@core a task link elsewhere opens in the center while the same task is pre
 });
 
 test("moving the preview to the center by moveContent keeps its id and Back returns to the page before", () => {
-    let state = start({ center: [routeTab("c1", "A")] });
+    let state = start({ center: [searchTab("c1")] });
     state = preview(state, "T1");
     const tab = previewId(state);
     state = run(state, {
@@ -167,13 +171,13 @@ test("moving the preview to the center by moveContent keeps its id and Back retu
     expect(rightActive(state)).toBe("r2");
     expect(currentRoute(state.router)).toEqual({ kind: "arcTask", taskId: "T1" });
     state = run(state, { type: "router", action: { type: "back" } });
-    expect(currentRoute(state.router)).toEqual({ kind: "arcTask", taskId: "A" });
+    expect(currentRoute(state.router)).toEqual({ kind: "search" });
     expect(state.layout.panes.center.active).toBe("c1");
     expect(centerIds(state)).toEqual(["c1", tab]);
 });
 
 test("moving the preview to the center by openItem keeps its id and Back returns to the page before", () => {
-    let state = start({ center: [routeTab("c1", "A")] });
+    let state = start({ center: [searchTab("c1")] });
     state = preview(state, "T1");
     const tab = previewId(state);
     state = run(state, { type: "openItem", itemType: "pane.tab", id: tab, area: "center" });
@@ -182,11 +186,11 @@ test("moving the preview to the center by openItem keeps its id and Back returns
     expect(state.layout.panes.center.active).toBe(tab);
     expect(currentRoute(state.router)).toEqual({ kind: "arcTask", taskId: "T1" });
     state = run(state, { type: "router", action: { type: "back" } });
-    expect(currentRoute(state.router)).toEqual({ kind: "arcTask", taskId: "A" });
+    expect(currentRoute(state.router)).toEqual({ kind: "search" });
     expect(state.layout.panes.center.active).toBe("c1");
 });
 
-test("a full center takes a previewed tab in place of its least recent tab, never the shown one", () => {
+test("a full center takes a previewed task page without giving up a tab", () => {
     const reg: RegistrySnapshot = { ...registry, centerTabs: { max: 2, projectMax: 1, inProject: false } };
     let state = start({ center: [fileTab("c1"), fileTab("c2")], reg });
     state = preview(state, "T1", reg);
@@ -198,9 +202,9 @@ test("a full center takes a previewed tab in place of its least recent tab, neve
         expectedCenter: "c1",
         expectedRoute: currentRoute(state.router),
     }, reg);
-    expect(centerIds(state)).toEqual(["c1", tab]);
+    expect(centerIds(state)).toEqual(["c1", "c2", tab]);
     expect(state.layout.panes.center.active).toBe(tab);
-    expect(rightIds(state)).toEqual(["r1", "r2", "c2"]);
+    expect(rightIds(state)).toEqual(["r1", "r2"]);
     expect(rightActive(state)).toBe("r2");
     expect(state.layout.preview).toBeUndefined();
 });

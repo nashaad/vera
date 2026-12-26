@@ -19,7 +19,8 @@ full-width title bar and no status bar.
   that hides the sidebar. Back and forward sit at the right of that row. Other
   platforms keep the system title bar.
 - The main area has its own header: the title of the current page on the left
-  and, at the right, a button that opens and closes the right pane. When the
+  and, at the right, a button that opens and closes the right pane. Both are
+  left out on a full page (see Full pages). When the
   sidebar is hidden, the header leaves room for the window controls and takes
   the button that shows the sidebar again, with back and forward beside it. The
   window is dragged from the sidebar's top row, the main header and the right
@@ -371,17 +372,13 @@ a page's own sub-tab. Each card shows a preview of the item, its title and
 "Edited <age>" (the date after a week). The preview sits on a framed card as a
 page: the item's drawn shapes, its title and first lines of text, or the page's icon
 when it has none. A drawing with no shapes shows the page's icon on a page in that page's tile fill and pattern. A card opens the
-item in its page, in that page's usual pane. The Library reads 48 items and
+item in its page, in the center unless you keep that page elsewhere. The Library reads 48 items and
 Show more adds 48 at a time, up to the newest 96. Hover or focus a card for a
 star button and a menu with Delete; Delete asks you to confirm and, if it fails,
 shows a short error on the card. A page that does not list its items shows one
 card that opens the page. A sub-tab with no items says so, and a page that
 could not be read gets a Retry line. The sidebar row shows while at least one
-page has that place. The Library opens over the main area without a tab: the
-tab strip stays with no tab marked active, and the sidebar row is marked
-active. The main area's title is empty and its new-tab (+) button is hidden while the Library shows, and both come back when it is left; the new-tab shortcut and command still work. Picking a tab, opening a page or chat in the main area, or going to
-another page hides it, and Back closes it and returns to the previous page and
-its tab. A page that opens in the right pane leaves the Library showing. The
+page has that place. The Library is a full page without a tab, and its sidebar row is marked active while it shows. Opening a page or chat, going to another page or Close Tab leaves it, and Back returns to the previous page and its tab. The
 command palette's Go to Library opens it
 too; with no page placed there it says "No pages are in the Library yet."
 
@@ -428,10 +425,46 @@ Devices, Settings, Tour and Coverage. Cmd+Shift+F opens Search. Work, Plugins,
 Devices, Tour and Coverage have no shortcut; the command palette reaches them. The menus leave out
 the entries of parts that are off. On other platforms the modifier is Ctrl.
 
+### Full pages
+
+Work, Plugins, Notes, the Library and Arc are full pages in the center: the page
+fills the whole area right of the sidebar. Arc's lists, Arc Home and a task
+opened as a page count. A note or task dragged into a pane as its own tab, other
+extension pages, Search, Settings, Devices, Tour, Coverage and New Chat do not.
+
+On a full page there is no tab strip or `+` button, the header has no title,
+background task list, session tools or right pane button, and the right pane is
+not drawn. The pane comes back, open or closed as it was, when you leave the
+page, and the shortcut that toggles it does nothing meanwhile. The exception is
+a task previewed from Arc: the right pane shows that one tab, with its close and
+move to center controls.
+
+Notes shows no Reload or Open in your browser buttons as a full page. Reload
+Page still reloads it.
+
+Pages stay open behind a chat but are left out of the center's tab strip and of
+Next Tab and Previous Tab. Opening a page from the sidebar, a command or a
+shortcut shows it in the center. The center keeps one tab for each of Work,
+Plugins, Notes, the Arc lists and an Arc task; these do not count toward the
+center tab limit and do not replace another tab. Close Tab on a full page closes
+it and returns to the most recent center tab that is not a page, or New Chat.
+Closing a center tab never lands on a page. With text typed in Arc's New task
+form, Close Tab asks before it discards the text.
+
+Going Back or Forward off a page puts away what was open on it. A menu closes.
+A window, such as New task or a plugin's details, is there again with what you
+typed when the page is shown. While a window is asking you to confirm, such as "Leave task?", shortcuts, menu items and the command palette do nothing until you answer. Clicking Arc in the sidebar from the Library brings back the Arc view you were on. A new note counts as open in Notes before it is first saved.
+
+Opening something in the right pane from a full page, such as a link, a Help
+chat or a web address, leaves the page: the center returns to its most recent
+tab that is not a page, or New Chat, and the pane opens. Pages opened in the
+background, and tabs the window restores by itself, leave you on the page. A
+Library card opens its item in the center.
+
 ## Notes
 
 Choose Notes in the sidebar to browse notes, or open Notes in the right pane.
-From the sidebar, Notes always opens in the middle with the right pane closed, and moves there if it was in the right pane. With no note open, the app sidebar closes too; with a note open, it stays. Leaving Notes brings back the panes it closed. A pane you open while in Notes stays open, and choosing Notes again closes it. Quitting in Notes does not leave them closed the next time Vera opens.
+From the sidebar, Notes always opens in the middle as a full page, and moves there if it was in the right pane. You can still open or drag Notes into the right pane beside a chat. With no note open, the app sidebar closes too; with a note open, it stays. Reaching Notes with Back or Forward does the same. Leaving Notes brings back the panes it closed. A sidebar you open while in Notes stays open, and choosing Notes again closes it. Quitting in Notes does not leave them closed the next time Vera opens.
 
 In the tree, drag a note or a folder onto a folder to move it there; dropping on a note moves it to that note's folder. Option-click adds a note to a selection and Shift-click selects a range; dragging any selected note moves them all, and Escape clears the selection. Undo appears after the move. The Notes home has a New note button. Delete in a note or folder menu, or the Delete key, removes it after you confirm (the whole selection when several are picked), and leaves a Markdown copy in the Notes `.trash` folder in your Vera home. Images are not copied. New note opens a blank editor. Notes saves it when you first enter a title or text. Leaving it untouched adds nothing to Recent, the tree, search or Back.
 
@@ -689,7 +722,7 @@ never closes the window. A view with its own tabs gets the command first: Files
 closes its active file tab, and Notes closes its active note tab. Notes with only
 an empty tab left passes the command to its pane. Closing a conversation tab keeps
 its history. Closing the last tab in the right pane brings its tiles back;
-closing the center's last tab brings back the New Chat screen.
+closing the center's last tab brings back the New Chat screen. On a full page, see Full pages.
 
 The desktop keeps up to six ordinary conversation views resident across both
 panes, including visible views. A hidden view is released after ten minutes, or
@@ -1035,6 +1068,8 @@ coordinator. Chat tabs count. Set the limits in Home config, as whole numbers fr
 that is missing or is not a whole number from 1 to 16 takes its default. The host
 starts anyway and names the field in a config warning, and the desktop uses the
 default for that key. The desktop reads the setting when it starts.
+
+Full pages do not count toward either limit and are never the tab replaced.
 
 A full center is not a refusal. A new tab, a navigation to another page or session,
 a reopened tab or a tab moved in from the right pane takes the place of the least

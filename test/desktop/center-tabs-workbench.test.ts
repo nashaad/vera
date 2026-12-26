@@ -14,7 +14,6 @@ function registryFor(centerTabs: CenterTabsPolicy): RegistrySnapshot {
     };
 }
 const chat = (agentId: string): Route => ({ kind: "session", agentId, title: agentId });
-const task = (taskId: string) => ({ kind: "arcTask" as const, taskId });
 
 function navigate(state: WorkbenchState, route: Route, registry: RegistrySnapshot): WorkbenchState {
     return reduceWorkbench(state, { type: "router", action: { type: "navigate", route } }, registry);
@@ -29,19 +28,19 @@ test("@core navigating at a full center reuses the least recently used tab and f
     let state = initialWorkbenchState(defaultLayout(), undefined, registry);
     state = navigate(state, chat("crow"), registry);
     const crow = state.layout.panes.center.active!;
-    state = navigate(state, task("mbp-1"), registry);
+    state = navigate(state, { kind: "search" }, registry);
     expect(centerIds(state)).toContain(crow);
-    state = navigate(state, task("mbp-2"), registry);
+    state = navigate(state, chat("lark"), registry);
     expect(centerIds(state)).toHaveLength(2);
     expect(centerIds(state)).not.toContain(crow);
-    expect(currentRoute(state.router)).toEqual(task("mbp-2"));
-    expect(state.layout.panes.center.tabs.find((tab) => tab.id === state.layout.panes.center.active)?.route).toEqual(task("mbp-2"));
+    expect(currentRoute(state.router)).toMatchObject({ kind: "session", agentId: "lark" });
+    expect(state.layout.panes.center.tabs.find((tab) => tab.id === state.layout.panes.center.active)?.session?.agentId).toBe("lark");
 });
 
 test("@core navigating to a chat at a full center names the session on the tab that took the place", () => {
     const registry = registryFor({ max: 1, projectMax: 1, inProject: false });
     let state = initialWorkbenchState(defaultLayout(), undefined, registry);
-    state = navigate(state, task("mbp-1"), registry);
+    state = navigate(state, { kind: "search" }, registry);
     state = navigate(state, chat("crow"), registry);
     expect(state.layout.panes.center.tabs).toHaveLength(1);
     expect(state.layout.panes.center.tabs[0]?.session?.agentId).toBe("crow");

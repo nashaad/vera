@@ -1,4 +1,5 @@
 import { ArcRecordContext } from "./ArcRecordSheet.tsx";
+import { useTabShown } from "../../workbench/tab-context.tsx";
 import { Suspense, lazy, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { Markdown } from "../../session/Markdown.tsx";
 import { ArcImageLoaderContext } from "../../session/arc-image.tsx";
@@ -129,6 +130,11 @@ export function ArcDocument({ label, inputLabel, value, editing, disabled, maxLe
     const local = useRef<ArcFieldHandle>(null);
     const input = inputRef ?? local;
     const restore = useRef(false);
+    const tabShown = useTabShown();
+    // A modal dialog blocks the whole window, even from inside a hidden tab.
+    useLayoutEffect(() => {
+        if (!tabShown) setExpanded(false);
+    }, [tabShown]);
     const editButton = useRef<HTMLButtonElement>(null);
     const wasEditing = useRef(editing);
     useLayoutEffect(() => {

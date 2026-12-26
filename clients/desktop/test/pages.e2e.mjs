@@ -474,7 +474,11 @@ try {
     await pane.waitFor({ state: "hidden", timeout: 10_000 });
     await press(app, "B", [modifier, "alt"]);
     await pane.waitFor({ timeout: 10_000 });
+    // Plugins fills the area, so the pane is away until Settings is shown again.
     await openPage("customize");
+    await pane.waitFor({ state: "hidden", timeout: 10_000 });
+    if (await toggle.isVisible()) throw new Error("Plugins shows the right pane's button.");
+    await openPage("settings");
     await pane.waitFor({ timeout: 10_000 });
     const afterPane = await pane.evaluate((element) => ({ width: element.getBoundingClientRect().width, tabs: [...element.querySelectorAll('[data-tab]')].map((tab) => tab.getAttribute('data-tab')) }));
     if (JSON.stringify(afterPane) !== JSON.stringify(beforePane)) throw new Error(`Right pane changed: ${JSON.stringify({ beforePane, afterPane })}`);

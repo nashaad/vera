@@ -17,7 +17,8 @@ import { EndSidekickSheet } from "../chat/EndSidekickSheet.tsx";
 import { endingSidekick, hasTab, type EndingSidekick } from "../chat/ending.ts";
 import { arcWorkbenchNeedsWarning, removedDirtyArcTabs } from "./arc/guard-navigation.ts";
 import { writeStoredSessionRoute } from "./session-storage.ts";
-import { rightPaneAllowed, storedWorkbenchSession, type MoveToCenter, type MoveToSide, type PageVisit, type WorkbenchAction, type WorkbenchState } from "../workbench/state.ts";
+import { notesRoomAfterStep } from "../workbench/notes-open.ts";
+import { fullPageShown, storedWorkbenchSession, type MoveToCenter, type MoveToSide, type PageVisit, type WorkbenchAction, type WorkbenchState } from "../workbench/state.ts";
 import {
     currentRoute,
     lastSession,
@@ -94,8 +95,8 @@ export function RouterProvider({ commands, loaded, workbench, restoredSessionId,
         restored.current = restoredSessionId;
     }
     const entries = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot, chatTabs.snapshot);
-    const rightAllowed = useRef(rightPaneAllowed(workbench));
-    rightAllowed.current = rightPaneAllowed(workbench);
+    const rightAllowed = useRef(!fullPageShown(workbench));
+    rightAllowed.current = !fullPageShown(workbench);
     const [pending, setPending] = useState<WorkbenchAction | undefined>();
     const [ending, setEnding] = useState<EndingSidekick & { readonly action: WorkbenchAction }>();
     const [closedTabs] = useState(() => new ClosedTabs());
@@ -109,7 +110,9 @@ export function RouterProvider({ commands, loaded, workbench, restoredSessionId,
     const apply = useCallback((action: WorkbenchAction) => {
         if (action.type === "router" && action.action.type === "navigate") restored.current = undefined;
         if (closesTab(action) || replacesTab(action)) closedTabs.record(getWorkbench(), proposeWorkbench(action));
+        const room = notesRoomAfterStep(action, () => proposeWorkbench(action), window);
         dispatchWorkbench(action);
+        if (room !== undefined) dispatchWorkbench(room);
     }, [closedTabs, dispatchWorkbench, getWorkbench, proposeWorkbench]);
     // Closing a side chat deletes it, so the action that would close one waits for an answer.
     const applyOrAsk = useCallback((action: WorkbenchAction) => {

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import type { MenuEntry } from "../commands/menus.ts";
 import { CheckIcon, QuoteIcon, RewindArrowIcon } from "../components/Icons.tsx";
+import { useTabShown } from "./tab-context.tsx";
 
 export interface ContextMenuProps {
     readonly entries: readonly MenuEntry[];
@@ -61,6 +62,12 @@ export function ContextMenu({ entries, x, y, anchorTop, align = "start", modal =
     const [position, setPosition] = useState({ x, y });
     const [focused, setFocused] = useState<number | undefined>(() => enabledIndexes(entries)[0]);
     const hasChecks = entries.some((entry) => entry.kind === "item" && entry.checked !== undefined);
+    const tabShown = useTabShown();
+
+    // The menu is drawn outside its tab, so hiding the tab does not hide it.
+    useEffect(() => {
+        if (!tabShown) onClose();
+    }, [tabShown, onClose]);
 
     // Keeps the menu inside the window and puts focus in it; focus goes back on close.
     useLayoutEffect(() => {

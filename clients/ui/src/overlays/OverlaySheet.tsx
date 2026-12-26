@@ -1,6 +1,7 @@
 import { useRef, type ComponentType, type ReactNode } from "react";
 
 import { XIcon } from "../components/Icons.tsx";
+import { useTabShown } from "../workbench/tab-context.tsx";
 import { useSheetLayer } from "./sheetStack.ts";
 import { useDefaultAction } from "./useDefaultAction.ts";
 import { useHeldFocus } from "./useHeldFocus.ts";
@@ -31,8 +32,9 @@ export interface OverlaySheetProps {
 export function OverlaySheet({ title, Icon, lead, onClose, onEscape, prompt = false, children, head, foot, wide = false, className, name, holdFocus = false }: OverlaySheetProps) {
     useSheetLayer({ close: onClose, escape: onEscape, prompt });
     const sheet = useRef<HTMLDivElement>(null);
-    useDefaultAction(sheet);
-    useHeldFocus(sheet, holdFocus);
+    const shown = useTabShown();
+    useDefaultAction(sheet, shown);
+    useHeldFocus(sheet, holdFocus && shown);
 
     const titleId = `overlay-${name}-title`;
     return (
@@ -52,8 +54,9 @@ export function OverlaySheet({ title, Icon, lead, onClose, onEscape, prompt = fa
                 className={`sheet session-sheet overlay-sheet${className === undefined ? "" : ` ${className}`}`}
                 data-overlay={name}
                 data-wide={wide}
-                role="dialog"
-                aria-modal="true"
+                // Other keyboard handling stands back for a dialog, which a hidden one must not cause.
+                role={shown ? "dialog" : undefined}
+                aria-modal={shown || undefined}
                 aria-labelledby={titleId}
             >
                 <div className="sheet-head">
