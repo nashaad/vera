@@ -127,7 +127,7 @@ function DesktopArc({ route, standaloneTask, tabId }: { route: Route; standalone
     return <CatalogNavigation.Provider value={navigate}><TaskScopeContext.Provider value={(scope) => navigate({ kind: "arcTasks", scope })}>
         {viewing && standaloneTask ? <SteadyTask taskId={route.taskId}>{(taskId) => <ArcShellPage route={{ kind: "arcTask", taskId }} onOpenTask={open} onOpenTasks={list} visit={visit} />}</SteadyTask> : <>
         <div style={{ display: "contents" }} inert={viewing || undefined} aria-hidden={viewing || undefined}>
-            <ArcShellPage taskListRevision={revision} route={previous.current} onOpenTasks={list} onOpenTask={open} {...(tabId === undefined ? { taskPreview } : {})} visit={visit} />
+            <ArcShellPage taskListRevision={revision} route={previous.current} onOpenTasks={list} onOpenTask={open} {...(tabId === undefined ? { taskPreview } : {})} fullPage={tabId === undefined} visit={visit} />
         </div>
         {viewing && <ArcRecordSheet title="Task" close={() => canBack ? commands.execute(NAVIGATION_COMMANDS.back) : list()}>
             <ArcShellPage route={route} onOpenTask={open} onOpenTasks={list} visit={visit} />

@@ -1,29 +1,5 @@
 /* The Plugins page list: header, tabs, sections and rows. */
 
-.page:has(> .plugins-page) {
-    padding: calc(var(--vera-space) * 14) calc(var(--vera-space) * 8) calc(var(--vera-space) * 18);
-}
-
-.page-inner.plugins-page {
-    max-width: calc(var(--vera-space) * 192);
-    margin-inline: auto;
-}
-
-.plugins-head {
-    display: flex;
-    flex-wrap: wrap;
-    gap: calc(var(--vera-space) * 3);
-    align-items: center;
-    margin-bottom: calc(var(--vera-space) * 5.5);
-}
-
-.plugins-head .page-title {
-    flex: 1 1 auto;
-    margin: 0;
-    font-size: calc(var(--vera-font-size) * 24 / 13);
-    line-height: 1.4;
-}
-
 .plugins-search {
     display: flex;
     flex: 0 1 calc(var(--vera-space) * 60);
@@ -418,10 +394,6 @@
     color: var(--vera-surface);
     background: var(--vera-danger);
     border-color: var(--vera-danger);
-}
-
-.page-scroll:has(.plugins-page) {
-    scrollbar-gutter: stable;
 }
 
 .menu.plugins-menu {
