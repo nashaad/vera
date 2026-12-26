@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 
 import type { HealthAssessor, HealthReport } from "../../../../../../packages/arc/src/health/report-types.ts";
-import { CheckIcon, GearIcon, ListIcon, RefreshIcon } from "../../../components/Icons.tsx";
+import { GearIcon, RefreshIcon } from "../../../components/Icons.tsx";
 import { leftOutText } from "./assessment-summary.ts";
-import { PriorityBar } from "./PriorityBar.tsx";
 import type { PriorityCounts } from "./section-props.ts";
+import { LoadLine, StaleReadLine, SummaryFooter } from "./summary-parts.tsx";
 
 export interface HomeSummaryProps {
     readonly report: HealthReport | null;
@@ -55,7 +55,7 @@ export function HomeSummary(props: HomeSummaryProps) {
             {props.report === null ? null : <LeftOut report={props.report} />}
             {props.error !== null ? <p className="arc-home-error" role="alert">{props.error}</p> : null}
             {props.cancelled ? <p className="arc-home-muted" role="status">Assessment cancelled.</p> : null}
-            {props.priorityCounts !== null ? <SummaryFooter {...props} counts={props.priorityCounts} /> : null}
+            {props.priorityCounts !== null ? <SummaryFooter counts={props.priorityCounts} onOpenPriority={props.onOpenPriority} onTriage={props.onTriage} /> : null}
             {props.triageNotice}
         </div>
     </>;
@@ -86,11 +86,6 @@ function configureLabel(noteCount: number): string {
     return `Configure, ${noteCount} ${noteCount === 1 ? "note" : "notes"} chosen`;
 }
 
-function LoadLine({ readFailed }: { readonly readFailed: boolean }) {
-    if (readFailed) return <p className="arc-home-error" role="alert">Home could not be read.</p>;
-    return <p className="arc-home-muted" role="status">Loading Home...</p>;
-}
-
 // Renders nothing when the assessment left nothing out.
 function LeftOut({ report }: { readonly report: HealthReport }) {
     const text = leftOutText(report.sources);
@@ -102,19 +97,6 @@ function Assessment(props: HomeSummaryProps) {
     return <>
         {report ? <p className="arc-home-lead">{report.summary}</p> : <p className="arc-home-muted">No assessment yet.</p>}
         {assessor === null ? <p className="arc-home-muted">No default model is set. Choose one in Settings, then assess again.</p> : null}
-        {readFailed ? <p className="arc-home-error" role="alert">Home could not be read. The last values are shown.</p> : null}
+        {readFailed ? <StaleReadLine /> : null}
     </>;
-}
-
-// The priority bar opens each priority's list. The right side holds the triage action, or "All triaged".
-function SummaryFooter(props: HomeSummaryProps & { readonly counts: PriorityCounts }) {
-    const untriaged = props.counts.get(0) ?? 0;
-    const action = untriaged === 0
-        ? <span className="arc-home-ok"><CheckIcon />All triaged</span>
-        : <button type="button" className="arc-home-link" onClick={props.onTriage}>
-            <ListIcon />{`Triage ${untriaged} ${untriaged === 1 ? "task" : "tasks"}`}
-        </button>;
-    return <div className="arc-home-footer">
-        <PriorityBar counts={props.counts} onOpen={props.onOpenPriority} action={action} />
-    </div>;
 }

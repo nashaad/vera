@@ -50,6 +50,8 @@ export { composeReport } from "./health/compose.ts";
 export { leftOutLines } from "./health/left-out.ts";
 export { runAssessment } from "./health/run.ts";
 export type { HealthTaskSource } from "./health/gather.ts";
+export { readRecordedDependencies } from "./health/recorded.ts";
+export type { RecordedDependencies } from "./health/recorded.ts";
 export type { HealthFinding, HealthInput, HealthRankedChain } from "./health/types.ts";
 
 export interface OpenArcStoreOptions {

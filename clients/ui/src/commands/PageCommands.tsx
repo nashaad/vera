@@ -4,10 +4,9 @@ import { NOTES_PAGE_PATH } from "../../../../extensions/notes/desktop-placement.
 import { requestHistory } from "../browser/history-request.ts";
 import { BROWSER_CONTAINER } from "../browser/open.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
-import { openPageServerPath } from "../pagepane/open.ts";
+import { openPageServerPath, openPageWithRoom } from "../pagepane/open.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
 import { useWorkbench } from "../workbench/context.tsx";
-import { openNotesPage } from "../workbench/notes-open.ts";
 import { revealContainer } from "../workbench/reveal.ts";
 import { BROWSER_HISTORY_COMMAND } from "./keys.ts";
 import { canOpenBrowser, openBrowser, registerOpenBrowser } from "./open-browser.ts";
@@ -42,7 +41,7 @@ export function PageCommands({ commands }: { readonly commands: CommandRegistry 
 
     useEffect(() => registerPageCommands(commands, {
         open: (page, path) => {
-            if (page.path === NOTES_PAGE_PATH) openNotesPage(latest.current, page);
+            if (page.path === NOTES_PAGE_PATH) openPageWithRoom(latest.current, page);
             else openPageServerPath(latest.current, page, path);
         },
     }, pageCommandsPages(pageServer?.pages ?? [], flags.discover === "on")), [pageServer, commands, flags.discover]);

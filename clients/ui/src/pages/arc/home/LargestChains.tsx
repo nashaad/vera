@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-import type { NamedTask } from "../../../../../../packages/arc/src/health/report-types.ts";
+import type { TaskTitle } from "../../../../../../packages/arc/src/health/report-types.ts";
 import type { HealthRankedChain } from "../../../../../../packages/arc/src/health/types.ts";
 import { ArrowUpIcon, ChevronRightIcon } from "../../../components/Icons.tsx";
 import { ShortList } from "./ShortList.tsx";
@@ -8,7 +8,7 @@ import { TaskIdLinks } from "./TaskIdLinks.tsx";
 
 export interface LargestChainsProps {
     readonly chains: readonly HealthRankedChain[];
-    readonly tasks: ReadonlyMap<string, NamedTask>;
+    readonly tasks: ReadonlyMap<string, TaskTitle>;
     readonly openTask: (id: string) => void;
 }
 
@@ -32,7 +32,7 @@ interface ChainRowProps {
     readonly chain: HealthRankedChain;
     readonly first: boolean;
     readonly largest: number;
-    readonly tasks: ReadonlyMap<string, NamedTask>;
+    readonly tasks: ReadonlyMap<string, TaskTitle>;
     readonly openTask: (id: string) => void;
 }
 
@@ -85,7 +85,7 @@ function ChainSteps({ chain, tasks, openTask }: Omit<ChainRowProps, "first" | "l
 function ChainStep({ id, waitsOn, tasks, openTask }: {
     readonly id: string;
     readonly waitsOn: string | null;
-    readonly tasks: ReadonlyMap<string, NamedTask>;
+    readonly tasks: ReadonlyMap<string, TaskTitle>;
     readonly openTask: (id: string) => void;
 }) {
     const title = tasks.get(id)?.title;

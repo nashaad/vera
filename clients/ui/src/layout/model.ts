@@ -109,11 +109,9 @@ export interface ContentPaneState {
     readonly active?: string;
 }
 
-// Panes hidden for one center tab. Each flag is true when the pane was visible before and is hidden now.
+// The center tab the right pane is hidden for. It is set only while a pane that was visible is hidden.
 export interface RoomState {
     readonly tab: string;
-    readonly sidebar: boolean;
-    readonly rightPane: boolean;
 }
 
 // A task tab in the right pane that a preview shows, and the pane as it was before the first preview.

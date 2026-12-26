@@ -18,7 +18,7 @@ import { DEFAULT_DESKTOP_FLAGS } from "../../clients/ui/src/state/desktopFlags.t
 import { resetDesktopFlags, setDesktopFlags } from "../../clients/ui/src/state/useDesktopFlags.ts";
 import { ViewEnvContext, type ViewEnvironment } from "../../clients/ui/src/views/env.tsx";
 import { WorkbenchContext, type WorkbenchApi } from "../../clients/ui/src/workbench/context.tsx";
-import { initialWorkbenchState, type WorkbenchState } from "../../clients/ui/src/workbench/state.ts";
+import { initialWorkbenchState, reduceWorkbench, type WorkbenchState } from "../../clients/ui/src/workbench/state.ts";
 
 interface Mounted {
     readonly container: HTMLElement;
@@ -65,6 +65,7 @@ function workbench(rightPane: "hidden" | "active" | "inactive"): WorkbenchState 
 interface MountOptions {
     readonly onMenu?: (entries: readonly MenuEntry[]) => void;
     readonly rightPane?: "hidden" | "active" | "inactive";
+    readonly library?: boolean;
 }
 
 function hasDiagnostics(entries: readonly MenuEntry[] | undefined): boolean {
@@ -94,7 +95,10 @@ async function mount(node: ReactNode, options: MountOptions = {}): Promise<Mount
     const { createRoot } = await import("react-dom/client");
     const root = createRoot(container as unknown as HTMLElement);
     publishActiveSession(session("first", measurement));
-    const state = workbench(options.rightPane ?? "hidden");
+    const base = workbench(options.rightPane ?? "hidden");
+    const state = options.library === true
+        ? reduceWorkbench(base, { type: "router", action: { type: "navigate", route: { kind: "library" } } }, REGISTRY)
+        : base;
     const layout = resolveLayout(state.layout, REGISTRY);
     const api: WorkbenchApi = {
         layout,
@@ -154,6 +158,19 @@ test("switching sessions keeps one context pill in the title bar", async () => {
     } finally {
         await act(async () => { clearActiveSession(second.contentId); });
         await mounted.close();
+    }
+});
+
+test("@core the Library hides the covered chat's title bar tools, but not those of a chat in the right pane", async () => {
+    for (const [rightPane, shown] of [["hidden", 0], ["active", 1]] as const) {
+        const mounted = await mount(<SessionTitleTools />, { rightPane, library: true });
+        try {
+            expect(mounted.container.querySelectorAll("[data-session-menu]")).toHaveLength(shown);
+            expect(mounted.container.querySelectorAll(".context-pill")).toHaveLength(shown);
+        } finally {
+            await act(async () => { clearActiveSession("tab-first"); });
+            await mounted.close();
+        }
     }
 });
 

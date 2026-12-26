@@ -1,37 +1,7 @@
 import { expect, test } from "bun:test";
 import { gatherHealthInput, type HealthTaskSource } from "../../src/health/gather.ts";
 import type { ArcTaskDetail, Page, TaskDetailListOptions } from "../../src/types.ts";
-
-function detail(number: number, overrides: Partial<ArcTaskDetail> = {}): ArcTaskDetail {
-    return {
-        id: `nash/mbp/${number}`,
-        shortId: `mbp-${number}`,
-        place: "mbp",
-        number,
-        kind: "task",
-        title: `Task ${number}`,
-        bodyVersion: 1,
-        status: "ready",
-        priority: 3,
-        topic: "",
-        project: 1,
-        projectName: "General",
-        epic: null,
-        epicName: null,
-        parent: null,
-        assignee: null,
-        dueAt: null,
-        createdAt: "2026-12-01T00:00:00.000Z",
-        updatedAt: "2026-12-01T00:00:00.000Z",
-        createdSession: null,
-        archivedAt: null,
-        body: `body ${number}`,
-        statusChangedAt: "2026-12-01T00:00:00.000Z",
-        queuePosition: null,
-        waitsOn: [],
-        ...overrides,
-    };
-}
+import { detail } from "./helpers.ts";
 
 // Serves rows in pages of the requested size; cursors are row offsets.
 function pagedSource(rows: ArcTaskDetail[], calls: TaskDetailListOptions[]): HealthTaskSource {

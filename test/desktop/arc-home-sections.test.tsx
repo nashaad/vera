@@ -143,13 +143,13 @@ describe("things to do", () => {
 
     test("the section head counts open things and the done meter", () => {
         const things: ThingsToDo = { cards: [card()], done: [{ key: "done:mbp-3", taskId: "mbp-3", title: "Finished" }] };
-        const heads = sectionHeads({ report: report(), things, priorityCounts: null });
+        const heads = sectionHeads({ dependencies: report(), things, priorityCounts: null });
         expect(heads.titles.warnings).toBe("1 thing to do");
         expect(heads.tails.warnings).toEqual({ text: "1 of 2 done", progress: { done: 1, total: 2 } });
     });
 
     test("the section head has no tail when nothing is done, since the hidden line says what is hidden", () => {
-        const heads = sectionHeads({ report: report(), things: { cards: [], done: [] }, priorityCounts: null });
+        const heads = sectionHeads({ dependencies: report(), things: { cards: [], done: [] }, priorityCounts: null });
         expect(heads.titles.warnings).toBe("Things to do");
         expect(heads.tails.warnings).toBeNull();
     });
@@ -334,14 +334,14 @@ describe("section heads", () => {
             suggestions: [{ taskId: null, title: "t", reason: "r" }],
             proposedPriorities: [{ taskId: "mbp-1", priority: 1, reason: "r" }],
         });
-        const heads = sectionHeads({ report: full, things: cardsFor(full.warnings), priorityCounts: new Map([[1, 3]]) });
+        const heads = sectionHeads({ dependencies: full, things: cardsFor(full.warnings), priorityCounts: new Map([[1, 3]]) });
         expect(heads.tails.dependencies).toEqual({ text: "3 waiting", progress: null });
         expect(heads.tails.suggested).toBeNull();
         expect(heads.tails.priorities).toEqual({ text: "3 open", progress: null });
     });
 
     test("priorities has no count while the report is loading", () => {
-        expect(sectionHeads({ report: null, things: null, priorityCounts: null }).tails.priorities).toBeNull();
+        expect(sectionHeads({ dependencies: null, things: null, priorityCounts: null }).tails.priorities).toBeNull();
     });
 });
 

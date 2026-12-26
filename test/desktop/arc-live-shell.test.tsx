@@ -422,6 +422,27 @@ test("@core desktop task views open saved searches and return to all tasks", asy
     expect(button("Open only").getAttribute("aria-pressed")).toBe("false");
 });
 
+test("@core a task list opened with a filter keeps Saved searches closed until asked", async () => {
+    const ctx = await setup();
+    ctx.store.createTask({ title: "Chart the shoals", status: "ready", priority: 2 });
+    ctx.store.createTask({ title: "Mend the sails", status: "ready", priority: 3 });
+    const savedSearchesOpen = () => shownPage(ctx.container).querySelector('[role="menu"][aria-label="Saved searches choices"]') !== null;
+    const show = async (route: Route) => {
+        await ctx.renderNodes(<ArcSourcesProvider key={JSON.stringify(route)} sources={{ arc: ctx.source, savedFilters: ctx.source }}>
+            <ArcShellPage route={route} onOpenTasks={() => {}} onOpenTask={() => {}} />
+        </ArcSourcesProvider>);
+        await ctx.settle();
+    };
+
+    await show({ kind: "arcTasks", criteria: { priority: 2, openOnly: true } });
+    expect(shownPage(ctx.container).textContent).toContain("Chart the shoals");
+    expect(shownPage(ctx.container).textContent).not.toContain("Mend the sails");
+    expect(savedSearchesOpen()).toBe(false);
+
+    await show({ kind: "arcTasks", criteria: { priority: 2, openOnly: true }, showSaved: true });
+    expect(savedSearchesOpen()).toBe(true);
+});
+
 test("live shell renders real task, filter, project, todo and detail data", async () => {
     const ctx = await setup();
     const project = ctx.store.createProject({ name: "Raven voyage" });

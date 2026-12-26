@@ -60,6 +60,9 @@ export function SessionTitleTools() {
     const placed = sessionForVisiblePlacement(router.route, session, layout.locations.rightPane);
     const diagnostics = useSurface("diagnostics") && placed !== undefined;
     if (session === undefined) return null;
+    const openSheet = sheet === undefined ? null : createPortal(<OpenSheet sheet={sheet} session={session} />, document.body);
+    // The Library covers the center chat, so its tools go with it. A chat showing in the right pane keeps them.
+    if (router.route.kind === "library" && placed === undefined) return openSheet;
     const menu = sessionTitleMenu(session.agentId, session.title, session.folder ?? "", session.chat, diagnostics);
     const more = (event: MouseEvent<HTMLButtonElement>): void => {
         const box = event.currentTarget.getBoundingClientRect();
@@ -80,7 +83,7 @@ export function SessionTitleTools() {
             >
                 <MoreIcon />
             </button>
-            {sheet === undefined ? null : createPortal(<OpenSheet sheet={sheet} session={session} />, document.body)}
+            {openSheet}
         </span>
     );
 }

@@ -1,7 +1,8 @@
-import { buildGraph, compareIds, isOpenLink, type HealthGraph } from "./graph.ts";
+import { buildGraph, type HealthGraph } from "./graph.ts";
 import { chainsFor, rankedChainsFor } from "./chains.ts";
 import { findLoopGroups } from "./cycles.ts";
 import { impactRows } from "./impact.ts";
+import { outsideLinks } from "./outside.ts";
 import { projectFacts } from "./projects.ts";
 import { possibleLinks } from "./mentions.ts";
 import { concentrationFindings, inversionFindings, urgentWaiters } from "./urgency.ts";
@@ -72,19 +73,4 @@ function countTasks(tasks: HealthTask[]): HealthCounts {
 
 function titleOnlyIds(graph: HealthGraph): string[] {
     return graph.tasks.filter(task => task.body.trim() === "").map(task => task.id);
-}
-
-function outsideLinks(graph: HealthGraph): HealthOutside[] {
-    const waitingById = new Map<string, string[]>();
-    for (const task of graph.tasks) {
-        for (const link of task.waitsOn) {
-            if (!isOpenLink(link) || graph.lookup.has(link.id)) continue;
-            const waiting = waitingById.get(link.id) ?? [];
-            waiting.push(task.id);
-            waitingById.set(link.id, waiting);
-        }
-    }
-    return [...waitingById]
-        .map(([id, waiting]) => ({ id, waiting }))
-        .sort((a, b) => compareIds(a.id, b.id));
 }

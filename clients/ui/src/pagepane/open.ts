@@ -235,8 +235,8 @@ export function pageTabFor(layout: ResolvedLayout, path: string): ResolvedTab | 
     });
 }
 
-// Shows a page in the center with the right pane closed; `hideSidebar` also closes the sidebar until the person leaves.
-export function openPageWithRoom(host: PageHost, page: ServedPage, hideSidebar: boolean): void {
+// Shows a page in the center with the right pane closed until the person leaves.
+export function openPageWithRoom(host: PageHost, page: ServedPage): void {
     const existing = pageTabFor(host.layout, page.path);
     const tab = existing?.id ?? newPageTabId();
     if (existing === undefined) pageTabs.show(tab, page.path);
@@ -245,7 +245,6 @@ export function openPageWithRoom(host: PageHost, page: ServedPage, hideSidebar: 
         type: "openWithRoom",
         container,
         tab,
-        hideSidebar,
         ...(container === GENERIC_PAGE_KIND ? { pagePath: page.path } : {}),
     });
 }

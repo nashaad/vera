@@ -1,4 +1,6 @@
 // Arc Home in the desktop shell: assessment lifecycle, sections, tab folding, marks, panes and memory.
+// Home shows the assessment only when homeAssessment is true: change its default in
+// clients/ui/src/pages/arc/ArcShellPage.tsx and build before running this.
 // Run with: node clients/desktop/test/arc-home.e2e.mjs
 // HOME_SHOTS=<folder> saves screenshots, HOME_TRIPS=<count> lengthens the memory check.
 

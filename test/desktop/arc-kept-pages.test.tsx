@@ -33,7 +33,7 @@ interface RoutedShellProps {
 // Holds the route the way the window does, so the page can move itself with its own tabs and buttons.
 function RoutedShell({ initial, onOpenTask }: RoutedShellProps) {
     const [route, setRoute] = useState<Route>(initial);
-    return <ArcShellPage route={route} visit={setRoute} onOpenTask={onOpenTask} onOpenTasks={() => setRoute({ kind: "arcTasks" })} />;
+    return <ArcShellPage route={route} homeAssessment visit={setRoute} onOpenTask={onOpenTask} onOpenTasks={() => setRoute({ kind: "arcTasks" })} />;
 }
 
 async function setup() {
@@ -153,6 +153,26 @@ test("@core a priority-filtered list does not leak its priority filter into plai
     await ctx.press(ctx.tab("Tasks"));
     expect(ctx.shownPage().textContent).not.toContain("Priority · P1");
 });
+
+test("@core choosing a priority on Home again filters the list after it was cleared, and leaves plain Tasks alone", async () => {
+    const ctx = await setup();
+    ctx.store.createTask({ title: "Chart the shoals", priority: 1 });
+    ctx.store.createTask({ title: "Mend the nets", priority: 3 });
+    await ctx.render({ kind: "arcTasks" });
+    const plainSearch = ctx.shownPage().querySelector('input[type="search"]')!;
+    const choosePriority = async () => {
+        await ctx.press(ctx.tab("Home"));
+        await ctx.press(ctx.shownPage().querySelector<HTMLButtonElement>('button[aria-label*="P1"]')!);
+    };
+    await choosePriority();
+    expect(ctx.shownPage().textContent).toContain("Priority · P1");
+    await ctx.press(ctx.pageButton("All tasks"));
+    expect(ctx.shownPage().textContent).toContain("Mend the nets");
+    await choosePriority();
+    expect(ctx.shownPage().textContent).toContain("Priority · P1");
+    expect(ctx.shownPage().textContent).not.toContain("Mend the nets");
+    expect(plainSearch.isConnected).toBe(true);
+}, 20_000);
 
 test("@core Home keeps the hidden line open after a visit to Tasks and back, on one mounted Home page", async () => {
     const ctx = await setup();

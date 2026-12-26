@@ -1,18 +1,10 @@
 import { useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import { BoltIcon, BranchIcon, ChecklistIcon, ListIcon } from "../../../components/Icons.tsx";
-import type { HealthMark, HealthReport, LaterTask, NamedTask } from "../../../../../../packages/arc/src/health/report-types.ts";
 import type { ArcHomeSection } from "../../../protocol/arcHomeSettings.ts";
-import { DependenciesSection } from "./DependenciesSection.tsx";
 import { HomeSection, SECTION_MIME } from "./HomeSection.tsx";
-import { PrioritiesSection } from "./PrioritiesSection.tsx";
-import { SuggestedSection } from "./SuggestedSection.tsx";
 import { moveSection, type SectionPlacement } from "./section-order.ts";
 import type { SectionTail } from "./section-counts.ts";
-import type { HighPriorityCounts, PriorityCounts } from "./section-props.ts";
-import type { HomeWrites } from "./use-home-writes.ts";
-import { ThingsToDoSection } from "./ThingsToDoSection.tsx";
-import type { ThingsToDo } from "./things-to-do.ts";
 
 export interface HomeSectionsProps {
     readonly order: readonly ArcHomeSection[];
@@ -20,22 +12,7 @@ export interface HomeSectionsProps {
     readonly visible: readonly ArcHomeSection[];
     readonly titles: Readonly<Record<ArcHomeSection, string>>;
     readonly tails: Readonly<Record<ArcHomeSection, SectionTail | null>>;
-    readonly report: HealthReport | null;
-    readonly things: ThingsToDo | null;
-    readonly marks: readonly HealthMark[];
-    readonly later: readonly LaterTask[];
-    readonly now: Date;
-    readonly priorityCounts: PriorityCounts;
-    readonly highPriority: HighPriorityCounts | null;
-    readonly tasks: ReadonlyMap<string, NamedTask>;
-    readonly available: ReadonlySet<string>;
-    readonly writes: HomeWrites;
-    readonly openTask: (id: string) => void;
-    readonly openPriority: (priority: number) => void;
-    readonly onTriage: () => void;
-    // The result of the last triage opened from Priorities.
-    readonly triageNotice: ReactNode;
-    readonly onNewTask?: (title: string) => void;
+    renderSection(section: ArcHomeSection): ReactNode;
     onToggle(section: ArcHomeSection): void;
     onMove(section: ArcHomeSection, target: ArcHomeSection, placement: SectionPlacement): void;
 }
@@ -65,7 +42,7 @@ export function HomeSections(props: HomeSectionsProps) {
     };
     const changes = (section: ArcHomeSection, target: DropTarget): boolean => {
         const moved = moveSection(props.order, section, target.section, target.placement);
-        return moved.join() !== props.order.join();
+        return moved.filter((item) => shown.includes(item)).join() !== shown.join();
     };
     const startDrag = (section: ArcHomeSection, event: DragEvent<HTMLButtonElement>) => {
         source.current = section;
@@ -110,20 +87,7 @@ export function HomeSections(props: HomeSectionsProps) {
             onDragEnd={clearDrag}
             onDragHover={(placement) => hover(section, placement)}
             onDropOn={(placement) => dropOn(section, placement)}>
-            {body(section, props)}
+            {props.renderSection(section)}
         </HomeSection>)}
     </div>;
-}
-
-function body(section: ArcHomeSection, props: HomeSectionsProps): ReactNode {
-    const { report, marks, later, now, openTask, writes } = props;
-    if (section === "priorities") {
-        return <PrioritiesSection counts={props.priorityCounts} highPriority={props.highPriority}
-            openPriority={props.openPriority} onTriage={props.onTriage} triageNotice={props.triageNotice} />;
-    }
-    if (report === null) return null;
-    const shared = { report, marks, later, now, tasks: props.tasks, available: props.available, openTask, writes, onNewTask: props.onNewTask };
-    if (section === "warnings") return props.things === null ? null : <ThingsToDoSection things={props.things} writes={writes} openTask={openTask} onNewTask={props.onNewTask} />;
-    if (section === "dependencies") return <DependenciesSection {...shared} />;
-    return <SuggestedSection {...shared} />;
 }

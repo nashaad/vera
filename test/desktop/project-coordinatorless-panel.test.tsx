@@ -54,6 +54,7 @@ function PanelProbe() {
 interface Mounted {
     readonly host: () => Parameters<typeof openProject>[0];
     readonly navigate: () => (route: Route) => void;
+    readonly back: () => void;
     readonly state: () => WorkbenchState;
     readonly close: () => Promise<void>;
 }
@@ -99,6 +100,7 @@ async function mountPanel(options: { readonly start?: WorkbenchState } = {}): Pr
     let latest: WorkbenchApi | undefined;
     let latestState: WorkbenchState | undefined;
     let latestNavigate: ((route: Route) => void) | undefined;
+    let latestDispatch: ((action: WorkbenchAction) => void) | undefined;
     // The row handler needs the router's navigate, which only exists below RouterProvider.
     function NavigateProbe() {
         latestNavigate = useRouter().navigate;
@@ -124,6 +126,7 @@ async function mountPanel(options: { readonly start?: WorkbenchState } = {}): Pr
         };
         latest = workbench;
         latestState = state;
+        latestDispatch = dispatch;
         return <WorkbenchContext.Provider value={workbench}>
             <RouterProvider commands={commands} loaded workbench={state} restoredSessionId={undefined}
                 dispatchWorkbench={dispatch} getWorkbench={get} proposeWorkbench={propose}>
@@ -149,6 +152,7 @@ async function mountPanel(options: { readonly start?: WorkbenchState } = {}): Pr
             if (latestNavigate === undefined) throw new Error("The router did not render.");
             return latestNavigate;
         },
+        back: () => latestDispatch!({ type: "router", action: { type: "back" } }),
         state: () => latestState!,
         async close() {
             await act(async () => root.unmount());
@@ -205,6 +209,40 @@ test("@core a project without a coordinator keeps its panel and opens a thread",
         expect(followedProjectThread()).toMatchObject({ coordinatorId: "project-1", threadId: "thread-1" });
         const tabs = mounted.state().layout.panes.rightPane.tabs;
         expect(tabs.some((tab) => chatTabs.get(tab.id)?.agentId === "thread-1" || tab.session?.agentId === "thread-1")).toBe(true);
+    } finally {
+        await mounted.close();
+    }
+});
+
+test("@core a project without a coordinator comes back from the Library by Back and by its row", async () => {
+    const mounted = await mountPanel();
+    const openRow = async (): Promise<void> => {
+        await act(async () => openProjectRow({ ...mounted.host(), navigate: mounted.navigate() }, orphan, new Map()));
+        await flush(30);
+    };
+    const openLibrary = async (): Promise<void> => {
+        await act(async () => mounted.navigate()({ kind: "library" }));
+        await flush(30);
+        expect(currentRoute(mounted.state().router)).toEqual({ kind: "library" });
+        expect(mounted.state().layout.locations.rightPane.visible).toBe(false);
+    };
+    const expectProject = (): void => {
+        expect(currentRoute(mounted.state().router)).toEqual({ kind: "home" });
+        expect(mounted.state().layout.locations.rightPane.visible).toBe(true);
+        expect(document.querySelector("[data-project-tab=\"threads\"]")).not.toBeNull();
+    };
+    try {
+        await openRow();
+        expectProject();
+
+        await openLibrary();
+        await act(async () => mounted.back());
+        await flush(30);
+        expectProject();
+
+        await openLibrary();
+        await openRow();
+        expectProject();
     } finally {
         await mounted.close();
     }

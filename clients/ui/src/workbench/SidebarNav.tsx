@@ -7,7 +7,7 @@ import { ArcIcon, BellIcon, BlocksIcon, ChevronRightIcon, ComposeIcon, NotesPage
 import { libraryPages } from "../pagepane/library.ts";
 import { extensionPages } from "../pagepane/kinds.ts";
 import type { ServedPage } from "../protocol/bridge.ts";
-import { openNotesPage } from "./notes-open.ts";
+import { openPageWithRoom } from "../pagepane/open.ts";
 import { NOTES_PAGE_PATH } from "../../../../extensions/notes/desktop-placement.ts";
 import { DISCOVER_PAGE_PATH } from "../../../../extensions/discover/placement.ts";
 import { useDesktopFlags } from "../state/useDesktopFlags.ts";
@@ -75,9 +75,13 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
         if (!layout.arcGroupCollapsed && pendingFilterFocus !== null) setPendingFilterFocus(null);
     }, [layout.arcGroupCollapsed, pendingFilterFocus]);
 
+    // Notes opens in the main area with the right pane closed.
     function openPage(page: ServedPage): void {
-        if (page.path === NOTES_PAGE_PATH) openNotesPage(workbench, page);
-        else open({ page, path: page.path });
+        if (page.path === NOTES_PAGE_PATH) {
+            openPageWithRoom(workbench, page);
+        } else {
+            open({ page, path: page.path });
+        }
     }
 
     return (
@@ -142,7 +146,7 @@ export function SidebarNav({ savedFilterSource }: { readonly savedFilterSource?:
                 </div>
                 <div id="arc-nav-items" className="arc-saved-list" hidden={layout.arcGroupCollapsed}>
                     {!layout.arcGroupCollapsed && savedFilterSource !== undefined ? <SavedFilterNav
-                        source={savedFilterSource} route={route} navigate={navigate}
+                        source={savedFilterSource} route={route} visit={visitArc}
                         initialFocus={pendingFilterFocus?.source === savedFilterSource ? pendingFilterFocus : undefined} /> : null}
                 </div>
             </div> : null}

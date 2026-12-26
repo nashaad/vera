@@ -70,7 +70,7 @@ test("saved filter routes distinguish filters and the unfiltered tasks page", ()
 
 test("saved filter navigation can be rendered with an injected source", () => {
     const html = renderToStaticMarkup(createElement(SavedFilterNav, {
-        source: fakeSource(), route: { kind: "arcTasks" }, navigate: () => {},
+        source: fakeSource(), route: { kind: "arcTasks" }, visit: () => {},
     }));
     expect(html).toContain('aria-label="Saved filters"');
 });

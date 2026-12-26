@@ -175,12 +175,12 @@ test("snoozed warnings list with their hold time, and a restore-only hold wins o
 test("the Things to do title counts the cards, and is plain at zero", () => {
     const tasks = new Map<string, NamedTask>();
     const open = thingsToDo({ report: report({ warnings: [warning("x"), warning("y", { taskIds: ["mbp-2"] })] }), marks: [], later: [], tasks, now: NOW });
-    expect(sectionHeads({ report: report(), things: open, priorityCounts: null }).titles.warnings).toBe("2 things to do");
+    expect(sectionHeads({ dependencies: report(), things: open, priorityCounts: null }).titles.warnings).toBe("2 things to do");
     const one = thingsToDo({ report: report({ warnings: [warning("x")] }), marks: [], later: [], tasks, now: NOW });
-    expect(sectionHeads({ report: report(), things: one, priorityCounts: null }).titles.warnings).toBe("1 thing to do");
+    expect(sectionHeads({ dependencies: report(), things: one, priorityCounts: null }).titles.warnings).toBe("1 thing to do");
     const none = thingsToDo({ report: report(), marks: [], later: [], tasks, now: NOW });
-    expect(sectionHeads({ report: report(), things: none, priorityCounts: null }).titles.warnings).toBe("Things to do");
-    expect(sectionHeads({ report: null, things: null, priorityCounts: null }).titles.warnings).toBe("Things to do");
+    expect(sectionHeads({ dependencies: report(), things: none, priorityCounts: null }).titles.warnings).toBe("Things to do");
+    expect(sectionHeads({ dependencies: null, things: null, priorityCounts: null }).titles.warnings).toBe("Things to do");
 });
 
 test("the Things to do tail shows done progress and nothing else", () => {
@@ -192,11 +192,11 @@ test("the Things to do tail shows done progress and nothing else", () => {
         tasks,
         now: NOW,
     });
-    expect(sectionHeads({ report: report(), things, priorityCounts: null }).tails.warnings).toEqual({
+    expect(sectionHeads({ dependencies: report(), things, priorityCounts: null }).tails.warnings).toEqual({
         text: "1 of 5 done",
         progress: { done: 1, total: 5 },
     });
     const none = thingsToDo({ report: report(), marks: [], later: [], tasks, now: NOW });
-    expect(sectionHeads({ report: report(), things: none, priorityCounts: null }).tails.warnings).toBeNull();
-    expect(sectionHeads({ report: report(), things: none, priorityCounts: null }).tails.warnings).toBeNull();
+    expect(sectionHeads({ dependencies: report(), things: none, priorityCounts: null }).tails.warnings).toBeNull();
+    expect(sectionHeads({ dependencies: report(), things: none, priorityCounts: null }).tails.warnings).toBeNull();
 });

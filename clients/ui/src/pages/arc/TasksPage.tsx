@@ -355,7 +355,7 @@ export function ArcTasksPage<Key, Query>({
                     saveButton.current?.focus();
                 }}
             /> : null}
-                toolbarStart={<TaskViewNavigation filter={filter} removed={() => navigation?.open(undefined, currentFilter.current)} modified={modified} clearFilters={clearFilters} />}
+                toolbarStart={<TaskViewNavigation filter={filter} removed={() => navigation?.open(undefined, currentFilter.current, true)} modified={modified} clearFilters={clearFilters} />}
                 toolbarEnd={!navigation?.recent && <>{displayControl}{workspace && <button className="ghost-btn" type="button" ref={inspectorToggle} aria-label="Toggle task details" title="Task details" aria-pressed={inspecting} onClick={() => inspect(!inspecting)}><SidebarRightIcon /></button>}</>}
                 sessionAssignments={desktop}
                 filter={filter}

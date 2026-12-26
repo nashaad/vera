@@ -98,7 +98,7 @@ async function setup(savedHome: ArcHomeSettings = DEFAULT_ARC_HOME_SETTINGS, ext
             await act(async () => {
                 root.render(<ViewEnvContext.Provider value={null}>
                     <ArcSourcesProvider sources={{ arc: source, todos: source, savedFilters: source }}>
-                        <ArcShellPage route={{ kind: "arcHome" }}
+                        <ArcShellPage route={{ kind: "arcHome" }} homeAssessment
                             onOpenTask={(id) => centerOpens.push(id)}
                             taskPreview={{
                                 shown: ctx.shown,

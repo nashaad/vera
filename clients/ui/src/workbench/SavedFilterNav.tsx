@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import type { SavedFilter } from "../../../../packages/arc/src/types.ts";
 import { BookmarkIcon } from "../components/Icons.tsx";
 import { ArcCommandMenu } from "../pages/arc/ArcCommandMenu.tsx";
-import type { Route } from "../pages/routes.ts";
+import type { ArcListRoute, Route } from "../pages/routes.ts";
 import { notifySavedFilters, SavedFilterList, subscribeSavedFilters, type ArcSavedFilterSource } from "../pages/arc/saved-filters.ts";
 
 export interface SavedFilterFocus {
@@ -14,11 +14,11 @@ export interface SavedFilterFocus {
 interface SavedFilterNavProps {
     readonly source: ArcSavedFilterSource;
     readonly route: Route;
-    readonly navigate: (route: Route) => void;
+    readonly visit: (route: ArcListRoute) => void;
     readonly initialFocus?: SavedFilterFocus;
 }
 
-export function SavedFilterNav({ source, route, navigate, initialFocus }: SavedFilterNavProps) {
+export function SavedFilterNav({ source, route, visit, initialFocus }: SavedFilterNavProps) {
     const list = useMemo(() => new SavedFilterList(source), [source]);
     const state = useSyncExternalStore(list.subscribe, list.snapshot, list.snapshot);
     const extraList = useMemo(() => new SavedFilterList(source), [source]);
@@ -88,7 +88,7 @@ export function SavedFilterNav({ source, route, navigate, initialFocus }: SavedF
             await source.deleteSavedFilter(id);
             setCreated((current) => current?.id === id ? null : current);
             const current = routeRef.current;
-            if (current.kind === "arcTasks" && current.savedFilterId === id) navigate({ kind: "arcTasks" });
+            if (current.kind === "arcTasks" && current.savedFilterId === id) visit({ kind: "arcTasks" });
             notifySavedFilters(source);
         } catch (error) {
             setDeleteError(error instanceof Error ? error.message : String(error));
@@ -105,7 +105,7 @@ export function SavedFilterNav({ source, route, navigate, initialFocus }: SavedF
                 aria-current={active ? "page" : undefined}
                 onClick={() => {
                     setMore(false);
-                    navigate({ kind: "arcTasks", savedFilterId: filter.id });
+                    visit({ kind: "arcTasks", savedFilterId: filter.id });
                 }}
             >
                 <BookmarkIcon className="nav-icon" />
