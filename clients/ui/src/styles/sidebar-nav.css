@@ -19,7 +19,7 @@
     gap: calc(var(--vera-space) * 2.5);
     align-items: center;
     width: 100%;
-    height: var(--vera-row-height);
+    height: calc(var(--vera-row-height) + var(--vera-space) * 0.75);
     padding: 0 calc(var(--vera-space) * 2);
     color: var(--vera-text-muted);
     font: inherit;
@@ -47,7 +47,6 @@
 }
 
 [data-theme="misanthropic"] .nav-row {
-    height: calc(var(--vera-row-height) + var(--vera-space) * 0.75);
     color: var(--vera-text);
     font-size: calc(var(--vera-font-size) * 14 / 13);
 }

@@ -3,3 +3,8 @@
     display: flex;
     flex-direction: column;
 }
+
+/* The panel page sits over the right pane, so its page fill matches that pane. */
+body {
+    background: color-mix(in srgb, var(--vera-surface) 97.5%, var(--vera-text));
+}

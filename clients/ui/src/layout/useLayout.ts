@@ -89,7 +89,7 @@ export function useLayout(unavailable: ReadonlySet<string>, extraKinds: readonly
     const baselineChats = useRef(chatEntries);
     const centerConfig = useMemo(() => parseCenterTabsConfig(window.veraDesktop?.centerTabs), []);
     const loadedProjects = useLoadedProjects();
-    // In a project while the center shows a project's coordinator chat. Only projects the sidebar has loaded are known.
+    // In a project while the center shows a project's coordinator chat; the window's project list stays loaded with the sidebar hidden.
     const centerTab = state.layout.panes.center.tabs.find((tab) => tab.id === state.layout.panes.center.active);
     const centerAgent = centerTab === undefined ? undefined : chatEntries.get(centerTab.id)?.agentId ?? centerTab.session?.agentId;
     const inProject = centerAgent !== undefined && projectCoordinatorIds(loadedProjects).has(centerAgent);

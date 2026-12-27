@@ -512,13 +512,9 @@ body:has(.message-action:hover) .message-action:focus-visible:not(:hover) .messa
     margin: 0 0 calc(var(--vera-space) * 4);
     color: var(--vera-text);
     font-size: var(--vera-font-size-chat);
-    line-height: 1.62;
+    line-height: 1.45;
     overflow-wrap: anywhere;
     min-width: 0;
-}
-
-[data-theme="misanthropic"] .assistant-text {
-    line-height: 1.45;
 }
 
 .assistant-text p {

@@ -383,7 +383,7 @@ button.group-title:hover {
     cursor: pointer;
     gap: calc(var(--vera-space) * 2);
     align-items: center;
-    height: calc(var(--vera-row-height) - var(--vera-space) / 2);
+    height: calc(var(--vera-row-height) + var(--vera-space) * 0.25);
     padding: 0;
     color: var(--vera-text-muted);
     font-size: var(--vera-font-size);

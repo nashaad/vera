@@ -214,6 +214,25 @@ test("@core a project without a coordinator keeps its panel and opens a thread",
     }
 });
 
+test("project tabs carry their icons and the Threads count badge", async () => {
+    const mounted = await mountPanel();
+    try {
+        await act(async () => {
+            openProject(mounted.host(), orphan, new Map());
+        });
+        await flush(30);
+        const threads = document.querySelector("[data-project-tab=\"threads\"]");
+        const context = document.querySelector("[data-project-tab=\"context\"]");
+        expect(threads?.querySelector(".project-tab-icon")).not.toBeNull();
+        expect(threads?.querySelector(".project-tab-count")?.textContent).toBe("2");
+        expect(threads?.getAttribute("aria-label")).toBe("Threads, 2 threads");
+        expect(context?.querySelector(".project-tab-icon")).not.toBeNull();
+        expect(context?.querySelector(".project-tab-count")).toBeNull();
+    } finally {
+        await mounted.close();
+    }
+});
+
 test("@core a project without a coordinator comes back from the Library by Back and by its row", async () => {
     const mounted = await mountPanel();
     const openRow = async (): Promise<void> => {

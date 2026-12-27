@@ -25,7 +25,7 @@ import { openProject, openProjectRow as openProjectRowIn, openProjectThread } fr
 import { useProjectNames } from "../projects/names.ts";
 import { ownershipStamp, useOwnedSessions } from "../projects/owned.ts";
 import type { ProjectSummary } from "../protocol/projects.ts";
-import { collapseProjects, ensurePinnedProjects, pinnedProjectList, reloadProjectsOnExpand, requestFocusProjectsReload, requestProjectsReload, useProjects } from "../projects/store.ts";
+import { collapseProjects, ensurePinnedProjects, pinnedProjectList, reloadProjectsOnExpand, requestFocusProjectsReload, requestProjectsReload, useLoadedProjects } from "../projects/store.ts";
 import { newestProjectId, projectRowFor, projectSessionIds, PROJECT_THREAD_PAGE, projectThreads } from "../projects/threadRows.ts";
 import { ContextMenu } from "../workbench/ContextMenu.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
@@ -400,7 +400,7 @@ export function SessionsView({ visible }: ViewProps) {
     const pins = usePinnedSessions();
     const projectPins = usePinnedProjects();
     const hasProjectsBridge = window.veraDesktop?.projects !== undefined;
-    const projects = useProjects(state.phase === "attached" && hasProjectsBridge);
+    const projects = useLoadedProjects();
     const router = useRouter();
     const newChat = useNewChatFolder();
     const draftRoute = newChat?.route ?? latestHomeRoute(router.workbench.router);

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { LayersIcon, ListIcon } from "../components/Icons.tsx";
 import type { ProjectView } from "./selection.ts";
 import { selectProjectPanel } from "./selection.ts";
 import { projectThreads } from "./threadRows.ts";
@@ -23,6 +24,7 @@ export function ProjectTabButtons({ view, panel, activeTab, open }: {
                 data-active={open && panel === "threads"}
                 aria-label={`Threads, ${count} ${count === 1 ? "thread" : "threads"}`} title="Threads"
                 data-project-tab="threads" onClick={() => select("threads")}>
+                <ListIcon className="project-tab-icon" />
                 <span className="switcher-title">Threads</span>
                 <span className="project-tab-count" aria-hidden="true">{count}</span>
             </button>
@@ -31,6 +33,7 @@ export function ProjectTabButtons({ view, panel, activeTab, open }: {
             <button type="button" className="switcher-item" role="tab" aria-selected={open && panel === "context"}
                 data-active={open && panel === "context"}
                 aria-label="Context" title="Context" data-project-tab="context" onClick={() => select("context")}>
+                <LayersIcon className="project-tab-icon" />
                 <span className="switcher-title">Context</span>
             </button>
         </span>

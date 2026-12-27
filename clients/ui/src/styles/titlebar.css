@@ -1,7 +1,7 @@
 /* The sidebar's top row and the main header share one height and sit under the window controls. */
 
 .app {
-    --header-height: calc(var(--vera-row-height) + var(--vera-space) * 1.75);
+    --header-height: calc(var(--vera-row-height) + var(--vera-space) * 3);
     --traffic-room: calc(var(--vera-space) * 0);
 }
 
@@ -22,6 +22,7 @@
 
 .titlebar {
     padding: 0 calc(var(--vera-space) * 2) 0 calc(var(--vera-space) * 4);
+    background: color-mix(in srgb, var(--vera-titlebar) 97%, var(--vera-text));
 }
 
 .titlebar[data-sidebar="hidden"] {
@@ -37,6 +38,39 @@
     min-width: 0;
     overflow: hidden;
     color: var(--vera-text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.titlebar-project-title {
+    display: inline-flex;
+    gap: calc(var(--vera-space) * 2.25);
+    align-items: center;
+    color: var(--vera-text);
+    font-size: var(--vera-font-size-chat);
+    font-weight: 500;
+}
+
+.titlebar-project-tile {
+    display: inline-grid;
+    flex: 0 0 auto;
+    width: calc(var(--vera-space) * 7.5);
+    height: calc(var(--vera-space) * 7.5);
+    background: color-mix(in srgb, var(--vera-surface-raised) 70%, transparent);
+    border-radius: calc(var(--vera-radius) + var(--vera-space) * 0.25);
+    place-items: center;
+}
+
+.titlebar-project-tile .titlebar-project-glyph {
+    width: calc(var(--vera-space) * 4.5);
+    height: calc(var(--vera-space) * 4.5);
+    font-size: calc(var(--vera-space) * 3.75);
+    line-height: 1;
+}
+
+.titlebar-project-name {
+    min-width: 0;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }

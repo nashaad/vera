@@ -12,7 +12,7 @@ import type { SessionRow } from "../../clients/ui/src/protocol/sessions.ts";
 import { NO_SESSION_TAGS, setTagIcon, type SessionIcon } from "../../clients/ui/src/protocol/session-tags.ts";
 import { PinnedProjectsSection, ProjectRow, ProjectsGroup, sameProjectRow } from "../../clients/ui/src/projects/ProjectsGroup.tsx";
 import { OWNED_RETRY_MS, ownershipStamp, useOwnedSessions, type OwnedLookup } from "../../clients/ui/src/projects/owned.ts";
-import { requestProjectsReload, resetProjects, type ProjectsState } from "../../clients/ui/src/projects/store.ts";
+import { requestProjectsReload, resetProjects, useWindowProjects, type ProjectsState } from "../../clients/ui/src/projects/store.ts";
 import { generatedSessionGlyph } from "../../clients/ui/src/session/session-glyphs.ts";
 import { isPinned, isProjectPinned, toggleProjectPin, toggleSessionPin } from "../../clients/ui/src/state/usePins.ts";
 import { resetSessionTags, setSessionTagIcon, useSessionTags } from "../../clients/ui/src/state/useSessionTags.ts";
@@ -75,6 +75,12 @@ interface ShellProps {
     readonly view: ReactNode;
 }
 
+// The window owns the project list; the sidebar view only reads it.
+function WindowProjects() {
+    useWindowProjects(true);
+    return null;
+}
+
 function Shell({ initialRows, getWorkRows, view }: ShellProps) {
     const controller = useLayout(unavailable);
     const [rows, setRows] = useState<readonly SessionRow[]>(initialRows);
@@ -105,7 +111,7 @@ function Shell({ initialRows, getWorkRows, view }: ShellProps) {
                 getWorkbench={controller.getWorkbench}
                 proposeWorkbench={controller.proposeWorkbench}
             >
-                <ViewEnvContext.Provider value={environment}>{view}</ViewEnvContext.Provider>
+                <ViewEnvContext.Provider value={environment}><WindowProjects />{view}</ViewEnvContext.Provider>
             </RouterProvider>
         </WorkbenchContext.Provider>
     );
@@ -1284,6 +1290,7 @@ test("the owned set never loses a known-owned id while the projects reload", asy
     let hold: Promise<void> | undefined;
     const calls: string[][] = [];
     const bridge: Bridge = async (name, payload) => {
+        if (name !== "owned-sessions") return page([], 0, null);
         calls.push(payload.session_ids as string[]);
         if (hold !== undefined) await hold;
         return { ok: true, value: { owned: (payload.session_ids as string[]).filter((id) => id === "a") } };
