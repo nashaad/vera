@@ -11,7 +11,7 @@ import { useViewEnvironment } from "../views/env.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { syncProjectForRoute } from "./open.ts";
 import { useProjectSessionEvents } from "./sessionEvents.ts";
-import { eventThreadTitles, useLoadedProjects } from "./store.ts";
+import { eventThreadTitles, useWindowProjects } from "./store.ts";
 import { clearProjectView, refreshProjectView, useProjectView } from "./selection.ts";
 import type { ProjectRowLookup } from "./threadRows.ts";
 
@@ -49,7 +49,9 @@ export function ProjectViewSync() {
     const chats = useSyncExternalStore(chatTabs.subscribe, chatTabs.snapshot);
     const centerAgent = center === undefined ? undefined : chats.get(center.id)?.agentId ?? center.session?.agentId;
     const stored = useProjectView();
-    const loaded = useLoadedProjects();
+    // The window owns the project list here so hiding the sidebar, which unmounts its view, keeps the
+    // project open and the center in project mode.
+    const loaded = useWindowProjects(connection.phase === "attached" && window.veraDesktop?.projects !== undefined);
     // A pinned project outside the loaded pages refreshes from its by-id summary.
     const project = stored === undefined
         ? undefined

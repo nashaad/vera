@@ -24,9 +24,10 @@ full-width title bar and no status bar.
   sidebar is hidden, the header leaves room for the window controls and takes
   the button that shows the sidebar again, with back and forward beside it. The
   window is dragged from the sidebar's top row, the main header and the right
-  pane's top row.
-- The sidebar and the main area are separated by one soft line. Other regions
-  are set apart by surface shade.
+  pane's top row. While a project view is open, the project's icon in a rounded
+  tile and its name replace the page title in the main header.
+- The sidebar and the main area are separated by one soft line. The sidebar,
+  main header and right pane are set apart from the center by surface shade.
 - The sidebar's bottom row shows a small colored dot with the connection state
   and, when Host build is shown, the host build, at the right a button that
   toggles the panel when a view is placed there, and a gear that opens Settings. Hovering the state shows the host build, protocol version, host process id and
@@ -836,8 +837,11 @@ Nine views ship with the app:
   window is open.
 
   Clicking a project opens its first coordinator in the center, with the
-  project's Threads and Context tabs in the right pane. Clicking a thread
-  opens that thread's Chat in the right pane beside the coordinator. A tab
+  project's Threads and Context tabs in the right pane. The Threads tab has a
+  list icon and the thread count in a badge, and the Context tab has a layers
+  icon; the open Threads tab's badge uses the accent fill. Hiding the sidebar
+  keeps the project view, its fixed tabs and its center limit. Clicking a
+  thread opens that thread's Chat in the right pane beside the coordinator. A tab
   already showing that session is focused instead of duplicated. A Chat tab
   already open in the center stays where it sits and is not brought to the
   front, while one in the right pane is. A project with no coordinator opens
@@ -1093,12 +1097,14 @@ kind. For Browser, the tile and launcher row are disabled and a page a site trie
 open is refused. Close a tab of that kind to open another.
 
 The window counts as in a project while the center shows the coordinator chat of a
-project that the sidebar has loaded. There, once the center holds its limit, a new tab
-or navigation opens in the right pane, opening it if it was hidden, and the center
-keeps its page. A session that belongs to no loaded project leaves the project: it
-takes the center under the normal limit, and the fixed project tabs go away. Settings
-opens only in the center, so it takes the place of the center tab. Moving a tab to a
-full project center does nothing.
+project the window has loaded. Hiding the sidebar does not leave the project: the
+project view, its center limit and its fixed Threads and Context tabs stay. There,
+once the center holds its limit, a new tab or navigation opens in the right pane,
+opening it if it was hidden, and the center keeps its page. A session that belongs
+to no project the window has loaded leaves the project: it takes the center under
+the normal limit, and the fixed project tabs go away. Settings opens only in the
+center, so it takes the place of the center tab. Moving a tab to a full project
+center does nothing.
 
 When the center limit is 1 and the center holds one tab, the center shows no tab
 strip and no `+` button. A saved layout whose center still holds more tabs than the

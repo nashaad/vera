@@ -423,18 +423,19 @@ export function knownProjects(): readonly ProjectSummary[] {
     return [...state.projects, ...pinned];
 }
 
-// What the sidebar has loaded so far, with no load or reset of its own.
+// What the window has loaded so far, with no load or reset of its own.
 export function useLoadedProjects(): ProjectsState {
     return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
-export function useProjects(active: boolean): ProjectsState {
+// Owns the project list for the window: the sidebar, the center tabs policy and the project view all
+// read it, so hiding the sidebar must not drop it. Loads while the window is attached; resets when
+// the connection leaves or the window closes.
+export function useWindowProjects(active: boolean): ProjectsState {
     useEffect(() => {
         if (active) loadProjects();
         else resetProjects();
-        return () => {
-            if (active) resetProjects();
-        };
+        return () => resetProjects();
     }, [active]);
     return useSyncExternalStore(subscribe, snapshot, snapshot);
 }

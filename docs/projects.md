@@ -557,8 +557,10 @@ skipped and the project stays due for a later pass.
 
 ## Desktop
 
-Unless `vera.projects` is disabled, the Sessions sidebar shows a Projects group above its session groups. It loads
-the first 50 projects, with their session IDs and roles, and `Show more` adds
+Unless `vera.projects` is disabled, the window loads the first 50 projects,
+with their session IDs and roles, and the Sessions sidebar shows them as a
+Projects group above its session groups. Hiding the sidebar keeps the loaded
+list and an open project view. `Show more` adds
 50 at a time up to the 200 project cap. Projects past the 200 most recently
 updated are not listed; the group then ends with `Showing the 200 most recently
 updated of N projects`, where N is the total number of projects. The line is
@@ -674,12 +676,16 @@ Opening a project closes the right pane's Chat tabs for other projects'
 sessions, including tabs restored at startup; chats that belong to no project,
 such as Help, stay. Opening a session that belongs to no project leaves the
 project: the chat takes the center under the normal tab limit and the fixed
-project tabs go away.
+project tabs go away. Hiding the sidebar does not leave the project: the
+project view, its fixed tabs and its center limit stay.
 Return to the project from the sidebar. A project with no coordinator opens
 nothing.
 
-The right pane has two fixed tabs, Threads with the project's thread count
-and Context, before the usual `+` launcher. Threads groups the project's
+The right pane has two fixed tabs, Threads, with a list icon, the project's
+thread count in a badge and the accent fill on the open Threads badge, and
+Context, with a layers icon, before the usual `+` launcher. While a project view
+is open, the main header shows the project's icon in a rounded tile and its
+name in place of the page title. Threads groups the project's
 thread sessions as Working, Waiting on you, Ready for review and Idle, and a
 group with no rows is left out. Each row shows a state icon, title,
 one-line summary, age and an unread dot; a resolved thread also shows a small

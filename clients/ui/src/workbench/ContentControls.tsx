@@ -3,7 +3,11 @@ import { useEffect, useRef, type DragEvent, type MouseEvent } from "react";
 import { MOVE_TAB_TO_CENTER, MOVE_TAB_TO_SIDE } from "../commands/menus.ts";
 import { GENERIC_PAGE_KIND, pagePathOfKind } from "../pagepane/kinds.ts";
 import { useRouter } from "../pages/router.tsx";
+import { useProjectView } from "../projects/selection.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
+import { SessionIcon } from "../session/SessionIcon.tsx";
+import { generatedSessionGlyph } from "../session/session-glyphs.ts";
+import { useSessionTags } from "../state/useSessionTags.ts";
 import { useWorkbench } from "./context.tsx";
 import { moveToSide } from "./content-moves.ts";
 import { useDrag } from "./drag.tsx";
@@ -48,11 +52,23 @@ export function ContentMoveCommands() {
     return null;
 }
 
+function ProjectTitleIcon({ projectId }: { readonly projectId: string }) {
+    const tags = useSessionTags();
+    const chosen = Object.hasOwn(tags.sessions, projectId) ? tags.sessions[projectId]?.icon : undefined;
+    return (
+        <span className="titlebar-project-tile" aria-hidden="true">
+            <SessionIcon sessionId={projectId} subagent={false}
+                icon={chosen ?? generatedSessionGlyph(projectId)} className="titlebar-project-glyph" />
+        </span>
+    );
+}
+
 export function CenterContentTitle({ title }: { readonly title: string }) {
     const router = useRouter();
     const { workbench } = router;
     const { layout, openMenu } = useWorkbench();
     const { start } = useDrag();
+    const project = useProjectView();
     const center = workbench.layout.panes.center.tabs.find((tab) => tab.id === workbench.layout.panes.center.active);
     const published = useTabTitle(center?.id ?? "");
     const isPage = center?.container === GENERIC_PAGE_KIND
@@ -62,8 +78,14 @@ export function CenterContentTitle({ title }: { readonly title: string }) {
     const movable = center !== undefined && isMovableContent(center.container);
     // A full page shows its own heading.
     if (fullPageShown(workbench)) return <span className="titlebar-title" />;
+    const shown = project === undefined
+        ? <>{movable ? published ?? fallback : title}</>
+        : <>
+            <ProjectTitleIcon projectId={project.project.id} />
+            <span className="titlebar-project-name">{project.project.title}</span>
+        </>;
     return (
-        <span className="titlebar-title"
+        <span className={project === undefined ? "titlebar-title" : "titlebar-title titlebar-project-title"}
             {...(movable && center !== undefined ? {
                 draggable: true,
                 "data-content-drag": "center",
@@ -81,7 +103,7 @@ export function CenterContentTitle({ title }: { readonly title: string }) {
                     }], { x: event.clientX, y: event.clientY });
                 },
             } : {})}>
-            {movable ? published ?? fallback : title}
+            {shown}
         </span>
     );
 }
