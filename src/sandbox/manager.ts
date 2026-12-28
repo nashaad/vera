@@ -351,15 +351,19 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
         let violations = this.readViolations(prepared.commandId);
         // The log monitor files its line a tick after the child exits, even
         // when the command exits zero, so give it that tick before deciding.
-        if (violations.length === 0 && exitCode !== null) {
+        // srt also records lines the block never shows (sysctl reads, system
+        // info); those arrive first and must not end the wait.
+        if (!hasListedViolation(violations) && exitCode !== null) {
             await new Promise((resolve) => setTimeout(resolve, 0));
             violations = this.readViolations(prepared.commandId);
         }
         // macOS denials reach the store through the log monitor, which lags
         // the exit. Linux's monitor reports at the syscall from
         // inside the sandbox, so its line is there by the time the child is.
+        // A zero exit waits only when a denial was recorded since prepare:
+        // a command can attempt a blocked write and still exit zero.
         if (
-            violations.length === 0
+            !hasListedViolation(violations)
             && exitCode !== null
             && this.platform !== "linux"
             && (exitCode !== 0
@@ -370,7 +374,7 @@ export class SandboxManager implements CommandSandbox, SandboxInspector {
             for (let tick = 0; tick < EXIT_GRACE_TICKS; tick++) {
                 await new Promise((resolve) => setTimeout(resolve, EXIT_GRACE_MS));
                 violations = this.readViolations(prepared.commandId);
-                if (violations.length > 0) break;
+                if (hasListedViolation(violations)) break;
                 const total = this.violationTotal();
                 if (total === previous) {
                     quiet += 1;
@@ -1321,6 +1325,11 @@ function installHint(platform: NodeJS.Platform): string | undefined {
 
 function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
+}
+
+/** A violation the block shows; srt records other denial lines that carry no report. */
+function hasListedViolation(violations: readonly SandboxViolation[]): boolean {
+    return violations.some((violation) => violation.kind !== "other");
 }
 
 function trimMap(map: Map<string, unknown>, limit: number): void {
