@@ -89,8 +89,9 @@ export function isMovableContent(container: string): boolean {
 // A session route that the open project does not own leaves the project; its tab takes the center under the
 // normal center limit instead of joining the right pane.
 function routeLeavesProject(route: Route): boolean {
-    if (route.kind !== "session") return false;
     const view = projectViewState();
+    if (route.kind === "home") return view !== undefined;
+    if (route.kind !== "session") return false;
     return view !== undefined && projectSessionRole(view, route.agentId) === undefined;
 }
 

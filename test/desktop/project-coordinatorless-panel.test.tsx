@@ -3,6 +3,7 @@ import { Window } from "happy-dom";
 import { act, useCallback, useRef, useState } from "react";
 
 import { chatTabs } from "../../clients/ui/src/chat/store.ts";
+import { NAVIGATION_COMMANDS } from "../../clients/ui/src/commands/navigation-commands.ts";
 import { CommandRegistry } from "../../clients/ui/src/commands/registry.ts";
 import { resolveLayout } from "../../clients/ui/src/layout/resolve.ts";
 import { RouterProvider, useRouter } from "../../clients/ui/src/pages/router.tsx";
@@ -11,7 +12,7 @@ import type { ProjectSummary } from "../../clients/ui/src/protocol/projects.ts";
 import { ProjectViewSync } from "../../clients/ui/src/projects/ProjectViewSync.tsx";
 import { ProjectPanel, ProjectTabButtons } from "../../clients/ui/src/projects/ProjectPane.tsx";
 import { openProject, openProjectRow } from "../../clients/ui/src/projects/open.ts";
-import { clearProjectView, followedProjectThread, useProjectPanel, useProjectView } from "../../clients/ui/src/projects/selection.ts";
+import { clearProjectView, followedProjectThread, projectViewState, useProjectPanel, useProjectView } from "../../clients/ui/src/projects/selection.ts";
 import { resetProjects } from "../../clients/ui/src/projects/store.ts";
 import { ContributionRegistry } from "../../clients/ui/src/registry/contributions.ts";
 import { registerCoreContributions } from "../../clients/ui/src/registry/core.ts";
@@ -30,6 +31,16 @@ const orphan: ProjectSummary = {
         { id: "thread-1", role: "thread" },
         { id: "thread-2", role: "thread" },
     ],
+};
+
+const coordinated: ProjectSummary = {
+    id: "project-2",
+    title: "Star map",
+    created_at: 1,
+    updated_at: 2,
+    session_count: 1,
+    coordinator_count: 1,
+    sessions: [{ id: "coordinator-1", role: "coordinator" }],
 };
 
 afterEach(() => {
@@ -55,11 +66,12 @@ interface Mounted {
     readonly host: () => Parameters<typeof openProject>[0];
     readonly navigate: () => (route: Route) => void;
     readonly back: () => void;
+    readonly runCommand: (id: string) => boolean;
     readonly state: () => WorkbenchState;
     readonly close: () => Promise<void>;
 }
 
-async function mountPanel(options: { readonly start?: WorkbenchState } = {}): Promise<Mounted> {
+async function mountPanel(options: { readonly start?: WorkbenchState; readonly projects?: readonly ProjectSummary[] } = {}): Promise<Mounted> {
     const window = new Window({ url: "https://example.test/" });
     const globals: Record<string, unknown> = {
         window,
@@ -81,7 +93,7 @@ async function mountPanel(options: { readonly start?: WorkbenchState } = {}): Pr
     }
     Object.defineProperty(window, "veraDesktop", { configurable: true, value: {
         onEvent: () => () => {},
-        projects: async () => ({ ok: true, value: { projects: [] as ProjectSummary[], total: 0, next_cursor: null } }),
+        projects: async () => ({ ok: true, value: { projects: [...(options.projects ?? [])], total: (options.projects ?? []).length, next_cursor: null } }),
         loadPins: async () => ({ sessions: [], projects: [] }),
         savePins: async () => {},
     } });
@@ -153,6 +165,7 @@ async function mountPanel(options: { readonly start?: WorkbenchState } = {}): Pr
             return latestNavigate;
         },
         back: () => latestDispatch!({ type: "router", action: { type: "back" } }),
+        runCommand: (id) => commands.execute(id),
         state: () => latestState!,
         async close() {
             await act(async () => root.unmount());
@@ -262,6 +275,49 @@ test("@core a project without a coordinator comes back from the Library by Back 
         await openLibrary();
         await openRow();
         expectProject();
+    } finally {
+        await mounted.close();
+    }
+});
+
+test("@core New Chat leaves a project without a coordinator that is already on Home", async () => {
+    const mounted = await mountPanel();
+    try {
+        await act(async () => openProjectRow({ ...mounted.host(), navigate: mounted.navigate() }, orphan, new Map()));
+        await flush(30);
+        expect(projectViewState()).toBeDefined();
+        expect(document.querySelector("[data-project-tab=\"threads\"]")).not.toBeNull();
+
+        await act(async () => { mounted.runCommand(NAVIGATION_COMMANDS.newChat); });
+        await flush(30);
+        expect(projectViewState()).toBeUndefined();
+        expect(document.querySelector("[data-project-tab=\"threads\"]")).toBeNull();
+        expect(currentRoute(mounted.state().router)).toEqual({ kind: "home" });
+        const center = mounted.state().layout.panes.center;
+        expect(center.tabs.find((tab) => tab.id === center.active)?.route).toEqual({ kind: "home" });
+    } finally {
+        await mounted.close();
+    }
+});
+
+test("@core New Chat from a project chat returns the center to Home and leaves the project", async () => {
+    const mounted = await mountPanel({ projects: [coordinated] });
+    try {
+        await act(async () => {
+            openProjectRow({ ...mounted.host(), navigate: mounted.navigate() }, coordinated, new Map());
+        });
+        await flush(30);
+        expect(currentRoute(mounted.state().router)).toMatchObject({ kind: "session", agentId: "coordinator-1" });
+        expect(projectViewState()).toBeDefined();
+        expect(document.querySelector("[data-project-tab=\"threads\"]")).not.toBeNull();
+
+        await act(async () => { mounted.runCommand(NAVIGATION_COMMANDS.newChat); });
+        await flush(30);
+        expect(currentRoute(mounted.state().router)).toEqual({ kind: "home" });
+        const center = mounted.state().layout.panes.center;
+        expect(center.tabs.find((tab) => tab.id === center.active)?.route).toEqual({ kind: "home" });
+        expect(projectViewState()).toBeUndefined();
+        expect(document.querySelector("[data-project-tab=\"threads\"]")).toBeNull();
     } finally {
         await mounted.close();
     }

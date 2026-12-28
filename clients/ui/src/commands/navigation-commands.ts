@@ -1,5 +1,6 @@
 import type { PageKind, Route, RouterAction } from "../pages/routes.ts";
 import { sessionSearchFocus, settingsSearchFocus } from "../pages/focusSearch.ts";
+import { clearProjectView, projectViewState } from "../projects/selection.ts";
 import { FIND_CLOSE_COMMAND } from "./keys.ts";
 import type { CommandRegistry } from "./registry.ts";
 
@@ -47,6 +48,8 @@ export function registerNavigationCommands(
                     registry.execute(FIND_CLOSE_COMMAND);
                     sessionSearchFocus.request();
                 }
+                // A project without a coordinator stays open on Home, so the command has to drop its view itself.
+                if (id === NAVIGATION_COMMANDS.newChat && projectViewState()?.coordinatorless === true) clearProjectView();
                 dispatch({ type: "navigate", route: { kind } });
             },
         })),
