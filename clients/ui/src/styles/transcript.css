@@ -65,7 +65,7 @@
 
 .user-turn {
     margin: calc(var(--vera-space) * 3.5) 0 calc(var(--vera-space) * 4.5);
-    padding: calc(var(--vera-space) * 2.75) calc(var(--vera-space) * 3.5);
+    padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4);
     color: var(--vera-text);
     font-size: var(--vera-font-size-chat);
     white-space: pre-wrap;
@@ -73,13 +73,11 @@
     min-width: 0;
     background: var(--vera-surface-panel);
     border: thin solid var(--vera-border);
-    border-radius: calc(var(--vera-radius-lg) + var(--vera-space) * 0.75);
+    border-radius: var(--vera-radius-xl);
 }
 
 [data-theme="misanthropic"] .user-turn {
-    padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4);
     background: color-mix(in srgb, var(--vera-link) 10%, var(--vera-surface));
-    border-radius: var(--vera-radius-xl);
 }
 
 .user-bubble-row {
@@ -97,19 +95,17 @@
 .user-bubble {
     max-width: 78%;
     min-width: 0;
-    padding: calc(var(--vera-space) * 2.25) calc(var(--vera-space) * 3.5);
+    padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4);
     color: var(--vera-text);
     font-size: var(--vera-font-size-chat);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     background: var(--vera-surface-raised);
-    border-radius: calc(var(--vera-radius-lg) + var(--vera-space));
+    border-radius: var(--vera-radius-xl);
 }
 
 [data-theme="misanthropic"] .user-bubble {
-    padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 4);
     background: color-mix(in srgb, var(--vera-link) 10%, var(--vera-surface));
-    border-radius: var(--vera-radius-xl);
 }
 
 .user-message {
@@ -518,7 +514,7 @@ body:has(.message-action:hover) .message-action:focus-visible:not(:hover) .messa
 }
 
 .assistant-text p {
-    margin: 0 0 calc(var(--vera-space) * 3);
+    margin: 0 0 calc(var(--vera-space) * 2);
 }
 
 .assistant-text > :last-child {
@@ -536,15 +532,8 @@ body:has(.message-action:hover) .message-action:focus-visible:not(:hover) .messa
 
 .assistant-text ul,
 .assistant-text ol {
-    margin: 0 0 calc(var(--vera-space) * 3);
+    margin: 0 0 calc(var(--vera-space) * 2);
     padding-left: calc(var(--vera-space) * 5.5);
-}
-
-/* Equal specificity to the base margins, so the last-child and nested resets still win. */
-:where([data-theme="misanthropic"]) .assistant-text p,
-:where([data-theme="misanthropic"]) .assistant-text ul,
-:where([data-theme="misanthropic"]) .assistant-text ol {
-    margin-bottom: calc(var(--vera-space) * 2);
 }
 
 .assistant-text li {
@@ -618,14 +607,13 @@ body:has(.message-action:hover) .message-action:focus-visible:not(:hover) .messa
     padding: calc(var(--vera-space) * 0.375) calc(var(--vera-space) * 1.25);
     color: var(--vera-accent);
     font-family: var(--vera-font-code);
-    font-size: calc(var(--vera-font-size) * 13 / 13);
+    font-size: calc(var(--vera-font-size) * 14 / 13);
     background: var(--vera-surface-raised);
     border-radius: var(--vera-radius-sm);
 }
 
 [data-theme="misanthropic"] .assistant-text code {
     color: var(--vera-text-muted);
-    font-size: calc(var(--vera-font-size) * 14 / 13);
 }
 
 .assistant-text strong {
