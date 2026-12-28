@@ -257,7 +257,7 @@ export function parseLayout(value: unknown): LayoutState | undefined {
         containerOrder,
         viewContainer,
         viewOrder,
-        hiddenContainers: idList(source.hiddenContainers),
+        hiddenContainers: idList(source.hiddenContainers).filter((id) => id !== CORE_CONTAINERS.chat),
         panes: { center: pane(center), rightPane: pane(right) },
         recentTabs,
         tabSeq: Math.max(savedSeq, center.tabSeq, right.tabSeq),

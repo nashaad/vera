@@ -451,6 +451,7 @@ function setContainerHidden(
     containerId: string,
     hidden: boolean,
 ): LayoutState {
+    if (containerId === CORE_CONTAINERS.chat && hidden) return state;
     let next = withList(state, "hiddenContainers", containerId, hidden);
     if (hidden) return dropTabs(next, (tab) => tab.container === containerId);
     const container = findContainer(resolveLayout(state, registry), containerId);

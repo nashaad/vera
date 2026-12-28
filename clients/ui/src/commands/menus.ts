@@ -80,9 +80,8 @@ export function viewMenu(layout: ResolvedLayout, viewId: string): readonly MenuE
 // The menu on a container's icon or tab.
 export function containerMenu(layout: ResolvedLayout, containerId: string): readonly MenuEntry[] {
     const container = findContainer(layout, containerId);
-    if (container === undefined) return [];
+    if (container === undefined || container.id === CORE_CONTAINERS.chat) return [];
     const entries: MenuEntry[] = [item(`Hide ${container.title}`, LAYOUT_COMMANDS.containerHide, { container: container.id })];
-    if (container.id === CORE_CONTAINERS.chat) return entries;
     entries.push(SEPARATOR);
     for (const location of LOCATIONS) {
         entries.push(item(
@@ -103,13 +102,10 @@ export function tabMenu(layout: ResolvedLayout, tabId: string, title?: string, m
     const tab = layout.panes[area].tabs.find((candidate) => candidate.id === tabId);
     if (tab === undefined) return [];
     const move = moveToCenter === undefined ? [] : [item("Move to center", MOVE_TAB_TO_CENTER, { tab: tab.id }, { disabled: !moveToCenter }), SEPARATOR];
-    if (tab.container.id === GENERIC_PAGE_KIND || tab.route !== undefined) return [...move, item(`Close ${title ?? tab.container.title}`, LAYOUT_COMMANDS.tabClose, { tab: tab.id })];
-    return [
-        ...move,
-        item(`Close ${title ?? tab.container.title}`, LAYOUT_COMMANDS.tabClose, { tab: tab.id }),
-        SEPARATOR,
-        ...containerMenu(layout, tab.container.id),
-    ];
+    const close = item(`Close ${title ?? tab.container.title}`, LAYOUT_COMMANDS.tabClose, { tab: tab.id });
+    if (tab.container.id === GENERIC_PAGE_KIND || tab.route !== undefined) return [...move, close];
+    const containerEntries = containerMenu(layout, tab.container.id);
+    return containerEntries.length === 0 ? [...move, close] : [...move, close, SEPARATOR, ...containerEntries];
 }
 
 // The menu on a switcher's empty area: every container placed there. A check means the container is shown.

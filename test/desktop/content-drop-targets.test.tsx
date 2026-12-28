@@ -278,7 +278,8 @@ test("@core right Chat tab menu moves and closes without container location acti
         await act(async () => chatTabs.add("chat", { kind: "session", agentId: "crow-b", title: "Crow B", folder: undefined, chat: true }));
         expect(f.window.document.querySelector(".content-move")).toBeNull();
         await contextMenu(f, '[data-tab="chat"]');
-        expect(menuLabels(f)).toEqual(["Move to center", "Close Crow B", "Hide Chat"]);
+        expect(menuLabels(f)).toEqual(["Move to center", "Close Crow B"]);
+        expect(element(f, '[role="menu"]').lastElementChild?.getAttribute("role")).toBe("menuitem");
         expect(menuEntry(f, "Move to center").getAttribute("aria-disabled")).toBe("false");
         await act(async () => menuEntry(f, "Move to center").click());
         expect(f.router().workbench.layout.panes.center.active).toBe("chat");
@@ -286,7 +287,8 @@ test("@core right Chat tab menu moves and closes without container location acti
 
         await openTab(f, "close-chat", "core.chat");
         await contextMenu(f, '[data-tab="close-chat"]');
-        expect(menuLabels(f)).toEqual(["Move to center", "Close Chat", "Hide Chat"]);
+        expect(menuLabels(f)).toEqual(["Move to center", "Close Chat"]);
+        expect(element(f, '[role="menu"]').lastElementChild?.getAttribute("role")).toBe("menuitem");
         expect(menuEntry(f, "Move to center").getAttribute("aria-disabled")).toBe("false");
         await act(async () => menuEntry(f, "Close Chat").click());
         expect(f.router().workbench.layout.panes.rightPane.tabs.some((tab) => tab.id === "close-chat")).toBe(false);

@@ -534,6 +534,29 @@ test("hiding a container closes its tabs, and showing it opens one tab", () => {
     expect(strip(onPanes(hidden, { type: "setContainerHidden", container: "c.b", hidden: false }))).toEqual(["tab.1:c.a", "tab.4:c.b"]);
 });
 
+test("@core setContainerHidden ignores Chat and keeps its tabs", () => {
+    const registry: RegistrySnapshot = {
+        containers: [
+            { id: "core.chat", title: "Chat", icon: "chat", location: "rightPane" },
+            { id: "c.files", title: "Files", icon: "files", location: "rightPane" },
+        ],
+        views: [
+            { id: "core.chat", title: "Chat", container: "core.chat" },
+            { id: "v.files", title: "Files", container: "c.files" },
+        ],
+    };
+    let state = reduceLayout(defaultLayout(), { type: "openTab", container: "core.chat" }, registry);
+    state = reduceLayout(state, { type: "openTab", container: "c.files" }, registry);
+    const hidden = reduceLayout(state, { type: "setContainerHidden", container: "core.chat", hidden: true }, registry);
+    expect(hidden).toBe(state);
+    expect(hidden.hiddenContainers).toEqual([]);
+    expect(hidden.panes.rightPane.tabs.map((tab) => tab.container)).toEqual(["core.chat", "c.files"]);
+    expect(resolveLayout(hidden, registry).containers.find((container) => container.id === "core.chat")?.shown).toBe(true);
+    const filesHidden = reduceLayout(state, { type: "setContainerHidden", container: "c.files", hidden: true }, registry);
+    expect(filesHidden.hiddenContainers).toEqual(["c.files"]);
+    expect(filesHidden.panes.rightPane.tabs.map((tab) => tab.container)).toEqual(["core.chat"]);
+});
+
 test("resetting the layout closes every tab, and resetting a container sent elsewhere closes its tabs", () => {
     const state = onPanes(defaultLayout(), open("c.a"), open("c.b"));
     expect(onPanes(state, { type: "resetLayout" }).panes.rightPane.tabs).toEqual([]);
