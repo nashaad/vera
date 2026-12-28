@@ -19,6 +19,7 @@ import type { SessionComposerProps } from "./Composer.tsx";
 import { ApprovalPill } from "./ApprovalPill.tsx";
 import type { DraftCaptureRecipient } from "./draft-capture-recipient.ts";
 import { ComposerBox } from "./ComposerBox.tsx";
+import { DictationButton } from "./DictationButton.tsx";
 import { useNoteInsert } from "./useNoteInsert.ts";
 import { ContextChips } from "./ContextChips.tsx";
 import { DiffCommentChips } from "./DiffCommentChips.tsx";
@@ -643,6 +644,15 @@ export function SessionComposer({ bridge, agentId, contentId, pane = "main", pri
                     <ApprovalPill approval={watch.approval} refused={watch.approvalRefused} send={send} enabled={attached} onDefaultSaved={refreshApprovalDefault} />
                 }
                 barEnd={<ModelPills controls={models} originRoute={{ kind: "session", agentId, title: watch.title ?? "Chat", ...(folder === undefined ? {} : { workspace: folder }), ...(chat ? { chat: true } : {}) }} />}
+                dictation={(
+                    <DictationButton
+                        inputRef={input}
+                        text={text}
+                        onText={(next) => { setRecall(undefined); setText(next); }}
+                        onNotice={setNotice}
+                        disabled={!attached || preparing || hold !== undefined}
+                    />
+                )}
             />
         </div>
     );

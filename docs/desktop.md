@@ -1520,6 +1520,19 @@ Slash commands:
 - The menu is drawn above the box, outside the bar, and stays inside the window
   however narrow it is.
 
+### Dictation
+
+The microphone button at the right of the composer bar dictates text into the box.
+Click it to start recording and click it again to stop. The recording is
+transcribed on this machine by a local voice model and inserted at the cursor;
+nothing is uploaded and the audio is not kept. The first recording downloads the
+model (about 670 MB) into the Vera home's extension data, shown as a notice
+while it runs. A recording can be at most five minutes. Voice input is the
+included `vera.voice` extension: its model runs in a short-lived separate
+process, so transcription does not block the host. In the desktop window the
+microphone button is in the composer bar; in the terminal, Ctrl+G starts and
+stops dictation.
+
 ## Approvals and questions
 
 When the session asks before running a tool, a card appears under the

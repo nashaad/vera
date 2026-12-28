@@ -54,6 +54,7 @@ import {
 } from "../src/release/wrappers.ts";
 import { packWebAssets } from "./pack-web.ts";
 import { buildSidecarGuard } from "./build-sidecar-guard.ts";
+import { buildAudioHelper } from "./build-audio-helper.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -328,6 +329,7 @@ export async function packRunnableRelease(
         });
         await assembleRunnableRelease(staging, sourceRoot, options.platform, options.bunPath, options.arch);
         buildSidecarGuard(sourceRoot, staging, staged.manifest.platform, staged.manifest.arch);
+        buildAudioHelper(sourceRoot, staging, staged.manifest.platform, staged.manifest.arch);
         await stampRelease(staging, staged.manifest);
         return staged.manifest;
     });

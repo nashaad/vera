@@ -218,6 +218,7 @@ export function verifyPackedRelease(
             hasPageServer ? "src/page-server/main.js" : OLD_PAGE_SERVER_BUNDLE_ENTRY,
             "src/host/session-import-child.js",
             "src/model/model-details-worker.js",
+            "extensions/voice/transcribe-worker.js",
             "src/host/worker/adapter.js", "src/host/worker/entry.js", "src/host/worker-supervisor.js",
             "tree-sitter.wasm",
         ]) {

@@ -441,6 +441,14 @@ export const TUI_KEYMAP: readonly TuiBinding[] = [
         description: "Complete the slash command being typed",
     },
     {
+        id: "dictate",
+        keys: ["ctrl+g"],
+        scope: "composer",
+        description: "Start dictating into the composer, or stop and transcribe",
+        hint: "Ctrl+G dictate",
+        remappable: true,
+    },
+    {
         id: "close_session",
         keys: ["ctrl+w"],
         scope: "composer",

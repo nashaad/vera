@@ -45,6 +45,7 @@ import { appendTuiNotice, toggleTuiThinking, toggleTuiToolDetails } from "../sta
 import { armQuit, disarmQuit, interruptClearsDraft, quitArmedNow, updateTranscriptScrollFollow } from "./notices.ts";
 import { resumeTuiTranscriptFollow } from "../transcript-scroll.ts";
 import { restartLostHost } from "./restart-lost-host.ts";
+import { toggleDictation } from "./dictation-ops.ts";
 import { beginQuitConfirmation, finishQuitConfirmation, quitConfirmIsOpen } from "./quit-confirm.ts";
 import { handleTuiTimelineKey, startTuiTimelinePicker } from "../timeline-picker.ts";
 import { handleWorkTabKey } from "../work-tab.ts";
@@ -1572,6 +1573,16 @@ export function handleKeypress(rt: TuiRuntime, key: KeyEvent): void {
             return;
         }
         applyTimelineTransition(rt, startTuiTimelinePicker(randomUUID()));
+        return;
+    }
+
+    if (tuiBindingId("composer", key) === "dictate"
+        && rt.composer.focused
+        && !anyOverlayOpen(rt)
+    ) {
+        key.preventDefault();
+        key.stopPropagation();
+        toggleDictation(rt);
         return;
     }
 

@@ -76,6 +76,7 @@ show the newer history. Recovered unsent prompts remain available.
 | Ctrl+C twice while idle with an empty composer | Quit, with a warning if attached conversations have background commands. |
 | Ctrl+X then D | Detach: exit the TUI and leave this conversation running, including a turn in progress. |
 | `/close` or Ctrl+W from the composer | Park the live conversation and keep its saved history. |
+| Ctrl+G from the composer | Start dictation into the composer; press Ctrl+G again to stop and insert the locally transcribed text at the cursor. |
 
 When the TUI is idle with an empty composer, Ctrl+C once asks for a second
 press; Escape cancels. On the second press, if any distinct attached

@@ -29,6 +29,8 @@ export interface ComposerBoxProps {
     readonly barStart?: ReactNode;
     // Controls drawn just before the send button, such as the model and effort pills.
     readonly barEnd?: ReactNode;
+    // The dictation button, drawn before the send button.
+    readonly dictation?: ReactNode;
     // The slash command menu, while it is open, and what the box does when it loses focus.
     readonly slash?: SlashMenuView;
     readonly onBlur?: () => void;
@@ -51,6 +53,7 @@ export function ComposerBox({
     attachEnabled,
     barStart,
     barEnd,
+    dictation,
     slash,
     onBlur,
     inputRef,
@@ -138,6 +141,7 @@ export function ComposerBox({
                 {barStart}
                 <span className="grow" />
                 {barEnd}
+                {dictation}
                 <button
                     type="button"
                     className="send-button"
