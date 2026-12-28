@@ -289,14 +289,13 @@
 .composer {
     display: flex;
     flex-direction: column;
-    padding: calc(var(--vera-space) * 3) calc(var(--vera-space) * 3) calc(var(--vera-space) * 2);
+    padding: calc(var(--vera-space) * 3.5) calc(var(--vera-space) * 3.5) calc(var(--vera-space) * 2.5);
     background: var(--vera-surface-panel);
     border: thin solid var(--vera-border-input);
     border-radius: var(--vera-radius-xl);
 }
 
 [data-theme="misanthropic"] .composer {
-    padding: calc(var(--vera-space) * 3.5) calc(var(--vera-space) * 3.5) calc(var(--vera-space) * 2.5);
     background: var(--vera-surface-raised);
 }
 

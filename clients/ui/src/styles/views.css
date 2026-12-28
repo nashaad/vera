@@ -287,13 +287,13 @@
 .group-title[data-kind="projects"] {
     padding-left: 0;
     color: var(--vera-text);
+    font-size: calc(var(--vera-font-size) * 12 / 13);
     font-weight: 600;
 }
 
 :where([data-theme="misanthropic"]) .group-title[data-kind="pinned"],
 :where([data-theme="misanthropic"]) .group-title[data-kind="projects"] {
     color: var(--vera-text-dim);
-    font-size: calc(var(--vera-font-size) * 12 / 13);
 }
 
 /* The caret's slot is always there so the title never shifts; it only draws on hover or while shut. */
@@ -386,13 +386,12 @@ button.group-title:hover {
     height: calc(var(--vera-row-height) + var(--vera-space) * 0.25);
     padding: 0;
     color: var(--vera-text-muted);
-    font-size: var(--vera-font-size);
+    font-size: calc(var(--vera-font-size) * 14 / 13);
     border-radius: var(--vera-radius);
 }
 
 :where([data-theme="misanthropic"]) .session-row {
     color: var(--vera-text);
-    font-size: calc(var(--vera-font-size) * 14 / 13);
 }
 
 .session-tag-slot {
@@ -455,9 +454,8 @@ svg[data-session-icon="glyph"] {
 .session-group[data-kind="flat"] .session-line {
     padding-left: calc(var(--vera-space) * 2);
 }
-.session-line-spacer { flex: 1 1 auto; }
-
-[data-theme="misanthropic"] .session-line-spacer {
+.session-line-spacer {
+    flex: 1 1 auto;
     min-width: var(--vera-space);
 }
 
