@@ -261,8 +261,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     min-width: 12rem;
 }
 .toolbar.filters input::placeholder { color: var(--faint); }
-.model-filter { position: relative; display: flex; min-width: 18rem; }
-.model-filter input { flex: 1; min-width: 0; padding-right: 26px; }
+.toolbar.filters .model-filter-label { width: min(32rem, 100%); }
+.model-filter { position: relative; display: flex; min-width: 0; }
+.toolbar.filters .model-filter input { flex: 1; min-width: 0; padding-right: 26px; }
 .model-filter-toggle {
     position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
     color: var(--muted); padding: 2px 4px; line-height: 1;
@@ -275,9 +276,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     border-radius: calc(var(--vera-radius) * 1.5); box-shadow: var(--vera-shadow);
 }
 .model-filter-list li {
-    padding: 5px 8px; color: var(--fg); font-size: var(--vera-font-size-body);
+    padding: 5px 8px; color: var(--fg); font-size: var(--vera-font-size-label);
     font-family: var(--mono); cursor: pointer; border-radius: var(--vera-radius);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-transform: none; letter-spacing: 0; overflow-wrap: anywhere;
 }
 .model-filter-list li.on { background: var(--vera-surface-selected); }
 .model-filter-list li.faint { cursor: default; font-family: var(--font); }
