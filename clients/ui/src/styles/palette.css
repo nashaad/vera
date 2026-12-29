@@ -156,13 +156,13 @@
 /* Cmd+K: the tabbed search palette */
 
 .sheet-scrim.palette-scrim:has(.search-palette) {
-    padding-top: calc(var(--vera-space) * 16);
+    padding-top: calc(var(--vera-space) * 10);
 }
 
 .palette.search-palette {
     width: min(calc(var(--vera-space) * 220), 94%);
-    height: min(calc(var(--vera-space) * 170), 82%);
-    max-height: 82%;
+    height: min(calc(var(--vera-space) * 210), 88%);
+    max-height: 88%;
 }
 
 .search-palette .palette-input {
@@ -228,6 +228,54 @@
     font-size: var(--vera-font-size-label);
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.search-palette .palette-list {
+    padding: calc(var(--vera-space) * 1.5) calc(var(--vera-space) * 2.5) calc(var(--vera-space) * 2.5);
+}
+
+.search-palette .palette-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: baseline;
+    column-gap: calc(var(--vera-space) * 3);
+    min-height: calc(var(--vera-space) * 10);
+    margin-bottom: calc(var(--vera-space) * 0.5);
+    padding: calc(var(--vera-space) * 2.5) calc(var(--vera-space) * 3);
+    border-radius: calc(var(--vera-radius) + var(--vera-space) * 0.5);
+}
+
+.search-palette .palette-dot {
+    grid-column: 1;
+    align-self: start;
+    margin-top: calc(var(--vera-space) * 1.5);
+}
+
+.search-palette .palette-row-label {
+    grid-column: 2;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.search-palette .palette-row-snippet {
+    max-width: none;
+    margin-top: calc(var(--vera-space) * 0.75);
+}
+
+.search-palette .palette-row-detail {
+    grid-column: 3;
+    max-width: calc(var(--vera-space) * 44);
+    text-align: right;
+}
+
+.search-palette .palette-row-age,
+.search-palette .palette-row-keys {
+    grid-column: 4;
+    justify-self: end;
+    min-width: calc(var(--vera-space) * 10);
+    text-align: right;
 }
 
 .palette-note {
