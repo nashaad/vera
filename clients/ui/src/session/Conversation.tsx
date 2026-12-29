@@ -219,6 +219,11 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
     const ended = watchEnded(watch);
     const startable = canStart(watch);
     const showMessage = blocks.length === 0 && (ended || slowOpening);
+    const canAutoLoadOlder = watch.hasOlder && !watch.loadingOlder && watch.history.length < MAX_HISTORY_BLOCKS;
+    const onTranscriptScroll = (event: { readonly currentTarget: HTMLDivElement }): void => {
+        scroller.onScroll();
+        if (canAutoLoadOlder && event.currentTarget.scrollTop <= 80) loadOlder();
+    };
     const body = showMessage ? (
         <SessionMessage
             title={title}
@@ -226,7 +231,7 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
             {...(startable ? { onStart: start } : {})}
         />
     ) : (
-        <div className="transcript-scroll" ref={scroller.ref} onScroll={scroller.onScroll} data-session={agentId} data-phase={watch.phase} tabIndex={0}>
+        <div className="transcript-scroll" ref={scroller.ref} onScroll={onTranscriptScroll} data-session={agentId} data-phase={watch.phase} tabIndex={0}>
             <div className="transcript">
                 <div className="transcript-inner">
                     {watch.hasOlder && watch.history.length >= MAX_HISTORY_BLOCKS ? (
