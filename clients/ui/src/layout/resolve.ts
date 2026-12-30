@@ -1,6 +1,6 @@
 import { centerLimit } from "./center-tabs.ts";
 import { countedTabs } from "./content.ts";
-import type { CenterTabsPolicy, ContentAreaId, LayoutState, LocationId, PaneItem, RegistrySnapshot, SavedTabSession } from "./model.ts";
+import type { CenterTabsPolicy, ContentAreaId, LayoutState, LocationId, PaneItem, RegistrySnapshot, SavedTabSession, SidebarFolds } from "./model.ts";
 import { CONTENT_AREAS, LOCATIONS, MAX_TABS } from "./model.ts";
 import { SETTINGS_PANE_KIND, type PaneRoute } from "../pages/pane-route.ts";
 import { CORE_CONTAINERS } from "../registry/core.ts";
@@ -61,6 +61,7 @@ export interface ResolvedLocation {
 
 export interface ResolvedLayout {
     readonly arcGroupCollapsed: boolean;
+    readonly sidebarFolds: SidebarFolds;
     readonly locations: Readonly<Record<LocationId, ResolvedLocation>>;
     readonly containers: readonly ResolvedContainer[];
     readonly panes: Readonly<Record<ContentAreaId, ResolvedContentPane>>;
@@ -205,7 +206,7 @@ export function resolveLayout(state: LayoutState, registry: RegistrySnapshot): R
             active: location === "rightPane" ? activeTab?.container : here.find((container) => container.id === saved.active) ?? here[0],
         };
     }
-    return { arcGroupCollapsed: state.arcGroupCollapsed, locations, containers: [...resolved.values()], panes, pageAreas: state.pageAreas, paneTotals, tabTotal: state.panes.rightPane.tabs.length, recentTabs: state.recentTabs,
+    return { arcGroupCollapsed: state.arcGroupCollapsed, sidebarFolds: state.sidebarFolds, locations, containers: [...resolved.values()], panes, pageAreas: state.pageAreas, paneTotals, tabTotal: state.panes.rightPane.tabs.length, recentTabs: state.recentTabs,
         centerTabs: registry.centerTabs, centerLimit: centerLimit(registry.centerTabs) };
 }
 
