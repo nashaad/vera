@@ -356,6 +356,8 @@ export interface ServedPage {
     // "library" lists the page on the Library page, not in the sidebar.
     readonly place?: "library";
     readonly library?: ServedPageLibrary;
+    // Part of Vera. An installed page is on the Library page and gets a sidebar row only when the user pins it.
+    readonly shipped?: true;
 }
 
 export interface ServedPageLibrary {

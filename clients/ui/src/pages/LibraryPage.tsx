@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { LibraryShapeIcon, PageIcon } from "../components/Icons.tsx";
+import { LibraryShapeIcon, PageIcon, PinIcon } from "../components/Icons.tsx";
 import { OverlaySheet } from "../overlays/OverlaySheet.tsx";
 import {
     FIRST_LOAD, LOAD_CAP, itemPageKey, libraryItemKey, nextLimit, pageKey, pagePathWithQuery, sameTab, slotsByPage, tabPage,
     type LibraryTab,
 } from "../pagepane/library-cards.ts";
-import { libraryPages } from "../pagepane/library.ts";
+import { canPinPage, libraryPages } from "../pagepane/library.ts";
 import { usePageLinks } from "../pagepane/PageLinks.tsx";
 import type { PageServerLink } from "../pagepane/links.ts";
 import type { DesktopBridge, LibraryItem, LibraryItemsAnswer, ServedPage } from "../protocol/bridge.ts";
+import { togglePagePin, usePinnedPages } from "../state/usePins.ts";
 import { LibraryCard } from "./LibraryCard.tsx";
 import { LibraryTabs } from "./LibraryTabs.tsx";
 import { PageTitleRow, TitledPage } from "./TitledPage.tsx";
@@ -43,6 +44,7 @@ export function LibraryPage() {
     // The Library fills the window, so what it opens takes the center rather than a pane beside it.
     const open = (link: PageServerLink) => links.open(link, "center");
     const pages = libraryPages(pageServer?.pages ?? []);
+    const pinnedPages = usePinnedPages(pages.some(canPinPage));
     const [tab, setTab] = useState<LibraryTab>("recents");
     const [limit, setLimit] = useState(FIRST_LOAD);
     const [loaded, setLoaded] = useState<Loaded | undefined>(undefined);
@@ -151,9 +153,11 @@ export function LibraryPage() {
     const now = Date.now();
     const items = loaded?.items ?? [];
     const failedLabels = (loaded?.failed ?? []).map((failed) => pages.find((page) => page.extensionId === failed.extensionId && page.pageId === failed.pageId)?.label ?? failed.pageId);
-    const legacyPages = pages.filter((page) => page.library?.items === undefined && pageKey(page) === activeKey);
+    // A page without items is shown as one card under its own tab. A pinnable one is also on Recents.
+    const pageCards = pages.filter((page) => page.library?.items === undefined
+        && (pageKey(page) === activeKey || (activeTab === "recents" && canPinPage(page))));
     const tilePages = pages.filter((page) => page.library?.new !== undefined && (activeKey === undefined || pageKey(page) === activeKey));
-    const showEmpty = loaded !== undefined && items.length === 0 && legacyPages.length === 0 && !loadFailure && pages.length > 0;
+    const showEmpty = loaded !== undefined && items.length === 0 && pageCards.length === 0 && !loadFailure && pages.length > 0;
     const showMore = loaded !== undefined && items.length < loaded.total;
     const retryLoad = () => setRetry((count) => count + 1);
 
@@ -184,6 +188,11 @@ export function LibraryPage() {
             {activePage === undefined || activePage.library?.items === undefined ? null : (
                 <p className="library-note">
                     <button type="button" className="library-retry" data-library-open-page={activePage.path} onClick={() => open({ page: activePage, path: activePage.path })}>Open {activePage.label}</button>
+                    {canPinPage(activePage) ? (
+                        <button type="button" className="library-retry library-pin-link" data-library-pin={activePage.path} onClick={() => togglePagePin(pageKey(activePage))}>
+                            {pinnedPages.includes(pageKey(activePage)) ? "Unpin from sidebar" : "Pin to sidebar"}
+                        </button>
+                    ) : null}
                 </p>
             )}
             {failedLabels.map((label) => (
@@ -197,12 +206,13 @@ export function LibraryPage() {
                 </p>
             ) : null}
             <div className="library-grid" data-library-cards>
-                {legacyPages.map((page) => (
-                    <button key={page.path} type="button" className="library-card library-card-page" data-library-page={page.path} onClick={() => open({ page, path: page.path })}>
-                        <span className="library-frame"><PageIcon className="library-icon" /></span>
-                        <span className="library-card-title">{page.label}</span>
-                        {page.about === undefined ? null : <span className="library-card-meta">{page.about}</span>}
-                    </button>
+                {pageCards.map((page) => (
+                    <PageCard
+                        key={page.path}
+                        page={page}
+                        pinned={pinnedPages.includes(pageKey(page))}
+                        onOpen={() => open({ page, path: page.path })}
+                    />
                 ))}
                 {items.map((item) => {
                     const page = pageOf(item);
@@ -220,6 +230,7 @@ export function LibraryPage() {
                             onOpen={() => openItem(item)}
                             onStar={() => void toggleStar(item)}
                             onToggleMenu={() => toggleMenu(item)}
+                            onCloseMenu={() => setMenuFor(undefined)}
                             onDelete={() => askDelete(item)}
                         />
                     );
@@ -244,6 +255,26 @@ export function LibraryPage() {
                 </OverlaySheet>
             )}
         </TitledPage>
+    );
+}
+
+function PageCard({ page, pinned, onOpen }: { readonly page: ServedPage; readonly pinned: boolean; readonly onOpen: () => void }) {
+    const pinLabel = pinned ? `Unpin ${page.label} from sidebar` : `Pin ${page.label} to sidebar`;
+    return (
+        <div className="library-card-wrap" data-pinned={pinned || undefined}>
+            <button type="button" className="library-card library-card-page" data-library-page={page.path} onClick={onOpen}>
+                <span className="library-frame"><PageIcon className="library-icon" /></span>
+                <span className="library-card-title">{page.label}</span>
+                {page.about === undefined ? null : <span className="library-card-meta">{page.about}</span>}
+            </button>
+            {canPinPage(page) ? (
+                <div className="library-actions">
+                    <button type="button" className="library-action" data-library-pin={page.path} aria-pressed={pinned} aria-label={pinLabel} title={pinLabel} onClick={() => togglePagePin(pageKey(page))}>
+                        <PinIcon className="library-action-icon" />
+                    </button>
+                </div>
+            ) : null}
+        </div>
     );
 }
 

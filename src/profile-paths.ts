@@ -114,6 +114,10 @@ export function extensionDataDirectoryIn(veraHome: string, id: string): string {
     return join(veraHome, EXTENSION_DATA_DIRECTORY, id);
 }
 
+export function desktopPinsPathIn(veraHome: string): string {
+    return join(veraMachineDirectoryIn(veraHome), "desktop", "pins.json");
+}
+
 export function pluginsDirectoryIn(veraHome: string): string {
     return join(veraHome, PLUGINS_DIRECTORY);
 }

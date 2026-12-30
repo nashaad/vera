@@ -1,5 +1,4 @@
 import { toolsForSubmittingClient, type ClientToolServices } from "../tools/client-tools.ts";
-import { IMAGE_ATTACHMENT_LIMITS } from "../attachments/image.ts";
 import type { AgentDefinition } from "../agents/definition.ts";
 import { withSubagentCatalog } from "../tools/subagent-catalog.ts";
 import { randomUUID } from "node:crypto";
@@ -34,10 +33,8 @@ import type { ProviderFailure } from "../model/provider-failure.ts";
 import { sanitizeDiagnosticText } from "../model/diagnostic-text.ts";
 import {
     hydrateImageAttachments,
-    ImageAttachmentService,
-    readSessionImageContent,
-    sessionAttachmentSource,
     sessionAttachmentName,
+    sessionImages,
 } from "../attachments/service.ts";
 import type { JsonObject } from "../sdk/hooks.ts";
 import type {
@@ -1036,10 +1033,7 @@ export async function runHeadlessLoop(
         ),
         promptPrefixTracker: new PromptPrefixTracker(),
         promptHistoryTracker: new PromptHistoryTracker(),
-        attachToolImage: async (path, signal) => (await new ImageAttachmentService(store, IMAGE_ATTACHMENT_LIMITS).attachFile(path, signal)).id,
-        readImageContent: (attachmentId) =>
-            readSessionImageContent(store, attachmentId),
-        imageSource: sessionAttachmentSource(store),
+        ...sessionImages(store),
         ...(isChatFolder(store.path, store.header.cwd) ? { chatFolder: true } : {}),
         ...(store.header.notesOffer === true ? { notesOffer: true } : {}),
         scratchDir,

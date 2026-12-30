@@ -41,12 +41,18 @@ few minutes.
 
 ## Create a skill with Vera
 
-Use `/create-skill` to describe a recurring job. Vera drafts the skill and any
-needed reference files or scripts, shows their contents and destinations, and
-asks before saving. It proposes the repo unless you want the skill in every
-repo. It checks for existing names, checks whether the saved skill loads,
-and offers a small trial. When it cannot check the catalog itself, it asks you
-to check the skill in Plugins.
+Ask Vera to create a skill for a recurring job, or use `/create-skill` directly.
+For example, try “Create a skill to tally the pirate crew's loot by crow.”
+
+Vera keeps common steps in `SKILL.md`. When only some cases need extra detail,
+it can put that guidance in a reference file and say when to read it.
+
+Vera proposes the repo unless you want the skill in every repo. It checks for
+name conflicts and shows you each file and its destination. Reply
+`/create-skill save` to save them, or say what to change. A plain "yes" does
+not save the draft. After saving, it checks whether the skill loads and asks separately
+before running a trial. If Vera cannot check the catalog, it asks you to
+check the skill in Plugins.
 
 On the desktop Plugins page, Skills > Add also opens the skills folders in the
 file manager or starts a new chat with `/create-skill` in the composer.

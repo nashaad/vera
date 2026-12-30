@@ -1,11 +1,20 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-import { NO_PINS, parsePins, togglePin, toggleProjectPin as toggleProjectPinInSaved, type SavedPins } from "../protocol/pins.ts";
+import {
+    NO_PINS, parsePins, togglePagePin as togglePagePinInSaved, togglePin,
+    toggleProjectPin as toggleProjectPinInSaved, type SavedPins,
+} from "../protocol/pins.ts";
 
 interface EarlyToggle {
-    readonly list: "sessions" | "projects";
+    readonly list: keyof SavedPins;
     readonly id: string;
 }
+
+const TOGGLES: Readonly<Record<keyof SavedPins, (pins: SavedPins, id: string) => SavedPins>> = {
+    sessions: togglePin,
+    projects: toggleProjectPinInSaved,
+    pages: togglePagePinInSaved,
+};
 
 let pins: SavedPins = NO_PINS;
 let loading: Promise<void> | undefined;
@@ -39,16 +48,19 @@ function load(): void {
         .then((saved) => parsePins(saved) ?? NO_PINS, () => NO_PINS)
         .then((saved) => {
             loaded = true;
-            const replayed = early.reduce(
-                (current, toggle) => toggle.list === "projects"
-                    ? toggleProjectPinInSaved(current, toggle.id)
-                    : togglePin(current, toggle.id),
-                saved,
-            );
+            const replayed = early.reduce((current, toggle) => TOGGLES[toggle.list](current, toggle.id), saved);
             if (early.length > 0) bridge.savePins(replayed);
             early = [];
             publish(replayed);
         });
+}
+
+// Reads the file again after a removal changed it, so a later save does not write the old pins back.
+export function reloadPins(): void {
+    if (!loaded) return;
+    loaded = false;
+    loading = undefined;
+    load();
 }
 
 // Test support: forget what the file held so the next mount reads it again.
@@ -69,20 +81,25 @@ export function isProjectPinned(id: string): boolean {
     return pins.projects.includes(id);
 }
 
-export function toggleSessionPin(id: string): void {
-    const next = togglePin(pins, id);
-    focusAfter = id;
-    if (!loaded) early.push({ list: "sessions", id });
+function toggleAndSave(list: keyof SavedPins, id: string): void {
+    const next = TOGGLES[list](pins, id);
+    if (!loaded) early.push({ list, id });
     else window.veraDesktop?.savePins(next);
     publish(next);
 }
 
+export function toggleSessionPin(id: string): void {
+    focusAfter = id;
+    toggleAndSave("sessions", id);
+}
+
 export function toggleProjectPin(id: string): void {
-    const next = toggleProjectPinInSaved(pins, id);
     focusAfterProject = id;
-    if (!loaded) early.push({ list: "projects", id });
-    else window.veraDesktop?.savePins(next);
-    publish(next);
+    toggleAndSave("projects", id);
+}
+
+export function togglePagePin(key: string): void {
+    toggleAndSave("pages", key);
 }
 
 // Reads and clears the row a pin change moved, so the sidebar can put focus back on its Pin.
@@ -106,4 +123,12 @@ export function usePinnedSessions(): readonly string[] {
 export function usePinnedProjects(): readonly string[] {
     useEffect(load, []);
     return useSyncExternalStore(subscribe, () => pins.projects);
+}
+
+// Reads the pin file only once there is a page that can be pinned, so a window without one does not.
+export function usePinnedPages(hasPinnablePages: boolean): readonly string[] {
+    useEffect(() => {
+        if (hasPinnablePages) load();
+    }, [hasPinnablePages]);
+    return useSyncExternalStore(subscribe, () => pins.pages);
 }

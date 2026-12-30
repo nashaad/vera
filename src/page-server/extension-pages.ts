@@ -2,7 +2,9 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { isPageRoutePath, type PageLibraryContribution } from "../extensions/contributions.ts";
+import { includedExtensions } from "../extensions/included.ts";
 import { loadExtensionManifest, realFileWithin } from "../extensions/manifest.ts";
+import { canonicalExtensionPath } from "../extensions/plugin-paths.ts";
 import { extensionStorage } from "../extensions/storage.ts";
 import { callExtensionThroughHost, requestExtensionPageThroughHost } from "../host/extension-request-client.ts";
 import type {
@@ -33,6 +35,8 @@ export interface ExtensionPageSummary {
     readonly place?: "library";
     readonly layout?: "full";
     readonly library?: PageLibraryContribution;
+    // The page is part of Vera. Decided by the extension's directory, never by its manifest.
+    readonly shipped?: true;
 }
 
 interface LoadedPage {
@@ -115,6 +119,11 @@ export async function extensionPageRoutes(
     ];
 }
 
+function isShippedDirectory(directory: string): boolean {
+    const path = canonicalExtensionPath(directory);
+    return includedExtensions().some((extension) => canonicalExtensionPath(extension.path) === path);
+}
+
 async function loadPages(
     directory: string,
     pages: ReadonlyMap<string, LoadedPage>,
@@ -130,6 +139,7 @@ async function loadPages(
         return [];
     }
     const extensionId = manifest.manifest.id;
+    const shipped = isShippedDirectory(directory);
     const loaded: LoadedPage[] = [];
     for (const contribution of manifest.manifest.contributes.pages) {
         try {
@@ -204,6 +214,7 @@ async function loadPages(
                     ...(contribution.place === undefined ? {} : { place: contribution.place }),
                     ...(contribution.layout === undefined ? {} : { layout: contribution.layout }),
                     ...(contribution.library === undefined ? {} : { library: contribution.library }),
+                    ...(shipped ? { shipped: true as const } : {}),
                 },
                 ...(contribution.editor_for === undefined ? {} : { editorFor: contribution.editor_for }),
                 browserPath,

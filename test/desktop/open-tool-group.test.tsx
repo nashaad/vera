@@ -15,6 +15,7 @@ interface Env {
     page: unknown;
     loads: Loaded[];
     refresh: () => Promise<unknown>;
+    turnEnd: number;
     result?: OpenToolGroup;
 }
 
@@ -50,10 +51,11 @@ function Probe({ env }: { readonly env: Env }) {
         page: env.page as never,
         loadPage: (part, cursor) => {
             env.loads.push({ part, cursor });
+            env.page = { status: "loading", pending: true };
         },
         releasePage: () => undefined,
         refreshSummary: () => env.refresh() as never,
-        turnEnd: 0,
+        turnEnd: env.turnEnd,
     });
     return null;
 }
@@ -88,6 +90,7 @@ function mount(snapshot: string): Mounted {
     const env: Env = {
         summary: summary(snapshot),
         page: undefined,
+        turnEnd: 0,
         loads: [],
         refresh: async () => summary(snapshot),
     };
@@ -187,5 +190,58 @@ test("a quick switch shows only the group opened last", async () => {
     expect(view.env.result?.open?.key).toBe("web");
     expect(view.env.result?.status).toBe("ready");
     expect(view.env.result?.tools.map((tool) => tool.name)).toEqual(["web_fetch"]);
+    await view.close();
+});
+
+test("a turn end reload keeps every tool on screen until the whole group has arrived", async () => {
+    const view = mount("s1");
+    const second = { ...ARC_ITEM, name: "arc_task_get" };
+    const paged = (items: unknown[], next?: { component: number; part: number }) => {
+        const answer = reply("s1", items);
+        return { ...answer, page: { ...answer.page, ...(next === undefined ? {} : { next }) } };
+    };
+    const arrive = async (page: unknown): Promise<void> => {
+        view.env.page = page;
+        await view.rerender();
+        await view.flush();
+    };
+    const shown = () => view.env.result?.tools.map((tool) => tool.name);
+    await view.toggle(ARC);
+    await arrive(paged([ARC_ITEM], { component: 1, part: 0 }));
+    await arrive(paged([second]));
+    expect(shown()).toEqual(["arc_task_list", "arc_task_get"]);
+
+    view.env.turnEnd = 1;
+    await view.rerender();
+    await arrive(paged([ARC_ITEM], { component: 1, part: 0 }));
+    expect(shown()).toEqual(["arc_task_list", "arc_task_get"]);
+    await arrive(paged([second]));
+    expect(shown()).toEqual(["arc_task_list", "arc_task_get"]);
+    await view.close();
+});
+
+test("a turn that ends while a group is still arriving does not shorten the list", async () => {
+    const view = mount("s1");
+    const named = (name: string) => ({ ...ARC_ITEM, name });
+    const arrive = async (items: unknown[], nextComponent?: number): Promise<void> => {
+        const answer = reply("s1", items);
+        const next = nextComponent === undefined ? {} : { next: { component: nextComponent, part: 0 } };
+        view.env.page = { ...answer, page: { ...answer.page, ...next } };
+        await view.rerender();
+        await view.flush();
+    };
+    const count = () => view.env.result?.tools.length;
+    await view.toggle(ARC);
+    await arrive([named("arc_one")], 1);
+    await arrive([named("arc_two")], 2);
+    expect(count()).toBe(2);
+
+    view.env.turnEnd = 1;
+    await view.rerender();
+    await arrive([named("arc_one")], 1);
+    expect(count()).toBe(2);
+    await arrive([named("arc_two")], 2);
+    await arrive([named("arc_three")]);
+    expect(count()).toBe(3);
     await view.close();
 });

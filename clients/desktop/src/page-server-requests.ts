@@ -297,6 +297,7 @@ export function parseExtensionPages(value: unknown): readonly ServedPage[] | und
             ...(entry.preferredArea === undefined ? {} : { preferredArea: entry.preferredArea }),
             ...(entry.place === undefined ? {} : { place: "library" as const }),
             ...(library === undefined ? {} : { library }),
+            ...(entry.shipped === true ? { shipped: true as const } : {}),
         });
     }
     return pages;

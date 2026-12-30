@@ -497,6 +497,12 @@ to More, and Tab closes it when focus moves outside and continues normally.
 Selecting a filter deleted elsewhere removes its row and reports that it was not
 found. Deleting the open saved filter returns to the Tasks list with its filter kept.
 
+The criteria are the task list options, so anything that can be saved can be
+listed with `filter run`. `priority` selects one priority, with `0` for tasks
+that have none, and `maxPriority` selects that priority or higher. `place`
+selects the tasks stored on the named machine, and another machine's name
+matches nothing.
+
 `filter edit ID --name NAME --filter JSON --view JSON` replaces the name,
 criteria and view. A concurrent edit can overwrite another edit. `filter
 delete ID` removes the saved filter. `filter run ID` lists matching tasks and

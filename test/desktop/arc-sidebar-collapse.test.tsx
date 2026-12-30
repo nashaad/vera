@@ -90,6 +90,7 @@ test("Arc disclosure hides navigation, preserves the page and restores from the 
         loadLayout: async () => store.load(),
         saveLayout: (layout: LayoutState) => { expect(store.save(layout)).toBe(true); },
         onEvent: () => () => {},
+        loadPins: async () => ({ sessions: [], projects: [], pages: [] }),
     } });
     const container = window.document.createElement("div");
     window.document.body.appendChild(container);

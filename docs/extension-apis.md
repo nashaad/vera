@@ -603,9 +603,16 @@ address field. A person can move either kind of tab between the center and right
 pane. Generic page tabs are temporary and are not restored from the saved
 layout. Open in your browser opens the page in the system browser.
 
-A page may declare `"place": "library"`. The desktop then leaves its sidebar row
-out and lists it as a card on the Library page, which has its own sidebar row.
-Any other value is rejected. Opening a page address (including its query
+In the desktop, a page with `"pane": true` from an installed extension is listed
+on the Library page and has no sidebar row until the user pins it. Only the user
+can pin or unpin it: there is no manifest field or call for an extension to do
+so. Pages of the extensions that ship with Vera have their rows without a pin.
+Vera tells the two apart by the directory the extension is loaded from, so
+nothing in a manifest changes it.
+
+A page may declare `"place": "library"`. The desktop then lists it on the Library
+page, which has its own sidebar row, and a page that ships with Vera gets no row
+of its own. Any other value is rejected. Opening a page address (including its query
 string) that is already open in either pane focuses that tab instead of opening
 a second one.
 

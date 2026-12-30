@@ -359,6 +359,41 @@ test("@core desktop paging preserves global title order and grouped counts on a 
     expect(south.nextCursor).toBeNull();
 });
 
+test("@core desktop leaves exact priority and place to the host's list and count queries", async () => {
+    const { bridge, calls } = fakeBridge((name) => name === "count_tasks"
+        ? ok({ groups: [{ key: "ready", count: 1 }], nextCursor: null })
+        : ok({ items: [{ ...summary, priority: 2 }], nextCursor: "more" }));
+    const source = createArcSource(bridge);
+    const query = { priority: 2, place: "ship" };
+    expect((await source.loadTasks(request(query))).nextCursor).toBe("more");
+    await source.countTasks(request({ groupBy: "status" as const, options: query }));
+    expect(calls.map(call => [call.name, (call.params as { options: object }).options])).toEqual([
+        ["list_tasks", expect.objectContaining(query)], ["count_tasks", expect.objectContaining(query)],
+    ]);
+    calls.length = 0;
+    await source.loadTasks(request({ priority: undefined, place: undefined }));
+    expect(Object.keys((calls[0]!.params as { options: object }).options)).not.toContainEqual(expect.stringMatching(/^(priority|place)$/));
+});
+
+test("@core desktop filters priority and place itself for a host that rejects them", async () => {
+    const items = [1, 2, 2, 3, 2].map((priority, index) => ({ ...summary, priority, number: index + 1 }));
+    const { bridge } = fakeBridge((_name, params) => {
+        const { options } = params as { options: { priority?: number; place?: string } };
+        if (options.priority !== undefined || options.place !== undefined) {
+            return { ok: false, code: "invalid_request", message: "Invalid request" };
+        }
+        return ok({ items, nextCursor: null });
+    });
+    const source = createArcSource(bridge);
+    const query = { priority: 2, place: summary.place, order: "oldest" as const };
+    const first = await source.loadTasks(request(query, null, 2));
+    const second = await source.loadTasks(request(query, first.nextCursor, 2));
+    expect([...first.items, ...second.items]).toHaveLength(3);
+    expect(second.nextCursor).toBeNull();
+    const counted = await source.countTasks(request({ groupBy: "status" as const, options: query }));
+    expect(counted.groups).toEqual([{ key: summary.status, count: 3 }]);
+});
+
 test("@core saved search compatibility checks all name pages before issuing a plain create", async () => {
     const { bridge, calls } = fakeBridge((name, params) => {
         if (name === "create_saved_filter") return { ok: false, code: "invalid_request", message: "Invalid request" };

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ContextPageCursor, ContextPagePart } from "../../../../src/core-extensions/context/context-data.ts";
 import type { ContextReportResult } from "../protocol/context-report.ts";
+import type { ContextState } from "./model.ts";
 import type { ActiveSession } from "./activeSession.ts";
 
 type Summary = Extract<ContextReportResult, { readonly ok: true; readonly part: "summary" }>;
@@ -31,6 +32,8 @@ export interface ContextReportPageState {
 export interface ContextReportState {
     readonly status: ReportStatus;
     readonly summary?: Summary;
+    // The measurement the summary was read for. A live one can be newer than the summary's category split.
+    readonly measured?: ContextState;
     readonly pages: Readonly<Partial<Record<ContextPagePart, ContextReportPageState>>>;
 }
 
@@ -50,6 +53,8 @@ export function useContextReport(session: ActiveSession, enabled: boolean) {
     const previousStatus = useRef(session.watch.status);
     const { bridge, agentId } = session;
     const context = session.watch.context;
+    const latestContext = useRef(context);
+    latestContext.current = context;
     const status = session.watch.status;
 
     const commit = useCallback((next: ContextReportState) => {
@@ -82,6 +87,7 @@ export function useContextReport(session: ActiveSession, enabled: boolean) {
         const token = ++summaryRequest.current;
         summaryInFlight.current = token;
         const epochAtStart = epoch.current;
+        const measured = latestContext.current;
         const settle = (next: ContextReportState): void => {
             if (epoch.current !== epochAtStart || summaryInFlight.current !== token) return;
             summaryInFlight.current = undefined;
@@ -97,7 +103,9 @@ export function useContextReport(session: ActiveSession, enabled: boolean) {
         };
         return bridge.contextReport(agentId, { part: "summary" }).then((result) => {
             if (result.ok && result.part === "summary") {
-                settle({ status: "ready", summary: result, pages: stateRef.current.pages });
+                settle({ status: "ready", summary: result, measured, pages: stateRef.current.pages });
+                // A measurement that arrived during this read has not started one of its own.
+                if (latestContext.current !== measured) setRevision((value) => value + 1);
                 return result;
             }
             if (!result.ok && result.kind === "unsupported") {

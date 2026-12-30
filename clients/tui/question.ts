@@ -8,7 +8,7 @@ import {
     TextRenderable,
 } from "@opentui/core";
 
-import { dialogHeaderNode } from "./dialog-header.ts";
+import { DIALOG_HEADER_HEIGHT, dialogHeaderNode } from "./dialog-header.ts";
 
 import type {
     AgentUpdate,
@@ -77,12 +77,13 @@ function displayedQuestionChoices(
 export interface TuiQuestionView {
     pointer?: DialogRowPointer;
     readonly box: BoxRenderable;
-    readonly bar: BoxRenderable;
+    readonly heading: ScrollBoxRenderable;
     readonly details: ScrollBoxRenderable;
     readonly detailsText: TextRenderable;
     readonly actions: BoxRenderable;
     readonly choiceAction: TextRenderable;
     readonly cancelAction: TextRenderable;
+    readonly scrollAction: TextRenderable;
     focus(): void;
     update(update: UserQuestionUiRequestUpdate): void;
     handleKey(
@@ -236,6 +237,16 @@ export function createTuiQuestionView(
         height: 1,
         flexShrink: 0,
     });
+    const scrollAction = new TextRenderable(renderer, {
+        id: "question-scroll-action",
+        content: "· pgup/pgdn scroll",
+        fg: TUI_MUTED,
+        width: "auto",
+        height: 1,
+        flexShrink: 0,
+        marginLeft: 1,
+        visible: false,
+    });
     const actions = new BoxRenderable(renderer, {
         id: "question-actions",
         width: "100%",
@@ -245,18 +256,40 @@ export function createTuiQuestionView(
         marginTop: questionBottomPadding(renderer),
         flexDirection: "row",
         flexWrap: "wrap",
+        // Drawn after the choices, so their rows have positions by now.
+        renderBefore() {
+            revealSelectedChoice();
+        },
     });
     actions.add(choiceAction);
     actions.add(cancelAction);
-    const bar = new BoxRenderable(renderer, {
-        id: "question-bar",
-        width: 1,
-        border: ["left"],
-        borderStyle: "heavy",
-        borderColor: TUI_ACCENT,
+    actions.add(scrollAction);
+    // Set when the highlighted row may be out of sight; cleared once rows are laid out.
+    let revealChoice = false;
+    const heading = new ScrollBoxRenderable(renderer, {
+        id: "question-heading",
+        width: "100%",
+        height: "auto",
+        flexGrow: 0,
         flexShrink: 0,
-        visible: questionChromeVisible(renderer),
+        minHeight: 1,
+        scrollY: true,
+        scrollX: false,
+        viewportCulling: true,
+        contentOptions: {
+            flexDirection: "column",
+            // The default 100% minimum cycles with an auto-height scrollbox.
+            minHeight: 0,
+        },
+        renderBefore() {
+            fitHeading();
+            const overflowing = questionTextScrollable();
+            if (scrollAction.visible !== overflowing) scrollAction.visible = overflowing;
+        },
     });
+    // Page keys route through the view, so the heading must not take focus.
+    heading.focusable = false;
+    heading.add(dialogHeaderNode(renderer, detailsText, ""));
     const panel = new BoxRenderable(renderer, {
         id: "question-panel",
         width: "100%",
@@ -268,7 +301,7 @@ export function createTuiQuestionView(
         paddingTop: questionBottomPadding(renderer),
         paddingBottom: questionBottomPadding(renderer),
     });
-    panel.add(dialogHeaderNode(renderer, detailsText, ""));
+    panel.add(heading);
     panel.add(details);
     panel.add(actions);
     const box = new BoxRenderable(renderer, {
@@ -280,14 +313,39 @@ export function createTuiQuestionView(
         left: questionSideInset(renderer),
         right: questionSideInset(renderer),
         height: "auto",
-        maxHeight: questionMaxHeight(renderer),
+        maxHeight: questionCardRows(renderer),
         zIndex: DIALOG_CARD_Z_INDEX,
         flexDirection: "row",
         gap: 0,
         visible: false,
     });
-    box.add(bar);
     box.add(panel);
+
+    // The question takes what the choices leave free, and at least its share.
+    function fitHeading(): void {
+        // Before the first layout the choices have no height, so only the share applies.
+        const choicesHeight = choicesRow.height === 0
+            ? Number.POSITIVE_INFINITY
+            : choicesRow.height + (notes.visible ? QUESTION_NOTES_ROWS : 0);
+        const rows = questionHeadingMaxRows(renderer, choicesHeight);
+        if (heading.maxHeight !== rows) heading.maxHeight = rows;
+    }
+
+    function revealSelectedChoice(): void {
+        const row = choiceRows[selectedIndex];
+        if (!revealChoice || row === undefined || row.height === 0) return;
+        revealChoice = false;
+        // The first choice shows from the top, gap included.
+        if (selectedIndex === 0) {
+            details.scrollTo(0);
+            return;
+        }
+        const above = row.y - details.viewport.y;
+        const below = above + row.height - details.viewport.height;
+        // A row taller than the space keeps its first line, which carries its number.
+        const shift = above < 0 ? above : Math.max(0, Math.min(above, below));
+        if (shift !== 0) details.scrollBy(shift);
+    }
 
     function renderChoices(update: UserQuestionUiRequestUpdate): void {
         customEditorBox.parent?.remove(customEditorBox);
@@ -327,6 +385,7 @@ export function createTuiQuestionView(
         }
         renderPreview(update);
         renderNotes();
+        revealChoice = true;
     }
 
     function renderPreview(update: UserQuestionUiRequestUpdate): void {
@@ -352,14 +411,33 @@ export function createTuiQuestionView(
         preview.justifyContent = stacked ? "flex-start" : "center";
     }
 
+    function questionTextScrollable(): boolean {
+        return heading.scrollHeight > heading.height;
+    }
+
+    // Page keys read top to bottom: the heading first, then the choices.
+    function scrollQuestionPage(direction: -1 | 1): boolean {
+        if (!questionTextScrollable()) return false;
+        if (direction > 0) {
+            if (heading.scrollTop >= heading.scrollHeight - heading.height) return false;
+            heading.scrollBy(0.5, "viewport");
+            return true;
+        }
+        // Choices that were paged down go back to their top before the question moves.
+        if (details.scrollTop > 0 || heading.scrollTop === 0) return false;
+        heading.scrollBy(-0.5, "viewport");
+        return true;
+    }
+
     const view: TuiQuestionView = {
         box,
-        bar,
+        heading,
         details,
         detailsText,
         actions,
         choiceAction,
         cancelAction,
+        scrollAction,
         focus(): void {
             if (enteringCustom) customEditor.focus();
             else if (enteringNotes) notesEditor.focus();
@@ -368,15 +446,19 @@ export function createTuiQuestionView(
         update(update): void {
             const previousQuestion = lastUpdate?.request.question;
             lastUpdate = update;
-            box.maxHeight = questionMaxHeight(renderer);
+            box.maxHeight = questionCardRows(renderer);
+            fitHeading();
+            revealChoice = true;
             box.left = questionSideInset(renderer);
             box.right = questionSideInset(renderer);
-            bar.visible = questionChromeVisible(renderer);
             panel.paddingTop = questionBottomPadding(renderer);
             panel.paddingBottom = questionBottomPadding(renderer);
             actions.marginTop = questionBottomPadding(renderer);
             applyLayout();
-            if (previousQuestion !== update.request.question) detailsText.content = update.request.question;
+            if (previousQuestion !== update.request.question) {
+                detailsText.content = update.request.question;
+                heading.scrollTo(0);
+            }
             if (currentRequestId === update.requestId) {
                 return;
             }
@@ -395,6 +477,7 @@ export function createTuiQuestionView(
             choiceAction.content = questionChoiceHint(update.request.allowNotes !== false);
             renderChoices(update);
             details.scrollTo(0);
+            heading.scrollTo(0);
         },
         handleKey(update, key): TuiQuestionKeyResult {
             if (!hasModifier(key) && now() - openedAt < 400 && (
@@ -402,6 +485,11 @@ export function createTuiQuestionView(
                 || /^[0-9]$/.test(key.name) || /^[0-9]$/.test(key.sequence ?? "")
             )) return { handled: true };
             if (update.request.allowNotes === false && notesBinding(key)) return { handled: true };
+            // Ahead of the editors, so the question can be reread while typing.
+            if (!hasModifier(key) && (key.name === "pageup" || key.name === "pagedown")
+                && scrollQuestionPage(key.name === "pageup" ? -1 : 1)) {
+                return { handled: true };
+            }
             const choices = displayedQuestionChoices(update);
             const allowCustom = update.request.allowCustom !== false;
             const count = choices.length + (allowCustom ? 1 : 0);
@@ -519,7 +607,6 @@ export function createTuiQuestionView(
             return false;
         },
         repaint(): void {
-            bar.borderColor = TUI_ACCENT;
             box.backgroundColor = TUI_PANEL;
             customEditorBox.backgroundColor = TUI_INPUT;
             notes.backgroundColor = TUI_INPUT;
@@ -536,6 +623,7 @@ export function createTuiQuestionView(
             }
             choiceAction.fg = TUI_MUTED;
             cancelAction.fg = TUI_MUTED;
+            scrollAction.fg = TUI_MUTED;
             if (lastUpdate !== undefined) {
                 renderChoices(lastUpdate);
             }
@@ -731,13 +819,33 @@ function notesBinding(key: TuiQuestionKey): boolean {
     return tuiBindingId("question", key) === "write_notes";
 }
 
-function questionMaxHeight(renderer: RenderContext): number | `${number}%` {
+function questionCardRows(renderer: RenderContext): number {
     return renderer.height <= DIALOG_SHORT_TERMINAL_HEIGHT
         ? renderer.height - QUESTION_BOTTOM_OFFSET
-        : "90%";
+        : Math.round(renderer.height * QUESTION_TALL_CARD_SHARE);
+}
+
+function questionHeadingMaxRows(renderer: RenderContext, choicesHeight: number): number {
+    const limit = questionCardRows(renderer);
+    const padding = questionBottomPadding(renderer);
+    // Panel padding, the actions' top gap, and the action rows.
+    const pinned = padding * 3 + QUESTION_ACTIONS_MAX_ROWS;
+    const fitChoices = limit - pinned - QUESTION_CHOICES_MIN_ROWS;
+    const share = Math.floor(limit * QUESTION_HEADING_MIN_SHARE);
+    // One row is the gap above the choices.
+    const spare = limit - pinned - choicesHeight - 1;
+    const minimum = questionChromeVisible(renderer) ? DIALOG_HEADER_HEIGHT : 1;
+    return Math.max(minimum, Math.min(Math.max(share, spare), fitChoices));
 }
 
 const QUESTION_BOTTOM_OFFSET = 0;
+const QUESTION_TALL_CARD_SHARE = 0.9;
+const QUESTION_HEADING_MIN_SHARE = 0.5;
+const QUESTION_ACTIONS_MAX_ROWS = 2;
+// The choices' top gap and two lines of the active choice.
+const QUESTION_CHOICES_MIN_ROWS = 3;
+// The notes field and the gap above it.
+const QUESTION_NOTES_ROWS = 2;
 
 function questionBottomPadding(renderer: RenderContext): number {
     return questionChromeVisible(renderer) ? 1 : 0;

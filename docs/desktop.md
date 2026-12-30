@@ -158,11 +158,14 @@ window.
 - Devices lists the machines this window can reach. Today that is only this
   machine, with the connection state and host build. Picking it shows the host's
   state, its home and the newest sessions on it.
-- A page an extension gives a pane has its own row under the page rows in the
-  sidebar, labelled with the page's label. Pages that set `"place": "library"`
-  (Artifacts and the Whiteboard) are on the Library page instead. The row focuses
-  a matching open tab, or opens a new tab using the page placement rules under
-  Browser. A new Artifacts page lists the artifacts of every session in the
+- A page with a pane that ships with Vera, such as Notes, has its own row under
+  the page rows in the sidebar, labelled with the page's label. A page from an
+  installed plugin is on the Library page and has a row only while you pin it:
+  use the pin button on its Library card, or Pin to sidebar under its Library
+  tab. Unpin it the same way, or right-click its row and pick Unpin from
+  Sidebar. Pages that set `"place": "library"` (Artifacts and the Whiteboard)
+  are on the Library page too. A row focuses a matching open tab, or opens a new
+  tab using the page placement rules under Browser. A new Artifacts page lists the artifacts of every session in the
   home, newest first, in a group for each session, 50 at a time with Show more
   up to 200. The page has Reload and Open in your browser. When the page cannot
   be reached or the host no longer lists it, the page says so.
@@ -354,9 +357,13 @@ window.
 
 The sidebar's top rows are the page rows: New Chat, Search, Work and Plugins.
 New Chat is always there; the others show when their part of the window is shown.
-A page an extension gives a pane adds a row under these, unless the page sets
-`"place": "library"`; those pages are listed as cards on the Library page,
-which has one sidebar row, shown when at least one page has that place. A page
+A page with a pane that ships with Vera adds a row under these, unless it sets
+`"place": "library"`. A page from an installed plugin adds a row only while you
+have it pinned, and a plugin cannot pin its own page. Pins are kept in the Vera
+home and are still there after a restart. Removing the plugin also removes its
+pins; turning it off or updating it keeps them. The Library page lists the pages that
+set `"place": "library"` and the pages with a pane from installed plugins. It has
+one sidebar row, shown when it has at least one page. A page
 opens once per window: opening an address that is already open in either pane
 focuses its tab, including a drawing or note the page switched to after it
 opened. A page lives in one pane. When it has a tab there, a request for another
@@ -377,9 +384,11 @@ item in its page, in the center unless you keep that page elsewhere. The Library
 Show more adds 48 at a time, up to the newest 96. Hover or focus a card for a
 star button and a menu with Delete; Delete asks you to confirm and, if it fails,
 shows a short error on the card. A page that does not list its items shows one
-card that opens the page. A sub-tab with no items says so, and a page that
-could not be read gets a Retry line. The sidebar row shows while at least one
-page has that place. The Library is a full page without a tab, and its sidebar row is marked active while it shows. Opening a page or chat, going to another page or Close Tab leaves it, and Back returns to the previous page and its tab. From an open
+card that opens the page. An installed page with a pane has a pin button on that
+card, and its card is on Recents as well as under its own tab; an installed page
+that lists items has Pin to sidebar beside the Open button under its tab. A sub-tab with no items says so, and a page that
+could not be read gets a Retry line. The sidebar row shows while the Library
+has at least one page. The Library is a full page without a tab, and its sidebar row is marked active while it shows. Opening a page or chat, going to another page or Close Tab leaves it, and Back returns to the previous page and its tab. From an open
 project, the Library also closes the right pane and hides the project's fixed
 tabs and the chat's buttons in the title bar; Back or the project's row brings
 them back. The
@@ -389,8 +398,9 @@ too; with no page placed there it says "No pages are in the Library yet."
 The Arc row follows
 when Arc is shown, with the saved task filters under it. Select Arc to open its
 page, which holds Home, Tasks, Projects, Queue and Todos as tabs. From
-another page it goes back to the Arc tab used last. The window tab is named for the tab shown: Arc on
-Home and Queue on Queue. The arrow beside Arc hides or
+another page it goes back to the Arc page shown last, an open task included.
+From an open task it goes to the Arc tab used last. The window tab is named for
+the tab shown: Arc on Home and Queue on Queue. The arrow beside Arc hides or
 shows the saved filters without leaving the current page. They start shown, and
 the desktop remembers the choice per home. If a saved filter is created while
 they are hidden and focus is still in the save form, they are shown and the new
@@ -454,7 +464,9 @@ Plugins, Notes, the Arc lists and an Arc task; these do not count toward the
 center tab limit and do not replace another tab. Close Tab on a full page closes
 it and returns to the most recent center tab that is not a page, or New Chat.
 Closing a center tab never lands on a page. With text typed in Arc's New task
-form, Close Tab asks before it discards the text.
+form, Close Tab asks before it discards the text. When the form is a window over
+the page, so do its close button, Cancel, Escape, a click outside it, and opening
+the command palette or another window, which then stays closed.
 
 Going Back or Forward off a page puts away what was open on it. A menu closes.
 A window, such as New task or a plugin's details, is there again with what you
@@ -625,9 +637,11 @@ Escape, its close button or a click outside it.
 
 One sheet shows at a time. Opening the command palette, a sheet or Background
 tasks replaces the one that is open, and anything typed in it is dropped. A
-confirmation, such as the quit warning, and the Connect a provider dialog open
-on top instead. While one is up the palette and other sheets do not open, and
-Escape closes only the dialog on top.
+New task sheet with typed text is the exception: it asks before it closes, and
+the palette or sheet that was asked for stays closed. A confirmation, such as
+the quit warning, and the Connect a provider dialog open on top instead. While
+one is up the palette and other sheets do not open, and Escape closes only the
+dialog on top.
 
 A confirmation opens with one of its buttons focused, so Enter answers it. That
 button confirms, except in these, where it is `Cancel` or `Keep editing`:
@@ -877,7 +891,9 @@ Nine views ship with the app:
   message wrap, and the chat does not scroll sideways. A session-only Artifacts page shows the session's
   newest artifact and switches among that session's artifacts; with none it
   shows `No artifacts yet. An artifact appears here when an agent writes one
-  with artifact_write.`
+  with artifact_write.` and opens the first one written. An Artifacts page
+  waiting for its first answer shows `Loading...`, and one that cannot load
+  its artifacts shows `Can't load artifacts right now.` and tries again.
 
   Under Folder, a group's heading is the last segment of the folder path, or
   `No folder` when a session has none. Hovering the heading shows the full path.
@@ -2086,7 +2102,8 @@ does not blank while a turn runs. A section you have paged past the first page
 keeps showing that page through these refreshes. Paging changes it as you ask,
 collapsing releases it, and the turn ending returns it to the first page.
 Context changes during a turn are read about once a second, with one more read
-when the turn ends.
+when the turn ends. In the tab, the used total is updated at the same pace as
+the category rows.
 
 Below the Context section, Session lifetime shows the open session's Input
 tokens, Output tokens, Model calls and Compactions, read from its session file.
@@ -2094,7 +2111,8 @@ Input includes cached and cache-write tokens. The counters cover recorded turns
 and compactions, not the current measurement. Include subagents starts off;
 turning it on adds the sessions this one launched, but not forks. Open Usage
 opens the conversation's Usage detail with All selected. The totals are read
-when the tab opens, when a turn ends and when the toggle or session changes. A
+when the tab opens, when a turn ends and when the toggle or session changes.
+The shown totals stay on screen while the same session is read again. A
 session with no calls shows zeros, and a failed read says the totals are
 unavailable. When the Context section is expanded, Compact session stays below
 the lifetime rows and follows the section's collapse behavior.

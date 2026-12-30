@@ -14,8 +14,6 @@ import { EpicPicker, type ArcEpicPickerSource } from "./EpicPicker.tsx";
 import type { ArcDisplaySettings, ArcSession } from "./types.ts";
 
 export interface ArcTaskListOptions extends TaskListOptions {
-    priority?: number;
-    place?: string;
     openOnly?: boolean;
     overdue?: boolean;
     createdByMe?: boolean;
