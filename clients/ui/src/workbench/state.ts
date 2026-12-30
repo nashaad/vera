@@ -175,10 +175,15 @@ function visitArcTab(state: WorkbenchState, tabId: string, route: ArcListRoute, 
     return { ...state, layout: withTabRoute(state.layout, "rightPane", tabId, route) };
 }
 
-function recentArcListTab(layout: LayoutState, registry: RegistrySnapshot, entries: SessionTabEntries): PaneTab | undefined {
+// An Arc list page, or a task opened as its own page.
+function isArcPageTab(tab: PaneTab): boolean {
+    return pageOfTab(tab)?.startsWith("arc") === true;
+}
+
+function recentCenterTab(layout: LayoutState, accept: (tab: PaneTab) => boolean): PaneTab | undefined {
     for (const id of layout.recentTabs) {
         const tab = layout.panes.center.tabs.find((candidate) => candidate.id === id);
-        if (isArcListTab(tab, registry, entries)) return tab;
+        if (tab !== undefined && accept(tab)) return tab;
     }
     return undefined;
 }
@@ -189,13 +194,14 @@ function visitArcRoute(state: WorkbenchState, route: ArcListRoute, registry: Reg
     return reduceWorkbenchChange(state, { type: "router", action: { type: "navigate", route } }, registry, entries);
 }
 
+// From another page this returns to the Arc page shown last. On a task it goes to the list, and on a list to Home.
 function visitArcSidebar(state: WorkbenchState, registry: RegistrySnapshot, entries: SessionTabEntries): WorkbenchState {
-    if (activeCenterIsArcList(state.layout, registry, entries)) {
-        // Under the Library the tab still holds the last Arc view, so it is only uncovered.
-        if (libraryShown(state)) return leaveLibrary(state, registry, entries);
-        return visitArcRoute(state, { kind: "arcHome" }, registry, entries);
-    }
-    const recent = recentArcListTab(state.layout, registry, entries);
+    const shown = activeTab(state.layout, "center");
+    const onArcPage = shown !== undefined && isArcPageTab(shown);
+    // Under the Library the tab still holds the last Arc view, so it is only uncovered.
+    if (onArcPage && libraryShown(state)) return leaveLibrary(state, registry, entries);
+    if (isArcListTab(shown, registry, entries)) return visitArcRoute(state, { kind: "arcHome" }, registry, entries);
+    const recent = recentCenterTab(state.layout, onArcPage ? (tab) => isArcListTab(tab, registry, entries) : isArcPageTab);
     if (recent === undefined) {
         return reduceWorkbenchChange(state, { type: "router", action: { type: "navigate", route: { kind: "arcHome" } } }, registry, entries);
     }
@@ -282,7 +288,7 @@ export function initialWorkbenchState(
 export function rightPaneAllowed(state: WorkbenchState): boolean {
     if (!fullPageShown(state)) return true;
     const shown = shownCenterTab(state.layout);
-    const arc = shown !== undefined && pageOfTab(shown)?.startsWith("arc") === true;
+    const arc = shown !== undefined && isArcPageTab(shown);
     return state.layout.preview !== undefined && arc && !libraryShown(state);
 }
 
