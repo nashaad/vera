@@ -14,7 +14,8 @@ import { requestCompaction } from "../session/compact.ts";
 import { canStart } from "../session/liveSession.ts";
 import { tokenCount } from "../session/notices.ts";
 import { StartSessionButton } from "../session/StartSession.tsx";
-import { useContextReport, type ContextReportPageState } from "../session/useContextReport.ts";
+import type { ContextState } from "../session/model.ts";
+import { useContextReport, type ContextReportPageState, type ContextReportState } from "../session/useContextReport.ts";
 import { uiPlatform } from "../session/windows-paths.ts";
 import { contextBreakdown, contextRows, type ContextCategory } from "./context-data.ts";
 import { ContextToolsSection } from "./ContextToolsSection.tsx";
@@ -34,6 +35,14 @@ export function ContextView(props: ViewProps) {
     return <ContextBody key={session.agentId} session={session} visible={props.visible} />;
 }
 
+// The total and the category split change together, so a new message never adds a row for the difference.
+// The host can answer from a newer measurement than the report was read for, so a live one that matches wins.
+function measurementShown(live: ContextState | undefined, report: ContextReportState): ContextState | undefined {
+    if (live === undefined || report.measured === undefined) return live;
+    const counted = report.summary?.categories.reduce((total, category) => total + category.tokens, 0);
+    return live.tokens === counted ? live : report.measured;
+}
+
 function ContextBody({ session, visible }: { readonly session: ActiveSession; readonly visible: boolean }) {
     const [expanded, setExpanded] = useState<ReadonlySet<ContextPagePart>>(new Set());
     const [contextExpanded, setContextExpanded] = useState(true);
@@ -48,8 +57,8 @@ function ContextBody({ session, visible }: { readonly session: ActiveSession; re
     const links = usePageLinks();
     const usagePage = links.pageServer?.pages.find((page) => page.path === "/usage");
     const branch = useBranch(session.bridge, session.chat ? undefined : session.folder);
-    const context = session.watch.context;
     const report = useContextReport(session, visible);
+    const context = measurementShown(session.watch.context, report);
     useEffect(() => {
         const ended = lastStatus.current !== "idle" && session.watch.status === "idle";
         lastStatus.current = session.watch.status;
@@ -70,8 +79,6 @@ function ContextBody({ session, visible }: { readonly session: ActiveSession; re
             return;
         }
         const request = ++lifetimeRequest.current;
-        // A new scope starts empty so the old scope's totals never read as the new one's.
-        setLifetime({ status: "loading" });
         void usageLifetime(session.agentId, includeSubagents).then((result) => {
             if (lifetimeRequest.current !== request) return;
             setLifetime(result.ok ? { status: "ready", value: result.lifetime } : { status: "unavailable" });
@@ -79,6 +86,11 @@ function ContextBody({ session, visible }: { readonly session: ActiveSession; re
             if (lifetimeRequest.current === request) setLifetime({ status: "unavailable" });
         });
     }, [session.agentId, includeSubagents, turnEnd, compactionEnd, visible]);
+    const changeScope = (subagents: boolean): void => {
+        // The old scope's totals must not read as the new one's; a recount of the same scope keeps them.
+        setLifetime({ status: "loading" });
+        setIncludeSubagents(subagents);
+    };
     const openUsage = (): void => {
         if (usagePage === undefined) return;
         links.openExact({
@@ -186,7 +198,7 @@ function ContextBody({ session, visible }: { readonly session: ActiveSession; re
                     <LifetimeRow label="Model calls" value={lifetimeValue((value) => value.calls.toLocaleString())} />
                     <LifetimeRow label="Compactions" value={lifetimeValue((value) => value.compactions.toLocaleString())} />
                 </div>
-                <label className="context-lifetime-row context-lifetime-option"><span>Include subagents</span><input type="checkbox" checked={includeSubagents} onChange={(event) => setIncludeSubagents(event.target.checked)} /></label>
+                <label className="context-lifetime-row context-lifetime-option"><span>Include subagents</span><input type="checkbox" checked={includeSubagents} onChange={(event) => changeScope(event.target.checked)} /></label>
                 <button type="button" className="context-lifetime-link" disabled={usagePage === undefined} onClick={openUsage}>Open Usage</button>
                 {lifetime.status === "unavailable" ? <p className="context-lifetime-note">Session totals unavailable.</p> : null}
             </section>
@@ -241,7 +253,8 @@ function InventoryRow({ label, part, count, expanded, onToggle, page, onPage }: 
 
 function PageDetails({ page, onPage, showTokens = true }: PageProps & { readonly showTokens?: boolean }) {
     if (page?.page === undefined) {
-        if (page?.status === "loading") return <p className="context-view-note">Loading details.</p>;
+        // A stale answer starts another read, so it shows as loading.
+        if (page?.status === "loading" || page?.stale) return <p className="context-view-note">Loading details.</p>;
         return <p className="context-view-note">Details are unavailable.</p>;
     }
     return <div className="context-view-detail">
