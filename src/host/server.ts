@@ -2514,12 +2514,21 @@ function receiveConnection(
                     ...agent,
                     archived: archive.effectiveArchived(agent.id),
                 }));
-                const rows = listRequest.include === undefined
+                const listed = listRequest.include === undefined
                     ? pageAgents
                     : await readSessionFacts(pageAgents, listRequest.include);
                 const reasons = (readWorkerHealth?.() ?? []).flatMap((worker) =>
                     unavailableWorkers.includes(worker.id) && worker.reason !== undefined
                         ? [{ id: worker.id, reason: worker.reason }] : []);
+                const attachments = interactiveAttachments.counts?.();
+                const rows = attachments === undefined
+                    ? listed
+                    : listed.map((agent) => {
+                        const attached = attachments.bySession.get(agent.id) ?? 0;
+                        return agent.live && attached > 0
+                            ? { ...agent, attached_clients: attached }
+                            : agent;
+                    });
                 return send({
                     type: "agent_list",
                     agents: rows,
@@ -2527,6 +2536,9 @@ function receiveConnection(
                         ? {}
                         : { next_cursor: page.next_cursor }),
                     total: page.total,
+                    ...(attachments === undefined
+                        ? {}
+                        : { connected_clients: attachments.connected }),
                     ...(unavailableWorkers.length === 0 ? {} : { unavailable_workers: unavailableWorkers }),
                     ...(reasons.length === 0 ? {} : { unavailable_worker_reasons: reasons }),
                 });
