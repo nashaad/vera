@@ -4,6 +4,7 @@ import type { TranscriptEntry } from "../../src/engine/protocol.ts";
 import {
     HISTORY_PAGE_MAX_BYTES,
     HISTORY_PAGE_MAX_ENTRIES,
+    historyPageAroundFromEntries,
     historyPageFromEntries,
     overviewFromEntries,
 } from "../../src/host/history-page.ts";
@@ -225,6 +226,22 @@ test("a transcript with no entry ids is one unpaged group", () => {
     expect(page.page.hasMore).toBe(false);
     expect(page.page.headId).toBeUndefined();
     expect(page.page.tailId).toBeUndefined();
+});
+
+test("@core historyPageAroundFromEntries returns a bounded page containing the match", () => {
+    const entries: TranscriptEntry[] = Array.from({ length: 10 }, (_, index) =>
+        assistant(`m${index}#0`, `message ${index}`),
+    );
+    const exact = historyPageAroundFromEntries(entries, "m2#0");
+    if (exact.kind !== "page") throw new Error("expected a page");
+    expect(exact.entries.some((entry) => entry.id === "m2#0")).toBe(true);
+    expect(exact.entries.length).toBeLessThanOrEqual(HISTORY_PAGE_MAX_ENTRIES);
+
+    const byPrefix = historyPageAroundFromEntries(entries, "m3");
+    if (byPrefix.kind !== "page") throw new Error("expected a page");
+    expect(byPrefix.entries.some((entry) => entry.id === "m3#0")).toBe(true);
+
+    expect(historyPageAroundFromEntries(entries, "missing")).toEqual({ kind: "cursor_not_found" });
 });
 
 const EMPTY_REQUEST = { sourceOffset: 0, sourceLimit: 8, editLimit: 1_000 } as const;

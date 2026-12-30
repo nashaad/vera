@@ -33,6 +33,7 @@ function reduce(state: SessionWatch, action: WatchAction): SessionWatch {
 export interface SessionWatchHandle {
     readonly watch: SessionWatch;
     readonly loadOlder: () => void;
+    readonly loadAround: (entryId: string) => void;
     // Writes one command line on the watch connection; dropped until it is connected.
     readonly send: (line: string) => void;
     // True once the host has closed the watch attempt that is open now.
@@ -135,6 +136,13 @@ export function useSessionWatch(
         dispatch({ type: "older" });
         bridge.sendSession(pane, historyPageRequest(`page-${requestCount}`, olderBefore));
     }, [bridge, ready, olderBefore, pane]);
+    const loadAround = useCallback((entryId: string) => {
+        const token = tokenRef.current;
+        if (entryId.length === 0 || token === undefined || !isCurrentDesktopWatch(pane, token)) return;
+        requestCount += 1;
+        dispatch({ type: "older" });
+        bridge.sendSession(pane, historyPageRequest(`page-${requestCount}`, "", entryId));
+    }, [bridge, pane]);
     const send = useCallback((line: string) => {
         const token = tokenRef.current;
         if (token === undefined || !isCurrentDesktopWatch(pane, token)) throw new Error("Session watch is no longer attached");
@@ -142,5 +150,5 @@ export function useSessionWatch(
     }, [bridge, pane]);
     const reattach = useCallback(() => setAttempt((count) => count + 1), []);
     const ended = useCallback(() => end.ended(), [end]);
-    return { watch, loadOlder, send, ended, reattach, start: reattach };
+    return { watch, loadOlder, loadAround, send, ended, reattach, start: reattach };
 }

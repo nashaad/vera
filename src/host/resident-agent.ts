@@ -43,6 +43,7 @@ import { HOST_CAPABILITY_AGENT_OUTPUT_SCHEMA } from "./capabilities.ts";
 import { outputSchemaProblem, readOutput } from "./output-schema.ts";
 import type { MessageChannel } from "../engine/message-channel.ts";
 import {
+    historyPageAroundFromEntries,
     historyPageFromEntries,
     type HistoryPageResult,
     type OverviewData,
@@ -1016,7 +1017,10 @@ export class ResidentAgent {
         return this.options.overviewSource?.(request);
     }
 
-    async historyPage(before: string): Promise<HistoryPageResult> {
+    async historyPage(before: string, around?: string): Promise<HistoryPageResult> {
+        if (around !== undefined && around.length > 0) {
+            return historyPageAroundFromEntries(this.checkpoint.entries, around);
+        }
         const fromCheckpoint = historyPageFromEntries(
             this.checkpoint.entries,
             before,
