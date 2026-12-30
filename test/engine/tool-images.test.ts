@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runTurn, type RunTurnState } from "../../src/engine/run-turn.ts";
+import { runSubagent } from "../../src/engine/subagent.ts";
 import { EngineEventBus } from "../../src/engine/events.ts";
 import { createInProcessChannel } from "../../src/engine/message-channel.ts";
 import { InboundCommandRouter } from "../../src/engine/inbound-command-router.ts";
@@ -20,24 +21,53 @@ afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: 
 const sharp = (await import("sharp")).default;
 const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: "#2563eb" } }).png().toBuffer();
 
+async function captureExtension(root: string) {
+    const path = join(root, "capture.png"); writeFileSync(path, png);
+    writeFileSync(join(root, "vera.extension.json"), JSON.stringify({ id: "test.images", version: "1", sdk: "1", entrypoint: "./extension.ts", capabilities: ["tools.register"] }));
+    writeFileSync(join(root, "extension.ts"), `export function activate(vera) {
+        vera.tools.register({ name: 'capture_test', description: 'Capture an image', inputSchema: { type: 'object', properties: {} },
+            run: () => ({ output: 'Captured image', imagePaths: [${JSON.stringify(path)}] }) });
+    }`);
+    return startExtensionRegistry({ extensions: [{ path: root, enabled: true, config: {} }] });
+}
+
+function response(content: AssistantMessage["content"], stopReason: AssistantMessage["stopReason"]): AssistantMessage {
+    return { role: "assistant", content, stopReason, source: { provider: "faux", api: "scripted", model: "test" }, usage: emptyUsage() };
+}
+
+test("a subagent receives a tool image in its next model request, kept in its own session", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vera-subagent-images-")); roots.push(root);
+    const registry = await captureExtension(root);
+    try {
+        const faux = new FauxAdapter([
+            response([{ type: "tool_call", id: "capture-1", name: "capture_test", input: {} }], "tool_use"),
+            response([{ type: "text", text: "Seen" }], "stop"),
+        ]);
+        const requests: ModelRequest[] = [];
+        const sessionPath = join(root, "child.jsonl");
+        const result = await runSubagent({
+            adapter: { imageInputSupport: () => true, stream: request => { requests.push(request); return faux.stream(request); } },
+            model: "test", description: "capture once", workspace: root, sessionPath,
+            approvalMode: "full_access", extensionTools: registry.tools(),
+        });
+        expect(result.isError, result.text).toBe(false);
+        const images = requests[1]!.messages.flatMap(message => message.role === "user" ? message.content.filter(block => block.type === "image") : []);
+        expect(images, JSON.stringify(requests[1]!.messages)).toHaveLength(1);
+        expect(images[0]).toMatchObject({ mediaType: "image/png", data: new Uint8Array(png) });
+        const child = await SessionStore.open(sessionPath);
+        expect(child.attachmentRecords()).toHaveLength(1);
+    } finally { await registry.close(); }
+});
+
 for (const vision of [true, false]) {
     test(`extension tool images survive session replay; vision=${vision}`, async () => {
         const root = mkdtempSync(join(tmpdir(), "vera-tool-images-")); roots.push(root);
-        const path = join(root, "capture.png"); writeFileSync(path, png);
-        writeFileSync(join(root, "vera.extension.json"), JSON.stringify({ id: "test.images", version: "1", sdk: "1", entrypoint: "./extension.ts", capabilities: ["tools.register"] }));
-        writeFileSync(join(root, "extension.ts"), `export function activate(vera) {
-            vera.tools.register({ name: 'capture_test', description: 'Capture an image', inputSchema: { type: 'object', properties: {} },
-                run: () => ({ output: 'Captured image', imagePaths: [${JSON.stringify(path)}] }) });
-        }`);
-        const registry = await startExtensionRegistry({ extensions: [{ path: root, enabled: true, config: {} }] });
+        const registry = await captureExtension(root);
         try {
             expect(registry.tools()).toHaveLength(1);
             const sessionPath = join(root, "session.jsonl");
             const store = await SessionStore.create(sessionPath, { sessionId: "images", cwd: root });
             const service = new ImageAttachmentService(store, IMAGE_ATTACHMENT_LIMITS);
-            const response = (content: AssistantMessage["content"], stopReason: AssistantMessage["stopReason"]): AssistantMessage => ({
-                role: "assistant", content, stopReason, source: { provider: "faux", api: "scripted", model: "test" }, usage: emptyUsage(),
-            });
             const faux = new FauxAdapter([
                 response([{ type: "tool_call", id: "capture-1", name: "capture_test", input: {} }, { type: "tool_call", id: "capture-2", name: "capture_test", input: {} }], "tool_use"),
                 response([{ type: "text", text: "Done" }], "stop"),
