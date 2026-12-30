@@ -2,6 +2,7 @@ import { memo, useCallback, useMemo, useRef, useState, type MouseEvent } from "r
 
 import { PROJECT_ROW_DELETE, PROJECT_ROW_ICON, PROJECT_ROW_RENAME, projectRowMenu } from "../commands/project-row-menu.ts";
 import { PROJECT_COMMANDS } from "../commands/session-window-commands.ts";
+import { acceleratorKeys } from "../commands/keys.ts";
 import { ChevronRightIcon, MoreIcon, PinIcon, PinOffIcon, PlusIcon } from "../components/Icons.tsx";
 import { useRouter } from "../pages/router.tsx";
 import type { ProjectSessionRef, ProjectSummary } from "../protocol/projects.ts";
@@ -30,6 +31,7 @@ export interface ProjectsViewProps {
     readonly tags: SavedSessionTags;
     readonly expanded: ReadonlySet<string>;
     readonly threadLimits: ReadonlyMap<string, number>;
+    readonly shortcutSlots?: ReadonlyMap<string, number>;
     readonly onToggleProject: (id: string) => void;
     readonly onShowThreads: (id: string) => void;
     readonly onOpenProject: (project: ProjectSummary) => void;
@@ -113,6 +115,7 @@ export function sameProjectRow(prev: ProjectRowProps, next: ProjectRowProps): bo
     const id = prev.project.id;
     if (prev.expanded.has(id) !== next.expanded.has(id)) return false;
     if (prev.pinned.includes(id) !== next.pinned.includes(id)) return false;
+    if (prev.shortcutSlots?.get(`project:${id}`) !== next.shortcutSlots?.get(`project:${id}`)) return false;
     const limit = prev.threadLimits.get(id) ?? PROJECT_THREAD_PAGE;
     if (limit !== (next.threadLimits.get(id) ?? PROJECT_THREAD_PAGE)) return false;
     if (prev.onToggleProject !== next.onToggleProject
@@ -142,6 +145,7 @@ function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRo
     const pinned = props.pinned.includes(project.id);
     const status = projectStatus(project, rows);
     const active = route.kind === "session" && (coordinator?.id === route.agentId || threads.some((thread) => thread.id === route.agentId));
+    const shortcutSlot = props.shortcutSlots?.get(`project:${project.id}`);
     const label = [project.title, statusLabel(status)].filter((part) => part !== undefined).join(", ");
     const limit = props.threadLimits.get(project.id) ?? PROJECT_THREAD_PAGE;
     const shown = threads.slice(0, limit).map((ref) => projectThread(ref, rows));
@@ -158,7 +162,7 @@ function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRo
     };
     return (
         <li className="session-item project-item" data-nested="false" data-depth="0" data-last="false">
-            <div className="session-line">
+            <div className="session-line" data-shortcut-slot={shortcutSlot}>
                 <button
                     type="button"
                     ref={rowRef}
@@ -189,6 +193,11 @@ function ProjectRowView({ project, icon, onOpenIconPicker, ...props }: ProjectRo
                 </span>
                 <StatusMark status={status} />
                 {status === "idle" ? <span className="session-time">{relativeTime(project.updated_at, props.now)}</span> : null}
+                {shortcutSlot === undefined ? null : (
+                    <kbd className="session-shortcut" aria-hidden="true">
+                        {acceleratorKeys(`CmdOrCtrl+${shortcutSlot}`, window.veraDesktop?.platform ?? "darwin").join("")}
+                    </kbd>
+                )}
                 {threads.length === 0 ? <span className="project-fold-slot" aria-hidden="true" /> : (
                     <button
                         type="button"

@@ -71,21 +71,24 @@ export function ProjectViewSync() {
     }, [center, centerAgent, stored, router.route.kind, fullPage]);
     const projectOpen = stored !== undefined;
     const libraryShowing = router.route.kind === "library";
-    const backOnHome = stored?.coordinatorless === true && router.route.kind === "home";
+    const backOnProject = stored?.coordinatorless === true
+        ? router.route.kind === "home"
+        : router.route.kind === "session" && router.route.agentId === stored?.coordinatorId;
     const closedForLibrary = useRef(false);
     // Opening the Library closes the project's right pane once, so a page opened beside the Library can still
-    // show it. A coordinator's session route opens the pane again; Home has to do it here.
+    // show it. Returning to the project's own page opens the pane again.
     useEffect(() => {
         if (projectOpen && libraryShowing) {
             closedForLibrary.current = true;
             dispatch({ type: "setLocationVisible", location: "rightPane", visible: false });
             return;
         }
-        if (closedForLibrary.current && backOnHome) {
+        if (projectOpen && !backOnProject) return;
+        if (closedForLibrary.current && backOnProject) {
             dispatch({ type: "setLocationVisible", location: "rightPane", visible: true });
         }
         closedForLibrary.current = false;
-    }, [projectOpen, libraryShowing, backOnHome, dispatch]);
+    }, [projectOpen, libraryShowing, backOnProject, dispatch]);
     useEffect(() => {
         const result = syncProjectForRoute({
             host: { layout, dispatch },

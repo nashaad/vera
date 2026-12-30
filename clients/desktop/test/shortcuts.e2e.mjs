@@ -86,6 +86,13 @@ async function checkForward(ctx, tap) {
     await showMain(ctx.page, "work");
 }
 
+// With one center tab and the right pane unfocused, Previous and Next step through the sidebar.
+async function checkSidebarStep(ctx, tap) {
+    await goTo(ctx.page, "work");
+    await tap();
+    await leavesPage(ctx.page, "work");
+}
+
 // Closes the tab a tile opened, then presses again with no tab to show the window stays.
 async function checkCloseTab(ctx, tap) {
     const pane = locationOf("rightPane");
@@ -123,8 +130,10 @@ const CHECKS = {
         await tap();
         await showMain(ctx.page, "home");
     },
-    "CmdOrCtrl+[": checkBack,
-    "CmdOrCtrl+]": checkForward,
+    "CmdOrCtrl+[": checkSidebarStep,
+    "CmdOrCtrl+]": checkSidebarStep,
+    "CmdOrCtrl+Shift+[": checkBack,
+    "CmdOrCtrl+Shift+]": checkForward,
     "CmdOrCtrl+,": async (ctx, tap) => {
         await tap();
         await showMain(ctx.page, "settings");
@@ -204,7 +213,7 @@ try {
     page = await app.firstWindow();
     ctx.app = app;
     ctx.page = page;
-    ctx.back = () => press(app, "[", [MODIFIER]);
+    ctx.back = () => press(app, "[", [MODIFIER, "shift"]);
     await page.waitForSelector(".app[data-sessions=\"0\"]", { timeout: LONG_TIMEOUT });
     await trial.waitForHost();
 

@@ -61,13 +61,13 @@ test("@core the center limit comes from the policy and is 16 without one", () =>
     expect(centerLimit(policy(6, 3, true))).toBe(3);
 });
 
-test("@core desktop.centerTabs takes 4 and 1 unless a whole number from 1 to 16 is given", () => {
-    expect(parseCenterTabsConfig(undefined)).toEqual({ max: 4, projectMax: 1 });
+test("@core desktop.centerTabs takes 1 and 1 unless a whole number from 1 to 16 is given", () => {
+    expect(parseCenterTabsConfig(undefined)).toEqual({ max: 1, projectMax: 1 });
     expect(parseCenterTabsConfig({ max: 16, projectMax: 2 })).toEqual({ max: 16, projectMax: 2 });
-    expect(parseCenterTabsConfig({ max: 0, projectMax: 17 })).toEqual({ max: 4, projectMax: 1 });
-    expect(parseCenterTabsConfig({ max: 2.5, projectMax: "3" })).toEqual({ max: 4, projectMax: 1 });
+    expect(parseCenterTabsConfig({ max: 0, projectMax: 17 })).toEqual({ max: 1, projectMax: 1 });
+    expect(parseCenterTabsConfig({ max: 2.5, projectMax: "3" })).toEqual({ max: 1, projectMax: 1 });
     expect(parseCenterTabsConfig({ max: 3 })).toEqual({ max: 3, projectMax: 1 });
-    expect(parseCenterTabsConfig([4])).toEqual({ max: 4, projectMax: 1 });
+    expect(parseCenterTabsConfig([4])).toEqual({ max: 1, projectMax: 1 });
     expect(centerTabsPolicy({ max: 5, projectMax: 2 }, true)).toEqual({ max: 5, projectMax: 2, inProject: true });
 });
 

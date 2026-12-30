@@ -210,9 +210,13 @@ export function syncProjectForRoute(input: ProjectRouteSync): ProjectRouteResult
                 // here, so a thread from a project that is not on screen cannot open. Each new thread opens once
                 // without touching other tabs or the panel, and the baseline takes it so the next refresh skips it.
                 const started = unseenProjectThreads(view, project);
-                host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true, automatic: true });
-                for (const thread of started) showProjectThread(host, project, coordinator.id, thread, rows, threadTitles, true);
-                if (started.length > 0) rememberProjectThreads(project);
+                // Only a new thread reveals the pane: this runs on every layout change, so revealing
+                // otherwise would undo the person closing it.
+                if (started.length > 0) {
+                    host.dispatch({ type: "setLocationVisible", location: "rightPane", visible: true, automatic: true });
+                    for (const thread of started) showProjectThread(host, project, coordinator.id, thread, rows, threadTitles, true);
+                    rememberProjectThreads(project);
+                }
             }
             return { kind: "coordinator", project };
         }

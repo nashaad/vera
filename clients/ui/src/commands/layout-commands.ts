@@ -12,6 +12,7 @@ export const LAYOUT_COMMANDS = {
     previousTab: "layout.previousTab",
     nextTab: "layout.nextTab",
     reopenTab: "layout.reopenTab",
+    focusRightPane: "layout.focusRightPane",
     reset: "layout.reset",
     viewMoveTo: "view.moveTo",
     viewHide: "view.hide",
@@ -56,12 +57,45 @@ function contentArea(element: Element | null): ContentAreaId | undefined {
     return area === "center" || area === "rightPane" ? area : undefined;
 }
 
+// The right pane's switcher holds everything it offers: a project's Threads and Context, then the tabs.
+// Pressing the neighbouring entry does what clicking it does. False when no switcher is on screen.
+function stepRightPane(direction: -1 | 1): boolean {
+    const entries = [...globalThis.document?.querySelectorAll<HTMLElement>('[data-switcher="rightPane"] [role="tab"]') ?? []];
+    if (entries.length === 0) return false;
+    if (entries.length === 1) return true;
+    const selected = entries.findIndex((entry) => entry.getAttribute("aria-selected") === "true");
+    const from = selected === -1 && direction === -1 ? 0 : selected;
+    entries[(from + direction + entries.length) % entries.length]?.click();
+    return true;
+}
+
+// What Previous and Next can step through besides the tabs of the focused pane.
+export interface TabCycling {
+    readonly rightPaneShown: () => boolean;
+    readonly centerHasSeveralTabs: () => boolean;
+    // False when the sidebar has nothing to step to.
+    readonly cycleSidebar: (direction: -1 | 1) => boolean;
+}
+
+export interface ProjectPaneClose {
+    // True when Threads or Context covers the right pane's tabs.
+    readonly coversTabs: () => boolean;
+    // True when Close Tab with no pane selected would close the opened thread's tab.
+    readonly picksThread: () => boolean;
+    // True when the right pane has dealt with Close Tab itself.
+    readonly close: () => boolean;
+}
+
+const NO_PROJECT_PANE: ProjectPaneClose = { coversTabs: () => false, picksThread: () => false, close: () => false };
+
 export function registerLayoutCommands(
     registry: CommandRegistry,
     dispatch: (action: LayoutAction) => void,
     kinds: readonly PaneKind[] = PANE_KINDS,
     canToggleRightPane: () => boolean = () => true,
     reopenTab: (area: ContentAreaId | undefined) => void = () => {},
+    cycling?: TabCycling,
+    projectPane: ProjectPaneClose = NO_PROJECT_PANE,
 ): () => void {
     const document = globalThis.document;
     let lastPaneArea: ContentAreaId | undefined;
@@ -103,9 +137,15 @@ export function registerLayoutCommands(
         registry.register({
             id: LAYOUT_COMMANDS.closeTab,
             title: "Close Tab",
-            run: () => {
-                const { target, area } = targetPane();
-                const action: LayoutAction = area === undefined ? { type: "closeActiveTab" } : { type: "closeActiveTab", area };
+            run: (args) => {
+                // A web page names its own pane; the window's focus is then somewhere else.
+                const { target: focused, area } = targetPane(args);
+                const target = area === undefined || contentArea(focused) === area ? focused : null;
+                const forProjectPane = area === "rightPane" || (area === undefined && projectPane.picksThread());
+                if (forProjectPane && cycling?.rightPaneShown() === true && projectPane.close()) return;
+                // With no pane focused, a covered right pane is left out of the choice.
+                const from = area ?? (projectPane.coversTabs() ? "center" : undefined);
+                const action: LayoutAction = from === undefined ? { type: "closeActiveTab" } : { type: "closeActiveTab", area: from };
                 const close = focusedTabClose(target);
                 if (close === undefined) { dispatch(action); return; }
                 void Promise.resolve().then(() => target !== null && target.isConnected
@@ -122,9 +162,30 @@ export function registerLayoutCommands(
             id, title,
             run: (args) => {
                 const { area } = targetPane(args);
-                dispatch({ type: "cycleTab", direction, ...(area === undefined ? {} : { area }) });
+                if (cycling === undefined) {
+                    dispatch({ type: "cycleTab", direction, ...(area === undefined ? {} : { area }) });
+                } else if (area === "rightPane" && cycling.rightPaneShown()) {
+                    if (!stepRightPane(direction)) dispatch({ type: "cycleTab", direction, area });
+                } else if (cycling.centerHasSeveralTabs()) {
+                    dispatch({ type: "cycleTab", direction, area: "center" });
+                } else if (!cycling.cycleSidebar(direction)) {
+                    dispatch({ type: "cycleTab", direction });
+                }
             },
         })),
+        // The desktop sends this when one of the pane's native views has the keyboard: the window's own
+        // focus stays where it last was, so it is dropped here.
+        registry.register({
+            id: LAYOUT_COMMANDS.focusRightPane,
+            title: "Focus Right Pane",
+            paletteHidden: true,
+            run: () => {
+                const active = document?.activeElement as HTMLElement | null | undefined;
+                if (active && contentArea(active) !== "rightPane") active.blur();
+                lastPaneArea = "rightPane";
+                lastPaneTarget = undefined;
+            },
+        }),
         registry.register({
             id: LAYOUT_COMMANDS.reopenTab,
             title: "Reopen Closed Tab",

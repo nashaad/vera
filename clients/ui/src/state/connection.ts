@@ -125,6 +125,7 @@ function reduceEvent(state: UiState, event: DesktopEvent): UiState {
             return lost(state, event.reason);
         case "frame":
         case "window_shown":
+        case "primary_modifier":
         case "session_frame":
         case "session_closed":
         case "command":

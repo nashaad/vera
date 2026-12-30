@@ -21,8 +21,8 @@ export const LAYOUT_SHORTCUTS = [
     { command: "layout.toggleRightPane", label: "Toggle Right Pane", accelerator: "CmdOrCtrl+Alt+B", code: "KeyB", alt: true, shift: false },
     { command: "layout.togglePanel", label: "Toggle Panel", accelerator: "CmdOrCtrl+J", code: "KeyJ", alt: false, shift: false },
     { command: "layout.closeTab", label: "Close Tab", accelerator: "CmdOrCtrl+W", code: "KeyW", alt: false, shift: false },
-    { command: "layout.previousTab", label: "Previous Tab", accelerator: "CmdOrCtrl+Shift+[", code: "BracketLeft", alt: false, shift: true },
-    { command: "layout.nextTab", label: "Next Tab", accelerator: "CmdOrCtrl+Shift+]", code: "BracketRight", alt: false, shift: true },
+    { command: "layout.previousTab", label: "Previous Tab", accelerator: "CmdOrCtrl+[", code: "BracketLeft", alt: false, shift: false },
+    { command: "layout.nextTab", label: "Next Tab", accelerator: "CmdOrCtrl+]", code: "BracketRight", alt: false, shift: false },
     { command: "layout.reopenTab", label: "Reopen Closed Tab", accelerator: "CmdOrCtrl+Shift+T", code: "KeyT", alt: false, shift: true },
     { command: BROWSER_HISTORY_COMMAND, label: "Show Browser History", accelerator: "CmdOrCtrl+Shift+Delete", code: "Delete", alt: false, shift: true },
 ] as const satisfies readonly NativeShortcut[];
@@ -49,10 +49,16 @@ export const PANE_SHORTCUTS: readonly NativeShortcut[] = paneShortcuts(PANE_KIND
 
 export const GO_SHORTCUTS = [
     { command: "go.newChat", label: "New Chat", accelerator: "CmdOrCtrl+N", code: "KeyN", alt: false, shift: false },
-    { command: "go.back", label: "Back", accelerator: "CmdOrCtrl+[", code: "BracketLeft", alt: false, shift: false },
-    { command: "go.forward", label: "Forward", accelerator: "CmdOrCtrl+]", code: "BracketRight", alt: false, shift: false },
+    { command: "go.back", label: "Back", accelerator: "CmdOrCtrl+Shift+[", code: "BracketLeft", alt: false, shift: true },
+    { command: "go.forward", label: "Forward", accelerator: "CmdOrCtrl+Shift+]", code: "BracketRight", alt: false, shift: true },
     { command: "go.search", label: "Search", accelerator: "CmdOrCtrl+Shift+F", code: "KeyF", alt: false, shift: true },
     { command: "go.settings", label: "Settings", accelerator: "CmdOrCtrl+,", code: "Comma", alt: false, shift: false },
+] as const satisfies readonly NativeShortcut[];
+
+// macOS-only Control chords matching VS Code history navigation (Ctrl+- conflicts with Zoom Out elsewhere).
+export const MAC_CTRL_SHORTCUTS = [
+    { command: "go.back", label: "Back", accelerator: "Ctrl+-", code: "Minus", alt: false, shift: false },
+    { command: "go.forward", label: "Forward", accelerator: "Ctrl+Shift+-", code: "Minus", alt: false, shift: true },
 ] as const satisfies readonly NativeShortcut[];
 
 export const SESSION_SHORTCUTS: readonly NativeShortcut[] = Array.from({ length: 9 }, (_, index) => {
@@ -170,9 +176,10 @@ export interface ShortcutGroup {
 const ARROWS: Readonly<Record<string, string>> = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
 
 function nativeRows(shortcuts: readonly NativeShortcut[], platform: string): readonly ShortcutRow[] {
+    const all = platform === "darwin" ? [...NATIVE_SHORTCUTS, ...MAC_CTRL_SHORTCUTS] : NATIVE_SHORTCUTS;
     return shortcuts.map((shortcut) => ({
         label: shortcut.label.replace(/…$/, ""),
-        chords: [...new Set(NATIVE_SHORTCUTS
+        chords: [...new Set(all
             .filter((other) => other.command === shortcut.command)
             .map((other) => other.accelerator))]
             .map((accelerator) => acceleratorKeys(accelerator, platform)),
