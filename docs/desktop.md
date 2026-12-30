@@ -859,7 +859,9 @@ Nine views ship with the app:
   A reload asked for during another runs once after it. Collapsing the
   Projects group drops it to the first 50 projects and cancels a reload; the
   pinned rows stay, and a reload the collapse cancelled runs when the group
-  opens again. The most recently updated project starts expanded. An expanded
+  opens again. The first time, the most recently updated project starts
+  expanded; after that the window keeps which projects are expanded and whether
+  the Projects group is closed, across launches. An expanded
   project shows up to 25 thread rows, and `Show more` adds 25. A project is
   Waiting on you when any of its sessions waits, otherwise Working when any
   works, otherwise Idle. Thread rows show the session title, status and time,
@@ -910,12 +912,14 @@ Nine views ship with the app:
   after the chat's folder. A pinned session carries its whole subtree into
   Pinned; a stale pin on a subagent does not list it on its own. Subagents start
   collapsed beneath their parent. The number after a parent's title counts its
-  direct children, and the chevron beside it shows or hides them. A group and a
-  parent collapse and expand while the window stays open; neither state is kept
-  across launches.
+  direct children, and the chevron beside it shows or hides them. The Chats
+  group stays open or closed as you left it across launches. A parent collapses
+  and expands while the window stays open, and that state is not kept.
 
   Archived sessions and their subagents leave Pinned, Chats and their folder
-  groups for an `Archived` group at the bottom. It starts collapsed. Opening an
+  groups for an `Archived` group at the bottom. It starts collapsed, stays as
+  you left it across launches, and starts collapsed again after it leaves the
+  list. Opening an
   archived session from that group or Go to Session does not unarchive it. Each
   top-level row shows the session's title, its time since the last activity
   (`now`, `5m`, `3h`, `2d`, `1mo`, `1y`) and a Pin or Unpin button. A working
@@ -1057,7 +1061,8 @@ You can:
 - Hide or show a location with Cmd+B (sidebar), Cmd+J (panel) and Cmd+Alt+B
   (right pane), or with the same items in the View menu. On other platforms the
   modifier is Ctrl. View > Reset Layout puts every view, container, size and
-  visibility back to its default.
+  visibility back to its default. It leaves the sidebar's open and closed groups
+  and projects as they are.
 
 Each of these is a command. The commands are `layout.toggleSidebar`,
 `layout.toggleRightPane`, `layout.togglePanel`, `layout.closeTab`, `layout.previousTab`,

@@ -15,6 +15,7 @@ import {
     type PaneTab,
     type PaneItem,
     type SavedTabSession,
+    type SidebarFolds,
 } from "./model.ts";
 import { dropTabs, highestTabNumber } from "./tabs.ts";
 import { withoutRoom } from "./room.ts";
@@ -164,6 +165,16 @@ export function forSave(
     return { ...withoutTransient, panes };
 }
 
+function savedSidebarFolds(value: unknown, fallback: SidebarFolds): SidebarFolds {
+    const saved = record(value);
+    if (saved === undefined) return fallback;
+    return {
+        ...(Array.isArray(saved.expandedProjects) ? { expandedProjects: idList(saved.expandedProjects) } : {}),
+        projectsCollapsed: saved.projectsCollapsed === true,
+        closedSections: Array.isArray(saved.closedSections) ? idList(saved.closedSections) : fallback.closedSections,
+    };
+}
+
 // Returns undefined when the value is not a layout this build can read. Fields that are
 // wrong inside a readable layout fall back to their defaults one by one.
 export function parseLayout(value: unknown): LayoutState | undefined {
@@ -264,6 +275,7 @@ export function parseLayout(value: unknown): LayoutState | undefined {
         hiddenViews: idList(source.hiddenViews),
         collapsedViews: idList(source.collapsedViews),
         arcGroupCollapsed: source.arcGroupCollapsed === true,
+        sidebarFolds: savedSidebarFolds(source.sidebarFolds, base.sidebarFolds),
         generated,
     };
 }
