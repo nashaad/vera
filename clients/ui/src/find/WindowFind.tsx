@@ -138,6 +138,17 @@ export function WindowFind({ commands }: { readonly commands: CommandRegistry })
     openCommand.current = (target: unknown): void => {
         if (isSearchResultFindRequest(target)) {
             pendingResult.current.set(target);
+            if (route.kind === "session" && route.agentId === target.agentId) {
+                const result = pendingResult.current.take(target.agentId);
+                if (result !== undefined) {
+                    openCommand.current("main");
+                    cancelScan();
+                    queryRef.current = result.query;
+                    setQuery(result.query);
+                    clearMatches();
+                    scan(true, result);
+                }
+            }
             return;
         }
         if (isSearchResultFindReady(target)) {

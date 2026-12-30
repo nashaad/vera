@@ -189,7 +189,7 @@ export function Conversation({ bridge, agentId, contentId, pane, primary = pane 
     useLayoutEffect(() => {
         const ready = searchResultFindReady(agentId, center, watch, scroller.preservePosition, loadAround);
         if (ready !== undefined) run(FIND_SHORTCUT.command, ready);
-    }, [agentId, center, loadAround, run, scroller.preservePosition, watch.agentId, watch.loaded]);
+    }, [agentId, center, loadAround, run, scroller.preservePosition, watch.agentId, watch.loaded, watch.loadingOlder, watch.history.length]);
 
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
         if (event.defaultPrevented || event.key !== "Escape" || event.ctrlKey || event.metaKey
