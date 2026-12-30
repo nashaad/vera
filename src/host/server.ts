@@ -157,6 +157,7 @@ import type { SessionShowHub } from "./session-show.ts";
 import type { ProjectSessionHub } from "./project-sessions.ts";
 import type { ProjectChangeHub } from "./project-changes.ts";
 import { InteractiveAttachmentCoordinator, type AttachmentCoordinator } from "./attachment-coordinator.ts";
+import { withAttachedClients } from "./interactive-attachments.ts";
 
 // Both directions share one ceiling: a client that may send a frame this large must not meet a server that silently drops it at a smaller one.
 const MAX_REQUEST_BYTES = MAX_FRAME_BYTES;
@@ -582,6 +583,15 @@ async function startListener(
         async () => options.readAgentTree ?? ((agentId) => [agentId]),
         (id) => closeAgent(id, "detached"),
     );
+    // An attach or detach reaches attached clients the same way a roster change does.
+    const watchRoster = (listener: () => void): (() => void) => {
+        const stopRoster = options.onRosterChanged?.(listener);
+        const stopCounts = interactiveAttachments.onCountsChanged?.(listener);
+        return () => {
+            stopRoster?.();
+            stopCounts?.();
+        };
+    };
     let shutdownFenced = false;
     let activeAttachments = 0;
     let activeServerOperations = 0;
@@ -770,7 +780,7 @@ async function startListener(
             attachmentOpened,
             operationOpened,
             notifyShutdownAccepted,
-            options.onRosterChanged ?? (() => () => undefined),
+            watchRoster,
             options.onAgentStartFailure ?? (() => undefined),
             options.readWorkIndex ?? (() => EMPTY_WORK_INDEX),
             options.searchSessions,
@@ -1212,6 +1222,7 @@ function receiveConnection(
     let stopWatchingProjectSessions: (() => void) | undefined;
     let stopWatchingProjectChanges: (() => void) | undefined;
     let sentWorkIndex: WorkIndexSnapshot | undefined;
+    let sentAttachedClientsKey = "";
     let sentBackgroundAgents = NO_BACKGROUND_AGENTS;
     let sentSessionTitle: { readonly title: string | undefined } | undefined;
     const extensionRequests = new Set<AbortController>();
@@ -2523,12 +2534,7 @@ function receiveConnection(
                 const attachments = interactiveAttachments.counts?.();
                 const rows = attachments === undefined
                     ? listed
-                    : listed.map((agent) => {
-                        const attached = attachments.bySession.get(agent.id) ?? 0;
-                        return agent.live && attached > 0
-                            ? { ...agent, attached_clients: attached }
-                            : agent;
-                    });
+                    : withAttachedClients(listed, attachments);
                 return send({
                     type: "agent_list",
                     agents: rows,
@@ -3307,13 +3313,35 @@ function receiveConnection(
         } catch {
             return;
         }
-        if (sentWorkIndex !== undefined && sameWorkIndex(next, sentWorkIndex)) {
+        // A client re-reads the session list on each work index, so a changed
+        // attach count sends one even when the rows are the same.
+        const attached = attachedClientsKey();
+        if (
+            sentWorkIndex !== undefined
+            && sameWorkIndex(next, sentWorkIndex)
+            && attached === sentAttachedClientsKey
+        ) {
             return;
         }
         sentWorkIndex = next;
+        sentAttachedClientsKey = attached;
         void send({ type: "work_index", index: next },
             () => !finished && attachment !== undefined)
             .catch(() => socket.destroy());
+    }
+
+    /** Changes whenever the number of clients on any conversation does. */
+    function attachedClientsKey(): string {
+        const counts = interactiveAttachments.counts?.();
+        // A session process holds no counts; its copy of the roster carries them.
+        const perSession = counts === undefined
+            ? listBackgroundAgents().map((agent) => [agent.id, agent.attached_clients ?? 0] as const)
+            : [...counts.bySession];
+        return perSession
+            .filter(([, clients]) => clients > 0)
+            .map(([id, clients]) => `${id}:${clients}`)
+            .sort()
+            .join(" ");
     }
 
     function sendStopWaitEvent(event: StopWaitEvent): Promise<void> | undefined {

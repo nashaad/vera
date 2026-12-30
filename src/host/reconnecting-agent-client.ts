@@ -14,7 +14,7 @@ import {
 import { connectHost } from "./connection.ts";
 import { parseAgentLocationReply, requestHostIdentity, type HostIdentity, type HostStopWaitEvent } from "./protocol.ts";
 import type { ReadyAgentLocation } from "./agent-start-client.ts";
-import { sameWorkIndex, type WorkIndexSnapshot } from "./work-index.ts";
+import type { WorkIndexSnapshot } from "./work-index.ts";
 
 const RECONNECT_DEADLINE_MS = 5_000;
 const RECONNECT_INITIAL_DELAY_MS = 250;
@@ -441,7 +441,7 @@ export function createReconnectingAgentClient(
     }
 
     function publishWorkIndex(index: WorkIndexSnapshot): void {
-        if (workIndex !== undefined && sameWorkIndex(workIndex, index)) return;
+        // The host repeats unchanged rows when only attach counts moved, so pass every index on.
         workIndex = index;
         for (const listener of workIndexListeners) {
             try {

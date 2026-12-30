@@ -21,8 +21,8 @@ const ROUTER_METHODS = {
     beginWorkerCreate: true, endWorkerOpen: true,
 } satisfies Record<keyof WorkerRouter, true>;
 
-// Counts are read where the registry lives, so they are not routed.
-type RoutedAttachmentMethods = Omit<AttachmentCoordinator, "counts">;
+// Counts are read and watched where the registry lives, so they are not routed.
+type RoutedAttachmentMethods = Omit<AttachmentCoordinator, "counts" | "onCountsChanged">;
 
 const ATTACHMENT_METHODS = {
     open: true, detach: true, abandon: true, ready: true, release: true, closeIfReady: true,

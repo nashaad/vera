@@ -1,3 +1,5 @@
+import type { RegisteredAgentSummary } from "./agent-registry/support.ts";
+
 export interface InteractiveAttachmentLease {
     release(): number;
 }
@@ -12,6 +14,19 @@ export interface AttachmentClientCounts {
     readonly connected: number;
     /** Attached clients per conversation, counting each client once. */
     readonly bySession: ReadonlyMap<string, number>;
+}
+
+/** Listing rows with the number of clients attached to each live conversation. */
+export function withAttachedClients(
+    agents: readonly RegisteredAgentSummary[],
+    counts: AttachmentClientCounts,
+): RegisteredAgentSummary[] {
+    return agents.map((agent) => {
+        const attached = counts.bySession.get(agent.id) ?? 0;
+        return agent.live && attached > 0
+            ? { ...agent, attached_clients: attached }
+            : agent;
+    });
 }
 
 export class InteractiveAttachmentRegistry {
